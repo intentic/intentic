@@ -8,7 +8,6 @@ import { activityDoors } from "./board/activity.handler";
 import { agentDoors } from "./board/agent.handler";
 import { agentsDoors } from "./board/agents.handler";
 import { approvalsDoors } from "./board/approvals.handler";
-import { areasDoors } from "./account/areas.handler";
 import { audioDoors } from "./audio/audio.handler";
 import { cameraDoors } from "./camera/camera.handler";
 import { auditDoors } from "./account/audit.handler";
@@ -127,7 +126,6 @@ export const procedures = {
     org: orgDoors,
     ...accessDoors,
     members: membersDoors,
-    areas: areasDoors,
     usage: usageDoors,
     // The values a person keeps and the rules on each, answered for real against the fixture store (daemon/secrets.ts).
     secrets: secretDoors,

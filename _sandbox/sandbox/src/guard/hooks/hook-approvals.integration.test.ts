@@ -3,7 +3,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sandboxRouteFor } from "@intentic/sandbox-contract";
-import { approvedHookSets, approveHookSet, dismissHookSet, gateSettingsHooks, type HookGate, hookRequests, revokeHookSet } from "./hook-approvals.js";
+import { grantsAt } from "../../grants/grants.js";
+import { approveHookSet, dismissHookSet, gateSettingsHooks, type HookGate, hookRequests, revokeHookSet } from "./hook-approvals.js";
 import type { ModuleReader } from "./plugin-modules.js";
 import type { HookPlace } from "./settings-hooks.js";
 
@@ -40,6 +41,9 @@ const digestOf = (gate: HookGate): string => {
     return gate.set.digest;
 };
 
+const LEDGER = "grants.json";
+const approvedSets = async (historyRoot: string) => (await grantsAt(historyRoot).read()).grants.flatMap((grant) => (grant.kind === "hook-set" ? [grant] : []));
+
 describe("gateSettingsHooks", () => {
     test("unapproved hooks hold the turn and raise one request naming what they run, however many turns find them", async () => {
         const { historyRoot, place, writeHooks } = await setup();
@@ -68,8 +72,8 @@ describe("gateSettingsHooks", () => {
 
         const gate = await gateSettingsHooks(historyRoot, place, "conv-1", unread, 1000, true);
         expect(gate.held).toBe(false);
-        expect((await approvedHookSets(historyRoot)).sets).toEqual([
-            { digest: digestOf(gate), approvedAt: 1000, by: "guardrails", hooks: [{ source: "project", event: "PreToolUse", matcher: "Bash", type: "command", run: "./guard.sh" }] },
+        expect(await approvedSets(historyRoot)).toMatchObject([
+            { what: digestOf(gate), at: 1000, by: "guardrails", hooks: [{ source: "project", event: "PreToolUse", matcher: "Bash", type: "command", run: "./guard.sh" }] },
         ]);
         expect((await hookRequests(historyRoot)).requests).toEqual([]);
 
@@ -109,23 +113,21 @@ describe("gateSettingsHooks", () => {
         await approveHookSet(historyRoot, digestOf(found));
         expect((await gateSettingsHooks(historyRoot, place, undefined, unread)).held).toBe(false);
 
-        await writeFile(join(historyRoot, "hook-approvals.json"), "{ not json");
+        await writeFile(join(historyRoot, LEDGER), "{ not json");
 
         expect((await gateSettingsHooks(historyRoot, place, undefined, unread)).held).toBe(true);
         expect(await hookRequests(historyRoot)).toMatchObject({ ledgerUnreadable: true, requests: [{ digest: digestOf(found) }] });
     });
 
-    test("approving over an unreadable ledger keeps its content aside and approves only what was asked", async () => {
+    test("nothing is approved over an unreadable ledger: the owner's press is refused and the guardrails leave the turn's hooks off", async () => {
         const { historyRoot, place, writeHooks } = await setup();
         await writeHooks("./guard.sh");
         const found = await gateSettingsHooks(historyRoot, place, undefined, unread);
-        await writeFile(join(historyRoot, "hook-approvals.json"), "{ not json");
+        await writeFile(join(historyRoot, LEDGER), "{ not json");
 
-        await approveHookSet(historyRoot, digestOf(found));
-
-        expect(await readFile(join(historyRoot, "hook-approvals.json.corrupt"), "utf8")).toBe("{ not json");
-        expect(Object.keys(JSON.parse(await readFile(join(historyRoot, "hook-approvals.json"), "utf8")).approved)).toEqual([digestOf(found)]);
-        expect((await gateSettingsHooks(historyRoot, place, undefined, unread)).held).toBe(false);
+        await expect(approveHookSet(historyRoot, digestOf(found))).rejects.toThrow("could not be read");
+        expect((await gateSettingsHooks(historyRoot, place, undefined, unread, 2000, true)).held).toBe(true);
+        expect(await readFile(join(historyRoot, LEDGER), "utf8")).toBe("{ not json");
     });
 
     test("a dismissed set stays off, sinks below the waiting ones, and can still be approved", async () => {
@@ -158,7 +160,7 @@ describe("an approved hook set", () => {
         expect((await gateSettingsHooks(historyRoot, place, undefined, unread)).held).toBe(false);
 
         expect(await revokeHookSet(historyRoot, digestOf(found), 2000)).toBe(true);
-        expect((await approvedHookSets(historyRoot)).sets).toEqual([]);
+        expect(await approvedSets(historyRoot)).toEqual([]);
         const dismissed = {
             digest: digestOf(found),
             seenAt: 2000,
@@ -170,7 +172,7 @@ describe("an approved hook set", () => {
 
         // The owner's guardrails answering for the next turn (`unasked`) leave it as the owner left it.
         expect((await gateSettingsHooks(historyRoot, place, "conv-2", unread, 3000, true)).held).toBe(true);
-        expect((await approvedHookSets(historyRoot)).sets).toEqual([]);
+        expect(await approvedSets(historyRoot)).toEqual([]);
         expect((await hookRequests(historyRoot)).requests).toEqual([dismissed]);
 
         // The owner's own press still brings it back.
@@ -190,20 +192,19 @@ describe("an approved hook set", () => {
         expect(await revokeHookSet(historyRoot, "a".repeat(64))).toBe(false);
         expect(await revokeHookSet(historyRoot, digestOf(first))).toBe(true);
         expect(await revokeHookSet(historyRoot, digestOf(first))).toBe(false);
-        expect((await approvedHookSets(historyRoot)).sets.map((set) => set.digest)).toEqual([digestOf(second)]);
+        expect((await approvedSets(historyRoot)).map((set) => set.what)).toEqual([digestOf(second)]);
         expect((await gateSettingsHooks(historyRoot, place, undefined, unread)).held).toBe(false);
     });
 
-    test("a ledger this build cannot read lists nothing and says so, and taking a set back never writes over it", async () => {
+    test("taking a set back never writes over a ledger this build cannot read", async () => {
         const { historyRoot, place, writeHooks } = await setup();
         await writeHooks("./guard.sh");
         const found = await gateSettingsHooks(historyRoot, place, undefined, unread);
         await approveHookSet(historyRoot, digestOf(found));
-        await writeFile(join(historyRoot, "hook-approvals.json"), "{ not json");
+        await writeFile(join(historyRoot, LEDGER), "{ not json");
 
-        expect(await approvedHookSets(historyRoot)).toEqual({ sets: [], unreadable: true });
         expect(await revokeHookSet(historyRoot, digestOf(found))).toBe(false);
-        expect(await readFile(join(historyRoot, "hook-approvals.json"), "utf8")).toBe("{ not json");
+        expect(await readFile(join(historyRoot, LEDGER), "utf8")).toBe("{ not json");
     });
 });
 

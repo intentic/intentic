@@ -6,7 +6,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import type { z } from "zod";
 import { type Conversion, convertDocument, type Granularity, isJsonObject } from "./evolution/conversions.js";
 import type { DocumentSpec } from "./evolution/documents.js";
-import { idListFile, type RevisedIdListStore } from "./plain-files/id-list-file.js";
+import { type EditableIdListStore, idListFile } from "./plain-files/id-list-file.js";
 import { type JsonDir, jsonDir } from "./plain-files/json-dir.js";
 import { absentKeys } from "./evolution/absent-keys.js";
 import { type JsonEntriesOptions, type JsonFile, type JsonFileOptions, jsonEntries, jsonFile } from "./json-file.js";
@@ -174,12 +174,12 @@ export const openEntries = <D extends AnyDocument<"entries", false>, E = Documen
     return jsonEntries<E>(path, { ...rest, entry, document: spec });
 };
 
-// A list of entries keyed by `id`, edited one entry at a time (roles, areas, capabilities).
+// A list of entries keyed by `id`, edited one entry at a time (roles, shared accesses, capabilities).
 export const openIdList = <D extends AnyDocument<"entries", false>>(
     spec: D,
     path: string,
     onInvalid?: (id: string, reason: string) => void,
-): RevisedIdListStore<DocumentUnit<D> & { readonly id: string }> => {
+): EditableIdListStore<DocumentUnit<D> & { readonly id: string }> => {
     if (spec.directory || spec.granularity !== "entries") {
         throw layoutError(spec, "a list of entries");
     }

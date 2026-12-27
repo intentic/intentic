@@ -87,7 +87,7 @@ export interface RouterDeps {
     // browser_connect.
     readonly attach?: (socket: string) => Promise<Prepared>;
     // The site gate of the browser on the owner's screen (apps/screen-browser-gate.ts); absent, browser_connect refuses that browser.
-    readonly screenBrowser?: ScreenBrowserGate;
+    readonly screenBrowser?: ScreenBrowserGate | undefined;
 }
 
 // A screenshot of the viewport and a bare pause, answered off castd when the owner's window has one (undefined sends

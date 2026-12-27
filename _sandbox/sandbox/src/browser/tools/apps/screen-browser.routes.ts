@@ -5,7 +5,7 @@ import type { ScreenBrowserAccess } from "@intentic/sandbox-contract/schemas/scr
 import type { Services } from "../../../composition.js";
 import { statePath } from "../../../state-paths.js";
 import { screenBrowserOpened } from "./screen-browser-gate.js";
-import { type ScreenBrowserSites, screenBrowserSitesOf } from "./screen-browser-sites.js";
+import { type ScreenBrowserSites, screenBrowserSites } from "./screen-browser-sites.js";
 
 // `system.screenBrowserAccess` and `system.setScreenBrowserAccess`, merged into the system routes: the owner's list of
 // sites this sandbox's agents may use in the browser it shows on their screen (screen-browser-sites.ts). Owner-floored,
@@ -23,8 +23,8 @@ export const createScreenBrowserRoutes = (sites: () => ScreenBrowserSites, opene
 };
 
 /** The two routes over this sandbox's own list and on-screen's profiles in its workspace. */
-export const sandboxScreenBrowserRoutes = (services: Pick<Services, "workspace" | "config">) =>
+export const sandboxScreenBrowserRoutes = (services: Pick<Services, "workspace" | "grants">) =>
     createScreenBrowserRoutes(
-        () => screenBrowserSitesOf(services.workspace.root, services.config.agentAuthDir),
+        () => screenBrowserSites(services.grants),
         () => screenBrowserOpened(statePath(services.workspace.root, ".intentic/local/browser/")),
     );

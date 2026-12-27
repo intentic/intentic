@@ -298,7 +298,7 @@ async function* runConversationTurn(
     if (runner !== undefined && (existing?.identity.areas ?? input.areas) !== undefined) {
         yield* endedOn({
             kind: "error",
-            message: "This conversation is limited to some areas of the workspace, and a runner cannot keep it to them yet. Run it here instead.",
+            message: "This conversation is limited to some folders of the workspace, and a runner cannot keep it to them yet. Run it here instead.",
             own: true,
         });
         return;
@@ -387,7 +387,7 @@ const domainIsolationOf = async (
 ): Promise<TurnPlacement | { readonly refused: string }> => {
     if (worktree?.fence !== undefined) {
         return {
-            refused: "This conversation is limited to some areas of the workspace, and the unprivileged agent domain cannot hold such a conversation yet. Set the agent domain back to root to run it.",
+            refused: "This conversation is limited to some folders of the workspace, and the unprivileged agent domain cannot hold such a conversation yet. Set the agent domain back to root to run it.",
         };
     }
     if (capabilitiesOf(input.agent, input.harness).runtime !== "claude-code") {

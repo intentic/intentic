@@ -15,7 +15,6 @@ import { approveExtension } from "../../capabilities/extension-inventory/extensi
 import { installedExtensions } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
 import { testConfig } from "../../env.config.testing.js";
-import { memoryAreasStore } from "../../harness/route-stores.testing.js";
 import { services } from "../../harness/route-services.testing.js";
 import { workspacePaths } from "../../workspace/workspace.js";
 import { createExtensionBackend, type ExtensionBackend } from "../backend/backend-supervisor.js";
@@ -52,7 +51,7 @@ const manifestOf = (name: string, daemon: readonly string[]) => ({
     contributes: { modelRoles: [{ id: "nightly-fix", label: "Nightly fixes", explanation: "Fixes what broke overnight.", icon: "wrench", setup: "high" }] },
 });
 
-const DEV: ProvenCaller = { email: "dev@example.com", tier: "collaborator", areas: ["shop-area"], methods: ["google"] };
+const DEV: ProvenCaller = { email: "dev@example.com", tier: "collaborator", areas: ["shop/"], methods: ["google"] };
 const VIEWER: ProvenCaller = { email: "viewer@example.com", tier: "viewer", methods: ["google"] };
 const personOf = (key: string): ProvenCaller => {
     const person = [DEV, VIEWER].find(({ email }) => email === key);
@@ -81,7 +80,6 @@ const daemon = async () => {
         workspace: workspacePaths(root),
         config: { ...testConfig, extensionsDir: "", historyRoot: history },
         extensionBackend: backend,
-        areas: memoryAreasStore([{ id: "shop-area", folders: ["shop"] }]),
         auth: { authorize: async (bearer: string) => personOf(bearer), authorizeProven: async (proof) => personOf(proof.email) },
         async *agent(request) {
             specs.set(request.spec.conversationId ?? "", request.spec);
@@ -111,14 +109,14 @@ beforeAll(async () => {
 });
 afterAll(() => world.stop());
 
-test("a press opens the attempt as whoever pressed, inside their areas, on the model they picked; the extension hears it as its own", async () => {
+test("a press opens the attempt as whoever pressed, inside their folders, on the model they picked; the extension hears it as its own", async () => {
     const { svc, specs, press, history } = world;
     const pick = { agent: "claude", model: "claude-opus-4-8", effort: "max" };
     expect(await press("dev@example.com", { id: "broken-main", pick })).toEqual({ kind: "started", conversationId: "broken-main", attempt: 1 });
     await waitFor(
         () =>
             expect(svc.agents.entry("broken-main")).toMatchObject({
-                identity: { areas: ["shop-area"], startedBy: "dev@example.com", extension: { id: "acme.nightly", job: "nightly-fix" } },
+                identity: { areas: ["shop/"], startedBy: "dev@example.com", extension: { id: "acme.nightly", job: "nightly-fix" } },
                 social: { owner: { email: "dev@example.com" } },
             }),
         SETTLES,
@@ -133,7 +131,7 @@ test("a press opens the attempt as whoever pressed, inside their areas, on the m
     expect(svc.agents.ids()).toEqual(["broken-main"]);
 });
 
-test("a failure the sandbox found itself gets one agent, as whoever pressed and inside their areas, on the model the job is on", async () => {
+test("a failure the sandbox found itself gets one agent, as whoever pressed and inside their folders, on the model the job is on", async () => {
     const { svc, specs } = world;
     const press = pressedFix(svc);
     const by = (identity: ProvenCaller) => ({ headers: new Headers(), method: "POST", url: "/apps/fix", identity });
@@ -142,7 +140,7 @@ test("a failure the sandbox found itself gets one agent, as whoever pressed and 
     expect(svc.agents.ids()).not.toContain("app-fix-notes");
     expect(await press(by(DEV), failure, "nightly-fix")).toEqual({ kind: "started", conversationId: "app-fix-notes", attempt: 1 });
     await waitFor(() => expect(specs.get("app-fix-notes")).toMatchObject({ model: "claude-sonnet-4-6", prompt: expect.stringContaining("Notes did not open") }), SETTLES);
-    expect(svc.agents.entry("app-fix-notes")?.identity).toMatchObject({ areas: ["shop-area"], startedBy: "dev@example.com" });
+    expect(svc.agents.entry("app-fix-notes")?.identity).toMatchObject({ areas: ["shop/"], startedBy: "dev@example.com" });
     // Pressed again once it ended without settling it: the same conversation carries on.
     await waitFor(() => expect(svc.conversations.running("app-fix-notes")).toBe(false), SETTLES);
     expect(await press(by(DEV), failure, "nightly-fix")).toEqual({ kind: "started", conversationId: "app-fix-notes", attempt: 1 });

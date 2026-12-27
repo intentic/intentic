@@ -10,7 +10,6 @@ import { createMediaTickets } from "../auth/tokens/media-tickets.js";
 import { createWsTickets } from "../auth/tokens/ws-tickets.js";
 import {
     memoryAccessProfiles,
-    memoryAreasStore,
     memoryMembersStore,
     memoryRolesStore,
     memoryServicesStore,
@@ -34,14 +33,17 @@ const routes = () => {
     const connections = createAuthConnections();
     const revoked: (string | undefined)[] = [];
     connections.onRevoke((email) => revoked.push(email));
+    const accessProfiles = memoryAccessProfiles(
+        [{ id: "readers", agents: "off" }, { id: "writers", credentials: { capabilities: ["github"], secrets: [] }, roles: ["helper"] }],
+        [{ id: "clerk", agents: "run", tools: { shell: false } }],
+    );
     const services = {
-        accessProfiles: memoryAccessProfiles([{ id: "readers", agents: "off" }], [{ id: "clerk", agents: "run", tools: { shell: false } }]),
+        accessProfiles,
         services: memoryServicesStore([{ id: "bot", steward: "owner@example.com", profile: "readers" }]),
         members: memoryMembersStore([
             { email: "fay@example.com", tier: "viewer", agents: "off", profile: "readers" },
             { email: "vic@example.com", tier: "viewer" },
-        ]),
-        areas: memoryAreasStore([{ id: "support", folders: ["support"] }]),
+        ], accessProfiles),
         roles: memoryRolesStore(ROLES),
         auth: unstubbed<NonNullable<Services["auth"]>>("auth", { connections }),
         wsTickets: createWsTickets(),
@@ -51,10 +53,10 @@ const routes = () => {
     return { profiles: createAccessProfilesRoutes(services), revoked, services };
 };
 
-test("saving a profile rewrites its holders' rows, closes their connections and answers their new tier", async () => {
+test("saving a profile moves its holders, closes their connections and answers their new tier", async () => {
     const { profiles, revoked, services } = routes();
     const saved = await call(profiles.save, { id: "readers", agents: "run", tools: { web: false } }, { context: contextAs("owner") });
-    expect(saved).toEqual({ ok: true, holders: [{ email: "fay@example.com", tier: "collaborator" }] });
+    expect(saved).toMatchObject({ ok: true, holders: [{ email: "fay@example.com", tier: "collaborator" }] });
     expect(revoked).toEqual(["fay@example.com"]);
     expect((await services.members.list()).find((member) => member.email === "fay@example.com")).toEqual({
         email: "fay@example.com",
@@ -76,11 +78,53 @@ test("whoever runs people and access writes a profile, never the one they hold, 
     await expect(call(profiles.save, { id: "clerk" }, { context: contextAs("owner") })).rejects.toThrow(`"clerk" is your organisation's profile`);
 });
 
-test("a profile no grant could make, or naming an area nobody wrote, is refused", async () => {
+// Saved whole from the copy a screen read: one naming the revision it read is refused once the profile moved, so a page
+// open since before never gives back what was taken since.
+test("a save made from a profile that has moved since is refused with it as it stands, and nothing is written", async () => {
+    const { profiles, services } = routes();
+    const read = (await call(profiles.list, undefined, { context: contextAs("owner") })).profiles.find((profile) => profile.id === "writers");
+    const { origin: _origin, holders: _holders, ...copy } = read ?? { id: "" };
+    await call(profiles.save, { ...copy, credentials: { capabilities: [], secrets: [] } }, { context: contextAs("owner") });
+    const stale = await call(profiles.save, { ...copy, label: "Writers" }, { context: contextAs("owner") }).catch((error: unknown) => error);
+    expect(stale).toMatchObject({ status: 409, data: { reason: "stale", current: { id: "writers", credentials: { capabilities: [], secrets: [] } } } });
+    expect(await services.accessProfiles.get("writers")).not.toHaveProperty("label");
+});
+
+test("the list names everyone each profile holds", async () => {
     const { profiles } = routes();
-    await expect(call(profiles.save, { id: "chat", agents: "chat" }, { context: contextAs("owner") })).rejects.toThrow("needs at least one area");
-    await expect(call(profiles.save, { id: "lost", areas: ["nowhere"] }, { context: contextAs("owner") })).rejects.toThrow("no such area: nowhere");
-    await expect(call(profiles.save, { id: "guests", agents: "chat", areas: ["support"], assistants: ["nobody"] }, { context: contextAs("owner") })).rejects.toThrow(
+    const listed = (await call(profiles.list, undefined, { context: contextAs("owner") })).profiles;
+    expect(Object.fromEntries(listed.map((profile) => [profile.id, profile.holders]))).toEqual({
+        readers: [
+            { kind: "person", id: "fay@example.com", name: "fay@example.com" },
+            { kind: "bot", id: "bot", name: "bot" },
+        ],
+        writers: [{ kind: "role", id: "helper", name: "helper" }],
+        clerk: [],
+    });
+});
+
+test("a role card moves between profiles as they are stored, onto one and off every other, and off them all", async () => {
+    const { profiles, services } = routes();
+    const holding = async () => (await services.accessProfiles.list()).filter((profile) => profile.roles?.includes("helper") === true).map((profile) => profile.id);
+    await call(profiles.hold, { role: "helper", profile: "readers" }, { context: contextAs("owner") });
+    expect(await holding()).toEqual(["readers"]);
+    // The move writes the card and nothing else of either.
+    expect(await services.accessProfiles.get("writers")).toMatchObject({ credentials: { capabilities: ["github"], secrets: [] }, roles: [] });
+    await call(profiles.hold, { role: "helper" }, { context: contextAs("owner") });
+    expect(await holding()).toEqual([]);
+    await expect(call(profiles.hold, { role: "helper", profile: "clerk" }, { context: contextAs("owner") })).rejects.toThrow("your organisation's profile");
+    await expect(call(profiles.hold, { role: "helper", profile: "nowhere" }, { context: contextAs("owner") })).rejects.toThrow("no such shared access: nowhere");
+    await expect(call(profiles.hold, { role: "helper", profile: "readers" }, { context: contextAs("viewer", ["people"], "fay@example.com") })).rejects.toThrow(
+        "the profile your own access comes from",
+    );
+    await expect(call(profiles.hold, { role: "helper" }, { context: contextAs("collaborator") })).rejects.toThrow("only someone who runs people and access");
+});
+
+test("a profile no grant could make, or naming what is no folder, is refused", async () => {
+    const { profiles } = routes();
+    await expect(call(profiles.save, { id: "chat", agents: "chat" }, { context: contextAs("owner") })).rejects.toThrow("needs at least one folder");
+    await expect(call(profiles.save, { id: "lost", areas: ["nowhere"] }, { context: contextAs("owner") })).rejects.toThrow("nowhere");
+    await expect(call(profiles.save, { id: "guests", agents: "chat", areas: ["support/"], assistants: ["nobody"] }, { context: contextAs("owner") })).rejects.toThrow(
         "no such assistant: nobody",
     );
 });

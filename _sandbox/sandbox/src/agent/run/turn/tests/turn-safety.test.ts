@@ -6,8 +6,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Logger } from "pino";
 import { parkedCards } from "../../../../conversations/actor/parked-cards.js";
 import type { TurnPlacement } from "../../../../conversations/worktrees/isolation.js";
-import { memoryConversationGrants } from "../../../../roles/conversation-grants.js";
-import { memoryOwnerGrants } from "../../../../roles/owner-grants.js";
+import { memoryGrants } from "../../../../grants/grants.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import type { TurnBase } from "../../../providers/agent-request.js";
 import { type TurnSafetyDeps, type TurnSafetyInput, withTurnSafety } from "../turn-safety.js";
@@ -49,8 +48,7 @@ const baseOf = (over: { readonly isolation?: TurnPlacement; readonly canInstall?
 const harness = async (guardrails: Partial<Guardrails> = {}) => {
     const judged: { policy: string; program: string; ladder: SetupLadder }[] = [];
     const executions: AgentExecutionContext[] = [];
-    const conversationGrants = memoryConversationGrants();
-    const ownerGrants = memoryOwnerGrants();
+    const grants = memoryGrants();
     const outwardAsks: OutwardAsk[] = [];
     const deps: TurnSafetyDeps = {
         config: unstubbed<TurnSafetyDeps["config"]>("config", { historyRoot: HISTORY_ROOT }),
@@ -58,7 +56,7 @@ const harness = async (guardrails: Partial<Guardrails> = {}) => {
         hostGuardsInForce: Object.assign(() => { throw new Error("must not hydrate credentials"); }, { metadata: async () => [] }),
         credentialGates: unstubbed("gates", { list: async () => [] }),
         keyringLink: unstubbed("keyring", { pointer: async () => undefined }),
-        conversationGrants,
+        grants,
         guardrails: await guardrailsFake(guardrails),
         // The shipped table, as a sandbox with no overrides reads it.
         heavyCommands: { read: async () => mergeHeavyRules() },
@@ -81,7 +79,6 @@ const harness = async (guardrails: Partial<Guardrails> = {}) => {
             offered: [{ key: "whatsapp.message.send", extension: "intentic.whatsapp" }],
             commands: [{ provider: "whatsapp", action: "message.send", command: ["whatsapp", "send"] }],
         }),
-        ownerGrants,
         runtimeInstalls: unstubbed("runtimeInstalls", { record: async () => undefined }),
         safetyLog: unstubbed("safetyLog", { record: async () => undefined, answered: async () => undefined }),
         safetyPolicy: unstubbed("safetyPolicy", { text: async () => "# the owner's policy" }),
@@ -92,7 +89,7 @@ const harness = async (guardrails: Partial<Guardrails> = {}) => {
         auth: undefined,
         ownerEmail: async () => undefined,
     };
-    return { deps, judged, executions, conversationGrants, ownerGrants, outwardAsks };
+    return { deps, judged, executions, grants, outwardAsks };
 };
 
 test("every runtime's base carries the owner's policy, judge mode, outside wake and install rule", async () => {
@@ -162,10 +159,10 @@ test("an isolated turn's install rule says it writes to its own copy, and a role
 });
 
 test("the install rule's grant is the conversation's kept one", async () => {
-    const { deps, conversationGrants } = await harness();
+    const { deps, grants } = await harness();
     const base = await withTurnSafety(deps, { conversationId: "c1" }, baseOf(), SandboxSettingsSchema.parse({}));
     expect(await base.hooks.projectInstalls?.grants?.has()).toBe(false);
-    await conversationGrants.allowInstalls("c1", undefined);
+    await grants.give({ kind: "install", conversationId: "c1", what: "" });
     expect(await base.hooks.projectInstalls?.grants?.has()).toBe(true);
 });
 
@@ -211,8 +208,8 @@ const LINE = "Deleting build directories under /work is fine.";
 const ALWAYS_OFFERED = { card: { kind: "permission", toolName: "Bash" }, keeps: { keeps: "policy-line", line: LINE } } as const;
 
 test("a line accepted with Always on a command card is kept as an owner-wide grant, naming who accepted it", async () => {
-    const { deps, ownerGrants } = await harness();
+    const { deps, grants } = await harness();
     const base = await withTurnSafety(deps, { conversationId: "c1" }, baseOf(), SandboxSettingsSchema.parse({}));
     await base.hooks.safetyAnswered?.(ALWAYS_OFFERED, { kind: "approve", reach: "always" }, "ada@acme.dev");
-    expect((await ownerGrants.read()).commandPolicy).toMatchObject([{ line: LINE, by: "ada@acme.dev" }]);
+    expect((await grants.read()).grants).toMatchObject([{ kind: "command-policy", what: LINE, by: "ada@acme.dev" }]);
 });

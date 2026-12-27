@@ -201,7 +201,6 @@ describe.skipIf(!chromium.runs)(chromium.title("a window's downloads, uploads, p
         const routes = createDownloadsRoutes({
             mediaTickets: createMediaTickets(),
             workspace: unstubbed<Services["workspace"]>("workspace", { root }),
-            areas: unstubbed<Services["areas"]>("areas", { list: async () => [] }),
             history: unstubbed<Services["history"]>("history", { notifyUserWrite: () => undefined }),
         });
         const caller: OrpcContext = { headers: new Headers(), method: "POST", url: "/browser", identity: { email: "max@example.com", tier: "maintainer", methods: ["google"] } };

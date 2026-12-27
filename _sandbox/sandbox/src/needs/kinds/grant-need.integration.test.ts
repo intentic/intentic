@@ -1,5 +1,4 @@
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import { type Capability, CapabilitySchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 import { type Role, RolePowersSchema } from "@intentic/sandbox-contract/schemas/roles";
@@ -36,9 +35,8 @@ const ROLES: readonly Role[] = [
     { id: "locked", label: "Locked", capabilities: ["reddit-work"] },
     { id: "elsewhere", label: "Elsewhere", capabilities: [], workspace: { startIn: "other" } },
 ];
-const AREAS: readonly Area[] = [{ id: "core", folders: ["intentic"] }];
 const PROFILES: readonly AccessProfile[] = [
-    { id: "role-research", tools: { shell: false }, areas: ["core"], roles: ["research"] },
+    { id: "role-research", tools: { shell: false }, areas: ["intentic/"], roles: ["research"] },
     { id: "no-shell", tools: { shell: false }, credentials: { capabilities: [], secrets: [] }, roles: ["locked"] },
 ];
 
@@ -48,7 +46,6 @@ const harness = (allowedSites: readonly string[] = [], conversations: readonly s
         capabilities: async () => [REDDIT, X, LINEAR],
         roles: async () => ROLES,
         profiles: async () => PROFILES,
-        areas: async () => AREAS,
         wearRole: async (conversationId, role) => {
             worn.push({ conversationId, role });
             return conversations.includes(conversationId);
@@ -99,13 +96,13 @@ describe("grant need", () => {
         expect(await kind.resolve({ kind: "grant", subject: "folder", what: "refs/sdk" }, context({ fence: undefined }))).toMatchObject({ kind: "met" });
     });
 
-    it("refuses a folder outside the areas the conversation was born in, and offers no card homed outside them", async () => {
+    it("refuses a folder outside the folders the conversation was born in, and offers no card homed outside them", async () => {
         const { kind } = harness();
         expect(await kind.resolve({ kind: "grant", subject: "folder", what: "refs/sdk" }, context({ accessFence: ["intentic"] }))).toMatchObject({
             kind: "refused",
             code: "out_of_reach",
         });
-        // Inside the starter's areas, but outside Research's own: a card homed at the root or elsewhere is not one its
+        // Inside the starter's folders, but outside Research's own: a card homed at the root or elsewhere is not one its
         // starter may wear, so only the built-ins are offered.
         const fenced = await kind.resolve({ kind: "grant", subject: "folder", what: "intentic/app" }, context({ fence: ["intentic/docs"], accessFence: ["intentic"] }));
         expect(fenced).toMatchObject({ kind: "raise", subject: { roles: [ALL_ACCOUNTS, NO_ACCOUNTS] } });

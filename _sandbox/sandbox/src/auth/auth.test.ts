@@ -94,18 +94,18 @@ describe("createAuthorizer (owner TOFU + shared access)", () => {
 
     // The fence rides on the caller, since every narrowed route reads it off the identity the middleware verified —
     // which folders they see, and with it which assistants they may speak through.
-    test("a fenced member's areas reach the caller; an unfenced tier carries none", async () => {
+    test("a fenced member's folders reach the caller; an unfenced tier carries none", async () => {
         const authz = createAuthorizer({
             verify: verifierFor({ "tok-d": "d@x.com", "tok-m": "m@x.com" }),
             owner: memOwner("a@x.com"),
-            members: memMembers([{ email: "d@x.com", tier: "guest", areas: ["support", "sales"] }, ...granted("m@x.com")]),
+            members: memMembers([{ email: "d@x.com", tier: "guest", areas: ["support/", "sales/"] }, ...granted("m@x.com")]),
         });
         await expect(authz.authorize("tok-d", undefined)).resolves.toEqual({
             email: "d@x.com",
             tier: "guest",
             agents: "chat",
             edits: "none",
-            areas: ["support", "sales"],
+            areas: ["support/", "sales/"],
             methods: ["google"],
         });
         await expect(authz.authorize("tok-m", undefined)).resolves.not.toHaveProperty("areas");
@@ -113,17 +113,17 @@ describe("createAuthorizer (owner TOFU + shared access)", () => {
 
     // The invariant reports such a row as claiming a fence that is not there; the authorizer has to agree with it, or
     // the maintainer it names sees a sliver of the tree and none of the conversations outside it.
-    test("a maintainer row that carries areas anyway reaches the caller unfenced", async () => {
+    test("a maintainer row that carries folders anyway reaches the caller unfenced", async () => {
         const authz = createAuthorizer({
             verify: verifierFor({ "tok-m": "m@x.com", "tok-w": "w@x.com" }),
             owner: memOwner("a@x.com"),
             members: memMembers([
-                { email: "m@x.com", tier: "maintainer", areas: ["support"] },
-                { email: "w@x.com", tier: "writer", areas: ["support"] },
+                { email: "m@x.com", tier: "maintainer", areas: ["support/"] },
+                { email: "w@x.com", tier: "writer", areas: ["support/"] },
             ]),
         });
         await expect(authz.authorize("tok-m", undefined)).resolves.toEqual({ email: "m@x.com", tier: "maintainer", agents: "run", edits: "all", methods: ["google"] });
-        await expect(authz.authorize("tok-w", undefined)).resolves.toEqual({ email: "w@x.com", tier: "writer", agents: "run", edits: ["support"], areas: ["support"], methods: ["google"] });
+        await expect(authz.authorize("tok-w", undefined)).resolves.toEqual({ email: "w@x.com", tier: "writer", agents: "run", edits: ["support/"], areas: ["support/"], methods: ["google"] });
     });
 
     test("a granted member is recognised whatever case the claim carries", async () => {

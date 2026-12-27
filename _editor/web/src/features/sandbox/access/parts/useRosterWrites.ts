@@ -247,16 +247,16 @@ const rosterList = (writes: Writes, members: Ref<InviteRecord[]>, localNotice: R
 interface WriteContext extends RosterWritesDeps {
     readonly writes: Writes;
     readonly sandboxId: () => string | undefined;
-    readonly namesOf: ReturnType<typeof useRoleReach>[`namesOf`];
+    readonly talksTo: ReturnType<typeof useRoleReach>[`talksTo`];
     readonly localNotice: Ref<NoticeModel | undefined>;
     readonly clearNotice: () => void;
 }
 
 // Sending someone in: the grant to the daemon, then the platform's record and its mail.
-const inviteWrites = ({ writes, sandboxId, namesOf, clearNotice }: WriteContext) => ({
+const inviteWrites = ({ writes, sandboxId, talksTo, clearNotice }: WriteContext) => ({
     invite: async (value: string, draft: AccessDraft): Promise<boolean> => {
         const id = sandboxId();
-        if (id === undefined || writes.busy.value || draftProblem(draft, namesOf(draft.see).length) !== undefined) {
+        if (id === undefined || writes.busy.value || draftProblem(draft, talksTo(draft)) !== undefined) {
             return false;
         }
         clearNotice();
@@ -300,10 +300,10 @@ const inviteWrites = ({ writes, sandboxId, namesOf, clearNotice }: WriteContext)
 // names the revision of the row the draft stands on, read from `held` when its turn comes; what it changed that was
 // changed elsewhere too goes to `clashed`.
 const saveWrite =
-    ({ writes, sandboxId, namesOf, clearNotice, members, fencesUnknown, grantsUnread, localNotice }: WriteContext) =>
+    ({ writes, sandboxId, talksTo, clearNotice, members, fencesUnknown, grantsUnread, localNotice }: WriteContext) =>
     async (target: string, draft: AccessDraft, held: Held<AccessDraft>, clashed: ClashNote): Promise<boolean> => {
         const id = sandboxId();
-        if (id === undefined || draftProblem(draft, namesOf(draft.see).length) !== undefined) {
+        if (id === undefined || draftProblem(draft, talksTo(draft)) !== undefined) {
             return false;
         }
         clearNotice();
@@ -373,10 +373,10 @@ export function useRosterWrites(deps: RosterWritesDeps) {
     const sandbox = useSandbox();
     const sandboxId = (): string | undefined => sandbox.activeSandboxId.value;
     // Which assistants a fence hands over: derived from where each card works, never picked per person.
-    const { namesOf } = useRoleReach();
+    const { talksTo } = useRoleReach();
     const writes = useOperation<RosterWrite, RosterRefusal>(ROSTER_WRITE);
     const notices = rosterNotices(writes);
-    const context: WriteContext = { ...deps, writes, sandboxId, namesOf, localNotice: notices.localNotice, clearNotice: notices.clearNotice };
+    const context: WriteContext = { ...deps, writes, sandboxId, talksTo, localNotice: notices.localNotice, clearNotice: notices.clearNotice };
     const saveAccess = saveWrite(context);
 
     // The panel hands on each change as it is made. The wait that makes a run of clicks one write is the app's, per

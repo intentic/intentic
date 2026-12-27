@@ -458,7 +458,7 @@ export const AgentSummarySchema = z.object({
         .array(z.string())
         .optional()
         .describe(
-            "Which named areas of the workspace this conversation was started within, latched from whoever asked for the first turn. Absent means its starter held the whole workspace, which is why a fenced member is not shown it.",
+            "The folders this conversation was started within, each ending in `/`, latched from whoever asked for the first turn. Absent means its starter held the whole workspace, which is why a fenced member is not shown it.",
         ),
     // Responsibility, beside provenance: the starter says who asked, this says who answers for it now. Absent means
     // nobody has claimed it, which is what a program's or an automation's conversation is until somebody does.

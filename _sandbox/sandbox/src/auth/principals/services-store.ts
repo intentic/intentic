@@ -1,6 +1,6 @@
 import { ServiceSchema } from "@intentic/sandbox-contract/schemas/services";
 import { defineDocument } from "../../store/evolution/documents.js";
-import type { IdListStore } from "../../store/plain-files/id-list-file.js";
+import type { RevisedIdListStore } from "../../store/plain-files/id-list-file.js";
 import { openIdList } from "../../store/open-document.js";
 import type { Service } from "@intentic/sandbox-contract/schemas/services";
 
@@ -8,7 +8,7 @@ import type { Service } from "@intentic/sandbox-contract/schemas/services";
 // a steward, a person whose authority its runs use, so the file decides authority the way the roster does and is kept
 // off the workspace every turn writes.
 
-export type ServicesStore = IdListStore<Service>;
+export type ServicesStore = RevisedIdListStore<Service>;
 
 export const servicesDocument = defineDocument({
     root: "history",

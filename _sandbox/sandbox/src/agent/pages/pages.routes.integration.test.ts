@@ -47,7 +47,6 @@ const client = (root: string, tickets = createMediaTickets(), caller?: ProvenCal
             unstubbed<PagesRoutesDeps>("pages", {
                 workspace: unstubbed<PagesRoutesDeps["workspace"]>("workspace", { root }),
                 capabilities: unstubbed<PagesRoutesDeps["capabilities"]>("capabilities", { list: async () => [] }),
-                areas: unstubbed<PagesRoutesDeps["areas"]>("areas", { list: async () => [] }),
                 agents: unstubbed<PagesRoutesDeps["agents"]>("agents", {
                     entry: (id) =>
                         id === "conv"

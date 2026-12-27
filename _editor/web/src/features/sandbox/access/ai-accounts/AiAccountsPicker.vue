@@ -4,12 +4,11 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { accountsLoaded } from "../../../../models/providers/providerAccounts";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
-import type { AiAccountsDraft } from "../accessGrant";
 import { useAiAccountRows } from "./useAiAccountRows";
 import MultiPick from "../../../../components/pick/MultiPick.vue";
 import type { PickSection } from "../../../../components/pick/multiPick";
 
-// WHICH AI ACCOUNTS ONE PERSON'S CONVERSATIONS RUN ON: every one, or the ones picked here. The model accounts that pay
+// WHICH AI ACCOUNTS AN ACCESS'S CONVERSATIONS RUN ON: every one, or the ones picked here. The model accounts that pay
 // for a turn, apart from the connections their agents work with (ReachPicker), since the two are narrowed for different
 // reasons and narrowing one must never empty the other. Enforced by the sandbox where a turn's account is decided
 // (the daemon's agent/run/decide/account-reach.ts): a turn they name on another account is refused, one left to the
@@ -17,13 +16,14 @@ import type { PickSection } from "../../../../components/pick/multiPick";
 
 const t = useT();
 
-const { accounts, disabled = false } = defineProps<{ accounts: AiAccountsDraft; disabled?: boolean }>();
-const emit = defineEmits<{ change: [accounts: AiAccountsDraft] }>();
+// Undefined is every one.
+const { accounts, disabled = false } = defineProps<{ accounts: readonly string[] | undefined; disabled?: boolean }>();
+const emit = defineEmits<{ change: [accounts: string[] | undefined] }>();
 const rows = useAiAccountRows();
 const sections = computed<PickSection[]>(() => (rows.value.entries.length === 0 ? [] : [{ key: `ai-accounts`, entries: rows.value.entries }]));
 
 type Mode = `all` | `some`;
-const mode = computed<Mode>(() => (accounts === `all` ? `all` : `some`));
+const mode = computed<Mode>(() => (accounts === undefined ? `all` : `some`));
 // What each mode means rides on it as a hover card, rather than as lines under the control; the accounts with no
 // allowance to spend are named on "Only these", the one place they matter.
 const MODES = computed(() => [
@@ -48,8 +48,8 @@ const MODES = computed(() => [
     },
 ]);
 // Narrowing starts from nothing ticked, as the connections' reach does: the owner names what they mean to hand over.
-const pickMode = (next: Mode): void => emit(`change`, next === `all` ? `all` : []);
-const picked = computed<readonly string[]>(() => (accounts === `all` ? [] : accounts));
+const pickMode = (next: Mode): void => emit(`change`, next === `all` ? undefined : []);
+const picked = computed<readonly string[]>(() => (accounts ?? []));
 </script>
 
 <template>

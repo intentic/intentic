@@ -4,7 +4,6 @@ import { gatewayHeld, shellEnvOf } from "../../capabilities/cli-env.js";
 import { turnCliEnv } from "../../agent/run/harness/turn-env.js";
 import type { Services } from "../../composition.js";
 import { roleCliEnv, turnRole } from "../../roles/roles.js";
-import { createCredentialGrants } from "../../secrets/credential-grants.js";
 import { gatedCliEnv } from "../../secrets/credential-gating.js";
 import { reachCliEnv, withinReach } from "../../secrets/credential-reach.js";
 
@@ -28,6 +27,6 @@ export const guardCapabilityEnv = async (services: Services, automation: Pick<Au
     const role = turnRole({ roles, actsAs: automation.actsAs, unattended: true });
     const narrowed = reachCliEnv(roleCliEnv(cliEnv, installed, role, envSuffix), withinReach(installed, reach).withheld, envSuffix);
     // No releases: a release is given to a conversation, and a guard has none.
-    const gated = gatedCliEnv(narrowed, installed, gates, createCredentialGrants(), undefined, envSuffix, gatewayHeld);
+    const gated = gatedCliEnv(narrowed, installed, gates, new Set(), envSuffix, gatewayHeld);
     return shellEnvOf(gated.cliEnv);
 };

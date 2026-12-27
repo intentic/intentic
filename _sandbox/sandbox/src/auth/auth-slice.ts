@@ -199,7 +199,13 @@ export const createAuthSlice = (
     logger: Pick<Logger, "error" | "warn">,
     org?: OrgSeat,
 ): AuthSlice => {
-    const rosterFile = fileMembersStore(join(config.historyRoot, membersDocument.path));
+    const accessProfiles = fileAccessProfiles({
+        path: join(config.historyRoot, accessProfilesDocument.path),
+        orgPolicy: org?.policy,
+        onInvalid: (id, reason) =>
+            logger.warn(`access profiles: skipping unreadable profile "${id}" (${reason}); whoever holds it reaches nothing until it parses`),
+    });
+    const rosterFile = fileMembersStore(join(config.historyRoot, membersDocument.path), accessProfiles);
     const members = org === undefined ? rosterFile : fencedMembers(rosterFile, org.policy, org.joined);
     const { passkeys, passkeyCeremonies, appPasskeys, passkeyPolicy } = passkeysOf(config, logger);
     // Bound owner, hoisted since the Access roster and gate routes both need to read, never write, the email.
@@ -257,12 +263,7 @@ export const createAuthSlice = (
         accessRequests: fileAccessRequests(config.historyRoot),
         accountConnectors: fileAccountConnectors(config.historyRoot),
         sealHouse: fileSealHouse(config.historyRoot),
-        accessProfiles: fileAccessProfiles({
-            path: join(config.historyRoot, accessProfilesDocument.path),
-            orgPolicy: org?.policy,
-            onInvalid: (id, reason) =>
-                logger.warn(`access profiles: skipping unreadable profile "${id}" (${reason}); whoever holds it reaches nothing until it parses`),
-        }),
+        accessProfiles,
         services: fileServices(join(config.historyRoot, servicesDocument.path), (id, reason) =>
             logger.warn(`services: skipping unreadable service "${id}" (${reason}); whatever runs as it is skipped until it parses`),
         ),

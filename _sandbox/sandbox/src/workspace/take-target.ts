@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { pathExists } from "@intentic/base/fs";
 import { ORPCError } from "@orpc/server";
 import type { Caller } from "../auth/auth.js";
-import { callerEditFence } from "../areas/area-scope.js";
+import { callerEditFence } from "../auth/caller-fence.js";
 import type { Services } from "../composition.js";
 import { resolveWorkspacePath } from "./files/workspace-files-paths.js";
 import { fenceOpens } from "./layout/workspace-fence.js";
@@ -12,7 +12,7 @@ import { fenceOpens } from "./layout/workspace-fence.js";
 // overwrites: a name already in the folder refuses the whole take.
 
 export const takeTarget = async (
-    services: Pick<Services, "workspace" | "areas">,
+    services: Pick<Services, "workspace">,
     caller: Caller | undefined,
     dest: string,
     names: readonly string[],
@@ -22,7 +22,7 @@ export const takeTarget = async (
     if (resolved.kind !== "inside") {
         throw new ORPCError("BAD_REQUEST", { message: `${dest} is not a folder of this workspace ${what} can be taken into` });
     }
-    const fence = callerEditFence(await services.areas.list(), caller);
+    const fence = callerEditFence(caller);
     if (!fenceOpens(fence, resolved.realRel)) {
         throw new ORPCError("FORBIDDEN", { message: "outside your access to this workspace" });
     }

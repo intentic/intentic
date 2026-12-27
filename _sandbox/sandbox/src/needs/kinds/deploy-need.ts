@@ -16,7 +16,7 @@ export interface DeployNeedDeps {
     // What the computer calls itself, for the card; throws, in words, when no device card of that id is paired.
     readonly device: (device: string) => Promise<{ readonly hostname: string | undefined }>;
     readonly grantFor: (ref: StackGrantRef) => Promise<StackGrant | undefined>;
-    readonly grant: (ref: StackGrantRef, secrets: readonly string[], grantedBy: string | undefined) => Promise<StackGrant>;
+    readonly grant: (ref: StackGrantRef, secrets: readonly string[], grantedBy: string | undefined) => Promise<void>;
 }
 
 const listed = (names: readonly string[]): string => names.join(", ");

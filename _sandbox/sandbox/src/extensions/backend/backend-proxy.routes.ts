@@ -37,7 +37,7 @@ const stalledCount = (calls: ReadonlySet<WaitingCall>, now: number): number => {
 // the middleware verified rides in their place as an assertion minted for this extension (caller-assertion.ts); 503
 // during a restart is the client's retry cue. An extension's declared MCP endpoint is refused here: it is reached only through the
 // daemon's MCP door, which checks that the calling turn was granted the card, never by a panel's or a member's bearer.
-const createBackendProxyRoute = (services: Pick<Services, "extensionBackend" | "areas" | "auth" | "config">) => {
+const createBackendProxyRoute = (services: Pick<Services, "extensionBackend" | "auth" | "config">) => {
     // Per route, not per request: the cap is only a cap if every call in flight counts against the same set.
     const waiting = new Map<string, Set<WaitingCall>>();
     return async (c: Context<AppEnv>): Promise<Response> => {
@@ -73,6 +73,6 @@ const createBackendProxyRoute = (services: Pick<Services, "extensionBackend" | "
 };
 
 // The backend namespace /x/<id>/* proxied verbatim to the backend host.
-export const backendProxyRawRoutes = defineRawRoutes((services: Pick<Services, "extensionBackend" | "areas" | "auth" | "config">) => ({
+export const backendProxyRawRoutes = defineRawRoutes((services: Pick<Services, "extensionBackend" | "auth" | "config">) => ({
     "ALL /x/*": createBackendProxyRoute(services),
 }));

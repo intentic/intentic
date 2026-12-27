@@ -105,8 +105,7 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
         label: t(`sandbox.sandboxNav.reach`),
         items: [
             // Who may use this box: members, invites, roles. `shield`, not a person (Roles is a card, one row below).
-            // Access stays below maintainer: revoking your own grant is anyone's. Areas, what the folders behind a grant
-            // are, was the row below until 2026-10-26; it is a part of Access now, beside the profiles built from it.
+            // Access stays below maintainer: revoking your own grant is anyone's.
             { slug: `access`, label: t(`sandbox.words.access`), icon: `shield` },
             // Who this box acts as outward; not beside `agent` in Configuration, easy to conflate, opposite in stakes.
             // Devices was the last row here until 2026-10-01; it is a rail view of its own now (/devices).
@@ -117,7 +116,7 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
             // what the daemon enforces. Last, not first: it sets nothing, and every line on it is changed on one of the
             // rows above (or Models, Secrets, Devices), which its caption links to. It was the group's first row until
             // 2026-10-17, which put a read-only picture ahead of the pages people come to change. A row of its own, not a
-            // tab on Access: it draws areas, roles, secrets and everything the box reaches, which Access does not own,
+            // tab on Access: it draws folders, roles, secrets and everything the box reaches, which Access does not own,
             // and Access is a guest's one section while the map is a maintainer's. Maintainer, as most of what it draws
             // is a maintainer's read (connections, tokens, links).
             { slug: `map`, label: t(`sandbox.sandboxNav.map`), icon: `sitemap`, maintainer: true, wide: true },
@@ -139,7 +138,7 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
                 // another page until 2026-10-16 (the shield and the judge were Agent ▸ Safety, retention Agent ▸ Finishing
                 // and Audit log ▸ How it is kept), so Data protection's measures led out into pages named for something
                 // else. A setting about one thing stays with that thing: a secret's gate on Secrets, a member's role on
-                // Access, an area on Areas; Data protection links to them as it links to these.
+                // Access; Data protection links to them as it links to these.
                 // Maintainer, as the daemon refuses their reads and writes below; an organisation's Agent lock holds the
                 // three that write settings (client/sandbox/access/useOrgPolicy.ts), since the daemon files their routes under it.
                 key: `privacy`,
@@ -208,7 +207,7 @@ export const sandboxEmbedOf = (slug: string): string | undefined => builtInSecti
  */
 export const sandboxKeyAllowed = (key: string, guest: boolean): boolean => !guest && !sandboxBuiltInSlugs().has(key);
 
-/** The one section a guest member has business in: their own card and their own passkeys (Access ▸ People, Sign-in). */
+/** The one section a guest member has business in: their own card and their own passkeys (Access ▸ People, Ways in). */
 export const GUEST_SECTION = `access`;
 
 /** Whether a reader who is not a guest opens this section: a maintainer every one, anyone else what is not held for one, or what they were given. */
@@ -247,24 +246,28 @@ export const sandboxHubPath = (guest: boolean): string => sandboxSectionPath(gue
 
 /**
  * Access's parts (features/sandbox/access/SandboxAccess.vue), drawn as tabs and kept in the query as Agent's and
- * Activity's are; the first writes no param. Who may come in and what they are told, the bots work runs as when nobody
- * signs in, the shared access people, bots and roles can hold, how people prove who they are, what reaches the box with
- * nobody signing in, and what conversations were allowed past their role or folders. One page of ten groups until
- * 2026-10-19, which read as one long list of everything that has to do with getting in. Profiles and Areas were parts
- * until 2026-12-19: a profile is shared access now, and an area is the folders field inside an access, so the two
- * nouns a reader learns here are access and the role. Bots were a group of Programs then.
+ * Activity's are; the first writes no param. Who has access, people and bots alike; the shared access they and roles can
+ * hold; the ways in, how people prove who they are and what gets in with nobody signing in; and what conversations were
+ * allowed past their role or folders. One page of ten groups until 2026-10-19, which read as one long list of everything
+ * that has to do with getting in; six and seven tabs until 2026-12-27.
  */
-export const ACCESS_PARTS = [`people`, `bots`, `shared`, `sign-in`, `programs`, `allowed`] as const;
+export const ACCESS_PARTS = [`people`, `shared`, `ways-in`, `allowed`] as const;
 export type AccessPart = (typeof ACCESS_PARTS)[number];
 
 /** Addresses of parts that are gone, and the part each now opens: a bookmark, a search answer or a daemon's link from before. */
-export const FORMER_ACCESS_PARTS: Readonly<Record<string, AccessPart>> = { profiles: `shared`, areas: `shared` };
+export const FORMER_ACCESS_PARTS: Readonly<Record<string, AccessPart>> = {
+    profiles: `shared`,
+    areas: `shared`,
+    bots: `people`,
+    "sign-in": `ways-in`,
+    programs: `ways-in`,
+};
 
 /** The parts drawn below maintainer: the reader's own card, the people here now, and their own passkeys. */
-export const MEMBER_ACCESS_PARTS: readonly AccessPart[] = [`people`, `sign-in`];
+export const MEMBER_ACCESS_PARTS: readonly AccessPart[] = [`people`, `ways-in`];
 
 /** The parts drawn below maintainer for someone given People & access: who has access, and the shared access it is built from. */
-export const PEOPLE_ACCESS_PARTS: readonly AccessPart[] = [`people`, `shared`, `sign-in`];
+export const PEOPLE_ACCESS_PARTS: readonly AccessPart[] = [`people`, `shared`, `ways-in`];
 
 /** The Messages page (features/messages/), with the conversation with one contact open, by the contact's id here. */
 export const messagesPath = (contact?: string): string => here(page.messages(contact));
@@ -282,7 +285,7 @@ export const accessPath = (part: AccessPart = `people`): string =>
  */
 const ACCESS_WANT_CARDS = new Map<AccessWant, string>([
     [`writer`, `access-person-edit`],
-    [`aiAccounts`, `access-person-ai-accounts`],
+    [`aiAccounts`, `access-person-ai`],
 ]);
 export const ACCESS_ADVANCED_CARDS = [...ACCESS_WANT_CARDS.values()];
 
@@ -296,6 +299,6 @@ export const accessWantHash = (want: AccessWant): string => {
 export const accessReviewPath = (email: string, want: AccessWant): string =>
     here(page.sandboxSettings(`access`, { query: { open: email }, hash: accessWantHash(want) }));
 
-// Where Access ▸ Programs held Linked sandboxes until 2026-12-19, as a task waiting for its owner's yes linked to it: the
+// Where Access held Linked sandboxes until 2026-12-19, as a task waiting for its owner's yes linked to it: the
 // Access page sends a reader who comes by it on to Messages, where Older sandboxes answer that task now.
 export const LINKED_SANDBOXES_ANCHOR = `linked-sandboxes`;

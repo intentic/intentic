@@ -1,4 +1,3 @@
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets";
@@ -9,10 +8,10 @@ import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { Services } from "../../../composition.js";
 import { readRolePrompt } from "../../../roles/role-kit.js";
 import type { ShortMemory } from "@intentic/constants/memory-room";
+import type { Grants } from "../../../grants/grants.js";
 import type { ServiceabilityDeps } from "../../../usage/serviceability/serviceability.js";
 import { declaredChecks, repoCheckRules } from "../../../rules/repo-checks.js";
 import { standing } from "../../../rules/rules.js";
-import { createCredentialGrants, type CredentialGrants } from "../../../secrets/credential-grants.js";
 import type { AccountReach, ConversationReach } from "../../../secrets/credential-reach.js";
 import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
 import { LANDING_CHECKS_NOTE } from "../../prompt/checks-note.js";
@@ -86,8 +85,7 @@ export interface AdmittedTurnFacts {
     // Dependency readiness of the main checkout; empty where the probe was skipped.
     readonly setup: readonly ProjectSetupStatus[];
     readonly roles: readonly Role[];
-    readonly areas: readonly Area[];
-    // The access profiles, for the areas a role's own fence it to (turn-premise.ts).
+    // The access profiles, for the folders a role's own fence it to (turn-premise.ts).
     readonly profiles: readonly AccessProfile[];
     // The conversation its prompt experiments' arms are drawn for: a spawned child's root (turn-premise.ts armKeyOf).
     readonly armKey?: string;
@@ -110,8 +108,8 @@ export interface AdmittedTurnFacts {
     // What the sandbox tells a spawned child with its brief (subagents/starting/child-preamble.ts); absent on every other turn.
     readonly childNote?: TurnNote;
     readonly gates: readonly CredentialGate[];
-    // The releases this conversation held for those gates when they were read.
-    readonly releases: CredentialGrants;
+    // What was released to this conversation of what those gates name, when they were read.
+    readonly releases: ReadonlySet<string>;
     // What everything this conversation acts for may spend, the role it wears included; outside it, nothing is
     // mounted and nothing is released.
     readonly reach: ConversationReach;
@@ -167,8 +165,6 @@ const manifests = (
             : services.perf.track("turn.plan.deps", {}, () => services.dependencies.status()),
         // Unconditionally: an unattended wake naming nobody must still resolve to "no accounts".
         services.perf.track("turn.plan.roles", {}, () => services.roles.list()),
-        // Both halves of the turn's fence, the conversation's and its role's, resolve through this.
-        services.perf.track("turn.plan.areas", {}, () => services.areas.list()),
         // The skills the runtime's loader does not read (turn-skills.ts), with paths as the agent sees them, whenever its
         // session holds no earlier note of them.
         skillsUnseen(capabilities.skillDiscovery) && notesDue(conversationTurns, context.base.spec.sessionId, entry)
@@ -205,17 +201,8 @@ const gatesOf = (deps: Pick<Services, "credentialGates" | "logger">): Promise<re
         return [];
     });
 
-// A copy of the releases this conversation holds for the gated subjects, so the decision reads a value.
-const releasesOf = (grants: CredentialGrants, gates: readonly CredentialGate[], conversationId: string): CredentialGrants => {
-    const held = createCredentialGrants();
-    for (const { subject } of gates) {
-        const grant = grants.has(conversationId, subject);
-        if (grant !== undefined) {
-            held.grant(conversationId, subject, grant);
-        }
-    }
-    return held;
-};
+const releasesOf = (grants: Pick<Grants, "held">, gates: readonly CredentialGate[], conversationId: string): ReadonlySet<string> =>
+    new Set(gates.map(({ subject }) => subject).filter((what) => grants.held({ kind: "release", conversationId, what }) !== undefined));
 
 // The start folder as the daemon reaches it; undefined for one the escape guard refuses.
 const startOf = (context: TurnContext, premise: TurnPremise): string | undefined =>
@@ -372,12 +359,10 @@ export type TurnFactsDeps = ServiceabilityDeps &
     Services,
     | "agents"
     | "agentWorktrees"
-    | "areas"
     | "capabilities"
     | "config"
-    | "conversationGrants"
     | "credentialGates"
-    | "credentialGrants"
+    | "grants"
     | "credentialReach"
     | "accountReach"
     | "conversations"
@@ -495,7 +480,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
     ]);
     const declared = windowOf(served);
     const helperOnly = served === undefined ? undefined : noTurnOf(served.row);
-    const [installed, setup, roles, areas, skillCatalog, contextNote, repoChecks, fresh, homeNote, speakerNote] = await manifests(
+    const [installed, setup, roles, skillCatalog, contextNote, repoChecks, fresh, homeNote, speakerNote] = await manifests(
         services,
         input,
         context,
@@ -512,12 +497,12 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         services.toolCeiling(...principalsOfTurn(input)),
         services.toolCeiling(...principalsOfTurn(input, false)),
         services.accessProfiles.list(),
-        services.credentialGrants.ready,
+        services.grants.ready,
     ]);
     // Read once, so the decision re-deriving the premise from these facts draws the same arms.
     const armKey = armKeyOf(entry, (id) => services.agents.entry(id));
     const harness = harnessFactsOf(runtime.provider, input.model, installed, served?.row);
-    const premise = premiseOf({ entry, settings, roles, areas, profiles, ceiling, armKey, harness }, input, runtime);
+    const premise = premiseOf({ entry, settings, roles, profiles, ceiling, armKey, harness }, input, runtime);
     // What checks the work, on the turns that owe it to a card that did not drop it (turn-premise.ts), where a repository
     // declares an end-of-turn check the owner adopted: the ones the harness runs as the turn stops (harness-hooks.ts). With
     // none, the note was ~950 characters of every opening message telling of checks that would never run (2026-11-30).
@@ -542,7 +527,6 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         installed,
         setup,
         roles,
-        areas,
         profiles,
         ...opt("armKey", armKey),
         harness,
@@ -555,7 +539,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         ...opt("inFlightNote", services.inFlight?.turnNote(input.conversationId)),
         ...opt("childNote", childNote),
         gates,
-        releases: releasesOf(services.credentialGrants, gates, input.conversationId),
+        releases: releasesOf(services.grants, gates, input.conversationId),
         reach,
         accessReach,
         ceiling,

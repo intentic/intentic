@@ -6,10 +6,9 @@ import type { sandboxContract } from "@intentic/sandbox-contract";
 import { createApp } from "../app.js";
 import { clientFor, errorCode, proven, rejectForbidden } from "../harness/route-client.testing.js";
 import { services } from "../harness/route-services.testing.js";
-import { memoryAreasStore } from "../harness/route-stores.testing.js";
 import { runAgentTurn } from "../harness/route-turns.testing.js";
 
-// A guest over the daemon's own HTTP surface: it drives its own conversations through the cards its areas reach and is
+// A guest over the daemon's own HTTP surface: it drives its own conversations through the cards its folders reach and is
 // shown nothing else. The rules are fleet-scope.test.ts and roles/role-reach.test.ts; what is pinned here is
 // that every route a guest may reach applies them, reading the verified caller and never the body.
 
@@ -23,14 +22,10 @@ const board = (): {
             auth: { authorize: async () => caller, authorizeOwner: rejectForbidden },
             ownerEmail: async () => `ada@example.com`,
             members: {
-                list: async () => [{ email: `dee@example.com`, tier: `guest`, areas: [`support`] }],
+                list: async () => [{ email: `dee@example.com`, tier: `guest`, areas: [`support/`] }],
                 add: async () => {},
                 remove: async () => {},
             },
-            areas: memoryAreasStore([
-                { id: `support`, folders: [`support`] },
-                { id: `sales`, folders: [`sales`] },
-            ]),
         }),
     );
     return {
@@ -41,18 +36,18 @@ const board = (): {
     };
 };
 
-// The owner writes two cards, one homed in each area, and opens a conversation; the guest is fenced to one of those
-// areas, which is what hands it that card and nothing of the owner's work.
+// The owner writes two cards, one homed in each folder, and opens a conversation; the guest is fenced to one of those
+// folders, which is what hands it that card and nothing of the owner's work.
 const seeded = async (): Promise<ReturnType<typeof board>> => {
     const b = board();
     await b.client.roles.save({ id: `support`, capabilities: [], workspace: { startIn: `support` } });
     await b.client.roles.save({ id: `sales`, capabilities: [], workspace: { startIn: `sales` } });
     await runAgentTurn(b.client, { prompt: "owner's work", conversationId: "owners", isolated: true });
-    b.actAs(`dee@example.com`, `guest`, [`support`]);
+    b.actAs(`dee@example.com`, `guest`, [`support/`]);
     return b;
 };
 
-test("a guest is shown its own conversations and the cards its areas reach, speaks through those alone, and owns what it starts", async () => {
+test("a guest is shown its own conversations and the cards its folders reach, speaks through those alone, and owns what it starts", async () => {
     const { client, actAs } = await seeded();
     expect(await client.agents.list()).toMatchObject({ agents: [], held: [] });
     expect(await errorCode(client.agents.get({ id: "owners" }))).toBe("FORBIDDEN");
@@ -108,7 +103,7 @@ test("opening a conversation, or marking everything read, moves only the caller'
     expect(byId((await client.agents.list()).agents)).toEqual({ owners: adas, d1: undefined });
 
     // A guest's "everything" is its own conversation, and its read marker is its own too.
-    actAs(`dee@example.com`, `guest`, [`support`]);
+    actAs(`dee@example.com`, `guest`, [`support/`]);
     expect((await client.agents.seenAll()).agents.map((agent) => [agent.id, agent.seenAt !== undefined])).toEqual([["d1", true]]);
     expect(await seenAt(`ada@example.com`, `owner`, "d1")).toBeUndefined();
     expect(await seenAt(`fay@example.com`, `collaborator`, "d1")).toBeUndefined();
@@ -118,13 +113,13 @@ test("opening a conversation, or marking everything read, moves only the caller'
 // that names one by id applies the same visibility as `get`, whatever its role floor.
 test("a fenced member works inside their fence, and cannot list, read, search into or press on work born outside it", async () => {
     const { client, actAs } = await seeded();
-    actAs(`fay@example.com`, `collaborator`, [`support`]);
+    actAs(`fay@example.com`, `collaborator`, [`support/`]);
     await runAgentTurn(client, { prompt: "mine", conversationId: "f1", isolated: true });
     expect((await client.agents.list()).agents.map((agent) => agent.id)).toEqual(["f1"]);
-    actAs(`fay@example.com`, `collaborator`, [`sales`]);
+    actAs(`fay@example.com`, `collaborator`, [`sales/`]);
     expect((await client.agents.list()).agents).toEqual([]);
 
-    actAs(`fay@example.com`, `maintainer`, [`support`]);
+    actAs(`fay@example.com`, `maintainer`, [`support/`]);
     expect(await client.agents.search({ query: "owner's work" })).toMatchObject({ matches: [] });
     expect(await errorCode(client.agents.toolChildren({ id: "owners", toolId: "t1" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.diff({ id: "owners" }))).toBe("FORBIDDEN");
@@ -138,6 +133,6 @@ test("a fenced member works inside their fence, and cannot list, read, search in
     // The owner archives it; the archive is then partly outside the fenced maintainer's sight, so it is not theirs to empty.
     actAs(`ada@example.com`, `owner`);
     await client.agents.archive({ ids: ["owners"] });
-    actAs(`fay@example.com`, `maintainer`, [`support`]);
+    actAs(`fay@example.com`, `maintainer`, [`support/`]);
     expect(await errorCode(client.agents.purge())).toBe("FORBIDDEN");
 });

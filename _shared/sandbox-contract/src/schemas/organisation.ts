@@ -39,7 +39,7 @@ export type OrgSectionMode = z.infer<typeof OrgSectionModeSchema>;
 
 // THE ORGANISATION'S CEILING: one more limit in every turn of a bound sandbox, the owner's included.
 // Only what means the same in every sandbox: tool shelves, and the AI accounts a turn may
-// run on, by provider (`claude`) or by one provider's account. Connections and areas are each sandbox's own ids, so an
+// run on, by provider (`claude`) or by one provider's account. Connections and folders are each sandbox's own, so an
 // organisation holds those through the profiles it hands out instead.
 export const OrgCeilingSchema = z.object({
     tools: ToolCeilingSchema.optional().describe("The most any turn's tools may be, shelf by shelf. Absent means no limit."),

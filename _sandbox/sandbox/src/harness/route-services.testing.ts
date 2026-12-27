@@ -39,8 +39,7 @@ import { mintedSliceFake } from "../runtimes/minted/minted-provider.testing.js";
 import { memoryPrivacyLeaks, privacySliceFake } from "../privacy/privacy-slice.testing.js";
 import { translatorGatewayFake } from "../agent/providers/translator-gateway.testing.js";
 import { secretsSliceFake } from "../secrets/secrets-slice.testing.js";
-import { memoryConversationGrants } from "../roles/conversation-grants.js";
-import { memoryOwnerGrants } from "../roles/owner-grants.js";
+import { memoryGrants } from "../grants/grants.js";
 import { createDomainEvents } from "../seams/domain-events.js";
 import { sessionsSliceFake } from "../sessions/sessions-slice.testing.js";
 import { createAnnouncer } from "../system/boot/announce.js";
@@ -58,7 +57,7 @@ import { s2sSliceFake } from "../s2s/s2s-slice.testing.js";
 import { depsSliceFake } from "../workspace/deps/deps-slice.testing.js";
 import { workspaceSliceFake } from "../workspace/workspace-slice.testing.js";
 import { fakeHistory } from "./route-fakes.testing.js";
-import { memoryAccessProfiles, memoryAreasStore, memoryRolesStore, memorySettingsStore, memorySshKeyStore } from "./route-stores.testing.js";
+import { memoryAccessProfiles, memoryRolesStore, memorySettingsStore, memorySshKeyStore } from "./route-stores.testing.js";
 import type { SliceFakeContext } from "./slice-fake.testing.js";
 import { createAgentExecutionService } from "../workload/agent-execution.js";
 
@@ -135,11 +134,8 @@ const inertOwnMembers = () =>
         // The audit trail, in memory: what a request recorded is kept on `recorded`, reads are not recorded, and the trail
         // itself reads as empty. A suite asserting on records reads them there.
         audit: inertAudit(),
-        // No conversation widened past its role until a suite answers a grant need; in memory, since every planned
-        // turn reads it.
-        conversationGrants: memoryConversationGrants(),
-        // No line allowed with Always on a command card, in memory for the same reason.
-        ownerGrants: memoryOwnerGrants(),
+        // Nothing allowed until a suite gives a yes; in memory, since every planned turn reads it.
+        grants: memoryGrants(),
         // Inert: archive/discard hard-stop on every press; a route suite has no tmux, processes or browsers to reap.
         reaper: {
             start: () => {},
@@ -233,9 +229,7 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         // No roles by default: an unattended turn reaches no logged-in account, since an unpinned wake is denied
         // rather than waved through. A suite wanting one builds the card and its browser capability.
         roles: memoryRolesStore(),
-        // No areas by default: the unfenced workspace, which is what every member row without them already means.
-        areas: memoryAreasStore(),
-        // No access profiles by default: every planned turn reads them for the areas a role's own fence it to.
+        // No access profiles by default: every planned turn reads them for the folders a role's own fence it to.
         accessProfiles: memoryAccessProfiles(),
         // Not a runner, as a sandbox is until runner mode names its parent: its own words start its own turns
         // (runners/ownership/wake.ts), and no turn mirrors a parent's.

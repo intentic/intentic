@@ -4,11 +4,11 @@ import { shallowReactive } from "vue";
 // A CHANGE THAT SAVES ITSELF, KEPT BY THE APP RATHER THAN BY THE VIEW IT WAS MADE IN. A settings panel that saves as it
 // goes waits a moment before it writes, so a run of clicks is one write; each panel used to keep that moment in a timer
 // of its own, in its own setup, and each did something different with it when the panel went away. The roles page
-// cancelled it, so a switch flipped just before leaving was lost while it still looked flipped; the areas page sent it
+// cancelled it, so a switch flipped just before leaving was lost while it still looked flipped; one page sent it
 // on its way out, and a refusal then landed in a component nobody would draw again; a person's panel marked itself saved
 // before its write was even asked for, and the write could be turned away behind another roster write unheard.
 //
-// So the waiting write lives here, under a key naming what it writes (`roles/<id>`, `areas/<id>`, one person's access),
+// So the waiting write lives here, under a key naming what it writes (`roles/<id>`, one person's access),
 // at module scope: a view's unmount neither cancels nor owns it. Each key waits out its own delay, a newer value
 // replacing the one waiting; a key whose write is on its way holds the next one until that write has landed, then sends
 // only the newest, so two writes for one thing never race and none is turned away. Leaving the page (`pagehide`) sends

@@ -30,16 +30,18 @@ import { identityHue } from "../../../../lib/identityHue";
 import { accessWantHash } from "../../../../models/sandbox/sandboxNav";
 import { presenceActivity, presenceOthers } from "../../../../workbench/presence/usePresence";
 import AiLiteracySettings from "../../ai-literacy/AiLiteracySettings.vue";
-import { ACCESS_WORDS, type AccessDraft, accessWord, draftOf, newPerson } from "../accessGrant";
+import { type AccessDraft, accessOf, draftOf, newPerson } from "../accessGrant";
+import { ACCESS_WORDS, accessWord } from "../answers/accessAnswers";
 import { OPEN_BOUNDS, type PanelBounds, panelBounds, type PeopleManager } from "../person/accessBounds";
 import PersonCard from "../PersonCard.vue";
 import PersonPanel from "../PersonPanel.vue";
+import ServicesSection from "../profiles/ServicesSection.vue";
 import { bringPanelUp } from "../../../../lib/geometry/panelUp";
 import { useRosterWrites } from "./useRosterWrites";
 import { useT } from "@intentic/ui/i18n";
 
-// ACCESS ▸ PEOPLE: who may use this sandbox, what they are told before they start, and who is here now. Whoever manages
-// people (the owner, Full access, or someone given People & access) invites and changes access: each write goes to the
+// ACCESS ▸ PEOPLE: who may use this sandbox, the bots work runs as with nobody watching, what they are told before they
+// start, and who is here now. Whoever manages people (the owner, Full access, or someone given People & access) invites and changes access: each write goes to the
 // enforced daemon roster first, then the platform record and email, with separate errors (useRosterWrites.ts). Failed
 // mail returns the active grant's link. Anyone else sees their own card and who manages people; presence is for everyone.
 
@@ -103,8 +105,8 @@ const orgAdmins = computed(() => grants.value.filter((grant) => grant.org !== un
 const byOrg = (address: string): boolean => grantOf(address)?.org !== undefined;
 
 // What a person's access is as the panel edits it: the daemon's row, or the platform's tier alone for one it never wrote.
-const accessOf = (member: InviteRecord): AccessDraft => draftOf(grantOf(member.email), member.tier);
-const wordOf = (member: InviteRecord): string => ACCESS_WORDS[accessWord(accessOf(member))]();
+const draftFor = (member: InviteRecord): AccessDraft => draftOf(grantOf(member.email), member.tier);
+const wordOf = (member: InviteRecord): string => ACCESS_WORDS[accessWord(accessOf(draftFor(member)))]();
 // What the reader may change of this person: everything for the owner and Full access.
 const boundsOf = (member: InviteRecord): PanelBounds =>
     manager.value === undefined ? OPEN_BOUNDS : panelBounds(manager.value, member.email, grantOf(member.email), member.tier);
@@ -362,7 +364,7 @@ watch(
                         :key="selectedMember.email"
                         :email="selectedMember.email"
                         :pending="selectedMember.status !== `accepted`"
-                        :initial="accessOf(selectedMember)"
+                        :initial="draftFor(selectedMember)"
                         :revision="grantOf(selectedMember.email)?.revision"
                         :busy="busy"
                         :notice="panelNotice"
@@ -374,6 +376,9 @@ watch(
                 </div>
             </Section>
         </div>
+
+        <!-- The bots work runs as when nobody is watching: holders of access as people are, each acting for one of them. -->
+        <ServicesSection />
 
         <!-- Who reads whose conversations, beside who may come in: the house rule for private conversations (AccessConversations). -->
         <AccessConversations />
@@ -408,6 +413,5 @@ watch(
         <RowGroup v-if="canShip" data-setting="access-ai-notice" :label="t(`sandbox.sandboxAccess.aiNotice`)">
             <AiLiteracySettings />
         </RowGroup>
-
     </div>
 </template>

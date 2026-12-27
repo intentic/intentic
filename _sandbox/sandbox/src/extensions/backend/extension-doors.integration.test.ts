@@ -21,7 +21,6 @@ import { workspaceExtensionsRoot } from "../../capabilities/extension-dirs.js";
 import { installedExtensions } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
 import { testConfig } from "../../env.config.testing.js";
-import { memoryAreasStore } from "../../harness/route-stores.testing.js";
 import { services } from "../../harness/route-services.testing.js";
 import { workspacePaths } from "../../workspace/workspace.js";
 import { createExtensionBackend } from "./backend-supervisor.js";
@@ -107,7 +106,7 @@ const crashes = (id: string, enabled = true, keyFromBrowsers = false): Automatio
 });
 
 // The people the authorizer knows: a collaborator fenced to the shop's area, a viewer, and nobody else.
-const INTERN: ProvenCaller = { email: "intern@example.com", tier: "collaborator", areas: ["shop-area"], methods: ["google"] };
+const INTERN: ProvenCaller = { email: "intern@example.com", tier: "collaborator", areas: ["shop/"], methods: ["google"] };
 const VIEWER: ProvenCaller = { email: "viewer@example.com", tier: "viewer", methods: ["google"] };
 const people = new Map([
     ["Bearer intern", INTERN],
@@ -134,7 +133,6 @@ const svc: Services = services({
     config: { ...testConfig, extensionsDir: "", historyRoot: `${root}-history` },
     extensionBackend: backend,
     automations: memoryAutomationsStore([crashes("bugs-1"), crashes("bugs-off", false), crashes("bugs-open", true, true)]),
-    areas: memoryAreasStore([{ id: "shop-area", folders: ["shop"] }]),
     auth: {
         authorize: async (bearer: string) => personOf(`Bearer ${bearer}`),
         authorizeProven: async (proof) => personOf(proof.email),
@@ -336,7 +334,7 @@ describe("the caller on /x", () => {
     const run = (headers: Record<string, string>, conversationId: string, turn: object = {}) =>
         at("agent", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ prompt: "fix the failing build", conversationId, ...turn }) });
 
-    test("a person's areas reach the backend as folders, and no caller's credential does; a forged assertion is replaced", async () => {
+    test("a person's folders reach the backend, and no caller's credential does; a forged assertion is replaced", async () => {
         const forged = mintCallerAssertion({ config: { ...testConfig, connectToken: "elsewhere" } }, "acme.doors", { kind: "person", email: "owner@example.com", tier: "owner" }, undefined);
         const who = await at("x/acme.doors/who", { headers: { authorization: "Bearer intern", [EXTENSION_CALLER_HEADER]: forged } });
         expect(await who.json()).toEqual({
@@ -347,7 +345,7 @@ describe("the caller on /x", () => {
         expect(await panel.json()).toEqual({ caller: { kind: "panel", email: null, tier: null, folders: null, shop: true, bank: true }, credentials: [] });
     });
 
-    test("POST /agent starts the turn as the person who pressed, inside their areas, and refuses every other way of carrying it", async () => {
+    test("POST /agent starts the turn as the person who pressed, inside their folders, and refuses every other way of carrying it", async () => {
         const intern = await assertionFor("Bearer intern");
         const minted = (from: Parameters<typeof mintCallerAssertion>[0], tier: "owner" | "collaborator", mintedAt?: number) =>
             mintCallerAssertion(from, "acme.doors", { kind: "person", email: "intern@example.com", tier }, ["google"], mintedAt);
@@ -375,7 +373,7 @@ describe("the caller on /x", () => {
         await waitFor(
             () =>
                 expect(svc.agents.entry("as-intern")).toMatchObject({
-                    identity: { areas: ["shop-area"], people: ["intern@example.com"], startedBy: "intern@example.com" },
+                    identity: { areas: ["shop/"], people: ["intern@example.com"], startedBy: "intern@example.com" },
                     social: { owner: { email: "intern@example.com" } },
                 }),
             SETTLES,

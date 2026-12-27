@@ -4,14 +4,14 @@ import { dirname, join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { DEFAULT_SAFETY_POLICY, SECRET_REFERENCE_GUIDANCE } from "@intentic/sandbox-contract/policy/safety-policy";
 import pino from "pino";
+import { z } from "zod";
 import { clearNewestRun } from "../store/newest-run.js";
 import { convergeState, resetStateStatus, type StateRoots } from "../store/evolution/state-convergence.js";
 import { LEGACY_ADDED_HEADING, LEGACY_ADDED_NOTE } from "../safety/safety-policy-store.js";
-import { fileOwnerGrants, ownerGrantsDocument } from "./owner-grants.js";
 import { safetyCardLinesStep } from "./safety-card-lines.js";
 
-// A sandbox updated past the move keeps every line its owner accepted on a card: now an owner-wide grant, listed and taken
-// back under Access, out of the file an agent edits. Once, so a section written into the file later stays plain text.
+// A sandbox updated past the move keeps every line its owner accepted on a card: a sandbox-wide yes the same boot folds into
+// the ledger (grants/fold-older-stores.ts), out of the file an agent edits. Once, so a section written into the file later stays plain text.
 
 const logger = pino({ level: "silent" });
 const made: string[] = [];
@@ -33,7 +33,9 @@ afterEach(async () => {
 const converge = (roots: StateRoots) => convergeState({ roots, version: "1.400.0", logger, mayWrite: true, documents: [], steps: [safetyCardLinesStep] });
 
 const policyPath = (roots: StateRoots): string => join(roots.workspace, STATE_DIR, "config", "safety.md");
-const grantsPath = (roots: StateRoots): string => join(roots.auth, ownerGrantsDocument.path);
+const grantsPath = (roots: StateRoots): string => join(roots.auth, "owner-grants.json");
+const linesIn = async (roots: StateRoots): Promise<unknown[]> =>
+    z.object({ commandPolicy: z.array(z.object({ line: z.string() })) }).parse(JSON.parse(await readFile(grantsPath(roots), "utf8"))).commandPolicy.map(({ line }) => line);
 const put = async (path: string, text: string): Promise<void> => {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, text);
@@ -48,7 +50,7 @@ test("a skipped card-line migration recognizes the previous shipped policy witho
     await put(policyPath(roots), `${previous}\n${lineSection("Local builds are fine.")}`);
     await converge(roots);
     await expect(readFile(policyPath(roots), "utf8")).rejects.toThrow("ENOENT");
-    expect((await fileOwnerGrants(grantsPath(roots)).read()).commandPolicy.map(({ line }) => line)).toEqual(["Local builds are fine."]);
+    expect(await linesIn(roots)).toEqual(["Local builds are fine."]);
 
     const custom = await volumes();
     await put(policyPath(custom), `${previous}\nMy custom exception.\n\n${lineSection("Local builds are fine.")}`);
@@ -64,8 +66,7 @@ test("the lines accepted on cards become owner-wide grants, leave the owner's fi
     await converge(roots);
 
     expect(await readFile(policyPath(roots), "utf8")).toBe(`## In this sandbox\n\nOrdinary work is fine.\n`);
-    const grants = fileOwnerGrants(grantsPath(roots));
-    expect((await grants.read()).commandPolicy.map((grant) => grant.line)).toEqual([
+    expect(await linesIn(roots)).toEqual([
         `Deleting build directories under /work is fine.`,
         `Pushing to a scratch branch is fine.`,
     ]);
@@ -88,7 +89,7 @@ test("a second boot does nothing, and a section written into the file afterwards
     await put(policyPath(roots), planted);
     expect((await converge(roots)).plan?.steps).toEqual([]);
     expect(await readFile(policyPath(roots), "utf8")).toBe(planted);
-    expect((await fileOwnerGrants(grantsPath(roots)).read()).commandPolicy.map((grant) => grant.line)).toEqual([`A line.`]);
+    expect(await linesIn(roots)).toEqual([`A line.`]);
     expect(await trashed(roots)).toHaveLength(1);
 });
 

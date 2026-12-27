@@ -5,7 +5,7 @@ import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 
 // The role a conversation started under a project wears when nothing else was chosen: opened in the project and
 // carrying its repository. (Until 2026-11-18 it was fenced to the project too; a fence is access now, an access profile
-// listing the card, which whoever runs people and access sets on Access ▸ Profiles, not something a New agent press may
+// listing the card, which whoever runs people and access sets on Access ▸ Shared access, not something a New agent press may
 // write.) One role per project, made the first time
 // New agent is pressed there and never rewritten after, so what the owner adds to it (accounts, a brief, a model)
 // stays. It is an ordinary role in the roles list: editable, deletable, and the picker can swap it for another.

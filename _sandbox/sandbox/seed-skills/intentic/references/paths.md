@@ -13,9 +13,9 @@
                                      roleSetups, roleRouting, whenAway, turnBreaks, skills, rules…); it names only
                                      what differs from the defaults
 /work/.intentic/config/              connections (capabilities.json), roles.json and roles/<id>/ (each role's
-                                     PROMPT.md and skills/), automations.json, workflows.json, areas.json (the folders
-                                     accesses name), environment.custom.Dockerfile (the approved part of the overlay;
-                                     environment.d/ and environment.Dockerfile hold proposed steps), skills/,
+                                     PROMPT.md and skills/), automations.json, workflows.json, environment.custom.Dockerfile
+                                     (the approved part of the overlay; environment.d/ and environment.Dockerfile hold
+                                     proposed steps), skills/,
                                      approvals/ (items waiting for a yes), extension-enablement.json. TRACKED: in an
                                      isolated turn this is your branch's copy, and a file you write here reaches the
                                      daemon when the turn lands. The live copy is /mnt/intentic-main/.intentic/config/

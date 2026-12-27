@@ -15,7 +15,7 @@ import { roleLimitsRefusal } from "./role-limits.js";
 import { withRepoChecks } from "../../../rules/repo-checks.js";
 import { gatedCapabilities } from "../../../secrets/credential-gating.js";
 import { withinReach } from "../../../secrets/credential-reach.js";
-import { conversationFence } from "../../../areas/area-scope.js";
+import { conversationFence } from "../../../auth/caller-fence.js";
 import type { TurnBriefing } from "../../prompt/turn-briefing.js";
 import { composeWirePrompt } from "../../prompt/turn-preamble.js";
 import { contextShortfall, windowFloorShortfall } from "../../prompt/window/context-budget.js";
@@ -241,7 +241,7 @@ const withheldOf = (
         withheldByGate: gated.map((gate) => gate.subject),
         withheldByReach: hard,
         ...opt("ceiling", facts.accessCeiling),
-        accessFence: conversationFence(facts.areas, facts.entry?.identity),
+        accessFence: conversationFence(facts.entry?.identity),
     };
 };
 
@@ -397,7 +397,7 @@ export const decideTurn = (facts: TurnFacts, input: RoutedTurn, context: TurnCon
     // Then what everything it acts for may use, its role's access included, which no release widens
     // (secrets/credential-reach.ts).
     const reached = withinReach(reachable, facts.reach).kept;
-    const mounts = gatedCapabilities(reached, facts.gates, facts.releases, input.conversationId);
+    const mounts = gatedCapabilities(reached, facts.gates, facts.releases);
     // A child is a whole agent holding shell and write, so spawning needs the delegate shelf and full agency.
     const spawn = context.children !== undefined && mayDelegate(role);
     const prompt = profilePrompt(rolePrompt(role.role, facts.rolePrompt, facts.settings), harnessProfile);

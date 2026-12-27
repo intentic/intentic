@@ -45,15 +45,14 @@ the owner, a turn they started finished) and badges its tray and taskbar icon (S
 
 ## Other people
 
-**Sandbox ▸ Access** (`/sandbox/access`) has six tabs (`?section=`): **People** (`people`), **Bots** (`bots`), **Shared
-access** (`shared`), **Sign-in** (`sign-in`), **Programs** (`programs`), **Allowed** (`allowed`). A member below
-maintainer sees People and Sign-in only.
+**Sandbox ▸ Access** (`/sandbox/access`) has four tabs (`?section=`): **People** (`people`), **Shared access**
+(`shared`), **Ways in** (`ways-in`), **Allowed** (`allowed`). A member below maintainer sees People and Ways in only.
 
 **People** shows everyone as tiles, the owner first, each with what they can do (Can see, Runs agents, Edits, Chats,
 Manages). **Add person** asks for an email address. The person starts read-only (sees the workspace, runs no agents,
 uses no connection or secret) and the invite goes out at once, lasting 7 days, for that address only. Their panel saves
-each change as it is made, with **Resend** and **Remove** in its header. On Simple it asks **Access**, **Shared
-access**, **Agents** and **Folders** and sums the rest up in one line. Advanced shows every answer:
+each change as it is made, with **Resend** and **Remove** in its header. It asks **Access**, **Shared access** and
+**Agents**, then what they reach, a row per kind of thing that opens on its picker. Advanced shows every row:
 
 - **Agents**: Off (they watch), Chat with roles (only the roles that start in their folders, named as folders are
   picked), or Run agents (their work lands only when someone who manages the sandbox lands it).
@@ -64,6 +63,7 @@ access**, **Agents** and **Folders** and sums the rest up in one line. Advanced 
   person who wrote in it may use. Docker, a VPN, a network disk and a local model hold no credential, so they are
   always available.
 - **AI accounts**: all, or only the ones ticked: which model accounts pay for their turns.
+- **Tools** and **Extensions**: the most their conversations' tools may be.
 - **Full access** (managing the sandbox): land work, publish, settings, providers and connections. AI accounts and
   connections stay as pickers under it. It includes a terminal, which can get around every limit, so it is for people
   the owner trusts.
@@ -72,14 +72,16 @@ access**, **Agents** and **Folders** and sums the rest up in one line. Advanced 
 An answer the sandbox would refuse waits in the panel as **Not saved** with the reason. Only the owner adds people or
 changes their access.
 
-**Shared access** is reusable access (say, Interns) that people, bots and roles hold, described by what it does,
-with its own Simple | Advanced. A role's limits can also be edited on the role (`roles-and-models.md`). **Bots** are who
-unattended work runs as (automations, sender rules, contacts and tokens name one in `runAs`), each acting for a person
-and holding a shared access or none. **Sign-in** holds passkeys (they belong to the sandbox and work while
-app.intentic.dev is down), **Require a passkey to open this sandbox** with its recovery codes, the signed-in browsers
-with **Sign out everywhere**, and **Previews** (whether a process preview is open to anyone with its address).
-**Programs** holds API tokens (**New token**) and a count of the other ways in (webhooks, gated chains of steps, CI,
-paired machines). **Allowed** lists what conversations were allowed past their role or folders and the sandbox-wide
+Under the people, **Bots** are who unattended work runs as (automations, sender rules, contacts and tokens name one in
+`runAs`), each acting for a person and holding a shared access or none.
+
+**Shared access** is reusable access (say, Interns) that people, bots and roles hold, asked in the same rows. Whoever
+holds one has what it says now: changing it changes them all, and one that is gone leaves them nothing. A role's limits
+can also be edited on the role (`roles-and-models.md`). **Ways in** holds passkeys (they belong to the sandbox and work
+while app.intentic.dev is down), **Require a passkey to open this sandbox** with its recovery codes, **Previews**
+(whether a process preview is open to anyone with its address), the signed-in browsers with **Sign out everywhere**, API
+tokens (**New token**) and a count of the other ways in (webhooks, gated chains of steps, CI, paired machines).
+**Allowed** lists what conversations were allowed past their role or folders and the sandbox-wide
 yeses, each with Revoke.
 
 Other sandboxes reach this one as contacts, on **Messages ▸ Contacts**, never on Access (the `contacts` skill).

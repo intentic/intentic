@@ -86,7 +86,7 @@ test("out of the jail a link the store holds stays behind, its own files go back
 
 test("a fenced conversation keeps its own store for life and is never moved", async () => {
     const { workspace, history, shared } = await tree();
-    const fenced = { ...owner, identity: { areas: ["support"] } };
+    const fenced = { ...owner, identity: { areas: ["support/"] } };
     expect(claudeStoreOf(workspace, history, fenced)).toBe(sessionsDir(history, owner.id));
     await enterJailStore(workspace, history, fenced);
     await leaveJailStore(workspace, history, fenced);

@@ -112,7 +112,7 @@ lane, under its port, until it stops.
 - The preview proxy forwards the request's Host header (`preview-<repo>-<sandboxId>.<zone>`) unchanged. Dev servers that
   validate hosts must allow it, for Vite (and Astro): `server: { allowedHosts: true }` (or list the host).
   HMR websockets are proxied too.
-- Preview addresses are PUBLIC unless the owner made previews members-only (Sandbox ▸ Access ▸ Sign-in): do not serve secrets on
+- Preview addresses are PUBLIC unless the owner made previews members-only (Sandbox ▸ Access ▸ Ways in): do not serve secrets on
   them. Sharing an app goes through its Share.
 - An operator app is a normal web app: install its own deps in `operator/` (its `package.json`).
 - **Declare `color-scheme` on the page.** The browser draws the scrollbar, the form controls and the canvas

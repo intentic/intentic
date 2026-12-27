@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { createApp } from "../../app.js";
 import { clientFor, errorCode, proven, rejectForbidden } from "../../harness/route-client.testing.js";
 import { services } from "../../harness/route-services.testing.js";
-import { memoryAreasStore } from "../../harness/route-stores.testing.js";
 import { withConversationTrailer } from "../../git-identity.js";
 import { workspacePaths } from "../../workspace/workspace.js";
 import { commitChanges } from "../changes/changes-commits.js";
@@ -93,8 +92,7 @@ test("the branch read keeps the caller's repository fence and rejects invalid sc
     const { work } = setup();
     const daemon = services({
         workspace: workspacePaths(work),
-        areas: memoryAreasStore([{ id: "support", folders: ["support"] }]),
-        auth: { authorize: async () => proven("reader@example.com", "viewer", ["google"], ["support"]), authorizeOwner: rejectForbidden },
+        auth: { authorize: async () => proven("reader@example.com", "viewer", ["google"], ["support/"]), authorizeOwner: rejectForbidden },
     });
     const client = clientFor(createApp(daemon), { bearer: "reader" });
     expect(await errorCode(client.git.branchLandings({ repo: "root", branch: "feature" }))).toBe("FORBIDDEN");

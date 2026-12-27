@@ -71,10 +71,10 @@ const letReach = async (): Promise<void> => {
     if (kept.value?.by !== `role`) {
         return;
     }
-    const { origin: _origin, ...profile } = kept.value.profile;
+    const from = kept.value.profile;
     reachFailure.value = undefined;
     try {
-        await save.mutateAsync(withPhone(profile, phone));
+        await save.mutateAsync({ next: withPhone(from, phone), from });
     } catch (error) {
         reachFailure.value = noticeFrom(error, t(`sandbox.accessProfiles.saveFailed`));
     }

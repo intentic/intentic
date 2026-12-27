@@ -1,15 +1,14 @@
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
-import { type Member, type MembersStore, memberRow } from "../auth/auth.js";
+import type { Member, MembersStore } from "../auth/auth.js";
+import { heldRow, memberRow } from "../auth/members/member-row.js";
 import type { AutomationRecord } from "../automations/automations-store.js";
 import type { RolesStore } from "../roles/roles-store.js";
-import type { AreasStore } from "../areas/areas-store.js";
 import type { SshKeyStore } from "../capabilities/ssh-key-store.js";
 import type { AccessProfile, AccessProfileEntry } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { Service } from "@intentic/sandbox-contract/schemas/services";
-import type { AccessProfiles } from "../auth/principals/access-profiles-store.js";
+import { type AccessProfiles, heldTo } from "../auth/principals/access-profiles-store.js";
 import type { ServicesStore } from "../auth/principals/services-store.js";
 import type { SandboxSettingsStore } from "../settings/settings-store.js";
 import { holdsAt, revisionOf } from "../store/record-revision.js";
@@ -74,12 +73,18 @@ export const memorySettingsStore = (initial: Readonly<Record<string, unknown>> =
 // In-memory services (access/services-store.ts): who unattended work runs as.
 export const memoryServicesStore = (initial: Service[] = []): ServicesStore => {
     let services = [...initial];
+    const upsertAt = async (service: Service, base: string | undefined): Promise<string> => {
+        holdsAt(services.find((existing) => existing.id === service.id), base);
+        services = [...services.filter((existing) => existing.id !== service.id), service];
+        return revisionOf(service);
+    };
     return {
         list: async () => services,
         get: async (id) => services.find((service) => service.id === id),
         upsert: async (service) => {
-            services = [...services.filter((existing) => existing.id !== service.id), service];
+            await upsertAt(service, undefined);
         },
+        upsertAt,
         remove: async (id) => {
             const next = services.filter((service) => service.id !== id);
             const existed = next.length !== services.length;
@@ -93,6 +98,11 @@ export const memoryServicesStore = (initial: Service[] = []): ServicesStore => {
 // policy would bring, which read as read-only and hide a local one with their id.
 export const memoryAccessProfiles = (initial: AccessProfile[] = [], org: AccessProfile[] = []): AccessProfiles => {
     let own = [...initial];
+    const upsertAt = async (profile: AccessProfile, base: string | undefined): Promise<string> => {
+        holdsAt(own.find((existing) => existing.id === profile.id), base);
+        own = [...own.filter((existing) => existing.id !== profile.id), profile];
+        return revisionOf(profile);
+    };
     const list = async (): Promise<AccessProfileEntry[]> => {
         const held = new Set(org.map((profile) => profile.id));
         return [
@@ -104,7 +114,11 @@ export const memoryAccessProfiles = (initial: AccessProfile[] = [], org: AccessP
         list,
         get: async (id) => (await list()).find((profile) => profile.id === id),
         upsert: async (profile) => {
-            own = [...own.filter((existing) => existing.id !== profile.id), profile];
+            await upsertAt(profile, undefined);
+        },
+        upsertAt,
+        holdRole: async (role, id) => {
+            own = own.map((profile) => heldTo(profile, role, profile.id === id));
         },
         remove: async (id) => {
             const next = own.filter((profile) => profile.id !== id);
@@ -115,39 +129,20 @@ export const memoryAccessProfiles = (initial: AccessProfile[] = [], org: AccessP
     };
 };
 
-// An in-memory area manifest. Empty by default, which is the unfenced workspace: every member row is written without
-// areas, so every caller reaches the whole tree exactly as before areas existed.
-export const memoryAreasStore = (initial: Area[] = []): AreasStore => {
-    let areas = [...initial];
-    const upsertAt = async (area: Area, base: string | undefined): Promise<string> => {
-        holdsAt(areas.find((existing) => existing.id === area.id), base);
-        areas = [...areas.filter((existing) => existing.id !== area.id), area];
-        return revisionOf(area);
-    };
-    return {
-        list: async () => areas,
-        get: async (id) => areas.find((area) => area.id === id),
-        upsert: async (area) => {
-            await upsertAt(area, undefined);
-        },
-        upsertAt,
-        remove: async (id) => {
-            const next = areas.filter((area) => area.id !== id);
-            const existed = next.length !== areas.length;
-            areas = next;
-            return existed;
-        },
-    };
-};
-
-// An in-memory roster, the identities allowed besides the owner and what each was granted, without the fs.
-export const memoryMembersStore = (initial: Member[] = []): MembersStore => {
+// An in-memory roster, the identities allowed besides the owner and what each was granted, without the fs. `profiles` is
+// what rows holding a shared access are read through, as the file's are.
+export const memoryMembersStore = (initial: Member[] = [], profiles?: Pick<AccessProfiles, "list">): MembersStore => {
     let members = [...initial];
+    const list = async (): Promise<Member[]> => {
+        const named = await profiles?.list();
+        return named === undefined ? members : members.map((member) => heldRow(member, named));
+    };
     return {
-        list: async () => members,
+        list,
         add: async (email, grant, base) => {
-            holdsAt(members.find((member) => member.email === email), base);
-            members = [...members.filter((member) => member.email !== email), memberRow(email, grant)];
+            const previous = (await list()).find((member) => member.email === email);
+            holdsAt(previous, base);
+            members = [...members.filter((member) => member.email !== email), memberRow(email, grant, previous)];
         },
         remove: async (email) => {
             members = members.filter((member) => member.email !== email);

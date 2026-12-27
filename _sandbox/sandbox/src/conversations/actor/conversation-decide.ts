@@ -83,7 +83,7 @@ export interface BeginTurn {
     readonly startedBy?: string; // Who asked for this turn, as the daemon verified it.
     readonly typed?: "sent"; // A person wrote its words and sent them here themselves (turn-placement.ts personSent).
     readonly owner?: Pick<SessionOwner, "email" | "name">; // The member the conversation belongs to when this turn opens it.
-    readonly areas?: readonly string[]; // The fence that member holds, as area ids.
+    readonly areas?: readonly string[]; // The folders that member is kept to.
     readonly checkoutPaths?: readonly string[];
     readonly runAs?: string; // The service this turn acts as, latched into the conversation's `services`.
     readonly forkedFrom?: ForkedFrom;

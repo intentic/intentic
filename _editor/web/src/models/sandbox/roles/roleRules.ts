@@ -2,7 +2,7 @@ import type { Role, TurnBriefingNoteId } from "@intentic/sandbox-contract/schema
 
 // Rules shared by both role-card surfaces (the full editor and the workspace tree's quick panel): the id a name
 // becomes, what is worth committing, and folder membership. Pure functions, independent of useRoles. What a role
-// may reach is not here: it is an access profile listing the card (Access ▸ Profiles).
+// may reach is not here: it is an access profile listing the card (Access ▸ Shared access).
 
 // The id is derived from the name once, at creation, then frozen: automations pin to it, and renaming the label
 // later does not change it.

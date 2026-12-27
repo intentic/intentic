@@ -49,7 +49,7 @@ import { linkTaskStatusMark, waitForLinkTaskStatus, wakeLinkTaskStatus } from ".
 //   account unless their role carries one, waiting for the owner first when they say so.
 // - A person's contact's (`TaskOrigin.person`) is that person's work, held to what they may do here. `owner` is them, so
 //   the conversation latches them among its people (identity-latch.ts) and their credential reach and model accounts apply;
-//   it is fenced to their areas, and lands by their own rule (auth/operator.ts callerLands). No role and no service: there
+//   it is fenced to their folders, and lands by their own rule (auth/operator.ts callerLands). No role and no service: there
 //   is no program, only a person working in a sandbox they are already in, so nothing waits for the owner either, and a card
 //   it raises waits for them. It is still drawn as a program's words (`<sandbox> for <person>`): an agent wrote the task,
 //   not the person typing here.
@@ -239,7 +239,7 @@ const turnOf = (
     ...ownedBy(link.person),
 });
 
-// A person's task: theirs, inside their areas, landing by itself only for one who may land here.
+// A person's task: theirs, inside their folders, landing by itself only for one who may land here.
 const ownedBy = (person: TaskOrigin["person"]): Partial<Pick<TurnInput, "owner" | "areas" | "conversationAutoLand">> =>
     person === undefined
         ? {}

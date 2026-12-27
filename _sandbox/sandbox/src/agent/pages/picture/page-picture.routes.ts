@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
 import type { Context } from "hono";
 import type { AppEnv } from "../../../app-env.js";
-import { callerFence } from "../../../areas/area-scope.js";
+import { callerFence } from "../../../auth/caller-fence.js";
 import type { Services } from "../../../composition.js";
 import { defineRawRoutes } from "../../../http/raw-route-server.js";
 import { scopedFileTarget } from "../../../workspace/files/workspace-bytes.routes.js";
@@ -12,7 +12,7 @@ import { isPagePictureSize, pagePicture } from "./page-picture.js";
 // query names (`agent`, or `branch` with `repo`) as the workspace's own byte routes read a file. Not an error route: a
 // page with nothing to draw answers 404 and the chat keeps the glyph it was already showing.
 
-export type PagePictureRoutesDeps = Pick<Services, "workspaceScope" | "areas" | "agents" | "workspace">;
+export type PagePictureRoutesDeps = Pick<Services, "workspaceScope" | "agents" | "workspace">;
 
 const isWebPage = (path: string): boolean => /\.x?html?$/iu.test(path);
 
@@ -27,7 +27,7 @@ const servePagePicture =
         }
         // A page carries whatever files it names from anywhere in the workspace, so somebody held to some folders of it is
         // told there is none rather than shown what lies outside them.
-        if (callerFence(await services.areas.list(), c.get("identity")) !== undefined) {
+        if (callerFence(c.get("identity")) !== undefined) {
             return c.json({ error: "not found" }, 404);
         }
         const scoped = await scopedFileTarget(services, path, c);

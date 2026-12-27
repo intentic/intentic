@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { entryId } from "./internal.js";
 import {
+    AccessFoldersSchema,
     type AgentAccess,
     AgentAccessSchema,
     assistantRoleOf,
@@ -13,6 +14,7 @@ import {
     memberRunsCommands,
 } from "./members.js";
 import { GrantedTierSchema, withLegacyTier } from "./shared.js";
+import { RevisionSchema, SavedSchema, STALE_WRITE } from "./revisions.js";
 import { ToolCeilingSchema } from "./tool-ceiling.js";
 
 // AN ACCESS PROFILE: every limit there is, named and reusable. One shape serves every
@@ -21,7 +23,7 @@ import { ToolCeilingSchema } from "./tool-ceiling.js";
 // the marketing bot and the Reviewer card can be pointed at the same thing, and widening what all three may spend is one
 // edit. The card-to-profile link lives here, off the workspace, rather than on the card in the tracked roles.json:
 // a conversation that could edit the file bounding it would be held to nothing.
-// Every answer means what the same field on a roster row means (schemas/members.ts), absent included: absent areas is
+// Every answer means what the same field on a roster row means (schemas/members.ts), absent included: absent `areas` is
 // the whole workspace, absent credentials every one, absent AI accounts every one, absent tools no limit. `agents`,
 // `edit`, `lands` and `assistants` are a person's answers and mean nothing for a service or a card, which drive no
 // editor.
@@ -31,11 +33,9 @@ export const AccessProfileSchema = z.object({
     id: entryId.describe("The profile's id, the name a roster row or a service points at."),
     label: z.string().max(60).optional().describe("What to call it on screen. Absent falls back to the id."),
     brief: z.string().max(200).optional().describe("What this access is for, in one line, so whoever grants it can tell what they are handing over."),
-    areas: z
-        .array(z.string().min(1))
-        .max(20)
-        .optional()
-        .describe("The areas its holders see and their agents work in. Absent means the whole workspace."),
+    areas: AccessFoldersSchema.optional().describe(
+        "The folders its holders see and their agents work in, each workspace-relative and ending in `/`. Absent means the whole workspace.",
+    ),
     agents: AgentAccessSchema.optional().describe(
         "For a person: whether their conversations run agents (off, chat, run, home). Absent means run. A service ignores it.",
     ),
@@ -57,7 +57,7 @@ export const AccessProfileSchema = z.object({
         .array(entryId)
         .max(50)
         .optional()
-        .describe("For a guest who chats: which assistants working in their areas they may talk to; absent means every one that works there. For a home-only person: the one role their assistant wears; absent means an assistant of their own."),
+        .describe("For a guest who chats: which assistants working in their folders they may talk to; absent means every one that works there. For a home-only person: the one role their assistant wears; absent means an assistant of their own."),
     // Added 2026-11-18, optional: the limits a card held on itself (its shelves, connector lists and folders) moved here.
     roles: z
         .array(entryId)
@@ -74,8 +74,19 @@ export type AccessProfile = z.infer<typeof AccessProfileSchema>;
 export const AccessProfileOriginSchema = z.enum(["sandbox", "org"]);
 export type AccessProfileOrigin = z.infer<typeof AccessProfileOriginSchema>;
 
+// Who a profile holds: a person whose row names it, a service that does, a role card it lists.
+export const AccessHolderSchema = z.object({
+    kind: z.enum(["person", "bot", "role"]),
+    id: z.string().describe("Their address, or the service's or the card's id."),
+    name: z.string().describe("What to call them on screen."),
+});
+export type AccessHolder = z.infer<typeof AccessHolderSchema>;
+
 export const AccessProfileEntrySchema = AccessProfileSchema.extend({
     origin: AccessProfileOriginSchema.describe("The sandbox's own, or the organisation's, which nobody here can change."),
+    // Added 2026-12-27, both optional: a daemon from before names neither.
+    holders: z.array(AccessHolderSchema).optional().describe("Everyone it holds: people, then services, then role cards."),
+    revision: RevisionSchema.optional().describe("The revision it is stored at: a save made from this copy names it. Absent from a sandbox that keeps none."),
 });
 export type AccessProfileEntry = z.infer<typeof AccessProfileEntrySchema>;
 
@@ -86,15 +97,37 @@ export type AccessProfilesList = z.infer<typeof AccessProfilesListSchema>;
 
 export const AccessProfileIdParamSchema = z.object({ id: entryId.describe("Which profile.") });
 
-// What a profile save answers: each person holding it, with the tier their rewritten row now makes, so the editor can
-// bring the platform's copy of their tier along (the daemon only enforces its own).
+// A save of the whole profile (schemas/revisions.ts): the profile, and the revision of it the save was made from.
+export const AccessProfileWriteSchema = AccessProfileSchema.extend({
+    revision: RevisionSchema.optional().describe(
+        "The revision this save was made from (`accessProfiles.list`). When the profile has moved since, nothing is written and the refusal carries it as it now stands. Leave it out to write it whatever it holds.",
+    ),
+});
+export type AccessProfileWrite = z.infer<typeof AccessProfileWriteSchema>;
+
+// What a save made from a profile that has moved since is refused with (409): the profile now, or none once removed.
+export const AccessProfileConflictSchema = z.object({
+    reason: z.literal(STALE_WRITE),
+    current: AccessProfileSchema.extend({ revision: RevisionSchema })
+        .optional()
+        .describe("The profile as it is stored now, at its revision: move the change onto it and save again. Absent when it has been removed since."),
+});
+
+// Which of the sandbox's own profiles holds a role card: that one and no other, or none. One write, so a card is never
+// left on none between two.
+export const AccessProfileHoldSchema = z.object({
+    role: entryId.describe("The role card."),
+    profile: entryId.optional().describe("The profile to hold it to, taking it off every other of the sandbox's own. Absent holds it to none of them."),
+});
+
+// What a profile save answers: each person holding it, with the tier it now makes for them, so the editor can bring the
+// platform's copy of their tier along (the daemon reads the profile itself).
 export const AccessProfileHolderSchema = z.object({
     email: z.string().describe("Who holds it, lowercased."),
     tier: GrantedTierSchema.exclude(["maintainer"]).describe("The tier the profile makes for them now."),
 });
-export const AccessProfileSavedSchema = z.object({
-    ok: z.literal(true),
-    holders: z.array(withLegacyTier(AccessProfileHolderSchema)).describe("The people whose rows were rewritten, with the tier each now holds."),
+export const AccessProfileSavedSchema = SavedSchema.extend({
+    holders: z.array(withLegacyTier(AccessProfileHolderSchema)).describe("The people holding it, with the tier each now has."),
 });
 export type AccessProfileSaved = z.infer<typeof AccessProfileSavedSchema>;
 

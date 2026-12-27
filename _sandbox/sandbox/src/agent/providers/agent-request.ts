@@ -365,7 +365,7 @@ export interface TurnHooks {
     readonly steered?: () => boolean;
     // Takes the permission a card restored after a restart already granted for this tool, once.
     readonly restoredGrant?: (toolName: string) => { readonly always: boolean } | undefined;
-    // "Don't ask again for <tool>", kept among the conversation's grants (roles/conversation-grants.ts `tools`), for a runtime
+    // "Don't ask again for <tool>", kept among the yeses (grants/grants.ts `tool`), for a runtime
     // that keeps no such yes itself. Absent on a turn of no conversation.
     readonly toolGrants?: {
         readonly allowed: (toolName: string) => Promise<boolean>;

@@ -9,7 +9,6 @@ import { StatePlanSchema } from "@intentic/sandbox-contract/schemas/state-plan";
 import { membersDocument } from "./auth/auth.js";
 import { passkeysDocument } from "./auth/passkeys/passkey-store.js";
 import { heldWakesDocument } from "./automations/held-wakes-store.js";
-import { ownerGrantsDocument } from "./roles/owner-grants.js";
 import { authRootOf } from "./state-paths.js";
 import { conversionDigest, engineEpoch } from "./store/evolution/documents.js";
 import { stateDocuments, stateSteps } from "./bootstrap/state-registry.js";
@@ -54,7 +53,7 @@ test("prints one plan line naming its format, conversion set and verdict, and wr
     // or roster planted in the workspace later from being brought over (held-wakes-store.ts, identity-off-workspace.ts),
     // and the empty owner-wide grants file, which keeps a card-lines section written into safety.md later from being
     // promoted into grants (safety-card-lines.ts). Paths under the workspace print relative to it.
-    const ownerGrants = relative(workspace, join(authRootOf({ agentAuthDir: "", workspaceRoot: workspace }), ownerGrantsDocument.path));
+    const ownerGrants = relative(workspace, join(authRootOf({ agentAuthDir: "", workspaceRoot: workspace }), "owner-grants.json"));
     expect(line).toEqual({
         plan: 1,
         version,
@@ -68,7 +67,7 @@ test("prints one plan line naming its format, conversion set and verdict, and wr
             { document: "held-wakes-off-workspace", change: `starts ${heldWakesDocument.path} on the history volume with nothing held` },
             { document: "identity-off-workspace", change: `starts ${membersDocument.path} on the history volume with nobody on it` },
             { document: "passkeys-off-workspace", change: `starts ${passkeysDocument.path} on the history volume with no passkey in it` },
-            { document: "safety-card-lines-to-owner-grants", change: `starts ${ownerGrantsDocument.path} with no line in it` },
+            { document: "safety-card-lines-to-owner-grants", change: "starts owner-grants.json with no line in it" },
         ],
         converts: [],
         files: [

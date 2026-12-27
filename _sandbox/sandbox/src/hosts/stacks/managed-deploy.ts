@@ -6,10 +6,11 @@ import { parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
 import { ORPCError } from "@orpc/server";
 import type { Services } from "../../composition.js";
 import { fetchTracked } from "../../git/remote/follow-upstream.js";
+import type { Grants } from "../../grants/grants.js";
 import { opt } from "../../opt.js";
 import type { SecretMarks } from "../../secrets/marks/secret-marks.js";
 import { DETAIL_MAX, type SecretUse } from "../../secrets/secret-uses.js";
-import type { StackGrantsStore } from "../../secrets/stack-grants/stack-grants.js";
+import { stackGrantFor } from "../../secrets/stack-grants/stack-grants.js";
 import { committedStack, exactCommit, repoFolder, stackAtCommit } from "./device-stack-bundle.js";
 import { deployManagedStack, deviceStacks, type ManagedStackFields, managedStackClient, type StackServices } from "./device-stacks.js";
 import { listedNames, maskedText, renderManaged, type RenderSources, secretNamesOf } from "./managed-render.js";
@@ -32,7 +33,7 @@ import { listedNames, maskedText, renderManaged, type RenderSources, secretNames
 
 export interface ManagedDeployDeps {
     readonly device: StackServices;
-    readonly grants: Pick<StackGrantsStore, "forStack">;
+    readonly grants: Pick<Grants, "read">;
     readonly secrets: RenderSources;
     readonly marks: SecretMarks;
     readonly uses: { readonly record: (use: SecretUse) => Promise<void> };
@@ -57,7 +58,7 @@ const refuseUngranted = async (deps: ManagedDeployDeps, input: DeviceStackManage
     }
     let granted: readonly string[];
     try {
-        granted = (await deps.grants.forStack({ repo: input.repo, stack: input.name, device }))?.secrets ?? [];
+        granted = (await stackGrantFor(deps.grants, { repo: input.repo, stack: input.name, device }))?.secrets ?? [];
     } catch (error) {
         throw new ORPCError("INTERNAL_SERVER_ERROR", { message: `This sandbox's stack grants could not be read (${errorMessage(error)}): nothing is filled until they can.` });
     }
@@ -178,7 +179,7 @@ const fetchRemoteOf =
 // The managed deploy as the route composes it, over the daemon's own stores.
 export const managedDeployDeps = (services: Services): ManagedDeployDeps => ({
     device: services,
-    grants: services.stackGrants,
+    grants: services.grants,
     secrets: secretSources(services),
     marks: services.secretMarks,
     uses: services.secretUses,

@@ -1,7 +1,7 @@
 import type { CredentialGate as GatePolicy } from "@intentic/sandbox-contract/schemas/secrets";
 import { createCredentialGate, type CredentialCheck, type CredentialGateDeps } from "./credential-gate.js";
 import type { CredentialGatesStore } from "../credential-gates.js";
-import { createCredentialGrants } from "../credential-grants.js";
+import { type Grants, memoryGrants } from "../../grants/grants.js";
 import { ASKED_IN, type AskHarness, askHarness, noTo, personGateCases, raisedCard, yesTo } from "../../guard/person-gate.testing.js";
 import { askAnswered } from "../../conversations/asks/ask-calls.js";
 import { opt } from "../../opt.js";
@@ -36,15 +36,17 @@ const memoryGates = (gates: readonly GatePolicy[], broken = false): CredentialGa
     forCapability: async () => undefined,
 });
 
+const HELD = { kind: "release", what: "DATABASE_URL" } as const;
+
 interface Fake {
     readonly deps: CredentialGateDeps;
     readonly h: AskHarness;
-    readonly grants: ReturnType<typeof createCredentialGrants>;
+    readonly grants: Grants;
 }
 
 const fake = (gates: readonly GatePolicy[], over: Partial<CredentialGateDeps> = {}, broken = false): Fake => {
-    const grants = createCredentialGrants();
-    const h = askHarness({ answered: (need, outcome) => askAnswered(unstubbed<Parameters<typeof askAnswered>[0]>("services", { credentialGrants: grants }), need, outcome) });
+    const grants = memoryGrants();
+    const h = askHarness({ answered: (need, outcome) => askAnswered(unstubbed<Parameters<typeof askAnswered>[0]>("services", { grants }), need, outcome) });
     return { deps: { ...h.deps, gates: memoryGates(gates, broken), grants, ...over }, h, grants };
 };
 
@@ -97,11 +99,11 @@ it("records a conversation-scoped release, so the next use of the same subject a
     const pending = gate.check(asked());
     await answerCard(h, true);
     await pending;
-    expect(grants.has(ASKED_IN, "DATABASE_URL")).toEqual({ approvedBy: "bob@corp.com", at: expect.any(Number) });
+    expect(grants.held({ ...HELD, conversationId: ASKED_IN })?.by).toBe("bob@corp.com");
     expect(await gate.check(asked())).toEqual({ allow: true, approvedBy: "bob@corp.com" });
     expect(h.raised()).toHaveLength(1);
     // Held for that conversation alone.
-    expect(grants.has("conv-2", "DATABASE_URL")).toBeUndefined();
+    expect(grants.held({ ...HELD, conversationId: "conv-2" })).toBeUndefined();
 });
 
 it("a per-use release covers that use only: it records no grant, so the next use asks again", async () => {
@@ -110,7 +112,7 @@ it("a per-use release covers that use only: it records no grant, so the next use
     const first = gate.check(asked());
     await answerCard(h, true);
     await first;
-    expect(grants.has(ASKED_IN, "DATABASE_URL")).toBeUndefined();
+    expect(grants.held({ ...HELD, conversationId: ASKED_IN })).toBeUndefined();
     const second = gate.check(asked());
     await answerCard(h, true, 1);
     expect(await second).toEqual({ allow: true, approvedBy: "bob@corp.com" });
@@ -128,7 +130,7 @@ it("refuses a policy it cannot read, rather than treating it as nothing gated", 
 describe("the release card", () => {
     const h = askHarness();
     beforeEach(() => h.reset());
-    const gate = createCredentialGate({ ...h.deps, gates: memoryGates([policy()]), grants: createCredentialGrants() });
+    const gate = createCredentialGate({ ...h.deps, gates: memoryGates([policy()]), grants: memoryGrants() });
     personGateCases({
         harness: h,
         call: (signal) => gate.check(asked(opt("signal", signal))),

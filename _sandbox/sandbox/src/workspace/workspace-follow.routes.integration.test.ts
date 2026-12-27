@@ -6,7 +6,6 @@ import type { Services } from "../composition.js";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import { conversationEntry, isolatedAgent } from "../conversations/registry/agents-store.testing.js";
 import { errorCode, proven } from "../harness/route-client.testing.js";
-import { memoryAreasStore } from "../harness/route-stores.testing.js";
 import { createLogger } from "../logger.js";
 import { diskTree } from "./disk-tree.testing.js";
 import { checkoutFollow, closeCheckoutFollow, FOLLOW_LEASE_MS } from "./watch/checkout-follow.js";
@@ -23,8 +22,7 @@ let worktrees: string;
 const routesOver = (entries: readonly PersistedAgent[]) => {
     const main = join(base, "work");
     return createWorkspaceFollowRoutes(
-        unstubbed<Pick<Services, "areas" | "agents" | "workspaceScope" | "logger">>("services", {
-            areas: memoryAreasStore([{ id: "support", folders: ["support"] }]),
+        unstubbed<Pick<Services, "agents" | "workspaceScope" | "logger">>("services", {
             agents: unstubbed<Services["agents"]>("agents", { entry: (id) => entries.find((entry) => entry.id === id) }),
             workspaceScope: unstubbed<Services["workspaceScope"]>("workspaceScope", {
                 main,
@@ -74,8 +72,8 @@ test("a caller who may not see the conversation may not follow its files, and an
 });
 
 test("paths outside the caller's fence, or climbing out of the copy, are left out", async () => {
-    const routes = routesOver([isolatedAgent([], { id: "c-1", identity: { areas: ["support"] } })]);
-    const fenced = as(proven("fay@example.com", "collaborator", ["google"], ["support"]));
+    const routes = routesOver([isolatedAgent([], { id: "c-1", identity: { areas: ["support/"] } })]);
+    const fenced = as(proven("fay@example.com", "collaborator", ["google"], ["support/"]));
     await call(routes.followCheckout, { agent: "c-1", paths: ["docs/a.md", "support/b.md", "../../etc/passwd"] }, { context: fenced });
     expect(checkoutFollow().watched()).toBe(1);
 });

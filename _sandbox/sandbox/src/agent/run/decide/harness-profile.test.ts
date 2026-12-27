@@ -5,7 +5,6 @@ import { type Capability, CapabilitySchema } from "@intentic/sandbox-contract/sc
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { ROLE_NOTE_HEADER, turnRole } from "../../../roles/roles.js";
-import { createCredentialGrants } from "../../../secrets/credential-grants.js";
 import { REACH_ALL } from "../../../secrets/credential-reach.js";
 import { CONTEXT_NOTE_TITLE, LANDING_CHECKS_NOTE_TITLE } from "../../../sessions/vocabulary/prompt-envelope.js";
 import { type CatalogSkill, SKILL_CATALOG_NOTE_TITLE } from "../../../store/loaded-skills.js";
@@ -110,13 +109,12 @@ const FACTS: AdmittedTurnFacts = {
     installed: INSTALLED,
     setup: [],
     roles: [poster],
-    areas: [],
     profiles: [],
     harness: {},
     skillCatalog: { workspace: SKILLS, builtIn: [], kits: {} },
     contextNote: CONTEXT_NOTE,
     gates: [],
-    releases: createCredentialGrants(),
+    releases: new Set(),
     reach: REACH_ALL,
     accessReach: REACH_ALL,
     ceiling: undefined,

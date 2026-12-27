@@ -27,7 +27,7 @@ const everything: PersistedAgent = {
     identity: {
         origin: { automationId: "visitor-chat", provider: "webchat" },
         startedBy: "ania@example.com",
-        areas: ["finance"],
+        areas: ["finance/"],
         startIn: "apps/web",
         actsAs: "reviewer",
         forkedFrom: { conversationId: "source-1", index: 4, files: "then" },

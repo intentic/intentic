@@ -150,7 +150,7 @@ const telling = async (extra: Partial<Automation>, { turns = fakeTurns(), ...set
         // A sandbox its owner shares with Sam, who talks to an assistant and nothing else here.
         auth: unstubbed<NonNullable<Services["auth"]>>("auth", {}),
         ownerEmail: async () => "owner@example.com",
-        members: unstubbed<Services["members"]>("members", { list: async () => [{ email: "sam@example.com", tier: "guest", agents: "home", areas: ["games"] }] }),
+        members: unstubbed<Services["members"]>("members", { list: async () => [{ email: "sam@example.com", tier: "guest", agents: "home", areas: ["games/"] }] }),
         sealHouse: unstubbed<Services["sealHouse"]>("sealHouse", { read: async () => ({ mode: "private", people: {} }) as unknown as Awaited<ReturnType<Services["sealHouse"]["read"]>> }),
         orgPolicy: unstubbed<Services["orgPolicy"]>("orgPolicy", { current: async () => undefined }),
     });
@@ -225,7 +225,7 @@ test("an assistant nobody has opened yet is opened as its person's own: theirs, 
             home: true,
             isolated: true,
             owner: { email: "sam@example.com" },
-            areas: ["games"],
+            areas: ["games/"],
             speaker: { kind: "sandbox", source: "automation:told" },
             outsideWake: "phone",
             seal: { readers: [{ email: "sam@example.com" }] },

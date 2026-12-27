@@ -1,3 +1,4 @@
+import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { AgentAccess, CredentialReach, EditScope, ManageRight } from "@intentic/sandbox-contract/schemas/members";
 import { type ToolCeiling, ToolCeilingSchema } from "@intentic/sandbox-contract/schemas/tool-ceiling";
 import { entryId } from "@intentic/sandbox-contract/schemas/internal";
@@ -25,7 +26,7 @@ import { ManifestUnreadableError } from "../store/json-file.js";
 import { openDocument } from "../store/open-document.js";
 import { holdsAt } from "../store/record-revision.js";
 import { tokenEquals } from "./token-equals.js";
-import { memberRow } from "./members/member-row.js";
+import { heldRow, memberRow } from "./members/member-row.js";
 import { memberCaller, sameEmail } from "./members/member-caller.js";
 import type { DeviceKey } from "@intentic/sandbox-contract/policy/session-proof";
 import type { Presented, SessionProofs } from "./proofs/session-proof.js";
@@ -133,15 +134,15 @@ export const fileOwnerStore = (path: string): OwnerStore => {
 
 // The additional authorized identities beyond the owner and the tier each was granted, stored as
 // {members:[{email,tier,areas?}]} (`role` until 2026-11-18, renamed on read).
-// The owner is never listed here; the daemon enforces shared access, the platform only mirrors these grants. Areas
+// The owner is never listed here; the daemon enforces shared access, the platform only mirrors these grants. Folders
 // are the daemon's alone: what of this workspace a person reaches is a fact about this workspace's folders, never
 // mirrored.
 export interface Member {
     readonly email: string;
     // The tier the rest of the row makes (sandbox-contract `tierOf`), kept in step by every write.
     readonly tier: GrantedTier;
-    // Area ids fencing what of the workspace this person reaches, and with it which role cards they may wear
-    // (roles/role-reach.ts). Absent means the whole workspace; empty means nothing at all. Never absent on a
+    // The folders of the workspace this person reaches (sandbox-contract `accessFolder`), and with them which role cards
+    // they may wear (roles/role-reach.ts). Absent means the whole workspace; empty means nothing at all. Never absent on a
     // guest row.
     readonly areas?: readonly string[];
     // Whether their conversations run agents, and where they change files by hand; absent, what the tier meant
@@ -162,11 +163,10 @@ export interface Member {
     readonly aiAccounts?: readonly string[];
     // The most their conversations' tools may be (access/principal-chain.ts). Absent is no limit; never on a maintainer.
     readonly tools?: ToolCeiling;
-    // A chatting guest's assistants, by role id, inside the ones their areas hold (roles/role-reach.ts).
-    // Absent is every one their areas hold.
+    // A chatting guest's assistants, by role id, inside the ones their folders hold (roles/role-reach.ts).
+    // Absent is every one their folders hold.
     readonly assistants?: readonly string[];
-    // The access profile the answers above were written from; saving that profile writes
-    // them again. Absent is answers of the row's own.
+    // The access profile the answers above are read from. Absent is answers of the row's own.
     readonly profile?: string;
     // The parts of the sandbox they run besides their own work (sandbox-contract `ManageRightSchema`). Absent is none;
     // never on a maintainer, who runs every part, nor on a guest.
@@ -190,7 +190,7 @@ export interface MemberGrant {
     readonly aiAccounts?: readonly string[] | "all" | undefined;
     readonly tools?: ToolCeiling | "all" | undefined;
     readonly assistants?: readonly string[] | "all" | undefined;
-    // The profile these answers were written from; absent unlinks the row (sandbox-contract MemberGrantSchema).
+    // The profile whose answers these are; absent unlinks the row (sandbox-contract MemberGrantSchema).
     readonly profile?: string | undefined;
     // The rights to write; absent keeps the row's (sandbox-contract MemberGrantSchema).
     readonly manages?: readonly ManageRight[] | undefined;
@@ -198,18 +198,18 @@ export interface MemberGrant {
 
 export interface MembersStore {
     list(): Promise<Member[]>;
-    // Upsert: granting an email that already holds access re-grades its tier, and replaces its areas. With `base`, only
+    // Upsert: granting an email that already holds access re-grades its tier, and replaces its folders. With `base`, only
     // while their row is still at that revision (store/record-revision.ts), checked in the same update as the write.
     add(email: string, grant: MemberGrant, base?: string): Promise<void>;
     remove(email: string): Promise<void>;
 }
 
-// Areas ride on any row, since where a person may look is a question independent of what they may do there — except
+// Folders ride on any row, since where a person may look is a question independent of what they may do there — except
 // on a writer and on a guest, where they ARE the question: a writer's fence is the folders it may change, and a guest's
 // is the only thing deciding which cards it may speak through.
 // Both refusals are enforced here rather than only at the route, because the roster file is hand-editable: a malformed
 // row is skipped by the store, so a fenceless writer or guest row costs that person their access instead of handing
-// them the unfenced workspace — and every card in it — their absent area list would otherwise resolve to.
+// them the unfenced workspace — and every card in it — their absent folder list would otherwise resolve to.
 const MemberSchema = z
     .object({
         email: z.string(),
@@ -226,7 +226,7 @@ const MemberSchema = z
         edit: EditScopeSchema.optional(),
         // Added 2026-10-22, optional: a row written before it is nobody whose work lands by itself.
         lands: z.literal(true).optional(),
-        // Added 2026-10-26, optional: a row written before them has no tool ceiling, every assistant its areas hold, and
+        // Added 2026-10-26, optional: a row written before them has no tool ceiling, every assistant its folders hold, and
         // answers of its own.
         tools: ToolCeilingSchema.optional(),
         assistants: z.array(entryId).optional(),
@@ -259,7 +259,9 @@ export { memberRow };
 // One malformed entry is skipped so the rest keep access; a file that isn't a members file at all reads as nobody, and
 // is refused rather than set aside by a grant or a removal (ManifestUnreadableError), since replacing it would drop
 // every other member's access for good.
-export const fileMembersStore = (path: string): MembersStore => {
+// `profiles` is what the rows holding a shared access are read through (member-row.ts `heldRow`), a write's revision and
+// the answers it keeps included; without it (a caller that only takes people off), rows read as stored.
+export const fileMembersStore = (path: string, profiles?: { readonly list: () => Promise<readonly AccessProfile[]> }): MembersStore => {
     const file = openDocument<typeof membersDocument, { readonly members: readonly Member[] }>(membersDocument, path, {
         lenient: (raw) => {
             const parsed = MembersFileSchema.safeParse(raw);
@@ -276,11 +278,19 @@ export const fileMembersStore = (path: string): MembersStore => {
         fallback: () => ({ members: [] }),
         onUnreadable: "refuse",
     });
+    const reader = async (): Promise<(row: Member) => Member> => {
+        const named = await profiles?.list();
+        return named === undefined ? (row) => row : (row) => heldRow(row, named);
+    };
     return {
-        list: async () => [...(await file.read()).members],
+        list: async () => {
+            const [{ members }, read] = await Promise.all([file.read(), reader()]);
+            return members.map(read);
+        },
         add: async (email, grant, base) => {
+            const read = await reader();
             await file.update((current) => {
-                const previous = current.members.find((member) => member.email === email);
+                const previous = current.members.filter((member) => member.email === email).map(read)[0];
                 holdsAt(previous, base);
                 return { members: [...current.members.filter((member) => member.email !== email), memberRow(email, grant, previous)] };
             });
@@ -336,12 +346,11 @@ export interface Caller extends VerifiedIdentity {
     readonly edits?: "none" | "all" | readonly string[];
     // A home-only member's answer to whether their home lands by itself and they may land it (`landsHere`).
     readonly lands?: true;
-    // Area ids fencing what of the workspace this caller reaches, and with it which role cards they may wear;
-    // absent means the whole workspace, which is what the owner always holds. Carried as ids, not folders, so one read
-    // of the area manifest per request answers it freshly: editing an area narrows its holders on their very next
-    // call, like a re-grade does.
+    // The folders of the workspace this caller reaches, and with them which role cards they may wear; absent means the
+    // whole workspace, which is what the owner always holds. Read off their row per request, so changing it narrows them
+    // on their very next call.
     readonly areas?: readonly string[];
-    // A chatting guest's assistants by role id, inside what their areas hold; absent is every one they hold. For a
+    // A chatting guest's assistants by role id, inside what their folders hold; absent is every one they hold. For a
     // home-only member, the one role their assistant wears (sandbox-contract `assistantRoleOf`).
     readonly assistants?: readonly string[];
     // The parts of the sandbox they were given (sandbox-contract `holdsRight`); the owner and a maintainer run every one.

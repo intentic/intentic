@@ -46,7 +46,6 @@ const setup = async (repo = "root") => {
         agentWorktrees: worktrees,
         branchCheckouts,
         workspace: workspacePaths(work),
-        areas: unstubbed<Services["areas"]>("areas", { list: async () => [] }),
     });
     const opening: AgentTurn = { prompt: TITLE, conversationId: ID, isolated: true, fromBranch: { repo, branch: "feature" } };
     const worktree = await ensureComposedWorktree(services, opening, ID, undefined, false);

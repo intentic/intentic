@@ -1,7 +1,6 @@
 import { noteAudit } from "../../audit/audit-http.js";
 import { membersContract } from "@intentic/sandbox-contract/contracts/members.contract";
 import {
-    accessRefusal,
     type MemberSelf,
     MANAGE_RIGHTS,
     MemberRowSchema,
@@ -10,13 +9,12 @@ import {
     tierOf,
 } from "@intentic/sandbox-contract/schemas/members";
 import type { GrantedTier } from "@intentic/sandbox-contract/schemas/shared";
-import { STALE_WRITE } from "@intentic/sandbox-contract/schemas/revisions";
+import { accessFolders } from "@intentic/sandbox-contract/policy/fence-paths";
 import { orgMembersOnlyRefusal } from "@intentic/sandbox-contract/policy/org-locks";
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../../composition.js";
 import type { OrpcContext } from "../../app-env.js";
-import { assistantsRefusal, givenRoleRefusal, type RoleReachDeps, reachableRoles } from "../../roles/role-reach.js";
-import { profileGrant } from "../../access/profile-grant.js";
+import { refuseAccess } from "../../access/refuse-access.js";
 import type { MemberGrant } from "../auth.js";
 import { ensureRight, orUnavailable } from "../owner-gates.js";
 import { orgAdmits } from "../../org/org-roster.js";
@@ -24,13 +22,14 @@ import { revokeHeld } from "./revoke-held.js";
 import { callerLands } from "../operator.js";
 import { opt } from "../../opt.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
-import { revised, StaleRevision, staleCurrent } from "../../store/record-revision.js";
+import { revised, staleAs } from "../../store/record-revision.js";
+import { profileGrant } from "./member-row.js";
 
 // The shared-access roster (/members): who besides the owner may reach this sandbox, and at what tier.
 // Run by whoever runs people and access: the owner, Full access, or a member given People & access, who changes anyone's
 // below Full access but their own and hands out only the rights they hold (sandbox-contract `peopleChangeRefusal`).
 
-export type MembersRoutesDeps = Pick<Services, "auth" | "members" | "ownerEmail" | "wsTickets" | "mediaTickets" | "events" | "roles" | "areas"> &
+export type MembersRoutesDeps = Pick<Services, "auth" | "members" | "ownerEmail" | "wsTickets" | "mediaTickets" | "events" | "roles"> &
     Partial<Pick<Services, "orgPolicy" | "accessProfiles" | "accessRequests" | "accountConnectors" | "phoneRules">>;
 
 // A person's request for more access was answered or withdrawn: by a grant, a removal, or the owner dismissing it. The
@@ -45,7 +44,7 @@ const settleRequest = async (services: MembersRoutesDeps, email: string): Promis
 
 // A grant as the contract parsed it, its email lowercased as the roster holds it: who, at what tier, fenced to what,
 // whether email sign-in is theirs, what their conversations may spend and which AI accounts they run on. Tier is
-// required: a grant is a tier decision, and a default here would be a policy nobody chose. Areas are optional, and their
+// required: a grant is a tier decision, and a default here would be a policy nobody chose. Folders are optional, and their
 // absence is the whole workspace — which is also every assistant, since which cards a person may wear is read off their
 // fence (roles/role-reach.ts) rather than listed per person. Any other answer absent keeps what their row says.
 type MemberGrantRequest = MemberGrant & { readonly email: string };
@@ -53,8 +52,8 @@ type MemberGrantRequest = MemberGrant & { readonly email: string };
 // The roster as a read or a write answers it: each row at the revision it is stored at, which a grant made from it names.
 const rosterRows = async (services: Pick<MembersRoutesDeps, "members">) => (await services.members.list()).map(revised);
 
-// What the audit trail keeps of a grant: the tier it made and the one it replaced, and the shape of the fence (area ids
-// are the owner's own names, no personal data), never the credentials it lists.
+// What the audit trail keeps of a grant: the tier it made and the one it replaced, and the shape of the fence (folder
+// names, no personal data), never the credentials it lists.
 const grantDetails = (grant: MemberGrantRequest, previous: GrantedTier | undefined) => ({
     tier: grant.tier,
     previousRole: previous ?? "none",
@@ -64,63 +63,38 @@ const grantDetails = (grant: MemberGrantRequest, previous: GrantedTier | undefin
     ...opt("manages", grant.manages?.join(",")),
 });
 
-// The refusals an access makes on its face, in the order a reader fixes them: a writer named with nowhere to write (what
-// an editor that predates `edit` sends), an access no grant could make (chatting with no area, editing outside what they
-// see), and a tier that is not the one the access makes. For each, the grant is refused rather than one of its two
-// answers guessed away: an absent area list resolves to the whole workspace, which is not a narrower grant of a tier
-// but a different one nobody chose.
-const accessRefused = (grant: MemberGrantRequest): string | undefined => {
-    const access = memberAccess(grant);
-    if (grant.tier === "writer" && access.edit === "none") {
-        return "a writer needs at least one area to write in";
-    }
-    if (grant.tier === "guest" && access.agents === "chat" && (grant.areas?.length ?? 0) === 0) {
-        return "a guest needs at least one area: the assistants that work there are the ones it speaks through";
-    }
-    const refused = accessRefusal(access);
-    if (refused !== undefined) {
-        return refused;
-    }
-    const tier = tierOf(access);
-    return tier === grant.tier ? undefined : `the tier does not match the access granted, which makes a ${tier}`;
-};
-
-// Why a fence cannot be written, or undefined when it can. Every area named exists, since a row pointing at an area
-// nobody wrote resolves to a fence admitting nothing, and somebody would have to guess whether that was intended.
-// A maintainer is not fenceable: the tier carries the owner's operating authority, reads every credential and drives
-// every conversation, so a folder fence over it would be a line on a screen rather than a boundary.
-const areaRefusal = async (services: Pick<Services, "areas">, grant: MemberGrantRequest): Promise<string | undefined> => {
-    const editing = grant.edit === undefined || grant.edit === "all" ? [] : grant.edit;
-    if (grant.areas === undefined && editing.length === 0) {
-        return undefined;
-    }
-    if (grant.tier === "maintainer") {
+// What only a maintainer is refused. The tier carries the owner's operating authority, reads every credential and drives
+// every conversation, so a folder fence over it would be a line on a screen rather than a boundary; it is granted to a
+// person and never through something shared; and it runs every tool. What its conversations spend is another matter: the
+// AI accounts its turns run on and the connections and secrets its agents use may be narrowed like anyone's, so a person
+// can manage every setting while paying only with the accounts they were given. A terminal, which a maintainer keeps,
+// still reaches the whole box, so those lists are a rule for people trusted to operate it.
+const maintainerRefusal = ({ areas, edit, profile, tools }: MemberGrantRequest): string | undefined => {
+    if (areas !== undefined || Array.isArray(edit)) {
         return "a maintainer holds the owner's operating authority and cannot be fenced to part of the workspace";
     }
-    const known = new Set((await services.areas.list()).map((area) => area.id));
-    const missing = [...new Set([...(grant.areas ?? []), ...editing])].filter((id) => !known.has(id));
-    return missing.length === 0 ? undefined : `no such area: ${missing.join(", ")}`;
-};
-
-// A maintainer operates the box as the owner does, which is granted to a person and never through a shared profile, and
-// runs every tool. What its conversations spend is another matter: the AI accounts its turns run on and the connections
-// and secrets its agents use may be narrowed like anyone's, so a person can manage every
-// setting while paying only with the accounts they were given. Those lists hold every turn worked for them; a terminal,
-// which a maintainer keeps, still reaches the whole box, so they are a rule for people trusted to operate it.
-const reachRefusal = (grant: Pick<MemberGrantRequest, "tier" | "tools" | "profile">): string | undefined => {
-    if (grant.tier !== "maintainer") {
-        return undefined;
-    }
-    if (grant.profile !== undefined) {
+    if (profile !== undefined) {
         return "a maintainer holds the owner's operating authority, which is granted to a person and never through shared access";
     }
-    return grant.tools !== undefined && grant.tools !== "all"
+    return tools !== undefined && tools !== "all"
         ? "a maintainer holds the owner's operating authority and runs every tool, so its tools cannot be limited"
         : undefined;
 };
 
-// A grant naming a profile, read as the grant that profile writes (access/profile-grant.ts): its answers replace the
-// ones sent beside it, so a row holding a profile always says what the profile says. The tier sent must still be the
+// Why a grant is refused rather than one of its two answers guessed away: an access no one here may write
+// (access/refuse-access.ts), or a tier that is not the one its answers make.
+const grantRefusal = async (services: MembersRoutesDeps, grant: MemberGrantRequest, by: string | undefined): Promise<string | undefined> => {
+    if (grant.tier === "maintainer") {
+        return maintainerRefusal(grant);
+    }
+    const access = memberAccess(grant);
+    const refused = await refuseAccess(services, { access, assistants: grant.assistants === "all" ? undefined : grant.assistants, by });
+    const tier = tierOf(access);
+    return refused ?? (tier === grant.tier ? undefined : `the tier does not match the access granted, which makes a ${tier}`);
+};
+
+// A grant naming a profile, read as the grant that profile makes (member-row.ts `profileGrant`): its answers replace the
+// ones sent beside it. The tier sent must still be the
 // tier the profile makes, as any grant's must, so a client never grants a tier it did not mean.
 const resolvedGrant = async (
     services: MembersRoutesDeps,
@@ -140,29 +114,6 @@ const resolvedGrant = async (
     // Rights ride beside a profile, never in one, so the ones sent are kept.
     return { grant: { ...written, email: grant.email, emailSignIn: grant.emailSignIn, manages: grant.manages } };
 };
-
-// Why a guest's fence cannot be granted even though its areas exist: no card works in the folders it names. A guest
-// reaches nothing but its assistants, so such a grant would sign somebody in to a chat that answers nothing.
-// Checked only for a chatting guest: every other tier, and a home-only guest whose home is the one it talks to, has
-// business in a workspace with no card homed in its folders.
-const guestReachRefusal = async (services: RoleReachDeps, grant: MemberGrantRequest): Promise<string | undefined> => {
-    const listed = grant.assistants === "all" ? undefined : grant.assistants;
-    if (grant.agents === "home") {
-        return givenRoleRefusal(services, listed);
-    }
-    const assistants = await assistantsRefusal(services, grant.areas, listed);
-    if (assistants !== undefined) {
-        return assistants;
-    }
-    if (grant.tier !== "guest" || memberAccess(grant).agents !== "chat") {
-        return undefined;
-    }
-    const reached = await reachableRoles(services, grant.areas, listed);
-    return reached.length > 0
-        ? undefined
-        : "no assistant works in those areas, so a guest fenced to them would have nobody to talk to; give an assistant a starting folder inside one, or fence the guest to an area that already has one";
-};
-
 
 // The roster row's answers that ride on a person's own: the AI accounts, the tool ceiling, the assistants, the profile.
 // A row listing only some AI accounts takes in the ones the person connected themselves (`connected`), which are always
@@ -283,13 +234,17 @@ export const createMembersRoutes = (services: MembersRoutesDeps) => {
         }),
         grant: i.grant.handler(async ({ input, context, errors }) => {
             await ensureRight(services, context.headers, "people");
-            const resolved = await resolvedGrant(services, { ...input, email: input.email.toLowerCase() });
+            const resolved = await resolvedGrant(services, {
+                ...input,
+                email: input.email.toLowerCase(),
+                ...opt("areas", input.areas === undefined ? undefined : accessFolders(input.areas)),
+                ...opt("edit", Array.isArray(input.edit) ? accessFolders(input.edit) : input.edit),
+            });
             if ("refusal" in resolved) {
                 throw new ORPCError("BAD_REQUEST", { message: resolved.refusal });
             }
             const { grant } = resolved;
-            // The free refusal first, then the two that read a manifest; reach last, since it needs both of them.
-            const refusal = accessRefused(grant) ?? reachRefusal(grant) ?? (await areaRefusal(services, grant)) ?? (await guestReachRefusal(services, grant));
+            const refusal = await grantRefusal(services, grant, context.identity?.email);
             if (refusal !== undefined) {
                 throw new ORPCError("BAD_REQUEST", { message: refusal });
             }
@@ -306,14 +261,7 @@ export const createMembersRoutes = (services: MembersRoutesDeps) => {
                 ensureChange(services, context, { email: grant.email, before, after: { tier: grant.tier, manages: grant.manages } });
                 // Made from the row at `revision` when the grant names one. A row moved since is answered with how it
                 // stands now: nothing is written, settled or revoked.
-                try {
-                    await services.members.add(grant.email, grant, input.revision);
-                } catch (error) {
-                    if (error instanceof StaleRevision) {
-                        throw errors.CONFLICT({ data: { reason: STALE_WRITE, ...opt("current", staleCurrent(error, MemberRowSchema)) } });
-                    }
-                    throw error;
-                }
+                await services.members.add(grant.email, grant, input.revision).catch(staleAs(errors.CONFLICT, MemberRowSchema));
                 noteAudit({ target: grant.email, details: grantDetails(grant, before?.tier) });
                 // Granting the person anything is the owner's answer to what they asked, whatever they asked.
                 await settleRequest(services, grant.email);

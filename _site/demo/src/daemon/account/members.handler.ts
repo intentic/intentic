@@ -1,6 +1,6 @@
 import { refuse } from "@intentic/contract-serve";
 import { accessRefusal, memberAccess, tierOf } from "@intentic/sandbox-contract/schemas/members";
-import { accessRequests, askAccess, grantAccess, grantProfile, grants, revokeAccess, settleAccess } from "../../fixture/access";
+import { accessRequests, askAccess, grantAccess, grants, revokeAccess, settleAccess } from "../../fixture/access";
 import { demoSelf } from "../../floors";
 import { DEMO_USER } from "../../platform";
 import type { Doors } from "../doors";
@@ -19,7 +19,7 @@ export const membersDoors = {
         // Granting the person anything answers what they asked, as the daemon's grant does.
         settleAccess(grant.email);
         if (grant.profile !== undefined) {
-            grantProfile(grant.email, grant.profile, grant.emailSignIn, grant.manages);
+            grantAccess(grant);
             return { members: members() };
         }
         const access = memberAccess(grant);
@@ -33,14 +33,7 @@ export const membersDoors = {
         if (grant.tier === `maintainer` && grant.areas !== undefined) {
             return refuse(`a maintainer holds the owner's operating authority and cannot be fenced to part of the workspace`, 400);
         }
-        grantAccess(grant.email, grant.tier, grant.areas, grant.credentials, {
-            agents: grant.agents,
-            edit: grant.edit,
-            emailSignIn: grant.emailSignIn,
-            aiAccounts: grant.aiAccounts,
-            manages: grant.manages,
-            assistants: grant.assistants,
-        });
+        grantAccess(grant);
         return { members: members() };
     },
     revoke: ({ email }) => {

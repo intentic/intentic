@@ -7,7 +7,7 @@ import { useAccess } from "./access/useAccess";
 // Client affordances only; server tier floors authorize every route. Default owner until summary loads, then derive the active sandbox's tier.
 // Guests see assigned roles/home and may drive their chats; home-only guests land only with lands permission.
 // Drive/review also check agents access (guests never review); write needs writer+, ship needs maintainer+.
-// Writer area fences remain server-owned: exposing a file verb does not grant access outside permitted areas.
+// Writer fences remain server-owned: exposing a file verb does not grant access outside permitted folders.
 // (Called useRole until 2026-11-18, when personas were renamed roles.)
 
 /** What the signed-in person's tier lets this page offer. */

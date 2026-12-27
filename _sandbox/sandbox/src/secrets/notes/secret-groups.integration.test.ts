@@ -6,6 +6,8 @@ import { memoryCapabilitiesStore } from "../../capabilities/capabilities-slice.t
 import { clientFor, errorCode } from "../../harness/route-client.testing.js";
 import { services } from "../../harness/route-services.testing.js";
 import { provenTurnHeaders } from "../../seams/workload-stamp.testing.js";
+import { memoryGrants } from "../../grants/grants.js";
+import { addStackSecrets } from "../stack-grants/stack-grants.js";
 import { memorySecretNotes } from "./secret-notes.js";
 
 // The Secrets page's groups over the daemon's HTTP surface (secret-groups.routes.ts): each inventory entry carries the group
@@ -36,7 +38,7 @@ test("each entry carries the group worked out for it: a stack's grant, a paired 
     for (const name of ["STRIPE__LIVE_KEY", "STRIPE__TEST_KEY", "ROG_SSH_KEY", "DB_URL", "LONELY_TOKEN"]) {
         await svc.sandboxSecrets.set(name, `value-of-${name.toLowerCase()}`);
     }
-    await svc.stackGrants.add({ repo: "shop", stack: "web", device: "rog" }, ["DB_URL"], undefined);
+    await addStackSecrets(svc.grants, { repo: "shop", stack: "web", device: "rog" }, ["DB_URL"], undefined);
     const rows = byKey((await clientFor(createApp(svc)).secrets.inventory()).entries);
     expect(Object.fromEntries([...rows].map(([key, entry]) => [key, entry.group]))).toEqual({
         "STRIPE__LIVE_KEY": { key: "#stripe", by: "name", name: "STRIPE" },
@@ -128,16 +130,7 @@ test("notes that cannot be read cost only the picks and the stories: the invento
                 throw new Error("the secret notes could not be read");
             },
         },
-        stackGrants: {
-            list: async () => {
-                throw new Error("the stack grants could not be read");
-            },
-            forStack: async () => undefined,
-            add: async () => {
-                throw new Error("not in this suite");
-            },
-            revoke: async () => false,
-        },
+        grants: { ...memoryGrants(), read: async () => ({ grants: [], unreadable: true }) },
     });
     await svc.sandboxSecrets.set("STRIPE_KEY", "sk_live_value");
     const { entries } = await clientFor(createApp(svc)).secrets.inventory();

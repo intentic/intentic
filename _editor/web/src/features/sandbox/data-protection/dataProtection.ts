@@ -253,7 +253,7 @@ const AUDIT_KEEPING = page.sandboxSettings(`retention`, { hash: `setting-retenti
 // Where each measure is changed in the editor; one with no link here and a preset item points at the panel below on this
 // page instead, and those set outside the editor (the key file, backups) have none. Until 2026-10-16 the shield's and the
 // judge's went to Agent ▸ Safety, retention's to Agent ▸ Finishing, and the two approval floors had no page at all: the
-// box-wide ones are this page's siblings under Privacy & safety now, and a measure about one thing (a member, an area,
+// box-wide ones are this page's siblings under Privacy & safety now, and a measure about one thing (a member,
 // a secret, a model) still goes to that thing. Every setting of the audit trail is Keeping's (Retention until 2026-12-20):
 // its period always was, and whether reads are recorded and where a copy goes were the audit log's own "How it is kept"
 // until 2026-10-17. Running the agent without administrator rights has no control in the
@@ -276,7 +276,7 @@ const MEASURE_LINKS = new Map<MeasureId, PageLink>([
     [`guest-jail`, tab(`access`)],
     [`sign-in`, tab(`access`)],
     [`ai-notice`, tab(`access`)],
-    [`areas`, page.sandboxSettings(`access`, { query: { section: `shared` } })],
+    [`areas`, tab(`access`)],
     [`credential-gates`, SECRET_RULES],
     [`host-guards`, SECRET_RULES],
 ]);

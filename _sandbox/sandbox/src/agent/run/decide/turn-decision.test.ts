@@ -8,7 +8,6 @@ import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settin
 import { unstubbed } from "@intentic/testing";
 import type { MemoryReading } from "@intentic/constants/memory-room";
 import type { Admission } from "../../../workload/resource-budget.js";
-import { createCredentialGrants } from "../../../secrets/credential-grants.js";
 import { REACH_ALL } from "../../../secrets/credential-reach.js";
 import { GATED_CREDENTIALS_TITLE } from "../../../secrets/credential-gating.js";
 import { WORKSPACE_MAP_NOTE_TITLE } from "@intentic/agent-context/workspace-map";
@@ -39,13 +38,12 @@ const FACTS: AdmittedTurnFacts = {
     installed: [],
     setup: [],
     roles: [],
-    areas: [],
     profiles: [],
     harness: {},
     skillCatalog: undefined,
     contextNote: undefined,
     gates: [],
-    releases: createCredentialGrants(),
+    releases: new Set(),
     reach: REACH_ALL,
     accessReach: REACH_ALL,
     ceiling: undefined,
@@ -137,14 +135,9 @@ const withEnv: TurnContext = { ...context, base: { ...base, tools: { ...base.too
 
 test.each([
     ["with no release", undefined, false],
-    ["released in this conversation", "c-gated", true],
-    ["released in another conversation", "c-other", false],
-] as const)("a gated account %s", (_case, releasedIn, mounted) => {
-    const releases = createCredentialGrants();
-    if (releasedIn !== undefined) {
-        releases.grant(releasedIn, "reddit-main", { approvedBy: "ada@example.com", at: 1 });
-    }
-
+    ["released in this conversation", "reddit-main", true],
+] as const)("a gated account %s", (_case, released, mounted) => {
+    const releases = new Set(released === undefined ? [] : [released]);
     const decision = decided({ ...FACTS, installed: [REDDIT], gates: [gateOn("reddit-main")], releases }, turn({ conversationId: "c-gated" }));
 
     expect(decision.granted).toEqual(mounted ? [REDDIT] : []);

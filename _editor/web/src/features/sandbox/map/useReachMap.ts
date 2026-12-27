@@ -32,11 +32,11 @@ import { usePorts } from "../../../models/sandbox/environment/usePorts";
 import type { ModelSource, ModelSourceStanding } from "../models/modelSources";
 import { useRoles } from "../../../models/sandbox/roles/useRoles";
 import { useAccessProfiles } from "../../../models/sandbox/access/useAccessProfiles";
-import { buildReachMap, type NodeTone, type ReachCapability, type ReachInput, type ReachModelSource } from "./reachModel";
+import { buildReachMap, foldersNamed, type NodeTone, type ReachCapability, type ReachInput, type ReachModelSource } from "./reachModel";
 import { kindIcon } from "../../../models/capabilities/kinds/kindIcons";
 
 // EVERY READ THE MAP IS DRAWN FROM, gathered into the one input reachModel.ts works over. Each is a cache entry its own
-// page already holds (the capabilities board, Access, Areas, Roles, Secrets, Models, Browsers), so opening the map
+// page already holds (the capabilities board, Access, Roles, Secrets, Models, Browsers), so opening the map
 // costs the reads nobody made yet and nothing else; the two of its own (tokens, invites) are keyed apart from
 // the Access tab's lists, which that tab mints into and revokes from.
 //
@@ -119,8 +119,6 @@ export function useReachMap(models: () => readonly ModelSource[]) {
     const managesPeople = computed(() => holds(`people`));
     const { user } = useAuth();
 
-    // The areas procedure's own cache entry, the one Access ▸ Areas reads and writes.
-    const areas = useSandboxQuery({ ...rpcQuery(`areas.list`), select: (answer) => answer.areas });
     const { roles } = useRoles();
     const { capabilities, loaded: capabilitiesRead } = useCapabilities();
     const { enabled: enabledExtensions } = useExtensions();
@@ -164,11 +162,13 @@ export function useReachMap(models: () => readonly ModelSource[]) {
         const known = new Set(capabilities.value.map((capability) => capability.id));
         const records = invites.data.value ?? [];
         const email = user.value?.email;
+        const profiles = profilesRead.available.value ? profilesRead.profiles.value : undefined;
+        const people = managesPeople.value ? roster.value : undefined;
         return {
-            areas: areas.query.data.value ?? [],
+            folders: foldersNamed([...(people?.members ?? []), ...(profiles ?? [])]),
             roles: roles.value,
             // What each card may reach; a reader who may not list profiles draws every card by its accounts alone.
-            profiles: profilesRead.available.value ? profilesRead.profiles.value : undefined,
+            profiles,
             capabilities: connections,
             secrets: inventory.value.filter((entry) => entry.kind === `env` && entry.status === `set`).map((entry) => entry.key),
             // Subscriptions; an endpoint or a local model is a connection, and stands as one.
@@ -183,7 +183,7 @@ export function useReachMap(models: () => readonly ModelSource[]) {
                         tone: STANDING_TONES[source.standing],
                     }),
                 ),
-            roster: managesPeople.value ? roster.value : undefined,
+            roster: people,
             invited: new Set(records.filter((record) => record.status === `pending`).map((record) => record.email.toLowerCase())),
             expired: new Set(records.filter((record) => record.status === `expired`).map((record) => record.email.toLowerCase())),
             tokens: canShip.value ? tokens.query.data.value : undefined,
@@ -201,8 +201,9 @@ export function useReachMap(models: () => readonly ModelSource[]) {
     return {
         input,
         map: computed(() => buildReachMap(input.value)),
-        // Where the reads the drawing stands on stand: its connections and its areas. Only their answer can draw "nothing
-        // connected yet"; a failure of either is said as one (the map drew an empty sandbox under failing reads).
-        drawnFrom: computed(() => allLoaded([capabilitiesRead.value, areas.loaded.value])),
+        // Where the reads the drawing stands on stand: its connections and the accesses that split its ground. Only their
+        // answer can draw "nothing connected yet"; a failure of either is said as one (the map drew an empty sandbox
+        // under failing reads).
+        drawnFrom: computed(() => allLoaded([capabilitiesRead.value, ...(profilesRead.available.value ? [profilesRead.loaded.value] : [])])),
     };
 }

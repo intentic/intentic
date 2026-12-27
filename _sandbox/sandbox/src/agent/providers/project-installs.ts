@@ -21,7 +21,7 @@ import { agentCommand, classifyImageInstalls, type ProjectInstall, projectInstal
 // own installs take (heavy-rules.cjs `dependency-install`), so two never run at once. What lasts is settled at the
 // land: the manifest and lockfile travel with the work, the review lists what it adds, and the reconciler installs it
 // in the main tree. The owner's guardrail for `sandbox.installs` (turn-safety.ts, guardrails/guardrail-gates.ts) only
-// says whether a person is asked, and a person's "allow for this conversation" is kept (roles/conversation-grants.ts),
+// says whether a person is asked, and a person's "allow for this conversation" is kept (grants/grants.ts),
 // never held in memory only.
 
 const execFileAsync = promisify(execFile);
@@ -42,11 +42,6 @@ export const installPlacementOf = (isolation: TurnPlacement | undefined): Instal
 export interface InstallGrants {
     readonly has: () => Promise<boolean>;
 }
-
-// A conversation's grant as the kept store holds it.
-export const installGrantsOf = (store: { readonly installsAllowed: (id: string) => Promise<boolean> }, conversationId: string): InstallGrants => ({
-    has: () => store.installsAllowed(conversationId),
-});
 
 // What a turn's gate knows about its installs; every runtime's gate is built with the same one (turn-safety.ts).
 export interface ProjectInstallGate {

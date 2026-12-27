@@ -14,14 +14,31 @@ const profiles = ref<AccessProfileEntry[]>([]);
 const available = ref(true);
 const refused = ref<string | undefined>();
 // The daemon's upsert: an access saved is there, new or not.
-const upsert = async (profile: AccessProfile): Promise<unknown> => {
-    const origin = profiles.value.find((entry) => entry.id === profile.id)?.origin ?? `sandbox`;
-    profiles.value = [...profiles.value.filter((entry) => entry.id !== profile.id), { ...profile, origin }];
+interface Change {
+    readonly next: AccessProfile;
+    readonly from?: AccessProfileEntry | undefined;
+}
+const upsert = async ({ next }: Change): Promise<unknown> => {
+    const held = profiles.value.find((entry) => entry.id === next.id);
+    profiles.value = [...profiles.value.filter((entry) => entry.id !== next.id), { ...next, origin: held?.origin ?? `sandbox`, holders: held?.holders }];
     return { ok: true, holders: [] };
 };
-const save = jest.fn<(profile: AccessProfile) => Promise<unknown>>();
+const save = jest.fn<(change: Change) => Promise<unknown>>();
 // As it goes over the wire: plain, with nothing in it that is not set.
-const written = (): AccessProfile[] => save.mock.calls.map(([profile]) => JSON.parse(JSON.stringify(profile)));
+const written = (): AccessProfile[] => save.mock.calls.map(([{ next }]) => JSON.parse(JSON.stringify(next)));
+// The daemon's one write of which access holds a role: that one and no other of the sandbox's own.
+interface Held {
+    readonly role: string;
+    readonly profile: string | undefined;
+}
+const move = async ({ role, profile }: Held): Promise<unknown> => {
+    profiles.value = profiles.value.map((entry) => {
+        const others = (entry.roles ?? []).filter((each) => each !== role);
+        return entry.origin === `org` ? entry : { ...entry, roles: entry.id === profile ? [...others, role] : others };
+    });
+    return { ok: true };
+};
+const hold = jest.fn<(held: Held) => Promise<unknown>>();
 jest.doMock(`../../../../models/sandbox/access/useAccessProfiles`, () => ({
     useAccessProfiles: () => ({
         available,
@@ -32,6 +49,7 @@ jest.doMock(`../../../../models/sandbox/access/useAccessProfiles`, () => ({
         ),
         profiles,
         save: { mutateAsync: save, isPending: ref(false) },
+        hold: { mutateAsync: hold, isPending: ref(false) },
     }),
     useProfileList: () => profiles,
 }));
@@ -39,26 +57,15 @@ const runsPeople = ref(true);
 const tier = ref(`owner`);
 jest.doMock(`../../../../client/sandbox/access/useAccess`, () => ({ useAccess: () => ({ holds: () => runsPeople.value, tier }) }));
 const self = ref<{ profile?: string }>({});
-const members = ref<{ email: string; profile?: string }[]>([]);
 jest.doMock(`../../../../client/sandbox/useMembers`, () => ({
-    useMembers: () => ({ members, owner: ref(`ada@acme.dev`) }),
     selfMember: () => self,
     selfAiAccounts: () => ref(undefined),
-}));
-jest.doMock(`../../access/profiles/useServices`, () => ({
-    useServices: () => ({ services: ref([{ id: `nightly`, label: `Nightly review`, profile: `team` }]) }),
 }));
 const ROLES: Role[] = [
     { id: `review`, label: `Reviewer`, capabilities: [] },
     { id: `triage`, label: `Triage`, capabilities: [] },
 ];
 jest.doMock(`../../../../models/sandbox/roles/useRoles`, () => ({ useRoles: () => ({ roles: ref(ROLES) }) }));
-jest.doMock(`../../../../models/sandbox/access/useAreas`, () => ({
-    useAreas: () => ({
-        areas: ref([{ id: `handbook`, label: `Handbook`, folders: [`docs`] }]),
-        save: { mutateAsync: jest.fn(), isPending: ref(false) },
-    }),
-}));
 jest.doMock(`../../../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ extensions: ref([]), enabled: ref([]) }) }));
 jest.doMock(`../../access/useConnections`, () => ({
     useConnections: () => ({
@@ -127,10 +134,11 @@ beforeEach(() => {
     runsPeople.value = true;
     tier.value = `owner`;
     self.value = {};
-    members.value = [];
     level.value = `simple`;
     save.mockReset();
     save.mockImplementation(upsert);
+    hold.mockReset();
+    hold.mockImplementation(move);
     setDaemonRoutes(undefined);
 });
 afterEach(() => {
@@ -145,10 +153,17 @@ afterEach(() => {
 const TEAM: AccessProfileEntry = {
     id: `team`,
     label: `Team`,
-    areas: [`handbook`],
+    areas: [`docs/`],
     credentials: { capabilities: [`github`], secrets: [] },
     roles: [`review`, `triage`],
     origin: `sandbox`,
+    holders: [
+        { kind: `person`, id: `jo@acme.dev`, name: `jo@acme.dev` },
+        { kind: `bot`, id: `nightly`, name: `Nightly review` },
+        { kind: `role`, id: `review`, name: `Reviewer` },
+        { kind: `role`, id: `triage`, name: `Triage` },
+    ],
+    revision: `r1`,
 };
 
 describe(`what a role reaches`, () => {
@@ -202,7 +217,6 @@ describe(`changing it`, () => {
 
     it(`names everyone else a shared access reaches, before a change and beside its Save`, async () => {
         profiles.value = [TEAM];
-        members.value = [{ email: `jo@acme.dev`, profile: `team` }, { email: `sam@acme.dev` }];
         const el = await mount();
         expect(text(el.querySelector(`[data-shared-with]`))).toContain(`Shared with jo@acme.dev, Nightly review, Triage`);
         await openFacet(el, `tools`);
@@ -217,64 +231,86 @@ describe(`changing it`, () => {
         profiles.value = [TEAM];
         const el = await mount();
         await pickAccess(el, `Limits of its own`);
-        await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-        expect(written()[0]).toEqual({ id: `reviewer`, label: `Reviewer`, roles: [`review`], areas: [`handbook`], credentials: TEAM.credentials });
-        expect(written()[1]).toMatchObject({ id: `team`, roles: [`triage`], areas: [`handbook`] });
-    });
-
-    it(`finishes a move the tab was closed in the middle of, and holds the control until it is over`, async () => {
-        profiles.value = [TEAM, { id: `ops`, label: `Ops`, origin: `sandbox` }];
-        const first = Promise.withResolvers<void>();
-        save.mockImplementationOnce(async (profile) => {
-            await first.promise;
-            return await upsert(profile);
-        });
-        const el = await mount();
-        await pickAccess(el, `Ops`);
-        await waitFor(() => expect(picker(el)?.disabled).toBe(true));
-        app?.unmount();
-        app = undefined;
-        first.resolve();
-        await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-        expect(written().map(({ id, roles }) => ({ id, roles }))).toEqual([
+        await waitFor(() => expect(hold).toHaveBeenCalledTimes(1));
+        expect(written()).toEqual([{ id: `reviewer`, label: `Reviewer`, roles: [`review`], areas: [`docs/`], credentials: TEAM.credentials }]);
+        expect(hold).toHaveBeenCalledWith({ role: `review`, profile: `reviewer` });
+        expect(profiles.value.map(({ id, roles }) => ({ id, roles }))).toEqual([
             { id: `team`, roles: [`triage`] },
-            { id: `ops`, roles: [`review`] },
+            { id: `reviewer`, roles: [`review`] },
         ]);
     });
 
-    it(`tells a reader who has left when the second half of a move is refused, and says nothing of one that went through`, async () => {
+    it(`leaves the role on the access it had when the second half of that is refused, and says so to a reader who has left`, async () => {
         const { receipt } = useNotifications();
         for (const refusal of [undefined, `the disk is full`]) {
-            profiles.value = [TEAM, { id: `ops`, label: `Ops`, origin: `sandbox` }];
+            profiles.value = [TEAM];
             save.mockReset();
-            save.mockImplementation(async (profile) => {
-                if (profile.id === `ops` && refusal !== undefined) {
+            hold.mockReset();
+            hold.mockImplementation(async (held) => {
+                if (refusal !== undefined) {
                     throw new Error(refusal);
                 }
-                return await upsert(profile);
+                return await move(held);
             });
             const el = await mount();
             const first = Promise.withResolvers<void>();
-            save.mockImplementationOnce(async (profile) => {
+            save.mockImplementationOnce(async (change) => {
                 await first.promise;
-                return await upsert(profile);
+                return await upsert(change);
             });
-            await pickAccess(el, `Ops`);
+            await pickAccess(el, `Limits of its own`);
+            await waitFor(() => expect(picker(el)?.disabled).toBe(true));
             app?.unmount();
             app = undefined;
             el.remove();
             expect(receipt.value).toBeUndefined();
             first.resolve();
-            await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+            await waitFor(() => expect(hold).toHaveBeenCalledTimes(1));
             await new Promise((resolve) => setTimeout(resolve));
             expect(receipt.value?.detail).toBe(refusal);
+            expect(profiles.value.find(({ id }) => id === `team`)?.roles?.includes(`review`)).toBe(refusal !== undefined);
         }
         expect(receipt.value).toMatchObject({ tone: `problem`, title: `Couldn’t change the role’s access` });
     });
 
+    // Two whole saves until 2026-12-27, between which the role stood on no access, reaching everything.
+    it(`moves a role to another shared access in one write`, async () => {
+        profiles.value = [TEAM, { id: `ops`, label: `Ops`, origin: `sandbox` }];
+        const el = await mount();
+        await pickAccess(el, `Ops`);
+        await waitFor(() => expect(text(picker(el))).toBe(`Ops`));
+        expect(hold.mock.calls).toEqual([[{ role: `review`, profile: `ops` }]]);
+        expect(save).not.toHaveBeenCalled();
+    });
+
+    it(`draws several accesses as only what they all leave, and puts the role on the one picked`, async () => {
+        profiles.value = [
+            TEAM,
+            { id: `ops`, label: `Ops`, credentials: { capabilities: [`github`, `sentry`], secrets: [] }, roles: [`review`], origin: `sandbox` },
+        ];
+        const el = await mount();
+        expect(text(picker(el))).toBe(`Team + Ops`);
+        expect(lit(el, `connections`)).toEqual([`github`]);
+        expect(el.querySelector(`[data-facet] button:not([disabled])`)).toBeNull();
+        await pickAccess(el, `Ops`);
+        await waitFor(() => expect(lit(el, `connections`)).toEqual([`github`, `sentry`]));
+        expect(hold.mock.calls).toEqual([[{ role: `review`, profile: `ops` }]]);
+    });
+
+    it(`names the access a save was made from, so one changed since is not written over`, async () => {
+        profiles.value = [TEAM];
+        const el = await mount();
+        await openFacet(el, `tools`);
+        pill(el, `Read-only`).click();
+        await nextTick();
+        button(el, `Save`)!.click();
+        await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+        expect(save.mock.calls[0]?.[0].from).toMatchObject({ id: `team`, revision: `r1` });
+    });
+
     it(`says why a move was refused, and leaves the role where it was`, async () => {
         profiles.value = [TEAM];
-        save.mockRejectedValue(new Error(`the disk is full`));
+        hold.mockRejectedValue(new Error(`the disk is full`));
         const el = await mount();
         await pickAccess(el, `No limit`);
         await waitFor(() => expect(text(el)).toContain(`the disk is full`));
@@ -308,19 +344,6 @@ describe(`where it is only read`, () => {
         expect(lit(el, `connections`)).toEqual([`github`]);
     });
 
-    it(`draws several accesses by name, and only what they all leave`, async () => {
-        profiles.value = [
-            TEAM,
-            { id: `ops`, label: `Ops`, credentials: { capabilities: [`github`, `sentry`], secrets: [] }, roles: [`review`], origin: `sandbox` },
-        ];
-        const el = await mount();
-        readOnly(el);
-        expect(text(el)).toContain(`Team`);
-        expect(text(el)).toContain(`Ops`);
-        expect(lit(el, `connections`)).toEqual([`github`]);
-        expect([...el.querySelectorAll(`a`)].map(text)).toEqual([`Shared access`]);
-    });
-
     it(`says so to someone who does not run people and access`, async () => {
         runsPeople.value = false;
         profiles.value = [TEAM];
@@ -338,8 +361,8 @@ describe(`where it is only read`, () => {
         expect(text(el)).toContain(`Read-only. Your own access comes from this one, so the owner or someone with Full access changes it.`);
     });
 
-    it(`offers no change a sandbox too old to save it would refuse`, async () => {
-        setDaemonRoutes([`accessProfiles.list`]);
+    it(`offers no change on a sandbox too old to move a role in one write`, async () => {
+        setDaemonRoutes([`accessProfiles.list`, `accessProfiles.save`]);
         profiles.value = [TEAM];
         const el = await mount();
         readOnly(el);

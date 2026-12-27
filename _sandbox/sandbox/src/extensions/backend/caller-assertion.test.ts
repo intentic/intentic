@@ -15,12 +15,12 @@ import { callerAtAgentDoor, mintCallerAssertion, verifyCallerAssertion } from ".
 const here = { config: { ...testConfig, connectToken: "ict_conn.sbx-here.secret" } };
 const elsewhere = { config: { ...testConfig, connectToken: "ict_conn.sbx-other.secret" } };
 
-const INTERN: ExtensionCallerIdentity = { kind: "person", email: "intern@example.com", tier: "collaborator", areas: ["shop"], folders: ["shop"] };
+const INTERN: ExtensionCallerIdentity = { kind: "person", email: "intern@example.com", tier: "collaborator", areas: ["shop/"], folders: ["shop"] };
 const NOW = 1_800_000_000_000;
 
 // The roster as the authorizer reads it now: the intern is on it as a collaborator with the shop area; anyone else is
 // not, and a viewer is held below POST /agent's floor.
-const INTERN_ROW: ProvenCaller = { email: "intern@example.com", tier: "collaborator", areas: ["shop"], methods: ["google"] };
+const INTERN_ROW: ProvenCaller = { email: "intern@example.com", tier: "collaborator", areas: ["shop/"], methods: ["google"] };
 const roster = new Map<string, ProvenCaller>([
     ["intern@example.com", INTERN_ROW],
     ["viewer@example.com", { email: "viewer@example.com", tier: "viewer", methods: ["google"] }],

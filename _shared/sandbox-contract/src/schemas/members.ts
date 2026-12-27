@@ -1,6 +1,7 @@
 // members: the daemon's shared-access roster (GET/POST/DELETE /members), who besides the owner reaches this sandbox
 import { z } from "zod";
 import { kindsWhere } from "../policy/capabilities/capability-kinds.js";
+import { accessCovers } from "../policy/fence-paths.js";
 import type { CapabilityKind } from "./capabilities.js";
 import { entryId } from "./internal.js";
 import { type GrantedTier, GrantedTierSchema, type MemberTier, MemberTierSchema, withLegacyTier } from "./shared.js";
@@ -10,7 +11,7 @@ import { ToolCeilingSchema } from "./tool-ceiling.js";
 // WHAT A PERSON MAY RUN BESIDES THEIR OWN WORK, one part of the sandbox at a time. Full access (the maintainer tier) holds
 // every one; a person with access of their own holds the ones named on their row, so the owner can hand over who gets in
 // without handing over the whole box.
-// `people`: who has access and to what (the roster, the requests for more, areas, access profiles, who opens previews,
+// `people`: who has access and to what (the roster, the requests for more, access profiles, who opens previews,
 // another member's passkeys). Bounded below Full access by `peopleChangeRefusal`.
 // `secrets`: the Secrets page whole: stored secrets, who must approve a use, where a secret may go, and how a command-line
 // tool's credential reaches the agent.
@@ -111,7 +112,7 @@ export const aiAccountAllowed = (keys: Iterable<string>, provider: string, accou
 // The `tier` a row carries is the tier those answers make (`tierOf`), kept because the platform's invite record, the
 // presence list and every route's floor read a tier; a row written before the answers existed reads as its role meant
 // (`memberAccess`).
-// `chat` is the guest's way of working: it talks to the assistants that work in its areas and is shown nothing else of
+// `chat` is the guest's way of working: it talks to the assistants that work in its folders and is shown nothing else of
 // the sandbox. `off` watches; `run` drives agents, whose work lands only when somebody who manages the sandbox lands it.
 // `home` is the master view's way in, and the only one: the person talks to their own home conversation (an orchestrator
 // that delegates, judges and merges for them) and is shown nothing else of the sandbox but what that conversation started.
@@ -119,8 +120,14 @@ export const aiAccountAllowed = (keys: Iterable<string>, provider: string, accou
 export const AgentAccessSchema = z.enum(["off", "chat", "run", "home"]);
 export type AgentAccess = z.infer<typeof AgentAccessSchema>;
 
-// Where a person may change files by hand: every folder they may see, or the areas named (each one they may see too).
-export const EditScopeSchema = z.union([z.literal("all"), z.array(z.string().min(1)).max(20)]);
+// The folders an access names, each written as `accessFolder` writes it (policy/fence-paths.ts). Checked by the daemon
+// where it is granted, not here: a row naming something else must still be read, and admits nothing for it. (2026-12-27)
+// Called `areas` wherever it is stored or sent, for the named lists of folders it held ids of until then.
+export const ACCESS_FOLDERS_MAX = 200;
+export const AccessFoldersSchema = z.array(z.string().min(1)).max(ACCESS_FOLDERS_MAX);
+
+// Where a person may change files by hand: every folder they may see, or the folders named (each inside those).
+export const EditScopeSchema = z.union([z.literal("all"), AccessFoldersSchema]);
 export type EditScope = z.infer<typeof EditScopeSchema>;
 
 /** A person's access resolved from their row: `see` undefined is the whole workspace, `edit` `none` changes nothing. */
@@ -153,7 +160,7 @@ export const memberAccess = (row: AccessFields): MemberAccess => {
         return { manage: true, agents: "run", see: undefined, edit: "all" };
     }
     const agents = row.agents ?? (row.tier === "guest" ? "chat" : row.tier === "viewer" ? "off" : "run");
-    // A writer from before `edit` changes files where it sees them, which its areas always named.
+    // A writer from before `edit` changes files where it sees them, which its folders always named.
     const edit = row.edit ?? (row.tier === "writer" && row.areas !== undefined ? [...row.areas] : "none");
     const base: MemberAccess = { manage: false, agents, see: row.areas, edit: agents === "chat" || agents === "home" ? "none" : edit };
     const access = row.manages !== undefined && row.manages.length > 0 ? { ...base, manages: [...row.manages] } : base;
@@ -195,7 +202,7 @@ export const tierOf = (access: MemberAccess): GrantedTier => {
     return access.agents === "run" ? "collaborator" : "viewer";
 };
 
-// Why a way of working cannot carry what else the access says: landing by itself, rights, areas and hand edits each
+// Why a way of working cannot carry what else the access says: landing by itself, rights, folders and hand edits each
 // belong to some ways of working only.
 const workingRefusal = (access: MemberAccess): string | undefined => {
     if (access.lands === true && access.agents !== "home") {
@@ -205,7 +212,7 @@ const workingRefusal = (access: MemberAccess): string | undefined => {
         return "running part of the sandbox needs someone who sees it: a person who only chats, or works through their assistant, holds no rights";
     }
     if (access.agents === "chat" && (access.see?.length ?? 0) === 0) {
-        return "chatting with assistants needs at least one area: the assistants that work there are the ones they talk to";
+        return "chatting with assistants needs at least one folder: the assistants that work there are the ones they talk to";
     }
     if (access.agents === "home" && access.edit !== "none") {
         return "an assistant-only person changes nothing by hand: their assistant does the work";
@@ -216,20 +223,19 @@ const workingRefusal = (access: MemberAccess): string | undefined => {
 // Why where a person edits by hand does not fit where they see.
 const editRefusal = (access: MemberAccess): string | undefined => {
     if (access.edit === "all") {
-        return access.see === undefined ? undefined : "editing everything they see needs the whole workspace; name the areas to edit instead";
+        return access.see === undefined ? undefined : "editing everything they see needs the whole workspace; name the folders to edit instead";
     }
     if (access.edit === "none") {
         return undefined;
     }
     if (access.edit.length === 0) {
-        return "editing needs at least one area to edit in";
+        return "editing needs at least one folder to edit in";
     }
-    const seen = access.see;
-    const unseen = seen === undefined ? [] : access.edit.filter((area) => !seen.includes(area));
-    return unseen.length === 0 ? undefined : `they can only edit where they can see: ${unseen.join(", ")} is not among their areas`;
+    const unseen = access.edit.filter((folder) => !accessCovers(access.see, [folder]));
+    return unseen.length === 0 ? undefined : `they can only edit where they can see: ${unseen.join(", ")} is not inside their folders`;
 };
 
-/** Why an access cannot be granted on its face, before any area or assistant is looked up; undefined when it can. */
+/** Why an access cannot be granted on its face, before any assistant is looked up; undefined when it can. */
 export const accessRefusal = (access: MemberAccess): string | undefined => (access.manage ? undefined : (workingRefusal(access) ?? editRefusal(access)));
 
 // A member's tier rode under `role` on the wire until 2026-11-18, when personas were renamed roles. What a sender
@@ -242,12 +248,12 @@ export const MemberRowSchema = z.object({
     org: z.string().optional().describe("The organisation this person runs the sandbox for, as one of its admins: their row follows the organisation and is not changed here."),
     email: z.string().describe("Who, lowercased."),
     tier: GrantedTierSchema.describe("The tier their access makes: maintainer when they manage the sandbox, else what `agents` and `edit` add up to."),
-    areas: z.array(z.string()).optional().describe("The areas they may see, and their agents work in. Absent means the whole workspace."),
+    areas: z.array(z.string()).optional().describe("The folders they may see, and their agents work in, each workspace-relative and ending in `/`. Absent means the whole workspace."),
     agents: AgentAccessSchema.optional().describe(
-        "Whether their conversations run agents: off (they watch), chat (only with the assistants in their areas, nothing else of the sandbox), run, or home (only their own home conversation, nothing else of the sandbox). Absent means what their tier meant.",
+        "Whether their conversations run agents: off (they watch), chat (only with the assistants in their folders, nothing else of the sandbox), run, or home (only their own home conversation, nothing else of the sandbox). Absent means what their tier meant.",
     ),
     edit: EditScopeSchema.optional().describe(
-        "Where they may change files by hand: everything they see, or these areas. Absent means nowhere, or for a writer its areas.",
+        "Where they may change files by hand: everything they see, or these folders. Absent means nowhere, or for a writer the folders they see.",
     ),
     lands: z
         .boolean()
@@ -275,12 +281,12 @@ export const MemberRowSchema = z.object({
         .max(50)
         .optional()
         .describe(
-            "By role id. For a guest who chats: which of the assistants working in their areas they may talk to; absent means every one that works there. For a home-only person: the one role their own assistant wears, given by whoever manages the sandbox; absent means an assistant of their own.",
+            "By role id. For a guest who chats: which of the assistants working in their folders they may talk to; absent means every one that works there. For a home-only person: the one role their own assistant wears, given by whoever manages the sandbox; absent means an assistant of their own.",
         ),
     profile: entryId
         .optional()
         .describe(
-            "The access profile their answers come from. Its answers are written out on this row too, and saving the profile rewrites them. Absent means answers of their own.",
+            "The access profile their answers come from, which this row says as the profile says them now. Absent means answers of their own.",
         ),
     manages: z
         .array(ManageRightSchema)
@@ -311,7 +317,7 @@ export type MembersList = z.infer<typeof MembersListSchema>;
 export const MembersRosterSchema = MembersListSchema.extend({ owner: z.string().optional() });
 export type MembersRoster = z.infer<typeof MembersRosterSchema>;
 
-// POST /members: the tier is required, the one the grant makes. Areas are optional, their absence being the whole
+// POST /members: the tier is required, the one the grant makes. `areas` (folders, `AccessFoldersSchema`) are optional, their absence being the whole
 // workspace; chatting with assistants needs them, since the assistants working there are the whole of that access.
 // `emailSignIn` lets the platform's identity assertion open this sandbox for them (policy/identity-assertion.ts): true
 // allows it, false takes it back, absent keeps what the row already says, so a re-grade from an editor that predates
@@ -324,7 +330,7 @@ export type MembersRoster = z.infer<typeof MembersRosterSchema>;
 // question are refused rather than one of them guessed away. `aiAccounts` reads as `credentials` does: `all` lifts it, a
 // list sets it, absent keeps the row's, a maintainer's included. `tools` and `assistants` read the same way, except that
 // a maintainer is refused a tool ceiling, since the tier runs every tool.
-// `profile` names an access profile instead of answering on the row: the daemon writes that profile's answers out on
+// `profile` names an access profile instead of answering on the row: the daemon reads that profile's answers for
 // the row and ignores the access fields sent beside it, and the tier sent must still be the one the profile makes.
 // Absent is answers of the row's own, so a re-grade from an editor that predates profiles unlinks the row, keeping
 // the answers it carried, rather than leaving a link the grant did not mean. A maintainer is refused one.
@@ -337,7 +343,7 @@ export type MembersRoster = z.infer<typeof MembersRosterSchema>;
 export const MemberGrantSchema = z.object({
     email: z.string(),
     tier: GrantedTierSchema,
-    areas: z.array(z.string().min(1)).max(20).optional(),
+    areas: AccessFoldersSchema.optional(),
     agents: AgentAccessSchema.optional(),
     edit: EditScopeSchema.optional(),
     lands: z.boolean().optional(),
@@ -370,7 +376,7 @@ export type MemberConflict = z.infer<typeof MemberConflictSchema>;
 export const MemberSelfRowSchema = z.object({
     tier: MemberTierSchema.describe("Their tier on this sandbox."),
     agents: AgentAccessSchema.describe("Whether their conversations run agents."),
-    areas: z.array(z.string()).optional().describe("The areas they may see. Absent means the whole workspace."),
+    areas: z.array(z.string()).optional().describe("The folders they may see, each ending in `/`. Absent means the whole workspace."),
     edit: z.union([z.literal("none"), EditScopeSchema]).describe("Where they may change files by hand."),
     lands: z
         .boolean()
@@ -381,7 +387,7 @@ export const MemberSelfRowSchema = z.object({
         .optional()
         .describe("The AI accounts their conversations may run on, as the roster keys them, so a picker offers only those. Absent means every one."),
     tools: ToolCeilingSchema.optional().describe("The most their conversations' tools may be. Absent means no limit."),
-    assistants: z.array(entryId).optional().describe("For a guest who chats: the assistants they may talk to; absent means every one in their areas. For a home-only person: the role their assistant wears; absent means an assistant of their own."),
+    assistants: z.array(entryId).optional().describe("For a guest who chats: the assistants they may talk to; absent means every one in their folders. For a home-only person: the role their assistant wears; absent means an assistant of their own."),
     profile: entryId.optional().describe("The access profile their access comes from. Absent means answers of their own."),
     manages: z
         .array(ManageRightSchema)
@@ -400,7 +406,7 @@ export type MemberSelf = z.infer<typeof MemberSelfRowSchema>;
 // action their access refuses, and whoever runs people and access sees each open request beside the roster (Access ▸
 // People), where granting the person what they asked for answers it. One open request per person: a later ask replaces
 // theirs. `want` is what stood in the way, in the terms a grant answers: a tier (`viewer` is a guest asking to see more),
-// running agents (`agents`), or a folder outside their areas (`areas`).
+// running agents (`agents`), or a folder outside theirs (`areas`).
 // `aiAccounts`: the AI accounts their turns may run on (`aiAccounts` on their row) leave them nothing to run on that they
 // asked for, asked from a model picker with no model of theirs in it.
 export const AccessWantSchema = z.enum(["viewer", "collaborator", "writer", "maintainer", "agents", "areas", "aiAccounts"]);
@@ -408,7 +414,7 @@ export type AccessWant = z.infer<typeof AccessWantSchema>;
 
 // POST /members/requests: what the person asks for, and where they were when they asked.
 export const AccessAskSchema = z.object({
-    want: AccessWantSchema.describe("What stood in the way: a tier, running agents, or a folder outside their areas."),
+    want: AccessWantSchema.describe("What stood in the way: a tier, running agents, or a folder outside theirs."),
     place: z.string().min(1).max(80).describe("Where they were, as that page or section is titled (\"Secrets\"), so the owner knows what it is for."),
 });
 export type AccessAsk = z.infer<typeof AccessAskSchema>;

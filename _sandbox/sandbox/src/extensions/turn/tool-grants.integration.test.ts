@@ -11,6 +11,7 @@ import { createTurnMounts, type MountTarget, type TurnHolding } from "../../agen
 import type { ExtensionHost } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
 import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
+import { memoryGrants } from "../../grants/grants.js";
 import type { ExtensionBackend } from "../backend/backend-supervisor.js";
 import { createExtensionToolsEndpoint } from "../backend/extension-mcp.js";
 import { bakedExtensions } from "../extensions-slice.testing.js";
@@ -131,7 +132,7 @@ test("a tools/call carries its turn's grants and a ticket that names its extensi
                     status: () => ({ state: "running", extensions: [] }),
                 }),
                 credentialGates: unstubbed<Services["credentialGates"]>("gates", { forCapability: async () => undefined }),
-                credentialGrants: unstubbed<Services["credentialGrants"]>("grants", {}),
+                grants: memoryGrants(),
             },
             tickets,
         );

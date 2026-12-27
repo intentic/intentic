@@ -48,7 +48,7 @@ const create = async (): Promise<void> => {
     try {
         const words = { label: t(`sandbox.assistantRole.guide`), brief: t(`sandbox.assistantRole.guideBrief`) };
         // allow(view-lifetime): the role is whole once made and is in this picker from then on, so a pick lost to a closing panel leaves nothing half done; the emit only fills the open panel's draft, which closes with it. The button is held while it runs.
-        pick(await createGuide(words, carried, profiles.value, (profile) => save.mutateAsync(profile)));
+        pick(await createGuide(words, carried, profiles.value, (next) => save.mutateAsync({ next })));
     } catch (error) {
         failure.value = noticeFrom(error, t(`sandbox.assistantRole.createFailed`));
     } finally {

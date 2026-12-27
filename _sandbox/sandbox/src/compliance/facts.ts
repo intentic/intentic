@@ -63,7 +63,7 @@ export interface WebchatFact {
 export interface MemberFacts {
     readonly total: number;
     readonly guests: number;
-    // Members held to some areas of the workspace rather than all of it.
+    // Members held to some folders of the workspace rather than all of it.
     readonly fenced: number;
     // Members who may sign in with an emailed code rather than Google, a passkey or a recovery code.
     readonly emailSignIn: number;
@@ -93,7 +93,6 @@ export interface ComplianceFacts {
     readonly updateChecks: boolean;
     readonly pushChannels: number;
     readonly members: MemberFacts;
-    readonly areas: number;
     readonly agentDomain: AgentDomainPolicy["agentDomain"];
     readonly credentialGates: number;
     readonly hostGuards: number;
@@ -194,7 +193,6 @@ export type FactsServices = Pick<
     | "config"
     | "push"
     | "members"
-    | "areas"
     | "agentDomainPolicy"
     | "info"
     | "outwardActions"
@@ -204,7 +202,7 @@ export type FactsServices = Pick<
     Parameters<typeof providerReadiness>[0];
 
 export const gatherFacts = async (services: FactsServices): Promise<ComplianceFacts> => {
-    const [settings, guardrails, status, capabilities, guards, gates, automations, channels, members, areas, domain, ready, outward, registry] = await Promise.all([
+    const [settings, guardrails, status, capabilities, guards, gates, automations, channels, members, domain, ready, outward, registry] = await Promise.all([
         services.sandboxSettings.get(),
         services.guardrails.read(),
         services.privacyShield.status(),
@@ -215,7 +213,6 @@ export const gatherFacts = async (services: FactsServices): Promise<ComplianceFa
         services.automations.list(),
         services.push.list(),
         services.members.list(),
-        services.areas.list(),
         services.agentDomainPolicy.get(),
         providerReadiness(services),
         services.outwardActions(),
@@ -271,7 +268,6 @@ export const gatherFacts = async (services: FactsServices): Promise<ComplianceFa
             fenced: members.filter((member) => member.areas !== undefined).length,
             emailSignIn: members.filter((member) => member.emailSignIn === true).length,
         },
-        areas: areas.length,
         agentDomain: domain.agentDomain,
         credentialGates: gates.length,
         hostGuards: guards.filter((guard) => guard.guard).length,

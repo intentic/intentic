@@ -124,6 +124,7 @@ export const ORG_SECTION_ROUTES = {
             "members.grant",
             "members.revoke",
             "accessProfiles.save",
+            "accessProfiles.hold",
             "accessProfiles.remove",
             "services.save",
             "services.remove",
@@ -132,7 +133,10 @@ export const ORG_SECTION_ROUTES = {
             "controlTokens.mint",
         ],
     },
-    areas: { changes: ["areas.save", "areas.remove"] },
+    // Which folders may be handed out (2026-12-27: until then, the named areas that held them). No route of its own: a
+    // folder is named in an access, so the daemon refuses the access that names one nobody here holds yet
+    // (sandbox daemon access/refuse-access.ts).
+    areas: { changes: [] },
     // The Roles section, under the id it had as Personas (organisation.ts ORG_SECTIONS).
     personas: { changes: ["roles.save", "roles.remove", "roles.savePrompt", "roles.saveSkill", "roles.removeSkill"] },
     updates: { changes: ["system.autoUpdate", "system.skipUpdate"] },

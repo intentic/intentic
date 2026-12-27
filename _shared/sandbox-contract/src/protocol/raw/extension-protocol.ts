@@ -342,7 +342,7 @@ export type ExtensionWatchAnswer = z.infer<typeof ExtensionWatchAnswerSchema>;
 export const EXTENSION_CALLER_HEADER = "x-intentic-caller";
 export const EXTENSION_CALLER_TTL_MS = 2 * 60_000;
 
-// Who it is: a person signed in (their tier, the area ids their access holds and the workspace folders those come to, the
+// Who it is: a person signed in (their tier, the folders their access names and what those come to, the
 // parts of the sandbox they run), a repository's operator panel, a program holding a control token, another extension's
 // backend, or nobody signed in at all, on a sandbox that runs without sign-in.
 export const ExtensionCallerSchema = z.discriminatedUnion("kind", [

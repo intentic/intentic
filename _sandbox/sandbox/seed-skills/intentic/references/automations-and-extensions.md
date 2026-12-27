@@ -147,7 +147,7 @@ that job on Agent ▸ Jobs. A model, provider or account the body names is dropp
 model picked in the run button's caret applies). A process in any language reads `INTENTIC_DAEMON` and
 `INTENTIC_EXTENSION_TOKEN` and sends the token in `x-intentic-extension`. An extension that declares a daemon route
 waits for the owner's **Approve**, even under Comfort. A process preview (`preview: true`) is open to anyone with its
-address unless the owner limits previews to members (Access ▸ Sign-in ▸ Previews), so put a button that starts runs
+address unless the owner limits previews to members (Access ▸ Ways in ▸ Previews), so put a button that starts runs
 behind the backend's `/x/<id>` routes, which the sandbox's sign-in guards.
 
 Extensions hand the editor their findings (`api.inbox.register`, shown on the Inbox) and their asks

@@ -124,28 +124,22 @@ test("a turn wearing No accounts is told which accounts it lost, and nobody else
     expect(noteFor(wear("work"), INSTALLED)).toBeUndefined();
 });
 
-// The folders a role's access fences it to: the areas of every profile listing the card, held together.
+// The folders a role's access fences it to: those of every profile listing the card, held together.
 describe("roleFence", () => {
-    const areas = [
-        { id: "web", folders: ["apps/web"] },
-        { id: "apps", folders: ["apps"] },
-        { id: "docs", folders: ["docs"] },
-    ];
-
-    it("is no fence of its own for a card no profile lists, a profile naming no areas, a built-in or no role", () => {
-        expect(roleFence("writer", [{ roles: ["other"], areas: ["web"] }], areas)).toBeUndefined();
-        expect(roleFence("writer", [{ roles: ["writer"] }], areas)).toBeUndefined();
-        expect(roleFence(FULL_ACCESS_ROLE, [{ roles: [FULL_ACCESS_ROLE], areas: ["web"] }], areas)).toBeUndefined();
-        expect(roleFence(undefined, [{ roles: ["writer"], areas: ["web"] }], areas)).toBeUndefined();
+    it("is no fence of its own for a card no profile lists, a profile naming no folders, a built-in or no role", () => {
+        expect(roleFence("writer", [{ roles: ["other"], areas: ["apps/web/"] }])).toBeUndefined();
+        expect(roleFence("writer", [{ roles: ["writer"] }])).toBeUndefined();
+        expect(roleFence(FULL_ACCESS_ROLE, [{ roles: [FULL_ACCESS_ROLE], areas: ["apps/web/"] }])).toBeUndefined();
+        expect(roleFence(undefined, [{ roles: ["writer"], areas: ["apps/web/"] }])).toBeUndefined();
     });
 
-    it("is the folders of the areas a listing profile names, and the narrower of two profiles", () => {
-        expect(roleFence("writer", [{ roles: ["writer"], areas: ["web", "docs"] }], areas)).toEqual(["apps/web", "docs"]);
-        expect(roleFence("writer", [{ roles: ["writer"], areas: ["apps"] }, { roles: ["writer", "x"], areas: ["web"] }], areas)).toEqual(["apps/web"]);
+    it("is the folders a listing profile names, and the narrower of two profiles", () => {
+        expect(roleFence("writer", [{ roles: ["writer"], areas: ["apps/web/", "docs/"] }])).toEqual(["apps/web", "docs"]);
+        expect(roleFence("writer", [{ roles: ["writer"], areas: ["apps/"] }, { roles: ["writer", "x"], areas: ["apps/web/"] }])).toEqual(["apps/web"]);
     });
 
-    // Fail-shut, like a person's areas: an area that no longer exists fences to nothing, never to everything.
-    it("fences to nothing when the areas it names are gone", () => {
-        expect(roleFence("writer", [{ roles: ["writer"], areas: ["gone"] }], areas)).toEqual([]);
+    // Fail-shut, like a person's: an entry that is no folder fences to nothing, never to everything.
+    it("fences to nothing when all it names is an area of old", () => {
+        expect(roleFence("writer", [{ roles: ["writer"], areas: ["gone"] }])).toEqual([]);
     });
 });

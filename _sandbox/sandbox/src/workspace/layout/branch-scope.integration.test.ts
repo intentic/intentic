@@ -6,7 +6,6 @@ import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/work
 import { createApp } from "../../app.js";
 import { clientFor, errorCode, proven, rejectForbidden } from "../../harness/route-client.testing.js";
 import { services } from "../../harness/route-services.testing.js";
-import { memoryAreasStore } from "../../harness/route-stores.testing.js";
 import { openWorkspaceFile, readWorkspaceFileWindow, statWorkspaceFileSize } from "../files/workspace-files.js";
 import { listWorkspaceChildren, walkWorkspaceTree } from "../files/workspace-tree.js";
 import { fakeFiles } from "../workspace-slice.testing.js";
@@ -62,7 +61,7 @@ const workspaceWithBranches = (): string => {
     return work;
 };
 
-// The routes over that workspace with real reads; `actAs` fences the caller to the `support` area.
+// The routes over that workspace with real reads; `actAs` fences the caller to `support/`.
 const routesOver = (work: string) => {
     let caller = proven("ada@example.com", "owner");
     const app = createApp(
@@ -71,7 +70,6 @@ const routesOver = (work: string) => {
             files: fakeFiles({ readWindow: readWorkspaceFileWindow, open: openWorkspaceFile, size: statWorkspaceFileSize }),
             workspaceTree: (root) => walkWorkspaceTree(root),
             workspaceChildren: listWorkspaceChildren,
-            areas: memoryAreasStore([{ id: "support", folders: ["support"] }]),
             auth: { authorize: async () => caller, authorizeOwner: rejectForbidden },
             ownerEmail: async () => "ada@example.com",
         }),
@@ -80,7 +78,7 @@ const routesOver = (work: string) => {
         app,
         client: clientFor(app, { bearer: "member" }),
         fence: (): void => {
-            caller = proven("fay@example.com", "viewer", ["google"], ["support"]);
+            caller = proven("fay@example.com", "viewer", ["google"], ["support/"]);
         },
     };
 };

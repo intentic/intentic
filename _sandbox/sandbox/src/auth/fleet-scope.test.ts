@@ -14,7 +14,7 @@ import { framedEvent, framedMetrics, framedSubagents, type Provenance, visibleTo
 const guest: ProvenCaller = { email: "Dee@Example.com", tier: "guest", methods: ["google"] };
 const viewer: ProvenCaller = { email: "vic@example.com", tier: "viewer", methods: ["google"] };
 // Fenced to one area; the fence rides on the row whatever the tier, so a collaborator carries one too.
-const fenced: ProvenCaller = { email: "fay@example.com", tier: "collaborator", areas: ["support"], methods: ["google"] };
+const fenced: ProvenCaller = { email: "fay@example.com", tier: "collaborator", areas: ["support/"], methods: ["google"] };
 
 describe("visibleTo", () => {
     test("a guest sees what it owns or started, compared folded; nothing else", () => {
@@ -58,8 +58,8 @@ describe("visibleTo", () => {
     });
 
     test("a fenced member sees work behind their own areas, whoever started it", () => {
-        expect(visibleTo(fenced, { owner: { email: "ada@example.com" }, areas: ["support"] })).toBe(true);
-        expect(visibleTo(fenced, { owner: { email: "ada@example.com" }, areas: ["finance"] })).toBe(false);
+        expect(visibleTo(fenced, { owner: { email: "ada@example.com" }, areas: ["support/"] })).toBe(true);
+        expect(visibleTo(fenced, { owner: { email: "ada@example.com" }, areas: ["finance/"] })).toBe(false);
         // Started by someone unfenced: it could have read anything, so it is not theirs to read back.
         expect(visibleTo(fenced, { owner: { email: "ada@example.com" } })).toBe(false);
         // Their own conversation is no exception; it is visible because its areas are theirs.
@@ -67,12 +67,12 @@ describe("visibleTo", () => {
     });
 
     test("both narrowings apply at once to a fenced guest", () => {
-        const fencedGuest: ProvenCaller = { ...guest, areas: ["support"] };
-        expect(visibleTo(fencedGuest, { owner: { email: "dee@example.com" }, areas: ["support"] })).toBe(true);
+        const fencedGuest: ProvenCaller = { ...guest, areas: ["support/"] };
+        expect(visibleTo(fencedGuest, { owner: { email: "dee@example.com" }, areas: ["support/"] })).toBe(true);
         // Theirs, but born wider than they hold.
-        expect(visibleTo(fencedGuest, { owner: { email: "dee@example.com" }, areas: ["support", "finance"] })).toBe(false);
+        expect(visibleTo(fencedGuest, { owner: { email: "dee@example.com" }, areas: ["support/", "finance/"] })).toBe(false);
         // Within their areas, but somebody else's.
-        expect(visibleTo(fencedGuest, { owner: { email: "ada@example.com" }, areas: ["support"] })).toBe(false);
+        expect(visibleTo(fencedGuest, { owner: { email: "ada@example.com" }, areas: ["support/"] })).toBe(false);
     });
 });
 
@@ -174,7 +174,7 @@ describe("framedEvent", () => {
         // Born in the support area, so a member fenced to it is shown the conversation; a guest who neither owns nor
         // started it is not.
         const adas = (id: string): Provenance | undefined =>
-            id === "c-1" ? { owner: { email: "ada@example.com" }, startedBy: "ada@example.com", areas: ["support"] } : undefined;
+            id === "c-1" ? { owner: { email: "ada@example.com" }, startedBy: "ada@example.com", areas: ["support/"] } : undefined;
         expect(framedEvent(guest, ["support"], changed, adas)).toBeUndefined();
         expect(framedEvent(viewer, undefined, changed, adas)).toBe(changed);
         expect(framedEvent(fenced, ["support"], changed, adas)).toEqual({ ...changed, paths: ["support/a.md"] });
@@ -186,9 +186,9 @@ describe("framedEvent", () => {
     // Who is online is shared; which file a tab has open and which conversation it shows are places, cut like the rest.
     test("presence keeps everyone online but only the places the reader may see", () => {
         const conversations: Record<string, Provenance> = {
-            support: { owner: { email: "ada@example.com" }, areas: ["support"] },
-            finance: { owner: { email: "ada@example.com" }, areas: ["finance"] },
-            dees: { owner: { email: "dee@example.com" }, areas: ["support"] },
+            support: { owner: { email: "ada@example.com" }, areas: ["support/"] },
+            finance: { owner: { email: "ada@example.com" }, areas: ["finance/"] },
+            dees: { owner: { email: "dee@example.com" }, areas: ["support/"] },
         };
         const agentOf = (id: string): Provenance | undefined => conversations[id];
         const tab = (path: string, sessionId: string) => ({
@@ -213,7 +213,7 @@ describe("framedEvent", () => {
             ],
         });
         // A guest is shown only its own conversations, even inside its fence.
-        const guests = framedEvent({ ...guest, areas: ["support"] }, ["support"], { kind: "presence", users: [tab("support/a.md", "dees"), tab("support/b.md", "support")] }, agentOf);
+        const guests = framedEvent({ ...guest, areas: ["support/"] }, ["support"], { kind: "presence", users: [tab("support/a.md", "dees"), tab("support/b.md", "support")] }, agentOf);
         expect(guests).toEqual({
             kind: "presence",
             users: [
@@ -245,7 +245,7 @@ describe("framedMetrics", () => {
     const registry: Record<string, Provenance> = {
         mine: { owner: { email: "dee@example.com" } },
         theirs: { owner: { email: "ada@example.com" } },
-        support: { owner: { email: "ada@example.com" }, areas: ["support"] },
+        support: { owner: { email: "ada@example.com" }, areas: ["support/"] },
     };
     const agentOf = (id: string): Provenance | undefined => registry[id];
 
@@ -288,7 +288,7 @@ describe("framedSubagents", () => {
     const registry = new Map<string, Provenance>([
         ["mine", { owner: { email: "dee@example.com" } }],
         ["theirs", { owner: { email: "ada@example.com" } }],
-        ["support", { owner: { email: "ada@example.com" }, areas: ["support"] }],
+        ["support", { owner: { email: "ada@example.com" }, areas: ["support/"] }],
     ]);
     const agentOf = (id: string): Provenance | undefined => registry.get(id);
     // One subagent under each parent, the in-process and spawned kinds alike, and one whose parent nobody holds.

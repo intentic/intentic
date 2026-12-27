@@ -334,7 +334,7 @@ const typedAsk = async (
     return routeDecision(asked, state, siteOf, asked.offer === undefined ? undefined : await presetListsNow(services));
 };
 
-// `held` is the asker's areas, undefined for an unfenced one: the role half picks only from roles that person may
+// `held` is the asker's folders, undefined for an unfenced one: the role half picks only from roles that person may
 // actually wear, since routing onto one they cannot use would open the chat on a role every message is refused by.
 // `asker` is the signed-in person's email, undefined for the owner's own tools: the model half picks only from the AI
 // accounts that person may spend (Access ▸ People), since their turn is held to exactly those (account-reach.ts).

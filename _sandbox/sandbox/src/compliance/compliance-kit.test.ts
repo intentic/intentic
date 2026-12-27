@@ -60,7 +60,6 @@ const factsWith = (settings: SandboxSettings, privacy: PrivacyShieldPolicy = DEF
     updateChecks: true,
     pushChannels: 0,
     members: { total: 3, guests: 0, fenced: 0, emailSignIn: 0 },
-    areas: 0,
     agentDomain: "root",
     credentialGates: 0,
     hostGuards: 1,

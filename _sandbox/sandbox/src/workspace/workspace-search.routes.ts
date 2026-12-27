@@ -118,7 +118,7 @@ const textFieldsOf = (answer: TextAnswer | undefined): PerfFields => ({
 });
 
 // What the search routes reach: the caller's fence, the shared tree's root, both searches and the perf recorder.
-type SearchServices = Pick<Services, "areas" | "agents" | "workspaceScope" | "workspace" | "textSearch" | "perf">;
+type SearchServices = Pick<Services, "agents" | "workspaceScope" | "workspace" | "textSearch" | "perf">;
 
 export const createWorkspaceSearchRoutes = (services: SearchServices) => {
     const i = implement(workspaceContract).$context<OrpcContext>();

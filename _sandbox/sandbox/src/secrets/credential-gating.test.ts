@@ -1,7 +1,6 @@
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets";
 import { envSuffix } from "@intentic/sandbox-contract/policy/capability-env";
-import { createCredentialGrants } from "./credential-grants.js";
 import { gatedCapabilities, gatedCliEnv, gatedSkills } from "./credential-gating.js";
 
 // Gated capabilities and connector env vars are asserted absent, since browser/identity/mcp mounts and cli env are
@@ -26,25 +25,20 @@ const manifest: Capability[] = [
 ];
 
 it("withholds a gated browser, identity and mcp capability, and reports what it took", () => {
-    const grants = createCredentialGrants();
     const gates = [gate(), gate({ subject: "identity" }), gate({ subject: "notion" })];
-    const { capabilities, withheld } = gatedCapabilities(manifest, gates, grants, "conv-1");
+    const { capabilities, withheld } = gatedCapabilities(manifest, gates, new Set());
     expect(capabilities.map((entry) => entry.id)).toEqual(["komodo"]);
     expect(withheld.map((entry) => entry.subject)).toEqual(["reddit", "identity", "notion"]);
 });
 
 it("keeps a capability this conversation already holds a release for", () => {
-    const grants = createCredentialGrants();
-    grants.grant("conv-1", "reddit", { approvedBy: "bob@corp.com", at: 1 });
-    const { capabilities, withheld } = gatedCapabilities(manifest, [gate()], grants, "conv-1");
+    const { capabilities, withheld } = gatedCapabilities(manifest, [gate()], new Set(["reddit"]));
     expect(capabilities.map((entry) => entry.id)).toContain("reddit");
     expect(withheld).toEqual([]);
-    expect(gatedCapabilities(manifest, [gate()], grants, "conv-2").withheld.map((entry) => entry.subject)).toEqual(["reddit"]);
-    expect(gatedCapabilities(manifest, [gate()], grants, undefined).withheld.map((entry) => entry.subject)).toEqual(["reddit"]);
+    expect(gatedCapabilities(manifest, [gate()], new Set(["notion"])).withheld.map((entry) => entry.subject)).toEqual(["reddit"]);
 });
 
 it("strips every variable carrying a gated connector's suffix, and leaves the rest of the environment alone", () => {
-    const grants = createCredentialGrants();
     const env = {
         KOMODO_API_KEY_KOMODO: "k",
         KOMODO_URL_KOMODO: "https://komodo",
@@ -55,14 +49,12 @@ it("strips every variable carrying a gated connector's suffix, and leaves the re
         env,
         [capability("komodo", "cli"), capability("github", "cli")],
         [gate({ subject: "komodo" })],
-        grants,
-        "conv-1",
+        new Set(),
         envSuffix,
     );
     expect(cliEnv).toEqual({ GITHUB_TOKEN_GITHUB: "g", PATH: "/usr/local/bin" });
     expect(withheld.map((entry) => entry.subject)).toEqual(["komodo"]);
-    grants.grant("conv-1", "komodo", { approvedBy: "bob@corp.com", at: 1 });
-    expect(gatedCliEnv(env, [capability("komodo", "cli")], [gate({ subject: "komodo" })], grants, "conv-1", envSuffix).cliEnv).toEqual(env);
+    expect(gatedCliEnv(env, [capability("komodo", "cli")], [gate({ subject: "komodo" })], new Set(["komodo"]), envSuffix).cliEnv).toEqual(env);
 });
 
 it(`takes a withheld credential's skill out of the turn along with the credential`, () => {

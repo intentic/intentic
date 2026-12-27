@@ -64,7 +64,7 @@ it(`offers a gate only where there is something to release, and forces conversat
     const stored = secretRow(entry({ key: `DATABASE_URL`, kind: `env` }), sources());
     expect([stored.gateSubject, stored.mountedForTurn]).toEqual([`DATABASE_URL`, false]);
     // A signed-in browser is mounted for the whole turn; the daemon forces conversation scope
-    // (secrets/credential-grants.ts).
+    // (grants/grants.ts).
     const browser = secretRows([entry({ key: `reddit`, kind: `capability`, status: `connected` })], {
         capabilities: [capability(`reddit`, `browser`, { platform: `reddit` })],
         extensions: [connectors],

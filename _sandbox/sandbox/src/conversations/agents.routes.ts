@@ -539,7 +539,7 @@ export const createAgentsRoutes = (services: Services) => {
         purge: i.purge.handler(async ({ context }) => {
             // The whole archive or nothing (purgeArchived), so a caller who cannot see all of it cannot empty it.
             if (services.agents.listArchived().some((agent) => !listedTo(context.identity, agent))) {
-                throw new ORPCError("FORBIDDEN", { message: "the archive holds conversations outside your areas; only someone who can see all of it can empty it" });
+                throw new ORPCError("FORBIDDEN", { message: "the archive holds conversations outside your folders; only someone who can see all of it can empty it" });
             }
             // Same disarm-before-delete as `discard`: an outlived watch would try to start a turn on a removed id.
             for (const summary of services.agents.listArchived()) {

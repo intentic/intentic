@@ -1,17 +1,17 @@
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
-import type { StackGrant } from "@intentic/sandbox-contract/schemas/stack-grants";
 import { ORPCError } from "@orpc/server";
-import { memoryStackGrants } from "../../secrets/stack-grants/stack-grants.js";
+import { memoryGrants } from "../../grants/grants.js";
+import { addStackSecrets, stackGrantFor, stackGrants } from "../../secrets/stack-grants/stack-grants.js";
 import { deployNeed } from "./deploy-need.js";
 
 // A managed stack let receive some secrets: the agent asks by repository, stack, computer and names, the card shows
 // which of them the stack holds already, and only a person signed in who holds the Secrets right may press it, which grants
 // exactly what the card showed. The grants are memory here.
 
-const AT = new Date("2026-11-25T12:00:00.000Z");
-
-const harness = (held: readonly StackGrant[] = []) => {
-    const grants = memoryStackGrants(held, () => AT);
+const WEB = { repo: "shop", stack: "web", device: "rog" };
+// `held`: what web on rog may receive already.
+const harness = (held: readonly string[] = []) => {
+    const grants = memoryGrants(undefined, held.length === 0 ? [] : [{ kind: "stack", ...WEB, secrets: [...held] }]);
     const kind = deployNeed({
         device: async (device) => {
             if (device !== "rog") {
@@ -19,8 +19,8 @@ const harness = (held: readonly StackGrant[] = []) => {
             }
             return { hostname: "rog-desktop" };
         },
-        grantFor: (ref) => grants.forStack(ref),
-        grant: (ref, secrets, by) => grants.add(ref, secrets, by),
+        grantFor: (ref) => stackGrantFor(grants, ref),
+        grant: (ref, secrets, by) => addStackSecrets(grants, ref, secrets, by),
     });
     return { kind, grants };
 };
@@ -30,7 +30,7 @@ const ASK = { kind: "deploy" as const, repo: "shop", stack: "web", device: "rog"
 
 describe("deployNeed", () => {
     it("raises a card naming the computer and every name asked, the ones not granted yet marked", async () => {
-        const { kind } = harness([{ repo: "shop", stack: "web", device: "rog", secrets: ["API_TOKEN"], grantedAt: "2026-11-24T00:00:00.000Z" }]);
+        const { kind } = harness(["API_TOKEN"]);
         expect(await kind.resolve(ASK, context)).toEqual({
             kind: "raise",
             subject: { kind: "deploy", repo: "shop", stack: "web", device: "rog", deviceName: "rog-desktop", secrets: ["API_TOKEN", "DB_URL"], ungranted: ["DB_URL"] },
@@ -39,7 +39,7 @@ describe("deployNeed", () => {
     });
 
     it("is met at once when the grant on file covers them, and refuses a computer this sandbox is not paired with", async () => {
-        const { kind } = harness([{ repo: "shop", stack: "web", device: "rog", secrets: ["API_TOKEN", "DB_URL"], grantedAt: "2026-11-24T00:00:00.000Z" }]);
+        const { kind } = harness(["API_TOKEN", "DB_URL"]);
         expect(await kind.resolve(ASK, context)).toEqual({ kind: "met", message: `"web" on "rog" may receive API_TOKEN, DB_URL.` });
         expect(await kind.resolve({ ...ASK, device: "omen" }, context)).toEqual({
             kind: "refused",
@@ -59,7 +59,7 @@ describe("deployNeed", () => {
         expect(await kind.answer(need, { kind: "approve" }, { email: "agent@example.com" })).toEqual({
             refused: "Only someone who manages this sandbox's secrets, signed in, can let a stack receive them.",
         });
-        expect(await grants.list()).toEqual([]);
+        expect(await stackGrants(grants)).toEqual([]);
         expect(await kind.check(need)).toBeUndefined();
 
         expect(await kind.answer(need, { kind: "approve" }, { email: "owner@example.com", keepsSecrets: true })).toEqual({
@@ -67,8 +67,8 @@ describe("deployNeed", () => {
             result: `"web" on "rog" may receive API_TOKEN, DB_URL.`,
             use: ["Deploy it again (the Deployments extension's deploy_environment): this sandbox now fills them into its .env."],
         });
-        expect(await grants.list()).toEqual([
-            { repo: "shop", stack: "web", device: "rog", secrets: ["API_TOKEN", "DB_URL"], grantedBy: "owner@example.com", grantedAt: AT.toISOString() },
+        expect(await stackGrants(grants)).toEqual([
+            { repo: "shop", stack: "web", device: "rog", secrets: ["API_TOKEN", "DB_URL"], grantedBy: "owner@example.com", grantedAt: expect.any(String) },
         ]);
         expect(await kind.check(need)).toMatchObject({ result: `"web" on "rog" may receive API_TOKEN, DB_URL.` });
         expect(kind.key(need.subject)).toBe("shop:web:rog:API_TOKEN,DB_URL");

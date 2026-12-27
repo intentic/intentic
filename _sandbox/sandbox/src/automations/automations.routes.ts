@@ -1,6 +1,5 @@
 import { type Automation, AutomationSchema, type AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import type { AutomationConflict } from "@intentic/sandbox-contract/schemas/automation-revisions";
-import { STALE_WRITE } from "@intentic/sandbox-contract/schemas/revisions";
 import { automationsContract } from "@intentic/sandbox-contract/contracts/automations.contract";
 import type { Zone } from "@intentic/sandbox-contract/time/zone";
 import { implement, ORPCError } from "@orpc/server";
@@ -22,7 +21,7 @@ import {
 } from "./automation-save.js";
 import { callingExtensionIdentity } from "../extensions/runtime/calling-extension.js";
 import { type AutomationRecord, automationRevision } from "./automations-store.js";
-import { StaleRevision, staleCurrent } from "../store/record-revision.js";
+import { staleAs } from "../store/record-revision.js";
 import { opt } from "../opt.js";
 import { nextRunOf, sandboxZone } from "./schedule-zone.js";
 import { declineHeldWake, withdrawApprovalPush } from "./held-wake-answers.js";
@@ -86,16 +85,8 @@ const approveAndRelease = async (services: Services, id: string, by: string | un
 
 // Saved from the revision the automation was read at, when the save names one (schemas/revisions.ts): one that moved
 // since (another window's edit, the sandbox switching it off) is refused with how it stands now.
-const savedAt = async (services: Services, automation: Automation, by: string | undefined, base: string | undefined, conflict: (refusal: { data: AutomationConflict }) => Error): Promise<string> => {
-    try {
-        return await saveAutomation(services, automation, by, base);
-    } catch (error) {
-        if (error instanceof StaleRevision) {
-            throw conflict({ data: { reason: STALE_WRITE, ...opt("current", staleCurrent(error, AutomationSchema)) } });
-        }
-        throw error;
-    }
-};
+const savedAt = (services: Services, automation: Automation, by: string | undefined, base: string | undefined, conflict: (refusal: { data: AutomationConflict }) => Error): Promise<string> =>
+    saveAutomation(services, automation, by, base).catch(staleAs(conflict, AutomationSchema));
 
 // The automations manifest routes. `upsert` validates the cron with the scheduler's own parser, so what's accepted here
 // is exactly what will fire.

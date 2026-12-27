@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { STATE_DIR } from "@intentic/constants";
 import { errorMessage } from "@intentic/base/errors";
 import { isRecord } from "@intentic/base/escape";
 import { type Capability, CapabilitySchema } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -83,12 +82,6 @@ export const DEFINITION_WORKSPACE: readonly { readonly path: string; readonly no
         note: "Roles arrive naming accounts the target has not connected; each reads as broken until its capability is.",
     },
     { path: ".intentic/config/roles/", note: "Role prompt files, beside the cards that name them." },
-    {
-        // Joined from the constant rather than spelled or interpolated: this entry postdates both the hardcoded-path
-        // baseline and the rule against composing a state path out of a template.
-        path: [STATE_DIR, "config", "areas.json"].join("/"),
-        note: "The named parts of the workspace arrive with their folders, and nobody holding them: the roster is the target's own, so who sees which area is granted again there.",
-    },
     { path: ".intentic/config/approvals/", note: "Approvals arrive awaiting a yes, which is the only state they act in." },
     {
         path: ".intentic/config/automations.json",

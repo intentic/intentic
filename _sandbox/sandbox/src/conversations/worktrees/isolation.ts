@@ -66,7 +66,7 @@ export interface FencedPlacement {
     // The fence, as workspace-relative folders: what decides which mirrors and which of the shelf the sandbox carries.
     readonly folders: readonly string[];
     // Directories the checkout holds that the fence neither admits nor leads to (hiddenIn), each covered by an empty
-    // layer: untracked work left in a folder an area since dropped, or a checkout that failed to narrow.
+    // layer: untracked work left in a folder its scope since dropped, or a checkout that failed to narrow.
     readonly hidden: readonly string[];
     // This conversation's own runtime session store, bound over the shared one: transcripts, plans and backups it
     // writes must not land where another conversation's turn can read them, nor read what another wrote.
@@ -506,8 +506,8 @@ export const hiddenIn = async (worktree: string, fence: readonly string[]): Prom
 export interface TurnIsolation {
     // The layout mapping, always answered regardless of what this container can enforce; applying it is the caller's
     // choice. Once returned `undefined` instead, collapsing 'no mapping' and 'unenforced' into one silent nothing.
-    // `fence` is the folders of the areas the conversation was started with, absent for one started by someone holding
-    // none; the sandbox its plan describes is built from it, whatever the checkout was cut to.
+    // `fence` is the folders the conversation was started with, absent for one started by someone holding the whole
+    // workspace; the sandbox its plan describes is built from it, whatever the checkout was cut to.
     readonly planFor: (worktree: string, fence: Fence) => Promise<IsolationPlan>;
     // Whether the namespace can be built; decides mount points vs symlinks, and which enforcement layer a turn uses.
     readonly available: () => Promise<boolean>;

@@ -15,7 +15,7 @@ describe("givenRole", () => {
     const services = roster([
         { email: "Bo@example.com", tier: "guest", agents: "home", assistants: ["guide"] },
         { email: "cy@example.com", tier: "guest", agents: "home" },
-        { email: "di@example.com", tier: "guest", agents: "chat", areas: ["support"], assistants: ["guide"] },
+        { email: "di@example.com", tier: "guest", agents: "chat", areas: ["support/"], assistants: ["guide"] },
     ]);
 
     test("the role on its person's row, for their home alone", async () => {

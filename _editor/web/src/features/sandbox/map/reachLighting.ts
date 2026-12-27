@@ -1,13 +1,12 @@
 import { isSignedInAccount } from "@intentic/sandbox-contract/policy/role-capability";
 import { fenceHoldsRole, roleHome } from "@intentic/sandbox-contract/policy/role-home";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import {
-    areaId,
     capabilityId,
+    folderId,
+    groundOf,
     type GroupKey,
     type MapNode,
-    overlaps,
     roleAllows,
     roleFence,
     roleId,
@@ -17,7 +16,7 @@ import {
     type ReachHow,
     type ReachInput,
     type ReachMap,
-    REST_ID,
+    isGround,
     secretId,
 } from "./reachModel";
 
@@ -25,7 +24,7 @@ import {
 // it, the principals that reach it, and what stays bright when the reader points at a principal, a node or a block.
 
 /** What a node is tied to on its own, whoever holds it: a role's home and what it may act through, an identity's
- *  accounts, an area's roles. Drawn as the focus's own threads. */
+ *  accounts, a folder's roles. Drawn as the focus's own threads. */
 export interface Relations {
     /** Nodes lit alongside it. */
     readonly lit: ReadonlySet<string>;
@@ -33,12 +32,11 @@ export interface Relations {
     readonly threads: readonly string[];
 }
 
-type RelationInput = Pick<ReachInput, `areas` | `roles` | `profiles` | `capabilities` | `secrets` | `models`>;
+type RelationInput = Pick<ReachInput, `folders` | `roles` | `profiles` | `capabilities` | `secrets` | `models`>;
 
 // A role lights where its access lets it work and everything it may act through, and threads the accounts it carries.
 const roleRelations = (input: RelationInput, role: Role, lit: Set<string>, threads: string[]): void => {
-    const fence = roleFence(input, role);
-    for (const id of [...input.areas.filter((area) => overlaps(fence, area)).map((area) => areaId(area.id)), ...(fence === undefined ? [REST_ID] : [])]) {
+    for (const id of groundOf(input.folders, roleFence(input, role))) {
         lit.add(id);
     }
     const allowed = input.capabilities.filter((capability) => roleAllows(input, role, capability));
@@ -50,12 +48,12 @@ const roleRelations = (input: RelationInput, role: Role, lit: Set<string>, threa
     threads.push(...allowed.filter((capability) => isSignedInAccount(capability.kind)).map((capability) => capabilityId(capability.id)));
 };
 
-// An area (or the rest of the workspace) threads the roles that live in it.
-const areaRelations = (input: RelationInput, area: Area | undefined): string[] =>
+// A folder (or the rest of the workspace) threads the roles that live in it.
+const groundRelations = (input: RelationInput, folder: string | undefined): string[] =>
     input.roles
         .filter((role) => {
             const home = roleHome(role);
-            return area === undefined ? home === undefined : home !== undefined && fenceHoldsRole(area.folders, role);
+            return folder === undefined ? home === undefined : home !== undefined && fenceHoldsRole([folder], role);
         })
         .map((role) => roleId(role.id));
 
@@ -78,8 +76,8 @@ export const relationsOf = (input: RelationInput, nodeId: string): Relations => 
     const capability = input.capabilities.find((entry) => capabilityId(entry.id) === nodeId);
     if (role !== undefined) {
         roleRelations(input, role, lit, threads);
-    } else if (nodeId.startsWith(`area:`) || nodeId === REST_ID) {
-        threads.push(...areaRelations(input, input.areas.find((entry) => areaId(entry.id) === nodeId)));
+    } else if (isGround(nodeId)) {
+        threads.push(...groundRelations(input, input.folders.find((folder) => folderId(folder) === nodeId)));
     } else if (capability !== undefined) {
         threads.push(...capabilityRelations(input, capability));
     }

@@ -54,7 +54,7 @@ const phone: PushStore = unstubbed<PushStore>("push", {
     list: async () => [{ kind: "webpush", endpoint: "https://push.example/phone", keys: { p256dh: "p256dh-key", auth: "auth-secret" } }],
 });
 
-// A standing yes read from its file, as conversation-grants.ts does: the answer comes back on a later turn of the loop.
+// A standing yes read from its file, as grants/grants.ts does: the answer comes back on a later turn of the loop.
 const standingFor = (allowed: ReadonlySet<string>): StandingYes => ({
     allowed: async (conversationId, hardRule) => {
         await new Promise((resolve) => setImmediate(resolve));

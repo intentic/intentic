@@ -9,7 +9,7 @@ import type { OrpcContext } from "../app-env.js";
 export const createHistoryRoutes = (services: Pick<Services, "history">) => {
     const i = implement(historyContract).$context<OrpcContext>();
     return {
-        // A turn's snapshot is labelled with its prompt, which names no conversation to check: someone fenced to areas, or a
+        // A turn's snapshot is labelled with its prompt, which names no conversation to check: someone fenced to folders, or a
         // guest, gets the points without the words.
         list: i.list.handler(async ({ context }) => {
             const snapshots = await services.history.list();

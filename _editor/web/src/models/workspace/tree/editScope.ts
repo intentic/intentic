@@ -1,18 +1,17 @@
-import { type Fence, fenceAllows } from "@intentic/sandbox-contract/policy/fence-paths";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
+import { accessFence, type Fence, fenceAllows } from "@intentic/sandbox-contract/policy/fence-paths";
 import type { MemberSelf } from "@intentic/sandbox-contract/schemas/members";
 import { type MemberTier, tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 
 // WHERE THE SIGNED-IN PERSON MAY CHANGE FILES BY HAND, as folders: the daemon's own answer (the sandbox's
-// areas/area-scope.ts `callerEditFence`) over the same facts, so a write verb is offered exactly where it will be taken.
-// A writer's `edit` names areas, which the areas manifest turns into folders; a folder grants its whole subtree.
+// auth/caller-fence.ts `callerEditFence`) over the same facts, so a write verb is offered exactly where it will be
+// taken. A writer's `edit` names folders, and a folder grants its whole subtree.
 // Undefined is everywhere the person sees (the tree already lists nothing else); `[]` is nowhere.
 
 /**
- * The edit fence for a tier, the person's own access answer, and the areas manifest. Anything not known yet answers
- * nowhere, so a write verb stays out until it is: a writer's answer still on its way, or the manifest its areas name.
+ * The edit fence for a tier and the person's own access answer. One not known yet answers nowhere, so a write verb stays
+ * out until it is.
  */
-export const editFenceOf = (tier: MemberTier, self: Pick<MemberSelf, "edit"> | undefined, areas: readonly Area[] | undefined): Fence => {
+export const editFenceOf = (tier: MemberTier, self: Pick<MemberSelf, "edit"> | undefined): Fence => {
     if (tierAtLeast(tier, `maintainer`)) {
         return undefined;
     }
@@ -22,11 +21,8 @@ export const editFenceOf = (tier: MemberTier, self: Pick<MemberSelf, "edit"> | u
     if (self.edit === `all`) {
         return undefined;
     }
-    if (areas === undefined) {
-        return [];
-    }
-    const byId = new Map(areas.map((area) => [area.id, area]));
-    return [...new Set(self.edit.flatMap((id) => byId.get(id)?.folders ?? []))];
+    // compat(daemon<1.481.0): an older sandbox names areas, whose folders only it knows: offered, and refused where it is.
+    return self.edit.some((entry) => !entry.endsWith(`/`)) ? undefined : accessFence(self.edit);
 };
 
 /** Whether the fence lets the person change `path` (workspace-relative; "" is the root) or anything under it. */

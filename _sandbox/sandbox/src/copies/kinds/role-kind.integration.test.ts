@@ -56,9 +56,9 @@ test("a role arrives with its prompt, its models and its limits, and undoing lea
 });
 
 test("over a role that is here its own limits stay beside the ones that came, and undoing brings all of it back", async () => {
-    const from = await holding({ brief: "Theirs" }, "Theirs.", [{ id: "small", areas: ["blog"], roles: ["writer"] }]);
+    const from = await holding({ brief: "Theirs" }, "Theirs.", [{ id: "small", areas: ["blog/"], roles: ["writer"] }]);
     const to = await holding({ brief: "Ours" }, "Ours.", [
-        { id: "small", areas: ["shop"], roles: ["cashier"] },
+        { id: "small", areas: ["shop/"], roles: ["cashier"] },
         { id: "strict", tools: { shell: false }, roles: ["writer"] },
     ]);
     await to.services.sandboxSettings.patch(() => ({ roleSetups: { "role-writer": "high" } }));
@@ -73,7 +73,7 @@ test("over a role that is here its own limits stay beside the ones that came, an
             .map(({ id, areas, tools }) => ({ id, areas, tools })),
     ).toEqual([
         { id: "strict", areas: undefined, tools: { shell: false } },
-        { id: "writer-small", areas: ["blog"], tools: undefined },
+        { id: "writer-small", areas: ["blog/"], tools: undefined },
     ]);
     expect((await to.services.sandboxSettings.get()).roleSetups?.["role-writer"]).toBe(undefined);
 

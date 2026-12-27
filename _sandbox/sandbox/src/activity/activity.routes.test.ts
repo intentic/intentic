@@ -20,8 +20,8 @@ test("the last login error rides only a connection that is down, and none while 
 // The conversations are one guest's own, one fenced to the finance area, and one started by somebody unfenced. A prompt
 // belongs to the conversation that carried it, and an entry tied to none is the managers'.
 const CONVERSATIONS = new Map<string, Provenance>([
-    ["guest-own", { startedBy: "gus@example.com", areas: ["finance"] }],
-    ["finance", { startedBy: "fay@example.com", areas: ["finance"] }],
+    ["guest-own", { startedBy: "gus@example.com", areas: ["finance/"] }],
+    ["finance", { startedBy: "fay@example.com", areas: ["finance/"] }],
     ["everywhere", { startedBy: "owner@example.com" }],
 ]);
 const EVENTS: ActivityEvent[] = [
@@ -36,8 +36,8 @@ test.each<[string, Caller | undefined, readonly string[]]>([
     ["the owner reads every entry", { email: "o@example.com", tier: "owner" }, ALL],
     ["a maintainer reads every entry", { email: "m@example.com", tier: "maintainer" }, ALL],
     ["an unfenced viewer reads the conversations, never entries tied to none", { email: "v@example.com", tier: "viewer" }, ["guest-own", "finance", "everywhere"]],
-    ["a member fenced to an area reads only its conversations", { email: "c@example.com", tier: "collaborator", areas: ["finance"] }, ["guest-own", "finance"]],
-    ["a guest reads only its own", { email: "gus@example.com", tier: "guest", areas: ["finance"] }, ["guest-own"]],
+    ["a member fenced to an area reads only its conversations", { email: "c@example.com", tier: "collaborator", areas: ["finance/"] }, ["guest-own", "finance"]],
+    ["a guest reads only its own", { email: "gus@example.com", tier: "guest", areas: ["finance/"] }, ["guest-own"]],
 ])("%s", (_who, caller, read) => {
     const shows = activityScope(caller, (id) => CONVERSATIONS.get(id));
     expect(EVENTS.filter((event) => shows?.(event) ?? true).map((event) => event.id)).toEqual([...read]);

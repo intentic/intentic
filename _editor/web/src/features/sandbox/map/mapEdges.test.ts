@@ -10,12 +10,12 @@ import type { MapLayout } from "./useMapLayout";
 const capability = (id: string, kind: ReachCapability[`kind`]): ReachCapability => ({ id, kind, title: id, icon: `bolt`, state: `Connected`, tone: `success` });
 
 const input: ReachInput = {
-    areas: [{ id: `site`, folders: [`web/site`] }],
+    folders: [`web/site`],
     roles: [{ id: `owen`, capabilities: [`x-brand`], workspace: { startIn: `web/site` } }],
     capabilities: [capability(`github`, `cli`), capability(`postgres`, `cli`), capability(`x-brand`, `browser`)],
     secrets: [],
     models: [],
-    roster: { owner: `ada@acme.dev`, members: [{ email: `sam@acme.dev`, tier: `guest`, areas: [`site`] }] },
+    roster: { owner: `ada@acme.dev`, members: [{ email: `sam@acme.dev`, tier: `guest`, areas: [`web/site/`] }] },
     invited: new Set([`sam@acme.dev`]),
     self: { email: `ada@acme.dev`, tier: `owner` },
     now: 0,

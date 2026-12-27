@@ -17,7 +17,7 @@ import { insideArchive, scopedTarget, workspaceWriteRootFor } from "../layout/wo
 import { fenceOpens, refuseFenced } from "../layout/workspace-fence.js";
 import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import { provenanceOf, refuseUnlessListed } from "../../auth/fleet-scope.js";
-import { callerEditFence, callerFence } from "../../areas/area-scope.js";
+import { callerEditFence, callerFence } from "../../auth/caller-fence.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { decodedBody } from "../../http/request-body.js";
 import { createPreviewRoute, heldTag } from "./workspace-preview.js";
@@ -28,7 +28,7 @@ import { mediaSourceFor } from "./media/workspace-playable.js";
 
 type WorkspaceBytesRoutesDeps = Pick<
     Services,
-    "workspaceScope" | "files" | "auth" | "mediaTickets" | "workspace" | "history" | "areas" | "agents"
+    "workspaceScope" | "files" | "auth" | "mediaTickets" | "workspace" | "history" | "agents"
 >;
 
 // What each refusal the scope and fence checks throw answers here; every other ORPCError is a path that is not there.
@@ -50,7 +50,7 @@ const refusal = (error: unknown): { error: string; status: 400 | 403 | 404 | 412
 // routes carry the bytes and would otherwise be the way around the fence the typed routes apply. The scope rides the
 // query string here (`agent`, or `branch` with `repo`), read as the typed routes read their input.
 export const scopedFileTarget = async (
-    services: Pick<Services, "workspaceScope" | "areas" | "agents">,
+    services: Pick<Services, "workspaceScope" | "agents">,
     path: string,
     c: Context<AppEnv>,
 ): Promise<{ target: string } | { error: string; status: 400 | 403 | 404 | 412 }> => {
@@ -63,7 +63,7 @@ export const scopedFileTarget = async (
                 refuseUnlessListed(caller, provenanceOf(entry));
             }
         }
-        refuseFenced(callerFence(await services.areas.list(), caller), path);
+        refuseFenced(callerFence(caller), path);
         return { target: (await scopedTarget(services.workspaceScope, scope, path)).target };
     } catch (error) {
         return refusal(error);
@@ -148,7 +148,7 @@ const uploadFileTarget = async (services: WorkspaceBytesRoutesDeps, c: Context<A
     if (root instanceof Response) {
         return root;
     }
-    const resolved = await uploadTarget(root, callerEditFence(await services.areas.list(), c.get("identity")), c.req.query("path"));
+    const resolved = await uploadTarget(root, callerEditFence(c.get("identity")), c.req.query("path"));
     return "error" in resolved ? c.json({ error: resolved.error }, resolved.status) : { root, target: resolved.target };
 };
 
@@ -359,7 +359,7 @@ const createWorkspaceBytesRoutes = (services: WorkspaceBytesRoutesDeps) => ({
     // is a fact about a file, and a fenced caller learning it for `finance/payroll.csv` has learnt that it is there.
     uploadDiff: async (c: Context<AppEnv>): Promise<Response> => {
         const { files } = await c.req.json<{ files?: UploadManifestEntry[] }>();
-        const fence = callerFence(await services.areas.list(), c.get("identity"));
+        const fence = callerFence(c.get("identity"));
         const asked = (files ?? []).filter((entry) => fenceOpens(fence, entry.path));
         return c.json({ skip: await computeUploadSkip(services.workspace.root, asked) });
     },
@@ -380,7 +380,7 @@ const createWorkspaceBytesRoutes = (services: WorkspaceBytesRoutesDeps) => ({
         // Refused outright rather than filtered entry by entry: a dropped tree lands where its own paths say, and a
         // half-extracted archive is a worse answer to a fenced caller than a refusal they can act on.
         // Where they may edit, not where they may look: seeing everything is not changing everything.
-        if (callerEditFence(await services.areas.list(), c.get("identity")) !== undefined) {
+        if (callerEditFence(c.get("identity")) !== undefined) {
             return c.json({ error: "dropping a whole tree needs access to the whole workspace" }, 403);
         }
         try {

@@ -54,7 +54,7 @@ export const RolePowersSchema = z.object({
         ),
 });
 export type RolePowers = z.infer<typeof RolePowersSchema>;
-// Where a conversation wearing the card opens. Which folders it may touch is access: the areas of a profile that lists the
+// Where a conversation wearing the card opens. Which folders it may touch is access: those of a profile that lists the
 // card (2026-11-18: `folders` left the card for that, carried into a profile by roles/role-access-step.ts).
 // No placement field, by decision: every session already opens in its own private copy, never the shared tree.
 export const RoleWorkspaceSchema = z.object({
@@ -62,7 +62,7 @@ export const RoleWorkspaceSchema = z.object({
     startIn: z.string().max(200).optional().describe("Which folder a conversation opens in."),
 });
 export type RoleWorkspace = z.infer<typeof RoleWorkspaceSchema>;
-// Which nested repos a checkout holds, distinct from the areas its access fences file tools to. The
+// Which nested repos a checkout holds, distinct from the folders its access fences file tools to. The
 // root repo is always carried, never listed; absent means every repository. An object, not a list, for future sibling
 // fields.
 export const RoleContextSchema = z.object({

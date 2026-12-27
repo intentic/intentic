@@ -112,7 +112,7 @@ export const contactsContract = {
         .input(S2sPairedSchema)
         .output(S2sContactSchema),
     // The tasks contacts handed this sandbox (cut to the contacts the reader may use), and the owner's or a maintainer's
-    // Allow or Decline for one that waits on them: what a link's task waiting on Access ▸ Programs was.
+    // Allow or Decline for one that waits on them: what a link's task waiting on Access was.
     tasks: procedure
         .route({
             method: "GET",

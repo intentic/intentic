@@ -37,7 +37,7 @@ interface Kept {
 
 const fake = (guards: readonly SecretHostGuard[], over: Partial<HostGuardGateDeps> = {}, kept?: Kept): Fake => {
     const services = unstubbed<Parameters<typeof permissionAnswered>[0]>("services", {
-        conversationGrants: unstubbed("conversationGrants", { add: async (_conversationId, { what }) => void kept?.passes.push(what) }),
+        grants: unstubbed("grants", { give: async (yes) => yes.kind === "secret" && kept?.passes.push(yes.what) !== undefined }),
         secretHostGuards: unstubbed("secretHostGuards", { set: async ({ subject, hosts }) => kept?.set({ subject, hosts: [...hosts] }) }),
         hostGuards: async () => guards,
         auth: unstubbed("auth", {}),

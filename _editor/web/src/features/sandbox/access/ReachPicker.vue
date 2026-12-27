@@ -4,13 +4,12 @@ import { basePx, BrandMark, SegmentedControl, SkeletonRows } from "@intentic/ui"
 import { computed } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
-import type { ReachDraft } from "./accessGrant";
 import { useConnections } from "./useConnections";
 import MultiPick from "../../../components/pick/MultiPick.vue";
 import type { PickEntry, PickOption, PickSection } from "../../../components/pick/multiPick";
 import { useT } from "@intentic/ui/i18n";
 
-// WHAT ONE PERSON'S ASSISTANTS MAY SPEND: every connected account and stored secret, or the ones picked here. Enforced
+// WHAT AN ACCESS'S CONVERSATIONS MAY SPEND: every connected account and stored secret, or the ones picked here. Enforced
 // by the sandbox, not told to the model: what is left out is never loaded into their conversations and every exit
 // that would spend it refuses (the daemon's secrets/credential-reach.ts). Only the kinds a reach can actually hold
 // back are listed; the rest (Docker, a VPN, a local model) have no credential to withhold, so they are named once
@@ -18,8 +17,9 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-const { reach, disabled = false } = defineProps<{ reach: ReachDraft; disabled?: boolean }>();
-const emit = defineEmits<{ change: [reach: ReachDraft] }>();
+// Undefined is every one.
+const { reach, disabled = false } = defineProps<{ reach: CredentialReach | undefined; disabled?: boolean }>();
+const emit = defineEmits<{ change: [reach: CredentialReach | undefined] }>();
 
 // Reads only, on the same cache entries the Capabilities and Secrets pages fill: this picker writes neither.
 const { connections: accounts, alwaysShared, pending: readingConnections } = useConnections();
@@ -33,7 +33,7 @@ const secrets = computed(() => inventory.value.filter((entry) => entry.kind === 
 const reading = computed(() => readingConnections.value || inventoryQuery.isPending.value);
 
 type Mode = `all` | `some`;
-const mode = computed<Mode>(() => (reach === `all` ? `all` : `some`));
+const mode = computed<Mode>(() => (reach === undefined ? `all` : `some`));
 // What each mode means rides on it as a hover card, rather than as lines under the control; the kinds nothing withholds
 // are named on "Only these", the one place they matter.
 const MODES = computed(() => [
@@ -56,9 +56,9 @@ const MODES = computed(() => [
 ]);
 // Narrowing starts from nothing ticked: a reach that silently held everything would read as limited while reaching
 // all of it, and the owner names what they mean to hand over row by row.
-const pickMode = (next: Mode): void => emit(`change`, next === `all` ? `all` : { capabilities: [], secrets: [] });
+const pickMode = (next: Mode): void => emit(`change`, next === `all` ? undefined : { capabilities: [], secrets: [] });
 
-const picked = computed<CredentialReach>(() => (reach === `all` ? { capabilities: [], secrets: [] } : reach));
+const picked = computed<CredentialReach>(() => (reach ?? { capabilities: [], secrets: [] }));
 
 // One list for the picker, so a connection and a secret of the same name stay two things: each value says its kind.
 const CONNECTION = `c:`;

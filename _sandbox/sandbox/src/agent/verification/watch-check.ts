@@ -194,7 +194,7 @@ export const watchCheck =
         if (placement.fenced) {
             return (await isolation.sandboxAvailable())
                 ? sandboxedCheck(command, options, plan)
-                : { exitCode: undefined, output: "", broken: "its conversation is limited to some areas, and this sandbox cannot build the isolated environment that needs" };
+                : { exitCode: undefined, output: "", broken: "its conversation is limited to some folders, and this sandbox cannot build the isolated environment that needs" };
         }
         if (await isolation.available()) {
             return mountedCheck(command, options, plan);

@@ -45,10 +45,10 @@ const harness = (options: Partial<CommandGuardOptions> = {}, keep: () => Promise
     const { judge } = options;
     const services = unstubbed<Parameters<typeof permissionAnswered>[0]>("services", {
         safetyLog: unstubbed("safetyLog", { answered: async (at, answer, outcome) => void Object.assign(logged.find((row) => row.at === at) ?? {}, { answer, outcome }) }),
-        ownerGrants: unstubbed("ownerGrants", {
-            allowCommandPolicy: async (line, by) => {
+        grants: unstubbed("grants", {
+            give: async (yes) => {
                 await keep();
-                remembered.push({ line, by });
+                remembered.push({ line: yes.kind === "command-policy" ? yes.what : yes.kind, by: yes.by });
                 return true;
             },
         }),
@@ -284,7 +284,7 @@ describe("what an answer leaves behind", () => {
     });
 
     test("a line that cannot be kept does not stop the command the owner just allowed", async () => {
-        const failing = harness({ judge: PROPOSES }, () => Promise.reject(new Error("owner-grants.json could not be read")));
+        const failing = harness({ judge: PROPOSES }, () => Promise.reject(new Error("grants.json could not be read")));
         expect((await failing.play("rm -rf build", "always")).allowed).toBe(true);
     });
 

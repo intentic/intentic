@@ -15,7 +15,7 @@ import { keepRecording, pruneTurnRecordings, TURN_RECORDINGS_MAX_BYTES } from ".
 import { castdOf, ensureCastd } from "../../media/castd.js";
 import { ANONYMOUS_BROWSER_SERVER, browserToolSchemas, prepareAttachedApp, prepareBrowserOwner } from "../browser-tools.js";
 import type { ScreenBrowserGate } from "../apps/screen-browser-gate.js";
-import { screenBrowserSitesOf } from "../apps/screen-browser-sites.js";
+import { screenBrowserSites } from "../apps/screen-browser-sites.js";
 import { statePath } from "../../../state-paths.js";
 
 // The daemon's side of every turn's browser routers: bringing one owner up on the first call that names it. The routers
@@ -38,15 +38,15 @@ export const prepareKnownOwner = async (services: Pick<Services, "capabilities" 
 // `turnNotice` writes a notice into a conversation's running turn: the composition fills it, since a turn is above the
 // browser's layer.
 type RouterServices = Pick<Services, "capabilities" | "workspace"> &
-    Partial<Pick<Services, "logger" | "sandboxSettings" | "config" | "info">> & { readonly turnNotice?: (conversationId: string, text: string) => void };
+    Partial<Pick<Services, "logger" | "sandboxSettings" | "grants" | "info">> & { readonly turnNotice?: (conversationId: string, text: string) => void };
 
 // The sandbox's browser on the owner's screen, as browser_connect reaches it (apps/screen-browser-gate.ts): bin/on-screen's
-// profiles beside the accounts', the owner's list of sites on the auth root, and the marker naming this sandbox.
-const screenBrowserGate = (services: () => RouterServices): ScreenBrowserGate => {
-    const { workspace, config, info, logger } = services();
-    return {
+// profiles beside the accounts', the owner's sites in the ledger (without one, that browser is refused), and the marker naming this sandbox.
+const screenBrowserGate = (services: () => RouterServices): ScreenBrowserGate | undefined => {
+    const { workspace, grants, info, logger } = services();
+    return grants === undefined ? undefined : {
         profilesDir: statePath(workspace.root, ".intentic/local/browser/"),
-        sites: screenBrowserSitesOf(workspace.root, config?.agentAuthDir),
+        sites: screenBrowserSites(grants),
         marker: `An agent of ${info?.name ?? "this sandbox"} is using this page`,
         log: (message) => logger?.info(`browser_connect: ${message}`),
     };

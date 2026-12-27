@@ -1,16 +1,17 @@
 import { join } from "node:path";
+import { oneLine } from "@intentic/base/one-line";
 import { DEFAULT_SAFETY_POLICY, SECRET_REFERENCE_GUIDANCE } from "@intentic/sandbox-contract/policy/safety-policy";
 import { LEGACY_ADDED_HEADING, LEGACY_ADDED_NOTE } from "../safety/safety-policy-store.js";
 import { stateRelPath } from "../state-paths.js";
 import { defineStep } from "../store/evolution/state-steps.js";
-import { commandPolicyLine, ownerGrantsDocument } from "./owner-grants.js";
 
 // The lines a permission card's Always button appended to the owner's own `.intentic/config/safety.md`, under
-// "## Added from permission cards", carried into the owner-wide grants (roles/owner-grants.ts) and taken out of the
-// file. Until then they sat where an agent edits them as freely as its owner does, listed nowhere and taken back only by
-// editing the file by hand. One-shot: the grants file existing is what says this ran, so a section an agent writes into
-// the policy later stays what it is, plain text in the owner's file, and is never promoted into a grant. The file as it
-// stood goes to the history volume's trash first (convergence.md, rule 5), swept after its keeping like the rest.
+// "## Added from permission cards", taken out of the file and into the one the sandbox-wide yeses were then kept in, which
+// the same boot folds into the ledger (grants/fold-older-stores.ts). Until then they sat where an agent edits them as
+// freely as its owner does, listed nowhere and taken back only by editing the file by hand. One-shot: that file existing
+// is what says this ran, so a section an agent writes into the policy later stays what it is, plain text in the owner's
+// file, and is never promoted into a grant. The policy as it stood goes to the history volume's trash first
+// (convergence.md, rule 5), swept after its keeping like the rest.
 
 const SAFETY_POLICY = stateRelPath(".intentic/config/safety.md");
 
@@ -43,7 +44,7 @@ export const takeCardLines = (text: string): CardLines | undefined => {
     const left: string[] = [];
     for (const row of text.slice(bodyAt, endAt).split(`\n`)) {
         const bullet = BULLET.exec(row);
-        const said = bullet === null ? `` : commandPolicyLine(bullet[1] ?? ``);
+        const said = bullet === null ? `` : oneLine(bullet[1] ?? ``);
         if (bullet !== null) {
             if (said !== `` && !lines.includes(said)) {
                 lines.push(said);
@@ -65,7 +66,7 @@ export const safetyCardLinesStep = defineStep({
     id: "safety-card-lines-to-owner-grants",
     describe: "carries the lines accepted on permission cards out of the owner's safety.md into the owner-wide grants",
     plan: async ({ roots, read, kind }) => {
-        const grants = join(roots.auth, ownerGrantsDocument.path);
+        const grants = join(roots.auth, "owner-grants.json");
         if ((await kind(grants)) !== undefined) {
             return undefined;
         }
@@ -76,7 +77,7 @@ export const safetyCardLinesStep = defineStep({
         const stored = { commandPolicy: (taken?.lines ?? []).map((line) => ({ line, at })) };
         const writes = new Map<string, string | undefined>([[grants, `${JSON.stringify(stored, undefined, 2)}\n`]]);
         if (text === undefined || taken === undefined) {
-            return { changes: [`starts ${ownerGrantsDocument.path} with no line in it`], writes };
+            return { changes: [`starts owner-grants.json with no line in it`], writes };
         }
         writes.set(join(roots.history, `trash/safety-before-card-lines-${at}.md`), text);
         // A file that only ever held the shipped text plus those lines was never the owner's: it goes, so the shipped text
@@ -84,7 +85,7 @@ export const safetyCardLinesStep = defineStep({
         writes.set(policy, [DEFAULT_SAFETY_POLICY, PREVIOUS_DEFAULT].some((shipped) => squeezed(taken.rest) === squeezed(shipped)) ? undefined : taken.rest);
         return {
             changes: [
-                `carries ${taken.lines.length} line(s) accepted on permission cards from ${SAFETY_POLICY} into ${ownerGrantsDocument.path}`,
+                `carries ${taken.lines.length} line(s) accepted on permission cards from ${SAFETY_POLICY} into owner-grants.json`,
                 `keeps the policy as it was in the history volume's trash`,
             ],
             writes,

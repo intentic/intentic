@@ -1,15 +1,15 @@
+import { accessFolder } from "@intentic/sandbox-contract/policy/fence-paths";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import { lensRefuses, lensRoleId, type RoleAccess, reachOf, reachTip } from "./roleReach";
 
 const card = { id: `test` };
-// The card held to a profile fenced to these folders (one area each), with these tools.
-const fenced = (folders: readonly string[], tools?: AccessProfile[`tools`], roles = [card.id]): RoleAccess => ({
-    profiles: [{ roles, areas: folders.map((_, at) => `area-${at}`), ...(tools === undefined ? {} : { tools }) }],
-    areas: folders.map((folder, at) => ({ id: `area-${at}`, folders: [folder] })),
-});
+// The card held to a profile fenced to these folders, with these tools.
+const fenced = (folders: readonly string[], tools?: AccessProfile[`tools`], roles = [card.id]): RoleAccess => [
+    { roles, areas: folders.map(accessFolder), ...(tools === undefined ? {} : { tools }) },
+];
 
 it.each<[string, RoleAccess, string[], string[]]>([
-    [`no profile`, { profiles: [], areas: [] }, [`anything/at/all`], []],
+    [`no profile`, [], [`anything/at/all`], []],
     [`a profile listing another card`, fenced([`docs`], undefined, [`someone-else`]), [`apps`], []],
     // The road to a reachable folder stays lit, or the reader cannot get there.
     [`a fence`, fenced([`intentic/_editor`]), [`intentic`, `intentic/_editor`, `intentic/_editor/web/a.ts`], [`intentic/_sandbox`, `apps`]],

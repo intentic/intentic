@@ -10,7 +10,7 @@ import { STATE_DIR } from "@intentic/constants";
 import type { AppEnv, OrpcContext } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
-import { callerEditFence } from "../../areas/area-scope.js";
+import { callerEditFence } from "../../auth/caller-fence.js";
 import { fenceOpens } from "../../workspace/layout/workspace-fence.js";
 import { resolveWorkspacePath } from "../../workspace/files/workspace-files-paths.js";
 import { browserSessionPage, browserWindowRecord } from "../sessions/browser-sessions.js";
@@ -21,7 +21,7 @@ import { wireDownload } from "./download-tracker.js";
 // The routes behind a window's download list (browser-downloads.ts) and its print: the list, a finished file fetched
 // onto the person's computer or copied into the workspace, a download stopped or removed, a page printed to PDF.
 
-export type DownloadsRoutesDeps = Pick<Services, "mediaTickets" | "workspace" | "areas" | "history">;
+export type DownloadsRoutesDeps = Pick<Services, "mediaTickets" | "workspace" | "history">;
 
 // The ticket a download's file is opened with: minutes, since the person's own browser redeems it at once.
 const TICKET_MS = 5 * 60_000;
@@ -46,7 +46,7 @@ const saveFolder = async (services: DownloadsRoutesDeps, folder: string, caller:
     if (resolved.kind !== "inside" || resolved.realRel.split("/").some((segment) => STATE_FOLDERS.has(segment))) {
         throw new ORPCError("BAD_REQUEST", { message: "Pick a folder inside the workspace." });
     }
-    const fence = callerEditFence(await services.areas.list(), caller);
+    const fence = callerEditFence(caller);
     if (!fenceOpens(fence, folder) || !fenceOpens(fence, resolved.realRel)) {
         throw new ORPCError("FORBIDDEN", { message: "That folder is outside your access to this workspace." });
     }

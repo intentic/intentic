@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { claudeStoreOf } from "../../sessions/session-store.js";
-import { createCredentialGrants } from "../../secrets/credential-grants.js";
+import { memoryGrants } from "../../grants/grants.js";
 import { ACCOUNTS_ALL, REACH_ALL } from "../../secrets/credential-reach.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -91,7 +91,8 @@ const servicesIn = (root: string, settings: Partial<Record<string, unknown>>, ov
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [] }),
         // Empty on purpose: planTurn reads the policy every turn whether or not a gate exists.
         credentialGates: unstubbed<Services["credentialGates"]>("credentialGates", { list: async () => [] }),
-        credentialGrants: createCredentialGrants(),
+        // Nothing allowed anywhere: what a conversation nobody has given a yes reads.
+        grants: memoryGrants(),
         credentialReach: async () => REACH_ALL,
         accountReach: async () => ACCOUNTS_ALL,
         toolCeiling: async () => undefined,
@@ -100,15 +101,11 @@ const servicesIn = (root: string, settings: Partial<Record<string, unknown>>, ov
         // Where planning records what the turn reaches (turn-standing.ts), for the needs door to read.
         agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
         conversations: memoryFleet().conversations,
-        // No conversation-level grants: what a conversation nobody has widened reads.
-        conversationGrants: unstubbed<Services["conversationGrants"]>("conversationGrants", { of: async () => undefined }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
             get: async () => SandboxSettingsSchema.parse(settings),
         }),
         roles: unstubbed<Services["roles"]>("roles", { list: async () => [] }),
-        // No areas: the unfenced workspace, which is what a turn an owner started carries.
-        areas: unstubbed<Services["areas"]>("areas", { list: async () => [] }),
-        // Where this turn's checklist is read back from; the shared store, matching the unfenced `areas` above.
+        // Where this turn's checklist is read back from; the shared store, matching the unfenced workspace.
         agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", {
             sessionStore: (entry) => claudeStoreOf(root, testConfig.historyRoot, entry),
         }),

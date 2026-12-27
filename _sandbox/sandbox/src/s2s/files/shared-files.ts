@@ -9,7 +9,7 @@ import { fileHashes } from "./files-listing.js";
  * the calls door (files-calls.ts), and `files.changed` sent to each contact whose shared folders moved (files-hints.ts).
  * Mirroring: each contact's mirror kept (mirrors.ts), synced a second after that contact says its files moved. */
 
-type SharingServices = Pick<Services, "s2s" | "workspace" | "areas" | "textSearch" | "files" | "workspaceWritten" | "history" | "audit" | "events" | "logger" | "config">;
+type SharingServices = Pick<Services, "s2s" | "workspace" | "textSearch" | "files" | "workspaceWritten" | "history" | "audit" | "events" | "logger" | "config">;
 
 // The mirroring side: `files.changed` heard, and every mirror kept.
 const startMirroring = (services: Pick<Services, "s2s" | "contactMirrors">): (() => void) => {
@@ -31,7 +31,6 @@ export const startSharedFiles = (services: SharingServices & Pick<Services, "con
     const stopServing = services.s2s.calls.door.serve(
         filesCallHandlers({
             root,
-            areas: async () => services.areas.list(),
             listing: { root, rgPath: services.config.rgPath === "" ? undefined : services.config.rgPath, hashes: fileHashes() },
             textSearch: services.textSearch,
             trash: async (abs, path) => services.files.trash.put(abs, path),

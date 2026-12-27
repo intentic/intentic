@@ -28,7 +28,7 @@ import { useRoles } from "../../../models/sandbox/roles/useRoles";
 import { isRecentlyChanged } from "../../../models/workspace/changes/useWorkspaceLive";
 import { workspaceScope } from "../../../app/workspaceScope";
 import { lensRefuses } from "../directory-ui/roleReach";
-import { useRoleAccess } from "../directory-ui/useRoleAccess";
+import { useAccessProfiles } from "../../../models/sandbox/access/useAccessProfiles";
 import { opensAsFolder } from "../../../models/workspace/files/archiveEntries";
 import { requestCaret } from "../files/caretRequest";
 import { type CoverMark, useCover } from "../home/useCover";
@@ -185,7 +185,7 @@ const { pendingRow, pending, dropTargetOf, noDrops } = rules;
 const notYetOpenable = (row: Row): boolean => pending(row.entry.path) && !expandable(row);
 const { roles } = useRoles();
 // Only dims the rows the read-as role's fence refuses: a lens must not restrict the actual user.
-const roleAccess = useRoleAccess();
+const { profiles: roleAccess } = useAccessProfiles();
 const refused = (path: string): boolean => lensRefuses(roles.value, path, roleAccess.value);
 const { selection, lead, tabbablePath } = selecting;
 const { edit, draft, createError, editing } = inline;

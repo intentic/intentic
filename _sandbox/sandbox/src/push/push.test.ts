@@ -115,8 +115,8 @@ test("a conversation's news never reaches a guest, a member fenced away from it,
         callerOf: (email) =>
             ({
                 "ada@example.com": { email, tier: "collaborator" as const },
-                "guest@example.com": { email, tier: "guest" as const, areas: ["support"] },
-                "fenced@example.com": { email, tier: "writer" as const, areas: ["finance"] },
+                "guest@example.com": { email, tier: "guest" as const, areas: ["support/"] },
+                "fenced@example.com": { email, tier: "writer" as const, areas: ["finance/"] },
             })[email],
     };
     const store = storeOf(

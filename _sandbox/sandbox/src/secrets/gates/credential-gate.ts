@@ -4,7 +4,7 @@ import { nameApprovers } from "../../guard/answerers.js";
 import { type AskDeps, askPerson, type Question, type Verdict, verdictOf } from "../../guard/ask-person.js";
 import { whyOf } from "../../guard/card-offers.js";
 import type { CredentialGatesStore } from "../credential-gates.js";
-import type { CredentialGrants } from "../credential-grants.js";
+import type { Grants } from "../../grants/grants.js";
 import { type ConversationReachOf, outOfReachReason, reachAllows } from "../credential-reach.js";
 import { oneLine } from "@intentic/base/one-line";
 import { opt } from "../../opt.js";
@@ -20,7 +20,7 @@ const DETAIL_MAX = 80;
 
 export interface CredentialGateDeps extends AskDeps {
     readonly gates: CredentialGatesStore;
-    readonly grants: CredentialGrants;
+    readonly grants: Pick<Grants, "ready" | "held">;
     // What the conversation may spend as the people it works for may; absent, nobody is limited (a suite's gate).
     readonly reach?: ConversationReachOf;
 }
@@ -99,9 +99,9 @@ export const createCredentialGate = (deps: CredentialGateDeps): CredentialGate =
         // A release this conversation already holds; only a conversation-scoped gate ever records one. Read once the
         // stored releases are in, so a yes from before a restart is honoured rather than asked again.
         await deps.grants.ready;
-        const held = input.conversationId === undefined ? undefined : deps.grants.has(input.conversationId, gate.subject);
+        const held = input.conversationId === undefined ? undefined : deps.grants.held({ kind: "release", conversationId: input.conversationId, what: gate.subject });
         if (held !== undefined) {
-            return { allow: true, approvedBy: held.approvedBy };
+            return { allow: true, approvedBy: held.by };
         }
         const { approvers, kind, subject } = gate;
         const release = releaseOf(gate, input);

@@ -68,7 +68,6 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     "automation-approvals": [`automations.pendingList`],
     // What needs a hand in the next few minutes: raised, answered, lapsed, or told what came of it.
     alerts: [`alerts.list`],
-    areas: [`areas.list`],
     // The automations extension's manifest names its own files by this.
     automations: [`automations.list`],
     // Who no agent is started on by itself: one flagged, lifted or kept, or an input stopped (the `blocks` domain).

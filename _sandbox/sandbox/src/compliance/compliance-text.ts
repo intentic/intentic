@@ -135,9 +135,9 @@ const PL: Words = {
             where: "Sandbox ▸ Dostęp",
         },
         areas: {
-            name: "Obszary (ograniczenie dostępu do folderów)",
+            name: "Ograniczenie dostępu do folderów",
             what: "Dostęp osoby można zawęzić do wybranych folderów; reszta przestrzeni roboczej jest dla niej niewidoczna.",
-            where: "Sandbox ▸ Dostęp ▸ Obszary",
+            where: "Sandbox ▸ Dostęp",
         },
         "guest-jail": {
             name: "Izolacja gości",
@@ -346,9 +346,9 @@ const EN: Words = {
             where: "Sandbox ▸ Access",
         },
         areas: {
-            name: "Areas (folder-level access)",
+            name: "Folder-level access",
             what: "A person's access can be narrowed to chosen folders; the rest of the workspace is invisible to them.",
-            where: "Sandbox ▸ Access ▸ Areas",
+            where: "Sandbox ▸ Access",
         },
         "guest-jail": {
             name: "Guest isolation",

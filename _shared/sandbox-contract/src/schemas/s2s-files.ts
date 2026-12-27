@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { AreaFolderSchema } from "./areas.js";
+import { accessFolder, accessFolderRefusal } from "../policy/fence-paths.js";
 import { WorkspaceSearchResultSchema } from "./workspace/workspace-search.js";
 
 // SHARED FILES BETWEEN SANDBOXES (2026-12-14). One sandbox keeps folders as the source of truth and lets a contact read,
 // search and change them, held to the contact's `files` grant and, for a person-scoped contact, to that person's own
-// areas there; the contact's side keeps a read-only mirror of what it may read, and changes the files only by calling.
+// folders there; the contact's side keeps a read-only mirror of what it may read, and changes the files only by calling.
 // Here: the grant's terms, the four calls' shapes, the mirror's status as the
 // Messages tab reads it, and every limit. Re-exported from schemas/s2s.ts.
 
@@ -12,14 +12,24 @@ import { WorkspaceSearchResultSchema } from "./workspace/workspace-search.js";
 
 export const S2S_FILES_FOLDERS_MAX = 50;
 
+// One folder shared: what an access may name (policy/fence-paths.ts), written plainly. Checked rather than rewritten: a
+// transform would make the route's wire shape inexpressible, and two builds compare surfaces by that shape.
+const SharedFolderSchema = z
+    .string()
+    .min(1)
+    .max(200)
+    .refine((folder) => accessFolderRefusal(accessFolder(folder)) === undefined, {
+        message: "a shared folder is inside the workspace, and is neither the workspace itself nor the sandbox's own configuration or public outbox",
+    });
+
 export const S2sFilesGrantSchema = z
     .object({
         folders: z
-            .array(AreaFolderSchema)
+            .array(SharedFolderSchema)
             .min(1)
             .max(S2S_FILES_FOLDERS_MAX)
             .describe(
-                "The folders shared, workspace-relative. Never the whole workspace: naming them is the grant. A person-scoped contact reaches only what of them its person's own areas here hold.",
+                "The folders shared, workspace-relative. Never the whole workspace: naming them is the grant. A person-scoped contact reaches only what of them its person may see here.",
             ),
         write: z
             .boolean()
@@ -66,7 +76,7 @@ export const S2sFileEntrySchema = z.object({
 export type S2sFileEntry = z.infer<typeof S2sFileEntrySchema>;
 
 export const S2sFilesListSchema = z.object({
-    folders: z.array(z.string()).describe("What the contact may read here now: the grant's folders, held to its person's areas."),
+    folders: z.array(z.string()).describe("What the contact may read here now: the grant's folders, held to what its person may see."),
     writable: z.array(z.string()).describe("Where it may change files now: empty when the grant is read-only or its person edits nothing here."),
     files: z.array(S2sFileEntrySchema).max(S2S_FILES_LIST_MAX).describe("Each file under those folders, by path."),
     truncated: z.boolean().describe("The folders hold more files than one listing carries: the list stops there."),

@@ -5,6 +5,7 @@
 // every subsystem, in the boot wiring, on purpose: nothing under a subsystem imports bootstrap/.
 import type { DocumentSpec } from "../store/evolution/documents.js";
 import type { StructuralStep } from "../store/evolution/state-steps.js";
+import { areasToFoldersStep } from "../access/areas-to-folders-step.js";
 import { accountOutboxDocument, accountOutboxOffWorkspaceStep } from "../account-routing/account-outbox.js";
 import { dropsIntoThreadsStep } from "../account-routing/messages/drop-threads.js";
 import { activityLogDocument } from "../activity/activity-store.js";
@@ -17,7 +18,6 @@ import { keptJobRecordsDocument } from "../agent/tools/jobs/kept-job-records.js"
 import { appHomesDocument } from "../app-state/homes/fill-homes.js";
 import { approvalDecisionsDocument } from "../approvals/approval-decisions.js";
 import { approvalsDocument } from "../approvals/approvals-store.js";
-import { areasDocument } from "../areas/areas-store.js";
 import { auditForwardDocument } from "../audit/audit-forward.js";
 import { auditSettingsSeenDocument } from "../audit/audit-service.js";
 import { auditCheckpointDocument } from "../audit/audit-store.js";
@@ -45,12 +45,11 @@ import { browsingHistoryDocument } from "../browser/history/browsing-store.js";
 import { browserPermissionsDocument } from "../browser/permissions/permission-store.js";
 import { browserDeviceDocument } from "../browser/sessions/fingerprint.js";
 import { ownTabsDocument } from "../browser/tabs/own-tabs.js";
-import { screenBrowserSitesDocument } from "../browser/tools/apps/screen-browser-sites.js";
 import { browserPasskeysDocument } from "../browser/tools/passkeys.js";
 import { credentialPolicyDocument } from "../capabilities/broker/broker-policy.js";
 import { capabilitiesDocument } from "../capabilities/capabilities-store.js";
 import { capabilitySecretsDocument, extensionSecretsDocument } from "../capabilities/credentials/secret-vault.js";
-import { extensionApprovalsDocument, extensionHoldsDocument } from "../capabilities/extension-inventory/extension-approvals.js";
+import { extensionHoldsDocument } from "../capabilities/extension-inventory/extension-approvals.js";
 import { extensionDevDocument } from "../capabilities/extension-inventory/extension-dev.js";
 import { extensionEnablementDocument } from "../capabilities/extension-inventory/extension-enablement.js";
 import { dismissalsDocument } from "../capabilities/offers/dismissals-store.js";
@@ -74,7 +73,9 @@ import { extensionUsageDocument } from "../extensions/extension-usage.js";
 import { listenerOutboxDocument } from "../extensions/listener/listener-outbox.js";
 import { extensionConversationsDocument } from "../extensions/runtime/extension-conversations.js";
 import { memberCommitIdentityDocument } from "../git/attribution/commit-attribution.js";
-import { hookApprovalsDocument, hookRequestsDocument } from "../guard/hooks/hook-approvals.js";
+import { foldOlderStoresStep } from "../grants/fold-older-stores.js";
+import { grantsDocument } from "../grants/grants.js";
+import { hookRequestsDocument } from "../guard/hooks/hook-approvals.js";
 import { guardrailsFromSettingsStep } from "../guardrails/guardrails-from-settings-step.js";
 import { guardrailsDocument } from "../guardrails/guardrails-store.js";
 import { listeningSessionDocument, transcriptDocument } from "../hosts/audio/listening-store.js";
@@ -107,8 +108,6 @@ import { privacyVaultDocument } from "../privacy/privacy-vault.js";
 import { panelRecordsDocument } from "../processes/panel-records.js";
 import { productUsageDocument } from "../product-usage/usage-tally.js";
 import { pushDocument } from "../push/push-store.js";
-import { conversationGrantsDocument } from "../roles/conversation-grants.js";
-import { ownerGrantsDocument } from "../roles/owner-grants.js";
 import { roleAccessStep } from "../roles/role-access-step.js";
 import { roleKitsFolderStep } from "../roles/roles-folder-step.js";
 import { rolesDocument } from "../roles/roles-store.js";
@@ -131,7 +130,6 @@ import { s2sFilesLeftoversStep, s2sImportedDocument, s2sIntoDatabaseStep } from 
 import { safetyLogDocument } from "../safety/safety-log.js";
 import { autostartDocument } from "../scaffold/autostart.js";
 import { credentialGatesDocument } from "../secrets/credential-gates.js";
-import { credentialReleasesDocument } from "../secrets/credential-grants.js";
 import { sandboxKeyringKeysDocument } from "../secrets/device/keyring-keys.js";
 import { keyringNeedsDocument } from "../secrets/device/keyring-needs.js";
 import { keyringCopiesDocument, keyringDevicesDocument } from "../secrets/device/keyring-stores.js";
@@ -142,7 +140,6 @@ import { secretMarksDocument } from "../secrets/marks/secret-marks.js";
 import { secretNotesDocument } from "../secrets/notes/secret-notes.js";
 import { sandboxSecretsDocument } from "../secrets/sandbox-secrets.js";
 import { secretUsesDocument } from "../secrets/secret-uses.js";
-import { stackGrantsDocument } from "../secrets/stack-grants/stack-grants.js";
 import { threadSessionsDocument } from "../sessions/thread-sessions.js";
 import { earlierDefaultsStep } from "../settings/earlier-defaults-step.js";
 import { memberAiLiteracyDocument } from "../settings/member-ai-literacy.js";
@@ -208,7 +205,6 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     appHomesDocument,
     approvalDecisionsDocument,
     approvalsDocument,
-    areasDocument,
     auditForwardDocument,
     auditSettingsSeenDocument,
     auditCheckpointDocument,
@@ -239,16 +235,11 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     browserPermissionsDocument,
     browserDeviceDocument,
     ownTabsDocument,
-    screenBrowserSitesDocument,
     browserPasskeysDocument,
     credentialPolicyDocument,
     capabilitiesDocument,
     capabilitySecretsDocument,
     extensionSecretsDocument,
-    extensionApprovalsDocument,
-];
-
-const documentsPart2 = (): readonly DocumentSpec[] => [
     extensionHoldsDocument,
     extensionDevDocument,
     extensionEnablementDocument,
@@ -265,6 +256,9 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     engineStateDocument,
     runtimeInstallsDocument,
     extensionFiresDocument,
+];
+
+const documentsPart2 = (): readonly DocumentSpec[] => [
     extensionSettingsDocument,
     extensionUpdatePolicyDocument,
     extensionUpdatesDocument,
@@ -272,7 +266,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     listenerOutboxDocument,
     extensionConversationsDocument,
     memberCommitIdentityDocument,
-    hookApprovalsDocument,
+    grantsDocument,
     hookRequestsDocument,
     guardrailsDocument,
     listeningSessionDocument,
@@ -298,9 +292,6 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     hostPairConsumedDocument,
     phoneEnrollmentsDocument,
     phonePairConsumedDocument,
-];
-
-const documentsPart3 = (): readonly DocumentSpec[] => [
     runnerEnrollmentsDocument,
     runnerPairConsumedDocument,
     syncPairConsumedDocument,
@@ -320,8 +311,6 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     panelRecordsDocument,
     productUsageDocument,
     pushDocument,
-    conversationGrantsDocument,
-    ownerGrantsDocument,
     rolesDocument,
     ruleFiringsDocument,
     runnerIdentityDocument,
@@ -332,6 +321,9 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     s2sMirrorsDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
+];
+
+const documentsPart3 = (): readonly DocumentSpec[] => [
     sandboxIdentityDocument,
     s2sOutboxDocument,
     s2sThreadsDocument,
@@ -340,7 +332,6 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     safetyLogDocument,
     autostartDocument,
     credentialGatesDocument,
-    credentialReleasesDocument,
     sandboxKeyringKeysDocument,
     keyringNeedsDocument,
     keyringCopiesDocument,
@@ -350,12 +341,8 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     secretProgramGuardsDocument,
     secretMarksDocument,
     secretNotesDocument,
-];
-
-const documentsPart4 = (): readonly DocumentSpec[] => [
     sandboxSecretsDocument,
     secretUsesDocument,
-    stackGrantsDocument,
     threadSessionsDocument,
     memberAiLiteracyDocument,
     memberAudienceDocument,
@@ -405,12 +392,12 @@ export const stateDocuments = (): readonly DocumentSpec[] => [
     ...documentsPart1(),
     ...documentsPart2(),
     ...documentsPart3(),
-    ...documentsPart4(),
 ];
 
 // By id, not by the order modules happened to load in: the plan must not depend on an import graph.
 export const stateSteps = (): readonly StructuralStep[] =>
     [
+        areasToFoldersStep,
         accountOutboxOffWorkspaceStep,
         dropsIntoThreadsStep,
         identityOffWorkspaceStep,
@@ -418,6 +405,7 @@ export const stateSteps = (): readonly StructuralStep[] =>
         automationsRelocationStep,
         heldWakesOffWorkspaceStep,
         pre1308ImportStep,
+        foldOlderStoresStep,
         guardrailsFromSettingsStep,
         foldSyncEnrollmentsStep,
         gpuPauseStep,

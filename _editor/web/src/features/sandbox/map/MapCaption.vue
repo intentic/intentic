@@ -6,9 +6,9 @@ import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
 import { identityHue } from "../../../lib/identityHue";
-import { editPath, editWords, GROUP_ICONS, groupLabel, isGround, nodeDetail, nodeLabel, type RoleName, principalLine, principalPath } from "./mapWords";
+import { editPath, editWords, GROUP_ICONS, groupLabel, nodeDetail, nodeLabel, type RoleName, principalLine, principalPath } from "./mapWords";
 import { bundleId, type Focus, type Lighting } from "./reachLighting";
-import type { MapNode, Principal, ReachMap } from "./reachModel";
+import { isGround, type MapNode, type Principal, type ReachMap } from "./reachModel";
 import MapHint from "./MapHint.vue";
 
 // WHAT THE MAP IS SAYING RIGHT NOW, IN ONE LINE. Lines and edges show a reach; this says it, so nobody has to count them
@@ -37,7 +37,7 @@ const {
 }>();
 defineEmits<{ clear: [] }>();
 
-const areasExist = computed(() => map.areas.length > 1);
+const split = computed(() => map.ground.length > 1);
 const principal = computed(() => (focus?.kind === `principal` ? map.principals.find((entry) => entry.id === focus.id) : undefined));
 const node = computed(() => (focus?.kind === `node` ? map.nodes.get(focus.id) : undefined));
 // A folded block in focus: a group, or the box's secrets.
@@ -53,21 +53,21 @@ const bundle = computed(() => {
 });
 
 const wholeWorkspace = (who: Principal, how: `edit` | `see`): boolean =>
-    map.areas.every((ground) => who.reach.get(ground.id) === how || (how === `see` && who.reach.get(ground.id) === `edit`));
+    map.ground.every((ground) => who.reach.get(ground.id) === how || (how === `see` && who.reach.get(ground.id) === `edit`));
 
-// Where a principal works: the whole workspace, the areas they edit and the ones they only read, or none.
+// Where a principal works: the whole workspace, the folders they edit and the ones they only read, or none.
 const workspaceLine = (who: Principal): string => {
     if (wholeWorkspace(who, `edit`)) {
         return t(`sandbox.sandboxMap.editsAll`);
     }
-    if (wholeWorkspace(who, `see`) && !map.areas.some((ground) => who.reach.get(ground.id) === `edit`)) {
+    if (wholeWorkspace(who, `see`) && !map.ground.some((ground) => who.reach.get(ground.id) === `edit`)) {
         return t(`sandbox.sandboxMap.seesAll`);
     }
     const names = (how: `edit` | `see`): string[] =>
-        map.areas.filter((ground) => who.reach.get(ground.id) === how).map((ground) => nodeLabel(ground, areasExist.value));
+        map.ground.filter((ground) => who.reach.get(ground.id) === how).map((ground) => nodeLabel(ground, split.value));
     const parts = [
-        ...(names(`edit`).length > 0 ? [t(`sandbox.sandboxMap.editsAreas`, { areas: formatList(names(`edit`)) })] : []),
-        ...(names(`see`).length > 0 ? [t(`sandbox.sandboxMap.seesAreas`, { areas: formatList(names(`see`)) })] : []),
+        ...(names(`edit`).length > 0 ? [t(`sandbox.sandboxMap.editsFolders`, { folders: formatList(names(`edit`)) })] : []),
+        ...(names(`see`).length > 0 ? [t(`sandbox.sandboxMap.seesFolders`, { folders: formatList(names(`see`)) })] : []),
     ];
     return parts.length === 0 ? t(`sandbox.sandboxMap.seesNothing`) : parts.join(`. `);
 };
@@ -145,8 +145,8 @@ const markOf = (entry: MapNode): string => entry.icon ?? `folder`;
         <span v-else-if="node.kind === `model` && node.provider !== undefined" class="flex size-5 shrink-0 items-center justify-center text-sm text-content">
             <ProviderLogo :provider="node.provider" />
         </span>
-        <BrandMark v-else :size="20" :name="nodeLabel(node, areasExist)" :logo="node.logo" :icon="markOf(node)" />
-        <span :class="nameLook">{{ nodeLabel(node, areasExist) }}</span>
+        <BrandMark v-else :size="20" :name="nodeLabel(node, split)" :logo="node.logo" :icon="markOf(node)" />
+        <span :class="nameLook">{{ nodeLabel(node, split) }}</span>
         <span v-if="node.state ?? nodeDetail(node)" class="text-xs text-muted" :class="foot ? `order-1 basis-full` : `max-w-48 shrink-0 truncate`">{{ node.state ?? nodeDetail(node) }}</span>
         <span :class="reachLook" :title="holderLine">{{ holderLine }}</span>
         <RouterLink v-if="nodePath !== undefined" :to="nodePath" :class="[ui.textButton(), changeLook]">{{ editWords(node) }}</RouterLink>

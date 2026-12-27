@@ -1,5 +1,4 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { ModelOffer } from "@intentic/sandbox-contract/models/model-offer";
 import { modelPinKey } from "@intentic/sandbox-contract/models/model-pins";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
@@ -84,11 +83,6 @@ const CARDS: readonly Role[] = [
 ];
 
 const warn = jest.fn();
-// Named parts of the workspace, read only when the asker is fenced: the router picks from the roles their areas reach.
-const AREAS: readonly Area[] = [
-    { id: "docs", folders: ["docs"] },
-    { id: "finance", folders: ["finance"] },
-];
 
 // The owner's standing preferences live in settings, so a router test states them the way the daemon reads them.
 const services = (over: { guidance?: string; cards?: readonly Role[]; execution?: AgentExecutionService } = {}): Services =>
@@ -96,7 +90,6 @@ const services = (over: { guidance?: string; cards?: readonly Role[]; execution?
         agentExecution: over.execution ?? rootExecutionService(),
         workspace: unstubbed<Services["workspace"]>("workspace", { root: WORKSPACE_ROOT }),
         roles: unstubbed<Services["roles"]>("roles", { list: async () => [...(over.cards ?? CARDS)] }),
-        areas: unstubbed<Services["areas"]>("areas", { list: async () => [...AREAS] }),
         capabilities: unstubbed<Services["capabilities"]>("capabilities", {
             list: async () =>
                 [
@@ -270,12 +263,12 @@ test("a chat opened in a folder exactly one role works in is that role's, and on
 });
 
 // Routing a fenced asker onto a role they cannot wear would open the chat on one that refuses every message, so the
-// candidates are cut to their own areas first — and a fence holding none ends the role half before any model is asked.
-test("a fenced asker is routed only within their own areas, and none there means no call", async () => {
-    expect(await routeChat(services(), { ...ROLE_ONLY, folder: "docs" }, ["docs"])).toEqual({
+// candidates are cut to their own folders first — and a fence holding none ends the role half before any model is asked.
+test("a fenced asker is routed only within their own folders, and none there means no call", async () => {
+    expect(await routeChat(services(), { ...ROLE_ONLY, folder: "docs" }, ["docs/"])).toEqual({
         role: { id: "docs", reason: "Opened in docs, which docs works in." },
     });
-    expect(await routeChat(services(), ROLE_ONLY, ["finance"])).toEqual({ role: { reason: "No roles to route onto." } });
+    expect(await routeChat(services(), ROLE_ONLY, ["finance/"])).toEqual({ role: { reason: "No roles to route onto." } });
     expect(ask).not.toHaveBeenCalled();
 });
 

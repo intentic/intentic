@@ -12,7 +12,6 @@ import { agentsContract } from "./contracts/agents.contract.js";
 import { alertsContract } from "./contracts/alerts.contract.js";
 import { appStateContract } from "./contracts/app-state.contract.js";
 import { approvalsContract } from "./contracts/approvals.contract.js";
-import { areasContract } from "./contracts/areas.contract.js";
 import { arrivalsContract } from "./contracts/arrivals.contract.js";
 import { audioContract } from "./contracts/audio.contract.js";
 import { auditContract } from "./contracts/audit.contract.js";
@@ -107,7 +106,6 @@ export const sandboxContract: {
     alerts: typeof alertsContract;
     appState: typeof appStateContract;
     approvals: typeof approvalsContract;
-    areas: typeof areasContract;
     arrivals: typeof arrivalsContract;
     audio: typeof audioContract;
     audit: typeof auditContract;
@@ -196,7 +194,6 @@ export const sandboxContract: {
     alerts: alertsContract,
     appState: appStateContract,
     approvals: approvalsContract,
-    areas: areasContract,
     arrivals: arrivalsContract,
     audio: audioContract,
     audit: auditContract,

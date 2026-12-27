@@ -7,7 +7,7 @@ import type { StackGrant } from "@intentic/sandbox-contract/schemas/stack-grants
 import { gitOut } from "../../harness/route-fakes.testing.js";
 import { markerFor } from "../../secrets/marks/secret-marks.js";
 import type { SecretUse } from "../../secrets/secret-uses.js";
-import { memoryStackGrants } from "../../secrets/stack-grants/stack-grants.js";
+import { memoryGrants } from "../../grants/grants.js";
 import { STACK_DEVICE, stackDevice, type ToolAnswer, type ToolCall } from "./device-stacks.testing.js";
 import { deployManaged, type ManagedDeployDeps } from "./managed-deploy.js";
 
@@ -60,7 +60,7 @@ const fixture = (options: { readonly tool?: (call: ToolCall) => Promise<ToolAnsw
     const fetched: string[] = [];
     const deps: ManagedDeployDeps = {
         device: computer.services,
-        grants: memoryStackGrants(options.grants ?? [{ repo: "shop", stack: "web", device: STACK_DEVICE, secrets: ["DB_PASSWORD", "REGISTRY_PAT"], grantedAt: "2026-11-25T00:00:00.000Z" }]),
+        grants: memoryGrants(undefined, (options.grants ?? [{ repo: "shop", stack: "web", device: STACK_DEVICE, secrets: ["DB_PASSWORD", "REGISTRY_PAT"] }]).map((grant) => ({ kind: "stack", ...grant }))),
         secrets: { own: async (name) => HELD.get(name), heldElsewhere: async () => undefined, gates: async () => [] },
         marks: { marker: async () => markerFor(MARK_KEY) },
         uses: {

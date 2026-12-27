@@ -7,6 +7,7 @@ import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
 import { noteAudit } from "../../audit/audit-http.js";
 import type { Services } from "../../composition.js";
+import { stackGrants } from "../stack-grants/stack-grants.js";
 import { filedBy } from "./note-stored.js";
 import type { SecretNote } from "./secret-notes.js";
 
@@ -14,7 +15,7 @@ import type { SecretNote } from "./secret-notes.js";
 // worked out over the whole inventory (policy/secrets/secret-groups.ts, which the demo daemon runs too), from a pick a person or
 // an agent made (secret-notes.ts), the managed stacks' grants, the paired computers and each connection's kind.
 
-type Deps = Pick<Services, "secretNotes" | "stackGrants" | "logger">;
+type Deps = Pick<Services, "secretNotes" | "grants" | "logger">;
 
 // What the inventory joins besides the entries themselves. A display surface: an unreadable file costs only its facts,
 // said in the log, never the answer.
@@ -29,7 +30,7 @@ export const readGrouping = async (services: Deps): Promise<GroupingRead> => {
             services.logger.warn({ err: error }, "secrets inventory: the secret notes could not be read, so no group anybody picked shows");
             return {};
         }),
-        services.stackGrants.list().catch((error: Error): readonly StackGrant[] => {
+        stackGrants(services.grants).catch((error: Error): readonly StackGrant[] => {
             services.logger.warn({ err: error }, "secrets inventory: the stack grants could not be read, so no secret is grouped by its stack");
             return [];
         }),

@@ -41,7 +41,7 @@ export type TurnInput = AgentTurn & {
     readonly actor?: string;
     // The member the conversation belongs to if this turn is its first; `since` is the registry's to stamp.
     readonly owner?: Pick<SessionOwner, "email" | "name">;
-    // The fence its starter holds, as area ids, if this turn is its first; latched there and never re-read, or an
+    // The folders its starter holds, if this turn is its first; latched there and never re-read, or an
     // unfenced person replying in a fenced conversation would widen it mid-thread.
     readonly areas?: readonly string[];
     // A spawned child's checkout scope, latched with its identity at birth and re-applied on every ensure.

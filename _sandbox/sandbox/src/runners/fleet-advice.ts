@@ -165,7 +165,7 @@ export const machineLoad = (facts: RunnerFacts, agents: number, host?: MachineHo
 
 // What decides whether a runner could take a new session at all, apart from how full it is.
 export interface SessionFit {
-    // The caller is limited to areas of the workspace, which a runner cannot fence (stream-agent.ts refuses it).
+    // The caller is limited to some folders of the workspace, which a runner cannot fence (stream-agent.ts refuses it).
     readonly areas: boolean;
     // The privacy shield masks for this provider, and a runner would call it from past the shield.
     readonly shielded: boolean;

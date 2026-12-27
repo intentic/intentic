@@ -1,32 +1,26 @@
 import { servicesContract } from "@intentic/sandbox-contract/contracts/services.contract";
-import { memberAccess } from "@intentic/sandbox-contract/schemas/members";
+import { ServiceSchema } from "@intentic/sandbox-contract/schemas/services";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import { noteAudit } from "../audit/audit-http.js";
 import type { Services } from "../composition.js";
+import { revised, staleAs } from "../store/record-revision.js";
+import { stewardOf } from "./steward.js";
 
 // The services unattended work runs as. A maintainer writes automations, so a maintainer may
 // name who they run as (the contract's floor); whoever writes one, its runs never reach more than its steward may.
 
 export type ServicesRoutesDeps = Pick<Services, "services" | "accessProfiles" | "members" | "ownerEmail" | "automations" | "s2s" | "controlTokens">;
 
-const lower = (email: string): string => email.trim().toLowerCase();
-
-// Why a steward cannot be named: they must be someone this sandbox's access names who runs agents here, the owner or a
-// person on the roster. A steward nobody can name would make a service that reaches nothing from its first run, and one
-// who does not run agents would hand unattended agents an authority they do not hold themselves.
-const stewardRefusal = async (services: ServicesRoutesDeps, steward: string): Promise<string | undefined> => {
-    const address = lower(steward);
-    const [owner, roster] = await Promise.all([services.ownerEmail(), services.members.list()]);
-    if (owner !== undefined && lower(owner) === address) {
+// Why a steward cannot be named (steward.ts).
+const stewardRefusal = async (services: ServicesRoutesDeps, address: string): Promise<string | undefined> => {
+    const steward = stewardOf(address, await services.ownerEmail(), await services.members.list());
+    if (steward.runs) {
         return undefined;
     }
-    const member = roster.find((row) => lower(row.email) === address);
-    if (member === undefined) {
-        return `${address} is neither this sandbox's owner nor one of its people, so a bot acting for them would reach nothing`;
-    }
-    const access = memberAccess(member);
-    return access.manage || access.agents === "run" ? undefined : `${address} does not run agents here, so unattended work cannot act for them`;
+    return steward.why === "gone"
+        ? `${address} is neither this sandbox's owner nor one of its people, so a bot acting for them would reach nothing`
+        : `${address} does not run agents here, so unattended work cannot act for them`;
 };
 
 // Everything still running as a service, named, so a deletion that would leave them reaching nothing says who.
@@ -44,18 +38,18 @@ const runningAs = async (services: ServicesRoutesDeps, id: string): Promise<stri
 export const createServicesRoutes = (services: ServicesRoutesDeps) => {
     const i = implement(servicesContract).$context<OrpcContext>();
     return {
-        list: i.list.handler(async () => ({ services: await services.services.list() })),
-        save: i.save.handler(async ({ input }) => {
+        list: i.list.handler(async () => ({ services: (await services.services.list()).map(revised) })),
+        save: i.save.handler(async ({ input: { revision: base, ...input }, errors }) => {
+            const service = { ...input, steward: input.steward.trim().toLowerCase() };
             const refused =
-                (await stewardRefusal(services, input.steward)) ??
+                (await stewardRefusal(services, service.steward)) ??
                 (input.profile === undefined || (await services.accessProfiles.get(input.profile)) !== undefined ? undefined : `no such shared access: ${input.profile}`);
             if (refused !== undefined) {
                 throw new ORPCError("BAD_REQUEST", { message: refused });
             }
-            const service = { ...input, steward: lower(input.steward) };
+            const revision = await services.services.upsertAt(service, base).catch(staleAs(errors.CONFLICT, ServiceSchema));
             noteAudit({ target: service.id, details: { profile: service.profile ?? "none" } });
-            await services.services.upsert(service);
-            return { ok: true as const };
+            return { ok: true as const, revision };
         }),
         remove: i.remove.handler(async ({ input }) => {
             const users = await runningAs(services, input.id);

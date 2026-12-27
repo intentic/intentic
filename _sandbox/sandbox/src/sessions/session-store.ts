@@ -36,8 +36,8 @@ const persistRetention = async (claudeHome: string): Promise<void> => {
     await writeFileAtomic(path, `${JSON.stringify({ ...settings, cleanupPeriodDays: RETENTION_DAYS }, undefined, 2)}\n`, undefined, { durable: true });
 };
 
-// Which conversations keep their own store rather than the shared one. Equivalent to a resolved fence (areas-store.ts's
-// foldersOf answers undefined for exactly this case), and asked without the area manifest so every reader agrees.
+// Which conversations keep their own store rather than the shared one. The same test `conversationFence`
+// (auth/caller-fence.ts) makes: a conversation with no list of folders reaches the whole workspace.
 export interface StoreOwner {
     readonly id: string;
     readonly identity: { readonly areas?: readonly string[] | undefined };
@@ -94,7 +94,7 @@ export const linkClaudeState = async (workspaceRoot: string, home = homedir()): 
 // instead of an unreachable home path. Root-relative since `.intentic` is shared across isolated turns; only linked
 // names resolve.
 // A fenced conversation's file is not at the path this returns — its store is bound over that one for the length of
-// its turn — and nothing in the workspace view would open it anyway, since `.intentic` is in nobody's areas.
+// its turn — and nothing in the workspace view would open it anyway, since `.intentic` is in nobody's folders.
 export const claudeStatePath = (raw: string, home = homedir()): string | undefined => {
     const prefix = `${join(home, ".claude")}/`;
     if (!raw.startsWith(prefix)) {

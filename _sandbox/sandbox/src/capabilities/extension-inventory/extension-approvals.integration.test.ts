@@ -3,7 +3,9 @@ import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
-import { approvedExtensions, approveExtension, extensionApprovals, revokeExtensionApproval } from "./extension-approvals.js";
+import { grantsAt } from "../../grants/grants.js";
+import { standingGrants } from "../../needs/standing-grants.js";
+import { approveExtension, extensionApprovals, revokeExtensionApproval } from "./extension-approvals.js";
 
 // The owner's yes to a workspace extension, listed where it can be taken back and undone without touching the extension.
 
@@ -11,18 +13,18 @@ const manifest = (name: string, extra: object = {}) =>
     ExtensionManifestSchema.parse({ publisher: "acme", name, version: "1.0.0", engines: { intentic: "^0.2.0" }, ...extra });
 const historyRoot = (): string => mkdtempSync(join(tmpdir(), "extension-approvals-"));
 
+const listed = async (history: string) =>
+    (await standingGrants({ grants: grantsAt(history) }, () => true)).grants?.map(({ what, covers, at }) => ({ what, covers, at }));
+
 test("approved extensions are listed newest first with the powers they were approved for", async () => {
     const history = historyRoot();
     await approveExtension(history, "acme.plain", manifest("plain"), 100);
     await approveExtension(history, "acme.backend", manifest("backend", { server: "dist/server.js" }), 200);
 
-    expect(await approvedExtensions(history)).toEqual({
-        unreadable: false,
-        extensions: [
-            { id: "acme.backend", powers: ["runs a backend bundle inside the daemon's extension host"], approvedAt: 200 },
-            { id: "acme.plain", powers: [], approvedAt: 100 },
-        ],
-    });
+    expect(await listed(history)).toEqual([
+        { what: "acme.backend", covers: ["runs a backend bundle inside the daemon's extension host"], at: 200 },
+        { what: "acme.plain", covers: [], at: 100 },
+    ]);
 });
 
 // (2026-12-14) An approval kept the sentence it was given to; the agent-runs power has words of its own since, and the
@@ -31,11 +33,11 @@ test("an approval of POST /agent from before lists it as starting agent runs, an
     const history = historyRoot();
     const runs = manifest("runs", { server: "dist/server.js", permissions: { daemon: ["POST /agent"] } });
     await approveExtension(history, "acme.runs", runs, 100);
-    const file = join(history, "extension-approvals.json");
+    const file = join(history, "grants.json");
     const ledger = await readFile(file, "utf8");
     await writeFile(file, ledger.replace("starts agent runs on your models and subscriptions", "its backend calls the daemon route POST /agent"));
 
-    expect((await approvedExtensions(history)).extensions[0]?.powers).toEqual([
+    expect((await listed(history))?.[0]?.covers).toEqual([
         "runs a backend bundle inside the daemon's extension host",
         "starts agent runs on your models and subscriptions",
     ]);
@@ -57,15 +59,15 @@ test("taking one back returns it to waiting for a yes: not approved, and not rem
     const verdict = (await extensionApprovals(history))("acme.backend", backend);
     expect(verdict.approved).toBe(false);
     expect(verdict.approvedBefore).toBe(false);
-    expect((await approvedExtensions(history)).extensions.map((extension) => extension.id)).toEqual(["acme.plain"]);
+    expect((await listed(history))?.map(({ what }) => what)).toEqual(["acme.plain"]);
 });
 
-test("a ledger this build cannot read lists nothing and says so, and taking one back never writes over it", async () => {
+test("a ledger this build cannot read approves nothing, and taking one back never writes over it", async () => {
     const history = historyRoot();
     await approveExtension(history, "acme.plain", manifest("plain"), 100);
-    await writeFile(join(history, "extension-approvals.json"), "{ not json");
+    await writeFile(join(history, "grants.json"), "{ not json");
 
-    expect(await approvedExtensions(history)).toEqual({ extensions: [], unreadable: true });
+    expect((await extensionApprovals(history))("acme.plain", manifest("plain")).approved).toBe(false);
     expect(await revokeExtensionApproval(history, "acme.plain")).toBe(false);
-    expect(await readFile(join(history, "extension-approvals.json"), "utf8")).toBe("{ not json");
+    expect(await readFile(join(history, "grants.json"), "utf8")).toBe("{ not json");
 });

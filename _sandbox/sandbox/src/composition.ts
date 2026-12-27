@@ -21,7 +21,6 @@ import { type AuditService, auditServiceOf } from "./audit/audit-service.js";
 import { cliProxyAuthDir, cliProxyConfigPath, cliProxyManagementKey, cliProxyManagementUrl, createCliProxyClient, openCodeGeminiReach, translatorRunning } from "./agent/providers/translator.js";
 import { fileWorkflowRunsStore, fileWorkflowsStore, workflowRunsDocument, workflowsDocument } from "./workflows/workflows-store.js";
 import { fileRolesStore, rolesDocument, type RolesStore } from "./roles/roles-store.js";
-import { areasDocument, type AreasStore, fileAreasStore } from "./areas/areas-store.js";
 import { deriveBytes } from "./derived/derived-blob.js";
 import { deriveText, readDerivedText } from "./derived/derived-text.js";
 import { createBrowserRouters } from "./browser/tools/backend/browser-prepare.js";
@@ -66,7 +65,8 @@ import { cachedScan, listenerFingerprint } from "./ports/port-scan.js";
 import { scanPortsWith } from "./ports/owned-ports.js";
 import { transcriptSearchMetrics } from "./sessions/search/transcript-search.js";
 import { askDepsOf } from "./conversations/asks/ask-calls.js";
-import { type SafetyPolicyStore, fileSafetyPolicyStore } from "./safety/safety-policy-store.js";
+import { type SafetyPolicyStore, commandPolicyLines, fileSafetyPolicyStore } from "./safety/safety-policy-store.js";
+import { conversationOf, type Grant, type Grants, grantsAt } from "./grants/grants.js";
 import { fileSandboxSettingsStore, type SandboxSettingsStore, settingsDocument } from "./settings/settings-store.js";
 import { agentDomainPolicyDocument, fileAgentDomainPolicy, type AgentDomainPolicyStore } from "./workload/domain/agent-domain-policy.js";
 import { createAgentExecutionService, type AgentExecutionService } from "./workload/agent-execution.js";
@@ -124,9 +124,6 @@ import { createSecretsSlice, principalsOfAuth, type SecretsSlice } from "./secre
 import { accessRosterOf } from "./access/invariant.js";
 import { type BrokerDeps, type BrokerSlice, createBrokerSlice } from "./capabilities/broker/broker-slice.js";
 import { createPrivacySlice, type PrivacySlice } from "./privacy/privacy-slice.js";
-import { grantsChanged } from "./needs/standing-grants.js";
-import { type ConversationGrants, conversationGrantsDocument, fileConversationGrants } from "./roles/conversation-grants.js";
-import { commandPolicyLines, fileOwnerGrants, type OwnerGrants, ownerGrantsDocument } from "./roles/owner-grants.js";
 import { createExtensionsSlice, type ExtensionsSlice } from "./extensions/extensions-slice.js";
 import { type AutomationsSlice, createAutomationsSlice } from "./automations/automations-slice.js";
 import type { LoopsSlice, WorkflowsMembers } from "./loops/loops-slice.js";
@@ -219,12 +216,9 @@ export interface Services
     readonly presentation: PresentationMirror;
     // Named roles this sandbox shows outside; the turn path reads it to decide what a wake may act through.
     readonly roles: RolesStore;
-    // What a person allowed one conversation beyond its role, from a grant need's card; read as its turns are planned.
-    readonly conversationGrants: ConversationGrants;
-    // Yeses that name no conversation (a command policy line allowed with Always), kept beside the conversation grants.
-    readonly ownerGrants: OwnerGrants;
+    // Every yes somebody gave that still stands, for one conversation or the whole sandbox (grants/grants.ts).
+    readonly grants: Grants;
     // Named parts of the workspace; every path fence resolves through it, for people and for the turns they start.
-    readonly areas: AreasStore;
     // Activity log, outside /work: inbound wakes, sniffed calls, voice sessions, failures.
     readonly activity: ActivityStore;
     // The audit trail (historyRoot/audit/): hash-chained, segmented by month, pruned by `settings.audit`, forwarded to the
@@ -494,14 +488,14 @@ const createDaemonMembers = (
         | "processes"
         | "serviceProcesses"
         | "scanPorts"
-        | "ownerGrants"
+        | "grants"
         | "orgPolicy"
         | "orgJoined"
         | "orgAsk"
     > &
         Pick<AuthSlice, "ownDomain" | "platformIdentityKey" | "platformHybridKey"> & { readonly manifestHost: ExtensionHost },
 ) => {
-    const { config, logger, workspace, conversations, runtimeInstalls, processes, serviceProcesses, ownerGrants } = deps;
+    const { config, logger, workspace, conversations, runtimeInstalls, processes, serviceProcesses, grants } = deps;
     // Born converged: main() closes the gate, so a test or host-internal preview build has nothing to wait for.
     const boot = createBootTracker(logger);
     const presentation = daemonPresentation(config, () => askPresentation(config), logger);
@@ -530,10 +524,10 @@ const createDaemonMembers = (
         turnMounts: createTurnMounts({ baseUrl: () => `http://127.0.0.1:${config.sandbox.port}${TURN_MOUNT_BASE}` }),
         info: sandboxInfoOf(config),
         presentation: presentation.mirror,
-        // The owner's own file, plus the lines they allowed with Always, which live in ownerGrants and never in the file.
+        // The owner's own file, plus the lines they allowed with Always, which live in the ledger and never in the file.
         safetyPolicy: fileSafetyPolicyStore(
             statePath(workspace.root, ".intentic/config/safety.md"),
-            commandPolicyLines(ownerGrants, (message) => logger.warn(message)),
+            commandPolicyLines(grants, (message) => logger.warn(message)),
         ),
         driftSweep: createDriftSweep({ workspace, runtimeInstalls, conversations, logger, ...opt("rgPath", config.rgPath === "" ? undefined : config.rgPath) }),
         // Reads live sockets through the shared scan rather than the assigned port, since a monorepo can pin its own.
@@ -589,12 +583,16 @@ const composeBroker = (whole: () => Services, logger: Logger, deps: Omit<BrokerD
 
 // A standing yes given on any card, or a mark put on, answers what the conversation's gates already wait on.
 const restandAsks =
-    (whole: () => Pick<Services, "gateNeeds" | "logger">, grants: Pick<Services["conversationGrants"], "of">) =>
-    (conversationId: string): void =>
-        void grants
-            .of(conversationId)
-            .then((grant) => whole().gateNeeds.restand(grant?.by))
-            .catch((err: Error) => whole().logger.warn({ err, conversationId }, "conversation grants: the asks a yes reaches were not answered with it"));
+    (whole: () => Pick<Services, "gateNeeds" | "logger">, grants: Pick<Grants, "held">) =>
+    (changed: readonly Grant[]): void => {
+        // What was just given; a yes taken back answers nothing.
+        const given = changed.find((grant) => conversationOf(grant) !== undefined && grants.held(grant) !== undefined);
+        if (given !== undefined) {
+            void whole()
+                .gateNeeds.restand(given.by)
+                .catch((err: Error) => whole().logger.warn({ err, conversationId: conversationOf(given) }, "grants: the asks a yes reaches were not answered with it"));
+        }
+    };
 
 export const createServices = (config: Config, logger: Logger, logFiles = openLogFiles(config), databases: DatabasesIn = "volume"): Services => {
     // These services read the completed graph per call; none runs before composition returns.
@@ -654,13 +652,8 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         whole,
     });
     const { capabilities } = capabilitiesParts.slice;
-    const conversationGrants = fileConversationGrants(join(authRoot, conversationGrantsDocument.path));
-    // A yes a card writes mid-turn moves no need, so the Allowed list hears it from the feed instead.
-    conversationGrants.onChange(grantsChanged);
-    conversationGrants.onChange(restandAsks(whole, conversationGrants));
-    // The owner-wide ones (a line allowed with Always on a command card) move the same list.
-    const ownerGrants = fileOwnerGrants(join(authRoot, ownerGrantsDocument.path));
-    ownerGrants.onChange(grantsChanged);
+    const grants = grantsAt(config.historyRoot);
+    grants.onChange(restandAsks(whole, grants));
     // How every gate asks a person (guard/ask-person.ts): the needs and the turns are composed later, and read per call.
     const asks = askDepsOf(whole);
     const roles = fileRolesStore(join(workspace.root, rolesDocument.path), (id, reason) =>
@@ -671,20 +664,18 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         authRoot,
         secretVault: capabilitiesParts.secretVault,
         asks,
-        releasesChanged: grantsChanged,
-        conversationGrants,
+        grants,
         // The same host the extension enumerators read, so a connector's hosts come from exactly the installed set.
         ...secretHostSources({ workspace, files: workspaceSlice.files, capabilities, config }, capabilitiesParts),
         ...principalsOfAuth(authSlice, orgPolicy, roles),
         conversationEntry: agents.entry,
-        warn: (message, error) => logger.warn({ err: error }, message),
         ...keyringReach(whole, config),
         logger,
     });
     const brokerSlice = composeBroker(whole, logger, {
         authRoot,
         asks,
-        conversationGrants,
+        grants,
         host: { workspace, files: workspaceSlice.files, capabilities, config },
         credentialGate: secretsSlice.credentialGate,
         secretUses: secretsSlice.secretUses,
@@ -697,9 +688,6 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         served: { workspace, files: workspaceSlice.files, capabilities, config },
         declared: capabilitiesParts.manifestHost,
     });
-    const areas = fileAreasStore(join(workspace.root, areasDocument.path), (id, reason) =>
-        logger.warn(`areas: skipping unreadable area "${id}" (${reason}); anyone fenced to it reaches nothing until it parses`),
-    );
     // Hoisted: the drift sweep and the command gate share the ledger the /environment route reads.
     const runtimeInstalls = fileRuntimeInstallsStore(join(workspace.root, runtimeInstallsDocument.path));
     // Hoisted: the CI fixer files into the same log and reads the same settings the routes do.
@@ -717,15 +705,10 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         roster: () => agents.ids().flatMap((id) => agents.entry(id) ?? []),
         removeCodexRollout: codexRolloutRemover(authRoot),
         forget: (conversationId) => {
-            secretsSlice.credentialGrants.forget(conversationId);
-            brokerSlice.rulePrompts.forget(conversationId);
             void brokerSlice.sshAgent.forget(conversationId);
             // Its agent domain's /tmp and background job dirs (domain-anchor.ts).
             void forgetRunDir(config.historyRoot, conversationId, logger);
-            // A purged conversation's grants go with it, so a reused id inherits nothing it was not given.
-            void conversationGrants
-                .forget(conversationId)
-                .catch((error: unknown) => logger.warn({ err: error, conversationId }, "conversation grants: forgetting failed"));
+            void grants.forget(conversationId).catch((error: unknown) => logger.warn({ err: error, conversationId }, "grants: forgetting failed"));
         },
     });
     // A review's code-only counts outlive the process: a restart reopening every review tab reads them back.
@@ -809,7 +792,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
             runtimeInstalls,
             scanPorts: bridged.scanPorts,
             manifestHost: capabilitiesParts.manifestHost,
-            ownerGrants,
+            grants,
             orgPolicy,
             orgJoined,
             orgAsk: platformOrgAsk(config),
@@ -817,9 +800,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         browserRouters: createBrowserRouters(() => ({ ...whole(), turnNotice: turnNotice(conversations) })),
         pcDownloads,
         roles,
-        conversationGrants,
-        ownerGrants,
-        areas,
+        grants,
         invariants,
         activity,
         audit,
@@ -853,7 +834,6 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         conversations,
         agentWorktrees: services.agentWorktrees,
         remoteTurns: services.remoteTurns,
-        areas,
         ...accessRosterOf(services),
         roles,
         manifest: capabilitiesParts.manifest,

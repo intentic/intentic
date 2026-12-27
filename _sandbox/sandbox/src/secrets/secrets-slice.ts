@@ -6,7 +6,7 @@ import type { Logger } from "pino";
 import type { SecretVault } from "../capabilities/credentials/secret-vault.js";
 import type { AskDeps } from "../guard/ask-person.js";
 import type { HostHub } from "../hosts/host-peer.js";
-import type { ConversationGrants } from "../roles/conversation-grants.js";
+import type { Grants } from "../grants/grants.js";
 import type { WorkspacePaths } from "../workspace/workspace.js";
 import { createDeviceSecrets, type DeviceSecretsService } from "./device/device-secrets.js";
 import type { SandboxKeyringKeys } from "./device/keyring-keys.js";
@@ -29,7 +29,6 @@ import {
     type ConversationCeilingOf,
 } from "./credential-reach.js";
 import { type CredentialGatesStore, fileCredentialGates } from "./credential-gates.js";
-import { type CredentialGrants, credentialReleasesDocument, fileCredentialGrants } from "./credential-grants.js";
 import { createHostGuardGate, type HostGuardGate } from "./gates/host-guard-gate.js";
 import {
     effectiveHostGuards,
@@ -42,7 +41,6 @@ import { fileSandboxSecrets, notifyingSandboxSecrets, type SandboxSecrets, sandb
 import { type CardSecrets, createCardSecrets } from "./cards/card-secrets.js";
 import { fileSecretUses, secretUsesDocument, type SecretUsesStore } from "./secret-uses.js";
 import { fileSecretMarks, type SecretMarks, secretMarksDocument } from "./marks/secret-marks.js";
-import { fileStackGrants, stackGrantsDocument, type StackGrantsStore } from "./stack-grants/stack-grants.js";
 import { fileSecretNotes, secretNotesDocument, type SecretNotesStore } from "./notes/secret-notes.js";
 
 // Secret references, their uses, the named-approver gates on spending them, and the hosts each may be sent to.
@@ -51,10 +49,9 @@ export interface SecretsSlice {
     readonly secretRegistry: SecretRegistry;
     // Use ledger those exits feed, one row per resolved reference, joined onto the secrets inventory as last-used.
     readonly secretUses: SecretUsesStore;
-    // Which credentials need a person's click: policy is owner-written, releases kept in the auth root, gate the shared
-    // consult.
+    // Which credentials need a person's click: policy is owner-written, releases kept in the ledger (grants/grants.ts),
+    // gate the shared consult.
     readonly credentialGates: CredentialGatesStore;
-    readonly credentialGrants: CredentialGrants;
     readonly credentialGate: CredentialGate;
     // What a conversation may spend as the people it works for may: read by the turn's preflight and by the gate, so
     // a capability outside it is neither mounted nor spent (credential-reach.ts).
@@ -70,10 +67,8 @@ export interface SecretsSlice {
     // (2026-12-21) A live purchase card's details, in memory only, listed in the registry beside the sandbox's own and
     // released only to the merchant's page (cards/card-secrets.ts).
     readonly cardSecrets: CardSecrets;
-    // (2026-11-25) Which of them each managed stack may receive, by the owner's grant (stack-grants/stack-grants.ts), and the keyed
-    // marks that tell a value changed without saying it (marks/secret-marks.ts): what a managed deploy reads
-    // (hosts/stacks/managed-deploy.ts), both in the auth root.
-    readonly stackGrants: StackGrantsStore;
+    // (2026-11-25) The keyed marks that tell a value changed without saying it (marks/secret-marks.ts), which a managed
+    // deploy reads (hosts/stacks/managed-deploy.ts), in the auth root.
     readonly secretMarks: SecretMarks;
     // (2026-12-16) The group a person or an agent filed each inventory entry under, and how each came to be here
     // (notes/secret-notes.ts): what the Secrets page groups by beside what the sandbox works out itself.
@@ -119,10 +114,8 @@ export interface SecretsDeps {
     readonly secretVault: SecretVault;
     // How a gate asks a person (guard/ask-person.ts).
     readonly asks: AskDeps;
-    // Hears the conversation whose releases a card answer or a take-back changed, so the Allowed list reads again.
-    readonly releasesChanged?: (conversationId: string) => void;
-    // Where a host guard card's "anywhere in this conversation" is kept, and read at every later use.
-    readonly conversationGrants: Pick<ConversationGrants, "of">;
+    // Where a release and a host guard card's "anywhere in this conversation" are kept, and read at every later use.
+    readonly grants: Pick<Grants, "ready" | "held" | "read">;
     // The hosts each connected capability's connector declares for its credential (host-guards.ts connectorHostDefaults).
     readonly connectorHosts: () => Promise<ReadonlyMap<string, readonly string[]>>;
     readonly connectorHostMetadata?: () => Promise<ReadonlyMap<string, readonly string[]>>;
@@ -138,8 +131,6 @@ export interface SecretsDeps {
     // and who connected each AI account (access/principal-chain.ts); absent in a composition that has none, where a
     // service named reaches nothing and nobody's own accounts widen their row.
     readonly principals?: Pick<CredentialReachDeps, "services" | "profiles" | "org" | "connectors" | "roles">;
-    // Where a release that could not be kept is said; the release itself still holds for this process.
-    readonly warn: (message: string, error: unknown) => void;
     // The owner's computers, for their keyrings: the hub is composed after this slice, so it is read at each call.
     readonly deviceHub: () => Pick<HostHub, "connected" | "client" | "state">;
     // This sandbox's public address, which every keyring grant names.
@@ -199,10 +190,10 @@ const hostGuardParts = (
         authRoot,
         connectorHosts,
         connectorHostMetadata,
-        conversationGrants,
+        grants,
         guardrails,
         asks,
-    }: Pick<SecretsDeps, "authRoot" | "connectorHosts" | "conversationGrants" | "guardrails" | "asks"> &
+    }: Pick<SecretsDeps, "authRoot" | "connectorHosts" | "grants" | "guardrails" | "asks"> &
         Required<Pick<SecretsDeps, "connectorHostMetadata">>,
     deviceSecrets: Pick<DeviceSecretsService, "guards">,
 ): Pick<SecretsSlice, "secretHostGuards" | "hostGuards" | "hostGuardsInForce" | "hostGuardGate"> => {
@@ -221,7 +212,10 @@ const hostGuardParts = (
             guards: async () => [...(await deviceSecrets.guards()), ...(await hostGuards())],
             guardrails,
             ...asks,
-            grants: { of: async (conversationId) => (await conversationGrants.of(conversationId))?.secrets ?? [] },
+            grants: {
+                of: async (conversationId) =>
+                    (await grants.read()).grants.flatMap((grant) => (grant.kind === "secret" && grant.conversationId === conversationId ? [grant.what] : [])),
+            },
         }),
     };
 };
@@ -232,8 +226,7 @@ export const createSecretsSlice = ({
     authRoot,
     secretVault,
     asks,
-    releasesChanged,
-    conversationGrants,
+    grants,
     connectorHosts,
     connectorHostMetadata = async () => new Map(),
     ownerEmail,
@@ -241,16 +234,11 @@ export const createSecretsSlice = ({
     members,
     conversationEntry,
     principals = {},
-    warn,
     deviceHub,
     publicUrl,
     logger,
 }: SecretsDeps): SecretsSlice => {
     const credentialGates = fileCredentialGates(join(authRoot, "credential-gates.json"));
-    const keptReleases = fileCredentialGrants(join(authRoot, credentialReleasesDocument.path), (error) =>
-        warn("credential releases: the stored releases could not be read or written", error),
-    );
-    const credentialGrants = releasesChanged === undefined ? keptReleases : notifyingCredentialGrants(keptReleases, releasesChanged);
     const secretsListeners = new Set<() => void>();
     const secretsChanged = (): void => {
         for (const listener of secretsListeners) {
@@ -283,7 +271,7 @@ export const createSecretsSlice = ({
     });
     const secretProgramGuards = fileSecretProgramGuards(join(authRoot, secretProgramGuardsDocument.path));
     return {
-        ...hostGuardParts({ authRoot, connectorHosts, connectorHostMetadata, conversationGrants, guardrails, asks }, deviceSecrets),
+        ...hostGuardParts({ authRoot, connectorHosts, connectorHostMetadata, grants, guardrails, asks }, deviceSecrets),
         keyringLink: keyrings.keyringLink,
         keyringCopies: keyrings.keyringCopies,
         keyringSync: keyrings.keyringSync,
@@ -295,7 +283,6 @@ export const createSecretsSlice = ({
         programGuardGate: createProgramGuardGate(asks),
         sandboxSecrets,
         cardSecrets,
-        stackGrants: fileStackGrants(join(authRoot, stackGrantsDocument.path)),
         secretMarks: fileSecretMarks(join(authRoot, secretMarksDocument.path)),
         secretNotes: fileSecretNotes(join(authRoot, secretNotesDocument.path)),
         onSecretsChanged: (listener) => {
@@ -306,45 +293,9 @@ export const createSecretsSlice = ({
         secretRegistry,
         secretUses: fileSecretUses(join(workspace.root, secretUsesDocument.path)),
         credentialGates,
-        credentialGrants,
         credentialReach,
         accountReach,
         toolCeiling,
-        // Grants must be one map: a release clicked at the shell exit must be the release the browser reads next turn.
-        credentialGate: createCredentialGate({ gates: credentialGates, grants: credentialGrants, reach: credentialReach, ...asks }),
-    };
-};
-
-// Releases are kept by the secrets slice and read synchronously by the gates, so they are announced by wrapping the store
-// rather than from inside it: every release, take-back and forgetting tells `changed` which conversation moved, so the
-// list where a person takes a yes back moves with it. A take-back that found nothing is no news.
-export const notifyingCredentialGrants = (grants: CredentialGrants, changed: (conversationId: string) => void): CredentialGrants => {
-    const tell = (conversationId: string): void => {
-        try {
-            changed(conversationId);
-        } catch {
-            // the announcement only refreshes a view; the release is already made or taken back, and its failure must not undo or fail that.
-        }
-    };
-    return {
-        ...grants,
-        grant: (conversationId, subject, grant) => {
-            grants.grant(conversationId, subject, grant);
-            tell(conversationId);
-        },
-        revoke: (conversationId, subject) => {
-            const revoked = grants.revoke(conversationId, subject);
-            if (revoked) {
-                tell(conversationId);
-            }
-            return revoked;
-        },
-        forget: (conversationId) => {
-            const had = grants.all().some((release) => release.conversationId === conversationId);
-            grants.forget(conversationId);
-            if (had) {
-                tell(conversationId);
-            }
-        },
+        credentialGate: createCredentialGate({ gates: credentialGates, grants, reach: credentialReach, ...asks }),
     };
 };

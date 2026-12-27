@@ -5,7 +5,7 @@ import { ORPCError } from "@orpc/server";
 import type { Caller } from "../../auth/auth.js";
 import { holdsSeal, readVia } from "../../auth/seal-scope.js";
 import { opt } from "../../opt.js";
-import { areasCover } from "../../auth/fleet-scope.js";
+import { accessCovers } from "@intentic/sandbox-contract/policy/fence-paths";
 import type { PersistedAgent } from "../registry/agents-store.js";
 import { freshSeal, writeFamilySeal } from "./seal-family.js";
 import { mayChange, personOf, same, type SealKit, sealOf } from "./seal-kit.js";
@@ -15,17 +15,17 @@ import { mayChange, personOf, same, type SealKit, sealOf } from "./seal-kit.js";
 
 const DAY_MS = SEAL_OPEN_HOURS * 60 * 60_000;
 
-// The addresses named besides the author, each a member who holds the conversation's own areas, or the refusal.
+// The addresses named besides the author, each a member who holds the conversation's own folders, or the refusal.
 const checkedReaders = async (kit: SealKit, root: PersistedAgent, emails: readonly string[]): Promise<void> => {
     const members = await kit.services.members.list();
     const ownerEmail = await kit.services.ownerEmail();
-    // The same two tests a handover asks (ownership.ts): someone who can sign in here, holding the areas it works in.
+    // The same two tests a handover asks (ownership.ts): someone who can sign in here, holding the folders it works in.
     for (const email of emails) {
         const member = members.find((held) => same(held.email, email));
         if (member === undefined && (ownerEmail === undefined || !same(ownerEmail, email))) {
             throw new ORPCError("BAD_REQUEST", { message: `${email} is not a member of this sandbox` });
         }
-        if (member !== undefined && !areasCover(member.areas, root.identity.areas)) {
+        if (member !== undefined && !accessCovers(member.areas, root.identity.areas)) {
             throw new ORPCError("BAD_REQUEST", { message: `this conversation works in parts of the workspace ${email} does not have access to` });
         }
     }

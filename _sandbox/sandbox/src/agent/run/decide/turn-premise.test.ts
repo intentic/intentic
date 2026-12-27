@@ -20,7 +20,7 @@ const RUNTIME: TurnRuntime = { provider: "claude", harness: "claude-code", capab
 const premise = (settings: object, conversationId: string, holdouts = "*=0") =>
     withHoldouts(holdouts, () =>
         premiseOf(
-            { entry: undefined, settings: SandboxSettingsSchema.parse(settings), roles: [], areas: [] },
+            { entry: undefined, settings: SandboxSettingsSchema.parse(settings), roles: [] },
             { prompt: "hi", conversationId },
             RUNTIME,
         ),
@@ -48,7 +48,6 @@ test("a spawned child is not sent the map, a fresh session on another conversati
                 entry: { id: "conversation-0", totals: { costUsd: 0, inputTokens: 0, outputTokens: 0, turns: 0, toolUses: 0, subagents: 0 }, profile: { provider: "claude", harness: "claude-code" }, postures: {}, identity },
                 settings: SandboxSettingsSchema.parse({ workspaceMap: true }),
                 roles: [],
-                areas: [],
             },
             opening,
             RUNTIME,
@@ -83,7 +82,7 @@ test("the arms are drawn for the top of the tree a conversation hangs in", () =>
     const child = conversationIn("stable-system-prompt", false);
     const drawn = (armKey: string | undefined) =>
         withHoldouts("*=0,stablePrompt=0.5", () =>
-            premiseOf({ entry: undefined, settings: SandboxSettingsSchema.parse({}), roles: [], areas: [], armKey }, { prompt: "hi", conversationId: child }, RUNTIME),
+            premiseOf({ entry: undefined, settings: SandboxSettingsSchema.parse({}), roles: [], armKey }, { prompt: "hi", conversationId: child }, RUNTIME),
         );
     expect(drawn(undefined).stablePrompt).toBe(false);
     expect(drawn(root)).toMatchObject({ stablePrompt: true, arms: { stablePrompt: true } });

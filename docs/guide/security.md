@@ -2,7 +2,7 @@
 
 See what protects your sandbox, and tighten it before you share it or hand agents anything sensitive.
 
-1. Under **Sandbox ▸ Access ▸ Sign-in**, add a passkey. Then turn on **Require a passkey to open this sandbox** and save the recovery codes.
+1. Under **Sandbox ▸ Access ▸ Ways in**, add a passkey. Then turn on **Require a passkey to open this sandbox** and save the recovery codes.
 2. Under **Sandbox ▸ Privacy & safety ▸ Guardrails**, pick **Secure** ([what it changes](set-guardrails.md)).
 3. Give other people only the folders and powers they need ([Invite people](invite.md)).
 4. Keep work that must never mix in separate sandboxes.

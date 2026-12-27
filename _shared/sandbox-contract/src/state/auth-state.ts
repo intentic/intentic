@@ -66,22 +66,17 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
 
     /* ---- yeses the owner gave here: decided again on the target ---- */
 
-    // Sandbox-wide permissions ("Always: <line>") and each conversation's own (roles/owner-grants.ts,
-    // conversation-grants.ts); a conversation's card simply asks again, so only the sandbox-wide ones carry a note.
-    { path: "owner-grants.json", portability: "identity", note: "Give sandbox-wide permissions again from the Access tab." },
+    // Where the yeses were kept before the one ledger on the history volume (2026-12-27, the daemon's
+    // grants/fold-older-stores.ts folds them into it): emptied or gone, but for one an update could not read.
+    { path: "owner-grants.json", portability: "identity" },
     { path: "conversation-grants.json", portability: "identity" },
-    // An approver's release of a gated credential for one conversation.
     { path: "credential-releases.json", portability: "identity" },
+    { path: "stack-grants.json", portability: "identity" },
+    { path: "screen-browser-sites.json", portability: "identity" },
     // Programs a secret may be typed into unasked; unset, every typing asks.
     { path: "secret-programs.json", portability: "identity", note: "Allow programs to receive secrets again from Secrets." },
     // Per-card credential rules and raw delivery, the owner's widening of a connector's own rules.
     { path: "credential-policy.json", portability: "identity", note: "Set a connection's credential rules and delivery again from Connections." },
-    // (2026-11-25) Which secrets each managed stack may receive, from which repository, on which computer (the daemon's
-    // secrets/stack-grants.ts).
-    { path: "stack-grants.json", portability: "identity", note: "Let each managed stack receive its secrets again from Deployments." },
-    // (2026-12-08) The sites the owner lets agents use in the browser this sandbox shows on their screen (the daemon's
-    // browser/tools/apps/screen-browser-sites.ts): a yes about their own signed-in browser, which the target asks again.
-    { path: "screen-browser-sites.json", portability: "identity", note: "Let agents use sites in your browser again from Access, Allowed." },
     // (2026-11-25) The key this sandbox marks secret values with (HMACs, never a value: the daemon's
     // secrets/marks/secret-marks.ts), which tell a rotated secret from the one a stack was deployed with. Meaningless under
     // any other key, so a target mints its own, and each stack's marks start again with its next deploy.

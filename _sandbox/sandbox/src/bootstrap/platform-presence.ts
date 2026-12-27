@@ -25,6 +25,7 @@ import { handOverSleepWatches } from "../system/sleep/sleep-watches.js";
 import { consentedSleepWatches } from "../extensions/runtime/sleep-watch-cards.js";
 import { join } from "node:path";
 import { fileMembersStore, fileOwnerStore, membersDocument, ownerDocument } from "../auth/auth.js";
+import { followOrgAccess } from "../access/org-access.js";
 import { endLive, revokeHeld } from "../auth/members/revoke-held.js";
 import { followOwnership } from "../org/org-ownership.js";
 import { reconcileOrgRoster } from "../org/org-roster.js";
@@ -136,6 +137,7 @@ const startOrgReactions = ({ config, logger, services, shutdown }: Pick<BootPhas
     const follow = [
         ownership,
         async (policy: OrgPolicy | undefined) => void (await reconcileOrgRoster({ members: rosterFile, revoke, record, logger }, policy)),
+        followOrgAccess(services),
         closeTerminals(() => endLive(services)),
         (policy: OrgPolicy | undefined) => services.needs.orgAnswered(policy),
         () => publishRuntimeChange("org-policy"),

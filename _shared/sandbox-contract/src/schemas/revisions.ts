@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { OkSchema } from "./shared.js";
 
-// WHOLE-RECORD WRITES, CHECKED AGAINST THE COPY THEY WERE MADE FROM. A role, an area, a person's row on the roster and an
+// WHOLE-RECORD WRITES, CHECKED AGAINST THE COPY THEY WERE MADE FROM. A role, an access, a person's row on the roster and an
 // automation are each written whole, with no field-level patch: each is a file a person may also edit by hand, and a
 // round trip through a screen should leave a change a reviewer recognises. A screen that wrote one back from a copy it
 // read earlier took back, unseen, whatever a second window, an agent or another manager had changed in it meanwhile. So

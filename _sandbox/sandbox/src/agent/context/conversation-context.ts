@@ -10,7 +10,7 @@ import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
 import { fencedComposition } from "../../conversations/worktrees/worktree-cone.js";
 import { headSha } from "../../git/changes/changes.js";
 import { isEmptyUnborn } from "../../git/remote/first-commit.js";
-import { conversationFence } from "../../areas/area-scope.js";
+import { conversationFence } from "../../auth/caller-fence.js";
 import { checkpointWorktree } from "../checkpoints/checkpoint-worktree.js";
 import { contextNote, outsideCheckoutNote, withBranchNote } from "./context-note.js";
 
@@ -110,15 +110,14 @@ export const ensureComposedWorktree = async (
     const opening = recorded.length === 0;
     const composition = opening ? await decideComposition(services, input) : worktreeOf(entry)?.composition;
     const cut = opening && base === undefined ? await openingCut(services, input, entry, conversationId, fromParent) : undefined;
-    // The conversation's own fence, from the areas its starter held. Resolved here rather than latched as folders,
-    // so editing an area narrows an existing conversation's checkout on its next turn.
-    const fence = conversationFence(await services.areas.list(), entry?.identity);
+    // The conversation's own fence: the folders its starter held as it was born.
+    const fence = conversationFence(entry?.identity);
     const childAdmission = checkoutAdmissionOwner(services, conversationId, admissionOwner);
     const worktree = await services.agentWorktrees.ensure(conversationId, recorded, cut?.base ?? base, namespaced, composition?.repos, fence, !mirror, childAdmission, checkoutPathsOf(entry), targets);
     if (opening || !sameRepos(recorded, worktree.repos)) {
         const branches = cut?.branches;
         if (branches?.some(({ repo }) => !worktree.repos.some((composed) => composed.repo === repo)) === true) {
-            throw new Error("The selected branch's repository is outside this conversation's checkout. Choose a role and area that include it before starting from that branch.");
+            throw new Error("The selected branch's repository is outside this conversation's checkout. Choose a role whose folders include it before starting from that branch.");
         }
         await services.agents.recordWorktree(conversationId, worktree.repos, composition, cut?.parent, branches);
     }
@@ -129,7 +128,7 @@ export const ensureComposedWorktree = async (
 // it, and a conversation started fresh (`fresh`, turn-continuation.ts), which opens with none of it. Reads the just-recorded
 // composition, so the note matches the tree the turn opens on.
 export const contextNoteIfDue = (
-    services: Pick<Services, "agents" | "workspace" | "roles" | "areas">,
+    services: Pick<Services, "agents" | "workspace" | "roles">,
     input: AgentTurn,
     entry: { readonly compactedTurn?: number | undefined } | undefined,
     conversationTurns: number,
@@ -165,7 +164,7 @@ const uncomposable = async (root: string, live: readonly string[]): Promise<{ un
 // composes the checkout, so it asks the repos themselves rather than the record, which the composition never names
 // them in either way.
 const outsideNoteFor = async (
-    services: Pick<Services, "agents" | "workspace" | "areas">,
+    services: Pick<Services, "agents" | "workspace">,
     conversationId: string,
     live: readonly string[],
 ): Promise<TurnNote | undefined> => {
@@ -173,7 +172,7 @@ const outsideNoteFor = async (
     if (unborn.length === 0 && unreadable.length === 0) {
         return undefined;
     }
-    const reach = new Set(fencedComposition(conversationFence(await services.areas.list(), services.agents.entry(conversationId)?.identity), live));
+    const reach = new Set(fencedComposition(conversationFence(services.agents.entry(conversationId)?.identity), live));
     const within = (repos: readonly string[]): string[] => repos.filter((repo) => reach.has(repo));
     return within(unborn).length + within(unreadable).length === 0 ? undefined : outsideCheckoutNote(within(unborn), within(unreadable));
 };
@@ -182,13 +181,13 @@ const outsideNoteFor = async (
 // undefined when there is nothing to tell. The card is re-read for its label only — repos come from the record, so an
 // edited card changes nothing here.
 export const contextNoteFor = async (
-    services: Pick<Services, "agents" | "workspace" | "roles" | "areas">,
+    services: Pick<Services, "agents" | "workspace" | "roles">,
     conversationId: string,
 ): Promise<TurnNote | undefined> =>
     withBranchNote(await compositionNoteFor(services, conversationId), worktreeOf(services.agents.entry(conversationId))?.branches ?? []);
 
 const compositionNoteFor = async (
-    services: Pick<Services, "agents" | "workspace" | "roles" | "areas">,
+    services: Pick<Services, "agents" | "workspace" | "roles">,
     conversationId: string,
 ): Promise<TurnNote | undefined> => {
     const composition = worktreeOf(services.agents.entry(conversationId))?.composition;

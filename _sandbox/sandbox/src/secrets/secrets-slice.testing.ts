@@ -2,7 +2,6 @@ import { createCardSecrets } from "./cards/card-secrets.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CredentialGate, CredentialGateKind, SecretProgramGuard } from "@intentic/sandbox-contract/schemas/secrets";
-import { createCredentialGrants } from "./credential-grants.js";
 import { ACCOUNTS_ALL, REACH_ALL } from "./credential-reach.js";
 import { createDeviceSecrets } from "./device/device-secrets.js";
 import { createKeyringNeeds, memoryKeyringNeeds } from "./device/keyring-needs.js";
@@ -15,7 +14,6 @@ import type { NamedSecret } from "./secret-registry.js";
 import type { SecretUse } from "./secret-uses.js";
 import type { SecretsSlice } from "./secrets-slice.js";
 import { markerFor } from "./marks/secret-marks.js";
-import { memoryStackGrants } from "./stack-grants/stack-grants.js";
 import { memorySecretNotes } from "./notes/secret-notes.js";
 
 // The key the fake's secret marks are made under (`markerFor(SUITE_MARK_KEY)` makes the same marks).
@@ -102,7 +100,6 @@ export const secretsSliceFake = (devices: KeyringDevices & KeyringSyncDevices = 
             },
             forCapability: async () => undefined,
         },
-        credentialGrants: createCredentialGrants(),
         // Nothing gated above, so this allows everything and asks nobody; tested where the real gate lives.
         credentialGate: { check: async () => ({ allow: true as const }) },
         // Nobody limited, the state before an owner narrows a member; tested where it lives (credential-reach.test.ts).
@@ -152,9 +149,7 @@ export const secretsSliceFake = (devices: KeyringDevices & KeyringSyncDevices = 
                 return had;
             },
         },
-        // No stack granted anything until a suite grants it through the store (the real file is tested in
-        // stack-grants.integration.test.ts); marks under a fixed key, so a suite can compute the mark it expects.
-        stackGrants: memoryStackGrants(),
+        // Marks under a fixed key, so a suite can compute the mark it expects.
         secretMarks: { marker: async () => markerFor(SUITE_MARK_KEY) },
         // No group picked and nothing said of any secret until a suite writes it (the real file: secret-notes.test.ts).
         secretNotes: memorySecretNotes(),

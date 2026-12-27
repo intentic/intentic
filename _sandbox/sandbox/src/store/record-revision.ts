@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import type { JsonValue } from "@intentic/base/json";
+import { STALE_WRITE } from "@intentic/sandbox-contract/schemas/revisions";
 import type { z } from "zod";
 import { canonical } from "./evolution/absent-keys.js";
 
-// THE REVISION A WHOLE-RECORD WRITE IS CHECKED AGAINST (sandbox-contract schemas/revisions.ts). A role, an area, a
+// THE REVISION A WHOLE-RECORD WRITE IS CHECKED AGAINST (sandbox-contract schemas/revisions.ts). A role, a bot, a
 // person's row and an automation are taken whole, and a screen writing one back from a copy it read earlier would take
 // back whatever moved in it since. So each read names the revision a record is stored at, and a write naming one is made
 // only while the record still stands there, checked inside the store's own update so nothing lands between the check
@@ -38,6 +39,20 @@ export const holdsAt = <T>(current: T | undefined, base: string | undefined): vo
 /** The record with the revision it is stored at, as a read and a stale write's refusal hand it out. */
 export const revised = <T extends object>(record: T): T & { readonly revision: string } => ({ ...record, revision: revisionOf(record) });
 
-/** The record a stale write's refusal hands back: how it stands now, read by the wire's `schema`, at its revision; undefined once removed. */
-export const staleCurrent = <T extends object>(error: StaleRevision<unknown>, schema: z.ZodType<T>): (T & { readonly revision: string }) | undefined =>
-    error.current === undefined ? undefined : { ...schema.parse(error.current), revision: revisionOf(error.current) };
+/**
+ * What a route does with a write that failed (`.catch(staleAs(errors.CONFLICT, RoleSchema))`): one refused as stale becomes
+ * the route's CONFLICT, handing back the record as the wire's `schema` reads it now, at its revision, or none once it was
+ * removed. Any other failure passes as it came.
+ */
+export const staleAs =
+    <T extends object>(
+        conflict: (refusal: { readonly data: { reason: typeof STALE_WRITE; current?: T & { revision: string } } }) => Error,
+        schema: z.ZodType<T>,
+    ) =>
+    (error: unknown): never => {
+        if (!(error instanceof StaleRevision)) {
+            throw error;
+        }
+        const { current } = error as StaleRevision<unknown>;
+        throw conflict({ data: { reason: STALE_WRITE, ...(current === undefined ? {} : { current: { ...schema.parse(current), revision: revisionOf(current) } }) } });
+    };

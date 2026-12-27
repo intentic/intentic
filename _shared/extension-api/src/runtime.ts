@@ -354,7 +354,7 @@ export const callerOf = (request: Request, id: string, now = Date.now()): Extens
     if (claim === undefined || claim.extension !== id || now >= claim.expiresAt) {
         return undefined;
     }
-    // Only a person with areas is fenced; every other caller reads the workspace whole, as the daemon's routes answer it.
+    // Only a person whose access names folders is fenced; every other caller reads the workspace whole, as the daemon's routes answer it.
     const { folders, ...who } = claim.caller.kind === "person" ? claim.caller : { ...claim.caller, folders: undefined };
     // A path that climbs out of the workspace is inside nothing, whoever asks.
     const reaches = (path: string): boolean => foldPath(path) !== undefined && fenceAllows(folders, path);

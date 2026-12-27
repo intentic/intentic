@@ -5,8 +5,7 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import type { JsonObject } from "@intentic/sandbox-contract/protocol/tool-schemas/json";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
-import type { OwnerGrant, StandingGrants } from "@intentic/sandbox-contract/schemas/standing-grants";
-import type { StackGrant } from "@intentic/sandbox-contract/schemas/stack-grants";
+import type { StandingGrant } from "@intentic/sandbox-contract/schemas/standing-grants";
 import { waitFor } from "@intentic/testing/bun";
 import { remember } from "@intentic/ui";
 import { storeJson } from "@intentic/ui/storage";
@@ -58,26 +57,14 @@ jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
 // Which folders hand a role over is read off where it starts.
 const roles = ref([{ id: `support`, label: `Support`, capabilities: [], workspace: { startIn: `support` } }]);
 jest.doMock(`../../../models/sandbox/roles/useRoles`, () => ({ useRoles: () => ({ roles, connected: ref([]), isConnected: () => false }) }));
-const areas = ref([{ id: `support`, label: `Support guest`, folders: [`support`] }]);
-const idle = { mutateAsync: async () => ({ ok: true }), isPending: ref(false) };
-jest.doMock(`../../../models/sandbox/access/useAreas`, () => ({
-    useAreas: () => ({
-        areas,
-        labelOf: (id: string) => id,
-        loaded: computed(() => ({ state: `ready`, data: areas.value, refreshing: false, refreshError: undefined })),
-        save: idle,
-        remove: idle,
-    }),
-}));
 jest.doMock(`../../../workbench/presence/usePresence`, () => ({ presenceOthers: [], presenceActivity: () => `` }));
 jest.doMock(`../../../client/session/sandboxSession`, () => ({ useSandboxSession: () => ({ sessionExpiresAt: ref(undefined) }) }));
-const standing = ref<StandingGrants["conversations"]>([]);
-const ownerWide = ref<readonly OwnerGrant[]>([]);
-const stacks = ref<readonly StackGrant[]>([]);
+const ownerWide = ref<readonly StandingGrant[]>([]);
+const stacks = ref<readonly StandingGrant[]>([]);
 const takeBackGrant = jest.fn(async (_grant: unknown): Promise<void> => undefined);
 jest.doMock(`./useStandingGrants`, () => ({
     useStandingGrants: () => ({
-        conversations: standing,
+        conversations: ref([]),
         ownerWide,
         stacks,
         unreadable: ref([]),
@@ -93,25 +80,29 @@ storeJson(`intentic:agent-tools-detail`, { "page:access": `advanced` });
 
 const { default: SandboxAccess } = await import("./SandboxAccess.vue");
 // The parts the tests open, loaded ahead: compiling a lazy part's .vue outlasts settle()'s ticks.
-await Promise.all([import("./parts/AccessPeople.vue"), import("./parts/AccessSignIn.vue")]);
+await Promise.all([import("./parts/AccessPeople.vue"), import("./parts/AccessWaysIn.vue")]);
 const { setDaemonRoutes } = await import("../../../client/sandbox/useDaemonRoutes");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
 const { flushAutosave, forgetAutosaves } = await import("../../../workbench/autosave/autosave");
 const { queryClient } = await import("../../../lib/queryPersistence");
 const { SANDBOX_MEMBERS } = await import("../../../lib/queryKeys");
 const { providerAccounts } = await import("../../../models/providers/providerAccounts");
+const { accessWantHash } = await import("../../../models/sandbox/sandboxNav");
 queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } });
 
 let app: App | undefined;
-const mount = async (): Promise<void> => {
+// `open` as the hub hands down the person an address names, beside the address itself.
+const mount = async (address = `/`, open?: string): Promise<void> => {
     const el = document.createElement(`div`);
     document.body.append(el);
-    app = createApp({ render: () => h(SandboxAccess) });
+    app = createApp({ render: () => h(SandboxAccess, { open }) });
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.use(PrimeVue);
     app.use(VueQueryPlugin, { queryClient });
-    app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] }));
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] });
+    await router.push(address);
+    app.use(router);
     app.mount(el);
     await settle();
 };
@@ -159,6 +150,18 @@ const openPerson = async (address: string): Promise<void> => {
     await settle();
 };
 const panel = (): HTMLElement | null => document.body.querySelector(`section[aria-label]`);
+// What an access reaches is a row per kind of thing, each opening on its picker.
+const openRow = async (facet: string): Promise<HTMLElement> => {
+    const row = panel()?.querySelector<HTMLElement>(`[data-facet="${facet}"]`);
+    if (row === null || row === undefined) {
+        throw new Error(`no ${facet} row in the panel`);
+    }
+    if (row.querySelector(`fieldset`) === null) {
+        row.querySelector(`button`)?.click();
+        await settle();
+    }
+    return row;
+};
 // A part of the panel by the header over it.
 const part = (label: string): HTMLElement => {
     const found = [...(panel()?.querySelectorAll<HTMLElement>(`section, div`) ?? [])].find(
@@ -188,7 +191,9 @@ const switchIn = (block: ParentNode | null, row: string): HTMLInputElement | nul
 // The panel's last switch: whether intentic's word for the address signs them in.
 const toggleEmailSignIn = (): void => [...(panel()?.querySelectorAll<HTMLInputElement>(`input[role="switch"]`) ?? [])].at(-1)?.click();
 
-const grantsSent = (): unknown[] => rpc.mock.calls.filter(([procedure]) => procedure === `members.grant`).map(([, grant]) => grant);
+// As they go over the wire: plain, with nothing in them that is not set.
+const grantsSent = (): unknown[] =>
+    rpc.mock.calls.filter(([procedure]) => procedure === `members.grant`).map(([, grant]) => JSON.parse(JSON.stringify(grant)));
 const guest = (tier: string, over: object = {}) => ({
     email: `guest@example.com`,
     tier,
@@ -215,6 +220,7 @@ const OPEN_GRANT = {
     agents: `run`,
     credentials: `all`,
     aiAccounts: `all`,
+    tools: `all`,
     manages: [],
 };
 
@@ -234,7 +240,6 @@ afterEach(() => {
     queryClient.clear();
     role.value = `owner`;
     setDaemonRoutes(undefined);
-    standing.value = [];
     ownerWide.value = [];
     stacks.value = [];
     forgetOperations();
@@ -328,7 +333,7 @@ describe(`a person's panel`, () => {
         await settle();
         buttonLabelled(`support`)?.click();
         await waitFor(() => expect(invite.setTier).toHaveBeenCalledWith({ sandboxId: `s1`, email: `guest@example.com`, tier: `guest`, manages: [] }));
-        expect(grantsSent()).toEqual([{ ...OPEN_GRANT, tier: `guest`, agents: `chat`, areas: [`support`] }]);
+        expect(grantsSent()).toEqual([{ ...OPEN_GRANT, tier: `guest`, agents: `chat`, assistants: `all`, areas: [`support/`] }]);
     });
 
     it(`narrows the AI accounts, hands out a right, and keeps the accounts under Full access`, async () => {
@@ -342,8 +347,9 @@ describe(`a person's panel`, () => {
         invite.setTier.mockResolvedValue({ members: [guest(`collaborator`)] });
         try {
             await openMember(`collaborator`);
-            await choose(`Only these`, part(`AI accounts`));
-            [...part(`AI accounts`).querySelectorAll(`label`)]
+            const accounts = await openRow(`ai`);
+            await choose(`Only these`, accounts);
+            [...accounts.querySelectorAll(`label`)]
                 .find((row) => row.textContent?.includes(`Work`))
                 ?.querySelector(`input`)
                 ?.click();
@@ -371,6 +377,20 @@ describe(`a person's panel`, () => {
         } finally {
             providerAccounts.value = { ...providerAccounts.value, claude: [] };
         }
+    });
+
+    // The mark a link lands on is on the picker itself, which is there only once its row is open.
+    it.each([
+        [`one kept to some of it`, `collaborator`],
+        [`one with Full access`, `maintainer`],
+    ])(`opens the AI accounts where the Review of what somebody asked for lands, %s`, async (_, tier) => {
+        invite.list.mockResolvedValue({ members: [guest(tier)] });
+        daemonRows = [{ email: `guest@example.com`, tier }];
+        rpc.mockImplementation(answerRoster);
+        const hash = accessWantHash(`aiAccounts`);
+        await mount(`/${hash}`, `guest@example.com`);
+        const id = hash.replace(`#setting-`, ``);
+        await waitFor(() => expect(document.body.querySelectorAll(`[data-facet="ai"] [data-setting="${id}"]`)).toHaveLength(1));
     });
 
     // Roster writes run one at a time under one ledger key, which turns a second away; a save waits for the write ahead.
@@ -408,15 +428,15 @@ describe(`a person's panel`, () => {
 
     // The panel once sent the row as it was when opened, taking back what another manager changed meanwhile.
     it(`keeps what another manager changed meanwhile when this panel's own change saves, and sends nothing for theirs`, async () => {
-        await openMember(`collaborator`, { areas: [`support`] });
+        await openMember(`collaborator`, { areas: [`support/`] });
         const narrowed = { capabilities: [`github`], secrets: [] };
-        daemonRows = [{ email: `guest@example.com`, tier: `collaborator`, areas: [`support`], credentials: narrowed }];
+        daemonRows = [{ email: `guest@example.com`, tier: `collaborator`, areas: [`support/`], credentials: narrowed }];
         await queryClient.refetchQueries({ queryKey: SANDBOX_MEMBERS.every });
         await pastAutosave();
         expect(grantsSent()).toEqual([]);
 
         toggleEmailSignIn();
-        await waitFor(() => expect(grantsSent()).toEqual([{ ...OPEN_GRANT, emailSignIn: true, areas: [`support`], credentials: narrowed }]));
+        await waitFor(() => expect(grantsSent()).toEqual([{ ...OPEN_GRANT, emailSignIn: true, areas: [`support/`], credentials: narrowed }]));
         expect(invite.setTier).not.toHaveBeenCalled();
     });
 
@@ -439,10 +459,10 @@ describe(`a person's panel`, () => {
 
     it(`moves a grant refused as stale onto the row as stored and sends it once more`, async () => {
         const narrowed = { capabilities: [`github`], secrets: [] };
-        await openMember(`collaborator`, { areas: [`support`], revision: `r1` });
-        refusingOnceAsStale({ email: `guest@example.com`, tier: `collaborator`, areas: [`support`], credentials: narrowed, revision: `r2` });
+        await openMember(`collaborator`, { areas: [`support/`], revision: `r1` });
+        refusingOnceAsStale({ email: `guest@example.com`, tier: `collaborator`, areas: [`support/`], credentials: narrowed, revision: `r2` });
         toggleEmailSignIn();
-        const mine = { ...OPEN_GRANT, emailSignIn: true, areas: [`support`] };
+        const mine = { ...OPEN_GRANT, emailSignIn: true, areas: [`support/`] };
         await waitFor(() =>
             expect(grantsSent()).toEqual([
                 { ...mine, revision: `r1` },
@@ -467,23 +487,23 @@ describe(`a person's panel`, () => {
 });
 
 describe(`who may do what`, () => {
-    const PARTS = [`People`, `Bots`, `Shared access`, `Sign-in`, `Programs`, `Allowed`];
+    const PARTS = [`People`, `Shared access`, `Ways in`, `Allowed`];
     it.each<[string, MemberTier, readonly string[]]>([
-        [`a member below Full access`, `writer`, [`People`, `Sign-in`]],
+        [`a member below Full access`, `writer`, [`People`, `Ways in`]],
         [`Full access`, `maintainer`, PARTS],
         [`the owner`, `owner`, PARTS],
     ])(`draws %s only the parts their tier runs`, async (_who, tier, parts) => {
         role.value = tier;
         await mount();
         expect(pageTabs()).toEqual([...parts]);
-        await openPart(`Sign-in`);
+        await openPart(`Ways in`);
         expect(shown().includes(`Signed-in browsers`)).toBe(tier !== `writer`);
     });
 
-    it(`leaves bots and shared access out on a daemon from before them`, async () => {
-        setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`accessProfiles.`) && !name.startsWith(`services.`)));
+    it(`leaves shared access out on a daemon from before them`, async () => {
+        setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`accessProfiles.`)));
         await mount();
-        expect(pageTabs()).toEqual([`People`, `Sign-in`, `Programs`, `Allowed`]);
+        expect(pageTabs()).toEqual([`People`, `Ways in`, `Allowed`]);
     });
 
     it(`lets a People & access holder change someone short of Full access, and holds their own panel and a Full access person's still`, async () => {
@@ -499,7 +519,7 @@ describe(`who may do what`, () => {
             procedure === `members.self` ? { tier: `collaborator`, agents: `run`, edit: `none`, manages: [`people`] } : answerRoster(procedure),
         );
         await mount();
-        expect(pageTabs()).toEqual([`People`, `Shared access`, `Sign-in`]);
+        expect(pageTabs()).toEqual([`People`, `Shared access`, `Ways in`]);
 
         await openPerson(`guest@example.com`);
         expect(labelled(`[role=tab]`, `Full access`, part(`Access`))?.getAttribute(`aria-disabled`)).toBe(`true`);
@@ -518,7 +538,7 @@ describe(`who may do what`, () => {
 it(`signs every browser out only on the confirming click`, async () => {
     const signedOut = (): boolean => rpc.mock.calls.some(([procedure]) => procedure === `signIn.revokeSessions`);
     await mount();
-    await openPart(`Sign-in`);
+    await openPart(`Ways in`);
     buttonLabelled(`Sign them out`)?.click();
     await settle();
     expect(signedOut()).toBe(false);
@@ -531,7 +551,7 @@ it(`signs every browser out only on the confirming click`, async () => {
 it(`mints a read token that expires, and shows it once`, async () => {
     rpc.mockImplementation(async (procedure) => (procedure === `controlTokens.mint` ? { id: `ct-1`, token: `ict_shown-once` } : quiet(procedure)));
     await mount();
-    await openPart(`Programs`);
+    await openPart(`Ways in`);
     await waitFor(() => expect(buttonLabelled(`New token`)).not.toBeUndefined());
     buttonLabelled(`New token`)?.click();
     await settle();
@@ -543,14 +563,13 @@ it(`mints a read token that expires, and shows it once`, async () => {
 });
 
 it(`takes each owner-wide yes back by its own name`, async () => {
-    const digest = `a`.repeat(64);
     ownerWide.value = [
-        { kind: `extension`, id: `acme.toolbox`, powers: [`runs a backend bundle inside the daemon's extension host`], at: 3 },
-        { kind: `command-policy`, line: `Deleting build directories under /work is fine.`, at: 2, by: `ada@acme.dev` },
-        { kind: `hook-set`, digest, hooks: [`PreToolUse (Bash): ./guard.sh`], at: 1 },
+        { id: `x1`, kind: `extension`, what: `acme.toolbox`, covers: [`runs a backend bundle inside the daemon's extension host`], at: 3 },
+        { id: `p1`, kind: `command-policy`, what: `Deleting build directories under /work is fine.`, at: 2, by: `ada@acme.dev` },
+        { id: `h1`, kind: `hook-set`, what: `a`.repeat(64), covers: [`PreToolUse (Bash): ./guard.sh`], at: 1 },
     ];
     stacks.value = [
-        { repo: `shop`, stack: `web`, device: `rog`, secrets: [`DB_URL`], grantedBy: `ada@acme.dev`, grantedAt: `1970-01-01T00:00:00.000Z` },
+        { id: `s1`, kind: `stack`, repo: `shop`, stack: `web`, device: `rog`, covers: [`DB_URL`], by: `ada@acme.dev`, at: 0 },
     ];
     await mount();
     await openPart(`Allowed`);
@@ -585,12 +604,7 @@ it(`takes each owner-wide yes back by its own name`, async () => {
         button.click();
         await settle();
     }
-    expect(takeBackGrant.mock.calls.map(([grant]) => grant)).toEqual([
-        { kind: `extension`, what: `acme.toolbox` },
-        { kind: `command-policy`, what: `Deleting build directories under /work is fine.` },
-        { kind: `hook-set`, what: digest },
-        { kind: `stack`, repo: `shop`, stack: `web`, device: `rog` },
-    ]);
+    expect(takeBackGrant.mock.calls.map(([grant]) => grant)).toEqual([...ownerWide.value, ...stacks.value]);
 });
 
 // Kept as it was half changed, one opened days later still held the rights it had then, and Save gave back what had been

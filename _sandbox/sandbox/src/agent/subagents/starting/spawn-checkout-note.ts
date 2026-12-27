@@ -2,7 +2,7 @@ import { within } from "@intentic/base/async";
 import { defaultGit } from "@intentic/base/git";
 import type { Services } from "../../../composition.js";
 import { worktreeOf } from "../../../conversations/registry/agents-store.js";
-import { conversationFence } from "../../../areas/area-scope.js";
+import { conversationFence } from "../../../auth/caller-fence.js";
 import { readHistorySpace } from "../../../system/resources/storage/checkout-admission.js";
 import { largestCheckoutFolders } from "../../../system/resources/storage/checkout-cost.js";
 import { buildOutputEstimate } from "../../../conversations/worktrees/build-outputs/build-output-estimate.js";
@@ -17,7 +17,7 @@ const calculateNote = async (services: Services, parent: string, id: string, spe
     const parentWorktree = worktreeOf(parentEntry);
     const available = parentWorktree?.repos.length ? parentWorktree.repos : await services.agentWorktrees.snapshot();
     const selection = parentWorktree?.composition?.repos;
-    const fence = conversationFence(await services.areas.list(), parentEntry?.identity);
+    const fence = conversationFence(parentEntry?.identity);
     const live = selectedComposition(available, selection, fence, spec.paths);
     const { agentWorktrees, config, logger } = services;
     const costs = await estimateCompositionCosts(id, [], live, {

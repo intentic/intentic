@@ -1,11 +1,17 @@
 import { procedure } from "../protocol/route-meta.js";
 import { OkSchema } from "../schemas/shared.js";
-import { AccessProfileIdParamSchema, AccessProfileSavedSchema, AccessProfileSchema, AccessProfilesListSchema } from "../schemas/access-profiles.js";
+import {
+    AccessProfileConflictSchema,
+    AccessProfileHoldSchema,
+    AccessProfileIdParamSchema,
+    AccessProfileSavedSchema,
+    AccessProfilesListSchema,
+    AccessProfileWriteSchema,
+} from "../schemas/access-profiles.js";
 
-// Access profiles (AccessProfileSchema): the hard half of access, named so people and services can share one. Reading
-// them is a maintainer's business, who points services at them; writing one changes what everybody holding it may do,
-// which is the decision a revokable grant must not make, so both writes are the owner's alone, checked in-route the
-// way the roster is.
+// Access profiles (AccessProfileSchema): the hard half of access, named so people, services and role cards can share one.
+// Reading them is a maintainer's business, who points services at them; writing one changes what everybody holding it
+// may do, so the writes are for whoever runs people and access, as the roster's are.
 export const accessProfilesContract = {
     list: procedure
         .route({
@@ -13,22 +19,35 @@ export const accessProfilesContract = {
             path: "/access/profiles",
             summary: "The access profiles",
             description:
-                "Every access profile this sandbox grants, its own and its organisation's: the areas, connections, secrets, AI accounts and tools each lets its holders reach.",
+                "Every access profile this sandbox grants, its own and its organisation's: the folders, connections, secrets, AI accounts and tools each lets its holders reach, and who holds it.",
         })
         .meta({ floor: "maintainer", right: "people" })
         .output(AccessProfilesListSchema),
-    // Upsert by id, re-saving the same id edits that profile.
+    // Upsert by id, re-saving the same id edits that profile. CONFLICT when it moved past the `revision` named.
     save: procedure
         .route({
             method: "POST",
             path: "/access/profiles",
             summary: "Create or edit an access profile",
             description:
-                "Writes the whole profile; sending an id that exists edits it. Everybody holding it changes with it: their roster rows are rewritten and their open connections closed, as a re-grade does. Answers with each person holding it and the tier they now hold.",
+                "Writes the whole profile; sending an id that exists edits it. Everybody holding it changes with it, and their open connections are closed, as a re-grade does. Answers with each person holding it and the tier they now have. Name the revision you read it at, and a profile changed since by somebody else is refused with how it now stands.",
         })
         .meta({ right: "people" })
-        .input(AccessProfileSchema)
-        .output(AccessProfileSavedSchema),
+        .input(AccessProfileWriteSchema)
+        .output(AccessProfileSavedSchema)
+        .errors({ CONFLICT: { status: 409, message: "this shared access changed since it was read", data: AccessProfileConflictSchema } }),
+    // Added 2026-12-27: a move was two whole-profile saves before, made from the editor's copies of both.
+    hold: procedure
+        .route({
+            method: "POST",
+            path: "/access/profiles/hold",
+            summary: "Hold a role card to an access profile",
+            description:
+                "Holds the card to that one of the sandbox's own profiles and takes it off the others, or off all of them when none is named, in one write. A profile an organisation holds the card to stays.",
+        })
+        .meta({ right: "people" })
+        .input(AccessProfileHoldSchema)
+        .output(OkSchema),
     // Refused while anyone holds it: a row or a service pointing at a profile that no longer exists reaches nothing,
     // which nobody chose.
     remove: procedure

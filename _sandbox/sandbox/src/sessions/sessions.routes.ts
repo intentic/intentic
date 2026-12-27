@@ -9,7 +9,7 @@ import type { OrpcContext } from "../app-env.js";
 export type SessionsRoutesDeps = Pick<Services, "agents" | "sessions" | "workspace">;
 
 // Which past sessions a caller may read. Someone every conversation is visible to reads them all; anyone else (fenced
-// to areas, or a guest) reads a session only through the conversation it belongs to, since a session id is a provider's
+// to folders, or a guest) reads a session only through the conversation it belongs to, since a session id is a provider's
 // and names no fence of its own. A session the registry ties to no conversation is not theirs.
 // A session a private conversation ran is read through that conversation by everyone, so a seal holds here too.
 const sessionReader = (services: Pick<Services, "agents">, caller: Caller | undefined): ((sessionId: string) => boolean) => {

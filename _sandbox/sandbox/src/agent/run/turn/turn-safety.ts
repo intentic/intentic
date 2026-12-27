@@ -8,7 +8,7 @@ import { fileCommandPeaks } from "../../../system/resources/queue/command-peaks.
 import { opt } from "../../../opt.js";
 import type { AgentExecutionContext } from "../../../workload/agent-execution.js";
 import type { TurnBase } from "../../providers/agent-request.js";
-import { installGrantsOf, installPlacementOf, PROJECT_INSTALL_RULE } from "../../providers/project-installs.js";
+import { installPlacementOf, PROJECT_INSTALL_RULE } from "../../providers/project-installs.js";
 import { installModeOf, judgeModeOf } from "../../../guardrails/guardrail-gates.js";
 import { commandReads } from "../../../guard/outbound-guard.js";
 import { carriedTaintSource } from "../../../guard/turn-taint.js";
@@ -24,7 +24,7 @@ import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
 
 export type TurnSafetyDeps = Pick<
     Services,
-    "secretRegistry" | "hostGuardsInForce" | "credentialGates" | "keyringLink" | "conversationGrants" | "guardrails" | "heavyCommands" | "judgeCommand" | "logger" | "outwardActions" | "outwardGate" | "ownerGrants" | "runtimeInstalls" | "safetyLog" | "safetyPolicy" | "workspace" | "config" | "secretHostGuards" | "hostGuards" | "auth" | "ownerEmail"
+    "secretRegistry" | "hostGuardsInForce" | "credentialGates" | "keyringLink" | "grants" | "guardrails" | "heavyCommands" | "judgeCommand" | "logger" | "outwardActions" | "outwardGate" | "runtimeInstalls" | "safetyLog" | "safetyPolicy" | "workspace" | "config" | "secretHostGuards" | "hostGuards" | "auth" | "ownerEmail"
 >;
 
 // A closure over the judge, the policy text and the judge's setup rather than any of them directly, because the seam it
@@ -134,7 +134,7 @@ export const withTurnSafety = async (deps: TurnSafetyDeps, input: TurnSafetyInpu
                 root: deps.workspace.root,
                 mode: installModeOf((await deps.guardrails.resolve("sandbox.installs")).rule),
                 canInstall: base.policy.dependencyInstallAllowed === true,
-                grants: installGrantsOf(deps.conversationGrants, conversationId),
+                grants: { has: async () => (await deps.grants.find({ kind: "install", conversationId })) !== undefined },
                 rule: PROJECT_INSTALL_RULE,
             },
         },

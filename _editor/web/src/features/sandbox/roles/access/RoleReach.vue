@@ -1,75 +1,63 @@
 <script setup lang="ts">
 import { type AccessProfile, type AccessProfileEntry, AccessProfileSchema } from "@intentic/sandbox-contract/schemas/access-profiles";
-import { Await, Button, Notice, type NoticeModel, Picker, type PickerGroup, Row, RowGroup, RowNote, SkeletonRows, ui } from "@intentic/ui";
+import { Await, Button, Notice, type NoticeModel, Picker, type PickerGroup, Row, RowGroup, RowNote, SkeletonRows } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
-import { selfMember, useMembers } from "../../../../client/sandbox/useMembers";
+import { selfMember } from "../../../../client/sandbox/useMembers";
 import { idFromName } from "../../../../lib/idFromName";
 import { heldReach } from "../../../../models/sandbox/access/heldReach";
 import { useAccessProfiles } from "../../../../models/sandbox/access/useAccessProfiles";
-import { useAreas } from "../../../../models/sandbox/access/useAreas";
 import { profilesHolding, roleBoundsWords } from "../../../../models/sandbox/roles/roleBounds";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
-import { accessPath } from "../../../../models/sandbox/sandboxNav";
 import SandboxOutdatedNotice from "../../../../parts/sandbox/SandboxOutdatedNotice.vue";
 import { useOperation } from "../../../../workbench/operations/operations";
-import { useServices } from "../../access/profiles/useServices";
+import { type AccessAnswers, type AccessFacet, accessProblem, PROBLEM_LINES, ROLE_FACETS } from "../../access/answers/accessAnswers";
+import AccessRows from "../../access/answers/AccessRows.vue";
 import RoleAccessExplainer from "../RoleAccessExplainer.vue";
 import HolderFaces, { type Holder } from "./HolderFaces.vue";
-import RoleReachFacets, { type ReachFacet } from "./RoleReachFacets.vue";
 
 // WHAT A ROLE MAY REACH, AND THE ONE CONTROL OVER WHAT HOLDS IT. The limits are never written on the card (which sits in
 // the workspace, where a conversation could edit it): they are the access listing the card in `roles`
 // (schemas/access-profiles.ts), on the history volume beside the roster. The first row picks which: none, limits of its
 // own, or an access others share, whose faces stand beside it. Under it, what that leaves the role, a row per kind of
-// thing (RoleReachFacets.vue), each changed where it is read. With no access yet the rows change just the same: the
-// first limit saved makes one of the role's own.
+// thing (access/answers/AccessRows.vue), each changed where it is read. With no access yet the rows change just the
+// same: the first limit saved makes one of the role's own.
 // A save reaches everyone holding the access, so changes gather into one draft and go as one write on Save, never as
 // they are made.
 
 const { roleId } = defineProps<{ roleId: string }>();
 const t = useT();
 
-const { available, loaded, profiles, save } = useAccessProfiles();
+const { available, loaded, profiles, save, hold: holdRole } = useAccessProfiles();
 const { holds, tier } = useAccess();
 const self = selfMember();
 const { roles } = useRoles();
-const { areas } = useAreas();
-const { members } = useMembers({ enabled: available });
-const { services } = useServices();
 
 const holding = computed(() => profilesHolding(profiles.value, roleId));
 const own = computed(() => holding.value.filter((profile) => profile.origin !== `org`));
+const several = computed(() => own.value.length > 1);
 
 // Why the reach is read here and not changed. An organisation's access is nobody's here to change, nor to move a card
 // onto or off; one the reader's own access comes from is only the owner's or Full access's (the daemon refuses it,
-// access-profiles.routes.ts); several at once are changed where each is shared.
-type Hold = `rights` | `outdated` | `org` | `several` | `yours`;
+// access-profiles.routes.ts).
+type Hold = `rights` | `outdated` | `org` | `yours`;
 const ownProfile = computed(() => (tier.value === `owner` || tier.value === `maintainer` ? undefined : self.value?.profile));
 const hold = computed<Hold | undefined>(() => {
     if (!holds(`people`)) {
         return `rights`;
     }
-    if (!supportsRoute(`accessProfiles.save`)) {
+    if (!supportsRoute(`accessProfiles.hold`)) {
         return `outdated`;
     }
     if (own.value.length < holding.value.length) {
         return `org`;
     }
-    if (own.value.length > 1) {
-        return `several`;
-    }
-    return own.value[0] !== undefined && own.value[0].id === ownProfile.value ? `yours` : undefined;
+    return own.value.some((profile) => profile.id === ownProfile.value) ? `yours` : undefined;
 });
 
-const stored = (profile: AccessProfileEntry): AccessProfile => {
-    const { origin: _origin, ...rest } = profile;
-    return rest;
-};
 // An access of the role's own, named after it and limiting nothing yet: what the rows change until there is one.
 const fresh = computed<AccessProfile>(() => {
     const name = roles.value.find((role) => role.id === roleId)?.label ?? roleId;
@@ -88,30 +76,21 @@ const fresh = computed<AccessProfile>(() => {
         roles: [roleId],
     };
 });
+// What the rows change; held to several, there is no one access to change until one is picked.
 const base = computed<AccessProfile | undefined>(() =>
-    hold.value === undefined ? AccessProfileSchema.parse(own.value[0] === undefined ? fresh.value : stored(own.value[0])) : undefined,
+    hold.value === undefined && !several.value ? AccessProfileSchema.parse(own.value[0] ?? fresh.value) : undefined,
 );
 
 // Who else a change here reaches: the people, bots and other roles holding the same access.
-const sharers = computed<Holder[]>(() => {
-    const access = own.value[0];
-    if (access === undefined || own.value.length > 1) {
-        return [];
-    }
-    return [
-        ...members.value
-            .filter((person) => person.profile === access.id)
-            .map((person) => ({ kind: `person` as const, key: person.email, name: person.email })),
-        ...services.value
-            .filter((service) => service.profile === access.id)
-            .map((service) => ({ kind: `bot` as const, key: service.id, name: service.label ?? service.id })),
-        ...roles.value
-            .filter((role) => role.id !== roleId && access.roles?.includes(role.id) === true)
-            .map((role) => ({ kind: `role` as const, key: role.id, name: role.label ?? role.id, role })),
-    ];
-});
+const sharers = computed<Holder[]>(() =>
+    several.value
+        ? []
+        : (own.value[0]?.holders ?? [])
+              .filter(({ kind, id }) => kind !== `role` || id !== roleId)
+              .map(({ kind, id, name }) => (kind === `role` ? { kind, key: id, name, role: { id, label: name } } : { kind, key: id, name })),
+);
 
-const open = ref<ReachFacet>();
+const open = ref<AccessFacet>();
 const failure = ref<NoticeModel>();
 
 /* ITS LIMITS, CHANGED IN THE ROWS AND SAVED AS ONE. */
@@ -126,22 +105,20 @@ watch(
     { immediate: true },
 );
 const dirty = computed(() => said(draft.value) !== said(base.value));
-// A fence admitting nothing reaches nothing, which nobody means; the daemon's own schema decides the rest.
-const noFolder = computed(() => draft.value?.areas?.length === 0);
-const valid = computed(() => !noFolder.value && AccessProfileSchema.safeParse(draft.value).success);
-const change = (next: Partial<AccessProfile>): void => {
+const problem = computed(() => (draft.value === undefined ? undefined : accessProblem(draft.value, undefined)));
+const change = (next: AccessAnswers): void => {
     if (draft.value !== undefined) {
         draft.value = { ...draft.value, ...next };
     }
 };
 const submit = async (): Promise<void> => {
-    if (draft.value === undefined || !valid.value || pending.value) {
+    if (draft.value === undefined || problem.value !== undefined || pending.value) {
         return;
     }
     failure.value = undefined;
     moving.dismiss();
     try {
-        await save.mutateAsync(draft.value);
+        await save.mutateAsync({ next: draft.value, from: own.value[0] });
         open.value = undefined;
     } catch (error) {
         failure.value = noticeFrom(error, t(`sandbox.accessProfiles.saveFailed`));
@@ -157,14 +134,21 @@ const discard = (): void => {
 
 const NONE = `none`;
 const ITS_OWN = `own`;
+const SEVERAL = `several`;
 const accessValue = (id: string): string => `access:${id}`;
+const nameOf = (profile: AccessProfileEntry): string => profile.label ?? profile.id;
 const alone = computed(() => own.value.length === 1 && sharers.value.length === 0);
 // A first limit being made is already one of its own, so the control says so before it is saved.
-const picked = computed(() => (own.value[0] !== undefined ? accessValue(own.value[0].id) : dirty.value ? ITS_OWN : NONE));
+const picked = computed(() => {
+    if (several.value) {
+        return SEVERAL;
+    }
+    return own.value[0] !== undefined ? accessValue(own.value[0].id) : dirty.value ? ITS_OWN : NONE;
+});
 const options = computed((): PickerGroup[] => {
     const offer = (profile: AccessProfileEntry, icon: `lock` | `users`) => ({
         value: accessValue(profile.id),
-        label: profile.label ?? profile.id,
+        label: nameOf(profile),
         icon,
         description: roleBoundsWords([profile]),
         disabled: profile.id === ownProfile.value,
@@ -174,6 +158,7 @@ const options = computed((): PickerGroup[] => {
     return [
         {
             options: [
+                ...(several.value ? [{ value: SEVERAL, label: own.value.map(nameOf).join(` + `), icon: `lock` as const }] : []),
                 { value: NONE, label: t(`sandbox.roleAccess.noProfile`), icon: `unlock` },
                 held === undefined ? { value: ITS_OWN, label: t(`sandbox.roleAccess.itsOwn`), icon: `lock` } : offer(held, `lock`),
             ],
@@ -182,42 +167,29 @@ const options = computed((): PickerGroup[] => {
     ];
 });
 
-const offThis = (profile: AccessProfileEntry): AccessProfile => ({
-    ...stored(profile),
-    roles: (profile.roles ?? []).filter((role) => role !== roleId),
-});
-// The writes a pick comes to, in order. One of its own starts as a copy of the limits it had, made before the role leaves
-// them, so no moment (nor a refused second write) has it reach more than it did. Onto another, it leaves the one it was
-// on first, so a refusal never leaves the card on two.
-const writesFor = (value: string): AccessProfile[] => {
-    const left = own.value.filter((profile) => accessValue(profile.id) !== value).map(offThis);
-    if (value === ITS_OWN) {
-        const { areas: folders, credentials, aiAccounts, tools } = own.value[0] ?? {};
-        return [{ ...fresh.value, areas: folders, credentials, aiAccounts, tools }, ...left];
-    }
-    const target = profiles.value.find((profile) => accessValue(profile.id) === value && profile.origin !== `org`);
-    return target === undefined || target.roles?.includes(roleId) === true
-        ? left
-        : [...left, { ...stored(target), roles: [...(target.roles ?? []), roleId] }];
-};
-// In the operations ledger, since a move is two writes and this tab may close between them: half of one is a role on no
-// access, which limits nothing.
+// In the operations ledger, since limits of its own are two writes and this tab may close between them.
 const moving = useOperation(() => `access/roles/${roleId}/holder`);
+// The sandbox moves a role in one write. Limits of its own start as a copy of the ones it had, holding it beside them
+// before the move takes it off, so no moment (nor a refused second write) has it reach more than it did.
 const pick = async (value: string | undefined): Promise<void> => {
     if (value === undefined || value === picked.value || moving.busy.value) {
         return;
     }
     failure.value = undefined;
     const first = value === ITS_OWN && own.value.length === 0;
-    const writes = writesFor(value);
+    const copy = value === ITS_OWN ? { ...fresh.value, ...heldReach(own.value) } : undefined;
+    const profile = copy?.id ?? profiles.value.find((entry) => accessValue(entry.id) === value)?.id;
     const run = await moving.run({
         what: t(`sandbox.roleAccess.moving`, { name: roles.value.find((role) => role.id === roleId)?.label ?? roleId }),
         failed: t(`sandbox.roleAccess.moveFailed`),
         // The control shows the new access where it was picked; a refusal is said wherever the reader has gone.
         quietWhen: () => true,
         task: async () => {
-            for (const access of writes) {
-                await save.mutateAsync(access);
+            if (copy !== undefined) {
+                await save.mutateAsync({ next: copy });
+            }
+            if (!first) {
+                await holdRole.mutateAsync({ role: roleId, profile });
             }
         },
     });
@@ -229,9 +201,12 @@ const pending = computed(() => save.isPending.value || moving.busy.value);
 const refusal = computed(() => failure.value ?? moving.failure.value);
 
 // What the rows draw: the draft as it is being made, else everything holding the role taken together.
-const reach = computed(() => heldReach(draft.value === undefined ? holding.value : [draft.value], areas.value));
+const reach = computed<AccessAnswers>(() => draft.value ?? heldReach(holding.value));
 // Who holds it besides the role, in the row's one line; their faces stand beside the control.
 const line = computed(() => {
+    if (several.value) {
+        return t(`sandbox.roleAccess.several`);
+    }
     if (sharers.value.length > 0) {
         return t(`sandbox.roleAccess.sharedWith`, { names: sharers.value.map((holder) => holder.name).join(`, `) });
     }
@@ -257,15 +232,10 @@ const line = computed(() => {
 
         <RowGroup :label="t(`sandbox.roleAccess.heldTo`)" data-role-reach>
             <template #info><RoleAccessExplainer /></template>
-            <template v-if="hold === `several` || (hold === `org` && own.length > 0)" #actions>
-                <RouterLink :to="accessPath(`shared`)" :class="ui.textButton({ tone: `quiet` })"
-                    >{{ t(`sandbox.accessProfiles.title`) }}<Icon name="arrow-up-right" class="text-2xs"
-                /></RouterLink>
-            </template>
 
-            <!-- One access or none, and the control over which. -->
+            <!-- Which access holds it, and the control over that. -->
             <Row
-                v-if="holding.length === 0 || (holding.length === 1 && hold !== `org`)"
+                v-if="own.length === holding.length"
                 icon="shield"
                 :title="t(`sandbox.roleAccess.pick`)"
                 :description="line"
@@ -284,22 +254,22 @@ const line = computed(() => {
                         @update:model-value="pick"
                     />
                     <span v-else class="text-sm text-muted">{{
-                        own[0] === undefined ? t(`sandbox.roleAccess.noProfile`) : (own[0].label ?? own[0].id)
+                        own.length === 0 ? t(`sandbox.roleAccess.noProfile`) : own.map(nameOf).join(` + `)
                     }}</span>
                 </template>
             </Row>
-            <!-- Several, or an organisation's: each by name, and under them what they leave the role together. -->
+            <!-- An organisation's: each by name, and under them what they leave the role together. -->
             <template v-else>
                 <Row
                     v-for="profile in holding"
                     :key="profile.id"
                     :icon="profile.origin === `org` ? `users` : `shield`"
-                    :title="profile.label ?? profile.id"
+                    :title="nameOf(profile)"
                     :description="profile.origin === `org` ? t(`sandbox.accessProfiles.org`) : roleBoundsWords([profile])"
                 />
             </template>
 
-            <RoleReachFacets v-model:open="open" :reach="reach" :access="draft" :disabled="pending" @change="change" />
+            <AccessRows v-model:open="open" :answers="reach" :facets="ROLE_FACETS" :readonly="draft === undefined" :disabled="pending" @change="change" />
 
             <RowNote v-if="hold === `rights`" icon="lock">{{ t(`sandbox.roleAccess.readOnly`) }}</RowNote>
             <RowNote v-else-if="hold === `yours`" icon="lock">{{ t(`sandbox.accessProfiles.readOnlyOwn`) }}</RowNote>
@@ -310,7 +280,7 @@ const line = computed(() => {
                 <div class="flex flex-col gap-3">
                     <Notice v-if="refusal !== undefined" :of="refusal" />
                     <div v-if="dirty" class="flex flex-wrap items-center justify-end gap-2" data-role-reach-save>
-                        <span v-if="noFolder" class="mr-auto text-xs text-warning">{{ t(`sandbox.roleAccess.pickFolder`) }}</span>
+                        <span v-if="problem !== undefined" class="mr-auto text-xs text-warning">{{ PROBLEM_LINES[problem]() }}</span>
                         <span v-else-if="sharers.length > 0" class="mr-auto flex items-center gap-2 text-xs text-warning">
                             <HolderFaces :holders="sharers" />{{ t(`sandbox.roleAccess.changesToo`) }}
                         </span>
@@ -319,7 +289,7 @@ const line = computed(() => {
                             :label="t(`ui.action.save`)"
                             size="small"
                             tier="accent"
-                            :disabled="!valid || pending"
+                            :disabled="problem !== undefined || pending"
                             :loading="save.isPending.value"
                             @click="submit"
                         />

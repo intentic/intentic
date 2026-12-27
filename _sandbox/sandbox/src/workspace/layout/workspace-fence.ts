@@ -10,7 +10,7 @@ import type {
 import { ORPCError } from "@orpc/server";
 import { opt } from "../../opt.js";
 
-// What a fenced person is shown of the workspace. Point reads refuse (areas/area-scope.ts); listings PRUNE, because
+// What a fenced person is shown of the workspace. Point reads refuse (auth/caller-fence.ts); listings PRUNE, because
 // a folder that 403s on every click is a worse answer than a folder that isn't there — the fence is meant to be the
 // shape of the workspace as far as this person is concerned, not a wall they keep walking into.
 
@@ -21,7 +21,7 @@ import { opt } from "../../opt.js";
  */
 export const fenceOpens = (fence: Fence, relPath: string): boolean => fenceAllows(fence, relPath) || isAttachmentPath(relPath);
 
-// The refusal a fenced caller meets on a path outside their areas. Names the folders they DO hold rather than the
+// The refusal a fenced caller meets on a path outside their folders. Names the folders they DO hold rather than the
 // one they asked for: the path is already theirs to know, and the folders are what turns a dead end into a next step.
 export const refuseFenced = (fence: Fence, relPath: string): void => {
     if (fenceOpens(fence, relPath)) {
@@ -31,9 +31,9 @@ export const refuseFenced = (fence: Fence, relPath: string): void => {
     throw new ORPCError("FORBIDDEN", {
         message:
             folders.length === 0
-                ? "your access to this workspace holds no folders; only the owner can give you an area"
+                ? "your access to this workspace holds no folders; ask its owner to give you one"
                 : `outside your access to this workspace, which holds ${folders.join(", ")}`,
-        // The same answer for the editor to act on: an area refusal, and the folders the person does hold.
+        // The same answer for the editor to act on: a folder refusal, and the folders the person does hold.
         data: { reason: "area", areas: folders },
     });
 };

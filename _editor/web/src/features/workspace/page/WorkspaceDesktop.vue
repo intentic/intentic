@@ -18,7 +18,7 @@ import { roleStartDirs } from "../../../models/sandbox/roles/roleRules";
 import { useRoles } from "../../../models/sandbox/roles/useRoles";
 import { useRepoChecks } from "../../../models/sandbox/environment/useRepoChecks";
 import { lensRoleId } from "../directory-ui/roleReach";
-import { useLensTip } from "../directory-ui/useRoleAccess";
+import { useLensTip } from "../directory-ui/useLensTip";
 import { isShared, scopeKey, workspaceDir, workspaceView } from "../../../app/workspaceScope";
 import { projectScope, setProjectScope } from "../../../app/projectScope";
 import { useRepos } from "../../../models/workspace/tree/useRepos";

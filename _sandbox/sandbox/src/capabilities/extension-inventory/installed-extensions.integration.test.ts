@@ -213,7 +213,7 @@ test("an approval ledger this build cannot read approves no workspace extension"
     const root = mkdtempSync(join(tmpdir(), "installed-work-"));
     await writeManifest(join(workspaceExtensionsRoot(root), "toolbox"), toolbox());
     await approveExtension(historyOf(root), "acme.toolbox", ExtensionManifestSchema.parse(toolbox()));
-    await writeFile(join(historyOf(root), "extension-approvals.json"), "{ not json");
+    await writeFile(join(historyOf(root), "grants.json"), "{ not json");
 
     const inventory = await extensionInventory(services(root, "", []));
     expect(inventory.extensions).toEqual([]);

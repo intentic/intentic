@@ -432,7 +432,7 @@ const privacyMeasures = (facts: ComplianceFacts): Measure[] => {
 
 const accessMeasures = (facts: ComplianceFacts): Measure[] => [
     { id: "member-roles", category: "confidentiality", status: "on", facts: { members: facts.members.total, guests: facts.members.guests }, preset: false },
-    { id: "areas", category: "confidentiality", status: switched(facts.members.fenced > 0), facts: { areas: facts.areas, fenced: facts.members.fenced }, preset: false },
+    { id: "areas", category: "confidentiality", status: switched(facts.members.fenced > 0), facts: { fenced: facts.members.fenced }, preset: false },
     { id: "guest-jail", category: "confidentiality", status: "on", facts: { guests: facts.members.guests }, preset: false },
     { id: "sign-in", category: "confidentiality", status: "on", facts: { emailSignIn: facts.members.emailSignIn }, preset: false },
     { id: "credential-gates", category: "confidentiality", status: switched(facts.credentialGates > 0), facts: { gates: facts.credentialGates }, preset: false },

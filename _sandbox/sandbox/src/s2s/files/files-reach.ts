@@ -1,8 +1,7 @@
 import { type Fence, fenceAllows, fenceIntersection, foldPath, isSandboxPath } from "@intentic/sandbox-contract/policy/fence-paths";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { S2sContactScope, S2sFilesGrant } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Caller } from "../../auth/auth.js";
-import { callerEditFence, callerFence } from "../../areas/area-scope.js";
+import { callerEditFence, callerFence } from "../../auth/caller-fence.js";
 
 /* WHAT A CONTACT REACHES OF THE FILES THIS SANDBOX SHARES (2026-12-14), the sharing side's one rule, pure:
  * - READ: the grant's folders, met with the person's own fence here for a person-scoped contact (callerFence, what the
@@ -37,7 +36,7 @@ const grantFolders = (grant: S2sFilesGrant): string[] => [
 ];
 
 /** What a contact holding this grant reaches here now. `person` is the roster's row for a person-scoped contact's person. */
-export const reachOf = (grant: S2sFilesGrant, scope: S2sContactScope, areas: readonly Area[], person: Caller | undefined): FilesReach => {
+export const reachOf = (grant: S2sFilesGrant, scope: S2sContactScope, person: Caller | undefined): FilesReach => {
     const folders = grantFolders(grant);
     if (scope.kind === "sandbox") {
         return { read: folders, write: grant.write ? folders : [] };
@@ -46,8 +45,8 @@ export const reachOf = (grant: S2sFilesGrant, scope: S2sContactScope, areas: rea
         return NOTHING;
     }
     return {
-        read: within(folders, callerFence(areas, person)),
-        write: grant.write ? within(folders, callerEditFence(areas, person)) : [],
+        read: within(folders, callerFence(person)),
+        write: grant.write ? within(folders, callerEditFence(person)) : [],
     };
 };
 

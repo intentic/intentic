@@ -2,7 +2,7 @@ import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
-import { createCredentialGrants } from "../../../secrets/credential-grants.js";
+import { memoryGrants } from "../../../grants/grants.js";
 import { ACCOUNTS_ALL, type AccountReach, type ConversationReach, REACH_ALL } from "../../../secrets/credential-reach.js";
 import { claudeStoreOf } from "../../../sessions/session-store.js";
 import type { Services } from "../../../composition.js";
@@ -123,7 +123,8 @@ export const servicesWith = (overrides: Partial<Services> = {}): Services =>
         // Nothing gated by default; read on every turn regardless, since planTurn narrows the manifest once for every
         // runtime.
         credentialGates: unstubbed<Services["credentialGates"]>("credentialGates", { list: async () => [] }),
-        credentialGrants: createCredentialGrants(),
+        // Nothing allowed anywhere: what a conversation nobody has given a yes reads.
+        grants: memoryGrants(),
         credentialReach: nobodyLimited,
         accountReach: everyAccount,
         // No ceiling on tools: what an owner's own turn holds.
@@ -132,19 +133,15 @@ export const servicesWith = (overrides: Partial<Services> = {}): Services =>
         agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
         // Where planning records what the turn reaches (turn-standing.ts), for the needs door to read.
         conversations: memoryFleet().conversations,
-        // No conversation-level grants: what a conversation nobody has widened reads.
-        conversationGrants: unstubbed<Services["conversationGrants"]>("conversationGrants", { of: async () => undefined }),
         // Read on every turn, not just a pinned one: an unattended wake naming no role must still answer "no
         // accounts".
         roles: unstubbed<Services["roles"]>("roles", { list: async () => [] }),
-        // No areas: the unfenced workspace, which is what a turn started by an owner carries.
-        areas: unstubbed<Services["areas"]>("areas", { list: async () => [] }),
         // Nobody but the owner here, so no turn is told who is speaking (agent/context/speaker-note.ts).
         members: unstubbed<Services["members"]>("members", { list: async () => [] }),
         ownerEmail: async () => undefined,
         // No access profiles: no role is held to anything beyond what its turn's ceiling and reach say.
         accessProfiles: unstubbed<Services["accessProfiles"]>("accessProfiles", { list: async () => [] }),
-        // Where this turn's checklist is read back from; the shared store, matching the unfenced `areas` above.
+        // Where this turn's checklist is read back from; the shared store, matching the unfenced workspace.
         agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", {
             sessionStore: (entry) => claudeStoreOf(ROOT, testConfig.historyRoot, entry),
         }),

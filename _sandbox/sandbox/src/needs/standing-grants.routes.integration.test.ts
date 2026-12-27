@@ -11,8 +11,8 @@ import { approveHookSet, gateSettingsHooks } from "../guard/hooks/hook-approvals
 import type { HookPlace } from "../guard/hooks/settings-hooks.js";
 import { clientFor, errorCode } from "../harness/route-client.testing.js";
 import { services } from "../harness/route-services.testing.js";
-import { fileSafetyPolicyStore } from "../safety/safety-policy-store.js";
-import { commandPolicyLines, memoryOwnerGrants } from "../roles/owner-grants.js";
+import { commandPolicyLines, fileSafetyPolicyStore } from "../safety/safety-policy-store.js";
+import { grantsAt } from "../grants/grants.js";
 import { testConfig } from "../env.config.testing.js";
 import { workspacePaths } from "../workspace/workspace.js";
 import { guardrailsFake } from "../guardrails/guardrails.testing.js";
@@ -46,16 +46,15 @@ const unapproved = async () => {
 
 const withOwnerWideYeses = async () => {
     const { workspace, historyRoot, place } = await unapproved();
-    // The clock is the line's alone to set: the list orders by when each yes was given.
-    const svc = services({ workspace, config: { ...testConfig, historyRoot }, ownerGrants: memoryOwnerGrants(() => 300) });
+    const svc = services({ workspace, config: { ...testConfig, historyRoot }, grants: grantsAt(historyRoot) });
     await approveExtension(historyRoot, "acme.toolbox", ExtensionManifestSchema.parse(MANIFEST), 400);
     const found = await gateSettingsHooks(historyRoot, place, undefined, NOBODY_READS_MODULES, 200);
     await approveHookSet(historyRoot, found.set?.digest ?? "", 200);
-    await svc.ownerGrants.allowCommandPolicy(LINE, "ada@acme.dev");
+    await svc.grants.give({ kind: "command-policy", what: LINE, at: 300, by: "ada@acme.dev" });
     return { svc, historyRoot, place, digest: found.set?.digest ?? "", client: clientFor(createApp(svc)) };
 };
 
-test("the list holds every owner-wide yes, whichever store keeps it, and an empty sandbox lists none", async () => {
+test("the list holds every yes of the whole sandbox, and an empty sandbox lists none", async () => {
     const { client, digest } = await withOwnerWideYeses();
     const listed = await client.needs.grants();
 
@@ -67,12 +66,12 @@ test("the list holds every owner-wide yes, whichever store keeps it, and an empt
         { kind: "hook-set", digest, hooks: ["PreToolUse (Bash): ./guard.sh"], at: 200 },
     ]);
 
-    expect((await clientFor(createApp(services())).needs.grants()).ownerWide).toEqual([]);
+    expect((await clientFor(createApp(services())).needs.grants()).grants).toEqual([]);
 });
 
 test("taking back a policy line takes it out of what the judge reads from then on", async () => {
     const { client, svc } = await withOwnerWideYeses();
-    const policy = fileSafetyPolicyStore(join(mkdtempSync(join(tmpdir(), "owner-wide-policy-")), "safety.md"), commandPolicyLines(svc.ownerGrants, () => undefined));
+    const policy = fileSafetyPolicyStore(join(mkdtempSync(join(tmpdir(), "owner-wide-policy-")), "safety.md"), commandPolicyLines(svc.grants, () => undefined));
     expect(await policy.text()).toContain(`- ${LINE}`);
 
     expect(await client.needs.revokeGrant({ kind: "command-policy", what: LINE })).toEqual({ ok: true });
@@ -109,7 +108,7 @@ test("taking back an extension sends it back to waiting for a yes and deletes no
 
 test("a conversation's yes and an owner-wide one of the same word never meet", async () => {
     const { client, svc } = await withOwnerWideYeses();
-    await svc.conversationGrants.add("conv-1", { subject: "secret", what: LINE }, "ada@acme.dev");
+    await svc.grants.give({ kind: "secret", conversationId: "conv-1", what: LINE, by: "ada@acme.dev" });
     // The conversation kind still needs its conversation; an owner-wide kind never takes one.
     expect(await errorCode(client.needs.revokeGrant({ conversationId: "conv-1", kind: "secret", what: "elsewhere" }))).toBe("NOT_FOUND");
     expect(await client.needs.revokeGrant({ kind: "command-policy", what: LINE })).toEqual({ ok: true });
@@ -120,7 +119,7 @@ test("a conversation's yes and an owner-wide one of the same word never meet", a
 // ledgers, and the list says it was the guardrails'; Secure leaves both waiting for that press, as before.
 test("the guardrails' yes to a waiting extension and a found hook set stands in the list as theirs, and is taken back like any", async () => {
     const { workspace, historyRoot, place } = await unapproved();
-    const svc = services({ workspace, config: { ...testConfig, historyRoot }, guardrails: await guardrailsFake({ posture: "comfort" }) });
+    const svc = services({ workspace, config: { ...testConfig, historyRoot }, grants: grantsAt(historyRoot), guardrails: await guardrailsFake({ posture: "comfort" }) });
     const client = clientFor(createApp(svc));
 
     await settlePendingExtensions(svc);
@@ -140,7 +139,7 @@ test("the guardrails' yes to a waiting extension and a found hook set stands in 
 
 test("under Secure a waiting extension and a found hook set wait for the owner's press", async () => {
     const { workspace, historyRoot, place } = await unapproved();
-    const svc = services({ workspace, config: { ...testConfig, historyRoot }, guardrails: await guardrailsFake({ posture: "secure" }) });
+    const svc = services({ workspace, config: { ...testConfig, historyRoot }, grants: grantsAt(historyRoot), guardrails: await guardrailsFake({ posture: "secure" }) });
 
     await settlePendingExtensions(svc);
 

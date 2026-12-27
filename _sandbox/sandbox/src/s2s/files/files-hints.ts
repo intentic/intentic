@@ -1,7 +1,6 @@
 import { serialLock } from "@intentic/base/async";
 import { pathInsideFolder } from "@intentic/sandbox-contract/policy/fence-paths";
 import type { Logger } from "pino";
-import { areasDocument } from "../../areas/areas-store.js";
 import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
 import type { S2sOutbox } from "../messages/outbox.js";
 
@@ -13,10 +12,7 @@ import type { S2sOutbox } from "../messages/outbox.js";
  *
  * What counts as a change: a batch of paths from the workspace watcher touching a shared folder (a path inside it, or a
  * folder above it that moved), or an unnamed one (a batch too large to list); and what can change a contact's reach
- * without touching a file: the areas file, or a person's access here (`access.revoked`, for that person's contacts). */
-
-// What moves every contact's reach at once: an area's folders.
-const AREAS_FILE = areasDocument.path;
+ * without touching a file, a person's access here (`access.revoked`, for that person's contacts). */
 
 const touches = (row: ContactRow, paths: readonly string[] | undefined): boolean => {
     const folders = row.grants.files?.folders ?? [];
@@ -81,7 +77,7 @@ export const createFilesHints = (deps: FilesHintsDeps): FilesHints => {
         });
     return {
         changed: async (paths) => {
-            const named = paths.length === 0 || paths.includes(AREAS_FILE) ? undefined : paths;
+            const named = paths.length === 0 ? undefined : paths;
             await tell((row) => touches(row, named));
         },
         personChanged: async (email) => {

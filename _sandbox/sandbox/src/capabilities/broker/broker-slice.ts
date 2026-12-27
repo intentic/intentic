@@ -6,7 +6,7 @@ import type { ExtensionHost } from "../extension-inventory/installed-extensions.
 import { outwardActionsOf, type OutwardActions } from "./outward-actions.js";
 import type { AskDeps } from "../../guard/ask-person.js";
 import { createOutwardGate, type OutwardGate, type OutwardGateDeps } from "../../guard/outbound-guard.js";
-import type { ConversationGrants } from "../../roles/conversation-grants.js";
+import type { Grants } from "../../grants/grants.js";
 import type { CredentialGate } from "../../secrets/gates/credential-gate.js";
 import type { SecretUsesStore } from "../../secrets/secret-uses.js";
 import { fileSshKeyStore, SSH_KEYS_DIR, type SshKeyStore } from "../ssh-key-store.js";
@@ -36,7 +36,7 @@ export interface BrokerSlice {
     readonly gatewayHeld: (name: string) => Promise<GatewayHeldSecret | undefined>;
     readonly brokerSessions: BrokerSessions;
     readonly credentialPolicy: CredentialPolicyStore;
-    readonly rulePrompts: RulePrompts & { readonly forget: (conversationId: string) => void };
+    readonly rulePrompts: RulePrompts;
     // Where the agent's shell reaches the gateway: loopback only, never relayed by netd.
     readonly gatewayOrigin: string;
     // Every private SSH key the sandbox holds; written by the ssh card and git access, read only by the ssh agent.
@@ -59,7 +59,7 @@ export interface BrokerDeps {
     // How a gate asks a person (guard/ask-person.ts).
     readonly asks: AskDeps;
     // Where an `ask` rule's "allow requests like this in this conversation" is kept, listed and taken back.
-    readonly conversationGrants: Pick<ConversationGrants, "all" | "of" | "allowRule" | "onChange">;
+    readonly grants: Pick<Grants, "held">;
     // The installed connectors and connected cards, read live.
     readonly host: ExtensionHost;
     // Who may release a gated card's key for a signature: the gate every credential exit consults.
@@ -109,7 +109,7 @@ const signRecorder = (secretUses: Pick<SecretUsesStore, "record">, warn: BrokerD
 const serviceNameIn = (registry: ReadonlyMap<string, ResolvedContribution>, provider: string): string | undefined =>
     [...registry.values()].find(({ spec }) => spec.kind === "cli" && spec.id === provider)?.spec.catalog.name;
 
-export const createBrokerSlice = ({ authRoot, asks, conversationGrants, host, credentialGate, secretUses, outward, warn, sshAgentDir }: BrokerDeps): BrokerSlice => {
+export const createBrokerSlice = ({ authRoot, asks, grants, host, credentialGate, secretUses, outward, warn, sshAgentDir }: BrokerDeps): BrokerSlice => {
     const credentialPolicy = fileCredentialPolicy(join(authRoot, credentialPolicyDocument.path));
     const sessions = brokerSessions(join(authRoot, BROKER_KEY_FILE));
     const sshKeys = fileSshKeyStore(join(authRoot, SSH_KEYS_DIR));
@@ -157,7 +157,7 @@ export const createBrokerSlice = ({ authRoot, asks, conversationGrants, host, cr
         outwardActions: () => outwardActionsOf(host),
         outwardGate: createOutwardGate({ ...outward, asks, serviceName: async (provider) => serviceNameIn(await contributionRegistry(host), provider) }),
         credentialPolicy,
-        rulePrompts: createRulePrompts({ asks, grants: conversationGrants, warn }),
+        rulePrompts: createRulePrompts({ asks, grants }),
         gatewayOrigin,
         sshKeys,
         sshAgent: createSshAgentSockets({

@@ -9,7 +9,7 @@ import { type MarkedSummary, markedSeen, OWNER_READER, ownSeen, readerOf, seenAt
 
 const owner: ProvenCaller = { email: "Ada@Example.com", tier: "owner", methods: ["google"] };
 const bea: ProvenCaller = { email: "Bea@Example.com", tier: "collaborator", methods: ["google"] };
-const cy: ProvenCaller = { email: "cy@example.com", tier: "guest", areas: ["support"], methods: ["google"] };
+const cy: ProvenCaller = { email: "cy@example.com", tier: "guest", areas: ["support/"], methods: ["google"] };
 const BEA = readerOf(bea);
 const CY = readerOf(cy);
 

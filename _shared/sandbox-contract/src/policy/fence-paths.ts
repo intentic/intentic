@@ -39,17 +39,48 @@ export const pathInsideFolder = (folder: string, path: string): boolean => {
 };
 
 // "Change the sandbox" as paths: the daemon's own configuration, and the outbox the internet reads. One list, read by
-// the role hook that judges a turn's writes and by the area schema that decides what a grant may name.
+// the role hook that judges a turn's writes and by the refusal that decides what an access may name.
 export const SANDBOX_PATHS: readonly string[] = [STATE_DIR, PUBLIC_DIR];
 
 // Whether a path is one of those folders or sits inside one, by segment: `publications` is not `public`.
-// No area may name such a folder, which is what keeps a fence from handing anyone the config that decides what agents
+// No access may name such a folder, which is what keeps a fence from handing anyone the config that decides what agents
 // may do — the enumerated control-plane table (state/workspace-state.ts) locks named entries, not the whole tree.
 export const isSandboxPath = (path: string): boolean => SANDBOX_PATHS.some((folder) => pathInsideFolder(folder, path));
 
 // A fence: the folders a caller may touch, or undefined for the whole workspace. Undefined and `[]` are deliberately
 // different answers — no fence at all, versus a fence that admits nothing.
 export type Fence = readonly string[] | undefined;
+
+// A FOLDER AS AN ACCESS NAMES IT, in every list called `areas` or `edit` (a person's row, a shared access, a conversation's
+// identity, the wire): workspace-relative and ending in a slash, `web/support/`. (2026-12-27) Until then such a list held
+// area ids, each a named list of folders kept in a file of its own. No id ever held a slash, so one still standing
+// somewhere (an older far end's request, a row restored from a backup before the boot step converts it) reads as no
+// folder at all, never as the folder that happens to share its name; and a rolled-back daemon, which looks each entry up
+// as an id, finds none and admits nothing. Neither reads as the whole workspace, which is what an absent list says.
+
+/** A folder written the way an access names it; one that is not inside the workspace is left for the refusal below. */
+export const accessFolder = (folder: string): string => `${foldPath(folder) ?? folder}/`;
+
+/** Folders as an access keeps them: each written one way, once. An entry that is no folder stays as it is. */
+export const accessFolders = (named: readonly string[]): string[] => [...new Set(named.map((entry) => (entry.endsWith("/") ? accessFolder(entry) : entry)))];
+
+/** The fence a list of an access names: absent is the whole workspace, and an entry that is no folder admits nothing. */
+export const accessFence = (named: readonly string[] | undefined): Fence =>
+    named === undefined ? undefined : [...new Set(named.flatMap((entry) => (entry.endsWith("/") ? [foldPath(entry) ?? ""] : [])).filter((folder) => folder !== ""))];
+
+/** Why an access cannot name this folder; undefined when it can. */
+export const accessFolderRefusal = (entry: string): string | undefined => {
+    if (!entry.endsWith("/")) {
+        return `"${entry}" names an area, and access is given in folders now: reload the editor and pick the folders`;
+    }
+    const folder = foldPath(entry) ?? "";
+    if (folder === "") {
+        return "a folder is workspace-relative and inside the workspace; the whole workspace is what naming no folder already means";
+    }
+    // A fence is what a writer's every file route refuses on, so an access naming the control plane would be the one way
+    // a grant below maintainer could reach the config that decides what agents may do, or publish to the internet.
+    return isSandboxPath(folder) ? "an access cannot name the sandbox's own configuration or its public outbox" : undefined;
+};
 
 /** Whether the fence admits this path at all: reading it, writing it, searching in it. */
 export const fenceAllows = (fence: Fence, path: string): boolean => fence === undefined || fence.some((folder) => pathInsideFolder(folder, path));
@@ -79,6 +110,19 @@ export const fenceCovers = (outer: Fence, inner: Fence): boolean => {
         return false;
     }
     return inner.every((folder) => fenceAllows(outer, folder));
+};
+
+/**
+ * `fenceCovers` for two lists as accesses name them: whether whoever is kept to `outer` may see all of `inner`. Said entry
+ * by entry, since an entry that is no folder lies inside nothing but itself: read as the fence it makes, which is empty,
+ * it would lie inside every fence there is.
+ */
+export const accessCovers = (outer: readonly string[] | undefined, inner: readonly string[] | undefined): boolean => {
+    if (outer === undefined) {
+        return true;
+    }
+    const fence = accessFence(outer);
+    return inner !== undefined && inner.every((entry) => outer.includes(entry) || (entry.endsWith("/") && fenceAllows(fence, entry)));
 };
 
 /**

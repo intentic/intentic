@@ -60,9 +60,9 @@ test("hiding a section also stops a value being shown, which locking alone does 
 test("the lock holds without a signed-in caller too: the owner's own tools and the agent go through the same door", async () => {
     const orgPolicy = holderAt(tempRoot());
     const client = clientFor(createApp(services({ orgPolicy })));
-    expect(await client.areas.save({ id: "finance", folders: ["finance"] })).toEqual({ ok: true, revision: expect.any(String) });
-    await orgPolicy.accept(policy(1, { areas: "locked" }));
-    expect(await errorCode(client.areas.save({ id: "finance", folders: ["finance", "payroll"] }))).toBe("FORBIDDEN");
+    expect(await client.roles.save({ id: "clerk", capabilities: [] })).toMatchObject({ ok: true });
+    await orgPolicy.accept(policy(1, { personas: "locked" }));
+    expect(await errorCode(client.roles.save({ id: "cashier", capabilities: [] }))).toBe("FORBIDDEN");
 });
 
 test("the platform's answer is the policy, an edition numbered below the held one included, and its null unbinds", async () => {
@@ -130,18 +130,18 @@ test("a held file that does not read holds every section read-only until the pla
         return platform.answer === undefined ? undefined : { policy: platform.answer };
     });
     const client = clientFor(createApp(services({ orgPolicy })));
-    expect(await errorCode(client.areas.save({ id: "finance", folders: ["finance"] }))).toBe("FORBIDDEN");
+    expect(await errorCode(client.roles.save({ id: "clerk", capabilities: [] }))).toBe("FORBIDDEN");
     expect(await errorCode(client.secrets.set({ key: "API_KEY", value: "x" }))).toBe("FORBIDDEN");
     expect(await client.org.policy()).toMatchObject({ bound: true, provisional: true, policy: { orgName: "Urząd Gminy", sections: { agent: "locked", access: "locked" } } });
     // A platform that does not answer keeps the hold; its answer replaces it.
     await orgPolicy.refresh();
     expect(await errorCode(client.secrets.set({ key: "API_KEY", value: "x" }))).toBe("FORBIDDEN");
-    platform.answer = policy(6, { areas: "locked" });
+    platform.answer = policy(6, { personas: "locked" });
     await orgPolicy.refresh();
     expect(asked).toEqual([undefined, undefined]);
     expect(await client.secrets.set({ key: "API_KEY", value: "x" })).toEqual({ ok: true });
-    expect(await errorCode(client.areas.save({ id: "finance", folders: ["finance"] }))).toBe("FORBIDDEN");
-    expect(await client.org.policy()).toEqual({ bound: true, policy: policy(6, { areas: "locked" }), receivedAt: expect.any(String) });
+    expect(await errorCode(client.roles.save({ id: "clerk", capabilities: [] }))).toBe("FORBIDDEN");
+    expect(await client.org.policy()).toEqual({ bound: true, policy: policy(6, { personas: "locked" }), receivedAt: expect.any(String) });
 });
 
 test("with no held file, a covered change waits for the platform's first answer instead of passing as personal", async () => {

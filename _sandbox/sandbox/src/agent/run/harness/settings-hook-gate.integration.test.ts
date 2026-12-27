@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookCallback, HookInput } from "@anthropic-ai/claude-agent-sdk";
 import type { IsolationPlan } from "../../../conversations/worktrees/isolation.js";
-import { approveHookSet, approvedHookSets, dismissHookSet, HOOKS_HELD_NOTE, hookRequests } from "../../../guard/hooks/hook-approvals.js";
+import { grantsAt } from "../../../grants/grants.js";
+import { approveHookSet, dismissHookSet, HOOKS_HELD_NOTE, hookRequests } from "../../../guard/hooks/hook-approvals.js";
 import { CURSOR_HOOKS_HELD_NOTE } from "../../../guard/hooks/cursor-project-hooks.js";
 import type { TurnPolicy, TurnSpec } from "../../providers/agent-request.js";
 import type { AgentMount } from "./agent-mounts.js";
@@ -280,7 +281,7 @@ describe("withCursorHookGate", () => {
         const turn = turnAt(work);
 
         expect(await withCursorHookGate(history, "conv-1", turn, () => true)).toBe(turn);
-        expect((await approvedHookSets(history)).sets).toEqual([expect.objectContaining({ by: expect.any(String) })]);
+        expect((await grantsAt(history).read()).grants).toEqual([expect.objectContaining({ by: expect.any(String) })]);
 
         await writeCursorHooks(work, "./.cursor/other.sh");
         await withCursorHookGate(history, "conv-1", turnAt(work));

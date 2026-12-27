@@ -27,7 +27,7 @@ import { currentBoot, prepareLayer, probeOverlay } from "./layers/overlay-layers
 import { layerDirOf, siblingTargets } from "./mount-table.js";
 
 // Fence turns with unprivileged bubblewrap (no capabilities/user namespaces), private PID/proc and an allowlisted filesystem.
-// System paths are read-only with sensitive files masked; /work is writable but .git and excluded areas are hidden.
+// System paths are read-only with sensitive files masked; /work is writable but .git and folders outside the fence are hidden.
 // Admit only fenced dependency/build mirrors and refs (read-only); isolate home/config and pnpm hard links while sharing heavy-command locks.
 // Keep TMPDIR, tmux and logs at identical paths inside/outside for daemon command files. The container's network, including loopback, is shared.
 
@@ -46,7 +46,7 @@ const READY = "sandbox-ready";
 // (recreated as the same links).
 const SYSTEM_PATHS = ["/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"] as const;
 
-// What /etc holds that no turn needs and a person's area must not reach.
+// What /etc holds that no turn needs and a person kept to some folders must not reach.
 const ETC_FILES_MASKED = ["/etc/shadow", "/etc/shadow-", "/etc/gshadow", "/etc/gshadow-"] as const;
 const ETC_DIRS_MASKED = ["/etc/ssh"] as const;
 

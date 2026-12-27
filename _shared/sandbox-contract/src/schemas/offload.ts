@@ -164,7 +164,7 @@ export type MachineLoad = z.infer<typeof MachineLoadSchema>;
 
 // Why a new session could not start on a runner right now: the machine is asleep, it has never said how big it is, the
 // draft's model signs in with a credential that does not travel, the privacy shield keeps it here, or the person is
-// limited to areas a runner cannot fence.
+// limited to folders a runner cannot fence.
 export const FleetUnfitSchema = z.enum(["offline", "unmeasured", "credentials", "privacy", "areas"]);
 export type FleetUnfit = z.infer<typeof FleetUnfitSchema>;
 

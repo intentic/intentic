@@ -11,13 +11,13 @@ describe(`profileAccess`, () => {
     });
 
     it(`makes the tier its answers add up to`, () => {
-        expect(tierOf(profileAccess({ agents: `chat`, areas: [`support`] }))).toBe(`guest`);
+        expect(tierOf(profileAccess({ agents: `chat`, areas: [`support/`] }))).toBe(`guest`);
         expect(tierOf(profileAccess({ agents: `off` }))).toBe(`viewer`);
-        expect(tierOf(profileAccess({ agents: `run`, areas: [`web`], edit: [`web`] }))).toBe(`writer`);
+        expect(tierOf(profileAccess({ agents: `run`, areas: [`web/`], edit: [`web/`] }))).toBe(`writer`);
     });
 
     it(`never lets a chat or a home edit by hand, and keeps lands for a home alone`, () => {
-        expect(profileAccess({ agents: `chat`, areas: [`support`], edit: `all` }).edit).toBe(`none`);
+        expect(profileAccess({ agents: `chat`, areas: [`support/`], edit: `all` }).edit).toBe(`none`);
         expect(profileAccess({ agents: `home`, lands: true })).toEqual({ manage: false, agents: `home`, see: undefined, edit: `none`, lands: true });
         expect(profileAccess({ agents: `run`, lands: true })).toEqual({ manage: false, agents: `run`, see: undefined, edit: `none` });
     });

@@ -1,130 +1,99 @@
-import { type ConversationGrants, memoryConversationGrants } from "../roles/conversation-grants.js";
-import { createCredentialGrants } from "../secrets/credential-grants.js";
-import { memoryStackGrants } from "../secrets/stack-grants/stack-grants.js";
-import { notifyingCredentialGrants } from "../secrets/secrets-slice.js";
-import { type OwnerApprovals, revokeGrant, standingGrants } from "./standing-grants.js";
-import { standingDeps } from "./standing-grants.testing.js";
+import { type Grants, memoryGrants } from "../grants/grants.js";
+import { addStackSecrets } from "../secrets/stack-grants/stack-grants.js";
+import { revokeGrant, standingGrants } from "./standing-grants.js";
 
-// The yeses still standing, as Needs you lists them: one row per conversation, carrying both what was allowed inside its
-// access and what a named person released to it, the most recently changed first; and each one taken back alone.
+// The yeses still standing, as Access ▸ Allowed lists them: one row each, newest first, and each taken back alone, by its
+// id or by what it covers. An editor from before the list reads the same yeses by conversation.
 
-const harness = () => {
-    let clock = 100;
-    const conversationGrants = memoryConversationGrants(() => clock);
-    const credentialGrants = createCredentialGrants();
-    return { deps: standingDeps({ conversationGrants, credentialGrants }), tick: (to: number) => (clock = to) };
-};
+const everyone = () => true;
+const depsOver = (grants: Pick<Grants, "read" | "revoke">) => ({ grants, revokeHookSet: async () => false, revokeExtension: async () => false });
 
-test("a conversation's grants and its releases come back as one row, newest change first", async () => {
-    const { deps, tick } = harness();
-    await deps.conversationGrants.add("conv-old", { subject: "secret", what: "vendor/token" }, "ada@acme.dev");
-    tick(300);
-    await deps.conversationGrants.add("conv-new", { subject: "secret", what: "github/token" }, "ada@acme.dev");
-    await deps.conversationGrants.allowEverything("conv-new", "bob@acme.dev");
-    deps.credentialGrants.grant("conv-released", "reddit-work", { approvedBy: "bob@acme.dev", at: 200 });
+test("every yes comes back with what it covers, newest first, and by conversation for an editor from before", async () => {
+    const grants = memoryGrants();
+    const by = "ada@acme.dev";
+    const rule = { capability: "github", what: '{"path":"/repos/*"}', said: "GET api.github.com/repos/x with GitHub" };
+    await grants.give({ kind: "secret", conversationId: "conv-1", what: "vendor/token", at: 100, by });
+    await grants.give({ kind: "release", conversationId: "conv-2", what: "reddit-work", at: 200, by: "bob@acme.dev" });
+    await grants.give({ kind: "rule", conversationId: "conv-1", ...rule, at: 300, by });
+    await grants.give({ kind: "hook-set", what: "digest", hooks: [{ source: "project", event: "PreToolUse", matcher: "Bash", type: "command", run: "./guard.sh" }], at: 400 });
+    // The owner's own, listed on their page alone (browser/tools/apps/screen-browser.routes.ts).
+    await grants.give({ kind: "screen-browser", access: { paused: false, sites: [{ site: "github.com", addedAt: "2026-12-08T00:00:00.000Z" }] } });
 
-    expect(await standingGrants(deps)).toEqual({
+    const listed = await standingGrants(depsOver(grants), everyone);
+    expect(listed.grants?.map(({ id: _id, ...grant }) => grant)).toEqual([
+        { kind: "hook-set", what: "digest", covers: ["PreToolUse (Bash): ./guard.sh"], at: 400 },
+        { kind: "rule", conversationId: "conv-1", ...rule, at: 300, by },
+        { kind: "release", conversationId: "conv-2", what: "reddit-work", at: 200, by: "bob@acme.dev" },
+        { kind: "secret", conversationId: "conv-1", what: "vendor/token", at: 100, by },
+    ]);
+    const none = { installs: false, secrets: [], tools: [], everything: false, autoApprove: false, rules: [], releases: [] };
+    expect({ ...listed, grants: undefined }).toEqual({
+        grants: undefined,
         conversations: [
-            { conversationId: "conv-new", installs: false, secrets: ["github/token"], tools: [], everything: true, autoApprove: false, rules: [], by: "bob@acme.dev", updatedAt: 300, releases: [] },
-            {
-                conversationId: "conv-released",
-                installs: false,
-                secrets: [], tools: [],
-                everything: false,
-                autoApprove: false,
-                rules: [],
-                releases: [{ subject: "reddit-work", approvedBy: "bob@acme.dev", at: 200 }],
-            },
-            { conversationId: "conv-old", installs: false, secrets: ["vendor/token"], tools: [], everything: false, autoApprove: false, rules: [], by: "ada@acme.dev", updatedAt: 100, releases: [] },
+            { ...none, conversationId: "conv-1", secrets: ["vendor/token"], rules: [{ capability: "github", rule: rule.what, said: rule.said }], by, updatedAt: 300 },
+            { ...none, conversationId: "conv-2", releases: [{ subject: "reddit-work", approvedBy: "bob@acme.dev", at: 200 }] },
         ],
-        ownerWide: [],
-        unreadable: [],
+        ownerWide: [{ kind: "hook-set", digest: "digest", hooks: ["PreToolUse (Bash): ./guard.sh"], at: 400 }],
         stacks: [],
+        unreadable: [],
     });
 });
 
-test("taking one back leaves the rest, and a conversation with nothing left drops out", async () => {
-    const { deps } = harness();
-    await deps.conversationGrants.add("conv-1", { subject: "secret", what: "github/token" }, "ada@acme.dev");
-    await deps.conversationGrants.add("conv-1", { subject: "secret", what: "docs/token" }, "ada@acme.dev");
-    deps.credentialGrants.grant("conv-2", "reddit-work", { approvedBy: "bob@acme.dev", at: 5 });
+// Each kind a conversation is given, taken back as an editor from before names it, beside another yes of the same name.
+test.each(["install", "everything", "auto-approve", "tool"] as const)("a conversation's %s yes is taken back alone, by its id or by what it covers", async (kind) => {
+    const grants = memoryGrants();
+    const deps = depsOver(grants);
+    const what = kind === "tool" ? "shell" : "";
+    const give = () => (kind === "tool" ? grants.give({ kind, conversationId: "conv-1", what: "shell" }) : grants.give({ kind, conversationId: "conv-1", what: "" }));
+    await grants.give({ kind: "secret", conversationId: "conv-1", what: "shell" });
+    await give();
+    expect(await revokeGrant(deps, { conversationId: "conv-1", kind, what }, everyone)).toBe(true);
+    // Nothing of that name left to take back: said, not pretended.
+    expect(await revokeGrant(deps, { conversationId: "conv-1", kind, what }, everyone)).toBe(false);
 
-    expect(await revokeGrant(deps, { conversationId: "conv-1", kind: "secret", what: "github/token" })).toBe(true);
-    expect(await revokeGrant(deps, { conversationId: "conv-2", kind: "release", what: "reddit-work" })).toBe(true);
-    // Nothing of that name to take back: said, not pretended.
-    expect(await revokeGrant(deps, { conversationId: "conv-1", kind: "secret", what: "github/token" })).toBe(false);
-    expect(await revokeGrant(deps, { conversationId: "conv-2", kind: "release", what: "reddit-work" })).toBe(false);
-
-    expect((await standingGrants(deps)).conversations).toEqual([
-        { conversationId: "conv-1", installs: false, secrets: ["docs/token"], tools: [], everything: false, autoApprove: false, rules: [], by: "ada@acme.dev", updatedAt: 100, releases: [] },
-    ]);
-    expect(deps.credentialGrants.has("conv-2", "reddit-work")).toBeUndefined();
+    await give();
+    const id = (await standingGrants(deps, everyone)).grants?.find((grant) => grant.kind === kind)?.id ?? "";
+    expect(await revokeGrant(deps, { id }, everyone)).toBe(true);
+    expect(await revokeGrant(deps, { id }, everyone)).toBe(false);
+    expect((await grants.read()).grants.map((grant) => grant.kind)).toEqual(["secret"]);
 });
 
-// The auto-approve mark, put on from a conversation's card (POST /agents/auto-approve): listed beside "everything", which
-// it is wider than, and taken back alone from the same list.
-// Each yes a card's other buttons give, beside a secret's pass: listed with it, and taken back alone.
-test.each<["install" | "everything" | "auto-approve" | "tool", (grants: ConversationGrants) => Promise<unknown>, object, object, string]>([
-    ["install", (grants) => grants.allowInstalls("conv-1", undefined), { installs: true }, { installs: false }, ""],
-    ["everything", (grants) => grants.allowEverything("conv-1", undefined), { everything: true }, { everything: false }, ""],
-    ["auto-approve", (grants) => grants.markAutoApprove("conv-1", undefined), { autoApprove: true }, { autoApprove: false }, ""],
-    // Named like the secret, and another yes all the same.
-    ["tool", (grants) => grants.add("conv-1", { subject: "tool", what: "shell" }, undefined), { tools: ["shell"] }, { tools: [] }, "shell"],
-])("a conversation's %s yes is listed with its others and taken back on its own", async (kind, allow, given, gone, what) => {
-    const { deps } = harness();
-    await deps.conversationGrants.add("conv-1", { subject: "secret", what: "shell" }, "ada@acme.dev");
-    await allow(deps.conversationGrants);
-    expect((await standingGrants(deps)).conversations).toMatchObject([{ conversationId: "conv-1", secrets: ["shell"], ...given }]);
-
-    expect(await revokeGrant(deps, { conversationId: "conv-1", kind, what })).toBe(true);
-    expect(await revokeGrant(deps, { conversationId: "conv-1", kind, what })).toBe(false);
-    expect((await standingGrants(deps)).conversations).toMatchObject([{ conversationId: "conv-1", secrets: ["shell"], ...gone }]);
-    // Its last yes gone, the conversation drops out.
-    await revokeGrant(deps, { conversationId: "conv-1", kind: "secret", what: "shell" });
-    expect((await standingGrants(deps)).conversations).toEqual([]);
+test("a rule is taken back only with the capability whose it is", async () => {
+    const grants = memoryGrants();
+    await grants.give({ kind: "rule", conversationId: "conv-1", capability: "github", what: "rule", said: "GET x with GitHub" });
+    const rule = { conversationId: "conv-1", kind: "rule", what: "rule" } as const;
+    expect(await revokeGrant(depsOver(grants), rule, everyone)).toBe(false);
+    expect(await revokeGrant(depsOver(grants), { ...rule, capability: "github" }, everyone)).toBe(true);
 });
 
-// Releases are announced by wrapping their store, so the Allowed list moves when one is made, taken back or forgotten;
-// a take-back or a forgetting that found nothing is no news.
-test("a release, its take-back and its conversation's forgetting are each announced once", () => {
-    const heard: string[] = [];
-    const releases = notifyingCredentialGrants(createCredentialGrants(), (conversationId) => heard.push(conversationId));
-    releases.grant("conv-1", "github", { approvedBy: "ada@acme.dev", at: 1 });
-    releases.grant("conv-2", "linear", { approvedBy: "ada@acme.dev", at: 2 });
-    expect(releases.revoke("conv-1", "github")).toBe(true);
-    expect(releases.revoke("conv-1", "github")).toBe(false);
-    releases.forget("conv-2");
-    releases.forget("conv-2");
-    expect(heard).toEqual(["conv-1", "conv-2", "conv-1", "conv-2"]);
-    expect(releases.all()).toEqual([]);
+test("a yes of a conversation this reader may not see is neither listed nor taken back, and nor are the owner's sites", async () => {
+    const grants = memoryGrants();
+    const deps = depsOver(grants);
+    await grants.give({ kind: "release", conversationId: "hidden", what: "reddit-work", by: "bob@acme.dev" });
+    await grants.give({ kind: "screen-browser", access: { paused: true, sites: [] } });
+    const seen = (conversationId: string) => conversationId !== "hidden";
+    expect(await standingGrants(deps, seen)).toMatchObject({ grants: [], conversations: [] });
+    for (const { id } of (await grants.read()).grants) {
+        expect(await revokeGrant(deps, { id }, seen)).toBe(false);
+    }
+    expect((await grants.read()).grants).toHaveLength(2);
 });
 
-test("a record this build cannot read is named, and what it would have listed is not", async () => {
-    const { deps } = harness();
-    const approvals: OwnerApprovals = {
-        ...deps.approvals,
-        hookSets: async () => ({ sets: [], unreadable: true }),
-        extensions: async () => ({ extensions: [], unreadable: true }),
-    };
-    const ownerGrants = { ...deps.ownerGrants, read: async () => ({ commandPolicy: [], unreadable: true }) };
-    expect(await standingGrants({ ...deps, approvals, ownerGrants })).toMatchObject({ ownerWide: [], unreadable: ["command-policy", "hook-set", "extension"] });
+test("a ledger this build cannot read lists nothing, and names every kind an editor from before asks about", async () => {
+    const deps = depsOver({ read: async () => ({ grants: [], unreadable: true }), revoke: async () => undefined });
+    expect(await standingGrants(deps, everyone)).toMatchObject({ grants: [], ownerWide: [], unreadable: ["command-policy", "hook-set", "extension"] });
 });
 
 // The Deployments board and a deploy card both write these; the one list takes them back.
-test("the secrets each managed stack may receive are listed newest first and taken back by stack and computer", async () => {
-    const web = { repo: "shop", stack: "web", device: "rog", secrets: ["DB_URL"], grantedAt: "2026-11-24T00:00:00.000Z" };
-    const jobs = { ...web, stack: "jobs", grantedAt: "2026-11-25T00:00:00.000Z" };
-    const stackGrants = memoryStackGrants([web, jobs]);
-    const deps = standingDeps({ conversationGrants: memoryConversationGrants(), credentialGrants: createCredentialGrants(), stackGrants });
-    expect((await standingGrants(deps)).stacks).toEqual([jobs, web]);
-
-    expect(await revokeGrant(deps, { kind: "stack", repo: "shop", stack: "web", device: "omen" })).toBe(false);
-    expect(await revokeGrant(deps, { kind: "stack", repo: "shop", stack: "web", device: "rog" })).toBe(true);
-    expect((await standingGrants(deps)).stacks).toEqual([jobs]);
-});
-
-test("a record of stacks that cannot be read leaves them out instead of failing the list", async () => {
-    const stackGrants = { list: async () => { throw new Error("not JSON"); }, revoke: async () => false };
-    const deps = standingDeps({ conversationGrants: memoryConversationGrants(), credentialGrants: createCredentialGrants(), stackGrants });
-    expect(await standingGrants(deps)).toEqual({ conversations: [], ownerWide: [], unreadable: [] });
+test("the secrets each managed stack may receive are listed and taken back by stack and computer", async () => {
+    const grants = memoryGrants();
+    const deps = depsOver(grants);
+    const web = { repo: "shop", stack: "web", device: "rog" };
+    await addStackSecrets(grants, web, ["DB_URL"], "ada@acme.dev");
+    const listed = await standingGrants(deps, everyone);
+    expect(listed.grants).toMatchObject([{ kind: "stack", ...web, covers: ["DB_URL"], by: "ada@acme.dev" }]);
+    expect(listed.stacks).toMatchObject([{ ...web, secrets: ["DB_URL"], grantedBy: "ada@acme.dev", grantedAt: expect.stringMatching(/^\d{4}-/u) }]);
+    expect(await revokeGrant(deps, { kind: "stack", ...web, device: "omen" }, everyone)).toBe(false);
+    expect(await revokeGrant(deps, { kind: "stack", ...web }, everyone)).toBe(true);
+    expect((await grants.read()).grants).toEqual([]);
 });

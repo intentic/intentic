@@ -39,7 +39,7 @@ export const sandboxPageTerms = () =>
 const INSTRUCTIONS = { slug: `agent`, part: `instructions`, partLabel: () => t(`sandbox.words.instructions`) } as const;
 const TOOLS = { slug: `agent`, part: `tools`, partLabel: () => t(`sandbox.sandboxAgent.tools`) } as const;
 const FINISHING = { slug: `agent`, part: `finishing`, partLabel: () => t(`sandbox.sandboxAgent.finishing`) } as const;
-const SIGN_IN = { slug: `access`, part: `sign-in`, partLabel: () => t(`sandbox.sandboxAccess.partSignIn`) } as const;
+const WAYS_IN = { slug: `access`, part: `ways-in`, partLabel: () => t(`sandbox.sandboxAccess.partWaysIn`) } as const;
 
 // The words are read by the entries' own functions, when a search asks, since at import time no catalog is registered
 // to read them from. In the index's own order: the box, its configuration, who it reaches, then how it handles what
@@ -319,11 +319,9 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         terms: () => [t(`sandbox.keyrings.pair`), t(`sandbox.search.secretsKeyrings`)],
     },
 
-    // Access: who may come in and what they are told (People, the page's default part, which writes no param), who work
-    // runs as with nobody watching (Bots), the access they share (Shared access), how they prove it (Sign-in), and what
-    // programs and other sandboxes hold (Programs). A member sees People, Passkeys and Previews; the rest is a maintainer's.
-    // Allowed has no card: it is a list, found by the page's own words. Areas, a part until 2026-12-19, are the folders of
-    // an access now, found under Shared access by the words they were found by.
+    // Access: who has access, people and bots, and what they are told (People, the page's default part, which writes no
+    // param), the access they share (Shared access), and how browsers and programs get in (Ways in). A member sees People,
+    // Passkeys and Previews; the rest is a maintainer's. Allowed has no card: it is a list, found by the page's own words.
     {
         id: `access-people`,
         slug: `access`,
@@ -351,8 +349,7 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     {
         id: `access-bots`,
         slug: `access`,
-        part: `bots`,
-        partLabel: () => t(`sandbox.accessServices.title`),
+        partLabel: () => t(`sandbox.sandboxAccess.partPeople`),
         title: () => t(`sandbox.accessServices.title`),
         terms: () => [t(`sandbox.accessServices.add`), t(`sandbox.search.accessBots`)],
         shown: (reader) => reader.canShip,
@@ -367,14 +364,14 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     },
     {
         id: `access-passkeys`,
-        ...SIGN_IN,
+        ...WAYS_IN,
         title: () => t(`sandbox.passkeysSection.passkeys`),
         terms: () => [t(`sandbox.words.addPasskey`), t(`sandbox.passkeysSection.requirePasskeyToOpen`), t(`sandbox.search.accessPasskeys`)],
     },
     // Every member reads who may open the previews; the owner alone changes it.
     {
         id: `access-previews`,
-        ...SIGN_IN,
+        ...WAYS_IN,
         title: () => t(`sandbox.previewGuardSection.title`),
         terms: () => [
             t(`sandbox.previewGuardSection.whoCanOpen`),
@@ -385,16 +382,14 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     },
     {
         id: `access-signed-in-browsers`,
-        ...SIGN_IN,
+        ...WAYS_IN,
         title: () => t(`sandbox.sandboxAccess.signedInBrowsers`),
         terms: () => [t(`sandbox.sandboxAccess.signOutEverywhere`), t(`sandbox.search.accessSignedInBrowsers`)],
         shown: (reader) => reader.canShip,
     },
     {
         id: `access-api-tokens`,
-        slug: `access`,
-        part: `programs`,
-        partLabel: () => t(`sandbox.sandboxAccess.partPrograms`),
+        ...WAYS_IN,
         title: () => t(`shared.apiTokens`),
         terms: () => [t(`sandbox.controlTokensSection.mintToken`), t(`sandbox.search.accessApiTokens`)],
         shown: (reader) => reader.canShip,

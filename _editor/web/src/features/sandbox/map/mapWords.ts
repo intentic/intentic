@@ -6,7 +6,7 @@ import { t } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
 import { grantsLine } from "../../../models/messages/grantWords";
 import { accessPath, messagesPath } from "../../../models/sandbox/sandboxNav";
-import { contactId, type GroupKey, type MapNode, type Principal, REST_ID } from "./reachModel";
+import { contactId, type GroupKey, type MapNode, type Principal } from "./reachModel";
 
 // The map's words and marks for the model's ids: the model stays language-free, and every surface of the map (the stage,
 // the caption) names a thing through here, so the two cannot call one node two names.
@@ -31,10 +31,10 @@ export const groupLabel = (key: GroupKey): string =>
     })[key];
 
 /** A node's name on screen; the model keeps an id where only the view has the words. */
-export const nodeLabel = (node: MapNode, areasExist: boolean): string => {
+export const nodeLabel = (node: MapNode, split: boolean): string => {
     switch (node.kind) {
         case `rest`:
-            return areasExist ? t(`sandbox.sandboxMap.restOfWorkspace`) : t(`sandbox.sandboxMap.wholeWorkspace`);
+            return split ? t(`sandbox.sandboxMap.restOfWorkspace`) : t(`sandbox.sandboxMap.wholeWorkspace`);
         case `session`:
             return t(`sandbox.sandboxMap.signedOutBrowser`);
         case `outbox`:
@@ -117,9 +117,9 @@ export const principalPath = (principal: Principal): string =>
  */
 export const editPath = (node: MapNode): string | undefined => {
     switch (node.kind) {
-        case `area`:
+        case `folder`:
         case `rest`:
-            return accessPath(`shared`);
+            return accessPath(`people`);
         case `role`:
             return here(page.sandboxSettings(`roles`, { query: { open: node.ref } }));
         case `secret`:
@@ -135,9 +135,9 @@ export const editPath = (node: MapNode): string | undefined => {
 
 export const editWords = (node: MapNode): string => {
     switch (node.kind) {
-        case `area`:
+        case `folder`:
         case `rest`:
-            return t(`sandbox.sandboxMap.editAreas`);
+            return t(`sandbox.sandboxMap.changeAccess`);
         case `role`:
             return t(`sandbox.sandboxMap.editRole`);
         case `secret`:
@@ -148,6 +148,3 @@ export const editWords = (node: MapNode): string => {
             return t(`sandbox.sandboxMap.openConnection`);
     }
 };
-
-/** Whether a node id names the workspace's own ground (an area, or the rest of it). */
-export const isGround = (id: string): boolean => id === REST_ID || id.startsWith(`area:`);

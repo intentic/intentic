@@ -165,20 +165,12 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         description: "The ports something is answering on, and giving one an address on the outside or taking that away.",
     },
     {
-        name: "areas",
-        shelf: "workspace",
-        label: "Areas",
-        summary: "The named parts of the workspace a teammate's reach is granted in",
-        description:
-            "An area is a name over a set of folders, and it is the unit access is handed out in: widening what a team sees is one edit here rather than one edit per person. Reading them is anybody's, since a fenced person is shown the name of the fence they are behind; writing one changes who sees what on their next request, so both writes are the sandbox owner's. An area people still hold cannot be deleted, because a grant pointing at nothing is a fence with no answer.",
-    },
-    {
         name: "members",
         shelf: "workspace",
         label: "People",
         summary: "Who besides the owner may reach this sandbox, and what each may do",
         description:
-            "One row per person: the tier their access makes, the areas they are fenced to, and what their agents may use. Whoever runs people and access grants and revokes; anyone may read their own access, give it up, or ask for more.",
+            "One row per person: the tier their access makes, the folders they are kept to, and what their agents may use. Whoever runs people and access grants and revokes; anyone may read their own access, give it up, or ask for more.",
     },
     {
         name: "accessProfiles",
@@ -186,7 +178,7 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         label: "Access profiles",
         summary: "Named sets of what a holder may reach, shared by people and services",
         description:
-            "A profile names the areas, connections, secrets, AI accounts and tools its holders reach, so a team or a service is pointed at one answer rather than given its own copy. A maintainer reads them; both writes are the sandbox owner's, since editing one changes what everybody holding it may do and closes their open connections. A profile anyone or anything still holds cannot be deleted.",
+            "A profile names the folders, connections, secrets, AI accounts and tools its holders reach, so a team or a service is pointed at one answer rather than given its own copy. A maintainer reads them; both writes are the sandbox owner's, since editing one changes what everybody holding it may do and closes their open connections. A profile anyone or anything still holds cannot be deleted.",
     },
     {
         name: "seal",

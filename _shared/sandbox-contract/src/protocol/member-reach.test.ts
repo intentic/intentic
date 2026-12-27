@@ -96,7 +96,7 @@ test.each<[string, Caller, readonly string[], readonly string[]]>([
     [
         "People & access",
         given("people"),
-        ["GET /members", "POST /members", "DELETE /members", "GET /members/requests", "DELETE /members/requests", "POST /areas", "DELETE /areas/docs", "POST /access/profiles", "POST /previews/guard"],
+        ["GET /members", "POST /members", "DELETE /members", "GET /members/requests", "DELETE /members/requests", "POST /access/profiles", "POST /previews/guard"],
         ["PUT /secrets/gates/GITHUB_TOKEN", "POST /privacy/shield"],
     ],
     [
@@ -120,7 +120,7 @@ test.each<[string, Caller, readonly string[], readonly string[]]>([
     expect(opens.filter((request) => admits(collaborator, request))).toEqual([]);
 });
 
-// Every guest holds an area, and each workspace read below applies that fence itself, so none can answer with the whole tree.
+// Every guest is kept to folders, and each workspace read below applies that fence itself, so none can answer with the whole tree.
 const GUEST_OPEN = [
     "POST /agent",
     "POST /agent/attach",
@@ -142,7 +142,6 @@ const GUEST_OPEN = [
     "GET /workspace/file",
     "GET /workspace/search",
     "GET /workspace/raw",
-    "GET /areas",
     SHOT,
 ];
 const GUEST_SHUT = [
@@ -151,7 +150,6 @@ const GUEST_SHUT = [
     "POST /workspace/upload",
     "DELETE /workspace/file",
     "POST /workspace/move",
-    "POST /areas",
     "GET /sessions",
     "GET /agents/search",
     "POST /agent/route-chat",
@@ -165,7 +163,7 @@ const GUEST_SHUT = [
 ];
 
 test("a guest reaches the chat it drives and the reads a composer needs, and nothing its list does not name", () => {
-    const guest = { tier: "guest", areas: ["support"] } as const;
+    const guest = { tier: "guest", areas: ["support/"] } as const;
     expect(GUEST_OPEN.filter((request) => !guestReach(...asked(request)) || !admits(guest, request))).toEqual([]);
     expect(GUEST_SHUT.filter((request) => guestReach(...asked(request)) || refusal(guest, request)?.reason !== "guest")).toEqual([]);
 });

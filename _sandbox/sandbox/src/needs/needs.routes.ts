@@ -9,7 +9,7 @@ import { opt } from "../opt.js";
 import { provenTurnOrRefuse } from "../auth/scope/proven-turn.js";
 import { NeedRefusal } from "../seams/gates/need-refusal.js";
 import type { Needs } from "./needs.js";
-import { isOwnerRevoke, revokeGrant, standingGrants, type StandingGrantsDeps } from "./standing-grants.js";
+import { revokeGrant, standingGrants, type StandingGrantsDeps } from "./standing-grants.js";
 
 // The needs door: the agent's CLIs raise and withdraw on the agent token, naming their
 // conversation by the header every agent CLI sends, believed only with its turn's proof (auth/scope/proven-turn.ts); a
@@ -120,21 +120,12 @@ export const createNeedsRoutes = ({ needs, grants, visible, maintains, keepsSecr
             await seen(input.id, context);
             return answered(needs.provide(input.id, input.value, { email: context.identity?.email }, { keepOn: input.keepOn, hosts: input.hosts }));
         }),
-        // As visible as the conversations they widened, like the needs that made them.
-        grants: i.grants.handler(async ({ context }) => {
-            const { conversations, ...ownerWide } = await standingGrants(grants);
-            return { conversations: conversations.filter((conversation) => visible(context.identity, conversation.conversationId)), ...ownerWide };
-        }),
+        // As visible as the conversations they widened, like the needs that made them; the sandbox's own have no
+        // conversation to be hidden with, so the route's floor is their gate.
+        grants: i.grants.handler(({ context }) => standingGrants(grants, (conversationId) => visible(context.identity, conversationId))),
         revokeGrant: i.revokeGrant.handler(async ({ input, context }) => {
-            // An owner-wide yes names no conversation, so there is no fleet to be hidden from: the route's floor is the gate.
-            if (isOwnerRevoke(input)) {
-                if (!(await revokeGrant(grants, input))) {
-                    throw new ORPCError("NOT_FOUND", { message: `Nothing like that is allowed: "${input.kind === "stack" ? `${input.stack} on ${input.device}` : input.what}" is not one of the standing ${input.kind} yeses.` });
-                }
-                return { ok: true } as const;
-            }
-            if (!visible(context.identity, input.conversationId) || !(await revokeGrant(grants, input))) {
-                throw new ORPCError("NOT_FOUND", { message: `Nothing like that is allowed to this conversation: "${input.what}" is not one of its ${input.kind} grants.` });
+            if (!(await revokeGrant(grants, input, (conversationId) => visible(context.identity, conversationId)))) {
+                throw new ORPCError("NOT_FOUND", { message: "Nothing like that is allowed here any more." });
             }
             return { ok: true } as const;
         }),

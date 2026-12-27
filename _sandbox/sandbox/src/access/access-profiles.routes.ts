@@ -1,18 +1,23 @@
 import { accessProfilesContract } from "@intentic/sandbox-contract/contracts/access-profiles.contract";
-import type { AccessProfile, AccessProfileSaved } from "@intentic/sandbox-contract/schemas/access-profiles";
+import { type AccessProfile, type AccessProfileSaved, AccessProfileSchema, profileAccess } from "@intentic/sandbox-contract/schemas/access-profiles";
 import { holdsRight } from "@intentic/sandbox-contract/schemas/members";
+import { accessFolders } from "@intentic/sandbox-contract/policy/fence-paths";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import { noteAudit } from "../audit/audit-http.js";
 import type { Services } from "../composition.js";
 import { revokeHeld } from "../auth/members/revoke-held.js";
-import { profileGrant, profileRefusal } from "./profile-grant.js";
+import { opt } from "../opt.js";
+import { revised, staleAs } from "../store/record-revision.js";
+import { holdersOf } from "./holders.js";
+import { refuseAccess } from "./refuse-access.js";
 
 // The access profiles. A maintainer reads them, to point a service at one; writing one
-// changes what everybody holding it may do, so both writes are for whoever runs people and access, as the roster's and
-// the areas' are: the owner, Full access, or a member given People & access, who never rewrites the profile they hold.
+// changes what everybody holding it may do, so the writes are for whoever runs people and access, as the roster's
+// are: the owner, Full access, or a member given People & access, who never rewrites the profile they hold.
 
-export type AccessProfilesRoutesDeps = Pick<Services, "accessProfiles" | "services" | "members" | "areas" | "roles" | "auth" | "wsTickets" | "mediaTickets" | "events">;
+export type AccessProfilesRoutesDeps = Pick<Services, "accessProfiles" | "services" | "members" | "roles" | "auth" | "wsTickets" | "mediaTickets" | "events"> &
+    Partial<Pick<Services, "orgPolicy">>;
 
 // Undefined identity is the owner's own tool (loopback, a panel), which is already inside every fence.
 const refuseUnlessPeople = async (services: AccessProfilesRoutesDeps, context: OrpcContext, id: string): Promise<void> => {
@@ -38,55 +43,63 @@ const refuseOrgProfile = async (services: AccessProfilesRoutesDeps, id: string):
     }
 };
 
-// Every person holding the profile, written again from it, their open connections closed as a re-grade closes them.
-// One at a time through the roster's own write queue. Answers each with the tier their row now makes.
-const rewriteHolders = async (services: AccessProfilesRoutesDeps, profile: AccessProfile): Promise<AccessProfileSaved["holders"]> => {
-    const grant = profileGrant(profile);
-    const holders = (await services.members.list()).filter((member) => member.profile === profile.id && member.tier !== "maintainer");
-    for (const holder of holders) {
-        // one roster file, one write at a time through its own queue
-        await services.members.add(holder.email, grant);
-        revokeHeld(services, holder.email);
-    }
-    // A profile never manages (profileAccess), so its tier is never a maintainer's; narrowed here rather than asserted.
-    const { tier } = grant;
-    if (tier === "maintainer") {
-        return [];
-    }
-    return holders.map((holder) => ({ email: holder.email.toLowerCase(), tier }));
-};
+// The people a profile holds, with the tier it makes for them, and what their browsers still hold of the access it was
+// before closed, as a re-grade closes it. A profile never manages (profileAccess), so its tier is never a maintainer's.
+const settleHolders = async (services: AccessProfilesRoutesDeps, id: string): Promise<AccessProfileSaved["holders"]> =>
+    (await services.members.list()).flatMap(({ email, tier, profile }) => {
+        if (profile !== id || tier === "maintainer") {
+            return [];
+        }
+        revokeHeld(services, email);
+        return [{ email: email.toLowerCase(), tier }];
+    });
+
+const HOLDER_WORDS = { person: (name: string) => name, bot: (name: string) => `the service "${name}"`, role: (name: string) => `the role "${name}"` } as const;
 
 export const createAccessProfilesRoutes = (services: AccessProfilesRoutesDeps) => {
     const i = implement(accessProfilesContract).$context<OrpcContext>();
+    const ensureChanges = async (context: OrpcContext, id: string): Promise<void> => {
+        await refuseUnlessPeople(services, context, id);
+        await refuseOrgProfile(services, id);
+    };
     return {
-        list: i.list.handler(async () => ({ profiles: await services.accessProfiles.list() })),
-        save: i.save.handler(async ({ input, context }) => {
-            await refuseUnlessPeople(services, context, input.id);
-            await refuseOrgProfile(services, input.id);
-            const refused = await profileRefusal(services, input);
+        list: i.list.handler(async () => {
+            const [profiles, holders] = await Promise.all([services.accessProfiles.list(), holdersOf(services)]);
+            return { profiles: profiles.map(({ origin, ...profile }) => ({ ...revised(profile), origin, holders: [...(holders.get(profile.id) ?? [])] })) };
+        }),
+        save: i.save.handler(async ({ input: { revision: base, ...sent }, context, errors }) => {
+            await ensureChanges(context, sent.id);
+            const profile: AccessProfile = {
+                ...sent,
+                ...opt("areas", sent.areas === undefined ? undefined : accessFolders(sent.areas)),
+                ...opt("edit", Array.isArray(sent.edit) ? accessFolders(sent.edit) : sent.edit),
+            };
+            const refused = await refuseAccess(services, { access: profileAccess(profile), assistants: profile.assistants, by: context.identity?.email });
             if (refused !== undefined) {
                 throw new ORPCError("BAD_REQUEST", { message: refused });
             }
-            noteAudit({ target: input.id, details: { areas: input.areas ?? "all", agents: input.agents ?? "run" } });
-            await services.accessProfiles.upsert(input);
-            return { ok: true as const, holders: await rewriteHolders(services, input) };
+            const revision = await services.accessProfiles.upsertAt(profile, base).catch(staleAs(errors.CONFLICT, AccessProfileSchema));
+            noteAudit({ target: profile.id, details: { areas: profile.areas ?? "all", agents: profile.agents ?? "run" } });
+            return { ok: true as const, revision, holders: await settleHolders(services, profile.id) };
+        }),
+        hold: i.hold.handler(async ({ input: { role, profile: id }, context }) => {
+            const left = (await services.accessProfiles.list()).filter((profile) => profile.origin === "sandbox" && profile.roles?.includes(role) === true);
+            // Asked about the ones it leaves too, and with nothing to leave or join, still of whoever may change any.
+            for (const changed of new Set([id ?? "", ...left.map((profile) => profile.id)])) {
+                await ensureChanges(context, changed);
+            }
+            if (id !== undefined && (await services.accessProfiles.get(id)) === undefined) {
+                throw new ORPCError("BAD_REQUEST", { message: `no such shared access: ${id}` });
+            }
+            await services.accessProfiles.holdRole(role, id);
+            noteAudit({ target: id ?? "none", details: { role, from: left.map((profile) => profile.id) } });
+            return { ok: true as const };
         }),
         remove: i.remove.handler(async ({ input, context }) => {
-            await refuseUnlessPeople(services, context, input.id);
-            await refuseOrgProfile(services, input.id);
+            await ensureChanges(context, input.id);
             // Named holders, not a count: every name here is one the owner may already read on the Access page. A role
             // it lists counts too: taking the profile away would widen every conversation wearing that role.
-            const [members, held, profile, cards] = await Promise.all([
-                services.members.list(),
-                services.services.list(),
-                services.accessProfiles.get(input.id),
-                services.roles.list(),
-            ]);
-            const holders = [
-                ...members.filter((member) => member.profile === input.id).map((member) => member.email),
-                ...held.filter((service) => service.profile === input.id).map((service) => `the service "${service.label ?? service.id}"`),
-                ...cards.filter((card) => profile?.roles?.includes(card.id) === true).map((card) => `the role "${card.label ?? card.id}"`),
-            ];
+            const holders = ((await holdersOf(services)).get(input.id) ?? []).map(({ kind, name }) => HOLDER_WORDS[kind](name));
             if (holders.length > 0) {
                 throw new ORPCError("CONFLICT", { message: `still held by ${holders.join(", ")}; move them off it first` });
             }

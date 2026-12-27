@@ -12,13 +12,12 @@ import { askInStream } from "../../../guard/ask-person.js";
 import type { PersonAsker } from "../../../guard/command-guard.js";
 import { outcomeOf, permissionAnswered } from "../../../conversations/asks/ask-calls.js";
 import { opt } from "../../../opt.js";
-import { memoryConversationGrants } from "../../../roles/conversation-grants.js";
+import { memoryGrants } from "../../../grants/grants.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
 import type { ProjectInstall } from "../agent-installs.js";
 import {
     consultProjectInstall,
     detachMirrors,
-    installGrantsOf,
     installRootOf,
     type InstallPlacement,
     PROJECT_INSTALL_RULE,
@@ -47,15 +46,16 @@ const planOf = (tree: string, over: Partial<IsolationPlan> = {}): IsolationPlan 
 
 const cards = parkedCards(memoryFleet().conversations);
 
-// The conversation's kept grants, in memory: the same store the daemon keeps under the auth root.
-const grantsStore = memoryConversationGrants();
+// The yeses kept, in memory, and one conversation's to its installs as a turn reads it (agent/run/turn/turn-safety.ts).
+const ledger = memoryGrants();
+const installsOf = (conversationId: string) => ({ has: async () => (await ledger.find({ kind: "install", conversationId })) !== undefined });
 
 const gateOf = (placement: InstallPlacement, over: Partial<ProjectInstallGate> = {}): ProjectInstallGate => ({
     placement,
     root: WORKSPACE_ROOT,
     mode: "automatic",
     canInstall: true,
-    grants: installGrantsOf(grantsStore, `c-${Math.random().toString(36).slice(2)}`),
+    grants: installsOf(`c-${Math.random().toString(36).slice(2)}`),
     rule: PROJECT_INSTALL_RULE,
     ...over,
 });
@@ -66,7 +66,7 @@ const askingIn =
     (question) =>
         askInStream(cards, { ...question, conversationId, wait: {} }, (asked, given, by) =>
             permissionAnswered(
-                unstubbed<Parameters<typeof permissionAnswered>[0]>("services", { conversationGrants: grantsStore }),
+                unstubbed<Parameters<typeof permissionAnswered>[0]>("services", { grants: ledger }),
                 asked,
                 outcomeOf(given, by),
                 conversationId,
@@ -222,7 +222,7 @@ describe("the owner's setting", () => {
     });
 
     test("allowing for the conversation is kept, and stops the asking for its later installs", async () => {
-        const gate = gateOf(shared, { mode: "ask", grants: installGrantsOf(grantsStore, "c-always") });
+        const gate = gateOf(shared, { mode: "ask", grants: installsOf("c-always") });
         const first = run("pnpm add zod", ROOT_INSTALL, gate, askingIn("c-always"));
         await settled();
         expect(answer(first.events, "always")).toBe("settled");

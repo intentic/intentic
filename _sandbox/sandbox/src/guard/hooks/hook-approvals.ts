@@ -6,44 +6,21 @@ import {
     HookPluginSchema,
     type HookRequests,
     HookScriptSchema,
-    type SettingsHook,
     SettingsHookSchema,
 } from "@intentic/sandbox-contract/schemas/approvals";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { z } from "zod";
+import { grantId, grantsAt } from "../../grants/grants.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { at, mapValue } from "../../store/evolution/conversions.js";
 import { defineDocument } from "../../store/evolution/documents.js";
-import { openApprovalLedger, openDocument } from "../../store/open-document.js";
+import { openDocument } from "../../store/open-document.js";
 import type { ModuleReader } from "./plugin-modules.js";
 import { type HookPlace, type HookSet, settingsHookSet } from "./settings-hooks.js";
 import { GUARDRAILS_APPROVER } from "@intentic/sandbox-contract/schemas/standing-grants";
-import { opt } from "../../opt.js";
 
-/* The owner's yes to a set of Claude Code hooks (settings-hooks.ts), pinned by its digest, and the sets turns found still
- * waiting for one. Both files sit under the history root: an agent writes the hooks, so their approval must live where no
- * workspace write reaches. A ledger this build cannot read approves nothing. */
-
-const LedgerSchema = z.object({
-    approved: z.record(
-        z.string(),
-        z.object({
-            approvedAt: z.number(),
-            hooks: z.array(SettingsHookSchema),
-            // Added 2026-12-02, optional: who approved it when it was not the owner's own press (GUARDRAILS_APPROVER).
-            by: z.string().optional(),
-        }),
-    ),
-});
-
-export const hookApprovalsDocument = defineDocument({
-    root: "history",
-    path: "hook-approvals.json",
-    // The owner's yes to a workspace's hooks, pinned to their bytes: a trust decision the target's owner makes again.
-    portability: "identity",
-    note: "Approve the workspace's Claude Code hooks again from Approvals.",
-    schema: LedgerSchema,
-});
+/* The owner's yes to a set of Claude Code hooks (settings-hooks.ts), pinned by its digest in the ledger (grants/grants.ts),
+ * and the sets turns found still waiting for one, kept here. A set changed in any way is another digest, unapproved. */
 
 const StoredRequestSchema = z.object({
     seenAt: z.number(),
@@ -71,14 +48,11 @@ export const hookRequestsDocument = defineDocument({
 // Newest kept: an older set nobody answered is one the workspace has since moved past.
 const REQUESTS_KEPT = 20;
 
-// Keyed by the set's digest, which is the whole pin: a set changed in any way is a new key, unapproved.
-const ledgerOf = (historyRoot: string) => openApprovalLedger(hookApprovalsDocument, join(historyRoot, hookApprovalsDocument.path));
-
 // Every handle on one path shares its write queue (queueOnFile), so a handle per call is enough.
 const requestsOf = (historyRoot: string) =>
     openDocument(hookRequestsDocument, join(historyRoot, hookRequestsDocument.path), { fallback: (): Requests => ({ requests: {} }) });
 
-const approved = async (historyRoot: string, digest: string): Promise<boolean> => (await ledgerOf(historyRoot).read()).approved[digest] !== undefined;
+const approved = async (historyRoot: string, digest: string): Promise<boolean> => (await grantsAt(historyRoot).find({ kind: "hook-set", what: digest })) !== undefined;
 
 // The set's plugins as the card lists them, each module with what Claude Code reads it to do. A reader that fails says
 // so on the card and holds nothing up.
@@ -136,9 +110,10 @@ export interface HookGate {
 
 // The owner's guardrails approving a set a turn found (`capabilities.extensions` allowed):
 // pinned at once in the same ledger, recorded as theirs, so it stands among the yeses the owner can take back. Never a set
-// the owner dismissed, which stays off as they left it. Whether it was approved.
+// the owner dismissed, which stays off as they left it. Whether it was approved: a ledger that cannot be written approves
+// nothing, and the turn goes on with its hooks off.
 const approveUnasked = async (historyRoot: string, digest: string, now: number): Promise<boolean> =>
-    (await requestsOf(historyRoot).read()).requests[digest]?.dismissed !== true && approveHookSet(historyRoot, digest, now, GUARDRAILS_APPROVER);
+    (await requestsOf(historyRoot).read()).requests[digest]?.dismissed !== true && (await approveHookSet(historyRoot, digest, now, GUARDRAILS_APPROVER).catch(() => false));
 
 // `unasked`: the owner's guardrails answer for the set in place of the owner's press (capabilities.extensions allowed).
 export const gateSettingsHooks = async (
@@ -179,27 +154,13 @@ export const HOOKS_HELD_NOTE: TurnNote = {
 
 // The owner's list: unanswered sets newest first, dismissed ones after them, none the ledger already approves.
 export const hookRequests = async (historyRoot: string): Promise<HookRequests> => {
-    const [stored, ledger] = await Promise.all([requestsOf(historyRoot).read(), ledgerOf(historyRoot).read()]);
+    const [stored, ledger] = await Promise.all([requestsOf(historyRoot).read(), grantsAt(historyRoot).read()]);
+    const standing = new Set(ledger.grants.flatMap((grant) => (grant.kind === "hook-set" ? [grant.what] : [])));
     const requests = Object.entries(stored.requests)
-        .filter(([digest]) => ledger.approved[digest] === undefined)
+        .filter(([digest]) => !standing.has(digest))
         .map(([digest, request]) => ({ digest, ...request }))
         .toSorted((left, right) => Number(left.dismissed ?? false) - Number(right.dismissed ?? false) || right.seenAt - left.seenAt);
     return { requests, ...(ledger.unreadable ? { ledgerUnreadable: true } : {}) };
-};
-
-// The sets the owner approved and that still stand, newest first, for the list where a yes is taken back (the Access tab's
-// Sandbox-wide permissions). An unreadable ledger approves nothing, so it reads as no sets, and `unreadable` says why.
-export const approvedHookSets = async (
-    historyRoot: string,
-): Promise<{
-    readonly sets: readonly { readonly digest: string; readonly approvedAt: number; readonly hooks: readonly SettingsHook[]; readonly by?: string }[];
-    readonly unreadable: boolean;
-}> => {
-    const { approved: pins, unreadable } = await ledgerOf(historyRoot).read();
-    const sets = Object.entries(pins)
-        .map(([digest, pin]) => ({ digest, approvedAt: pin.approvedAt, hooks: pin.hooks, ...opt("by", pin.by) }))
-        .toSorted((left, right) => right.approvedAt - left.approvedAt);
-    return { sets, unreadable };
 };
 
 // Takes the approval back: from the next turn this exact set is held off again, filed dismissed, so neither a card nor
@@ -207,12 +168,10 @@ export const approvedHookSets = async (
 // (2026-12-02, the guardrails audit) Filed as waiting instead, Comfort approved it again at the next turn that found it.
 // Whether there was a set approved by that digest to take back.
 export const revokeHookSet = async (historyRoot: string, digest: string, now = Date.now()): Promise<boolean> => {
-    const { approved: pins } = await ledgerOf(historyRoot).read();
-    const pin = Object.hasOwn(pins, digest) ? pins[digest] : undefined;
-    if (pin === undefined) {
+    const pin = await grantsAt(historyRoot).revoke(grantId({ kind: "hook-set", what: digest }));
+    if (pin?.kind !== "hook-set") {
         return false;
     }
-    await ledgerOf(historyRoot).update((current) => Object.fromEntries(Object.entries(current).filter(([pinned]) => pinned !== digest)));
     // Approving it took its request away, so the pin's commands stand in for one; the card lists those alone.
     await requestsOf(historyRoot).update((current) => {
         const request = (Object.hasOwn(current.requests, digest) ? current.requests[digest] : undefined) ?? {
@@ -222,7 +181,7 @@ export const revokeHookSet = async (historyRoot: string, digest: string, now = D
         };
         return { requests: { ...current.requests, [digest]: { ...request, dismissed: true } } };
     });
-    publishRuntimeChange("approvals", "grants");
+    publishRuntimeChange("approvals");
     return true;
 };
 
@@ -233,10 +192,9 @@ export const approveHookSet = async (historyRoot: string, digest: string, now = 
     if (request === undefined) {
         return false;
     }
-    await ledgerOf(historyRoot).update((pins) => ({ ...pins, [digest]: { approvedAt: now, hooks: request.hooks, ...opt("by", by) } }));
+    await grantsAt(historyRoot).give({ kind: "hook-set", what: digest, hooks: request.hooks, at: now, by });
     await requestsOf(historyRoot).update(({ requests: { [digest]: _approved, ...rest } }) => ({ requests: rest }));
-    // The set now stands among the yeses the owner can take back as well.
-    publishRuntimeChange("approvals", "grants");
+    publishRuntimeChange("approvals");
     return true;
 };
 

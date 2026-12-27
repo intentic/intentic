@@ -1,8 +1,7 @@
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { DELEGATE_TOOL_NAMES, READ_TOOL_NAMES, SHELL_TOOL_NAMES, WEB_TOOL_NAMES, WRITE_TOOL_NAMES } from "../rules/tool-vocabulary.js";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
-import { type Fence, fenceIntersection } from "@intentic/sandbox-contract/policy/fence-paths";
+import { accessFence, type Fence, fenceIntersection } from "@intentic/sandbox-contract/policy/fence-paths";
 import { isSignedInAccount, roleAllowsCapability } from "@intentic/sandbox-contract/policy/role-capability";
 import {
     type BuiltInRoleId,
@@ -17,7 +16,6 @@ import {
 } from "@intentic/sandbox-contract/schemas/roles";
 import type { SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
 import { capPowers, ceilingLimits, type ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
-import { foldersOf } from "../areas/areas-store.js";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { VISITOR_CHAT_GUIDANCE } from "./visitor-chat.js";
 
@@ -27,7 +25,7 @@ import { VISITOR_CHAT_GUIDANCE } from "./visitor-chat.js";
 // unknown card denies both accounts and tools, rather than assuming a safe default.
 // What else a turn wearing it may reach is access: the access profiles listing the card join the principal chain
 // (access/principal-chain.ts), so its shelves come from the ceiling (capRole below), its connections from the
-// credential reach, and its folders from those profiles' areas (roleFence below). No card answer lifts any of them.
+// credential reach, and its folders from those profiles (roleFence below). No card answer lifts any of them.
 
 // Why a turn got the accounts and powers it did; feeds the log line and surfaces explaining a blocked tool.
 export type RoleReason =
@@ -51,7 +49,7 @@ export interface TurnRole {
     readonly powers: RolePowers;
     // Where the turn works, when the role says. Absent means the surface's own answer, unchanged.
     readonly workspace: RoleWorkspace | undefined;
-    // Folders this turn's file tools may touch, already the tighter of the areas its role's access fences it to and the
+    // Folders this turn's file tools may touch, already the tighter of the folders its role's access fences it to and the
     // fence the conversation inherited from whoever started it. Undefined is the whole workspace.
     // Resolved here rather than at each surface, so no caller can enforce one of the two halves and miss the other.
     readonly fence: Fence;
@@ -72,16 +70,15 @@ export interface TurnRoleInput {
 }
 
 /**
- * The folders the access profiles listing a card fence it to: each profile's areas, held together. Undefined when no
- * profile listing it names areas, which is the whole workspace; a profile naming none of the areas that exist fences it
- * to nothing.
+ * The folders the access profiles listing a card fence it to: each profile's own, held together. Undefined when no
+ * profile listing it names any, which is the whole workspace; a profile naming an empty list fences it to nothing.
  */
-export const roleFence = (id: string | undefined, profiles: readonly Pick<AccessProfile, "areas" | "roles">[], areas: readonly Area[]): Fence =>
+export const roleFence = (id: string | undefined, profiles: readonly Pick<AccessProfile, "areas" | "roles">[]): Fence =>
     id === undefined || isBuiltInRole(id)
         ? undefined
         : profiles
               .filter((profile) => profile.roles?.includes(id) === true && profile.areas !== undefined)
-              .reduce<Fence>((fence, profile) => fenceIntersection(fence, foldersOf(areas, profile.areas)), undefined);
+              .reduce<Fence>((fence, profile) => fenceIntersection(fence, accessFence(profile.areas)), undefined);
 
 // Every shelf open, what both built-ins get, and the shape every caller can read without a fallback.
 const FULL: RolePowers = RolePowersSchema.parse({});
@@ -123,7 +120,7 @@ export const turnRole = ({ roles, actsAs, unattended, fence, roleFence: held }: 
         allows: (capability) => roleAllowsCapability(capability, role.capabilities),
         powers: FULL,
         workspace: role.workspace,
-        // The role's access narrows the conversation's fence, never widens it: an area its starter cannot see drops
+        // The role's access narrows the conversation's fence, never widens it: a folder its starter cannot see drops
         // out here rather than opening.
         fence: fenceIntersection(fence, held),
         reason: "role",

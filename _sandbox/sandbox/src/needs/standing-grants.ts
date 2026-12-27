@@ -1,172 +1,112 @@
 import { oneLine } from "@intentic/base/one-line";
-import {
-    type ConversationGrantRevoke,
-    type GrantRevoke,
-    OWNER_GRANT_KINDS,
-    type OwnerGrant,
-    type OwnerGrantKind,
-    type OwnerGrantRevoke,
-    type StackSecretsRevoke,
-    type StandingGrants,
-} from "@intentic/sandbox-contract/schemas/standing-grants";
+import { powerSentenceNow } from "@intentic/extension-manifest";
 import type { SettingsHook } from "@intentic/sandbox-contract/schemas/approvals";
+import { type GrantRevoke, OWNER_GRANT_KINDS, type StandingGrant, StandingGrantSchema, type StandingGrants } from "@intentic/sandbox-contract/schemas/standing-grants";
+import { conversationOf, type Grant, type Grants, grantId } from "../grants/grants.js";
 import { opt } from "../opt.js";
-import { approvedExtensions } from "../capabilities/extension-inventory/extension-approvals.js";
-import { approvedHookSets, revokeHookSet } from "../guard/hooks/hook-approvals.js";
-import type { ConversationGrants } from "../roles/conversation-grants.js";
-import type { OwnerGrants } from "../roles/owner-grants.js";
-import type { CredentialGrants } from "../secrets/credential-grants.js";
-import type { StackGrantsStore } from "../secrets/stack-grants/stack-grants.js";
-import { publishRuntimeChange } from "../seams/runtime-feed.js";
+import { stackGrantOf } from "../secrets/stack-grants/stack-grants.js";
 
-// The yeses still standing: what a grant need's "Allow for this conversation" widened, and
-// which gated credentials a release need let through, and whether its installs run unasked, by conversation, where a
-// person reviews and takes them back. A grant is read as a turn is planned and a release mounts at the next turn; the
-// install grant is read at each install, so taking it back asks again from the next one. A credential gateway rule's pass
-// is read as each request arrives, so taking it back asks again at the next one.
-//
-// Beside them, the yeses that name no conversation (`ownerWide`), each kept off the workspace where no agent writes: a
-// command policy line allowed with Always (roles/owner-grants.ts), a Claude Code hook set the owner approved by its
-// digest (guard/hooks/hook-approvals.ts) and a workspace extension they approved for the powers it declared
-// (capabilities/extension-inventory/extension-approvals.ts). One list reads all three and one door takes any of them back. A policy line goes
-// from the next turn's judge; a hook set is unapproved from the next turn, which asks again; an extension goes back to
-// waiting for a yes, with its processes stopped, its files and settings left where they are. The secrets a managed stack
-// may receive (the Deployments board's Grant, or a card's) are listed with them; its next deploy is refused once taken back. A hook set or an extension
-// the owner's guardrails approved (`capabilities.extensions` allowed) is listed the same way, marked `by: "guardrails"`.
+// The yeses still standing (grants/grants.ts), as a person reviews them and takes them back. A release mounts at the
+// conversation's next turn; every other yes of a conversation is read as the next request arrives, so taking it back asks
+// again there. Of the sandbox's own, a policy line goes from the next turn's judge, a hook set is unapproved from the next
+// turn, an extension goes back to waiting for its yes with its processes stopped and its files and settings left where they
+// are, and a stack's next deploy is refused.
 
-// The owner's yes to hook sets and workspace extensions, pinned by digest under the history volume where no workspace
-// write reaches, and how each is taken back. A seam of its own so a suite stands the list up without a volume.
-export interface OwnerApprovals {
-    readonly hookSets: () => Promise<Awaited<ReturnType<typeof approvedHookSets>>>;
-    // Whether there was a set approved by that digest to take back.
+export interface StandingGrantsDeps {
+    readonly grants: Pick<Grants, "read" | "revoke">;
+    // These two have more to undo than the record: a set is filed dismissed (guard/hooks/hook-approvals.ts), an extension's
+    // processes stop (extensions/extension-removal.ts). Whether there was one to take back.
     readonly revokeHookSet: (digest: string) => Promise<boolean>;
-    readonly extensions: () => Promise<Awaited<ReturnType<typeof approvedExtensions>>>;
-    // Takes an approved workspace extension back to waiting for its yes (extensions/extension-removal.ts), converging what
-    // runs from it; whether there was an approval to take back.
     readonly revokeExtension: (id: string) => Promise<boolean>;
 }
 
-export const ownerApprovals = (historyRoot: string, revokeExtension: OwnerApprovals["revokeExtension"]): OwnerApprovals => ({
-    hookSets: () => approvedHookSets(historyRoot),
-    revokeHookSet: (digest) => revokeHookSet(historyRoot, digest),
-    extensions: () => approvedExtensions(historyRoot),
-    revokeExtension,
-});
+// The owner's sites for agents in their browser are theirs alone, below this list's floor: the page that draws them reads
+// and changes them through their own route (browser/tools/apps/screen-browser.routes.ts).
+type Listed = Exclude<Grant, { readonly kind: "screen-browser" }>;
 
-export interface StandingGrantsDeps {
-    readonly conversationGrants: ConversationGrants;
-    readonly credentialGrants: CredentialGrants;
-    readonly ownerGrants: OwnerGrants;
-    readonly approvals: OwnerApprovals;
-    // Which secrets each managed stack may receive (secrets/stack-grants/stack-grants.ts).
-    readonly stackGrants: Pick<StackGrantsStore, "list" | "revoke">;
-}
-
-type StandingConversation = StandingGrants["conversations"][number];
-
-const lastChange = (conversation: StandingConversation): number =>
-    Math.max(conversation.updatedAt ?? 0, ...conversation.releases.map((release) => release.at));
+const listed = async ({ grants }: Pick<StandingGrantsDeps, "grants">, visible: (conversationId: string) => boolean): Promise<{ readonly yeses: readonly Listed[]; readonly unreadable: boolean }> => {
+    const read = await grants.read();
+    const yeses = read.grants.filter((grant): grant is Listed => {
+        const conversationId = conversationOf(grant);
+        return grant.kind !== "screen-browser" && (conversationId === undefined || visible(conversationId));
+    });
+    return { yeses: yeses.toSorted((left, right) => right.at - left.at), unreadable: read.unreadable };
+};
 
 // A hook in the daemon's words for a row that holds many: when it runs, which tools it is limited to, and what it runs.
 const hookSaid = (hook: SettingsHook): string =>
     oneLine(`${hook.event}${hook.matcher === undefined ? `` : ` (${hook.matcher})`}: ${hook.run}`, 160);
 
-// Every yes that names no conversation, newest first, and which of the three records this build could not read (none of
-// that kind stands until it is fixed).
-const ownerWideOf = async ({ ownerGrants, approvals }: StandingGrantsDeps): Promise<Pick<StandingGrants, "ownerWide" | "unreadable">> => {
-    const [policy, hookSets, extensions] = await Promise.all([ownerGrants.read(), approvals.hookSets(), approvals.extensions()]);
-    const grants: OwnerGrant[] = [
-        ...policy.commandPolicy.map((grant): OwnerGrant => ({ kind: `command-policy`, line: grant.line, at: grant.at, ...opt("by", grant.by) })),
-        ...hookSets.sets.map((set): OwnerGrant => ({ kind: `hook-set`, digest: set.digest, hooks: set.hooks.map(hookSaid), at: set.approvedAt, ...opt("by", set.by) })),
-        ...extensions.extensions.map(
-            (extension): OwnerGrant => ({ kind: `extension`, id: extension.id, powers: [...extension.powers], at: extension.approvedAt, ...opt("by", extension.by) }),
-        ),
-    ];
-    const unreadable: OwnerGrantKind[] = [
-        ...(policy.unreadable ? [`command-policy` as const] : []),
-        ...(hookSets.unreadable ? [`hook-set` as const] : []),
-        ...(extensions.unreadable ? [`extension` as const] : []),
-    ];
-    return { ownerWide: grants.toSorted((left, right) => right.at - left.at), unreadable };
+// Everything a yes to many reaches. A power reads as the approval card said it, or as today where it has since been given
+// words of its own.
+const coversOf = (grant: Listed): string[] | undefined => {
+    switch (grant.kind) {
+        case "hook-set":
+            return grant.hooks.map(hookSaid);
+        case "extension":
+            return Object.entries(grant.powers).map(([key, kept]) => powerSentenceNow(key, kept));
+        case "stack":
+            return grant.secrets;
+        default:
+            return undefined;
+    }
 };
 
-export const standingGrants = async (deps: StandingGrantsDeps): Promise<StandingGrants> => {
-    const { conversationGrants, credentialGrants } = deps;
-    const grants = await conversationGrants.all();
-    const releases = credentialGrants.all();
-    const ids = new Set([...Object.keys(grants), ...releases.map((release) => release.conversationId)]);
-    const conversations = [...ids].map((conversationId): StandingConversation => {
-        const grant = grants[conversationId];
+const shown = (grant: Listed): StandingGrant => StandingGrantSchema.parse({ ...grant, covers: coversOf(grant) });
+
+// The same yeses as an editor from before `grants` reads them.
+const asBefore = (yeses: readonly Listed[]): Pick<StandingGrants, "conversations" | "ownerWide" | "stacks"> => ({
+    conversations: [...new Set(yeses.flatMap((grant) => conversationOf(grant) ?? []))].map((conversationId) => {
+        const own = yeses.filter((grant) => conversationOf(grant) === conversationId);
+        const named = (kind: "secret" | "tool") => own.flatMap((grant) => (grant.kind === kind ? [grant.what] : []));
+        const last = own.find((grant) => grant.kind !== "release");
         return {
             conversationId,
-            installs: grant?.installs === true,
-            secrets: [...(grant?.secrets ?? [])],
-            tools: [...(grant?.tools ?? [])],
-            everything: grant?.everything === true,
-            autoApprove: grant?.autoApprove === true,
-            rules: (grant?.rules ?? []).map((pass) => ({ ...pass })),
-            ...opt("by", grant?.by),
-            ...opt("updatedAt", grant?.updatedAt),
-            releases: releases
-                .filter((release) => release.conversationId === conversationId)
-                .map(({ subject, grant: released }) => ({ subject, approvedBy: released.approvedBy, at: released.at })),
+            installs: own.some((grant) => grant.kind === "install"),
+            secrets: named("secret"),
+            tools: named("tool"),
+            everything: own.some((grant) => grant.kind === "everything"),
+            autoApprove: own.some((grant) => grant.kind === "auto-approve"),
+            rules: own.flatMap((grant) => (grant.kind === "rule" ? [{ capability: grant.capability, rule: grant.what, said: grant.said }] : [])),
+            ...opt("by", last?.by),
+            ...opt("updatedAt", last?.at),
+            releases: own.flatMap((grant) => (grant.kind === "release" ? [{ subject: grant.what, approvedBy: grant.by, at: grant.at }] : [])),
         };
-    });
-    // a record that cannot be read leaves the stacks out rather than claiming none is granted; a deploy refuses on it by itself, in words
-    const stacks = await deps.stackGrants.list().catch(() => undefined);
-    // The most recently widened first: the one a person just allowed is the one they came to check.
-    return {
-        conversations: conversations.sort((left, right) => lastChange(right) - lastChange(left)),
-        ...(await ownerWideOf(deps)),
-        ...opt("stacks", stacks?.toSorted((left, right) => right.grantedAt.localeCompare(left.grantedAt))),
-    };
+    }),
+    ownerWide: yeses.flatMap((grant): StandingGrants["ownerWide"] => {
+        const given = { at: grant.at, ...opt("by", grant.by) };
+        switch (grant.kind) {
+            case "command-policy":
+                return [{ kind: grant.kind, line: grant.what, ...given }];
+            case "hook-set":
+                return [{ kind: grant.kind, digest: grant.what, hooks: coversOf(grant) ?? [], ...given }];
+            case "extension":
+                return [{ kind: grant.kind, id: grant.what, powers: coversOf(grant) ?? [], ...given }];
+            default:
+                return [];
+        }
+    }),
+    stacks: yeses.flatMap((grant) => (grant.kind === "stack" ? [stackGrantOf(grant)] : [])),
+});
+
+/** Every yes standing, newest first, but those of conversations this reader may not see. */
+export const standingGrants = async (deps: Pick<StandingGrantsDeps, "grants">, visible: (conversationId: string) => boolean): Promise<StandingGrants> => {
+    const { yeses, unreadable } = await listed(deps, visible);
+    return { grants: yeses.map(shown), ...asBefore(yeses), unreadable: unreadable ? [...OWNER_GRANT_KINDS] : [] };
 };
 
-const OWNER_KINDS: ReadonlySet<string> = new Set([...OWNER_GRANT_KINDS, "stack"]);
-
-// A conversation's yes carries its conversation; an owner-wide one names none, so its kind is how the two tell apart.
-export const isOwnerRevoke = (input: GrantRevoke): input is OwnerGrantRevoke | StackSecretsRevoke => OWNER_KINDS.has(input.kind);
-
-const revokeOwnerWide = async ({ ownerGrants, approvals, stackGrants }: StandingGrantsDeps, input: OwnerGrantRevoke | StackSecretsRevoke): Promise<boolean> => {
-    if (input.kind === `stack`) {
-        return stackGrants.revoke(input);
+/** Takes one of the yeses this reader is shown back; whether there was one. */
+export const revokeGrant = async (deps: StandingGrantsDeps, input: GrantRevoke, visible: (conversationId: string) => boolean): Promise<boolean> => {
+    const id = "id" in input ? input.id : grantId(input);
+    const grant = (await listed(deps, visible)).yeses.find((yes) => yes.id === id);
+    switch (grant?.kind) {
+        case undefined:
+            return false;
+        case "hook-set":
+            return deps.revokeHookSet(grant.what);
+        case "extension":
+            return deps.revokeExtension(grant.what);
+        default:
+            return (await deps.grants.revoke(id)) !== undefined;
     }
-    if (input.kind === `command-policy`) {
-        return ownerGrants.revokeCommandPolicy(input.what);
-    }
-    if (input.kind === `hook-set`) {
-        return approvals.revokeHookSet(input.what);
-    }
-    return approvals.revokeExtension(input.what);
-};
-
-const revokeConversationGrant = async ({ conversationGrants, credentialGrants }: StandingGrantsDeps, input: ConversationGrantRevoke): Promise<boolean> => {
-    if (input.kind === "release") {
-        return credentialGrants.revoke(input.conversationId, input.what);
-    }
-    if (input.kind === "install") {
-        return conversationGrants.revokeInstalls(input.conversationId);
-    }
-    if (input.kind === "everything") {
-        return conversationGrants.revokeEverything(input.conversationId);
-    }
-    if (input.kind === "auto-approve") {
-        return conversationGrants.unmarkAutoApprove(input.conversationId);
-    }
-    if (input.kind === "rule") {
-        // A rule's identity is its content, which two capabilities may share: without the capability there is no telling
-        // whose pass to take back, so nothing is.
-        return input.capability === undefined ? false : conversationGrants.revokeRule(input.conversationId, input.capability, input.what);
-    }
-    return conversationGrants.revoke(input.conversationId, { subject: input.kind, what: input.what });
-};
-
-// Whether there was one to take back.
-export const revokeGrant = (deps: StandingGrantsDeps, input: GrantRevoke): Promise<boolean> =>
-    isOwnerRevoke(input) ? revokeOwnerWide(deps, input) : revokeConversationGrant(deps, input);
-
-// Tells the editor's Allowed list to read again: a yes written by a card mid-turn, or a purge, moves no need, and the auth
-// root it is kept under is watched by no file push. One frame for the whole list, so which conversation moved is not asked.
-export const grantsChanged = (): void => {
-    publishRuntimeChange("grants");
 };

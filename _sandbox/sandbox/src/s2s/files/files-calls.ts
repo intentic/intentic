@@ -3,7 +3,6 @@ import { serialLock } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { fenceIntersection, foldPath } from "@intentic/sandbox-contract/policy/fence-paths";
 import { includeGlobs } from "@intentic/sandbox-contract/policy/search-globs";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { AuditActor, AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import {
     S2S_FILES_BYTES_MAX,
@@ -27,7 +26,7 @@ import { applyWrite, type Current, planWrite } from "./files-write.js";
 /* WHAT A CONTACT'S `files.*` CALLS ANSWER (2026-12-14), the sharing side, registered on the calls door, which has
  * already checked the session, the `files` grant and, for a person-scoped contact, that person on the roster above the
  * read floor. Every call works out the contact's reach afresh (files-reach.ts: the grant as it stands, the person's
- * areas as they stand), so a grant narrowed or an area edited holds from the very next call:
+ * folders as they stand), so a grant narrowed or an access edited holds from the very next call:
  * - `files.list`: every file under the readable folders, with its size and hash (files-listing.ts);
  * - `files.read`: files' bytes in order, up to S2S_FILES_BYTES_MAX an answer, each path checked first;
  * - `files.search`: this sandbox's own text search, its scope the readable folders that really lie where they say;
@@ -39,7 +38,6 @@ const SEARCH_PAGE = { hits: 200, files: 100 } as const;
 
 export interface FilesCallDeps {
     readonly root: string;
-    readonly areas: () => Promise<readonly Area[]>;
     readonly listing: ListingDeps;
     readonly textSearch: Pick<TextSearch, "find">;
     // Into the workspace's trash: a delete a person here can take back.
@@ -120,13 +118,13 @@ const auditWrite = (deps: FilesCallDeps, caller: CallCaller, input: S2sFilesWrit
     });
 };
 
-const reachFor = async (deps: FilesCallDeps, caller: CallCaller): Promise<FilesReach> => {
+const reachFor = (caller: CallCaller): FilesReach => {
     const grant = caller.row.grants.files;
-    return grant === undefined ? NOTHING : reachOf(grant, caller.row.scope, await deps.areas(), caller.person);
+    return grant === undefined ? NOTHING : reachOf(grant, caller.row.scope, caller.person);
 };
 
 const list = async (deps: FilesCallDeps, caller: CallCaller, signal: AbortSignal): Promise<S2sCallAnswer> => {
-    const reach = await reachFor(deps, caller);
+    const reach = reachFor(caller);
     const listed = await listShared(deps.listing, reach.read, signal);
     return { status: 200, body: { folders: reach.read, writable: reach.write, files: listed.files, truncated: listed.truncated } };
 };
@@ -156,7 +154,7 @@ const locateReads = async (deps: FilesCallDeps, reads: S2sFilesReadInput["reads"
 };
 
 const read = async (deps: FilesCallDeps, input: S2sFilesReadInput, caller: CallCaller): Promise<S2sCallAnswer> => {
-    const located = await locateReads(deps, input.reads, (await reachFor(deps, caller)).read);
+    const located = await locateReads(deps, input.reads, (reachFor(caller)).read);
     if ("status" in located) {
         return located;
     }
@@ -178,7 +176,7 @@ const read = async (deps: FilesCallDeps, input: S2sFilesReadInput, caller: CallC
 };
 
 const search = async (deps: FilesCallDeps, input: S2sFilesSearchInput, caller: CallCaller, signal: AbortSignal): Promise<S2sCallAnswer> => {
-    const reach = await reachFor(deps, caller);
+    const reach = reachFor(caller);
     const folder = input.folder === undefined ? undefined : foldPath(input.folder);
     if (folder === undefined && input.folder !== undefined) {
         return refused(400, `${input.folder} is not a folder inside the workspace`);
@@ -212,7 +210,7 @@ const search = async (deps: FilesCallDeps, input: S2sFilesSearchInput, caller: C
 };
 
 const write = async (deps: FilesCallDeps, input: S2sFilesWriteInput, caller: CallCaller): Promise<S2sCallAnswer> => {
-    const reach = await reachFor(deps, caller);
+    const reach = reachFor(caller);
     if (reach.write.length === 0) {
         auditWrite(deps, caller, input, "refused", "read-only");
         return refused(403, "this sandbox lets you read these files, not change them");

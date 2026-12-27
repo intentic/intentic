@@ -781,6 +781,12 @@
       "since": "v1.469.0"
     }
   ],
+  "history:grants.json": [
+    {
+      "type": "{ at: number; by?: string; conversationId: string; id: string; kind: \"auto-approve\" | \"everything\" | \"install\"; what: \"\" } | { at: number; by?: string; conversationId: string; id: string; kind: \"secret\" | \"tool\"; what: string } | { at: number; by?: string; capability: string; conversationId: string; id: string; kind: \"rule\"; said: string; what: string } | { at: number; by: string; conversationId: string; id: string; kind: \"release\"; what: string } | { at: number; by?: string; id: string; kind: \"command-policy\"; what: string } | { at: number; by?: string; hooks: ({ declaredIn?: string; event: string; matcher?: string; plugin?: string; run: string; source: \"user\" | \"project\" | \"plugin\"; type: string })[]; id: string; kind: \"hook-set\"; what: string } | { at: number; by?: string; digest: string; id: string; kind: \"extension\"; powers: Record<string, string>; what: string } | { at: number; by?: string; device: string; id: string; kind: \"stack\"; repo: string; secrets: string[]; stack: string } | { access: { paused: boolean; sites: { addedAt: string; site: string }[] }; at: number; by?: string; id: string; kind: \"screen-browser\" }",
+      "since": "unreleased"
+    }
+  ],
   "history:hook-approvals.json": [
     {
       "type": "{ approved: Record<string, { approvedAt: number; hooks: ({ declaredIn?: string; event: string; matcher?: string; run: string; source: \"user\" | \"project\"; type: string })[] }> }",

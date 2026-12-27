@@ -1,10 +1,16 @@
-import { type AccessProfile, type AccessProfileEntry, type AccessProfileSaved, profileAccess } from "@intentic/sandbox-contract/schemas/access-profiles";
-import type { Service } from "@intentic/sandbox-contract/schemas/services";
-import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
-import { tierOf } from "@intentic/sandbox-contract/schemas/members";
 import type { InviteRecord } from "@intentic/api-contract";
-import type { AccessAsk, AccessRequest, AgentAccess, CredentialReach, EditScope, ManageRight } from "@intentic/sandbox-contract/schemas/members";
+import {
+    type AccessHolder,
+    type AccessProfile,
+    type AccessProfileEntry,
+    type AccessProfileSaved,
+    AccessProfileSchema,
+    profileAccess,
+} from "@intentic/sandbox-contract/schemas/access-profiles";
+import { type AccessAsk, type AccessRequest, type Member, type MemberGrant, tierOf } from "@intentic/sandbox-contract/schemas/members";
+import { type Service, ServiceSchema } from "@intentic/sandbox-contract/schemas/services";
 import type { GrantedTier } from "@intentic/sandbox-contract/schemas/shared";
+import { demoRoles } from "../daemon/extensions/roles";
 import { demoHomeOnly, demoManages, demoQuiet, demoTier } from "../mode";
 import { DEMO_USER } from "../world/account";
 
@@ -13,30 +19,9 @@ import { DEMO_USER } from "../world/account";
 // when the two agree. One store here, read by both seams (platform.ts, daemon.ts), is what keeps them agreeing
 // through a grant, a re-grade and a revoke.
 
-// The daemon's row: an area list only where it was granted, as the real store writes it (auth/auth.ts memberRow).
-// Absent areas are the whole workspace, which is what an unnarrowed grant means — and with it every assistant, since
-// which cards a person may wear is read off this fence rather than listed per person.
-export interface DemoGrant {
-    profile?: string;
-    tools?: ToolCeiling;
-    assistants?: string[];
-    email: string;
-    tier: GrantedTier;
-    areas?: string[];
-    // Whether they run agents and where they edit by hand; absent, what the tier meant (sandbox-contract memberAccess).
-    agents?: AgentAccess;
-    edit?: EditScope;
-    // Whether an emailed code opens the sandbox for them; absent is no, and a grant silent about it keeps the row's.
-    emailSignIn?: boolean;
-    // What their assistants may spend; absent is every connected account and secret, as on the real roster.
-    credentials?: CredentialReach;
-    // Which AI accounts their turns run on, keyed `provider:account`; absent is every one, as on the real roster.
-    aiAccounts?: string[];
-    // The parts of the sandbox they run besides their own work; absent is none, and a maintainer runs every one.
-    manages?: ManageRight[];
-}
-
-interface DemoMember extends DemoGrant {
+// The daemon's row, an answer only where it was granted, beside what the platform keeps of the invite. One holding a
+// shared access says what that access says now (`rowOf`), as the real store reads it (auth/members/member-row.ts).
+interface DemoMember extends Member {
     status: InviteRecord["status"];
     invitedAt: string;
 }
@@ -55,9 +40,9 @@ const readerRow = (tier: GrantedTier): DemoMember => {
     return row;
 };
 
-// Three states worth seeing at once: an accepted collaborator, a guest fenced to the one area Maya works in, and an
-// invite still out. A quiet recording (mode.ts `demoQuiet`) is the ordinary team without the fenced guest, whose row
-// carries a fence, an area chip and the role she talks to: a teammate and an invite are the whole of what sharing is.
+// Three states worth seeing at once: an accepted collaborator, a guest kept to the one folder Maya works in, and an
+// invite still out. A quiet recording (mode.ts `demoQuiet`) is the ordinary team without that guest, whose row
+// carries a folder and the role she talks to: a teammate and an invite are the whole of what sharing is.
 // Jo's assistants are held to the code host and the error tracker, and Jo's turns to the second Claude subscription: the
 // row says so in its line, and the panel opens on those ticked.
 const roster: DemoMember[] = [
@@ -65,12 +50,10 @@ const roster: DemoMember[] = [
         email: `jo@acme.dev`,
         profile: `engineering`,
         tier: `collaborator`,
-        credentials: { capabilities: [`github`, `sentry`], secrets: [`SENTRY_DSN`] },
-        aiAccounts: [`claude:acc_claude_demo_2`],
         status: `accepted`,
         invitedAt: ago(26),
     },
-    ...(demoQuiet() ? [] : [{ email: `sam@acme.dev`, tier: `guest` as const, areas: [`support`], status: `accepted` as const, invitedAt: ago(9) }]),
+    ...(demoQuiet() ? [] : [{ email: `sam@acme.dev`, tier: `guest` as const, areas: [`web/support/`], status: `accepted` as const, invitedAt: ago(9) }]),
     // Somebody with nothing here but a home conversation, whose agents run no commands: the one whose phone is managed
     // (fixture/phones/phoneRules.ts).
     ...(demoQuiet()
@@ -118,83 +101,58 @@ export const inviteRecords = (): InviteRecord[] =>
         return record;
     });
 
-/** The daemon's copy: the enforced grant, with the areas it is fenced to: the row without the platform's invite state,
- *  copied so a reader's edits never reach the store. */
-export const grants = (): DemoGrant[] => roster.map(({ status: _status, invitedAt: _invitedAt, ...grant }) => structuredClone(grant));
-
-// The answers a grant leaves on the row, as the real store writes them: sign-in kept when the grant is silent, and no
-// agents or edit answer on a maintainer, whose tier is every answer.
-const answersOf = (
-    tier: GrantedTier,
-    answers: { readonly agents?: AgentAccess | undefined; readonly edit?: EditScope | undefined; readonly emailSignIn?: boolean | undefined },
-    held: DemoMember | undefined,
-): Partial<Pick<DemoMember, "agents" | "edit" | "emailSignIn">> => {
-    const kept: Partial<Pick<DemoMember, "agents" | "edit" | "emailSignIn">> = {};
-    if (answers.emailSignIn ?? held?.emailSignIn === true) {
-        kept.emailSignIn = true;
-    }
-    if (tier === `maintainer`) {
-        return kept;
-    }
-    if (answers.agents !== undefined) {
-        kept.agents = answers.agents;
-    }
-    if (answers.edit !== undefined) {
-        kept.edit = answers.edit;
-    }
-    return kept;
+// A shared access as the answers of whoever holds it, which stand in place of any of their own.
+const answersOf = (profile: AccessProfile): Partial<Member> => {
+    const { agents, see, edit, lands } = profileAccess(profile);
+    return {
+        tier: tierOf(profileAccess(profile)),
+        agents,
+        areas: see === undefined ? undefined : [...see],
+        edit: edit === `none` ? undefined : edit === `all` ? edit : [...edit],
+        lands,
+        credentials: profile.credentials,
+        aiAccounts: profile.aiAccounts,
+        tools: profile.tools,
+        assistants: profile.assistants,
+    };
 };
 
-// Rights as a grant reads them: a list sets them, absent keeps the row's, and a maintainer stores none.
-const rightsOf = (tier: GrantedTier, asked: readonly ManageRight[] | undefined, held: DemoMember | undefined): Pick<DemoMember, "manages"> => {
-    const manages = tier === `maintainer` ? [] : (asked ?? held?.manages ?? []);
-    return manages.length === 0 ? {} : { manages: [...manages] };
-};
+/** The daemon's copy: the enforced access, copied so a reader's edits never reach the store. */
+export const grants = (): Member[] =>
+    roster.map(({ status: _status, invitedAt: _invitedAt, ...row }) => {
+        const profile = demoProfiles.find((entry) => entry.id === row.profile);
+        return structuredClone(profile === undefined ? row : { ...row, ...answersOf(profile) });
+    });
 
-/** Upsert, as both stores do: granting an address that already holds access re-grades it and replaces its fence. A
- *  grant silent about the reach or the AI accounts keeps the row's and `all` lifts it, a maintainer's included
- *  (auth/members/member-row.ts). */
-export const grantAccess = (
-    email: string,
-    tier: GrantedTier,
-    areas: readonly string[] | undefined,
-    credentials?: CredentialReach | `all`,
-    answers: {
-        readonly agents?: AgentAccess | undefined;
-        readonly edit?: EditScope | undefined;
-        readonly emailSignIn?: boolean | undefined;
-        readonly aiAccounts?: readonly string[] | `all` | undefined;
-        readonly manages?: readonly ManageRight[] | undefined;
-        readonly assistants?: readonly string[] | `all` | undefined;
-    } = {},
-): void => {
-    const address = email.toLowerCase();
-    const at = index(address);
+// A grant silent about an answer keeps the row's and `all` lifts it, as the real store writes one.
+const kept = <T>(granted: T | `all` | undefined, held: T | undefined): T | undefined => (granted === `all` ? undefined : (granted ?? held));
+
+/** Upsert, as both stores do: granting an address that already holds access re-grades it and replaces its folders. */
+export const grantAccess = (grant: MemberGrant): void => {
+    const email = grant.email.toLowerCase();
+    const at = index(email);
     const held = at === -1 ? undefined : roster[at];
-    const reach = credentials === `all` ? undefined : (credentials ?? held?.credentials);
-    const aiAccounts = answers.aiAccounts === `all` ? undefined : (answers.aiAccounts ?? held?.aiAccounts);
+    // Full access is every answer but what its conversations spend.
+    const below = grant.tier !== `maintainer`;
+    const manages = below ? (grant.manages ?? held?.manages ?? []) : [];
     const row: DemoMember = {
-        email: address,
-        tier,
+        email,
+        tier: grant.tier,
         status: held?.status ?? `pending`,
         invitedAt: held?.invitedAt ?? new Date().toISOString(),
+        areas: grant.areas,
+        agents: below ? grant.agents : undefined,
+        edit: below ? grant.edit : undefined,
+        lands: grant.lands === true ? true : undefined,
+        emailSignIn: (grant.emailSignIn ?? held?.emailSignIn) === true ? true : undefined,
+        credentials: kept(grant.credentials, held?.credentials),
+        aiAccounts: kept(grant.aiAccounts, held?.aiAccounts),
+        tools: below ? kept(grant.tools, held?.tools) : undefined,
+        // The role an assistant wears, kept while they go on working through one.
+        assistants: below ? kept(grant.assistants, grant.agents === held?.agents ? held?.assistants : undefined) : undefined,
+        profile: below ? grant.profile : undefined,
+        manages: manages.length === 0 ? undefined : [...manages],
     };
-    if (areas !== undefined) {
-        row.areas = [...areas];
-    }
-    if (reach !== undefined) {
-        row.credentials = reach;
-    }
-    if (aiAccounts !== undefined) {
-        row.aiAccounts = [...aiAccounts];
-    }
-    // The role an assistant wears, kept by a grant that says nothing of it while they go on working through one.
-    const assistants = answers.assistants ?? (answers.agents === held?.agents ? held?.assistants : undefined);
-    if (assistants !== undefined && assistants !== `all`) {
-        row.assistants = [...assistants];
-    }
-    Object.assign(row, answersOf(tier, answers, held));
-    Object.assign(row, rightsOf(tier, answers.manages, held));
     if (at === -1) {
         roster.push(row);
     } else {
@@ -212,59 +170,84 @@ export const revokeAccess = (email: string): void => {
 // Sample access for the editor demo; shared by the typed routes and roster writes.
 export const demoProfiles: AccessProfileEntry[] = [
     { id: `engineering`, label: `Engineering`, brief: `Build and review with the team’s code tools`, origin: `sandbox`, agents: `run`, credentials: { capabilities: [`github`, `sentry`], secrets: [`SENTRY_DSN`] }, aiAccounts: [`claude:acc_claude_demo_2`], tools: { sandbox: false } },
-    { id: `support-chat`, label: `Support chat`, brief: `Ask the roles that start in support`, origin: `sandbox`, agents: `chat`, areas: [`support`], credentials: { capabilities: [], secrets: [] } },
+    { id: `support-chat`, label: `Support chat`, brief: `Ask the roles that start in support`, origin: `sandbox`, agents: `chat`, areas: [`web/support/`], credentials: { capabilities: [], secrets: [] } },
     { id: `org-reader`, label: `Organisation reader`, brief: `Read and search without commands`, origin: `org`, agents: `run`, tools: { files: `read`, shell: false, code: false } },
     // What a role may reach is a profile listing it: Owen posts and reads the site, and runs no command.
-    { id: `growth-readonly`, label: `Growth (read-only)`, brief: `Post as the brand, read the marketing site`, origin: `sandbox`, areas: [`site`], tools: { files: `read`, shell: false }, roles: [`owen-growth`] },
+    { id: `growth-readonly`, label: `Growth (read-only)`, brief: `Post as the brand, read the marketing site`, origin: `sandbox`, areas: [`web/site/`], tools: { files: `read`, shell: false }, roles: [`owen-growth`] },
 ];
 const demoServices: Service[] = [
     { id: `nightly-review`, label: `Nightly review`, brief: `Review changes overnight`, steward: `ada@acme.dev`, profile: `engineering` },
     { id: `support-desk`, label: `Support desk`, steward: `jo@acme.dev`, profile: `support-chat` },
 ];
-// Rights ride beside a profile, never in one: absent keeps the row's, as on the real roster.
-export const grantProfile = (email: string, id: string, emailSignIn?: boolean, manages?: readonly ManageRight[]): void => {
-    const profile = demoProfiles.find((entry) => entry.id === id);
-    if (profile === undefined) { throw new Error(`Unknown profile: ${id}`); }
-    const access = profileAccess(profile);
-    grantAccess(email, tierOf(access), profile.areas, profile.credentials ?? `all`, { agents: access.agents, edit: access.edit === `none` ? undefined : access.edit === `all` ? `all` : [...access.edit], emailSignIn, aiAccounts: profile.aiAccounts ?? `all`, manages });
-    const row = roster[index(email)];
-    if (row !== undefined) { row.profile = id; row.tools = profile.tools; row.assistants = profile.assistants; }
+// Everyone an access holds: people, then bots, then the roles it lists.
+const holdersOf = ({ id, roles = [] }: AccessProfile): AccessHolder[] => [
+    ...roster.filter((member) => member.profile === id).map(({ email }) => ({ kind: `person` as const, id: email, name: email })),
+    ...demoServices.filter((service) => service.profile === id).map((service) => ({ kind: `bot` as const, id: service.id, name: service.label ?? service.id })),
+    ...demoRoles.filter((role) => roles.includes(role.id)).map((role) => ({ kind: `role` as const, id: role.id, name: role.label ?? role.id })),
+];
+const ownOf = (id: string): AccessProfileEntry | undefined => {
+    const found = demoProfiles.find((entry) => entry.id === id);
+    if (found?.origin === `org`) {
+        throw new Error(`Managed by the organisation`);
+    }
+    return found;
 };
-const saveDemoProfile = (profile: AccessProfile): AccessProfileSaved => {
-    const at = demoProfiles.findIndex((entry) => entry.id === profile.id);
-    if (demoProfiles[at]?.origin === `org`) { throw new Error(`Managed by the organisation`); }
-    if (at === -1) { demoProfiles.push({ ...profile, origin: `sandbox` }); }
-    else { demoProfiles[at] = { ...profile, origin: `sandbox` }; }
-    // A profile never manages, so its tier is never a maintainer's; narrowed here rather than asserted.
+const saveProfile = (asked: AccessProfile): AccessProfileSaved => {
+    const profile: AccessProfileEntry = { ...AccessProfileSchema.parse(asked), origin: `sandbox` };
+    const held = ownOf(profile.id);
+    if (held === undefined) {
+        demoProfiles.push(profile);
+    } else {
+        demoProfiles[demoProfiles.indexOf(held)] = profile;
+    }
+    // A shared access never manages, so its tier is never a maintainer's; narrowed here rather than asserted.
     const tier = tierOf(profileAccess(profile));
-    if (tier === `maintainer`) { return { ok: true, holders: [] }; }
-    const holders = roster.filter((member) => member.profile === profile.id).map((member) => ({ email: member.email, tier }));
-    for (const holder of holders) { grantProfile(holder.email, profile.id, roster[index(holder.email)]?.emailSignIn); }
-    return { ok: true as const, holders };
+    return { ok: true, holders: tier === `maintainer` ? [] : roster.filter((member) => member.profile === profile.id).map(({ email }) => ({ email, tier })) };
 };
-const removeDemoProfile = (id: string): void => {
-    if (roster.some((member) => member.profile === id) || demoServices.some((service) => service.profile === id)) { throw new Error(`Profile is held by a person or service`); }
-    const at = demoProfiles.findIndex((profile) => profile.id === id);
-    if (demoProfiles[at]?.origin === `org`) { throw new Error(`Managed by the organisation`); }
-    if (at !== -1) { demoProfiles.splice(at, 1); }
+// The one that holds a role and no other of the sandbox's own, or none.
+const holdRole = (role: string, id: string | undefined): void => {
+    for (const profile of demoProfiles.filter((entry) => entry.origin !== `org`)) {
+        const others = (profile.roles ?? []).filter((entry) => entry !== role);
+        profile.roles = profile.id === id ? [...others, role] : others;
+    }
 };
-const saveDemoService = (service: Service): void => {
+const removeProfile = (id: string): void => {
+    if (roster.some((member) => member.profile === id) || demoServices.some((service) => service.profile === id)) {
+        throw new Error(`Profile is held by a person or service`);
+    }
+    const held = ownOf(id);
+    if (held !== undefined) {
+        demoProfiles.splice(demoProfiles.indexOf(held), 1);
+    }
+};
+const saveDemoService = (asked: Service): void => {
+    const service = ServiceSchema.parse(asked);
     const at = demoServices.findIndex((entry) => entry.id === service.id);
-    if (at === -1) { demoServices.push(service); } else { demoServices[at] = service; }
+    if (at === -1) {
+        demoServices.push(service);
+    } else {
+        demoServices[at] = service;
+    }
 };
 const removeDemoService = (id: string): void => {
     const at = demoServices.findIndex((entry) => entry.id === id);
-    if (at !== -1) { demoServices.splice(at, 1); }
+    if (at !== -1) {
+        demoServices.splice(at, 1);
+    }
 };
 
 // The daemon's `/access/profiles` and `/access/services` routes over the stores above, spread into the fixture router
 // (daemon/procedures.ts) beside the rest.
 export const accessDoors = {
     accessProfiles: {
-        list: () => ({ profiles: demoProfiles }),
-        save: (profile: AccessProfile) => saveDemoProfile(profile),
+        list: () => ({ profiles: demoProfiles.map((profile) => ({ ...profile, holders: holdersOf(profile) })) }),
+        save: (profile: AccessProfile) => saveProfile(profile),
+        hold: ({ role, profile }: { readonly role: string; readonly profile?: string | undefined }) => {
+            holdRole(role, profile);
+            return { ok: true as const };
+        },
         remove: ({ id }: { readonly id: string }) => {
-            removeDemoProfile(id);
+            removeProfile(id);
             return { ok: true as const };
         },
     },

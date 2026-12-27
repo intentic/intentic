@@ -51,7 +51,7 @@ export interface QueueFixRequest {
     readonly by: string | undefined;
     /** Whose words the ask is, as the door verified them (seams/turn-speaker.ts speakerOf). */
     readonly speaker: TurnSpeaker | undefined;
-    /** The areas the presser holds, which the turn they start works in. */
+    /** The folders the presser holds, which the turn they start works in. */
     readonly areas: readonly string[] | undefined;
 }
 

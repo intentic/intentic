@@ -1,3 +1,5 @@
+import { type AccessProfile, profileAccess } from "@intentic/sandbox-contract/schemas/access-profiles";
+import { tierOf } from "@intentic/sandbox-contract/schemas/members";
 import { opt } from "../../opt.js";
 import type { Member, MemberGrant } from "../auth.js";
 
@@ -15,7 +17,7 @@ const managesOfRow = (grant: MemberGrant, previous: Member | undefined): Member[
     return manages?.length === 0 ? undefined : manages;
 };
 
-// The row a grant writes. An area list is kept whatever the tier, and its absence is the whole workspace, so an omitted
+// The row a grant writes. A folder list is kept whatever the tier, and its absence is the whole workspace, so an omitted
 // field can never read as an empty fence. A maintainer's connections, secrets and AI accounts may be narrowed like
 // anyone's, but the tier already answers everything else, so a maintainer row carries none of it.
 export const memberRow = (email: string, grant: MemberGrant, previous?: Member): Member => {
@@ -40,4 +42,45 @@ export const memberRow = (email: string, grant: MemberGrant, previous?: Member):
         ...opt("profile", below ? grant.profile : undefined),
         ...opt("manages", managesOfRow(grant, previous)),
     };
+};
+
+/** The grant that gives a person what a shared access says, an answer it leaves out being no limit (`all`). */
+export const profileGrant = (profile: AccessProfile): MemberGrant => {
+    const access = profileAccess(profile);
+    return {
+        tier: tierOf(access),
+        areas: profile.areas,
+        agents: access.agents,
+        edit: access.edit === "none" ? undefined : access.edit === "all" ? "all" : [...access.edit],
+        lands: access.lands,
+        credentials: profile.credentials ?? "all",
+        aiAccounts: profile.aiAccounts ?? "all",
+        tools: profile.tools ?? "all",
+        assistants: profile.assistants ?? "all",
+        profile: profile.id,
+    };
+};
+
+// (2026-12-27) A ROW HOLDING A SHARED ACCESS SAYS WHAT THAT ACCESS SAYS NOW, read as a service's and a role's are. Until
+// then its answers were a copy that only a save made here refreshed, so an organisation narrowing an access left the
+// people holding it as they were. The file still keeps the answers of the grant beside the name, which nothing reads but
+// a build from before: without them it would read the row as its tier alone, with no limit. One whose shared access is
+// gone reaches nothing, never what it last said.
+export const heldRow = (row: Member, profiles: readonly AccessProfile[]): Member => {
+    if (row.profile === undefined || row.tier === "maintainer") {
+        return row;
+    }
+    const profile = profiles.find((entry) => entry.id === row.profile);
+    return profile === undefined
+        ? {
+              email: row.email,
+              tier: "viewer",
+              areas: [],
+              agents: "off",
+              ...opt("emailSignIn", row.emailSignIn),
+              credentials: { capabilities: [], secrets: [] },
+              aiAccounts: [],
+              profile: row.profile,
+          }
+        : memberRow(row.email, { ...profileGrant(profile), emailSignIn: row.emailSignIn, manages: row.manages });
 };

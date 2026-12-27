@@ -164,7 +164,6 @@ const request =
 // Where taking files writes: the suite's own temp workspace, every folder open.
 const takeInto = (root: string) => ({
     workspace: unstubbed<Services["workspace"]>("workspace", { root }),
-    areas: unstubbed<Services["areas"]>("areas", { list: async () => [] }),
     files: unstubbed<Services["files"]>("files", {
         write: async (path: string, bytes: string | Uint8Array) => {
             await mkdir(dirname(path), { recursive: true });

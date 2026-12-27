@@ -6,7 +6,6 @@ import { checks as engineChecks, owner as engineOwner } from "../engines/invaria
 import { checks as exitChecks, type ExitInvariantDeps, owner as exitOwner } from "../exit/invariant.js";
 import { checks as netdiskChecks, type NetdiskInvariantDeps, owner as netdiskOwner } from "../netdisk/invariant.js";
 import { checks as peerChecks, owner as peerOwner, type PeerRegistryDeps } from "../peers/invariant.js";
-import { checks as areaChecks, owner as areaOwner, type AreaRosterDeps } from "../areas/invariant.js";
 import { checks as accessChecks, owner as accessOwner, type AccessRosterDeps } from "../access/invariant.js";
 import type { InvariantRegistry } from "./invariants.js";
 
@@ -19,7 +18,6 @@ type DaemonInvariantDeps = TurnJournalDeps &
     ExitInvariantDeps &
     NetdiskInvariantDeps &
     PeerRegistryDeps &
-    AreaRosterDeps &
     AccessRosterDeps &
     CommandGuardDeps;
 
@@ -31,7 +29,6 @@ export const registerDaemonInvariants = (registry: InvariantRegistry, deps: Daem
     registry.register(netdiskOwner, netdiskChecks(deps));
     registry.register(peerOwner, peerChecks(deps));
     registry.register(cursorOwner, cursorChecks(deps));
-    registry.register(areaOwner, areaChecks(deps));
     registry.register(accessOwner, accessChecks(deps));
     // Read their subjects off module state and the volume rather than off a service.
     registry.register(engineOwner, engineChecks());

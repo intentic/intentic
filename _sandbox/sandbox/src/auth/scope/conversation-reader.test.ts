@@ -8,8 +8,8 @@ import { conversationTurnReader } from "./turn-reader.js";
 // One guest's own conversation, one fenced to finance, one started by somebody unfenced; `pruned` is a conversation the
 // registry no longer knows.
 const conversations = new Map<string, Provenance>([
-    ["guest-own", { startedBy: "gus@example.com", areas: ["finance"] }],
-    ["finance", { startedBy: "fay@example.com", areas: ["finance"] }],
+    ["guest-own", { startedBy: "gus@example.com", areas: ["finance/"] }],
+    ["finance", { startedBy: "fay@example.com", areas: ["finance/"] }],
     ["everywhere", { startedBy: "owner@example.com" }],
 ]);
 const ids = [...conversations.keys(), "pruned", undefined];
@@ -28,14 +28,14 @@ test("the owner, a maintainer and the owner's own tools read every conversation,
 
 test("anyone else reads only conversations the roster shows them, never words tied to none", () => {
     expect(readable(member("viewer"))).toEqual(["guest-own", "finance", "everywhere"]);
-    expect(readable({ ...member("writer"), areas: ["finance"] })).toEqual(["guest-own", "finance"]);
-    expect(readable({ email: "gus@example.com", tier: "guest", areas: ["finance"] })).toEqual(["guest-own"]);
+    expect(readable({ ...member("writer"), areas: ["finance/"] })).toEqual(["guest-own", "finance"]);
+    expect(readable({ email: "gus@example.com", tier: "guest", areas: ["finance/"] })).toEqual(["guest-own"]);
 });
 
 test("only an unfenced member who is not a guest sees the whole fleet", () => {
     expect(seesWholeFleet(member("viewer"))).toBe(true);
-    expect(seesWholeFleet({ ...member("viewer"), areas: ["finance"] })).toBe(false);
-    expect(seesWholeFleet({ email: "gus@example.com", tier: "guest", areas: ["finance"] })).toBe(false);
+    expect(seesWholeFleet({ ...member("viewer"), areas: ["finance/"] })).toBe(false);
+    expect(seesWholeFleet({ email: "gus@example.com", tier: "guest", areas: ["finance/"] })).toBe(false);
 });
 
 // (2026-12-25) A turn's people were read off the roster by tier and areas alone, so a home-only person's assistant was

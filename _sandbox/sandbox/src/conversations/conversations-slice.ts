@@ -109,7 +109,7 @@ export interface ConversationsParts {
 }
 
 // The card registry every turn parks on. The conversation-wide yes answered on any permission card and the auto-approve
-// mark, which the conversations it starts follow (roles/standing-answer.ts), read from the grant store as each card
+// mark, which the conversations it starts follow (roles/standing-answer.ts), read from the ledger as each card
 // parks; a settled card's "waiting on you" push replaced wherever it showed (push.ts `withdraw`); and
 // what answers an agent's own question while the owner is away (agent/away).
 const sliceCards = (
@@ -120,9 +120,9 @@ const sliceCards = (
     parkedCards(
         conversations,
         grantsStanding(
-            () => whole().conversationGrants,
+            () => whole().grants,
             supervisorIn((id) => agents.entry(id)),
-            (cause) => logger.warn({ err: cause }, "conversation grants: a standing answer could not be read or kept"),
+            (cause) => logger.warn({ err: cause }, "grants: a standing answer could not be read or kept"),
         ),
         (requestId, conversationId) => {
             if (conversationId !== undefined) {
@@ -149,19 +149,7 @@ const cardSources = ({ whole, logger }: Pick<ConversationsDeps, "whole" | "logge
                 }),
         onSet: (listener) => whole().sandboxSettings.onSet(listener),
     } satisfies WallAnswersSource,
-    marks: {
-        marked: () =>
-            whole()
-                .conversationGrants.all()
-                .then(
-                    (grants) => new Set(Object.keys(grants).filter((id) => grants[id]?.autoApprove === true)),
-                    (error: Error) => {
-                        logger.warn({ err: error }, "agents: the auto-approve marks could not be read, cards keep the last ones");
-                        return undefined;
-                    },
-                ),
-        onChange: (listener) => whole().conversationGrants.onChange(listener),
-    } satisfies AutoApproveSource,
+    marks: { read: () => whole().grants.read(), onChange: (listener) => whole().grants.onChange(listener) } satisfies AutoApproveSource,
 });
 
 // Builds the conversations slice: one database for the registry and everything keyed by a conversation, so a fact

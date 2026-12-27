@@ -218,7 +218,7 @@ export const createOffloadRoutes = (deps: OffloadDeps) => {
             return { ok: true } as const;
         }),
         runs: i.runs.handler(() => ({ runs: records.map((entry) => ({ ...entry })) })),
-        // Which machine a new session should start on; the caller's own area limit decides whether a runner can take it.
+        // Which machine a new session should start on; the caller's own folder limit decides whether a runner can take it.
         placement: i.placement.handler(async ({ input, context }) => await fleetAdvice(deps, input, areasOf(context.identity))),
         // Its two halves, for an editor that shares one read of the machines across every draft open at once.
         fleet: i.fleet.handler(async () => await fleetState(deps)),

@@ -19,17 +19,17 @@ const {
     variant,
     lit,
     pinned = false,
-    areasExist = true,
+    split = true,
 } = defineProps<{
     node: MapNode;
     variant: `row` | `tile` | `chip`;
     lit: ReachHow | `self` | `related` | `off` | undefined;
     pinned?: boolean;
-    areasExist?: boolean;
+    split?: boolean;
 }>();
 defineEmits<{ point: [on: boolean]; press: [] }>();
 
-const label = computed(() => nodeLabel(node, areasExist));
+const label = computed(() => nodeLabel(node, split));
 const detail = computed(() => nodeDetail(node));
 const reached = computed(() => lit !== undefined && lit !== `off`);
 // The focus's ink only tints what it lights, mixed into the theme's own rule (SandboxMap sets the mixes): what is out of

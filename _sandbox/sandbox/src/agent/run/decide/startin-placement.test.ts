@@ -1,7 +1,6 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { createCredentialGrants } from "../../../secrets/credential-grants.js";
 import { REACH_ALL } from "../../../secrets/credential-reach.js";
 import { createAgentExecutionService, type AgentExecutionContext } from "../../../workload/agent-execution.js";
 import type { IsolationPlan, TurnPlacement } from "../../../conversations/worktrees/isolation.js";
@@ -37,13 +36,12 @@ const FACTS: AdmittedTurnFacts = {
     installed: [],
     setup: [],
     roles: [projectRole],
-    areas: [],
     profiles: [],
     harness: {},
     skillCatalog: undefined,
     contextNote: undefined,
     gates: [],
-    releases: createCredentialGrants(),
+    releases: new Set(),
     reach: REACH_ALL,
     accessReach: REACH_ALL,
     ceiling: undefined,

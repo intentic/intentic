@@ -167,7 +167,7 @@ export type ExtensionCallerWho =
           readonly name?: string | undefined;
           // Their access tier: guest, viewer, collaborator, writer, maintainer or owner.
           readonly tier: MemberTier;
-          // The area ids their access is fenced to; absent for the whole workspace.
+          // The folders their access names, each ending in "/"; absent for the whole workspace. `folders` below is what they come to.
           readonly areas?: readonly string[] | undefined;
           // The parts of the sandbox they were given to run (people, secrets, privacy, ownAccounts).
           readonly manages?: readonly string[] | undefined;
@@ -179,7 +179,7 @@ export type ExtensionCallerWho =
 
 export type ExtensionCaller = ExtensionCallerWho & {
     // The workspace folders (relative to `workspaceRoot`) this caller may read: absent for the whole workspace, empty for
-    // none of it. Only a person with areas is fenced; every other kind reads it whole, as the daemon's own routes answer it.
+    // none of it. Only a person whose access names folders is fenced; every other kind reads it whole, as the daemon's own routes answer it.
     readonly folders?: readonly string[] | undefined;
     // Whether a workspace-relative path is inside `folders`, by segment (`app2` is not inside `app`); a path that climbs
     // out of the workspace is inside nothing.

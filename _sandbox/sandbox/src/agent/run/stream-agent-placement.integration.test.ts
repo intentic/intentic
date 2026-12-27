@@ -89,7 +89,7 @@ const lands = (writes: ReturnType<typeof recordingTurnStores>["writes"]): unknow
 test.each([
     ["nobody paired", false, {}],
     // It would run a fenced conversation over the whole workspace.
-    ["cannot keep a conversation to its areas", true, { areas: ["support"] }],
+    ["cannot keep a conversation to its areas", true, { areas: ["support/"] }],
 ])("a runner %s refuses the turn before the conversation exists", async (_why, enrolled, fence) => {
     const { services: s } = placedServices(scripted([{ kind: "delta", text: "ran" }, { kind: "done" }]), {
         runners: unstubbed<Services["runners"]>("runners", { enrolled: async () => enrolled }),

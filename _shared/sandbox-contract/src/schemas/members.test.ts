@@ -5,44 +5,46 @@ import { accessRefusal, holdsRight, landsHere, memberAccess, memberRunsCommands,
 
 describe(`memberAccess`, () => {
     it(`reads a row written before agents and edit as its role meant`, () => {
-        expect(memberAccess({ tier: `guest`, areas: [`support`] })).toEqual({ manage: false, agents: `chat`, see: [`support`], edit: `none` });
+        expect(memberAccess({ tier: `guest`, areas: [`support/`] })).toEqual({ manage: false, agents: `chat`, see: [`support/`], edit: `none` });
         expect(memberAccess({ tier: `viewer` })).toEqual({ manage: false, agents: `off`, see: undefined, edit: `none` });
-        expect(memberAccess({ tier: `collaborator`, areas: [`web`] })).toEqual({ manage: false, agents: `run`, see: [`web`], edit: `none` });
-        expect(memberAccess({ tier: `writer`, areas: [`web`] })).toEqual({ manage: false, agents: `run`, see: [`web`], edit: [`web`] });
-        expect(memberAccess({ tier: `maintainer`, areas: [`web`] })).toEqual({ manage: true, agents: `run`, see: undefined, edit: `all` });
+        expect(memberAccess({ tier: `collaborator`, areas: [`web/`] })).toEqual({ manage: false, agents: `run`, see: [`web/`], edit: `none` });
+        expect(memberAccess({ tier: `writer`, areas: [`web/`] })).toEqual({ manage: false, agents: `run`, see: [`web/`], edit: [`web/`] });
+        expect(memberAccess({ tier: `maintainer`, areas: [`web/`] })).toEqual({ manage: true, agents: `run`, see: undefined, edit: `all` });
     });
 
     it(`takes what a row says when it says it, and never lets a chat edit`, () => {
-        expect(memberAccess({ tier: `writer`, agents: `off`, edit: [`web`] })).toEqual({ manage: false, agents: `off`, see: undefined, edit: [`web`] });
-        expect(memberAccess({ tier: `guest`, agents: `chat`, areas: [`support`], edit: `all` }).edit).toBe(`none`);
+        expect(memberAccess({ tier: `writer`, agents: `off`, edit: [`web/`] })).toEqual({ manage: false, agents: `off`, see: undefined, edit: [`web/`] });
+        expect(memberAccess({ tier: `guest`, agents: `chat`, areas: [`support/`], edit: `all` }).edit).toBe(`none`);
     });
 });
 
 describe(`tierOf`, () => {
     it(`names the tier the answers add up to`, () => {
         expect(tierOf({ manage: true, agents: `run`, see: undefined, edit: `all` })).toBe(`maintainer`);
-        expect(tierOf({ manage: false, agents: `chat`, see: [`support`], edit: `none` })).toBe(`guest`);
-        expect(tierOf({ manage: false, agents: `off`, see: undefined, edit: [`web`] })).toBe(`writer`);
+        expect(tierOf({ manage: false, agents: `chat`, see: [`support/`], edit: `none` })).toBe(`guest`);
+        expect(tierOf({ manage: false, agents: `off`, see: undefined, edit: [`web/`] })).toBe(`writer`);
         expect(tierOf({ manage: false, agents: `run`, see: undefined, edit: `none` })).toBe(`collaborator`);
-        expect(tierOf({ manage: false, agents: `off`, see: [`web`], edit: `none` })).toBe(`viewer`);
+        expect(tierOf({ manage: false, agents: `off`, see: [`web/`], edit: `none` })).toBe(`viewer`);
     });
 });
 
 describe(`accessRefusal`, () => {
     const access = (over: Partial<Parameters<typeof tierOf>[0]>) => ({ manage: false, agents: `run` as const, see: undefined, edit: `none` as const, ...over });
 
-    it(`asks a chat for the areas whose assistants it talks to`, () => {
-        expect(accessRefusal(access({ agents: `chat` }))).toContain(`at least one area`);
-        expect(accessRefusal(access({ agents: `chat`, see: [`support`] }))).toBeUndefined();
+    it(`asks a chat for the folders whose assistants it talks to`, () => {
+        expect(accessRefusal(access({ agents: `chat` }))).toContain(`at least one folder`);
+        expect(accessRefusal(access({ agents: `chat`, see: [`support/`] }))).toBeUndefined();
     });
 
-    // Editing reaches only where they can look: everything needs the whole workspace, and each area named must be seen.
+    // Editing reaches only where they can look: everything needs the whole workspace, and each folder named must be inside what is seen.
     it(`keeps editing inside what they see`, () => {
-        expect(accessRefusal(access({ see: [`web`], edit: `all` }))).toContain(`whole workspace`);
+        expect(accessRefusal(access({ see: [`web/`], edit: `all` }))).toContain(`whole workspace`);
         expect(accessRefusal(access({ edit: `all` }))).toBeUndefined();
-        expect(accessRefusal(access({ see: [`web`], edit: [`web`, `finance`] }))).toContain(`finance`);
-        expect(accessRefusal(access({ edit: [`web`] }))).toBeUndefined();
-        expect(accessRefusal(access({ edit: [] }))).toContain(`at least one area`);
+        expect(accessRefusal(access({ see: [`web/`], edit: [`web/`, `finance/`] }))).toContain(`finance`);
+        expect(accessRefusal(access({ edit: [`web/`] }))).toBeUndefined();
+        expect(accessRefusal(access({ see: [`web/`], edit: [`web/pages/`] }))).toBeUndefined();
+        expect(accessRefusal(access({ see: [`web/pages/`], edit: [`web/`] }))).toContain(`web/`);
+        expect(accessRefusal(access({ edit: [] }))).toContain(`at least one folder`);
     });
 });
 
@@ -63,7 +65,7 @@ describe(`home-only access`, () => {
 
     it(`refuses landing on anyone but a home-only person, and editing on one`, () => {
         expect(accessRefusal({ manage: false, agents: `run`, see: undefined, edit: `none`, lands: true })).toMatch(/home-only/);
-        expect(accessRefusal({ manage: false, agents: `home`, see: undefined, edit: [`web`] })).toMatch(/changes nothing by hand/);
+        expect(accessRefusal({ manage: false, agents: `home`, see: undefined, edit: [`web/`] })).toMatch(/changes nothing by hand/);
     });
 
     it(`gives one answer to whether work lands by itself and whether they may land it`, () => {
@@ -91,7 +93,7 @@ describe(`rights`, () => {
     });
 
     test(`someone who only chats or works through their home holds none`, () => {
-        expect(accessRefusal({ manage: false, agents: `chat`, see: [`docs`], edit: `none`, manages: [`people`] })).toContain(`holds no rights`);
+        expect(accessRefusal({ manage: false, agents: `chat`, see: [`docs/`], edit: `none`, manages: [`people`] })).toContain(`holds no rights`);
         expect(accessRefusal({ manage: false, agents: `home`, see: undefined, edit: `none`, manages: [`secrets`] })).toContain(`holds no rights`);
         expect(accessRefusal({ manage: false, agents: `off`, see: undefined, edit: `none`, manages: [`people`] })).toBeUndefined();
     });

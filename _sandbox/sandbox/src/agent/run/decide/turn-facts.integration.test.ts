@@ -2,7 +2,7 @@ import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets"
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
-import { createCredentialGrants } from "../../../secrets/credential-grants.js";
+import { memoryGrants } from "../../../grants/grants.js";
 import { conversationAfter } from "../../../conversations/registry/agents-store.testing.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
 import { claimRun } from "../../../conversations/actor/conversation-holdings.js";
@@ -102,19 +102,20 @@ test.each([
 const gateOn = (subject: string): CredentialGate => ({ subject, kind: "capability", approvers: ["ada@example.com"], scope: "conversation" });
 
 test("the releases are the ones held when the gates were read, not a store the decision could see move", async () => {
-    const grants = createCredentialGrants();
-    grants.grant("c-gated", "reddit-main", { approvedBy: "ada@example.com", at: 1 });
+    const grants = memoryGrants();
+    await grants.give({ kind: "release", conversationId: "c-gated", what: "reddit-main", by: "ada@example.com" });
+    // Another conversation's release is no release here.
+    await grants.give({ kind: "release", conversationId: "c-other", what: "github", by: "ada@example.com" });
     const services = servicesWith({
-        credentialGrants: grants,
+        grants,
         credentialGates: unstubbed<Services["credentialGates"]>("credentialGates", { list: async () => [gateOn("reddit-main"), gateOn("github")] }),
         agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
     });
 
     const facts = admitted(await gatherTurnFacts(services, turn({ conversationId: "c-gated" }), context));
-    grants.forget("c-gated");
+    await grants.forget("c-gated");
 
-    expect(facts.releases.has("c-gated", "reddit-main")).toEqual({ approvedBy: "ada@example.com", at: 1 });
-    expect(facts.releases.has("c-gated", "github")).toBeUndefined();
+    expect([...facts.releases]).toEqual(["reddit-main"]);
 });
 
 test("an approval policy that cannot be read withholds nothing, and says so", async () => {

@@ -63,7 +63,7 @@ test("a fenced conversation's session files are its unit's to take: the shared s
     const { workspace, history } = await places();
     // Where a fenced conversation's transcripts actually are: its own store in its unit. The shared store holds a file
     // under the same session id that belongs to nobody fenced, and must survive.
-    const mine = claudeStoreOf(workspace, history, { id: "removed", identity: { areas: ["finance"] } });
+    const mine = claudeStoreOf(workspace, history, { id: "removed", identity: { areas: ["finance/"] } });
     const shared = claudeStoreOf(workspace, history, undefined);
     await Promise.all([mkdir(join(mine, "projects"), { recursive: true }), mkdir(join(shared, "projects", "-work"), { recursive: true })]);
     await Promise.all([
@@ -71,7 +71,7 @@ test("a fenced conversation's session files are its unit's to take: the shared s
         writeFile(join(shared, "projects", "-work", "removed-session.jsonl"), "someone else's"),
     ]);
 
-    await purgeConversationState(workspace, history, fileTranscriptRecord(history).stored, [conversation("removed", "removed-session", ["finance"])], []);
+    await purgeConversationState(workspace, history, fileTranscriptRecord(history).stored, [conversation("removed", "removed-session", ["finance/"])], []);
 
     expect(await readFile(join(shared, "projects", "-work", "removed-session.jsonl"), "utf8")).toBe("someone else's");
     expect(await readFile(join(mine, "projects", "removed-session.jsonl"), "utf8")).toBe("removed");

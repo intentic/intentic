@@ -8,10 +8,10 @@ import type { RoutedTurn } from "../../../seams/turn-starter.js";
 export const fencedRefusal = async (services: Pick<Services, "turnIsolation">, input: RoutedTurn): Promise<string | undefined> => {
     const capabilities = capabilitiesOf(input.agent, input.harness);
     if (capabilities.isolation !== "namespace" || capabilities.runtime !== "claude-code") {
-        return "This conversation is limited to some areas of the workspace, and only Claude Code can run such a conversation so far. Switch it to a Claude model to continue.";
+        return "This conversation is limited to some folders of the workspace, and only Claude Code can run such a conversation so far. Switch it to a Claude model to continue.";
     }
     if (!(await services.turnIsolation.sandboxAvailable())) {
-        return "This conversation is limited to some areas of the workspace, and this sandbox cannot build the isolated environment that needs (bubblewrap with user namespaces). Ask a maintainer to recreate the sandbox.";
+        return "This conversation is limited to some folders of the workspace, and this sandbox cannot build the isolated environment that needs (bubblewrap with user namespaces). Ask a maintainer to recreate the sandbox.";
     }
     return undefined;
 };

@@ -1,4 +1,4 @@
-import { type Fence, fenceAllows, fenceReaches } from "@intentic/sandbox-contract/policy/fence-paths";
+import { accessCovers, type Fence, fenceAllows, fenceReaches } from "@intentic/sandbox-contract/policy/fence-paths";
 import type { PresenceUser, RefsChanged, SystemEvent, TreeChanged } from "@intentic/sandbox-contract/events/system-events";
 import type { SandboxMetrics, SessionMetrics } from "@intentic/sandbox-contract/schemas/metrics";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
@@ -19,18 +19,18 @@ import { hearsOf, newsOf } from "./scope/card-news.js";
 import { ownSeen } from "./scope/read-markers.js";
 
 // What a caller may see of the fleet, on two independent narrowings. A GUEST sees the conversations they own or
-// started and nothing else. A FENCED member — anyone granted areas of the workspace — sees only conversations whose
-// own areas are among theirs. Everyone else sees the fleet whole, which is what the board's Everyone/Mine row is for.
+// started and nothing else. A FENCED member — anyone kept to some folders — sees only conversations whose
+// own folders lie inside theirs. Everyone else sees the fleet whole, which is what the board's Everyone/Mine row is for.
 // Neither narrowing is a preference: the transcript of someone else's wider conversation is the brain in prose, and
 // fencing the files while leaving the transcripts open would be a fence with a door in it.
 // Which role cards that same fence hands over is the other half of it, and lives in roles/role-reach.ts
-// because it has to resolve area ids to folders, which is a file read this file cannot afford.
+// because it has to read the cards, which is a file read this file cannot afford.
 
 // The provenance fields every registry shape carries, which is all this needs to read.
 export interface Provenance {
     readonly startedBy?: string | undefined;
     readonly owner?: { readonly email: string } | undefined;
-    // The fence the conversation was born with, as area ids. Absent means it was started by someone unfenced.
+    // The fence the conversation was born with, as the folders it named. Absent means it was started by someone unfenced.
     readonly areas?: readonly string[] | undefined;
     // Its owner's home conversation, which only that owner and the sandbox's owner see.
     readonly home?: true | undefined;
@@ -55,23 +55,10 @@ export const theirs = (caller: Caller, agent: Provenance): boolean =>
     (agent.owner !== undefined && sameEmail(agent.owner.email, caller.email)) ||
     (agent.startedBy !== undefined && sameEmail(agent.startedBy, caller.email));
 
-/**
- * Whether a holder's areas cover work born with these: the one rule behind both narrowings that involve a fence —
- * what a fenced member may read of the fleet, and who a conversation may be handed to.
- * Compared as ids, not as the folders behind them, so this stays a synchronous answer every route and every event
- * frame can afford; the area manifest is a file read, and this is asked once per conversation per frame.
- * The cost is conservatism: a member holding `finance` does not see work fenced to a different area that happens to
- * name a folder inside `finance`. It errs toward hiding, never toward showing.
- */
-export const areasCover = (holder: readonly string[] | undefined, work: readonly string[] | undefined): boolean => {
-    if (holder === undefined) {
-        return true;
-    }
-    const held = new Set(holder);
-    return work !== undefined && work.every((area) => held.has(area));
-};
-
-const withinFence = (caller: Caller, agent: Provenance): boolean => areasCover(caller.areas, agent.areas);
+// The one rule behind both narrowings that involve a fence, what a fenced member may read of the fleet and who a
+// conversation may be handed to: the work's folders lie inside the holder's (`accessCovers`), read off the two lists alone
+// so every route and every event frame can afford to ask it.
+const withinFence = (caller: Caller, agent: Provenance): boolean => accessCovers(caller.areas, agent.areas);
 
 // Whether the caller is shown this conversation at all: its card on the board, its diff for whoever lands it. Undefined
 // identity is the owner's own tool (a panel, loopback), which is shown everything. A home conversation is its owner's own
@@ -262,9 +249,9 @@ const framedPresence = (caller: Caller, fence: Fence, user: PresenceUser, agentO
 
 // What a narrowed caller's event stream carries: the roster cut to the conversations they may see, and no path,
 // repository or tab's place they may not. Undefined drops the frame.
-// `fence` is the caller's own, resolved once when the stream opens — an area edit revokes the connection, so a frame
+// `fence` is the caller's own, resolved once when the stream opens — changing their access revokes the connection, so a frame
 // is never filtered against a fence its reader no longer has.
-// One rule for every tier including a guest: a guest is always fenced (auth.ts MemberSchema) and reads its own area's
+// One rule for every tier including a guest: a guest is always fenced (auth.ts MemberSchema) and reads its own
 // files, so cutting its frames to that fence is what keeps its tree from going stale behind it.
 export const framedEvent = (
     caller: Caller | undefined,

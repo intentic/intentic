@@ -21,7 +21,7 @@ import { PAGES_DIR,readStoredPage } from "../../workspace/files/stored/stored-pa
 // a page threw as it drew, handed to the turn that showed it (page-errors.ts). And the ticket a page's video and audio
 // stream with (page-media.routes.ts).
 
-export type PagesRoutesDeps = Pick<Services, "capabilities" | "workspace" | "conversations" | "turns" | "areas" | "agents" | "workspaceScope" | "mediaTickets" | "config">;
+export type PagesRoutesDeps = Pick<Services, "capabilities" | "workspace" | "conversations" | "turns" | "agents" | "workspaceScope" | "mediaTickets" | "config">;
 
 // The conversation a stored page was shown in, from its path (pages/<conversation>/<page>.html, page-store.ts).
 const conversationOfPage = (page: string): string | undefined => (page.startsWith(PAGES_DIR) ? page.slice(PAGES_DIR.length).split("/")[0] : undefined);

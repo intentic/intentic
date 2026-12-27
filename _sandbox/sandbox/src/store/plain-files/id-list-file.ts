@@ -16,13 +16,18 @@ export interface IdListStore<T> {
     readonly remove: (id: string) => Promise<boolean>;
 }
 
-// The same store for entries a screen writes whole (roles, areas), whose writes are checked against the revision they
+// The same store for entries a screen writes whole (roles, shared accesses), whose writes are checked against the revision they
 // were made from (record-revision.ts).
 export interface RevisedIdListStore<T> extends IdListStore<T> {
     // `upsert`, made only while the entry stored under the value's id is still at revision `base` (StaleRevision when it
     // moved or went, checked in the same update as the write); any entry when `base` is undefined. Answers the revision
     // the entry is stored at after.
     readonly upsertAt: (value: T, base: string | undefined) => Promise<string>;
+}
+
+export interface EditableIdListStore<T> extends RevisedIdListStore<T> {
+    // Changes any number of entries in one write: what `change` answers for each this build can read, itself to leave it.
+    readonly change: (change: (value: T) => T) => Promise<void>;
 }
 
 // Extracts an entry's id without validating its shape, to key the raw read-modify-write and to name it in warnings.
@@ -38,7 +43,7 @@ export const idListFile = <T extends { readonly id: string }>(
     schema: z.ZodType<T>,
     onInvalid?: (id: string, reason: string) => void,
     document?: DocumentSpec,
-): RevisedIdListStore<T> => {
+): EditableIdListStore<T> => {
     // `${id}\0${reason}` of every entry the previous read could not parse.
     let reported = new Set<string>();
     const file = jsonFile<unknown[]>(path, {
@@ -94,6 +99,16 @@ export const idListFile = <T extends { readonly id: string }>(
             await upsertAt(value, undefined);
         },
         upsertAt,
+        change: async (change) => {
+            await file.update((entries) => {
+                const next = entries.map((entry) => {
+                    const parsed = schema.safeParse(entry).data;
+                    const changed = parsed === undefined ? undefined : change(parsed);
+                    return parsed === undefined || changed === undefined || changed === parsed ? entry : carryUnknown(entry, parsed, changed);
+                });
+                return next.every((entry, at) => entry === entries[at]) ? entries : next;
+            });
+        },
         remove: async (id) => {
             let removed = false;
             await file.update((entries) => {

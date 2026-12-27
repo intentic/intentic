@@ -12,12 +12,12 @@ import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import type { OrpcContext } from "../../app-env.js";
 import type { ProvenCaller, Proof } from "../../auth/auth.js";
 import { callingExtension } from "../../auth/grants.js";
-import { callerFence } from "../../areas/area-scope.js";
+import { callerFence } from "../../auth/caller-fence.js";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
 
 // WHO IS CALLING AN EXTENSION'S BACKEND (2026-11-26). The /x/<id> proxy strips every credential before it forwards, so a
-// backend heard a bare request and could neither hold a member to their areas nor start a turn as whoever pressed its
+// backend heard a bare request and could neither hold a member to their folders nor start a turn as whoever pressed its
 // button. Now the proxy attaches an assertion of the caller it verified (EXTENSION_CALLER_HEADER): minted for that one
 // extension, signed with a key this daemon run holds only in memory, good for EXTENSION_CALLER_TTL_MS. The backend host
 // gets no key, so neither it nor any extension's code can mint one; a restart retires every assertion outstanding.
@@ -88,15 +88,15 @@ export const verifyCallerAssertion = (services: Pick<Services, "config">, assert
 
 /**
  * Who the request the proxy is about to forward comes from, as the middleware verified it: a person (with the folders
- * their areas come to, read from the area manifest now), a panel, a program's control token, another extension, or
+ * their access names), a panel, a program's control token, another extension, or
  * nobody signed in on a sandbox without sign-in.
  */
 const callerOfRequest = async (
-    services: Pick<Services, "areas" | "auth" | "extensionBackend">,
+    services: Pick<Services, "auth" | "extensionBackend">,
     { identity, principal, headers }: Pick<OrpcContext, "identity" | "principal" | "headers">,
 ): Promise<{ readonly caller: ExtensionCallerIdentity; readonly proof?: readonly string[] }> => {
     if (identity !== undefined) {
-        const folders = identity.areas === undefined ? undefined : callerFence(await services.areas.list(), identity);
+        const folders = callerFence(identity);
         return {
             caller: {
                 kind: "person",
@@ -124,7 +124,7 @@ const callerOfRequest = async (
 
 /** The assertion `extension`'s backend is handed with a request, naming whoever `context` verified. */
 export const assertionOfRequest = async (
-    services: Pick<Services, "areas" | "auth" | "extensionBackend" | "config">,
+    services: Pick<Services, "auth" | "extensionBackend" | "config">,
     extension: string,
     context: Pick<OrpcContext, "identity" | "principal" | "headers">,
 ): Promise<string> => {

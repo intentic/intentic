@@ -107,7 +107,7 @@ const shows = async (s2s: S2s, askers: AskerDeps, context: OrpcContext, thread: 
 export interface MessagesRouteDeps {
     readonly askers: AskerDeps;
     readonly guard: SendGuard;
-    readonly take: Pick<Services, "workspace" | "areas" | "files">;
+    readonly take: Pick<Services, "workspace" | "files">;
     // The passes a player plays a message's file under (auth/tokens/media-tickets.ts).
     readonly mediaTickets: MediaTickets;
     // The contact's task a turn's conversation works on (links/contacts/task-of-turn.ts): what a send to that very contact
@@ -254,7 +254,7 @@ export const createMessagesRoutes = (services: Pick<Services, "s2s">, deps: Mess
 export const messagesDepsOf = (
     services: Pick<
         Services,
-        "s2s" | "agents" | "ownerEmail" | "members" | "workspace" | "areas" | "files" | "outwardGate" | "activity" | "logger" | "contactTasks" | "mediaTickets"
+        "s2s" | "agents" | "ownerEmail" | "members" | "workspace" | "files" | "outwardGate" | "activity" | "logger" | "contactTasks" | "mediaTickets"
     >,
 ): MessagesRouteDeps => ({
     askers: askerDepsOf(services),

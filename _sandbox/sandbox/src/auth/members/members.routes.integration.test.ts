@@ -3,14 +3,13 @@ import { createApp } from "../../app.js";
 import { MemberConflictSchema, MembersRosterSchema } from "@intentic/sandbox-contract/schemas/members";
 import { clientFor, postJson, proven } from "../../harness/route-client.testing.js";
 import { services } from "../../harness/route-services.testing.js";
-import { memoryAreasStore } from "../../harness/route-stores.testing.js";
 import { fileMembersStore } from "../auth.js";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Granting a guest over /members: the grant names areas, and the daemon refuses one it could never honour — an
-// unfenced guest, an area nobody wrote, and a fence no assistant works in.
+// Granting a guest over /members: the grant names folders, and the daemon refuses one it could never honour: an
+// unfenced guest, an entry that is no folder, and a fence no assistant works in.
 
 const ownerApp = async () => {
     const members = fileMembersStore(join(await mkdtemp(join(tmpdir(), "members-")), "members.json"));
@@ -19,50 +18,46 @@ const ownerApp = async () => {
             auth: { authorize: async () => proven(`ada@example.com`, `owner`), authorizeOwner: async () => undefined },
             ownerEmail: async () => `ada@example.com`,
             members,
-            areas: memoryAreasStore([
-                { id: `support`, folders: [`support`] },
-                { id: `finance`, folders: [`finance`] },
-            ]),
         }),
     );
-    // One card, homed in the support folder: what makes `support` an area a guest can be fenced to, and `finance` one
+    // One card, homed in the support folder: what makes `support` a folder a guest can be fenced to, and `finance` one
     // it cannot.
     await clientFor(app, { bearer: `owner` }).roles.save({ id: `support`, capabilities: [], workspace: { startIn: `support` } });
     return { app, members };
 };
 
-test("a guest grant names at least one area, and the areas it names exist", async () => {
+test("a guest grant names at least one folder, spelled any way and stored one way", async () => {
     const { app, members } = await ownerApp();
     expect((await postJson(app, "/members", { email: "dee@example.com", tier: "guest" })).status).toBe(400);
     expect((await postJson(app, "/members", { email: "dee@example.com", tier: "guest", areas: [] })).status).toBe(400);
-    const missing = await postJson(app, "/members", { email: "dee@example.com", tier: "guest", areas: ["support", "sales"] });
+    const missing = await postJson(app, "/members", { email: "dee@example.com", tier: "guest", areas: ["support/", "sales"] });
     expect(missing.status).toBe(400);
-    expect(await missing.json()).toMatchObject({ message: "no such area: sales" });
+    expect(await missing.json()).toMatchObject({ message: expect.stringContaining(`"sales" names an area, and access is given in folders now`) });
     expect(await members.list()).toEqual([]);
 
-    const granted = await postJson(app, "/members", { email: "Dee@Example.com", tier: "guest", areas: ["support"] });
+    const granted = await postJson(app, "/members", { email: "Dee@Example.com", tier: "guest", areas: ["./support//", "support/"] });
     expect(granted.status).toBe(200);
-    expect(await granted.json()).toEqual({ members: [{ email: "dee@example.com", tier: "guest", areas: ["support"], revision: expect.any(String) }] });
+    expect(await granted.json()).toEqual({ members: [{ email: "dee@example.com", tier: "guest", areas: ["support/"], revision: expect.any(String) }] });
 });
 
 // A guest reaches its assistants and nothing else, so a fence holding none is a sign-in to a chat that answers
-// nothing. Every other tier has business in an area no card works in.
-test("a guest fenced to areas no assistant works in is refused; another tier there is not", async () => {
+// nothing. Every other tier has business in a folder no card works in.
+test("a guest kept to folders no assistant works in is refused; another tier there is not", async () => {
     const { app, members } = await ownerApp();
-    const stranded = await postJson(app, "/members", { email: "dee@example.com", tier: "guest", areas: ["finance"] });
+    const stranded = await postJson(app, "/members", { email: "dee@example.com", tier: "guest", areas: ["finance/"] });
     expect(stranded.status).toBe(400);
-    expect(await stranded.json()).toMatchObject({ message: expect.stringContaining("no assistant works in those areas") });
+    expect(await stranded.json()).toMatchObject({ message: expect.stringContaining("no assistant works in those folders") });
     expect(await members.list()).toEqual([]);
 
-    expect((await postJson(app, "/members", { email: "fay@example.com", tier: "viewer", areas: ["finance"] })).status).toBe(200);
+    expect((await postJson(app, "/members", { email: "fay@example.com", tier: "viewer", areas: ["finance/"] })).status).toBe(200);
 });
 
-// The role a home-only person's assistant wears: one card of the sandbox's, whatever areas it works in.
+// The role a home-only person's assistant wears: one card of the sandbox's, whatever folder it works in.
 test("a home-only person's assistant is given one role this sandbox has", async () => {
     const { app, members } = await ownerApp();
-    const grant = (assistants: string[] | "all") => postJson(app, "/members", { email: "bo@example.org", tier: "guest", agents: "home", areas: ["finance"], assistants });
+    const grant = (assistants: string[] | "all") => postJson(app, "/members", { email: "bo@example.org", tier: "guest", agents: "home", areas: ["finance/"], assistants });
     expect((await grant(["support"])).status).toBe(200);
-    expect(await members.list()).toEqual([{ email: "bo@example.org", tier: "guest", agents: "home", areas: ["finance"], assistants: ["support"] }]);
+    expect(await members.list()).toEqual([{ email: "bo@example.org", tier: "guest", agents: "home", areas: ["finance/"], assistants: ["support"] }]);
     const unknown = await grant(["gone"]);
     expect(unknown.status).toBe(400);
     expect(await unknown.json()).toMatchObject({ message: "no such role: gone" });
@@ -71,7 +66,7 @@ test("a home-only person's assistant is given one role this sandbox has", async 
     // A re-grade that does not mention it keeps it; one to another way of working does not carry it over.
     expect((await postJson(app, "/members", { email: "bo@example.org", tier: "guest", agents: "home" })).status).toBe(200);
     expect((await members.list())[0]?.assistants).toEqual(["support"]);
-    expect((await postJson(app, "/members", { email: "bo@example.org", tier: "guest", agents: "chat", areas: ["support"] })).status).toBe(200);
+    expect((await postJson(app, "/members", { email: "bo@example.org", tier: "guest", agents: "chat", areas: ["support/"] })).status).toBe(200);
     expect((await members.list())[0]?.assistants).toBeUndefined();
 });
 
@@ -83,8 +78,8 @@ test("a home-only grant needs no area, carries its answer to landing, and that a
     expect(granted.status).toBe(200);
     expect(await granted.json()).toEqual({ members: [{ email: "bo@example.org", tier: "guest", agents: "home", lands: true, revision: expect.any(String) }] });
     // Fenced to an area no card works in is no stranding here: their home is who they talk to.
-    expect((await postJson(app, "/members", { email: "bo@example.org", tier: "guest", agents: "home", areas: ["finance"] })).status).toBe(200);
-    expect(await members.list()).toEqual([{ email: "bo@example.org", tier: "guest", agents: "home", areas: ["finance"] }]);
+    expect((await postJson(app, "/members", { email: "bo@example.org", tier: "guest", agents: "home", areas: ["finance/"] })).status).toBe(200);
+    expect(await members.list()).toEqual([{ email: "bo@example.org", tier: "guest", agents: "home", areas: ["finance/"] }]);
 
     const elsewhere = await postJson(app, "/members", { email: "cy@example.org", tier: "collaborator", agents: "run", lands: true });
     expect(elsewhere.status).toBe(400);
@@ -208,24 +203,24 @@ test("a grant sets, keeps and lifts the AI accounts a person runs on, a maintain
     expect(await members.list()).toEqual([{ email: "bob@example.com", tier: "collaborator" }]);
 });
 
-// Access is three answers, and the role a grant names must be the tier they make: a person who sees the whole workspace
-// and edits one area of it, with agents off, is a writer; the same answers named as anything else are refused.
-test("a grant carries agents and edit areas, and its role must be the tier they make", async () => {
+// Access is three answers, and the tier a grant names must be the one they make: a person who sees the whole workspace
+// and edits one folder of it, with agents off, is a writer; the same answers named as anything else are refused.
+test("a grant carries agents and edit folders, and its tier must be the tier they make", async () => {
     const { app, members } = await ownerApp();
-    const editor = { email: "eli@example.com", tier: "writer", agents: "off", edit: ["support"] };
+    const editor = { email: "eli@example.com", tier: "writer", agents: "off", edit: ["support/"] };
     expect((await postJson(app, "/members", editor)).status).toBe(200);
-    expect(await members.list()).toEqual([{ email: "eli@example.com", tier: "writer", agents: "off", edit: ["support"] }]);
+    expect(await members.list()).toEqual([{ email: "eli@example.com", tier: "writer", agents: "off", edit: ["support/"] }]);
 
     const misnamed = await postJson(app, "/members", { ...editor, tier: "collaborator" });
     expect(misnamed.status).toBe(400);
     expect(await misnamed.json()).toMatchObject({ message: "the tier does not match the access granted, which makes a writer" });
 
-    // Editing reaches only where they can see, and every area named for editing exists.
-    const unseen = await postJson(app, "/members", { ...editor, areas: ["finance"] });
+    // Editing reaches only where they can see.
+    const unseen = await postJson(app, "/members", { ...editor, areas: ["finance/"] });
     expect(unseen.status).toBe(400);
-    expect(await unseen.json()).toMatchObject({ message: expect.stringContaining("support is not among their areas") });
-    expect((await postJson(app, "/members", { ...editor, edit: ["sales"] })).status).toBe(400);
-    expect((await postJson(app, "/members", { ...editor, areas: ["support"], edit: "all" })).status).toBe(400);
+    expect(await unseen.json()).toMatchObject({ message: expect.stringContaining("support/ is not inside their folders") });
+    expect((await postJson(app, "/members", { ...editor, edit: ["support"] })).status).toBe(400);
+    expect((await postJson(app, "/members", { ...editor, areas: ["support/"], edit: "all" })).status).toBe(400);
 });
 
 // The editor asks what its own grant allows; the answer is the request's own identity, never the roster's raw row.
@@ -242,7 +237,7 @@ test("GET /members/self answers the caller's own access", async () => {
     const app = createApp(
         services({
             auth: {
-                authorize: async () => ({ ...proven(`eli@example.com`, `writer`), agents: `off`, edits: [`support`] }),
+                authorize: async () => ({ ...proven(`eli@example.com`, `writer`), agents: `off`, edits: [`support/`] }),
                 authorizeOwner: async () => undefined,
             },
             ownerEmail: async () => `ada@example.com`,
@@ -252,7 +247,7 @@ test("GET /members/self answers the caller's own access", async () => {
     expect(await (await app.request("/members/self", { headers: { authorization: "Bearer eli" } })).json()).toEqual({
         tier: "writer",
         agents: "off",
-        edit: ["support"],
+        edit: ["support/"],
     });
     // A home-only member is told whether their home's work lands by itself, which is whether they may land it.
     const homeOnly = createApp(
@@ -319,12 +314,12 @@ describe("a grant made from the revision the roster gave", () => {
         const { app, members } = await ownerApp();
         await postJson(app, "/members", { email: "bo@example.org", tier: "viewer" });
         const read = await rowOf(app, "bo@example.org");
-        await postJson(app, "/members", { email: "bo@example.org", tier: "viewer", areas: ["support"] });
+        await postJson(app, "/members", { email: "bo@example.org", tier: "viewer", areas: ["support/"] });
         const stale = await postJson(app, "/members", { email: "bo@example.org", tier: "viewer", emailSignIn: true, revision: read?.revision });
         expect(stale.status).toBe(409);
         const now = await rowOf(app, "bo@example.org");
-        expect(MemberConflictSchema.parse((await stale.json()).data)).toEqual({ reason: "stale", current: { email: "bo@example.org", tier: "viewer", areas: ["support"], revision: now?.revision ?? "" } });
-        expect(await members.list()).toEqual([{ email: "bo@example.org", tier: "viewer", areas: ["support"] }]);
+        expect(MemberConflictSchema.parse((await stale.json()).data)).toEqual({ reason: "stale", current: { email: "bo@example.org", tier: "viewer", areas: ["support/"], revision: now?.revision ?? "" } });
+        expect(await members.list()).toEqual([{ email: "bo@example.org", tier: "viewer", areas: ["support/"] }]);
     });
 
     test("is refused, not granted back, once the person was removed since", async () => {

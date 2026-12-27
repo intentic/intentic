@@ -5,7 +5,7 @@ import { computed } from "vue";
 import { ARROW, BOX, BOX_FADED, LANE } from "../../../components/explainerAtoms";
 
 // The (i) beside "Your roles": what a role is, drawn rather than told. Who wears one (a chat, an automation, the
-// people granted the area it starts in) converges on one sample card holding the four things the editor below asks,
+// people granted the folder it starts in) converges on one sample card holding the four things the editor below asks,
 // under the same tab names, so the picture is a map of the form. Then what a turn gets with none, which is the reason
 // to make one: a chat reaches every account, an automation nobody watches reaches none (roles.ts, turnRole).
 // Drawn with the Tools explainers' atoms, so every diagram card in the sandbox speaks one visual language.

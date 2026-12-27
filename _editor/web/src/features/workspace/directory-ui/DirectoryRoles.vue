@@ -12,7 +12,7 @@ import { useT } from "@intentic/ui/i18n";
 
 // Who works in this folder, opened from a directory row: write a new role starting here, or point an existing one at
 // this folder (which MOVES it, since a role has one starting folder). One that already starts here is renamed in
-// place. What a card may reach is not asked here: it is the access profiles listing it, set on Access ▸ Profiles, and
+// place. What a card may reach is not asked here: it is the access profiles listing it, set on Access ▸ Shared access, and
 // its badge reads them. Every save is a whole-card upsert; a field this panel doesn't ask about is carried over, not
 // dropped.
 

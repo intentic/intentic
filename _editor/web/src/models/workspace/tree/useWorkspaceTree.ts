@@ -15,7 +15,6 @@ import { readFileWindow } from "../files/fileWindow";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useTier } from "../../../client/sandbox/useTier";
 import { selfMember } from "../../../client/sandbox/useMembers";
-import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { editFenceOf, fenceWrites, writesSomewhere } from "./editScope";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { awaitingListing, dropProvisional, markSettled, noteArriving, noteLeaving, reconcileProvisional } from "../files/provisionalEntries";
@@ -190,15 +189,12 @@ const settleEachAfter =
 export function useWorkspaceTree() {
     const queryClient = useQueryClient();
     // Where this member may change files by hand (editScope.ts): everywhere for the tiers that manage the sandbox,
-    // nowhere below writer, and a writer's own edit areas otherwise, resolved to folders the way the daemon resolves
-    // them. Every write verb is offered only where `canWriteAt` says yes, so nothing is drawn that would be refused. A tab
-    // of Intentic Browser's is lent what it shows to look at, whoever is looking.
+    // nowhere below writer, and a writer's own edit folders otherwise. Every write verb is offered only where `canWriteAt`
+    // says yes, so nothing is drawn that would be refused. A tab of Intentic Browser's is lent what it shows to look at,
+    // whoever is looking.
     const { tier } = useTier();
     const self = selfMember();
-    // The manifest only matters for a writer whose edit names areas; everyone else's answer needs none of it.
-    const namesAreas = computed(() => tier.value === `writer` && Array.isArray(self.value?.edit));
-    const { query: areasQuery } = useSandboxQuery({ ...rpcQuery(`areas.list`), enabled: namesAreas });
-    const editFence = computed(() => (inBrowserTab() ? [] : editFenceOf(tier.value, self.value, areasQuery.data.value?.areas)));
+    const editFence = computed(() => (inBrowserTab() ? [] : editFenceOf(tier.value, self.value)));
     // Whether the member may change `path` (a file, or a folder and what goes in it).
     const canWriteAt = (path: string, view: ViewScope = workspaceView.value): boolean =>
         fenceWrites(editFence.value, path) && (view.branch === undefined || view.repo === `root` || path === view.repo || path.startsWith(`${view.repo}/`));

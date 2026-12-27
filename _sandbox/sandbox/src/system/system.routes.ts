@@ -61,7 +61,7 @@ import { workspaceIdentity } from "./workspace-identity.js";
 import { framedEvent, framedMetrics, framedSubagents } from "../auth/fleet-scope.js";
 import { draftOwnerOf } from "../conversations/drafts/composer-drafts.js";
 import { frameBacklog } from "../seams/frame-backlog.js";
-import { callerFence } from "../areas/area-scope.js";
+import { callerFence } from "../auth/caller-fence.js";
 import { UPLOAD_ENCODINGS } from "../http/request-body.js";
 import { voiceCodecs } from "@intentic/speech/opus";
 
@@ -116,9 +116,9 @@ async function* systemEvents(
     const abortFromCaller = (): void => controller.abort();
     signal?.addEventListener("abort", abortFromCaller);
     // A narrowed caller's stream is cut frame by frame (auth/fleet-scope.ts): a guest's own conversations and no
-    // paths, a fenced member's own folders. Resolved once here rather than per frame, which a file read cannot be;
-    // editing an area revokes the connection, so this can never outlive the grant it was read from.
-    const fence = callerFence(await services.areas.list(), identity);
+    // paths, a fenced member's own folders. Resolved once: a change of their access closes the connection, so this
+    // never outlives the grant it was read from.
+    const fence = callerFence(identity);
     // Who this connection reads composer drafts as: a draft's push is for its writer's windows alone.
     const reader = draftOwnerOf({ identity, principal });
     // Sent before subscribing so it appears before any wait.

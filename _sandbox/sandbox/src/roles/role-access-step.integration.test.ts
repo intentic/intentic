@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 import { type JsonValue, parseJsonOr } from "@intentic/base/json";
 import pino from "pino";
 import { accessProfilesDocument } from "../auth/principals/access-profiles-store.js";
-import { areasDocument } from "../areas/areas-store.js";
 import { capabilitiesDocument } from "../capabilities/capabilities-store.js";
 import { sandboxSecretsDocument } from "../secrets/sandbox-secrets.js";
 import { clearNewestRun } from "../store/newest-run.js";
@@ -43,12 +42,11 @@ const json = async (path: string): Promise<JsonValue> => parseJsonOr(await readF
 const paths = (roots: StateRoots) => ({
     roles: join(roots.workspace, rolesDocument.path),
     profiles: join(roots.history, accessProfilesDocument.path),
-    areas: join(roots.workspace, areasDocument.path),
     capabilities: join(roots.workspace, capabilitiesDocument.path),
     secrets: join(roots.auth, sandboxSecretsDocument.path),
 });
 
-test("a read-only card fenced to one folder becomes a profile, an area and a card that opens there", async () => {
+test("a read-only card fenced to one folder becomes a profile and a card that opens there", async () => {
     const roots = await volumes();
     const at = paths(roots);
     await put(at.roles, [
@@ -67,14 +65,13 @@ test("a read-only card fenced to one folder becomes a profile, an area and a car
         { id: "reviewer", label: "Reviewer", capabilities: [], workspace: { startIn: "app" } },
         { id: "writer", label: "Writer", capabilities: ["reddit-work"] },
     ]);
-    expect(await json(at.areas)).toEqual([{ id: "role-reviewer", label: "Reviewer (role)", folders: ["app"] }]);
     expect(await json(at.profiles)).toEqual([
         {
             id: "role-reviewer",
             label: "Reviewer (role)",
             brief: "What the role Reviewer may reach, carried from its own card.",
             roles: ["reviewer"],
-            areas: ["role-reviewer"],
+            areas: ["app/"],
             // Linear was left out by the card's connector list; the signed-in account is the card's own to decide.
             credentials: { capabilities: ["github", "reddit-work"], secrets: ["OPENAI_KEY"] },
             tools: { files: "read", shell: false },
@@ -82,14 +79,13 @@ test("a read-only card fenced to one folder becomes a profile, an area and a car
     ]);
 });
 
-test("a card that limited nothing loses its empty fields and gets no profile; an existing area with its folders is reused", async () => {
+test("a card that limited nothing loses its empty fields and gets no profile; a taken profile id is left alone", async () => {
     const roots = await volumes();
     const at = paths(roots);
     await put(at.roles, [
         { id: "open", capabilities: [], powers: {} },
         { id: "fenced", capabilities: [], workspace: { startIn: "docs", folders: ["docs", "site"] } },
     ]);
-    await put(at.areas, [{ id: "web", folders: ["site", "docs"] }]);
     await put(at.profiles, [{ id: "role-fenced" }]);
     await converge(roots);
 
@@ -97,7 +93,6 @@ test("a card that limited nothing loses its empty fields and gets no profile; an
         { id: "open", capabilities: [] },
         { id: "fenced", capabilities: [], workspace: { startIn: "docs" } },
     ]);
-    expect(await json(at.areas)).toEqual([{ id: "web", folders: ["site", "docs"] }]);
     // The id it would take is someone else's already.
     expect(await json(at.profiles)).toEqual([
         { id: "role-fenced" },
@@ -106,7 +101,7 @@ test("a card that limited nothing loses its empty fields and gets no profile; an
             label: "fenced (role)",
             brief: "What the role fenced may reach, carried from its own card.",
             roles: ["fenced"],
-            areas: ["web"],
+            areas: ["docs/", "site/"],
         },
     ]);
 });

@@ -87,7 +87,6 @@ describe("GET /pages/picture", () => {
                 unstubbed<PagePictureRoutesDeps>("page picture", {
                     workspace: unstubbed<PagePictureRoutesDeps["workspace"]>("workspace", { root }),
                     workspaceScope: unstubbed<PagePictureRoutesDeps["workspaceScope"]>("workspace scope", { main: root }),
-                    areas: unstubbed<PagePictureRoutesDeps["areas"]>("areas", { list: async () => [] }),
                 }),
             ),
         ).request(`/pages/picture?${query}`, { headers });

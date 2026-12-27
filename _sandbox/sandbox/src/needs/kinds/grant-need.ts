@@ -1,5 +1,4 @@
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import {
     GRANT_SHELVES,
@@ -13,9 +12,9 @@ import {
 } from "@intentic/sandbox-contract/schemas/needs";
 import { BUILT_IN_ROLES, FULL_ACCESS_ROLE, type Role } from "@intentic/sandbox-contract/schemas/roles";
 import { isSignedInAccount, roleAllowsCapability } from "@intentic/sandbox-contract/policy/role-capability";
+import { accessFence } from "@intentic/sandbox-contract/policy/fence-paths";
 import { fenceHoldsRole } from "@intentic/sandbox-contract/policy/role-home";
 import { ceilingWithholds } from "@intentic/sandbox-contract/schemas/tool-ceiling";
-import { foldersOf } from "../../areas/areas-store.js";
 import type { AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 
 // Reach a conversation's role withholds: a connected capability, a folder, a shelf of
@@ -29,7 +28,6 @@ export interface GrantNeedDeps {
     readonly capabilities: () => Promise<readonly Capability[]>;
     readonly roles: () => Promise<readonly Role[]>;
     readonly profiles: () => Promise<readonly AccessProfile[]>;
-    readonly areas: () => Promise<readonly Area[]>;
     // Puts the conversation on another role (agents-registry.ts wearRole); false when there is no such conversation.
     readonly wearRole: (conversationId: string, role: string) => Promise<boolean>;
     // Whether one of the person's own browsers now lets its agent on this site (its extension's granted origins): what
@@ -80,18 +78,17 @@ type Wanted =
 interface Candidates {
     readonly roles: readonly Role[];
     readonly profiles: readonly AccessProfile[];
-    readonly areas: readonly Area[];
 }
 
 // Whether one profile listing a role allows what is wanted.
-const profileAllows = (profile: AccessProfile, wanted: Wanted, areas: readonly Area[]): boolean => {
+const profileAllows = (profile: AccessProfile, wanted: Wanted): boolean => {
     if (wanted.kind === "capability") {
         return profile.credentials === undefined || profile.credentials.capabilities.includes(wanted.capability.id);
     }
     if (wanted.kind === "shelf") {
         return !ceilingWithholds(profile.tools, wanted.shelf);
     }
-    const fence = foldersOf(areas, profile.areas);
+    const fence = accessFence(profile.areas);
     return fence === undefined || within(wanted.folder, fence);
 };
 
@@ -105,11 +102,11 @@ const roleHas = (id: string, card: Role | undefined, wanted: Wanted, from: Candi
         }
     }
     // A built-in is held to no profile, as the principal chain reads it (access/principal-chain.ts roleLimits).
-    return card === undefined || from.profiles.filter((profile) => profile.roles?.includes(id) === true).every((profile) => profileAllows(profile, wanted, from.areas));
+    return card === undefined || from.profiles.filter((profile) => profile.roles?.includes(id) === true).every((profile) => profileAllows(profile, wanted));
 };
 
 // The roles the conversation could be put on to have what is wanted: the built-ins, and every card its starter's
-// areas reach, other than the one it wears now.
+// folders reach, other than the one it wears now.
 const rolesWith = (wanted: Wanted, standing: AskContext["standing"], from: Candidates): GrantRole[] => {
     const wearing = standing?.role?.id;
     const builtIns = BUILT_IN_ROLES.filter((builtIn) => builtIn.id !== wearing && roleHas(builtIn.id, undefined, wanted, from)).map((builtIn) => ({
@@ -200,8 +197,8 @@ const shelfGrant = (asked: string, standing: AskContext["standing"], from: Candi
 
 export const grantNeed = (deps: GrantNeedDeps): NeedKindHandler => {
     const candidates = async (): Promise<Candidates> => {
-        const [roles, profiles, areas] = await Promise.all([deps.roles(), deps.profiles(), deps.areas()]);
-        return { roles, profiles, areas };
+        const [roles, profiles] = await Promise.all([deps.roles(), deps.profiles()]);
+        return { roles, profiles };
     };
     const resolve = async (ask: NeedAsk, context: AskContext): Promise<Resolved> => {
         if (ask.kind !== "grant") {

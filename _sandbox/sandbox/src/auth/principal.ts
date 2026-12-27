@@ -33,7 +33,7 @@ export const ownerOf = (identity: Caller | undefined): Pick<SessionOwner, "email
 export const runAsOf = (principal: Principal | undefined): string | undefined => principal?.runAs;
 
 // The fence a conversation is born with, from whoever opened it. Undefined for an unfenced member and for a program's
-// wake, which is the whole workspace; a fenced member hands over exactly the areas they hold.
+// wake, which is the whole workspace; a fenced member hands over exactly the folders they hold.
 export const areasOf = (identity: Caller | undefined): readonly string[] | undefined => identity?.areas;
 
 // A child's starter names its parent conversation, prefixed like a token's so an id can never read as a person.

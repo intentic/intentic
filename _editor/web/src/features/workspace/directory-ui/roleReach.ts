@@ -1,13 +1,12 @@
 import { sandboxRef } from "@intentic/extension-api";
-import { type Fence, fenceIntersection } from "@intentic/sandbox-contract/policy/fence-paths";
+import { accessFence, type Fence, fenceIntersection } from "@intentic/sandbox-contract/policy/fence-paths";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { Tip } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 
-// "Viewing as" lens: shows what a role's folder fence actually resolves to. A card's fence is access: the areas of the
-// access profiles that list it, held together, as the daemon resolves it (roles.ts roleFence).
+// "Viewing as" lens: shows what a role's folder fence actually resolves to. A card's fence is access: the folders of
+// the access profiles that list it, held together, as the daemon resolves it (roles.ts roleFence).
 // A lens, not a permission — it dims, never blocks, the real user. Doesn't model the sandbox write-only rule
 // (no three-state dimming); mirrors role-scope.ts, comparing by path segment so `apps/web2` isn't inside `apps/web`.
 
@@ -20,11 +19,9 @@ const within = (path: string, folder: string): boolean => path === folder || pat
 // Is `path` a folder you must pass through to reach `folder`? These stay lit rather than dimmed.
 const leadsTo = (path: string, folder: string): boolean => folder.startsWith(`${path}/`);
 
-// What the lens reads a card's access from: the sandbox's profiles and the areas they name.
-export interface RoleAccess {
-    readonly profiles: readonly Pick<AccessProfile, "areas" | "tools" | "roles">[];
-    readonly areas: readonly Pick<Area, "id" | "folders">[];
-}
+// What the lens reads a card's access from: the sandbox's profiles. A reader who may not list them sees every card
+// unfenced, which only ever dims less, never blocks anything.
+export type RoleAccess = readonly Pick<AccessProfile, "areas" | "tools" | "roles">[];
 
 export interface RoleReach {
     /** The folders its access fences it to, for the banner. Empty ⇒ the whole workspace. */
@@ -35,17 +32,10 @@ export interface RoleReach {
     readonly readsNothing: boolean;
 }
 
-const foldersOf = (areas: RoleAccess["areas"], named: readonly string[]): string[] => [
-    ...new Set(named.flatMap((id) => areas.find((area) => area.id === id)?.folders ?? [])),
-];
-
 export const reachOf = (role: Pick<Role, "id">, access: RoleAccess): RoleReach => {
-    const held = access.profiles.filter((profile) => profile.roles?.includes(role.id) === true);
-    // A profile naming areas none of which exist fences it to nothing, which the lens draws as reading nothing.
-    const fence = held.reduce<Fence>(
-        (at, profile) => (profile.areas === undefined ? at : fenceIntersection(at, foldersOf(access.areas, profile.areas))),
-        undefined,
-    );
+    const held = access.filter((profile) => profile.roles?.includes(role.id) === true);
+    // Profiles sharing no folder fence it to nothing, which the lens draws as reading nothing.
+    const fence = held.reduce<Fence>((at, profile) => fenceIntersection(at, accessFence(profile.areas)), undefined);
     const folders = fence ?? [];
     const readsNothing = held.some((profile) => profile.tools?.files === `none`) || fence?.length === 0;
     return {

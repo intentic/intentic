@@ -27,7 +27,7 @@ export const membersContract = {
             path: "/members",
             summary: "Who else may reach this sandbox, and what each may do",
             description:
-                "The roster, with the owner beside it: each person's tier, the areas they are fenced to, what their agents may use, and the revision their row is stored at.",
+                "The roster, with the owner beside it: each person's tier, the folders they are kept to, what their agents may use, and the revision their row is stored at.",
         })
         .output(MembersRosterSchema),
     // A grant naming the revision of a row that has moved since writes nothing.

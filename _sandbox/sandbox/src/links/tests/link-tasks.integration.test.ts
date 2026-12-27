@@ -273,7 +273,7 @@ describe("held status reads", () => {
 
 test("a person's contact's task is that person's work: theirs, inside their areas, held for a maintainer to land, drawn as the sandbox's words", async () => {
     const { deps, link, said } = await setup();
-    const ada: TaskOrigin = { ...link, terms: PERSON_TERMS, person: { email: "ada@acme.test", name: "Ada", tier: "collaborator", agents: "run", areas: ["web"] } };
+    const ada: TaskOrigin = { ...link, terms: PERSON_TERMS, person: { email: "ada@acme.test", name: "Ada", tier: "collaborator", agents: "run", areas: ["web/"] } };
     const status = ok(await askTask(deps, ada, asked("r1")));
     expect(status.conversationId.startsWith("route-")).toBe(true);
     expect(said[0]).toMatchObject({
@@ -282,7 +282,7 @@ test("a person's contact's task is that person's work: theirs, inside their area
         turn: {
             messageId: "route-r1",
             owner: { email: "ada@acme.test", name: "Ada" },
-            areas: ["web"],
+            areas: ["web/"],
             unattended: true,
             isolated: true,
             conversationAutoLand: false,

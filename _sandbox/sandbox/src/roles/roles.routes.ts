@@ -1,13 +1,11 @@
 import { noteAudit } from "../audit/audit-http.js";
 import { rolesContract } from "@intentic/sandbox-contract/contracts/roles.contract";
-import { STALE_WRITE } from "@intentic/sandbox-contract/schemas/revisions";
 import { RoleSchema } from "@intentic/sandbox-contract/schemas/roles";
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { hasSession } from "../browser/sessions/session-store.js";
-import { revised, StaleRevision, staleCurrent } from "../store/record-revision.js";
-import { opt } from "../opt.js";
+import { revised, staleAs } from "../store/record-revision.js";
 import { assistantsOf, reachableRoles } from "./role-reach.js";
 import { type EveryJob, forgetRoleJob, saveRole } from "./role-setup.js";
 import { refuseBuiltInId, refuseUnlessRemovable } from "./role-wearers.js";
@@ -67,15 +65,8 @@ export const createRolesRoutes = (services: Services, everyJob: EveryJob) => {
             const { revision: base, ...role } = input;
             refuseBuiltInId(role.id);
             noteAudit({ target: role.id });
-            try {
-                const revision = await saveRole(services, everyJob, role, base);
-                return { ok: true as const, revision };
-            } catch (error) {
-                if (error instanceof StaleRevision) {
-                    throw errors.CONFLICT({ data: { reason: STALE_WRITE, ...opt("current", staleCurrent(error, RoleSchema)) } });
-                }
-                throw error;
-            }
+            const revision = await saveRole(services, everyJob, role, base).catch(staleAs(errors.CONFLICT, RoleSchema));
+            return { ok: true as const, revision };
         }),
         remove: i.remove.handler(async ({ input }) => {
             await refuseUnlessRemovable(services, input.id);

@@ -24,6 +24,7 @@ const AREAS = {
     agent: () => ({ label: t(`sandbox.driftReport.areas.agent.label`), where: t(`sandbox.driftReport.areas.agent.where`) }),
     agents: () => ({ label: t(`sandbox.driftReport.areas.agents.label`), where: t(`sandbox.driftReport.areas.agents.where`) }),
     approvals: () => ({ label: t(`sandbox.driftReport.areas.approvals.label`), where: t(`sandbox.driftReport.areas.approvals.where`) }),
+    // A daemon older than 1.481.0 still serves its areas routes, whose folders an access names itself since.
     areas: () => ({ label: t(`sandbox.driftReport.areas.areas.label`), where: t(`sandbox.driftReport.areas.areas.where`) }),
     audit: () => ({ label: t(`sandbox.driftReport.areas.audit.label`), where: t(`sandbox.driftReport.areas.audit.where`) }),
     automations: () => ({ label: t(`sandbox.driftReport.areas.automations.label`), where: t(`sandbox.driftReport.areas.automations.where`) }),

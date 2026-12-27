@@ -203,7 +203,7 @@ describe("a conversation's standing yes", () => {
         const failures: unknown[] = [];
         const registry = parkedCards(memoryFleet().conversations, {
             allowed: async () => {
-                throw new Error("conversation-grants.json is unreadable");
+                throw new Error("grants.json is unreadable");
             },
             allow: async () => undefined,
             failed: (cause) => failures.push(cause),

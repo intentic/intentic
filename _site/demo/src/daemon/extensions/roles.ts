@@ -1,15 +1,13 @@
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import { isBuiltInRole, type Role, type RoleKit } from "@intentic/sandbox-contract/schemas/roles";
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { refuse } from "@intentic/contract-serve";
 import { automationsList } from "../../fixture/automations";
 import { deskEdition, freshEdition } from "../../mode";
 
-// The role picker's cards and the named areas a grant can be fenced to, each upserted by id as the daemon's store
-// upserts them, so a save is in the next read.
+// The role picker's cards, upserted by id as the daemon's store upserts them, so a save is in the next read.
 
 // Where each starts is what decides who may talk to it (policy/role-home.ts), so the three cards cover the three
-// answers: one homed in each area below, and one at the root that only an unfenced person reaches. Between them they
+// answers: one homed in each of two folders, and one at the root that only an unfenced person reaches. Between them they
 // show the lines a card says in the lengths people write: a short one, one that fills the field and carries no
 // repository, and none.
 const codeRoles: Role[] = [
@@ -44,28 +42,6 @@ export const saveRole = (card: Role): void => {
         demoRoles.push(card);
     } else {
         demoRoles[index] = card;
-    }
-};
-
-// The named parts of the workspace, upserted like the roles above: two, so a picker shows both the fence and
-// what it leaves out.
-export const demoAreas: Area[] = [
-    { id: `support`, label: `Support desk`, brief: `Tickets, replies and the help centre.`, folders: [`web/support`] },
-    { id: `site`, label: `Marketing site`, folders: [`web/site`] },
-];
-export const saveArea = (area: Area): void => {
-    const index = demoAreas.findIndex((entry) => entry.id === area.id);
-    if (index === -1) {
-        demoAreas.push(area);
-    } else {
-        demoAreas[index] = area;
-    }
-};
-// Refused while a demo member still holds it, as the daemon refuses one: the demo roster is the fixture's own.
-export const removeArea = (id: string): void => {
-    const index = demoAreas.findIndex((entry) => entry.id === id);
-    if (index !== -1) {
-        demoAreas.splice(index, 1);
     }
 };
 

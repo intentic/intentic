@@ -11,7 +11,7 @@ import { workspaceReads } from "./workspace-reads.js";
 // A reader keeping a conversation's own copy of the files it has open watched (watch/checkout-follow.ts). Beside
 // workspace.routes.ts rather than in it, as the media and ticket routes are: router.ts merges them into the `workspace`
 // group.
-export const createWorkspaceFollowRoutes = (services: Pick<Services, "areas" | "agents" | "workspaceScope" | "logger">) => {
+export const createWorkspaceFollowRoutes = (services: Pick<Services, "agents" | "workspaceScope" | "logger">) => {
     const i = implement(workspaceContract).$context<OrpcContext>();
     const { fenceFor, refuseUnseenAgent } = workspaceReads(services);
     return {

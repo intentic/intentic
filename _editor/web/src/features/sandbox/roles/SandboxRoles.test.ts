@@ -78,13 +78,6 @@ jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({
     sandboxRequest: jest.fn(),
     sandboxError: jest.fn(async () => new Error(`unused`)),
 }));
-// The stored areas: the role editor reads them to say who is given the role being written, and its access's folders are
-// held as them. Holds the `docs` folder of the tree below, so a role starting there is one this area hands over.
-const areas = ref([{ id: `handbook`, label: `Handbook`, folders: [`docs`] }]);
-const saveArea = jest.fn(async (_area: unknown) => ({ ok: true }));
-jest.doMock(`../../../models/sandbox/access/useAreas`, () => ({
-    useAreas: () => ({ areas, save: { mutateAsync: saveArea, isPending: ref(false) } }),
-}));
 jest.doMock(`../../../client/sandbox/useSandboxQuery`, () => {
     const answer = computed(() => ({ root: WORKSPACE_ROOT, tree: tree.value, hidden: 0, repos: [] }));
     return {
@@ -96,11 +89,19 @@ jest.doMock(`../../../client/sandbox/useSandboxQuery`, () => {
     };
 });
 
-// The access profiles, for the Access tab: which hold the open role, and the writes that move it between them.
+// The access profiles, for the Access tab: which hold the open role, the write of one, and the one that moves the role.
 const profiles = ref<AccessProfileEntry[]>([]);
-const saveProfile = jest.fn<(profile: AccessProfile) => Promise<unknown>>().mockImplementation(async (profile) => {
-    profiles.value = profiles.value.map((entry) => (entry.id === profile.id ? { ...profile, origin: entry.origin } : entry));
+const saveProfile = jest.fn<(change: { readonly next: AccessProfile }) => Promise<unknown>>().mockImplementation(async ({ next }) => {
+    const held = profiles.value.find((entry) => entry.id === next.id);
+    profiles.value = [...profiles.value.filter((entry) => entry !== held), { ...next, origin: `sandbox`, holders: held?.holders }];
     return { ok: true, holders: [] };
+});
+const holdRole = jest.fn(async ({ role, profile }: { readonly role: string; readonly profile: string | undefined }) => {
+    profiles.value = profiles.value.map((entry) => {
+        const others = (entry.roles ?? []).filter((each) => each !== role);
+        return { ...entry, roles: entry.id === profile ? [...others, role] : others };
+    });
+    return { ok: true };
 });
 jest.doMock(`../../../models/sandbox/access/useAccessProfiles`, () => ({
     useAccessProfiles: () => ({
@@ -108,6 +109,7 @@ jest.doMock(`../../../models/sandbox/access/useAccessProfiles`, () => ({
         loaded: computed(() => ({ state: `ready`, data: profiles.value, refreshing: false, refreshError: undefined })),
         profiles,
         save: { mutateAsync: saveProfile, isPending: ref(false) },
+        hold: { mutateAsync: holdRole, isPending: ref(false) },
     }),
     useProfileList: () => profiles,
 }));
@@ -259,6 +261,7 @@ beforeEach(() => {
     localStorage.clear();
     save.mockClear();
     saveProfile.mockClear();
+    holdRole.mockClear();
     profiles.value = [];
     peopleRight.value = true;
     remove.mockClear();
@@ -313,26 +316,17 @@ it(`saves one role holding accounts on two different sites`, async () => {
 // Picking limits of its own for a role no access holds makes it one, named after it and holding it alone.
 it(`gives a role no access holds one of its own, named after it`, async () => {
     saveProfile.mockClear();
-    const saved = saveProfile.getMockImplementation();
-    saveProfile.mockImplementation(async (profile) => {
-        profiles.value = [...profiles.value.filter((entry) => entry.id !== profile.id), { ...profile, origin: `sandbox` }];
-        return { ok: true, holders: [] };
-    });
-    try {
-        roles.value = [{ id: `review`, label: `Reviewer`, capabilities: [] }];
-        profiles.value = [{ id: `reviewer`, label: `Reviewer`, origin: `sandbox` }];
-        const el = mount({ open: `review` });
-        await openRole(el, `review`);
-        await openTab(el, `Access`);
-        await pickAccess(el, `Limits of its own`);
-        await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(1));
-        // The name is taken by an access already, so the new one counts on from it.
-        expect(saveProfile.mock.calls[0]![0]).toEqual({ id: `reviewer-2`, label: `Reviewer 2`, roles: [`review`] });
-        await waitFor(() => expect(text(el)).toContain(`Only these folders`));
-        expect(save).not.toHaveBeenCalled();
-    } finally {
-        saveProfile.mockImplementation(saved!);
-    }
+    roles.value = [{ id: `review`, label: `Reviewer`, capabilities: [] }];
+    profiles.value = [{ id: `reviewer`, label: `Reviewer`, origin: `sandbox` }];
+    const el = mount({ open: `review` });
+    await openRole(el, `review`);
+    await openTab(el, `Access`);
+    await pickAccess(el, `Limits of its own`);
+    await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(1));
+    // The name is taken by an access already, so the new one counts on from it.
+    expect(saveProfile.mock.calls[0]![0].next).toEqual({ id: `reviewer-2`, label: `Reviewer 2`, roles: [`review`] });
+    await waitFor(() => expect(text(el)).toContain(`Only these folders`));
+    expect(save).not.toHaveBeenCalled();
 });
 
 it(`names the access that holds a role, and moves it onto another one`, async () => {
@@ -346,17 +340,16 @@ it(`names the access that holds a role, and moves it onto another one`, async ()
     await openTab(el, `Access`);
     expect(text(el)).toContain(`Read only`);
 
-    // Off the access it was on, then onto the one picked: never on two at once.
+    // Off the access it was on and onto the one picked in one write.
     await pickAccess(el, `Interns`);
-    await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(2));
-    expect(saveProfile.mock.calls[0]![0]).toMatchObject({ id: `read-only`, roles: [] });
-    expect(saveProfile.mock.calls[1]![0]).toMatchObject({ id: `interns`, roles: [`review`] });
+    await waitFor(() => expect(holdRole).toHaveBeenCalledTimes(1));
+    expect(holdRole).toHaveBeenCalledWith({ role: `review`, profile: `interns` });
+    expect(saveProfile).not.toHaveBeenCalled();
     // The card itself is never written for it.
     expect(save).not.toHaveBeenCalled();
 });
 
-// Its own access, held by it alone, is edited in place: its folders as folders, held as the areas admitting them, saved
-// as one write once Save is pressed. Whoever else holds the same access is named first, since the change reaches them.
+// Its own access, held by it alone, is edited in place and saved as one write once Save is pressed. Whoever else holds the same access is named first, since the change reaches them.
 it(`edits the access that holds a role in place, naming who else it reaches`, async () => {
     saveProfile.mockClear();
     tree.value = [{ name: `docs`, path: `docs`, type: `dir` }];
@@ -364,7 +357,7 @@ it(`edits the access that holds a role in place, naming who else it reaches`, as
         { id: `review`, label: `Reviewer`, capabilities: [] },
         { id: `triage`, label: `Triage`, capabilities: [] },
     ];
-    profiles.value = [{ id: `reviewers`, label: `Reviewers`, roles: [`review`, `triage`], origin: `sandbox` }];
+    profiles.value = [{ id: `reviewers`, label: `Reviewers`, roles: [`review`, `triage`], origin: `sandbox`, holders: [`review`, `triage`].map((id) => ({ kind: `role` as const, id, name: id === `triage` ? `Triage` : `Reviewer` })) }];
     try {
         const el = mount({ open: `review` });
         await openRole(el, `review`);
@@ -389,8 +382,7 @@ it(`edits the access that holds a role in place, naming who else it reaches`, as
         expect(buttonLabelled(el, `Save`)?.disabled).toBe(false);
         buttonLabelled(el, `Save`)!.click();
         await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(1));
-        expect(saveProfile.mock.calls[0]![0]).toEqual({ id: `reviewers`, label: `Reviewers`, roles: [`review`, `triage`], areas: [`handbook`] });
-        expect(saveArea).not.toHaveBeenCalled();
+        expect(saveProfile.mock.calls[0]![0].next).toEqual({ id: `reviewers`, label: `Reviewers`, roles: [`review`, `triage`], areas: [`docs/`] });
         expect(save).not.toHaveBeenCalled();
     } finally {
         tree.value = [];

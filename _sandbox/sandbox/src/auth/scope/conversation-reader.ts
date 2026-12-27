@@ -9,7 +9,7 @@ import { sealedFrom } from "../seal-scope.js";
 // held wake, a share link). The rule is the roster's own (fleet-scope.ts visibleTo); this adds what those routes need
 // besides: the owner, a maintainer and the owner's own tools (no identity) read everything, and anyone else reads
 // nothing tied to no conversation or to one the registry no longer knows, since there is no fence to check it against.
-// (2026-10-13) Each of those routes answered every member alike, so a member fenced to one area read the prompts of
+// (2026-10-13) Each of those routes answered every member alike, so a member fenced to one folder read the prompts of
 // conversations in every other.
 
 export type ConversationReader = (conversationId: string | undefined) => boolean;

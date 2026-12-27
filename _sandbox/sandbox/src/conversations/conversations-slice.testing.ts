@@ -74,13 +74,7 @@ export const conversationsSliceFake = (context: SliceFakeContext) => {
     const units = conversationUnits(context.historyRoot, { ...sqliteAgentsStore(conversationsDb), recreated: false });
     // The auto-approve marks its cards wear, followed from the suite's own grants as the daemon follows its file.
     const { agents, conversations } = memoryFleet(fleetStoreOver(conversationsDb, units), {
-        marks: {
-            marked: async () => {
-                const grants = await context.self().conversationGrants.all();
-                return new Set(Object.keys(grants).filter((id) => grants[id]?.autoApprove === true));
-            },
-            onChange: (listener) => context.self().conversationGrants.onChange(listener),
-        },
+        marks: { read: () => context.self().grants.read(), onChange: (listener) => context.self().grants.onChange(listener) },
     });
     // Real checkouts of branches, of whatever workspace the suite's services name (read at each call), so a suite on a
     // real repository reads a branch the way the daemon does. Under a history root of these services' own, never
@@ -102,7 +96,7 @@ export const conversationsSliceFake = (context: SliceFakeContext) => {
         cards: parkedCards(
             conversations,
             grantsStanding(
-                () => context.self().conversationGrants,
+                () => context.self().grants,
                 supervisorIn((id) => agents.entry(id)),
                 // A suite's grants live in memory, which no read fails.
                 () => undefined,

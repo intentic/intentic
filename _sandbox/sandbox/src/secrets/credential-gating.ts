@@ -2,7 +2,6 @@ import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities
 import { kindsWhere } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
-import type { CredentialGrants } from "./credential-grants.js";
 
 // Gates mounted capabilities (browser/identity/mcp) by absence: nothing here can stop a profile already signed in, a
 // token exported, or a server running. The note exists because absence alone reads as "not connected". A release only
@@ -18,18 +17,13 @@ export interface GatedCapabilities {
     readonly withheld: readonly CredentialGate[];
 }
 
-// Whether this conversation already holds a release for a subject; the only scope a mounted credential can be gated
-// with, since a mount cannot be released for one use.
-const released = (grants: CredentialGrants, conversationId: string | undefined, subject: string): boolean =>
-    conversationId !== undefined && grants.has(conversationId, subject) !== undefined;
-
 // Removes mounted capabilities this turn does not get: arms build profiles and servers only from this list, so an
-// absent capability is unreachable. A conversation already holding a release keeps it.
+// absent capability is unreachable. One released to its conversation stays (`released`, by subject): the only scope a mount
+// can be gated with, since it cannot be released for one use.
 export const gatedCapabilities = (
     capabilities: readonly Capability[],
     gates: readonly CredentialGate[],
-    grants: CredentialGrants,
-    conversationId: string | undefined,
+    released: ReadonlySet<string>,
 ): GatedCapabilities => {
     const withheld: CredentialGate[] = [];
     const kept = capabilities.filter((capability) => {
@@ -37,7 +31,7 @@ export const gatedCapabilities = (
             return true;
         }
         const gate = gates.find((entry) => entry.kind === "capability" && entry.subject === capability.id);
-        if (gate === undefined || released(grants, conversationId, capability.id)) {
+        if (gate === undefined || released.has(capability.id)) {
             return true;
         }
         withheld.push(gate);
@@ -54,8 +48,7 @@ export const gatedCliEnv = (
     cliEnv: Record<string, string>,
     capabilities: readonly Capability[],
     gates: readonly CredentialGate[],
-    grants: CredentialGrants,
-    conversationId: string | undefined,
+    released: ReadonlySet<string>,
     envSuffix: (id: string) => string,
     // Whether a card's variables in `cliEnv` are the credential gateway's rather than its credential; filled by the
     // caller (capabilities/cli-env.ts gatewayHeld), so this layer never reaches up to read the marker itself.
@@ -68,7 +61,7 @@ export const gatedCliEnv = (
             continue;
         }
         const gate = gates.find((entry) => entry.kind === "capability" && entry.subject === capability.id);
-        if (gate === undefined || released(grants, conversationId, capability.id) || heldByGateway(cliEnv, capability.id)) {
+        if (gate === undefined || released.has(capability.id) || heldByGateway(cliEnv, capability.id)) {
             continue;
         }
         withheld.push(gate);

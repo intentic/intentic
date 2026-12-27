@@ -1,23 +1,17 @@
 import type { ControlTokenSummary } from "@intentic/sandbox-contract/policy/control-scopes";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { Member } from "@intentic/sandbox-contract/schemas/members";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { type S2sContact, S2sGrantsSchema, type S2sGrantsInput } from "@intentic/sandbox-contract/schemas/s2s";
 import { isIconName } from "@intentic/ui/icons";
 import { lightingOf, relationsOf } from "./reachLighting";
-import { buildReachMap, type Principal, type ReachCapability, type ReachInput } from "./reachModel";
+import { buildReachMap, foldersNamed, type Principal, type ReachCapability, type ReachInput } from "./reachModel";
 
-// The workspace the cases share: two areas, three roles homed in each and at the root, the access profiles holding two
+// The workspace the cases share: two folders, three roles homed in each and at the root, the access profiles holding two
 // of them, and a connection of each kind a rule decides differently. Every case asks the map what the daemon would let
 // one principal do.
 
 const NOW = 1_800_000_000_000;
-
-const areas: Area[] = [
-    { id: `support`, label: `Support desk`, folders: [`web/support`] },
-    { id: `site`, label: `Marketing site`, folders: [`web/site`] },
-];
 
 const roles: Role[] = [
     { id: `maya`, label: `Maya`, capabilities: [`gmail-support`], workspace: { startIn: `web/support` } },
@@ -27,7 +21,7 @@ const roles: Role[] = [
 
 // Maya is fenced to the support desk; Owen may spend GitHub and no other connector (accounts stay his).
 const profiles: AccessProfile[] = [
-    { id: `support-only`, areas: [`support`], roles: [`maya`] },
+    { id: `support-only`, areas: [`web/support/`], roles: [`maya`] },
     {
         id: `github-only`,
         credentials: { capabilities: [`github`, `x-brand`, `gmail-support`, `support-id`], secrets: [`SENTRY_DSN`, `STRIPE_KEY`] },
@@ -57,7 +51,7 @@ const capabilities: ReachCapability[] = [
 const member = (row: Member): Member => row;
 
 const input = (over: Partial<ReachInput> = {}): ReachInput => ({
-    areas,
+    folders: [`web/site`, `web/support`],
     roles,
     profiles,
     capabilities,
@@ -67,9 +61,9 @@ const input = (over: Partial<ReachInput> = {}): ReachInput => ({
         owner: `ada@acme.dev`,
         members: [
             member({ email: `jo@acme.dev`, tier: `collaborator`, credentials: { capabilities: [`github`], secrets: [`SENTRY_DSN`] } }),
-            member({ email: `sam@acme.dev`, tier: `guest`, areas: [`support`] }),
+            member({ email: `sam@acme.dev`, tier: `guest`, areas: [`web/support/`] }),
             member({ email: `rin@acme.dev`, tier: `viewer` }),
-            member({ email: `wes@acme.dev`, tier: `writer`, areas: [`site`, `support`], edit: [`site`] }),
+            member({ email: `wes@acme.dev`, tier: `writer`, areas: [`web/site/`, `web/support/`], edit: [`web/site/`] }),
             member({ email: `max@acme.dev`, tier: `maintainer` }),
         ],
     },
@@ -96,13 +90,18 @@ it(`gives public ports and shared files distinct, drawable marks`, () => {
     expect(new Set(icons).size).toBe(2);
 });
 
+it(`splits the workspace by the folders accesses name, each once, and by nothing where they name none`, () => {
+    expect(foldersNamed([{ areas: [`web/support/`, `docs/`] }, { areas: [`docs/`], edit: [`docs/drafts/`] }, { edit: `all` }, {}])).toEqual([`docs`, `docs/drafts`, `web/support`]);
+    expect(buildReachMap(input({ folders: [] })).ground.map((node) => node.id)).toEqual([`rest`]);
+});
+
 describe(`people`, () => {
-    it(`puts the reader first and the owner's reach is everything, editing every area`, () => {
+    it(`puts the reader first and the owner's reach is everything, editing every folder`, () => {
         const map = buildReachMap(input());
         expect(map.principals.map((entry) => entry.id).slice(0, 2)).toEqual([`person:ada@acme.dev`, `person:max@acme.dev`]);
         const owner = principal(map, `person:ada@acme.dev`);
         expect(owner.self).toBe(true);
-        expect(owner.reach.get(`area:support`)).toBe(`edit`);
+        expect(owner.reach.get(`folder:web/support`)).toBe(`edit`);
         expect(owner.reach.get(`rest`)).toBe(`edit`);
         expect(owner.reach.get(`cap:x-brand`)).toBe(`use`);
         expect(owner.reach.get(`role:priya`)).toBe(`use`);
@@ -112,8 +111,8 @@ describe(`people`, () => {
     it(`holds a collaborator to the credentials on their row, whole workspace seen and nothing edited`, () => {
         const jo = principal(buildReachMap(input()), `person:jo@acme.dev`);
         expect(reached(jo)).toEqual({
-            "area:site": `see`,
-            "area:support": `see`,
+            "folder:web/site": `see`,
+            "folder:web/support": `see`,
             "cap:docker": `use`,
             "cap:github": `use`,
             "model:claude": `use`,
@@ -125,11 +124,11 @@ describe(`people`, () => {
         });
     });
 
-    // A guest talks to the cards its areas hold and reaches only what those cards act through.
-    it(`gives a guest only its area, the role living there, and what that role carries`, () => {
+    // A guest talks to the cards its folders hold and reaches only what those cards act through.
+    it(`gives a guest only its folder, the role living there, and what that role carries`, () => {
         const sam = principal(buildReachMap(input()), `person:sam@acme.dev`);
         expect(reached(sam)).toEqual({
-            "area:support": `see`,
+            "folder:web/support": `see`,
             "cap:docker": `through`,
             "cap:github": `through`,
             "cap:gmail-support": `through`,
@@ -143,13 +142,13 @@ describe(`people`, () => {
 
     it(`lets a viewer see the workspace and reach nothing an agent would spend`, () => {
         const rin = principal(buildReachMap(input()), `person:rin@acme.dev`);
-        expect(reached(rin)).toEqual({ "area:site": `see`, "area:support": `see`, rest: `see` });
+        expect(reached(rin)).toEqual({ "folder:web/site": `see`, "folder:web/support": `see`, rest: `see` });
     });
 
     it(`tells where a writer edits from where they only look`, () => {
         const wes = principal(buildReachMap(input()), `person:wes@acme.dev`);
-        expect(wes.reach.get(`area:site`)).toBe(`edit`);
-        expect(wes.reach.get(`area:support`)).toBe(`see`);
+        expect(wes.reach.get(`folder:web/site`)).toBe(`edit`);
+        expect(wes.reach.get(`folder:web/support`)).toBe(`see`);
         expect(wes.reach.has(`rest`)).toBe(false);
         // Owen lives in the site, Maya in support; Priya lives at the root, which only the unfenced hold.
         expect(wes.reach.has(`role:owen`)).toBe(true);
@@ -172,9 +171,9 @@ describe(`control tokens`, () => {
         const map = buildReachMap(
             input({ tokens: [token({ id: `r`, scope: `read` }), token({ id: `d`, scope: `drive` }), token({ id: `e`, scope: `editor` })] }),
         );
-        expect(reached(principal(map, `token:r`))).toEqual({ "area:site": `see`, "area:support": `see`, rest: `see` });
+        expect(reached(principal(map, `token:r`))).toEqual({ "folder:web/site": `see`, "folder:web/support": `see`, rest: `see` });
         expect(principal(map, `token:d`).reach.get(`cap:x-brand`)).toBe(`use`);
-        expect(principal(map, `token:d`).reach.get(`area:site`)).toBe(`see`);
+        expect(principal(map, `token:d`).reach.get(`folder:web/site`)).toBe(`see`);
         expect(principal(map, `token:e`).reach.get(`cap:github`)).toBe(`through`);
         // The strongest rung first.
         expect(map.principals.filter((entry) => entry.kind === `token`).map((entry) => entry.scope)).toEqual([`drive`, `editor`, `read`]);
@@ -222,7 +221,7 @@ describe(`contacts`, () => {
         const map = buildReachMap(input({ contacts: [contact(`ops`, { task: { ...TASKS, actsAs: `maya` } })], waiting: [`ops`, `other`, `ops`] }));
         expect(principal(map, `contact:ops`).waiting).toBe(2);
         expect(reached(principal(map, `contact:ops`))).toEqual({
-            "area:support": `see`,
+            "folder:web/support": `see`,
             "cap:docker": `through`,
             "cap:github": `through`,
             "cap:gmail-support": `through`,
@@ -251,8 +250,8 @@ describe(`contacts`, () => {
         const files = contact(`docs`, { files: { folders: [`web/support`], write: false } });
         const operator = contact(`laptop`, { operate: true });
         const map = buildReachMap(input({ contacts: [files, operator] }));
-        expect(reached(principal(map, `contact:docs`))).toEqual({ "area:support": `see` });
-        expect(reached(principal(map, `contact:laptop`))).toEqual({ "area:site": `edit`, "area:support": `edit`, rest: `edit` });
+        expect(reached(principal(map, `contact:docs`))).toEqual({ "folder:web/support": `see` });
+        expect(reached(principal(map, `contact:laptop`))).toEqual({ "folder:web/site": `edit`, "folder:web/support": `edit`, rest: `edit` });
     });
 
     it(`leaves out one that only exchanges messages, one not accepted, and a person's own route`, () => {
@@ -267,15 +266,15 @@ describe(`the drawing`, () => {
     it(`threads a role to the accounts it carries, and lights where it works`, () => {
         const { lit, threads } = relationsOf(input(), `role:maya`);
         expect(threads).toEqual([`cap:gmail-support`]);
-        expect(lit.has(`area:support`)).toBe(true);
-        expect(lit.has(`area:site`)).toBe(false);
+        expect(lit.has(`folder:web/support`)).toBe(true);
+        expect(lit.has(`folder:web/site`)).toBe(false);
         // Owen carries only the connectors the profile holding him lists.
         expect(relationsOf(input(), `role:owen`).lit.has(`cap:postgres`)).toBe(false);
         // A profile that takes his commands away takes the stored secrets with them, and one fencing him lights only there.
-        const shut = input({ profiles: [{ id: `quiet`, tools: { shell: false }, areas: [`site`], roles: [`owen`] }] });
+        const shut = input({ profiles: [{ id: `quiet`, tools: { shell: false }, areas: [`web/site/`], roles: [`owen`] }] });
         const quiet = relationsOf(shut, `role:owen`).lit;
         expect(quiet.has(`secret:SENTRY_DSN`)).toBe(false);
-        expect([quiet.has(`area:site`), quiet.has(`area:support`), quiet.has(`rest`)]).toEqual([true, false, false]);
+        expect([quiet.has(`folder:web/site`), quiet.has(`folder:web/support`), quiet.has(`rest`)]).toEqual([true, false, false]);
     });
 
     it(`lights a principal's reach, or a node's holders and ties`, () => {

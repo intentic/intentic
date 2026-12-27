@@ -13,6 +13,7 @@ import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import type { ExtensionHost } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
 import { bakedExtensions } from "../extensions-slice.testing.js";
+import { memoryGrants } from "../../grants/grants.js";
 import type { ExtensionBackend } from "./backend-supervisor.js";
 import { createExtensionMcpEndpoint, createExtensionToolsEndpoint, extensionMcpToolsOf } from "./extension-mcp.js";
 
@@ -182,7 +183,7 @@ test("a card the owner put behind a named person refuses its tools' calls until 
     const upstream = await backend();
     try {
         const capabilities = [acme];
-        const released = new Set<string>();
+        const grants = memoryGrants();
         const tools = createExtensionToolsEndpoint({
             ...hostFor(capabilities),
             capabilities: unstubbed<Services["capabilities"]>("capabilities", {
@@ -196,10 +197,7 @@ test("a card the owner put behind a named person refuses its tools' calls until 
             credentialGates: unstubbed<Services["credentialGates"]>("gates", {
                 forCapability: async (id: string) => (id === "billing" ? { subject: "billing", kind: "capability", approvers: ["boss@example.org"], scope: "conversation" } : undefined),
             }),
-            credentialGrants: unstubbed<Services["credentialGrants"]>("grants", {
-                ready: Promise.resolve(),
-                has: (conversation: string, subject: string) => (released.has(`${conversation}/${subject}`) ? { approvedBy: "boss@example.org", at: 1 } : undefined),
-            }),
+            grants,
         });
         const target = { kind: "tools", extension: "test.acme", card: "billing" } as const;
         const call = (method: string) => tools(target, { jsonrpc: "2.0", id: 1, method, params: { name: "send" } }, { name: "billing", conversationId: "conv-a", signal: new AbortController().signal });
@@ -213,7 +211,7 @@ test("a card the owner put behind a named person refuses its tools' calls until 
         // Listing what the card offers uses no credential.
         await call("tools/list");
         expect(upstream.seen).toHaveLength(1);
-        released.add("conv-a/billing");
+        await grants.give({ kind: "release", conversationId: "conv-a", what: "billing", by: "boss@example.org" });
         await call("tools/call");
         expect(upstream.seen).toHaveLength(2);
         expect(upstream.seen[1]?.url).toBe("/tools/test.acme");

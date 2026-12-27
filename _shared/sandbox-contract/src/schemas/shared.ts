@@ -9,7 +9,7 @@ export const OkSchema = object({
         .describe("Always true. A route that answers this either did the thing or refused with a status; there is no third outcome to report."),
 });
 // Trust tiers, ordered low to high: guest talks to the role cards it was handed and sees nothing else, viewer
-// watches, collaborator's outward actions become requests, writer changes files inside the areas it holds and ships
+// watches, collaborator's outward actions become requests, writer changes files inside the folders it holds and ships
 // none of them, maintainer holds the owner's authority but is revocable, owner is the one bound identity and not a
 // grant.
 export const MemberTierSchema = zEnum(["guest", "viewer", "collaborator", "writer", "maintainer", "owner"]);

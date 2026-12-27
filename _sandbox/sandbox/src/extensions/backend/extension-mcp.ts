@@ -202,7 +202,7 @@ export const backendDown = (backend: Services["extensionBackend"]): string => {
     return `extension backends are ${status.state}${status.detail !== undefined ? `, ${status.detail}` : ""}`;
 };
 
-type ToolsDeps = Pick<Services, "extensionBackend" | "capabilities" | "credentialGates" | "credentialGrants"> &
+type ToolsDeps = Pick<Services, "extensionBackend" | "capabilities" | "credentialGates" | "grants"> &
     Partial<Pick<Services, "accountSignInUrls">> &
     ExtensionHost;
 
@@ -215,8 +215,8 @@ const gateRefusal = async (services: ToolsDeps, card: string, conversationId: st
     if (gate === undefined) {
         return undefined;
     }
-    await services.credentialGrants.ready;
-    if (conversationId !== undefined && services.credentialGrants.has(conversationId, card) !== undefined) {
+    await services.grants.ready;
+    if (conversationId !== undefined && services.grants.held({ kind: "release", conversationId, what: card }) !== undefined) {
         return undefined;
     }
     return `"${card}" needs approval from ${gate.approvers.join(" or ")} before it is used: run \`secrets request ${card} --why "…"\`, and use it from the next turn once one of them releases it`;

@@ -1,6 +1,6 @@
 import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets";
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
-import { createCredentialGrants } from "../../secrets/credential-grants.js";
+import { memoryGrants } from "../../grants/grants.js";
 import { releaseNeed } from "./release-need.js";
 
 // A gated account or connector released to the rest of a conversation: asked of the named approvers only, answered
@@ -9,8 +9,8 @@ import { releaseNeed } from "./release-need.js";
 const GATE: CredentialGate = { subject: "reddit-work", kind: "capability", approvers: ["Bob@acme.dev"], scope: "conversation" };
 
 const harness = (gates: CredentialGate[] = [GATE], known: readonly string[] = ["reddit-work"]) => {
-    const grants = createCredentialGrants();
-    return { kind: releaseNeed({ gates: async () => gates, grants: () => grants, exists: async (subject) => known.includes(subject), now: () => 42 }), grants };
+    const grants = memoryGrants(() => 42);
+    return { kind: releaseNeed({ gates: async () => gates, grants: () => grants, exists: async (subject) => known.includes(subject) }), grants };
 };
 
 const context = { conversationId: "conv-1", standing: undefined };
@@ -35,7 +35,7 @@ describe("release need", () => {
             title: 'Release "reddit-work" to this conversation',
             subject: { kind: "release", subject: "reddit-work", approvers: ["Bob@acme.dev"] },
         });
-        grants.grant("conv-1", "reddit-work", { approvedBy: "bob@acme.dev", at: 1 });
+        await grants.give({ kind: "release", conversationId: "conv-1", what: "reddit-work", by: "bob@acme.dev" });
         expect(await kind.resolve({ kind: "release", subject: "reddit-work" }, context)).toMatchObject({ kind: "met" });
     });
 
@@ -53,7 +53,7 @@ describe("release need", () => {
             result: '"reddit-work" is released to this conversation by bob@acme.dev.',
             use: ["It mounts from the conversation's next turn: finish what you can now, and the sandbox continues the conversation with it."],
         });
-        expect(grants.has("conv-1", "reddit-work")).toEqual({ approvedBy: "bob@acme.dev", at: 42 });
+        expect(grants.held({ kind: "release", conversationId: "conv-1", what: "reddit-work" })).toMatchObject({ by: "bob@acme.dev", at: 42 });
         expect(kind.nextTurn(NEED)).toBe(true);
     });
 });

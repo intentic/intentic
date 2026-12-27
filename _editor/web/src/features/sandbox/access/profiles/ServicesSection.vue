@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ServiceSchema, type Service } from "@intentic/sandbox-contract/schemas/services";
+import { type Service, type ServiceEntry, ServiceSchema } from "@intentic/sandbox-contract/schemas/services";
 import { Await, Button, Icon, InlineRename, Notice, Picker, Row, RowGroup, RowNote, SkeletonRows, ui, useKeptForm } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
@@ -52,22 +52,24 @@ const editable = computed(() => supportsRoute(`services.save`));
 // ONE VALUE OF A SERVICE, CHANGED WHERE ITS ROW SHOWS IT: the stored service with that one change, written whole, and a
 // refusal said under that row rather than over the list.
 const rowNotice = ref<{ readonly id: string; readonly notice: ReturnType<typeof noticeFrom> }>();
-const change = async (service: Service, patch: Partial<Service>): Promise<void> => {
-    rowNotice.value = undefined;
+const patched = (service: ServiceEntry, patch: Partial<Service>) => {
     const { brief: _brief, ...stored } = service;
+    return { next: { ...stored, ...patch }, from: service };
+};
+const change = async (service: ServiceEntry, patch: Partial<Service>): Promise<void> => {
+    rowNotice.value = undefined;
     try {
-        await save.mutateAsync({ ...stored, ...patch });
+        await save.mutateAsync(patched(service, patch));
     } catch (error) {
         rowNotice.value = { id: service.id, notice: noticeFrom(error, t(`sandbox.accessServices.saveFailed`)) };
     }
 };
 // The name's own field reports a refusal (InlineRename): a taken name is refused before the round trip.
-const rename = async (service: Service, label: string): Promise<void> => {
+const rename = async (service: ServiceEntry, label: string): Promise<void> => {
     if (takenBy(label, service.id)) {
         throw new Error(t(`sandbox.accessServices.nameTaken`, { name: label }));
     }
-    const { brief: _brief, ...stored } = service;
-    await save.mutateAsync({ ...stored, label });
+    await save.mutateAsync(patched(service, { label }));
 };
 const submit = async (): Promise<void> => {
     if (busy.value || !valid.value) {
@@ -75,7 +77,7 @@ const submit = async (): Promise<void> => {
     }
     notice.value = undefined;
     try {
-        await save.mutateAsync(candidate.value);
+        await save.mutateAsync({ next: candidate.value });
         cancelAdd();
     } catch (error) {
         notice.value = noticeFrom(error, t(`sandbox.accessServices.saveFailed`));

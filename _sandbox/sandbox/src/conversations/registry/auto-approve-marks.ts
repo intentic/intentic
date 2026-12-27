@@ -1,17 +1,15 @@
 import type { AutoApproveMark } from "@intentic/sandbox-contract/schemas/auto-approve";
+import type { Grants } from "../../grants/grants.js";
 import { autoApproveOf, supervisorIn } from "../../roles/standing-answer.js";
 import type { PersistedAgent } from "./agents-store.js";
 
-// The auto-approve marks as the cards wear them (AgentSummary.autoApprove): kept in the conversation grants, which answer
+// The auto-approve marks as the cards wear them (AgentSummary.autoApprove): kept among the yeses (grants/grants.ts), which answer
 // only asynchronously, while a card is projected synchronously. So they are read once as the registry loads, again on
 // every write that changes a grant, and again by the route that puts one on, before it answers with the cards it moved.
 // The card registry never reads this copy: it asks the grants themselves as each card is raised (parked-cards.ts).
 
-/** The grants as the registry follows them: who is marked now (undefined when they could not be read), and every write. */
-export interface AutoApproveSource {
-    readonly marked: () => Promise<ReadonlySet<string> | undefined>;
-    readonly onChange: (listener: () => void) => () => void;
-}
+/** The ledger as the registry follows it: every yes now, and every write. */
+export type AutoApproveSource = Pick<Grants, "read" | "onChange">;
 
 export interface AutoApproveMarks {
     // Where the mark reaches this conversation from, as last read.
@@ -36,8 +34,9 @@ export const autoApproveMarks = (
     let marked = NONE;
     const parentOf = supervisorIn(entryOf);
     const reload = async (): Promise<void> => {
-        const read = await source?.marked();
-        if (read === undefined || sameSet(read, marked)) {
+        const grants = (await source?.read())?.grants ?? [];
+        const read = new Set(grants.flatMap((grant) => (grant.kind === "auto-approve" ? [grant.conversationId] : [])));
+        if (sameSet(read, marked)) {
             return;
         }
         marked = read;

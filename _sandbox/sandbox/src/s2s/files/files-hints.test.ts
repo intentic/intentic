@@ -1,7 +1,6 @@
 import { S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { areasDocument } from "../../areas/areas-store.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { OutboxDraft, OutboxEntry } from "../messages/outbox.js";
 import { createFilesHints } from "./files-hints.js";
@@ -53,13 +52,10 @@ test("a path under a shared folder, or a folder above it, tells that contact onc
     expect(sent).toEqual(["docs", "docs", "sales"]);
 });
 
-test("a batch too large to name, or the areas file, tells every contact shared files", async () => {
-    const { hints, sent, later } = hintsOver([row("docs", ["docs"]), row("sales", ["sales"]), row("none", undefined)]);
+test("a batch too large to name tells every contact shared files", async () => {
+    const { hints, sent } = hintsOver([row("docs", ["docs"]), row("sales", ["sales"]), row("none", undefined)]);
     await hints.changed([]);
     expect(sent).toEqual(["docs", "sales"]);
-    await later();
-    await hints.changed([areasDocument.path]);
-    expect(sent).toEqual(["docs", "sales", "docs", "sales"]);
 });
 
 test("a person's access changing tells that person's own contacts alone", async () => {

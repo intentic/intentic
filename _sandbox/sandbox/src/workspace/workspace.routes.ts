@@ -47,7 +47,7 @@ import {
     refuseFenced,
     refuseUnlistable,
 } from "./layout/workspace-fence.js";
-import { callerEditFence } from "../areas/area-scope.js";
+import { callerEditFence } from "../auth/caller-fence.js";
 import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
 import { publicAddressOf } from "../env.config.js";
 
@@ -86,7 +86,7 @@ export const createWorkspaceRoutes = (services: Services) => {
         }
         // The writer tier's whole boundary: the floor (sandbox-contract protocol/member-reach.ts) admits the route, this decides the path, by
         // where the caller may edit rather than where it may look. Maintainer and above are unfenced and pass through.
-        refuseFenced(callerEditFence(await services.areas.list(), context.identity), relPath);
+        refuseFenced(callerEditFence(context.identity), relPath);
         return containedIn(root, relPath);
     };
     // The same guard for a shadow's source, answering the canonical relative path a sidecar is filed under: `./a//b.pdf`

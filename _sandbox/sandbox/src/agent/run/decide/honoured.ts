@@ -63,7 +63,7 @@ const turnAccess = (facts: AdmittedTurnFacts, base: TurnBase, role: TurnRole, wi
     const gatedEnv =
         roleEnv === undefined
             ? undefined
-            : gatedCliEnv(roleEnv, facts.installed, facts.gates, facts.releases, base.spec.conversationId, envSuffix, gatewayHeld);
+            : gatedCliEnv(roleEnv, facts.installed, facts.gates, facts.releases, envSuffix, gatewayHeld);
     const withheld = [...withheldMounts, ...(gatedEnv?.withheld ?? [])];
     return {
         // Git's rewrites onto the credential gateway are folded in only now, from the cards both filters kept.
@@ -97,7 +97,7 @@ const deniedSkillNames = (denied: readonly string[]): ReadonlySet<string> =>
 // a turn that guesses takes its own checkout for the shared one, or the reverse.
 type RootKind = "fenced" | "own" | "jailed" | "shared";
 
-// What the workspace root is to this turn. A fenced turn's sandbox holds only its areas and no git. A turn whose runtime
+// What the workspace root is to this turn. A fenced turn's sandbox holds only its folders and no git. A turn whose runtime
 // sees its own worktree AT the root (a namespace's bind mount, or the whole-workspace jail) cannot see the shared
 // checkout, and in the jail no other conversation's either. A main-tree turn's root is the shared checkout. A cwd
 // runtime's root stays the shared one too, said by its own note below.

@@ -39,7 +39,7 @@ import { opt } from "../opt.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { branchLandings } from "./review/branch-landings.js";
 import { createMergedWork } from "./review/merged-work.js";
-import { callerFence } from "../areas/area-scope.js";
+import { callerFence } from "../auth/caller-fence.js";
 import { conversationReader, registryProvenance } from "../auth/scope/conversation-reader.js";
 import { sharedTitleOf } from "../conversations/seal/seal-family.js";
 import { fenceOpens, refuseFenced } from "../workspace/layout/workspace-fence.js";
@@ -303,7 +303,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
 
     const routes = {
         merged: i.merged.handler(async ({ input, context }) => {
-            const fence = callerFence(await services.areas.list(), context.identity);
+            const fence = callerFence(context.identity);
             const repos = ["root", ...(await currentRepos(services.workspace.root))].filter((repo) => fenceOpens(fence, repo === "root" ? "" : repo));
             const reads = conversationReader(context.identity, registryProvenance(services.agents));
             return services.perf.track("git.merged", { repos: repos.length }, async () =>
@@ -318,7 +318,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
             );
         }),
         branchLandings: i.branchLandings.handler(async ({ input, context }) => {
-            refuseFenced(callerFence(await services.areas.list(), context.identity), input.repo === "root" ? "" : input.repo);
+            refuseFenced(callerFence(context.identity), input.repo === "root" ? "" : input.repo);
             const main = await repoDir(input.repo);
             const dir = await services.branchCheckouts.refresh(input.repo, input.branch);
             return branchLandings(dir, main, input.before);

@@ -116,7 +116,7 @@ export const needsContract = {
             path: "/needs/grants",
             summary: "The yeses still standing",
             description:
-                "What people allowed conversations beyond their role or area, and the gated credentials released to them, by conversation; and, apart from them, the yeses that name no conversation: command policy lines allowed with Always, approved hook sets, approved workspace extensions, managed stacks let receive secrets. Names only, never a value.",
+                "Everything somebody allowed until it is taken back, newest first: what single conversations may do without asking and the gated credentials released to them, and the whole sandbox's command policy lines, approved hook sets, approved workspace extensions and managed stacks let receive secrets. Names only, never a value.",
         })
         .output(StandingGrantsSchema),
     revokeGrant: answerRoute
@@ -125,7 +125,7 @@ export const needsContract = {
             path: "/needs/grants/revoke",
             summary: "Take a yes back",
             description:
-                "Takes back one grant or one release of a conversation, or one owner-wide yes (a policy line, a hook set, an extension, a stack's secrets). A conversation's next turn runs without it; a turn already running keeps what it mounted.",
+                "Takes one of them back, by its id or by what it covers. A conversation's next turn runs without it; a turn already running keeps what it mounted.",
         })
         .input(GrantRevokeSchema)
         .output(OkSchema),

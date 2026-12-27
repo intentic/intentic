@@ -35,7 +35,7 @@ export const worktreeReminder = (root: string): TurnNote => ({
     text: `${WORKTREE_NOTE_HEADER}\n\n\`${root}\` is the shared checkout, not this branch.`,
 });
 
-// A fenced conversation's sandbox (conversations/worktrees/turn-sandbox.ts) holds only its areas and no git history.
+// A fenced conversation's sandbox (conversations/worktrees/turn-sandbox.ts) holds only its folders and no git history.
 // Placement determines whether the reference shelf is present; where present, it is read-only.
 export const fencedNote = (root: string): TurnNote => ({
     title: WORKTREE_NOTE_TITLE,

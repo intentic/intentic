@@ -111,7 +111,6 @@ test("a conversation that began while the folder's repo was unborn is told so, a
         agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root: work }),
         roles: unstubbed<Services["roles"]>("roles", {}),
-        areas: unstubbed<Services["areas"]>("areas", { list: async () => [] }),
     });
     expect((await contextNoteFor(telling, "c1"))?.text).toContain(`\`${PROJECT}\` has no commit yet`);
     // What its agent wrote where the folder should have been: in no checkout, so on no branch.

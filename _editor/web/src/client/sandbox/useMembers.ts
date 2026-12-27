@@ -47,13 +47,13 @@ const adopt = async (answer: MembersList): Promise<MembersList> => {
     return answer;
 };
 
-// A grant replaces the person's whole row, areas included, so a caller sends the fence it means to keep.
+// A grant replaces the person's whole row, folders included, so a caller sends the fence it means to keep.
 export const grantMember = async (grant: MemberGrant): Promise<MembersList> => adopt(await sandboxRpc.members.grant(grant));
 
 export const revokeMember = async (email: string): Promise<MembersList> => adopt(await sandboxRpc.members.revoke({ email }));
 
 // WHETHER THE SIGNED-IN PERSON RUNS AGENTS, for the two tiers whose name does not say: a writer edits files by hand and
-// may or may not drive agents, and a guest either chats with the assistants in its areas or has only its home
+// may or may not drive agents, and a guest either chats with the assistants in its folders or has only its home
 // conversation (sandbox-contract `memberAccess`); and WHICH AI ACCOUNTS their turns may run on, which anyone but the
 // owner may have been held to, a maintainer included (managing the sandbox and spending all of it are separate answers).
 // So the read is made for every tier but the owner's. One query for the whole app, made once in its own scope, since

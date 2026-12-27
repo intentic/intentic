@@ -1,18 +1,17 @@
 import type { ControlScope, ControlTokenSummary } from "@intentic/sandbox-contract/policy/control-scopes";
 import { traitsOf } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
-import { type Fence, fenceIntersection, pathInsideFolder } from "@intentic/sandbox-contract/policy/fence-paths";
+import { accessFence, type Fence, fenceIntersection, pathInsideFolder } from "@intentic/sandbox-contract/policy/fence-paths";
 import { isSignedInAccount, roleAllowsCapability } from "@intentic/sandbox-contract/policy/role-capability";
 import { fenceHoldsRole } from "@intentic/sandbox-contract/policy/role-home";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { CapabilityKind } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type Member, memberAccess, REACHABLE_CREDENTIAL_KINDS } from "@intentic/sandbox-contract/schemas/members";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { S2sContact, S2sGrants, S2sTaskGrant } from "@intentic/sandbox-contract/schemas/s2s";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 
-// Pure, language-free reach graph joins incoming principals to the box's areas, roles, credentials and external connections.
+// Pure, language-free reach graph joins incoming principals to the box's folders, roles, credentials and external connections.
 // Derive people from memberAccess/fenceHoldsRole/credential reach; chat-only access is further limited by reachable roles.
 // Control tokens are unfenced at their scope tier; a contact's tasks run unattended as their role, or without an account when they name none.
 // The composable gathers data, views translate ids and reachLighting computes focus; lit reach must match daemon authorization.
@@ -25,7 +24,7 @@ export type GroupKey = `services` | `accounts` | `machines` | `sandboxes` | `net
 /** The order the outward groups stand in, nearest-to-the-work first. */
 const GROUP_ORDER: readonly GroupKey[] = [`services`, `accounts`, `machines`, `sandboxes`, `network`, `models`];
 
-export type NodeKind = `area` | `rest` | `role` | `secret` | `capability` | `model` | `port` | `outbox` | `session`;
+export type NodeKind = `folder` | `rest` | `role` | `secret` | `capability` | `model` | `port` | `outbox` | `session`;
 
 export type NodeTone = `success` | `warning` | `danger` | `info` | `neutral`;
 
@@ -33,7 +32,7 @@ export interface MapNode {
     readonly id: string;
     readonly kind: NodeKind;
     readonly label: string;
-    /** A second, quieter name: the tile a named connection came from, an area's folder count, a model's account count. */
+    /** A second, quieter name: the tile a named connection came from, a model's account count. */
     readonly detail?: string | undefined;
     readonly logo?: string | undefined;
     readonly icon?: string | undefined;
@@ -44,7 +43,7 @@ export interface MapNode {
     readonly live?: boolean | undefined;
     /** The capability kind, for a connection; where its page is and which rule decides it. */
     readonly capabilityKind?: CapabilityKind;
-    /** The record's own id (an area's, a role's, a connection's), for the link to the page that edits it. */
+    /** The record's own id (a role's, a connection's), for the link to the page that edits it. */
     readonly ref?: string;
     /** A model source's provider, whose own mark draws it. */
     readonly provider?: AgentProvider | undefined;
@@ -83,7 +82,8 @@ export interface Principal {
 
 export interface ReachMap {
     readonly principals: readonly Principal[];
-    readonly areas: readonly MapNode[];
+    /** The workspace as access splits it: each folder some access names, then the rest. */
+    readonly ground: readonly MapNode[];
     readonly roles: readonly MapNode[];
     readonly secrets: readonly MapNode[];
     readonly groups: readonly MapGroup[];
@@ -118,7 +118,8 @@ export interface ReachModelSource {
 }
 
 export interface ReachInput {
-    readonly areas: readonly Area[];
+    /** Every folder an access names (`foldersNamed`), workspace-relative. */
+    readonly folders: readonly string[];
     readonly roles: readonly Role[];
     /** The access profiles, for what each card may reach: the ones whose `roles` list it. Undefined when the reader may not
      *  list them, where every card is drawn reaching whatever its accounts and its holder's access allow. */
@@ -151,26 +152,30 @@ export interface ReachInput {
 // know (a newer daemon's) has no row and stands with the services.
 const groupOfKind = (kind: CapabilityKind): GroupKey => traitsOf(kind)?.group ?? `services`;
 
-export const REST_ID = `rest`;
-export const areaId = (id: string): string => `area:${id}`;
+const REST_ID = `rest`;
+export const folderId = (folder: string): string => `folder:${folder}`;
+/** Whether a node id names the workspace's own ground: a folder some access names, or the rest of it. */
+export const isGround = (id: string): boolean => id === REST_ID || id.startsWith(folderId(``));
 export const roleId = (id: string): string => `role:${id}`;
 export const capabilityId = (id: string): string => `cap:${id}`;
 export const secretId = (name: string): string => `secret:${name}`;
 export const contactId = (id: string): string => `contact:${id}`;
 
-// Every folder an area set names, or undefined for none named (the whole workspace).
-const foldersOf = (areas: readonly Area[], held: readonly string[] | undefined): Fence =>
-    held === undefined ? undefined : [...new Set(held.flatMap((id) => areas.find((area) => area.id === id)?.folders ?? []))];
+/** The folders these accesses name between them, which is all that divides the workspace's ground. */
+export const foldersNamed = (accesses: readonly Pick<AccessProfile, `areas` | `edit`>[]): string[] =>
+    [...new Set(accesses.flatMap(({ areas, edit }) => accessFence([...(areas ?? []), ...(edit === undefined || edit === `all` ? [] : edit)]) ?? []))].toSorted(
+        (left, right) => left.localeCompare(right),
+    );
 
-// Whether a fence and an area share any ground: one holds the other's folder, either way round.
-export const overlaps = (fence: Fence, area: Area): boolean =>
-    fence === undefined || area.folders.some((folder) => fence.some((held) => pathInsideFolder(held, folder) || pathInsideFolder(folder, held)));
+// Whether a fence and a folder share any ground: one holds the other, either way round.
+const overlaps = (fence: Fence, folder: string): boolean =>
+    fence === undefined || fence.some((held) => pathInsideFolder(held, folder) || pathInsideFolder(folder, held));
 
 // What a credential reach decides: only the kinds a member's reach can withhold; the rest hold nothing to withhold.
 const decides = (kind: CapabilityKind): boolean => REACHABLE_CREDENTIAL_KINDS.includes(kind);
 
-// What a card's reach is read from: the profiles listing it, and the areas those name.
-type CardAccess = Pick<ReachInput, `profiles` | `areas`>;
+// What a card's reach is read from: the profiles listing it.
+type CardAccess = Pick<ReachInput, `profiles`>;
 
 /** The access profiles that hold a card: those whose `roles` list it. */
 const heldBy = (input: CardAccess, role: Role): AccessProfile[] =>
@@ -179,9 +184,9 @@ const heldBy = (input: CardAccess, role: Role): AccessProfile[] =>
 /** Whether a card's turns may run commands: no profile holding it takes the shell away. */
 const roleShell = (input: CardAccess, role: Role): boolean => heldBy(input, role).every((profile) => profile.tools?.shell !== false);
 
-/** The folders a card's access fences it to, its profiles' areas held together; undefined is the whole workspace. */
+/** The folders a card's access fences it to, its profiles' own held together; undefined is the whole workspace. */
 export const roleFence = (input: CardAccess, role: Role): Fence =>
-    heldBy(input, role).reduce<Fence>((fence, profile) => (profile.areas === undefined ? fence : fenceIntersection(fence, foldersOf(input.areas, profile.areas))), undefined);
+    heldBy(input, role).reduce<Fence>((fence, profile) => fenceIntersection(fence, accessFence(profile.areas)), undefined);
 
 // Whether one profile holding a card lets it act through a connection: its credentials, and the shelf that decides one
 // (the sandbox shelf, for the owner's account), as the daemon caps them.
@@ -212,7 +217,7 @@ interface Credentials {
 // Builds one principal's reach from the parts every kind of principal is made of: where it works, which roles it may
 // wear, whether it runs turns at all, and how it reaches what the turns spend.
 interface ReachParts {
-    /** Areas it changes by hand, and areas it reads (undefined: the whole workspace). */
+    /** Folders it changes by hand, and folders it reads (undefined: the whole workspace). */
     readonly edit: Fence | `none`;
     readonly see: Fence | `none`;
     readonly roles: readonly Role[];
@@ -227,13 +232,18 @@ interface ReachParts {
     readonly accountsDenied?: boolean;
 }
 
-// The areas a fence reaches, at one strength; the stronger answer wins, since editing an area is also seeing it.
-const markAreas = (reach: Map<string, ReachHow>, areas: readonly Area[], fence: Fence | `none`, how: `see` | `edit`): void => {
+/** The ground a fence reaches: the folders it shares any of, and the rest of the workspace only where nothing fences it. */
+export const groundOf = (folders: readonly string[], fence: Fence): string[] => [
+    ...folders.filter((folder) => overlaps(fence, folder)).map(folderId),
+    ...(fence === undefined ? [REST_ID] : []),
+];
+
+// The ground a fence reaches, at one strength; the stronger answer wins, since editing a folder is also seeing it.
+const markGround = (reach: Map<string, ReachHow>, folders: readonly string[], fence: Fence | `none`, how: `see` | `edit`): void => {
     if (fence === `none`) {
         return;
     }
-    const ids = [...areas.filter((area) => overlaps(fence, area)).map((area) => areaId(area.id)), ...(fence === undefined ? [REST_ID] : [])];
-    for (const id of ids) {
+    for (const id of groundOf(folders, fence)) {
         if (reach.get(id) !== `edit`) {
             reach.set(id, how);
         }
@@ -251,8 +261,8 @@ const turnsReach = (input: CardAccess, parts: ReachParts, capability: ReachCapab
 
 const build = (input: ReachInput, parts: ReachParts): Map<string, ReachHow> => {
     const reach = new Map<string, ReachHow>();
-    markAreas(reach, input.areas, parts.see, `see`);
-    markAreas(reach, input.areas, parts.edit, `edit`);
+    markGround(reach, input.folders, parts.see, `see`);
+    markGround(reach, input.folders, parts.edit, `edit`);
     if (parts.turns === `none`) {
         return reach;
     }
@@ -286,8 +296,8 @@ const personReach = (input: ReachInput, member: Member): Map<string, ReachHow> =
     if (access.manage) {
         return build(input, { ...EVERYTHING, roles: input.roles });
     }
-    const see = foldersOf(input.areas, access.see);
-    const edit = access.edit === `none` ? `none` : access.edit === `all` ? see : foldersOf(input.areas, access.edit);
+    const see = accessFence(access.see);
+    const edit = access.edit === `none` ? `none` : access.edit === `all` ? see : accessFence(access.edit);
     const credentials =
         member.credentials === undefined
             ? undefined
@@ -317,7 +327,7 @@ const tokenReach = (input: ReachInput, scope: ControlScope): Map<string, ReachHo
     }
 };
 
-// The turns a contact's tasks start: as the role its grant names, inside the areas that role is fenced to.
+// The turns a contact's tasks start: as the role its grant names, inside the folders that role is fenced to.
 const taskReach = (input: ReachInput, { actsAs }: S2sTaskGrant): Map<string, ReachHow> => {
     // Unpinned: the full toolbox, the whole workspace, and no signed-in account, since nobody here is watching.
     if (actsAs === undefined) {
@@ -331,8 +341,8 @@ const taskReach = (input: ReachInput, { actsAs }: S2sTaskGrant): Map<string, Rea
 // the sandbox, all of it, as the owner's own terminal does. Messages, reports and records reach nothing the map draws.
 const contactReach = (input: ReachInput, { task, files, operate }: S2sGrants): Map<string, ReachHow> => {
     const reach = task === undefined ? new Map<string, ReachHow>() : taskReach(input, task);
-    markAreas(reach, input.areas, files === undefined ? `none` : files.folders, files?.write === true ? `edit` : `see`);
-    markAreas(reach, input.areas, operate ? undefined : `none`, `edit`);
+    markGround(reach, input.folders, files === undefined ? `none` : files.folders, files?.write === true ? `edit` : `see`);
+    markGround(reach, input.folders, operate ? undefined : `none`, `edit`);
     return reach;
 };
 
@@ -448,17 +458,9 @@ const contacts = (input: ReachInput): Principal[] =>
             };
         });
 
-const areaNodes = (input: ReachInput): MapNode[] => [
-    ...input.areas.map((area) => ({
-        id: areaId(area.id),
-        kind: `area` as const,
-        label: area.label ?? area.id,
-        detail: area.folders.join(`, `),
-        icon: `folder`,
-        tone: `neutral` as const,
-        ref: area.id,
-    })),
-    // Whatever no area names, or the whole workspace where there are no areas: only the unfenced reach it.
+const groundNodes = (input: ReachInput): MapNode[] => [
+    ...input.folders.map((folder) => ({ id: folderId(folder), kind: `folder` as const, label: folder, icon: `folder`, tone: `neutral` as const })),
+    // Whatever no access names, or the whole workspace where none names a folder: only the unfenced reach it.
     { id: REST_ID, kind: `rest` as const, label: REST_ID, icon: `folder-open`, tone: `neutral` as const },
 ];
 
@@ -518,14 +520,14 @@ const outward = (input: ReachInput): MapGroup[] => {
 };
 
 export const buildReachMap = (input: ReachInput): ReachMap => {
-    const areas = areaNodes(input);
+    const ground = groundNodes(input);
     const roles = roleNodes(input);
     const secrets: MapNode[] = input.secrets.map((name) => ({ id: secretId(name), kind: `secret`, label: name, icon: `key`, tone: `neutral` }));
     const groups = outward(input);
-    const nodes = new Map<string, MapNode>([...areas, ...roles, ...secrets, ...groups.flatMap((group) => group.nodes)].map((node) => [node.id, node]));
+    const nodes = new Map<string, MapNode>([...ground, ...roles, ...secrets, ...groups.flatMap((group) => group.nodes)].map((node) => [node.id, node]));
     return {
         principals: [...people(input), ...tokens(input), ...contacts(input)],
-        areas,
+        ground,
         roles,
         secrets,
         groups,

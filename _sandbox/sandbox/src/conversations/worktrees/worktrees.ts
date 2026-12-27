@@ -526,8 +526,8 @@ export const createAgentWorktrees = (
     // holds the README and package.json beside the folders it was given. Everything in a directory it was not given
     // is genuinely absent.
     // Not undone anywhere: a conversation's fence is latched at its first turn, so one born unfenced never becomes
-    // sparse and one born fenced stays that way. Re-applied every ensure, which is what makes an edited area move an
-    // existing conversation's checkout.
+    // sparse and one born fenced stays that way. Re-applied every ensure, since the scope a role gives
+    // it can change between turns.
     const sparsen = async (id: string, repo: string, fence: Fence, scope: Fence): Promise<void> => {
         const cone = coneForScope(fence, scope, repo);
         if (cone === undefined) {
@@ -715,7 +715,7 @@ export const createAgentWorktrees = (
                     await eachRepo(recorded, "root-first", (repo) => withRepoLock(repo, () => repairOne(id, repo)));
                     // An unselected, unfenced conversation keeps every repo it was born with and takes in any composable
                     // since: a project folder whose repo was unborn when it began, a repo cloned after. Anything narrowed
-                    // goes to what it should now hold, so an edited area moves the checkout on the next turn.
+                    // goes to what it should now hold, so a changed scope moves the checkout on the next turn.
                     const unnarrowed = selection === undefined && fence === undefined;
                     const repos = await reconcile(id, recorded, live, { fence, scope: checkoutPaths }, unnarrowed);
                     await sparsenComposition(id, repos, fence, checkoutPaths);

@@ -1,8 +1,7 @@
 import type { SandboxDefinition } from "@intentic/sandbox-contract/state/definition";
 import { stateFileFor } from "@intentic/sandbox-contract/state/state-portability";
-import { WORKSPACE_STATE_FILES } from "@intentic/sandbox-contract/state/workspace-state";
-import { join } from "node:path";
-import { ownerGrantsDocument } from "../roles/owner-grants.js";
+import { grantsDocument } from "../grants/grants.js";
+import { HISTORY_STATE_FILES } from "../store/evolution/history-state.js";
 import { DEFINITION_SOURCES, DEFINITION_WORKSPACE, definedSettings, definitionDiff, DefinitionFormatError, emitDefinitionToml, parseDefinitionToml, settingsDefinition, settingsDrift, unreadableDefinition } from "./definition.js";
 import { deviceScopesOn } from "@intentic/sandbox-contract/schemas/capabilities";
 
@@ -177,13 +176,13 @@ describe("a definition from an earlier release", () => {
     });
 });
 
-// A yes the owner gave is theirs, not the workspace's: the lines they allowed with Always sit under the auth root, which no
+// A yes the owner gave is theirs, not the workspace's: the lines they allowed with Always sit on the history volume in a file no
 // export carries, so a definition applied elsewhere (or a clone of this workspace) governs its target by the owner's own
 // safety.md and never by lines a different person allowed on a different sandbox's cards.
-test("the owner-wide grants are not part of any definition, and the auth root they sit in is never exported", () => {
+test("the owner's yeses are not part of any definition, and the file they sit in never travels", () => {
     const named = [...DEFINITION_SOURCES, ...DEFINITION_WORKSPACE.map((entry) => entry.path)];
-    expect(named.filter((path) => path.includes(ownerGrantsDocument.path))).toEqual([]);
-    expect(stateFileFor(join(".intentic/secrets/auth/", ownerGrantsDocument.path), WORKSPACE_STATE_FILES)?.portability).toBe("secret");
+    expect(named.filter((path) => path.includes(grantsDocument.path))).toEqual([]);
+    expect(stateFileFor(grantsDocument.path, HISTORY_STATE_FILES)?.portability).toBe("identity");
     // The policy file is carried as the owner wrote it, and says what it does not hold.
     const safety = DEFINITION_WORKSPACE.find((entry) => entry.path === ".intentic/config/safety.md");
     expect(safety?.note).toContain("lines allowed with Always");

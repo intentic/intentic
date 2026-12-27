@@ -44,7 +44,7 @@ import { claimNeed } from "./kinds/claim-need.js";
 import { contactNeedsOf } from "./kinds/contacts/contact-needs.js";
 import type { OrgSeams } from "./org-asks.js";
 import { deployNeed } from "./kinds/deploy-need.js";
-import { pairedDevice } from "../secrets/stack-grants/stack-grants.js";
+import { addStackSecrets, pairedDevice, stackGrantFor } from "../secrets/stack-grants/stack-grants.js";
 import { routeNeedOf } from "./kinds/route-need.js";
 import { redirectNeedOf } from "./kinds/redirect-need.js";
 import { projectOfRemote } from "../account-routing/account-outbox.js";
@@ -404,13 +404,12 @@ const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSl
                 capabilities,
                 roles: () => whole().roles.list(),
                 profiles: () => whole().accessProfiles.list(),
-                areas: () => whole().areas.list(),
                 wearRole: async (conversationId, role) => (await whole().agents.wearRole(conversationId, role)) !== undefined,
                 siteAllowed: sites.siteAllowed,
             }),
             release: releaseNeed({
                 gates: () => whole().credentialGates.list(),
-                grants: () => whole().credentialGrants,
+                grants: () => whole().grants,
                 exists: async (subject) =>
                     (await capabilities()).some((capability) => capability.id === subject) ||
                     (await whole().secretRegistry()).some((stored) => stored.name === subject),
@@ -450,8 +449,8 @@ const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSl
             // (secrets/stack-grants/stack-grants.ts).
             deploy: deployNeed({
                 device: (device) => pairedDevice(whole(), device),
-                grantFor: (ref) => whole().stackGrants.forStack(ref),
-                grant: (ref, secrets, by) => whole().stackGrants.add(ref, secrets, by),
+                grantFor: (ref) => stackGrantFor(whole().grants, ref),
+                grant: (ref, secrets, by) => addStackSecrets(whole().grants, ref, secrets, by),
             }),
             ...gateNeedsOf(whole, logger, yeses),
         },

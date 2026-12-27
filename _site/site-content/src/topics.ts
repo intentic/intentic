@@ -34,7 +34,7 @@ export const topics: Topic[] = [
     { docs: "your-browser", api: ["browser", "bookmarks"] },
     { docs: "extension-kit", api: ["extensions"] },
     { docs: "models", api: ["providers", "usage", "endpoints", "translator"] },
-    { docs: "access", api: ["accessProfiles", "areas", "share", "shareLinks", "seal"] },
+    { docs: "access", api: ["accessProfiles", "share", "shareLinks", "seal"] },
     { docs: "data-protection", api: ["compliance", "audit"] },
     { docs: "move-sandbox", api: ["sandboxMoves", "sandboxBackups"] },
     { docs: "roles", api: ["roles"] },

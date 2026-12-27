@@ -86,7 +86,7 @@ import { createSecretsRoutes } from "./secrets/secrets.routes.js";
 import { createStackGrantsRoutes } from "./secrets/stack-grants/stack-grants.routes.js";
 import { createNeedsRoutes } from "./needs/needs.routes.js";
 import { unapproveExtension } from "./extensions/extension-removal.js";
-import { ownerApprovals } from "./needs/standing-grants.js";
+import { revokeHookSet } from "./guard/hooks/hook-approvals.js";
 import { provenanceOf, visibleTo } from "./auth/fleet-scope.js";
 import { holdsRightBearer, isMaintainerBearer } from "./auth/owner-gates.js";
 import { providerSecretEntries } from "./agent/providers/provider-registry.js";
@@ -104,7 +104,6 @@ import { takeSnapshot } from "./share-links/share-links-snapshot.js";
 import { oldPages } from "./share-links/share-old-pages.js";
 import { createNotesRoutes } from "./notes/notes.routes.js";
 import { createSkillsRoutes } from "./settings/skills.routes.js";
-import { createAreasRoutes } from "./areas/areas.routes.js";
 import { createStorageRoutes } from "./system/resources/storage/storage.routes.js";
 import { createDockerStorage } from "./capabilities/handlers/docker-storage.js";
 import { type BuildOutputReaper, createBuildOutputReaper } from "./conversations/registry/build-output-sweep/build-output-reaper.js";
@@ -292,11 +291,9 @@ const needsRoutes = (services: Services) =>
     createNeedsRoutes({
         needs: services.needs,
         grants: {
-            conversationGrants: services.conversationGrants,
-            credentialGrants: services.credentialGrants,
-            ownerGrants: services.ownerGrants,
-            approvals: ownerApprovals(services.config.historyRoot, (id) => unapproveExtension(services, id)),
-            stackGrants: services.stackGrants,
+            grants: services.grants,
+            revokeHookSet: (digest) => revokeHookSet(services.config.historyRoot, digest),
+            revokeExtension: (id) => unapproveExtension(services, id),
         },
         visible: (caller, conversationId) => {
             const entry = services.agents.entry(conversationId);
@@ -345,7 +342,6 @@ const proceduresOf = (services: Services, router: () => SandboxRouter): SandboxR
     notes: createNotesRoutes(services),
     skills: createSkillsRoutes(services),
     stackGrants: createStackGrantsRoutes(services),
-    areas: createAreasRoutes(services),
     endpoints: createEndpointsRoutes(services),
     ...compositionRoutes(services),
     members: createMembersRoutes(services),

@@ -24,7 +24,6 @@ import { rejectAuth } from "../auth/auth-slice.testing.js";
 import { fakeFiles } from "../workspace/workspace-slice.testing.js";
 import { fakeProcesses } from "../processes/processes-slice.testing.js";
 import { services } from "../harness/route-services.testing.js";
-import { memoryAreasStore } from "../harness/route-stores.testing.js";
 import { MAX_BACKLOG_FRAMES } from "../seams/frame-backlog.js";
 import { connectedCount } from "./presence.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
@@ -395,17 +394,13 @@ test("events: a fenced member's hello names the project folder only when their f
             services({
                 config: projectConfig,
                 auth: { authorize: async () => proven("dee@example.com", "writer", ["google"], areas), authorizeOwner: rejectForbidden },
-                areas: memoryAreasStore([
-                    { id: "support", folders: ["support"] },
-                    { id: "frontend", folders: ["my-app/src"] },
-                ]),
             }),
         ),
         { bearer: "member" },
     );
-    areas = ["support"];
+    areas = ["support/"];
     expect(await helloFrom(client)).not.toHaveProperty("projectDir");
-    areas = ["frontend"];
+    areas = ["my-app/src/"];
     expect(await helloFrom(client)).toMatchObject({ kind: "hello", projectDir: "my-app" });
 });
 
@@ -766,7 +761,7 @@ test("system.metrics is not a guest's to read, and refusing one costs no reading
                     throw new Error("a refused caller reached the sampler");
                 },
             },
-            auth: { authorize: async () => proven("g@x.com", "guest", ["google"], ["support"]), authorizeOwner: rejectForbidden },
+            auth: { authorize: async () => proven("g@x.com", "guest", ["google"], ["support/"]), authorizeOwner: rejectForbidden },
         }),
     );
     expect((await app.request("/system/metrics")).status).toBe(403);

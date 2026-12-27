@@ -36,7 +36,7 @@ test("a policy that exists but cannot be read is an error, never the shipped def
     expect((await stat(path)).isDirectory()).toBe(true);
 });
 
-// The card's Always button no longer touches this file: the lines it allowed are owner-wide grants (roles/owner-grants.ts)
+// The card's Always button no longer touches this file: the lines it allowed are owner-wide grants (grants/grants.ts)
 // the judge reads after the owner's own text. The Safety page still shows, and saves, only what the owner wrote.
 test("the judge reads the owner's text followed by the allowed lines, and the page's reading has none of them", async () => {
     const { path, policy } = await store(async () => [`Deleting build directories under /work is fine.`, `Pushing to a scratch branch is fine.`]);
@@ -71,7 +71,7 @@ test("a save ends in one newline, and the allowed lines never run onto an unterm
     expect((await policy.text()).startsWith(`One line.\n\n## Allowed`)).toBe(true);
 });
 
-// A grants file this build cannot read is the grants store's to say (roles/owner-grants.ts: it reads as none and warns);
+// A grants file this build cannot read is the grants store's to say (grants/grants.ts: it reads as none and warns);
 // a reading that fails outright is never turned into a policy with some lines missing.
 test("a failed reading of the allowed lines is an error, never a quiet policy without them", async () => {
     const { policy } = await store(async () => {

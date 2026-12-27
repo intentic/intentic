@@ -6,8 +6,8 @@ import MapNodeButton from "./MapNodeButton.vue";
 import { bundleId, type Focus, type Lighting, litOf } from "./reachLighting";
 import type { MapNode, ReachMap } from "./reachModel";
 
-// THE SANDBOX ITSELF, drawn as the box the map is about: the ground its workspace is split into (areas, and whatever no
-// area names), the roles that live on that ground, and the secrets it keeps. Everything that gets in arrives at its
+// THE SANDBOX ITSELF, drawn as the box the map is about: the ground its workspace is split into (the folders accesses name, and
+// the rest), the roles that live on that ground, and the secrets it keeps. Everything that gets in arrives at its
 // left edge and everything it reaches leaves from its right, so what lights up inside it is where a principal lands.
 //
 // Compact, the ground and the roles stay (they are what a person's access is made of), as chips rather than tiles,
@@ -83,11 +83,11 @@ const secretsEdge = computed(() => {
             <h3 class="text-2xs font-medium text-muted">{{ t(`sandbox.sandboxMap.workspace`) }}</h3>
             <div :class="compact ? `flex flex-wrap gap-1.5` : `grid grid-cols-1 gap-1.5 @[20rem]:grid-cols-2`">
                 <MapNodeButton
-                    v-for="node in map.areas"
+                    v-for="node in map.ground"
                     :key="node.id"
                     v-bind="bound(node)"
                     :variant="compact ? `chip` : `tile`"
-                    :areas-exist="map.areas.length > 1"
+                    :split="map.ground.length > 1"
                     :class="!compact && node.kind === `rest` ? `@[20rem]:col-span-2` : ``"
                 />
             </div>

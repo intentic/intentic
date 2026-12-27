@@ -50,7 +50,7 @@ export interface RequestOptions {
     readonly away?: AwayCard;
 }
 
-// What answers a permission card without a person, kept per conversation (roles/conversation-grants.ts): "Allow
+// What answers a permission card without a person, kept per conversation (grants/grants.ts): "Allow
 // everything in this conversation", answered on any permission card, and the auto-approve mark, put on from the
 // conversation's card and followed by the conversations it starts (roles/standing-answer.ts). While either stands, a card it
 // answers settles at once as `everything`, still drawn and frozen in the transcript so what ran is on record. Only the

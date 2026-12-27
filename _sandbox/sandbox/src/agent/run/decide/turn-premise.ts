@@ -1,12 +1,11 @@
 import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import type { AgentHarness, AgentProvider, AgentTurn, RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
-import { conversationFence } from "../../../areas/area-scope.js";
+import { conversationFence } from "../../../auth/caller-fence.js";
 import { parentOfActor, supervisorOf } from "../../../auth/principal.js";
 import { compactedSinceLastTurn, type PersistedAgent } from "../../../conversations/registry/agents-store.js";
 import { capRole, roleFence, type TurnRole, turnRole } from "../../../roles/roles.js";
@@ -45,8 +44,7 @@ export interface PremiseFacts {
     readonly entry: ConversationEntry | undefined;
     readonly settings: SandboxSettings;
     readonly roles: readonly Role[];
-    readonly areas: readonly Area[];
-    // The access profiles, for the areas the role's own fence it to (roles.ts roleFence).
+    // The access profiles, for the folders the role's own fence it to (roles.ts roleFence).
     readonly profiles?: readonly Pick<AccessProfile, "areas" | "roles">[] | undefined;
     // The most its tools may be, as everything it acts for is held to, the role it wears included
     // (access/principal-chain.ts); undefined is no ceiling.
@@ -233,15 +231,16 @@ const loadingOf = (settings: SandboxSettings, conversationId: string, runtime: T
 
 export const premiseOf = (facts: PremiseFacts, input: ConversationTurn, runtime: TurnRuntime): TurnPremise => {
     const { settings, entry } = facts;
-    // The fence goes through the area manifest every turn, not frozen at birth, so editing an area moves its conversations.
+    // The role's own fence is read every turn, so changing its access moves the conversations wearing it; the fence a
+    // conversation was born with stays.
     // The card decides its accounts; everything else is the ceiling of everything the turn acts for (access.md).
     const wornRole = capRole(
         turnRole({
             roles: facts.roles,
             actsAs: input.actsAs,
             unattended: input.unattended === true,
-            fence: conversationFence(facts.areas, entry?.identity),
-            roleFence: roleFence(input.actsAs, facts.profiles ?? [], facts.areas),
+            fence: conversationFence(entry?.identity),
+            roleFence: roleFence(input.actsAs, facts.profiles ?? []),
         }),
         facts.ceiling,
     );

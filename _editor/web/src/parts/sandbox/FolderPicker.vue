@@ -19,6 +19,7 @@ const {
     placeholder,
     label,
     excludes,
+    passing,
     disabled = false,
     variant = `field`,
 } = defineProps<{
@@ -28,9 +29,11 @@ const {
     placeholder: string;
     /** Names the trigger for a screen reader; the visible label is the form row's. */
     label: string;
-    // Folders this caller's own schema would refuse, hidden rather than offered: an area cannot name the sandbox's
+    // Folders this caller's own schema would refuse, hidden rather than offered: an access cannot name the sandbox's
     // configuration or its public outbox, and a pick that can only end in a refusal is a dead end with a tree in it.
     excludes?: (path: string) => boolean;
+    /** Folders drawn only as the way to one that can be picked: a press opens them. */
+    passing?: (path: string) => boolean;
     /** Shown, not changed: the chips stay, and neither they nor the tree take a press. */
     disabled?: boolean;
     // `field`: a form's box, its folders as chips to drop. `value`: one folder as a settings row's control, a press on
@@ -258,10 +261,10 @@ const remove = (path: string): void => {
 
                         <button
                             type="button"
-                            :aria-pressed="isPicked(row.entry.path)"
-                            class="ui-row-select flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs text-muted hover:text-content"
-                            :class="{ 'ui-row-select-on': isPicked(row.entry.path) }"
-                            @click="choose(row.entry.path)"
+                            :aria-pressed="passing?.(row.entry.path) ? undefined : isPicked(row.entry.path)"
+                            class="ui-row-select flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs hover:text-content"
+                            :class="[passing?.(row.entry.path) ? `text-subtle` : `text-muted`, { 'ui-row-select-on': isPicked(row.entry.path) }]"
+                            v-action="() => (passing?.(row.entry.path) ? expand(row.entry) : choose(row.entry.path))"
                         >
                             <Icon :name="opened.has(row.entry.path) ? `folder-open` : `folder`" class="shrink-0 text-2xs" data-select-glyph />
                             <span class="truncate" data-select-title>{{ row.entry.name }}</span>

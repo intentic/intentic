@@ -12,7 +12,7 @@ import { type AccessReason, reasonOfRefusal } from "./accessReason";
 import { forecastWith } from "./forecast";
 
 // WHAT THE SIGNED-IN PERSON MAY DO ON THE ACTIVE SANDBOX, asked of the same check the daemon refuses with
-// (sandbox-contract protocol/member-reach.ts) over the same facts: their tier, whether they run agents, their areas and
+// (sandbox-contract protocol/member-reach.ts) over the same facts: their tier, whether they run agents, their folders and
 // whether they land. A view asks it before offering something, and the fetch layer asks it before sending (forecast.ts),
 // so a request the daemon would refuse is never sent and nothing is drawn that would only be refused.
 //

@@ -20,13 +20,12 @@ import { type S2sDaemon, s2sDaemon, until } from "../s2s.testing.js";
 // workspace, a keeps a mirror of what it may read under refs/mirrors. Proven here: a mirror holds what the grant shares
 // and nothing beside it (no other folder, no link leading out); reads and searches stop at the same line; a change made
 // by call is checked against what the file holds and lands in b's audit trail; b's word that its files moved reaches a's
-// mirror on its own; a person-scoped contact reaches only what that person's areas there hold, is copied only into a
+// mirror on its own; a person-scoped contact reaches only what that person's folders there hold, is copied only into a
 // sandbox that person owns, and a grant withdrawn empties the mirror.
 
 const quiet = { info: () => undefined, warn: () => undefined };
 const OWNER_B = "owner@b.test";
 const ADA = "ada@acme.test";
-const AREAS = [{ id: "handbook", folders: ["docs/handbook"] }];
 const sha = (value: string): string => createHash("sha256").update(value).digest("hex");
 
 let open: S2sDaemon[] = [];
@@ -49,11 +48,11 @@ interface Pair {
     readonly audits: AuditEvent[];
 }
 
-// Ada owns a, and collaborates on b where her areas hold only the handbook.
+// Ada owns a, and collaborates on b where her folders hold only the handbook.
 const sandboxes = async (): Promise<Pair> => {
     const a = await s2sDaemon("a", { roster: { [ADA]: { email: ADA, tier: "owner" } satisfies Caller } });
     const b = await s2sDaemon("b", {
-        roster: { [OWNER_B]: { email: OWNER_B, tier: "owner" }, [ADA]: { email: ADA, tier: "collaborator", agents: "run", areas: ["handbook"] } satisfies Caller },
+        roster: { [OWNER_B]: { email: OWNER_B, tier: "owner" }, [ADA]: { email: ADA, tier: "collaborator", agents: "run", areas: ["docs/handbook/"] } satisfies Caller },
     });
     open.push(a, b);
     const shared = join(b.root, "workspace");
@@ -65,7 +64,6 @@ const sandboxes = async (): Promise<Pair> => {
     b.s2s.calls.door.serve(
         filesCallHandlers({
             root: shared,
-            areas: async () => AREAS,
             listing: { root: shared, rgPath: undefined, hashes: fileHashes() },
             textSearch: createTextSearch({ rgPath: undefined }),
             trash: createWorkspaceTrash(join(b.root, "trash")).put,
@@ -156,7 +154,7 @@ describe("a sandbox's shared folders", () => {
         });
     });
 
-    test("for a person reach only what that person's areas hold, stay off a sandbox they do not own, and go when withdrawn", async () => {
+    test("for a person reach only what that person's folders hold, stay off a sandbox they do not own, and go when withdrawn", async () => {
         const pairing = await sandboxes();
         const { b, mirrored } = pairing;
         const { row, theirs } = await pair(pairing, { files: { folders: ["docs"], write: true } }, ADA);
