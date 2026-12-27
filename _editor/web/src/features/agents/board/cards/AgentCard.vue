@@ -584,6 +584,7 @@ const grab = (event: PointerEvent): void => {
                             <!-- The card's own presses, where no pointer hovers to raise the bar. -->
                             <CardTouchPresses v-if="touchPresses" :actions="headerActions" :menu="menuFolds" :title="displayTitle" @menu="openMenu" />
                             <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
+                            <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" class="text-sm" />
                             <CardStanding wordless :chip="chip" :status="statusShown ? statusMeta : undefined" />
                         </span>
                     </div>

@@ -363,6 +363,11 @@ it(`names an untitled draft by the words waiting in its composer, and marks them
     expect(el.querySelector(`[data-unsent-mark]`)?.getAttribute(`aria-label`)).toContain(UNSENT_WORDS);
 });
 
+it(`keeps the draft mark on a card's search face`, () => {
+    const el = mount(fleetAgent(`drafted`, { title: undefined, status: `draft`, updatedAt: 0, unsent: true, draftAt: Date.now() }), { found: `hit` });
+    expect(el.querySelector(`[data-unsent-mark]`)?.getAttribute(`aria-label`)).toContain(UNSENT_WORDS);
+});
+
 // The run's minted title, the provenance line and the branch each said the automation's name again.
 it(`goes by its automation's name, saying who wrote in and nothing the name already says`, () => {
     const run = (origin: FleetAgent[`origin`]): HTMLElement => mount(card({ status: `idle`, title: `Execute the job`, branch: `agent/a-x-grow-mj2rlal`, origin }));
