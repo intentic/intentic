@@ -16,7 +16,7 @@ const props = defineProps<{
     rows: boolean;
     // The lane spans the board in two columns of cards (boardGrid's ledger), and a panel's rows with it.
     spans: boolean;
-    // The lane's own order lies on one sheet, its cards told apart by a hairline and not each by an edge of its own.
+    // The lane's own order lies on one sheet, its cards told apart by the space between them and not each by an edge of its own.
     sheet: boolean;
     // How much of the lane's own order is drawn yet (laneFill.ts). Read here, so a step redraws this block, not the board.
     fill: Pick<LaneFill, `rest` | `attachSpacer`>;

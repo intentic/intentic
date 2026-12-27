@@ -434,19 +434,10 @@
 .agents-board .sheet-ground {
     border-radius: var(--sheet-corner);
 }
+/* SPACE ALONE PARTS THE ROWS (2026-12-27, the owner): a hairline under each was the same edge ten times down a column. The gap
+   between two rows is some six times the one inside a row, and a ring starts each. */
 .agents-board .sheet-row {
-    position: relative;
     padding: 0.25rem;
-}
-/* The hairline between two rows starts under the title: the row's padding, the card's edge and padding, the ring and its gap. */
-.agents-board .sheet-row + .sheet-row::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: calc(3rem + 1px);
-    right: 1rem;
-    height: 1px;
-    background-color: color-mix(in oklab, var(--color-content) 7%, transparent);
 }
 /* The rows still in the column, less those cut for the corner or fading out of it (cutMotion.ts, cardComings.ts): the first
    and last of them wear the sheet's corners. */
