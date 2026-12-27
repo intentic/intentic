@@ -107,8 +107,9 @@
             // Vite serves the worker by path at the service worker scope, outside the import graph.
             "entry": ["src/main.ts", "src/world/element-worker.js", "index.html", "vite.config.ts", "scripts/*.mjs"],
             "ignore": ["vendor/**"],
-            // vue-tsc runs from `typecheck` behind with-test-slots.mjs, whose command knip does not read.
-            "ignoreDependencies": ["vue-tsc"]
+            // vue-tsc runs from `typecheck` behind with-test-slots.mjs, whose command knip does not read. @intentic/base is
+            // imported by the app's vite.runtime-config.ts, which Vite bundles into this package's config and resolves here.
+            "ignoreDependencies": ["vue-tsc", "@intentic/base"]
         },
         "_editor/desktop-app": {
             "entry": [

@@ -3823,6 +3823,9 @@ importers:
       '@dagrejs/dagre':
         specifier: 'catalog:'
         version: 3.1.1
+      '@intentic/base':
+        specifier: workspace:*
+        version: link:../../_tools/base
       '@intentic/constants':
         specifier: workspace:*
         version: link:../../_tools/constants

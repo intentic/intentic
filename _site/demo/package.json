@@ -18,6 +18,7 @@
     },
     "devDependencies": {
         "@dagrejs/dagre": "catalog:",
+        "@intentic/base": "workspace:*",
         "@intentic/constants": "workspace:*",
         "@intentic/tsconfig": "workspace:*",
         "@shikijs/langs": "catalog:",
