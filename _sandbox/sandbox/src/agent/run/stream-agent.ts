@@ -29,6 +29,7 @@ import { holdToken, servedFor } from "../providers/claude/claude-relay.js";
 import { ensureComposedWorktree } from "../context/conversation-context.js";
 import { childRerunHorizonMs } from "../subagents/child-records.js";
 import { delegationLimits } from "../subagents/starting/limits.js";
+import type { LandingHooks } from "../../conversations/land/turn-landing.js";
 import { settleLandingInBackground, versionMainTree } from "../../conversations/land/version-landed.js";
 import { mainTurnVersion } from "../../conversations/land/saves/main-turn-version.js";
 import { resolveConflictNow } from "../../conversations/land/settle/resolve-conflict.js";
@@ -199,11 +200,16 @@ const placementOf = (
     },
 ): Placement => {
     const { id, snapshot, runner } = conversation;
+    const landing: LandingHooks = {
+        settleLanding: (conversationId, land) => settleLandingInBackground(services, conversationId, land),
+        resolveConflict: (conversationId, conflicts) => void resolveConflictNow(services, conversationId, conflicts),
+    };
     if (runner !== undefined) {
         return runnerPlacement(
             services,
-            { conversationId: id, snapshot, runner, signal },
+            { input, conversationId: id, snapshot, runner, signal },
             {
+                ...landing,
                 // A spawned child opens on its parent's current work, as a local one does, only on a runner that pins
                 // its turn there; any other runner would rebase it onto its own main line (runner-child-note.ts).
                 compose: () =>
@@ -235,8 +241,7 @@ const placementOf = (
             // rebase would carry it into the conversation's branch, and home with it.
             versionMain: async (repos) => (services.runnerParent.current === undefined ? versionMainTree(services, repos) : []),
             run: (worktree) => runTurn(services, input, admission, signal, worktree, steering, snapshot, reach, conversation.coldTrimBasis),
-            settleLanding: (conversationId, land) => settleLandingInBackground(services, conversationId, land),
-            resolveConflict: (conversationId, conflicts) => void resolveConflictNow(services, conversationId, conflicts),
+            ...landing,
         },
     );
 };

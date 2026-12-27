@@ -1,12 +1,17 @@
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import type { LandConflict } from "@intentic/sandbox-contract/schemas/agents";
 import type { WorkspaceEvent } from "@intentic/sandbox-contract/schemas/automations";
+import { handsOffRules } from "@intentic/sandbox-contract/schemas/sandbox-mode";
+import type { Rule } from "@intentic/sandbox-contract/schemas/settings";
+import { landConflictPrompt } from "@intentic/sandbox-contract/events/land-conflict";
+import type { Services } from "../../../composition.js";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
 import { gitOut, realCheckout, recordingLogger } from "../../../harness/route-fakes.testing.js";
 import { recordingTurnStores, services } from "../../../harness/route-services.testing.js";
 import { beginTurn } from "../../../conversations/actor/conversation-actors.testing.js";
-import { type LandBooks, landTurn } from "../../../conversations/land/turn-landing.js";
+import { type LandBooks, type LandingHooks, landTurn } from "../../../conversations/land/turn-landing.js";
 import { placedTurn, runnerPlacement } from "./turn-placement.js";
 import { type WorktreeRun, worktreePlacement, type WorktreeSteps } from "./worktree-placement.js";
 
@@ -73,6 +78,8 @@ const stepsOf = (composed: ConversationWorktree, runs: WorktreeRun[], bases: unk
     resolveConflict: () => {},
 });
 
+const HOOKS: LandingHooks = { settleLanding: () => {}, resolveConflict: () => {} };
+
 test("a runner's mirror is announced under its runner, anchored for a rewind, and settled in `measure` after the remote turn", async () => {
     const { deps, writes, worktree, work, composed, base } = await begun("mirror", { runner: "r-1" });
     // What the runner delivered, still sitting in the mirror.
@@ -80,8 +87,9 @@ test("a runner's mirror is announced under its runner, anchored for a rewind, an
     const dispatched: ConversationWorktree[] = [];
     const placement = runnerPlacement(
         deps,
-        { conversationId: "mirror", snapshot: { conversationId: "mirror", index: 2 }, runner: "r-1" },
+        { input: { prompt: "ship it" }, conversationId: "mirror", snapshot: { conversationId: "mirror", index: 2 }, runner: "r-1" },
         {
+            ...HOOKS,
             compose: async () => composed,
             dispatch: (mirror) => {
                 dispatched.push(mirror);
@@ -108,6 +116,121 @@ test("a runner's mirror is announced under its runner, anchored for a rewind, an
         { name: "agent.land", attrs: { id: "mirror", mode: "measure", span: "outstanding" } },
     ]);
     expect(await gitOut(work, "status", "--porcelain")).toBe("");
+});
+
+// A RUNNER'S FINISHED WORK LANDS AS A LOCAL TURN'S DOES. Until 2026-12-27 it always waited for a press, so a hands-off
+// sandbox asked for Accept on every conversation it had placed on another machine (cart-r4pe).
+describe("a runner's finished turn", () => {
+    const FINISHED: AgentEvent = { kind: "landed", landed: false, held: true };
+    const REMOTE: readonly AgentEvent[] = [{ kind: "delta", text: "remote" }, { kind: "done" }];
+
+    const commitIn = async (dir: string, message: string): Promise<void> => {
+        await gitOut(dir, "add", "-A");
+        await gitOut(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", message);
+    };
+
+    interface Remote {
+        readonly rules?: readonly Rule[];
+        // The conversation's own answer to landing by itself.
+        readonly autoLand?: boolean;
+        readonly prompt?: string;
+        readonly frames?: readonly AgentEvent[];
+        readonly signal?: AbortSignal;
+        // What happened on the main line while the turn ran.
+        readonly meanwhile?: (work: string) => Promise<void>;
+    }
+
+    const ran = async (id: string, { rules = handsOffRules([]), autoLand, prompt = "ship it", frames = [...REMOTE, FINISHED], signal, meanwhile }: Remote = {}) => {
+        const made = await begun(id, { runner: "r-1" }, { sandboxSettings: { get: async () => ({ rules }) as Awaited<ReturnType<Services["sandboxSettings"]["get"]>> } });
+        if (autoLand !== undefined) {
+            await made.deps.agents.setAutoLand(id, autoLand);
+        }
+        const settled: string[] = [];
+        const handedBack: (readonly LandConflict[] | undefined)[] = [];
+        const emitted: WorkspaceEvent[] = [];
+        made.deps.events.subscribe("workspace", (event) => void emitted.push(event));
+        const placement = runnerPlacement(
+            made.deps,
+            { input: { prompt }, conversationId: id, snapshot: { conversationId: id, index: 0 }, runner: "r-1", signal },
+            {
+                settleLanding: (conversationId) => void settled.push(conversationId),
+                resolveConflict: (_id, conflicts) => void handedBack.push(conflicts),
+                compose: async () => made.composed,
+                dispatch: () =>
+                    (async function* (): AsyncGenerator<AgentEvent> {
+                        // Committed on the runner and delivered into the mirror before the turn's end is relayed.
+                        await writeFile(join(made.worktree, "app.ts"), "line one\nthe runner's work\n");
+                        await commitIn(made.worktree, "the runner's commit");
+                        await meanwhile?.(made.work);
+                        yield* frames;
+                    })(),
+            },
+        );
+        const heard = await drain(placedTurn(made.deps.conversations, id, placement));
+        return {
+            ...made,
+            settled,
+            handedBack,
+            emitted: emitted.filter(({ event }) => event === "agent.landed"),
+            landed: heard.filter(({ kind }) => kind === "landed"),
+            tree: await gitOut(made.work, "status", "--porcelain"),
+            // What the card reads of the branch: the measured work, and what a refused land clashed on.
+            onCard: made.deps.agents.entry(id)?.landing,
+        };
+    };
+
+    test("lands by itself where the sandbox lands finished work, rebased onto what the main line gained, and is saved", async () => {
+        const turn = await ran("lands", {
+            meanwhile: async (work) => {
+                await writeFile(join(work, "other.ts"), "someone else's work\n");
+                await commitIn(work, "meanwhile");
+            },
+        });
+        // Said once, by this sandbox: the runner's own "held" is never relayed.
+        expect(turn.landed).toMatchObject([{ landed: true }]);
+        expect(turn.tree).toBe("M app.ts");
+        expect(turn.settled).toStrictEqual(["lands"]);
+        const main = await gitOut(turn.work, "rev-parse", "HEAD");
+        expect(await gitOut(turn.worktree, "merge-base", "HEAD", main)).toBe(main);
+        expect(turn.emitted).toMatchObject([{ agentId: "lands", branch: "agent/lands", repos: [{ repo: "root", from: main }] }]);
+        // Landed once: the close measures nothing a second time.
+        expect(turn.writes.spans.filter(({ name }) => name === "agent.land").map(({ attrs }) => attrs)).toStrictEqual([{ id: "lands", mode: "check", span: "outstanding" }]);
+    });
+
+    test.each<[string, Remote]>([
+        ["its conversation is kept separate", { autoLand: false }],
+        ["the sandbox lands nothing by itself", { rules: [] }],
+    ])("waits on its branch, said so once, where %s", async (_why, remote) => {
+        const turn = await ran("held", remote);
+        expect(turn.landed).toStrictEqual([{ kind: "landed", landed: false, held: true }]);
+        expect(turn).toMatchObject({ tree: "", settled: [], onCard: { diff: { files: 1 } } });
+    });
+
+    test.each<[string, Remote]>([
+        ["failed", { frames: [{ kind: "error", message: "died" }, { kind: "done" }, FINISHED] }],
+        ["was stopped", { signal: AbortSignal.abort() }],
+        // Its own job goes on there, or its work never arrived: the dispatch relays no `landed` frame for either.
+        ["was never said to be finished", { frames: REMOTE }],
+    ])("lands nothing when it %s, and its work still reads on the card", async (_how, remote) => {
+        const turn = await ran("unlanded", remote);
+        expect(turn).toMatchObject({ landed: [], tree: "", settled: [], onCard: { diff: { files: 1 } } });
+    });
+
+    const clash = async (work: string): Promise<void> => {
+        await writeFile(join(work, "app.ts"), "line one\nthe owner's line\n");
+        await commitIn(work, "the same line, meanwhile");
+    };
+    const CLASHED: LandConflict[] = [{ repo: "root", paths: [{ path: "app.ts", reason: "diverged" }], clean: 0 }];
+
+    test("hands a clash with the main line back to its conversation once, and leaves the tree alone", async () => {
+        const first = await ran("clashes", { meanwhile: clash });
+        expect(first.landed).toMatchObject([{ landed: false, conflicts: [{ repo: "root" }] }]);
+        expect(first.handedBack).toHaveLength(1);
+        expect(first).toMatchObject({ tree: "", settled: [], onCard: { conflicts: [{ repo: "root" }] } });
+
+        const again = await ran("clashes-again", { meanwhile: clash, prompt: landConflictPrompt(CLASHED) });
+        expect(again).toMatchObject({ handedBack: [], tree: "", onCard: { conflicts: [{ repo: "root" }] } });
+    });
 });
 
 test("a pinned workflow step runs on its run's snapshot, and is never rebased onto the main line", async () => {

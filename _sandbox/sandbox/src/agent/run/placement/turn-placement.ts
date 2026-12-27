@@ -6,12 +6,14 @@ import type { SnapshotTurn } from "@intentic/sandbox-contract/schemas/history";
 import type { WorktreeSyncCause } from "@intentic/sandbox-contract/events/sandbox-notice";
 import { landAgent } from "../../../conversations/land/land.js";
 import { afterLand } from "../../../conversations/land/rederive.js";
-import { intoOf, landTargetOf, underLeases } from "../../../conversations/land/land-target.js";
+import { intoOf, landTargetOf, type Upstream, underLeases } from "../../../conversations/land/land-target.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import type { Wake } from "../../../conversations/actor/conversation-state.js";
 import type { BeginRefusal, BeginTurn } from "../../../conversations/actor/conversation-decide.js";
 import { isIsolated } from "../../../conversations/registry/agents-store.js";
-import type { RepoSync } from "../../../conversations/land/sync.js";
+import { type RepoSync, syncBeforeLand } from "../../../conversations/land/sync.js";
+import { branchLinesOf } from "../../../conversations/land/branch/branch-land.js";
+import { sharedTitleOf } from "../../../conversations/seal/seal-family.js";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
 import type { Services } from "../../../composition.js";
 import { checkpointWorktree } from "../../checkpoints/checkpoint-worktree.js";
@@ -19,7 +21,7 @@ import { opt } from "../../../opt.js";
 import { childActor, parentOfActor } from "../../../auth/principal.js";
 import type { TurnInput } from "../../../seams/turn-starter.js";
 import type { PlacedTurnEnding, TurnCloser } from "./turn-close.js";
-import { type BooksDeps, keepLandFailure, landedFrame, settleLandBooks, settleParentBooks } from "../../../conversations/land/turn-landing.js";
+import { type BooksDeps, keepLandFailure, type LandBooks, landedFrame, type LandingDeps, type LandingHooks, landTurn, settleLandBooks, settleParentBooks } from "../../../conversations/land/turn-landing.js";
 import { CheckoutSpaceRefused } from "../../../system/resources/storage/checkout-space.js";
 import type { ReachWatch } from "./turn-reach.js";
 import type { MainTurnVersion } from "../../../conversations/land/saves/main-turn-version.js";
@@ -316,7 +318,7 @@ export const mainTreePlacement = (body: () => AsyncIterable<AgentEvent>, reach?:
 });
 
 // A runner child's work, once the runner delivered it to the mirror, goes into its parent's checkout as a local child's
-// does (land-target.ts). Any other runner turn's work waits on its branch for a person's land, as it always has.
+// does (land-target.ts).
 async function* landIntoParent(
     deps: BooksDeps,
     conversationId: string,
@@ -349,30 +351,115 @@ async function* landIntoParent(
     }
 }
 
+// A runner's mirror as a land reads it: what each repo holds beyond its last land.
+const mirrorSpan = (deps: Pick<Services, "agents" | "agentWorktrees">, conversationId: string): LandBooks["span"] => {
+    const entry = deps.agents.entry(conversationId);
+    return entry === undefined || !isIsolated(entry)
+        ? []
+        : entry.placement.repos.map(({ repo, base, landedTip }) => ({ repo, from: landedTip ?? base, dir: deps.agentWorktrees.worktreeDir(conversationId, repo) }));
+};
+
+// The mirror rebased onto today's main line before its land, as a pressed land rebases it (land-by-hand.ts); a repo that
+// moved has its span restarted where it now sits, since the rebase orphans the commit it was measured from.
+const syncMirror = async (deps: LandingDeps, conversationId: string, books: LandBooks, upstream: Upstream): Promise<void> => {
+    const entry = deps.agents.entry(conversationId);
+    if (entry === undefined || !isIsolated(entry)) {
+        return;
+    }
+    const before = new Map(entry.placement.repos.map(({ repo, base }) => [repo, base]));
+    const lines = await branchLinesOf(deps, entry.placement);
+    const synced = await syncBeforeLand(
+        deps.agentWorktrees,
+        { id: conversationId, title: sharedTitleOf(entry), repos: entry.placement.repos, lines },
+        deps.agents.recordWorktree,
+        upstream,
+    );
+    const moved = new Map(synced.filter(({ repo, base }) => before.get(repo) !== base).map(({ repo, base }) => [repo, base]));
+    books.span = books.span.map((span) => ({ ...span, from: moved.get(span.repo) ?? span.from }));
+};
+
 // A runner: this sandbox's worktree is a mirror for diff, standing and land, anchored here for a rewind, and settled
-// whatever the remote turn said, since the mirror is what the runner delivered.
+// whatever the remote turn said, since the mirror is what the runner delivered. Its work lands from the mirror under the
+// same rules a local turn's does (turn-landing.ts), once the runner's own `landed` frame says the turn finished there and
+// the dispatch says its work is here (runner-dispatch.ts). Until 2026-12-27 it always waited for a person's press, so a
+// sandbox that lands finished work by itself asked for one on every conversation it had placed on another machine.
 export const runnerPlacement = (
-    deps: BooksDeps & CheckoutDeps,
-    turn: { readonly conversationId: string; readonly snapshot: SnapshotTurn; readonly runner: string; readonly signal?: AbortSignal | undefined },
-    steps: {
+    deps: LandingDeps & CheckoutDeps,
+    turn: {
+        readonly input: Pick<TurnInput, "prompt" | "autoLand">;
+        readonly conversationId: string;
+        readonly snapshot: SnapshotTurn;
+        readonly runner: string;
+        readonly signal?: AbortSignal | undefined;
+    },
+    steps: LandingHooks & {
         // Composes the mirror with the same decision a local turn makes.
         readonly compose: () => Promise<ConversationWorktree>;
         readonly dispatch: (worktree: ConversationWorktree) => AsyncIterable<AgentEvent>;
     },
-): Placement => ({
-    async *open () {
-        const compose = async (): Promise<ConversationWorktree> => {
-            await giveParentAll(deps, turn.conversationId);
-            return steps.compose();
-        };
-        const worktree = await composeWithChildDiskRoom(deps, turn.conversationId, turn.signal, compose);
-        // The mirror was just composed: nothing rebased it, and the runner enforces its own paths.
-        yield { ...worktreeFrame(worktree, new Map(), true, []), remote: turn.runner };
-        yield* anchorIsolatedTurn(deps, turn.conversationId, worktree.repos, turn.snapshot);
-        return steps.dispatch(worktree);
-    },
-    land: (failed, wake) => landIntoParent(deps, turn.conversationId, failed, wake),
-    close: () => settleLandBooks(deps, turn.conversationId),
-    settled: () => {},
-    thrown: "the remote turn failed",
-});
+): Placement => {
+    const { conversationId, input } = turn;
+    const books: LandBooks = { span: [], branch: "", outcome: undefined, reconciled: false };
+    let finished = false;
+    // The runner's `landed` frame is read here and goes no further: this sandbox's own land says where the work went.
+    const untilFinished = async function* (frames: AsyncIterable<AgentEvent>): AsyncGenerator<AgentEvent> {
+        for await (const event of frames) {
+            if (event.kind === "landed") {
+                finished = true;
+            } else {
+                yield event;
+            }
+        }
+    };
+    return {
+        async *open () {
+            const compose = async (): Promise<ConversationWorktree> => {
+                await giveParentAll(deps, conversationId);
+                return steps.compose();
+            };
+            const worktree = await composeWithChildDiskRoom(deps, conversationId, turn.signal, compose);
+            books.branch = worktree.branch;
+            // The mirror was just composed: nothing rebased it, and the runner enforces its own paths.
+            yield { ...worktreeFrame(worktree, new Map(), true, []), remote: turn.runner };
+            yield* anchorIsolatedTurn(deps, conversationId, worktree.repos, turn.snapshot);
+            return untilFinished(steps.dispatch(worktree));
+        },
+        async *land (failed, wake) {
+            const entry = deps.agents.entry(conversationId);
+            if (entry === undefined || !isIsolated(entry)) {
+                return;
+            }
+            if ((await landTargetOf(deps, entry)).kind === "parent") {
+                yield* landIntoParent(deps, conversationId, failed, wake);
+                return;
+            }
+            // A job still running there wakes the conversation, and that turn's close lands; work that never arrived here
+            // comes with the next turn. Either way the close below measures what the mirror holds.
+            if (!finished) {
+                return;
+            }
+            books.span = mirrorSpan(deps, conversationId);
+            yield* landTurn(
+                deps,
+                steps,
+                {
+                    conversationId,
+                    prompt: input.prompt,
+                    autoLand: input.autoLand,
+                    failed,
+                    aborted: turn.signal?.aborted === true,
+                    wake,
+                    sync: (upstream) => syncMirror(deps, conversationId, books, upstream),
+                },
+                books,
+            );
+        },
+        close: async () => {
+            if (!books.reconciled) {
+                await settleLandBooks(deps, conversationId);
+            }
+        },
+        settled: () => {},
+        thrown: "the remote turn failed",
+    };
+};

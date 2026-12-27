@@ -227,8 +227,10 @@ const inlineAttachments = async (services: DispatchServices, turn: AgentTurn): P
 // Hard-resets each repo whose incoming ref moved, the sanctioned way to move a checked-out branch, so diff, standing
 // and land read a runner's work like a local turn's. Best-effort: one repo's failure must not hide another's delivery.
 // `applied` holds, per repo, the tip this dispatch already moved the mirror onto.
-const advanceMirror = async (services: Pick<DispatchServices, "logger" | "agentWorktrees">, conversationId: string, worktree: Pick<ConversationWorktree, "repos">, applied: Map<string, string>): Promise<void> => {
+// Answers whether every repo's delivery reached it.
+const advanceMirror = async (services: Pick<DispatchServices, "logger" | "agentWorktrees">, conversationId: string, worktree: Pick<ConversationWorktree, "repos">, applied: Map<string, string>): Promise<boolean> => {
     const incoming = runnerIncomingRef(conversationId);
+    let whole = true;
     for (const { repo } of worktree.repos) {
         const main = services.agentWorktrees.mainDir(repo);
         const delivered = await defaultGit(main, ["rev-parse", "--verify", "--quiet", incoming]).then(
@@ -250,10 +252,18 @@ const advanceMirror = async (services: Pick<DispatchServices, "logger" | "agentW
             // Spent: a stale incoming ref must not re-apply on a later turn that pushed nothing for this repo.
             await defaultGit(main, ["update-ref", "-d", incoming]);
         } catch (error) {
+            whole = false;
             services.logger.warn({ err: error, repo, id: conversationId }, "runner dispatch: advancing the mirror failed");
         }
     }
+    return whole;
 };
+
+// What a delivery came to: whether all of it is in the mirror, and the work the push reported.
+interface Delivery {
+    readonly home: boolean;
+    readonly works: readonly RunnerSyncWork[];
+}
 
 // The turn's branch back from the runner, over whichever socket it holds now (the one the turn started on may be long
 // gone), then the mirror moved onto it; answers with the work the push reported (snapshots an older build set aside,
@@ -266,17 +276,17 @@ const deliverBranch = async (
     sync: RunnerSync,
     worktree: ConversationWorktree,
     applied: Map<string, string>,
-): Promise<readonly RunnerSyncWork[]> => {
+): Promise<Delivery> => {
     const client = services.runnerHub.client(runnerId);
     if (client === undefined) {
         services.logger.info({ id: sync.conversationId, runner: runnerId }, "runner dispatch: the runner is out of reach, so its branch comes back with the next turn here");
-        return [];
+        return { home: false, works: [] };
     }
     const pushed = await pushHome(services, client, sync, worktree, applied);
     if (pushed.failure !== undefined) {
         services.logger.warn({ id: sync.conversationId, reason: pushed.failure }, "runner dispatch: push after the turn failed");
     }
-    return pushed.works;
+    return { home: pushed.failure === undefined, works: pushed.works };
 };
 
 // The one door of a runner's a push takes.
@@ -299,8 +309,8 @@ export const pushHome = async (
     } catch (error) {
         pushed = { failure: errorMessage(error), works: [] };
     }
-    await advanceMirror(services, sync.conversationId, worktree, applied);
-    return pushed;
+    const whole = await advanceMirror(services, sync.conversationId, worktree, applied);
+    return whole || pushed.failure !== undefined ? pushed : { ...pushed, failure: "the branch it delivered could not be applied here" };
 };
 
 /**
@@ -391,7 +401,7 @@ async function* prepareRunner(at: {
     // A turn the runner still holds from before (one this sandbox lost) comes home first: a pull would reset it.
     const earlier = yield* collectHeld(context, client, relayed);
     if (earlier.collected) {
-        yield* workFrames(await deliverBranch(services, runnerId, sync("push"), worktree, applied), runnerId);
+        yield* workFrames((await deliverBranch(services, runnerId, sync("push"), worktree, applied)).works, runnerId);
         // Its files too, before the live turn's own window starts after it: its pictures came with their cards, but
         // a PDF, a video or an evidence file it left would otherwise never come home.
         yield* await sweepArtifactsHome(home, COLLECTED_SWEEP_MS);
@@ -504,7 +514,7 @@ async function* runCarryingOn(
         }
         services.logger.info({ id: input.conversationId, runner: runnerId, letGo: letGo.kind, carry: carried + 1 }, "runner dispatch: the runner let go of the turn, so it goes on there");
         // What the cut turn committed comes home before anything moves the runner's copy, as a turn sent by hand finds it.
-        yield* workFrames(await deliverBranch(services, runnerId, sync("push"), worktree, applied), runnerId);
+        yield* workFrames((await deliverBranch(services, runnerId, sync("push"), worktree, applied)).works, runnerId);
         yield carriedNotice(runnerId, letGo, carried + 1);
         client = yield* prepareRunner({ ...at, client: end.client ?? client });
         turn = client === undefined ? undefined : await carriedTurn(services, { input, branch: worktree.branch, child, letGo, sessionId, reached });
@@ -553,7 +563,14 @@ export async function* dispatchRemoteTurn(
     const applied = new Map<string, string>();
     let atDone: Promise<void> | undefined;
     const cards = noteCards(runnerId, conversationId);
+    // The runner's word that the live turn ended clean with work on its branch and nothing of its own left to wake it: it
+    // measures and never lands (runner-service.ts), and says nothing of a turn a job there goes on from. Never relayed as
+    // it comes, since where the work goes is this sandbox's to decide and say: passed on last, once the work is here.
+    let finished: AgentEvent | undefined;
     const relayed: RelayFrame = async (frame) => {
+        if (frame.kind === "landed") {
+            return [];
+        }
         // A terminal or a browser the turn used is the runner's: the editor opens it through `runners.openView`.
         const event = frame.kind === "terminal" || frame.kind === "browser" ? { ...frame, runner: runnerId } : frame;
         await bringPageHome(home, event);
@@ -563,11 +580,14 @@ export async function* dispatchRemoteTurn(
     // Changes, diffs and the checkout's pictures off the mirror the moment the turn ends, and caches what it could not
     // find for the session. The `finally` push stays as the backstop for a turn that never said `done` here.
     const relayedLive: RelayFrame = async (event) => {
+        if (event.kind === "landed") {
+            finished = event;
+        }
         if (event.kind !== "done") {
             return relayed(event);
         }
         let delivered: readonly RunnerSyncWork[] = [];
-        atDone = deliverBranch(services, runnerId, sync("push"), worktree, applied).then((works) => {
+        atDone = deliverBranch(services, runnerId, sync("push"), worktree, applied).then(({ works }) => {
             delivered = works;
         });
         await within(atDone, services.doneDeliveryMs ?? DONE_DELIVERY_MS, undefined);
@@ -578,6 +598,16 @@ export async function* dispatchRemoteTurn(
     // Stop must reach the runner explicitly: closing the stream alone races the provider, still spending unseen. A
     // Stop during the sync round trip lands on an already-aborted signal a bare listener misses.
     const unwatchAbort = whenAborted(signal, () => stopRemoteTurn(context));
+    // The last push, once the turn has unwound on the runner. Its reported work goes to the log only: the turn already said
+    // `done`, and a push reports nothing a pull before this turn had not already sent home and said.
+    let last: Promise<Delivery> | undefined;
+    const deliverLast = (): Promise<Delivery> => {
+        last ??= (async () => {
+            await atDone;
+            return deliverBranch(services, runnerId, sync("push"), worktree, applied);
+        })();
+        return last;
+    };
     try {
         const at = { services, runnerId, client, context, relayed, applied, worktree, home, sync, line };
         const prepared = yield* prepareRunner(at);
@@ -586,13 +616,13 @@ export async function* dispatchRemoteTurn(
             return;
         }
         yield* runCarryingOn({ ...at, client: prepared }, { input, child, live: relayedLive, signal });
+        if ((await deliverLast()).home && finished !== undefined) {
+            yield finished;
+        }
     } finally {
         unwatchAbort();
         // The turn is over: nothing it raised can still be answered, so a stale id must not outlive it.
         forgetRemoteRequestsOf(conversationId);
-        await atDone;
-        // Its reported work goes to the log only: the turn already said `done`, and a push reports nothing a pull before
-        // this turn had not already sent home and said.
-        await deliverBranch(services, runnerId, sync("push"), worktree, applied);
+        await deliverLast();
     }
 }

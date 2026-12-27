@@ -829,4 +829,56 @@ describe("the branch a runner delivers", () => {
         expect(atDone).toBe(1);
         expect(pushes()).toBe(2);
     });
+
+    /* The runner measures its finished turn and never lands it; its `landed` frame is its word that the turn is over there.
+       The parent lands on that word (turn-placement.ts), so it is passed on only once the last push is in the mirror. */
+    const held: AgentEvent = { kind: "landed", landed: false, held: true };
+
+    test("is said finished after everything else, once the last push has reached the mirror", async () => {
+        const { services, through, checkout, commit, deliver, head } = await mirrored();
+        const tip = await commit("work.md");
+        await gitIn(checkout, "reset", "-q", "--hard", "HEAD~1");
+        const [runner] = await through([[delta("a"), done, held], { onPush: () => deliver(tip) }]);
+        let atLanded: { readonly pushes: number | undefined; readonly head: string } | undefined;
+        const frames = await dispatched(services, {
+            onFrame: async (frame) => {
+                if (frame.kind === "landed") {
+                    atLanded = { pushes: runner?.calls().filter((call) => call === "sync:push").length, head: await head() };
+                }
+            },
+        });
+        expect(frames.slice(-2)).toStrictEqual([done, held]);
+        expect(atLanded).toEqual({ pushes: 2, head: tip });
+    });
+
+    test("is not said finished when the last push failed, nor when the runner never said the turn was over", async () => {
+        const { services, through } = parent();
+        let pushes = 0;
+        await through([
+            [delta("a"), done, held],
+            {
+                onPush: async () => {
+                    pushes += 1;
+                    if (pushes > 1) {
+                        throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "the link dropped" });
+                    }
+                },
+            },
+        ]);
+        expect((await dispatched(services)).at(-1)).toStrictEqual(done);
+        expect(pushes).toBe(2);
+
+        const still = parent();
+        await still.through([[delta("a"), done]]);
+        expect((await dispatched(still.services)).at(-1)).toStrictEqual(done);
+    });
+
+    test("is not said finished when what came could not be applied to the mirror", async () => {
+        const { services, through, commit, deliver, checkout } = await mirrored();
+        await commit("work.md");
+        // A file's own object is no commit to move the mirror onto, so git refuses the reset.
+        const blob = await gitIn(checkout, "rev-parse", "HEAD:work.md");
+        await through([[done, held], { onPush: () => deliver(blob) }]);
+        expect(await dispatched(services)).not.toContainEqual(held);
+    });
 });
