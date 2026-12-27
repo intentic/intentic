@@ -16,6 +16,7 @@ import { registerHooks } from "node:module";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { repoRoot } from "../../../_tools/constants/src/node.mjs";
+import { spaceArcFlags } from "./lib/arcs.mjs";
 import { banner, emit } from "./lib/generated.mjs";
 
 const root = repoRoot(import.meta.url);
@@ -134,7 +135,7 @@ const drawable = ({ name, picked = false }) => {
         ...(picked && glyph.outline && closedShapes(glyph.outline)
             ? [
                   `    <path`,
-                  `        android:pathData="${closedShapes(glyph.outline)}"`,
+                  `        android:pathData="${spaceArcFlags(closedShapes(glyph.outline))}"`,
                   `        android:fillColor="#FF000000"`,
                   `        android:fillAlpha="${PICKED_FILL}" />`,
               ]
@@ -142,7 +143,7 @@ const drawable = ({ name, picked = false }) => {
         ...(glyph.outline
             ? [
                   `    <path`,
-                  `        android:pathData="${glyph.outline}"`,
+                  `        android:pathData="${spaceArcFlags(glyph.outline)}"`,
                   `        android:strokeColor="#FF000000"`,
                   `        android:strokeWidth="2"`,
                   `        android:strokeLineCap="square"`,
@@ -150,7 +151,7 @@ const drawable = ({ name, picked = false }) => {
                   `        android:strokeMiterLimit="2" />`,
               ]
             : []),
-        ...(glyph.solid ? [`    <path`, `        android:pathData="${glyph.solid}"`, `        android:fillColor="#FF000000" />`] : []),
+        ...(glyph.solid ? [`    <path`, `        android:pathData="${spaceArcFlags(glyph.solid)}"`, `        android:fillColor="#FF000000" />`] : []),
         `</vector>`,
         ``,
     ].join(`\n`);
@@ -171,7 +172,7 @@ const logoDrawable = (name) => {
         ...(glyph.outline
             ? [
                   `${indent}<path`,
-                  `${indent}    android:pathData="${glyph.outline}"`,
+                  `${indent}    android:pathData="${spaceArcFlags(glyph.outline)}"`,
                   `${indent}    android:strokeColor="#FF000000"`,
                   `${indent}    android:strokeWidth="2"`,
                   `${indent}    android:strokeLineCap="square"`,
@@ -179,7 +180,7 @@ const logoDrawable = (name) => {
                   `${indent}    android:strokeMiterLimit="2" />`,
               ]
             : []),
-        ...(glyph.solid ? [`${indent}<path`, `${indent}    android:pathData="${glyph.solid}"`, `${indent}    android:fillColor="#FF000000" />`] : []),
+        ...(glyph.solid ? [`${indent}<path`, `${indent}    android:pathData="${spaceArcFlags(glyph.solid)}"`, `${indent}    android:fillColor="#FF000000" />`] : []),
     ];
     return [
         `<?xml version="1.0" encoding="utf-8"?>`,
@@ -199,7 +200,7 @@ const logoDrawable = (name) => {
                   ...strokes(`        `, line),
                   `    </group>`,
               ]
-            : [`    <path`, `        android:pathData="${glaze.body}"`, `        android:fillType="evenOdd"`, `        android:fillColor="#FF000000" />`]),
+            : [`    <path`, `        android:pathData="${spaceArcFlags(glaze.body)}"`, `        android:fillType="evenOdd"`, `        android:fillColor="#FF000000" />`]),
         `</vector>`,
         ``,
     ].join(`\n`);
@@ -217,7 +218,7 @@ const mark = (brand) =>
         `    android:viewportWidth="24"`,
         `    android:viewportHeight="24">`,
         `    <path`,
-        `        android:pathData="${brands[brand]}"`,
+        `        android:pathData="${spaceArcFlags(brands[brand])}"`,
         ...(providerFillRule(brand) === `evenodd` ? [`        android:fillType="evenOdd"`] : []),
         `        android:fillColor="#FF000000" />`,
         `</vector>`,

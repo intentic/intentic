@@ -6,6 +6,6 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z M10.5 6v3h3V6Z M10.5 12v6h3v-6Z"
+        android:pathData="M22 12a10 10 0 1 1 -20 0 10 10 0 0 1 20 0Z M10.5 6v3h3V6Z M10.5 12v6h3v-6Z"
         android:fillColor="#FF000000" />
 </vector>

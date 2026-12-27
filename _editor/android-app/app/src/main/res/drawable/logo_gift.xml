@@ -11,7 +11,7 @@
         android:scaleX="1.666667"
         android:scaleY="1.666667">
         <path
-            android:pathData="M3 8h18v5H3Z M5 13v8h14v-8 M12 8v13 M12 8H8a3 3 0 1 1 3-3l1 3 1-3a3 3 0 1 1 3 3Z"
+            android:pathData="M3 8h18v5H3Z M5 13v8h14v-8 M12 8v13 M12 8H8a3 3 0 1 1 3 -3l1 3 1-3a3 3 0 1 1 3 3Z"
             android:strokeColor="#FF000000"
             android:strokeWidth="2"
             android:strokeLineCap="square"
