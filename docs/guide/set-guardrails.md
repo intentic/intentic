@@ -24,7 +24,8 @@ The four answers:
 ## Good to know
 
 - "Outside content" means a web page, an e-mail or a stranger's message the agent has read. It can carry instructions you never gave.
-- Some steps ask under any setting, such as wiping a disk, a recursive delete on your computer, or a sign-in only you can do.
+- One computer can skip that wait: open its card, switch to **Advanced**, and set **A command here** to **Allow**. Agents then delete files there without asking, even after outside content.
+- Some steps ask under any setting, such as wiping a disk or a whole home folder, or a sign-in only you can do.
 - Commands are a case of their own. Comfort does not check them before they run. Secure has a model check risky ones against your safety policy, and asks you only about the doubtful ones.
 - Comfort still queues a payment above your limit.
 - Guardrails hold in every agent mode, **Auto** included.

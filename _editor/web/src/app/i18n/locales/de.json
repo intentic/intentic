@@ -13616,6 +13616,7 @@
             "setOwn": "Eigens festgelegt. Unter {posture} wäre es {rule}.",
             "ruleHint": {
                 "allow": "Läuft, ohne dich zu fragen.",
+                "allowComputer": "Läuft ohne Rückfrage, auch Löschen nach Inhalten von außen.",
                 "queue": "Wartet auf dein Ja, während der Agent an anderem weiterarbeitet.",
                 "ask": "Fragt dich auf einer Karte, und der Agent wartet auf die Antwort.",
                 "never": "Abgelehnt."
@@ -13709,7 +13710,7 @@
                 },
                 "outsideRisky": {
                     "title": "Riskante Schritte nach Inhalten von außen",
-                    "hint": "Das Strengere von dieser und ihrer eigenen Zeile gilt",
+                    "hint": "Das Strengere gilt, außer auf einem Computer mit „Erlauben“",
                     "counts": "Ein Geheimnis an einen neuen Ort · Eine Handlung in deinem Namen · Ein Löschen auf deinem Computer"
                 },
                 "capabilitiesProposals": {

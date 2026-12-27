@@ -12610,6 +12610,7 @@
             "setOwn": "Ustawione osobno. W trybie {posture} byłoby: {rule}.",
             "ruleHint": {
                 "allow": "Działa bez pytania cię.",
+                "allowComputer": "Działa bez pytania, nawet przy usuwaniu po treściach z zewnątrz.",
                 "queue": "Czeka na twoją zgodę, a agent w tym czasie robi co innego.",
                 "ask": "Pyta cię na karcie, a agent czeka na odpowiedź.",
                 "never": "Odmowa."
@@ -12703,7 +12704,7 @@
                 },
                 "outsideRisky": {
                     "title": "Ryzykowne kroki po treściach z zewnątrz",
-                    "hint": "Wygrywa surowsze z tego i ich własnego wiersza",
+                    "hint": "Wygrywa surowsze, chyba że komputer ma „Zezwalaj”",
                     "counts": "Sekret w nowe miejsce · Działanie w twoim imieniu · Usuwanie na twoim komputerze"
                 },
                 "capabilitiesProposals": {

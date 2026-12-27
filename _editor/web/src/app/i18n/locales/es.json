@@ -13616,6 +13616,7 @@
             "setOwn": "Fijado aparte. Con {posture} sería {rule}.",
             "ruleHint": {
                 "allow": "Sigue sin preguntarte.",
+                "allowComputer": "Sigue sin preguntarte, incluso para borrar tras leer contenido de fuera.",
                 "queue": "Espera tu sí mientras el agente sigue con otro trabajo.",
                 "ask": "Te pregunta en una tarjeta y el agente espera la respuesta.",
                 "never": "Se rechaza."
@@ -13709,7 +13710,7 @@
                 },
                 "outsideRisky": {
                     "title": "Pasos arriesgados tras contenido de fuera",
-                    "hint": "Gana lo más estricto entre esto y su propia fila",
+                    "hint": "Gana lo más estricto, salvo en un equipo en «Permitir»",
                     "counts": "Un secreto a un sitio nuevo · Una acción en tu nombre · Un borrado en tu equipo"
                 },
                 "capabilitiesProposals": {

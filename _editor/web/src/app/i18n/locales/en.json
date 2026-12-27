@@ -13616,6 +13616,7 @@
             "setOwn": "Set on its own. Under {posture} it would be {rule}.",
             "ruleHint": {
                 "allow": "Goes ahead without asking you.",
+                "allowComputer": "Goes ahead, even to delete after reading outside content.",
                 "queue": "Waits for your yes while the agent carries on with other work.",
                 "ask": "Asks you on a card, and the agent waits for the answer.",
                 "never": "Refused."
@@ -13709,7 +13710,7 @@
                 },
                 "outsideRisky": {
                     "title": "Risky steps after outside content",
-                    "hint": "The stricter of this and their own row wins",
+                    "hint": "The stricter wins, except on a computer set to Allow",
                     "counts": "A secret going somewhere new · An act as you · A delete on your computer"
                 },
                 "capabilitiesProposals": {

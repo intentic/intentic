@@ -56,6 +56,29 @@ describe("resolveGuardrail", () => {
         expect(resolveGuardrail(strict, "secrets.newHost", { tainted: true, risky: true })).toEqual({ rule: "ask", source: "outside" });
     });
 
+    it("lets a computer set to allow by itself cover its deletes after outside content, and nothing wider", () => {
+        const after = { tainted: true, risky: true };
+        for (const useCase of ["devices.commands", "devices.admin"] as const) {
+            const document = doc({ items: { [itemKey(useCase, "rog")]: "allow" } });
+            expect(resolveGuardrail(document, useCase, { item: "rog", ...after })).toEqual({ rule: "allow", source: "item" });
+            expect(resolveGuardrail(document, useCase, { item: "omen", ...after })).toEqual({ rule: "queue", source: "outside" });
+        }
+        // Its answer for plain commands is not one for a run as administrator.
+        const commands = doc({ items: { "devices.commands:rog": "allow" } });
+        expect(resolveGuardrail(commands, "devices.admin", { item: "rog", ...after })).toEqual({ rule: "queue", source: "outside" });
+        // Allowing every computer at once names none of them.
+        const all = doc({ useCases: { "devices.commands": "allow" } });
+        expect(resolveGuardrail(all, "devices.commands", { item: "rog", ...after })).toEqual({ rule: "queue", source: "outside" });
+        const asked = doc({ items: { "devices.commands:rog": "ask" } });
+        expect(resolveGuardrail(asked, "devices.commands", { item: "rog", ...after })).toEqual({ rule: "ask", source: "item" });
+    });
+
+    it("still queues a secret or a service set to allow by itself after outside content", () => {
+        const document = doc({ items: { "secrets.newHost:GITHUB_TOKEN": "allow", "outward.actions:slack.*": "allow" } });
+        expect(resolveGuardrail(document, "secrets.newHost", { item: "GITHUB_TOKEN", tainted: true, risky: true })).toEqual({ rule: "queue", source: "outside" });
+        expect(resolveGuardrail(document, "outward.actions", { item: "slack.post", tainted: true, risky: true })).toEqual({ rule: "queue", source: "outside" });
+    });
+
     it("lets payments through up to the cap and queues one above it or with no amount", () => {
         expect(resolveGuardrail(GUARDRAILS_DEFAULT, "payments", { amountUsd: "10" })).toEqual({ rule: "allow", source: "posture" });
         expect(resolveGuardrail(GUARDRAILS_DEFAULT, "payments", { amountUsd: "10.000001" })).toEqual({ rule: "queue", source: "cap" });

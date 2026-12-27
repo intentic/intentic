@@ -13616,6 +13616,7 @@
             "setOwn": "Réglé à part. En {posture}, ce serait {rule}.",
             "ruleHint": {
                 "allow": "Se fait sans te demander.",
+                "allowComputer": "Continue sans te demander, même pour supprimer après un contenu extérieur.",
                 "queue": "Attend ton accord pendant que l'agent continue autre chose.",
                 "ask": "Te demande sur une carte, et l'agent attend la réponse.",
                 "never": "Refusé."
@@ -13709,7 +13710,7 @@
                 },
                 "outsideRisky": {
                     "title": "Étapes risquées après un contenu extérieur",
-                    "hint": "Le plus strict entre ceci et leur propre ligne l'emporte",
+                    "hint": "Le plus strict l’emporte, sauf sur un ordinateur réglé sur « Autoriser »",
                     "counts": "Un secret vers un nouvel endroit · Une action en ton nom · Une suppression sur ton ordinateur"
                 },
                 "capabilitiesProposals": {

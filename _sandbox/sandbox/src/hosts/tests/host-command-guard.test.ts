@@ -296,6 +296,18 @@ describe("the owner's guardrails", () => {
         expect(await judgeHostCommand(services, guards, ASKED)).toBeUndefined();
     });
 
+    it("a computer set to allow by itself runs its deletes after outside content, and still asks before wiping a home folder", async () => {
+        await setGuardrails({ items: { "devices.commands:rog": "allow" } });
+        taint("a fetched web page");
+        expect(await judgeHostCommand(services, guards, ASKED)).toBeUndefined();
+        expect(await h.all()).toEqual([]);
+        expect(h.raised()).toEqual([]);
+        expect(recorded).toEqual([expect.objectContaining({ outcome: "allowed", sentence: expect.stringContaining('as set for "rog" in the owner\'s guardrails') })]);
+        const judged = judgeHostCommand(services, guards, { ...ASKED, command: "rm -rf ~" });
+        expect(await h.reply(noTo(await raisedCard(h)))).toBe("settled");
+        expect(await judged).toMatchObject({ refusal: expect.stringContaining("declined") });
+    });
+
     it("a delete queued after messages from other conversations carries the chain hop by hop, nearest first, for the card to draw", async () => {
         await setGuardrails(COMFORT);
         taint(peerTaintSource("mirror-ja45", peerTaintSource("fawn-8r92", "shell-fetch")));

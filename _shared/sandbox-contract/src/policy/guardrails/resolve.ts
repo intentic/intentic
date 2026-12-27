@@ -20,7 +20,8 @@ import {
 //   2. the owner's answer for the use case (`useCases[useCase]`),
 //   3. the posture's default (POSTURE_DEFAULTS),
 // then a payment above the owner's cap is queued, then in a turn that took in outside content the risky three (a secret off its host list, an outward action, a
-// delete on an owner's computer) answer no looser than `outside.risky`.
+// delete on an owner's computer) answer no looser than `outside.risky`, except a delete on a computer the owner set to allow
+// by itself (itemCoversOutside).
 
 // What each use case answers under each posture when the owner set nothing for it.
 export const POSTURE_DEFAULTS = {
@@ -147,6 +148,15 @@ export interface GuardrailQuery {
     readonly amountUsd?: string | undefined;
 }
 
+// 2026-12-27: a test PC set to allow, its destructive switch on, still queued every cleanup after a web search, and only
+// loosening `outside.risky` for every computer, secret and post stopped it. Only the answer for that one computer counts:
+// one for all of them, or the posture's, says nothing of a computer in particular. A secret's or a service's own answer
+// does not reach this far, since what it lets out cannot be bounded to one machine.
+const OUTSIDE_COVERED_BY_ITEM: ReadonlySet<GuardrailUseCase> = new Set<GuardrailUseCase>(["devices.commands", "devices.admin"]);
+
+/** Whether an item of this use case set to allow also covers its risky calls in a turn that took in outside content. */
+export const itemCoversOutside = (useCase: GuardrailUseCase): boolean => OUTSIDE_COVERED_BY_ITEM.has(useCase);
+
 /** The rule a gate applies, and where it came from. */
 export const resolveGuardrail = (document: Guardrails, useCase: GuardrailUseCase, query: GuardrailQuery = {}): GuardrailDecision => {
     if (query.exact === true) {
@@ -157,7 +167,8 @@ export const resolveGuardrail = (document: Guardrails, useCase: GuardrailUseCase
     if (useCase === "payments" && decision.rule === "allow" && overPaymentCap(document, query.amountUsd)) {
         decision = { rule: "queue", source: "cap" };
     }
-    if (query.tainted === true && query.risky === true && useCase !== "outside.risky") {
+    const covered = decision.source === "item" && decision.rule === "allow" && itemCoversOutside(useCase);
+    if (query.tainted === true && query.risky === true && useCase !== "outside.risky" && !covered) {
         const outside = documentRule(document, "outside.risky").rule;
         if (ruleRank(outside) > ruleRank(decision.rule)) {
             decision = { rule: outside, source: "outside" };

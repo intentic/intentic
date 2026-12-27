@@ -25,7 +25,8 @@ the call again. ask: a card, and the call waits for the answer. never: refused.
 
 Outside all of it, always: the hard rule, steps only a person can do (pasting a value, a sign-in, a passkey), a
 credential gated to a named approver, organisation pins. In a turn that took in outside content, a secret sent off its
-host list, an outward action and a delete on an owner's computer answer no looser than outside.risky.
+host list, an outward action and a delete on an owner's computer answer no looser than outside.risky. A computer the
+owner set to allow by itself covers its own deletes.
 
 Only the owner changes any of this, on Sandbox ▸ Guardrails. This command never writes, and no agent can.`;
 

@@ -1,4 +1,5 @@
 import type { GuardrailPosture, GuardrailRule, GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
+import { itemCoversOutside } from "@intentic/sandbox-contract/policy/guardrails/resolve";
 import type { IconName, PickerOption } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { HintLane } from "../../../components/hint/hintLanes";
@@ -16,6 +17,9 @@ export const RULE_ICONS = { allow: `check-circle`, queue: `clock`, ask: `questio
 
 export const ruleWord = (rule: GuardrailRule): string => t(`sandbox.guardrails.rule.${rule}`);
 const ruleHint = (rule: GuardrailRule): string => t(`sandbox.guardrails.ruleHint.${rule}`);
+/** What an answer means set for one item: one computer's Allow reaches further than following a rule that allows. */
+export const itemRuleHint = (useCase: GuardrailUseCase, rule: GuardrailRule): string =>
+    rule === `allow` && itemCoversOutside(useCase) ? t(`sandbox.guardrails.ruleHint.allowComputer`) : ruleHint(rule);
 export const postureWord = (posture: GuardrailPosture): string => t(`sandbox.guardrails.posture.${posture}.title`);
 
 /**
@@ -25,9 +29,10 @@ export const postureWord = (posture: GuardrailPosture): string => t(`sandbox.gua
 export const ruleChoices = (
     rules: readonly GuardrailRule[],
     follow: { readonly rule: GuardrailRule; readonly from: string; readonly hint: string },
+    hintOf: (rule: GuardrailRule) => string = ruleHint,
 ): readonly PickerOption<RuleChoice>[] => [
     { value: FOLLOW, label: t(`sandbox.guardrails.follow`, { rule: ruleWord(follow.rule), from: follow.from }), hint: follow.hint, icon: RULE_ICONS[follow.rule] },
-    ...rules.map((rule) => ({ value: rule, label: ruleWord(rule), hint: ruleHint(rule), icon: RULE_ICONS[rule] })),
+    ...rules.map((rule) => ({ value: rule, label: ruleWord(rule), hint: hintOf(rule), icon: RULE_ICONS[rule] })),
 ];
 
 // A use case's id holds a dot, which a catalog key cannot: `sandbox.commands` is `sandboxCommands` there.

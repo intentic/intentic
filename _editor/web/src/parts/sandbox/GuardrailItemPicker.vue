@@ -7,7 +7,7 @@ import { guardrailItemKey, type GuardrailRule, guardrailRulesOf, type GuardrailU
 import { Notice, Picker } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { FOLLOW, type RuleChoice, ruleChoices } from "../../models/sandbox/guardrails/guardrailWords";
+import { FOLLOW, itemRuleHint, type RuleChoice, ruleChoices } from "../../models/sandbox/guardrails/guardrailWords";
 import { useGuardrails } from "../../models/sandbox/guardrails/useGuardrails";
 
 const {
@@ -39,7 +39,11 @@ const choice = computed<RuleChoice | undefined>(() => (document.value === undefi
 const options = computed(() =>
     followed.value === undefined
         ? []
-        : ruleChoices(rules ?? guardrailRulesOf(useCase, item), { rule: followed.value, from, hint: t(`sandbox.guardrails.followItemHint`, { from }) }),
+        : ruleChoices(
+              rules ?? guardrailRulesOf(useCase, item),
+              { rule: followed.value, from, hint: t(`sandbox.guardrails.followItemHint`, { from }) },
+              (rule) => itemRuleHint(useCase, rule),
+          ),
 );
 const chosenLabel = computed(() => options.value.find((option) => option.value === choice.value)?.label);
 
