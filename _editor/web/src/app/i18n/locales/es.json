@@ -8853,6 +8853,11 @@
             "said": "Motivo indicado",
             "verify": {
                 "line": "En pausa hasta verificarla en Google",
+                "opened": "Termina en la página de Google",
+                "asking": "Comprobando con Google",
+                "notYet": "Aún sin verificar",
+                "unanswered": "No se pudo comprobar con Google",
+                "done": "Verificada, vuelve a atender turnos",
                 "title": "Google espera al titular de la cuenta",
                 "you": "Tú",
                 "owner": "Su titular",

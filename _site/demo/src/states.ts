@@ -55,6 +55,12 @@ export const DEMO_STATES = {
         what: `nothing on the board waits on the reader, so Attention holds at most the drafts`,
         at: `daemon/board/roster.ts`,
     },
+    verify: {
+        key: `intentic.demo.verify`,
+        values: [`many`, `slow`, `never`],
+        what: `thirty Google accounts, nine of which Google wants verified: each done at the second ask, the same with every ask taking seconds, or never done`,
+        at: `daemon/account/verify.ts`,
+    },
     seats: { key: `intentic.demo.seats`, values: [`off`], what: `an organisation has turned Claude Code off`, at: `mode.ts` },
     orgs: { key: `intentic.demo.orgs`, values: [`empty`], what: `an account that belongs to no organisation`, at: `world/organisations.ts` },
     move: { key: `intentic.demo.move`, values: [`fails`], what: `a move of this sandbox fails after its handover`, at: `mode.ts` },

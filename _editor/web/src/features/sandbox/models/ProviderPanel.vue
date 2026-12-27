@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
-import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountState, TranslatorAccount } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { loopDoors, loopLabel, loopOf, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
@@ -10,7 +10,7 @@ import type { HubTarget } from "@intentic/sandbox-contract/schemas/connection-hu
 import { Button, ContextMenu, Icon, Notice, type NoticeModel, RowGroup, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
-import { computed, ref, useTemplateRef } from "vue";
+import { computed, onUnmounted, ref, useTemplateRef } from "vue";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { useTier } from "../../../client/sandbox/useTier";
@@ -45,6 +45,8 @@ import type { LandedCard } from "./providerGrid";
 import { type AccountStatus, accountStatus } from "./status/accountStatus";
 import AccountWhyCard from "./status/AccountWhyCard.vue";
 import { useAccountVerification } from "./useAccountVerification";
+import type { VerificationPhase } from "./verifications";
+import VerifyPress from "./VerifyPress.vue";
 import {
     type AccountReader,
     ambiguousLabels,
@@ -123,7 +125,7 @@ const signingInHere = computed(() => attempt !== undefined && attempt.phase !== 
 const attemptBlock = useTemplateRef<InstanceType<typeof ConnectAttempt>>(`attemptBlock`);
 defineExpose({ reveal: () => attemptBlock.value?.reveal() });
 
-const { accountBusy, accountUsage, usageLoaded, renameAccount, disconnect, disconnectTranslator, translatorKey } = useChat();
+const { disconnecting, accountUsage, usageLoaded, renameAccount, disconnect, disconnectTranslator, translatorKey } = useChat();
 
 // The provider as the translator keys it, where it holds subscriptions there at all; parsed once, so every routed read
 // below names a provider the translator knows rather than asserting one.
@@ -213,8 +215,8 @@ interface AccountRow<T> {
 
 // Decorates and sorts in one pass: rows a person has to act on first (they are why a reader opens this), then active,
 // then spent; an account with no reading counts as active (unknown is not exhausted). Order within each group is the
-// daemon's.
-const rowsOf = <T,>(accounts: readonly T[], factsOf: (account: T) => AccountFacts): AccountRow<T>[] => {
+// daemon's. `kept` holds a row among the first past what put it there, so one fixed here says so where it was fixed.
+const rowsOf = <T,>(accounts: readonly T[], factsOf: (account: T) => AccountFacts, kept: (account: T) => boolean = () => false): AccountRow<T>[] => {
     const attention: AccountRow<T>[] = [];
     const active: AccountRow<T>[] = [];
     const spent: AccountRow<T>[] = [];
@@ -222,8 +224,11 @@ const rowsOf = <T,>(accounts: readonly T[], factsOf: (account: T) => AccountFact
         const facts = factsOf(account);
         const state = accountState(provider, facts);
         const waiting = state.kind === `spent` || (state.kind === `blocked` && state.fix === `wait`);
-        const row = { account, headroom: accountHeadroom(provider, facts.account), state, exhausted: waiting };
-        (row.exhausted ? spent : state.kind === `blocked` ? attention : active).push(row);
+        // No room is drawn on an account its owner has yet to verify: the provider goes on naming full pools for one it
+        // refuses every turn, and a full green meter said the opposite of the line beside it.
+        const headroom = verifyUrl(state) === undefined ? accountHeadroom(provider, facts.account) : undefined;
+        const row = { account, headroom, state, exhausted: waiting };
+        (kept(account) ? attention : waiting ? spent : state.kind === `blocked` ? attention : active).push(row);
     }
     return [...attention, ...active, ...spent];
 };
@@ -247,7 +252,9 @@ interface AccountView {
     readonly exhausted: boolean;
     readonly activity: string | undefined;
     readonly rename: ((label: string) => Promise<void>) | undefined;
-    readonly verify: string | undefined;
+    // The provider's page for its owner, and how far that is; only a subscription is ever asked for one.
+    readonly verify?: { readonly url: string; readonly open: () => void } | undefined;
+    readonly verification?: VerificationPhase | undefined;
     // Signing in again replaces this credential in place; only the native sign-in can.
     readonly reconnect: boolean;
     // The loop door a native row signs in through, which its Reconnect asks for again.
@@ -262,12 +269,11 @@ interface AccountView {
 
 // What a native row offers the reader: renamed, signed in again and disconnected here by whoever may change it
 // (accountRows.ts `mayChangeAccount`).
-type NativePresses = Pick<AccountView, `rename` | `verify` | `reconnect` | `disconnect`>;
+type NativePresses = Pick<AccountView, `rename` | `reconnect` | `disconnect`>;
 const nativePresses = (account: OauthAccount, state: AccountState): NativePresses => {
     const changes = mayChangeAccount(account, reader.value);
     return {
         rename: changes ? renameOf(account) : undefined,
-        verify: changes ? verifyUrl(state) : undefined,
         reconnect: changes && needsReconnect(state) && (doorOf(account) !== undefined || canAddDefault.value),
         disconnect: changes ? () => void disconnect(account.id, provider) : undefined,
     };
@@ -297,7 +303,7 @@ const nativeView = ({ account, headroom, exhausted, state }: AccountRow<OauthAcc
             state,
             account,
             signedOut: account.needsReauth === true && account.detail === undefined,
-            presses: { verify: presses.verify !== undefined, reconnect: presses.reconnect },
+            presses: { verify: false, reconnect: presses.reconnect },
         }),
         state,
         headroom,
@@ -315,41 +321,57 @@ const nativeViews = computed<readonly AccountView[]>(() => rowsOf(nativeAccounts
 
 // A subscription is held by the translator, which only Full access signs in to or out of.
 const routedChanges = computed(() => canShip.value || can(`translator.disconnect`, { provider }));
+// Its verification, each account's own (verifications.ts): any number of them are under way at once.
+const verifications = useAccountVerification();
+const verificationOf = (name: string): VerificationPhase | undefined =>
+    keyed.value === undefined ? undefined : verifications.value.phaseOf({ provider: keyed.value, name });
+// What has been said of the finished ones was said to the reader who is leaving; those still waited on are followed on.
+onUnmounted(() => {
+    if (keyed.value !== undefined) {
+        verifications.value.forgetFinished(keyed.value);
+    }
+});
+
 // A subscription is named by whoever signs in to it (the translator's label is that email). Only a provider that can hold
 // both kinds side by side (Grok, Kimi) says which kind this is.
-const routedViews = computed<readonly AccountView[]>(() =>
-    rowsOf(routedAccounts.value, routedAccountFacts).map(({ account, headroom, exhausted, state }) => ({
-        key: `${provider}:${account.name}`,
-        title: account.label,
+const routedView = (held: KeyedProvider, { account, headroom, exhausted, state }: AccountRow<TranslatorAccount>): AccountView => {
+    const { name, label } = account;
+    const url = routedChanges.value ? verifyUrl(state) : undefined;
+    const verification = verificationOf(name);
+    return {
+        key: `${provider}:${name}`,
+        title: label,
         note: hasNative.value ? t(`sandbox.aiAccountSection.viaClaudeCode`) : undefined,
         status: accountStatus({
             provider,
             name: providerLabel(provider),
             state,
-            account: { id: account.name, label: account.label },
+            account: { id: name, label },
             signedOut: false,
-            presses: { verify: routedChanges.value && verifyUrl(state) !== undefined, reconnect: false },
+            verification,
+            presses: { verify: url !== undefined, reconnect: false },
         }),
         state,
         headroom,
         exhausted,
         activity: undefined,
         rename: undefined,
-        verify: routedChanges.value ? verifyUrl(state) : undefined,
+        verify: url === undefined ? undefined : { url, open: () => verifications.value.opened({ provider: held, name }) },
+        verification,
         reconnect: false,
-        busy: translatorKey(provider, account.name),
-        disconnect: routedChanges.value
-            ? () => {
-                  if (keyed.value !== undefined) {
-                      void disconnectTranslator(keyed.value, account.name);
-                  }
-              }
-            : undefined,
-    })),
-);
+        busy: translatorKey(provider, name),
+        disconnect: routedChanges.value ? () => void disconnectTranslator(held, name) : undefined,
+    };
+};
+const routedViews = computed<readonly AccountView[]>(() => {
+    const held = keyed.value;
+    return held === undefined
+        ? []
+        : rowsOf(routedAccounts.value, routedAccountFacts, ({ name }) => verificationOf(name) !== undefined).map((row) => routedView(held, row));
+});
 
-// Collapses beyond COLLAPSE_THRESHOLD rows, so a provider holding thirty accounts does not push its own sign-in a
-// screen down.
+// Collapses beyond COLLAPSE_THRESHOLD rows, so a provider holding thirty accounts does not run a screen down. Never one
+// waiting on this reader: what is folded away is only what needs nothing of them.
 const COLLAPSE_THRESHOLD = 5;
 const VISIBLE_WHEN_COLLAPSED = 3;
 const expanded = ref(false);
@@ -357,11 +379,12 @@ const rows = computed(() => [
     ...nativeViews.value.map((row) => ({ ...row, via: `native` as const })),
     ...routedViews.value.map((row) => ({ ...row, via: `routed` as const })),
 ]);
-const { openVerify, checking: checkingVerification } = useAccountVerification(() => provider);
 // A vendor's API key is a connection here too (ProviderKeys), so a card holding only a key is not an empty one.
 const holdsAny = computed(() => rows.value.length > 0 || keysBeside(provider).length > 0);
-const shouldCollapse = computed(() => rows.value.length > COLLAPSE_THRESHOLD);
-const shownRows = computed(() => (shouldCollapse.value && !expanded.value ? rows.value.slice(0, VISIBLE_WHEN_COLLAPSED) : rows.value));
+const waitsOnReader = (row: AccountView): boolean => row.verify !== undefined || row.verification !== undefined || row.reconnect;
+const foldedRows = computed(() => rows.value.filter((row, index) => index < VISIBLE_WHEN_COLLAPSED || waitsOnReader(row)));
+const shouldCollapse = computed(() => rows.value.length > COLLAPSE_THRESHOLD && foldedRows.value.length < rows.value.length);
+const shownRows = computed(() => (shouldCollapse.value && !expanded.value ? foldedRows.value : rows.value));
 
 const providerName = computed(() => spec.value?.accountLabel ?? provider);
 
@@ -477,10 +500,11 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
             :key="row.key"
             :title="row.title"
             :state="connectionState(row.state)"
-            :tone="row.state.kind === `blocked` && row.state.fix !== `wait` ? `warning` : `default`"
+            :tone="row.state.kind === `blocked` && row.state.fix !== `wait` ? `warning` : row.status?.good ? `success` : `default`"
             :note="row.note"
             :note-busy="row.noteBusy"
             :description="row.status?.line"
+            :description-busy="row.status?.busy"
             :activity="row.activity"
             :rename="row.rename"
             :headroom="row.headroom"
@@ -489,16 +513,7 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
             <template v-if="row.status?.why" #why><AccountWhyCard :provider="provider" :why="row.status.why" /></template>
             <template #control>
                 <!-- The fix is the account owner's, on the provider's page: the one action this row wants. -->
-                <Button
-                    v-if="row.verify !== undefined"
-                    tier="accent"
-                    :label="t(`sandbox.aiAccountSection.verify`)"
-                    size="small"
-                    :loading="checkingVerification"
-                    @click="openVerify(row.verify)"
-                >
-                    <template #icon><Icon name="external-link" /></template>
-                </Button>
+                <VerifyPress v-if="row.verify" :url="row.verify.url" :phase="row.verification" @open="row.verify.open()" />
                 <Button
                     tier="accent"
                     v-else-if="row.reconnect && !signingInHere"
@@ -525,7 +540,7 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
                     size="small"
                     tier="quiet"
                     tone="danger"
-                    :loading="accountBusy === row.busy"
+                    :loading="disconnecting.has(row.busy)"
                     @click="row.disconnect()"
                 />
             </template>
@@ -539,7 +554,7 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
             :label="
                 expanded
                     ? t(`ui.action.showLess`)
-                    : t(`sandbox.aiAccountSection.showMoreAccounts`, { collapsedCount: rows.length - VISIBLE_WHEN_COLLAPSED })
+                    : t(`sandbox.aiAccountSection.showMoreAccounts`, { collapsedCount: rows.length - foldedRows.length })
             "
             @click="expanded = !expanded"
         />

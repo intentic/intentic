@@ -406,6 +406,24 @@ describe("an account Google wants its owner to verify", () => {
         expect(await cooling()).toEqual(ASKED);
     });
 
+    test("asked of one account, answers what Google says of it now and settles it, reading no other", async () => {
+        const { client, said, world, cooling, to } = google(benchedFile(), waitingAt(FRESH_PAGE));
+        world.files = [...world.files, googleFile({ name: "google-other.json", auth_index: "google-other-index" })];
+        const ask = () => client.checkVerification("gemini", "google-verify.json");
+
+        expect(await ask()).toBe("wanted");
+        expect((await cooling())?.verify).toBe(FRESH_PAGE);
+        said.load = {};
+        expect(await ask()).toBe("unanswered");
+        said.load = CLEAR;
+        expect(await ask()).toBe("clear");
+        world.files = [googleFile()];
+        expect(await cooling()).toBeUndefined();
+
+        expect(new Set(to("/api-call").map((call) => call?.["auth_index"]))).toEqual(new Set(["google-verify-index"]));
+        expect(await client.checkVerification("gemini", "gone.json")).toBeUndefined();
+    });
+
     test("an operator's switch stays the operator's, whatever is asked", async () => {
         const { client, cooling } = google(googleFile({ disabled: true }));
         await client.verificationWanted("google-verify.json", REFUSAL);

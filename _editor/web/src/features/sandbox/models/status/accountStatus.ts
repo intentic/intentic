@@ -7,6 +7,7 @@ import { t } from "@intentic/ui/i18n";
 import type { HintLane } from "../../../../components/hint/hintLanes";
 import { formatReset, refusalsOf } from "../../../../models/providers/usage/usageStatus";
 import { spentLine } from "../accountRows";
+import type { VerificationPhase } from "../verifications";
 
 /* WHY AN ACCOUNT IS NOT SERVING, READ AT A GLANCE. The row says it in one line that fits a phone; what to do about it, and
    the provider's own sentence, stand in the card that opens on that line (AccountWhyCard.vue). Until 2026-12-27 the row
@@ -24,6 +25,10 @@ export interface AccountWhy {
 
 export interface AccountStatus {
     readonly line: string;
+    /** The provider is being asked about this account now. */
+    readonly busy?: boolean | undefined;
+    /** Good news: the account came back while its reader was here. */
+    readonly good?: boolean | undefined;
     readonly why?: AccountWhy | undefined;
 }
 
@@ -35,6 +40,8 @@ export interface StatusFacts {
     readonly account: { readonly id: string; readonly label: string };
     /** Signed out with nothing on file to say why. */
     readonly signedOut: boolean;
+    /** Where its verification stands, once its page was opened from here (verifications.ts). */
+    readonly verification?: VerificationPhase | undefined;
     /** The presses this row draws for its reader, so a card never names a button that is not there. */
     readonly presses: { readonly verify: boolean; readonly reconnect: boolean };
 }
@@ -49,8 +56,25 @@ type Blocked = Extract<AccountState, { kind: `blocked` }>;
 
 const servesAgain = () => ({ icon: `check`, text: t(`sandbox.accountStatus.servesAgain`), tone: `good` }) as const;
 
-const verifyStatus = ({ account, presses }: StatusFacts): AccountStatus => ({
-    line: t(`sandbox.accountStatus.verify.line`),
+// Each its own sentence, so a list of accounts being verified side by side says how far every one of them is.
+const verifyLine = (phase: VerificationPhase | undefined): string => {
+    switch (phase) {
+        case undefined:
+            return t(`sandbox.accountStatus.verify.line`);
+        case `opened`:
+            return t(`sandbox.accountStatus.verify.opened`);
+        case `asking`:
+            return t(`sandbox.accountStatus.verify.asking`);
+        case `wanted`:
+            return t(`sandbox.accountStatus.verify.notYet`);
+        case `unanswered`:
+            return t(`sandbox.accountStatus.verify.unanswered`);
+    }
+};
+
+const verifyStatus = ({ account, presses, verification }: StatusFacts): AccountStatus => ({
+    line: verifyLine(verification),
+    busy: verification === `asking`,
     why: {
         title: t(`sandbox.accountStatus.verify.title`),
         lanes: [
@@ -162,7 +186,7 @@ export const accountStatus = (facts: StatusFacts, now: number = Date.now()): Acc
     const { provider, state } = facts;
     if (state.kind !== `blocked`) {
         const line = spentLine(state);
-        return line === undefined ? undefined : { line };
+        return line !== undefined ? { line } : facts.verification === undefined ? undefined : { line: t(`sandbox.accountStatus.verify.done`), good: true };
     }
     switch (state.fix) {
         case `verify`:

@@ -1,70 +1,56 @@
-import { sandboxRef, sandboxScopeGuard } from "@intentic/extension-api";
-import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
-import { computed, onScopeDispose, watch } from "vue";
-import { accountsOf, refreshConnections } from "../../../models/conversations/accounts/useChat-accounts";
+import { SingleFlight, sleep } from "@intentic/base/async";
+import { sandboxShallowRef, sandboxValue } from "@intentic/extension-api";
+import { onScopeDispose } from "vue";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
+import { refreshCapacity, refreshConnections, refreshTranslatorAccounts } from "../../../models/conversations/accounts/useChat-accounts";
 import { translatorAccounts } from "../../../models/providers/providerAccounts";
-import { accountFacts, accountState, routedAccountFacts } from "../../../models/providers/usage/usageStatus";
+import { accountState, routedAccountFacts } from "../../../models/providers/usage/usageStatus";
+import { createVerifications, type VerificationAnswer, type Verifications, type VerifiedAccount } from "./verifications";
 
-interface VerificationSeams {
-    readonly refresh: () => Promise<void>;
-    readonly needed: (provider: AgentProvider) => boolean;
-    readonly shown: () => boolean;
-}
-
-const opened = sandboxRef<AgentProvider | undefined>(() => undefined);
-const checking = sandboxRef(() => false);
-
-const needsVerification = (provider: AgentProvider): boolean => {
-    const routed = KeyedProviderSchema.safeParse(provider).data;
-    const native = accountsOf(provider).map(accountFacts);
-    const subscriptions = routed === undefined ? [] : (translatorAccounts.value[routed] ?? []).map(routedAccountFacts);
-    return [...native, ...subscriptions].some((facts) => {
-        const state = accountState(provider, facts);
-        return state.kind === `blocked` && state.fix === `verify`;
-    });
+const wanted = ({ provider, name }: VerifiedAccount): boolean => {
+    const row = translatorAccounts.value[provider].find((account) => account.name === name);
+    const state = row === undefined ? undefined : accountState(provider, routedAccountFacts(row));
+    return state?.kind === `blocked` && state.fix === `verify`;
 };
 
-// Google returns no callback. A visible return means ask again, even if the provider panel is gone.
-export const startVerificationWatch = ({
-    refresh = () => refreshConnections(true),
-    needed = needsVerification,
-    shown = () => document.visibilityState === `visible`,
-}: Partial<VerificationSeams> = {}): void => {
-    const recheck = (): void => {
-        if (opened.value === undefined || checking.value || !shown()) {
-            return;
-        }
-        const same = sandboxScopeGuard();
-        checking.value = true;
-        // a failed read leaves Verify in place and the next return tries again.
-        void refresh().catch(() => undefined).finally(() => {
-            if (same()) {
-                checking.value = false;
-            }
-        });
-    };
-    window.addEventListener(`focus`, recheck);
-    document.addEventListener(`visibilitychange`, recheck);
-    watch(
-        () => opened.value !== undefined && !needed(opened.value),
-        (done) => {
-            if (done) {
-                opened.value = undefined;
-            }
-        },
-        { immediate: true },
-    );
+const asksOne = (): boolean => supportsRoute(`translator.verification`);
+
+// A sandbox from before it could be asked about one account hears of a finished verification only by measuring them all,
+// which is asked once for every account that waits on it, and at a return alone.
+const NEXT_RETURN_MS = 20 * 60_000;
+const sweeps = sandboxValue(() => new SingleFlight<`all`, void>());
+const ask = async (account: VerifiedAccount): Promise<VerificationAnswer> => {
+    if (asksOne()) {
+        return (await sandboxRpc.translator.verification(account)).verification;
+    }
+    await sweeps.value.run(`all`, () => refreshConnections(true));
+    return wanted(account) ? `wanted` : `clear`;
+};
+
+const verifications = sandboxShallowRef<Verifications>(
+    () =>
+        createVerifications({
+            ask,
+            wanted,
+            cleared: async () => {
+                await Promise.all([refreshTranslatorAccounts(), refreshCapacity()]);
+            },
+            shown: () => document.visibilityState === `visible`,
+            wait: (ms, signal) => sleep(asksOne() ? ms : NEXT_RETURN_MS, { signal }),
+        }),
+    (left) => left.dispose(),
+);
+/** Asks about every account being verified whenever the reader comes back to this window, wherever in the app they are. */
+export const startVerificationWatch = (): void => {
+    const back = (): void => verifications.value.returned();
+    window.addEventListener(`focus`, back);
+    document.addEventListener(`visibilitychange`, back);
     onScopeDispose(() => {
-        window.removeEventListener(`focus`, recheck);
-        document.removeEventListener(`visibilitychange`, recheck);
+        window.removeEventListener(`focus`, back);
+        document.removeEventListener(`visibilitychange`, back);
     });
 };
 
-export const useAccountVerification = (provider: () => AgentProvider, open = (url: string) => void window.open(url, `_blank`, `noopener,noreferrer`)) => ({
-    openVerify: (url: string): void => {
-        opened.value = provider();
-        open(url);
-    },
-    checking: computed(() => checking.value && opened.value === provider()),
-});
+/** The accounts being verified in the open sandbox; read `.value` where it is drawn, since a switch replaces them. */
+export const useAccountVerification = (): { readonly value: Verifications } => verifications;

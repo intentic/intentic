@@ -15,6 +15,7 @@
    Google's answer that the account is clear takes it off. The row reads it as a bench needing its owner, which keeps the
    account out of every placement, so no turn is sent there to be refused while it stands. */
 
+import type { TranslatorVerification } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { z } from "zod";
 import type { JsonFile } from "../../store/json-file.js";
 import { cacheFile } from "../../store/open-document.js";
@@ -103,8 +104,9 @@ export interface AccountVerification {
     readonly awaiting: () => Promise<VerificationLedgerContents>;
     // Google's own word on this account, asked at every read of it (google/account-verification.ts): the ask is kept with
     // the newest page Google names, or dropped, and a bench the proxy still holds on the refusal that asked is lifted
-    // with it. Never rejects: a check that could not be made, or a ledger that could not be written, leaves it as it was.
-    readonly settle: (file: TranslatorAuthFile & { readonly name: string }) => Promise<void>;
+    // with it. Never rejects: a check that could not be made, or a ledger that could not be written, leaves it as it was,
+    // the first answered as `unanswered`.
+    readonly settle: (file: TranslatorAuthFile & { readonly name: string }) => Promise<TranslatorVerification["verification"]>;
     // Each bench the proxy holds for an owner's verification, kept: the proxy forgets it on its own clock and with every
     // restart. Only one not kept already is news; the page a later check or refusal named is the newer one.
     readonly keepProxyAsks: (files: readonly TranslatorAuthFile[], awaiting: VerificationLedgerContents) => Promise<void>;
@@ -130,12 +132,12 @@ export const createAccountVerification = (params: {
         settle: async (file) => {
             const verdict = await readGoogleVerification({ ...params, file });
             if (verdict === undefined) {
-                return;
+                return "unanswered";
             }
             if (verdict.wanted) {
                 // an ask that could not be kept is kept by the next read, or by the next refusal.
                 await ledger.want(file.name, verdict.url).catch(() => false);
-                return;
+                return "wanted";
             }
             // The proxy's bench first: a listing read between the two would otherwise find it with no ask kept, and keep it.
             if (authFileCooling(file)?.verify !== undefined && file.auth_index !== undefined) {
@@ -143,6 +145,7 @@ export const createAccountVerification = (params: {
             }
             // an ask that could not be dropped is dropped by the next read.
             await ledger.clear(file.name).catch(() => false);
+            return "clear";
         },
         keepProxyAsks: async (files, awaiting) => {
             await Promise.all(

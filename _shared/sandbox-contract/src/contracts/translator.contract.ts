@@ -1,7 +1,7 @@
 import { procedure } from "../protocol/route-meta.js";
 import { z } from "zod";
 import { TranslatorAccountsSchema } from "../schemas/providers/plan-limits.js";
-import { TranslatorCompleteSchema, TranslatorStartSchema, TranslatorStatusSchema } from "../schemas/providers/provider-oauth.js";
+import { TranslatorCompleteSchema, TranslatorStartSchema, TranslatorStatusSchema, TranslatorVerificationSchema } from "../schemas/providers/provider-oauth.js";
 import { KeyedProviderSchema } from "../schemas/providers/provider-subscriptions.js";
 import { OkSchema } from "../schemas/shared.js";
 
@@ -64,4 +64,17 @@ export const translatorContract = {
         })
         .input(z.object({ provider: KeyedProviderSchema, name: z.string().min(1) }))
         .output(OkSchema),
+    // Google calls nobody back when an account's owner has verified it, so somebody has to ask. One account and one
+    // question, so several can be verified side by side: measuring every account's limits again (usage.refreshPlanLimits)
+    // was the only way to ask, and took as long as the slowest of them all.
+    verification: procedure
+        .route({
+            method: "POST",
+            path: "/translator/{provider}/verification",
+            summary: "Ask whether an account's owner has verified it",
+            description:
+                "Asks the provider, now, whether it still wants this one account verified by its owner before it serves it. A cleared account takes turns again at once.",
+        })
+        .input(z.object({ provider: KeyedProviderSchema, name: z.string().min(1).describe("Which account, by the name its list gives it.") }))
+        .output(TranslatorVerificationSchema),
 };

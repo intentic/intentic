@@ -8853,6 +8853,11 @@
             "said": "Angegebener Grund",
             "verify": {
                 "line": "Pausiert bis zur Google-Bestätigung",
+                "opened": "Auf der Google-Seite abschließen",
+                "asking": "Wird bei Google geprüft",
+                "notYet": "Noch nicht bestätigt",
+                "unanswered": "Prüfung bei Google nicht möglich",
+                "done": "Bestätigt, übernimmt wieder Züge",
                 "title": "Google möchte vom Kontoinhaber hören",
                 "you": "Sie",
                 "owner": "Der Inhaber",

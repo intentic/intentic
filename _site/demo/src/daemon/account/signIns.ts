@@ -1,6 +1,6 @@
 import { refuse } from "@intentic/contract-serve";
 import { PROVIDER_SPECS, TRANSLATOR_PROVIDERS, type TranslatorProvider } from "@intentic/sandbox-contract/models/provider-specs";
-import type { LoginStart, LoginStatus, OauthAccount, TranslatorStatus } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import type { LoginStart, LoginStatus, OauthAccount, TranslatorStatus, TranslatorVerification } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import type { TranslatorAccount, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { allowanceGroups, mapWindows, PLAN_GROUP, windowById } from "@intentic/sandbox-contract/models/allowances";
@@ -8,6 +8,7 @@ import { freshEdition, homeRecording, noModels } from "../../mode";
 import { DEMO_USER } from "../../world/account";
 import { listeners } from "../board/roster";
 import { demoClaudeAccount, demoClaudeAccountSecond, demoCursorAccount, demoTranslatorAccounts, demoSignInStart } from "./accounts";
+import { askVerification } from "./verify";
 
 // The accounts this sandbox holds, as a store a sign-in adds to and a disconnect takes from, for this page load. A
 // sign-in plays out the way the real one does: a device code is approved "upstream" a few seconds after it is shown
@@ -265,6 +266,10 @@ export const completeRouted = (state: string, redirectUrl: string): void => {
 export const disconnectRouted = (provider: TranslatorProvider, name: string): void => {
     routedStore()[provider] = routedStore()[provider].filter((row) => row.name !== name);
 };
+
+/** Asks about one Google account's verification (verify.ts), as the sandbox asks Google. */
+export const routedVerification = (provider: TranslatorProvider, name: string): Promise<TranslatorVerification> =>
+    askVerification(routedStore()[provider].find((row) => row.name === name) ?? refuse(`No ${accountLabelOf(provider)} account ${name} is connected.`, 404));
 
 // The plan-limit reset a Claude plan grants once a week: one claim per account per page load reopens its session window.
 const claimed = new Set<string>();

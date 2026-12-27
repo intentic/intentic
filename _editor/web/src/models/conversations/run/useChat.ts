@@ -22,6 +22,7 @@ import { attachStarted, loadSessions, sessions, sessionsFailure } from "./useCha
 import { echoPicksAcrossWindows } from "./pickEcho";
 import {
     accountBusy,
+    disconnecting,
     accountUsage,
     claudeConnected,
     disconnect,
@@ -145,6 +146,7 @@ export function useChat() {
         connectCodeCopied,
         accountsLoaded,
         accountBusy,
+        disconnecting,
         translatorKey,
         composerFocus,
         tabReveal,

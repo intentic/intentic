@@ -8,6 +8,7 @@ import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../../composition.js";
 import type { OrpcContext } from "../../app-env.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
+import { nudgeCapacity } from "../../usage/serviceability/capacity-watch.js";
 import { type ArmedCatch, armLoopbackCatch, liveCatchersOf, loopbackRedirectOf, loopbackWatchers } from "../providers/accounts/loopback-bridge.js";
 import { usageKey } from "../providers/translator.js";
 import { logPins } from "../providers/translator-prefixes.js";
@@ -159,6 +160,17 @@ export const createTranslatorRoutes = (services: TranslatorRoutesDeps) => {
             await forgetDropped(services, input);
             publishRuntimeChange("needs-you");
             return { ok: true } as const;
+        }),
+        verification: i.verification.handler(async ({ input }) => {
+            const verification = await upstream(services.cliProxy.checkVerification(input.provider, input.name));
+            if (verification === undefined) {
+                throw new ORPCError("NOT_FOUND", { message: `No ${providerLabel(input.provider)} account ${input.name} is connected.` });
+            }
+            if (verification !== "unanswered") {
+                // Cleared, or its page renewed: every window's picture of the account is judged again.
+                nudgeCapacity(input.provider);
+            }
+            return { verification };
         }),
     };
 };

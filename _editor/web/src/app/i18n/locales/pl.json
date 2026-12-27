@@ -7865,6 +7865,11 @@
             "said": "Podany powód",
             "verify": {
                 "line": "Wstrzymane do weryfikacji w Google",
+                "opened": "Dokończ na stronie Google",
+                "asking": "Sprawdzanie w Google",
+                "notYet": "Jeszcze niezweryfikowane",
+                "unanswered": "Nie udało się sprawdzić w Google",
+                "done": "Zweryfikowane, znów przyjmuje tury",
                 "title": "Google czeka na właściciela konta",
                 "you": "Ty",
                 "owner": "Właściciel konta",

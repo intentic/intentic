@@ -9,7 +9,7 @@ import type { AccountUsage, TranslatorAccounts } from "@intentic/sandbox-contrac
 import { bindingWindow, SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
 import { cliProxyIdOf, providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
-import type { Model, TranslatorStatus } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import type { Model, TranslatorStatus, TranslatorVerification } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { providerLabel, reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Config } from "../../env.config.js";
 import type { Services } from "../../composition.js";
@@ -260,6 +260,9 @@ export interface CliProxyClient {
     // until the provider says it is done (translator-verification.ts). False where the refusal named no page, which is
     // then no such refusal.
     readonly verificationWanted: (name: string, refusal: string) => Promise<boolean>;
+    // Asks the provider now whether this one account still waits on its owner (translator-verification.ts `settle`), for a
+    // person back from its page. Undefined where no such account is connected.
+    readonly checkVerification: (provider: KeyedProvider, name: string) => Promise<TranslatorVerification["verification"] | undefined>;
     // Replaces the running proxy's whole endpoint list, since the daemon owns every entry; rejects when the proxy can't
     // be reached, and answers how it took the list otherwise, with the proxy's own words for a refusal.
     readonly putEndpoints: (entries: EndpointEntries) => Promise<EndpointsAnswer>;
@@ -725,6 +728,11 @@ export const createCliProxyClient = (params: {
         forgetRefusedModels: () => credentialLists.forgetRefused(),
         retiredModels: async (provider) => retiredIn(await usageStore.read(), usageKey(provider, "")),
         verificationWanted: verification.wanted,
+        checkVerification: async (provider, name) => {
+            const file = providerFiles(await listFiles(), provider).find((entry) => entry.name === name);
+            // Only Google asks an account's owner, so only it can be asked back.
+            return file === undefined ? undefined : provider === "gemini" ? verification.settle(file) : "unanswered";
+        },
         putEndpoints: endpointsPut(fetchFn, managementUrl, auth),
     };
 };

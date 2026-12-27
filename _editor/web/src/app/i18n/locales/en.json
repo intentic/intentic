@@ -8853,6 +8853,11 @@
             "said": "Reason given",
             "verify": {
                 "line": "Paused until verified with Google",
+                "opened": "Finish on Google's page",
+                "asking": "Checking with Google",
+                "notYet": "Not verified yet",
+                "unanswered": "Couldn't check with Google",
+                "done": "Verified, takes turns again",
                 "title": "Google wants to hear from this account's owner",
                 "you": "You",
                 "owner": "Its owner",

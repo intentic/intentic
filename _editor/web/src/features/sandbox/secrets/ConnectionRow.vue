@@ -33,7 +33,10 @@ const {
     // The half-sentence under the title: why it needs attention, or what it is waiting on. One line on a phone too; what does
     // not fit there is drawn in `#why`, a card that opens on it.
     description?: string;
-    tone?: `default` | `warning`;
+    // The description is a live question, which earns it a spinner.
+    descriptionBusy?: boolean;
+    // `success` colours the words alone: good news on a row needs no fill to be found.
+    tone?: `default` | `warning` | `success`;
     // Where a new name goes. Passing nothing is what makes a row unrenamable: only the sandbox's own credentials
     // have a name to change.
     rename?: (label: string) => Promise<void>;
@@ -50,6 +53,9 @@ const {
 
 // A pointer crosses the line on its way to the row's buttons: the card is for one that rests on it (Row.vue `#hint`).
 const WHY_REST_MS = 250;
+
+const lineTone = (tone: string | undefined, exhausted: boolean): string =>
+    tone === `warning` ? `text-warning` : tone === `success` ? `text-success` : exhausted ? `text-subtle` : ``;
 
 const DOT_TONE: Record<string, string> = {
     connected: `bg-success`,
@@ -107,18 +113,17 @@ const DOT_TONE: Record<string, string> = {
                  trigger is set a line high rather than at its own padding. -->
             <InfoHint v-if="$slots[`why`]" :label="description" :delay="WHY_REST_MS" wide class="max-w-full align-top *:min-w-0">
                 <template #trigger>
-                    <span
-                        class="min-w-0 truncate px-[calc(0.25rem+1px)] underline decoration-current/50 decoration-dotted underline-offset-2"
-                        :class="tone === `warning` ? `text-warning` : exhausted ? `text-subtle` : ``"
-                        >{{ description }}</span
-                    >
+                    <span class="flex min-w-0 items-center gap-1.5 px-[calc(0.25rem+1px)]" :class="lineTone(tone, exhausted)">
+                        <span class="min-w-0 truncate underline decoration-current/50 decoration-dotted underline-offset-2">{{ description }}</span>
+                        <Icon v-if="descriptionBusy" name="spinner" spin class="shrink-0" />
+                    </span>
                 </template>
                 <slot name="why" />
             </InfoHint>
             <span
                 v-else
                 class="truncate-hover block min-h-[1lh] px-[calc(0.25rem+1px)]"
-                :class="tone === `warning` ? `text-warning` : exhausted ? `text-subtle` : ``"
+                :class="lineTone(tone, exhausted)"
                 v-tooltip.overflow="description"
                 >{{ description }}</span
             >

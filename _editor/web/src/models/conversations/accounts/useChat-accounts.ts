@@ -73,8 +73,25 @@ export const setManagedProvider = (target: AgentProvider): void => {
     managedProvider.value = target;
 };
 
-// Key of the account write in flight (provider id or account id); keyed so only that row's button spins.
+// Key of the sign-in step on its way to the sandbox (provider id, or translatorKey for a subscription): one at a time.
 export const accountBusy = sandboxRef<string | undefined>(() => undefined);
+
+// The accounts being disconnected now (account id, or translatorKey for a subscription), each its own: several go side by
+// side with only their rows' buttons spinning, and none holds a sign-in back.
+export const disconnecting = sandboxShallowRef<ReadonlySet<string>>(() => new Set());
+
+/** Runs one account's disconnect with its key in `disconnecting`. */
+export const whileDisconnecting = async (key: string, leave: () => Promise<void>): Promise<void> => {
+    const current = sandboxScopeGuard();
+    disconnecting.value = new Set(disconnecting.value).add(key);
+    try {
+        await leave();
+    } finally {
+        if (current()) {
+            disconnecting.value = new Set([...disconnecting.value].filter((other) => other !== key));
+        }
+    }
+};
 
 export const refreshTranslatorAccounts = (): Promise<void> =>
     readOrKeep(sandboxRpc.translator.accounts(), (listing) => {
@@ -282,7 +299,7 @@ const replaceAccount = (target: AgentProvider, next: OauthAccount): void => {
 };
 
 // Renames the display name only, applied optimistically then reconciled against the daemon's answer
-// on response. Doesn't use `accountBusy`, which gates Disconnect/startConnect, not renames.
+// on response. Doesn't use `accountBusy`, which gates sign-ins, not renames.
 // THROWS rather than posting to `error`: the row that asked is holding an open field, and a sentence beside that
 // field beats a notice at the top of the section, over a list where every row looks alike.
 // Names its provider: Sandbox ▸ Models lists every provider's accounts at once, so the managed one is only a default.
@@ -314,24 +331,20 @@ export const renameAccount = async (id: string, label: string, target: AgentProv
     replaceAccount(target, renamed);
 };
 
-// Disconnect one account by id; drop it from the list and fix the selection. Busy for the round-trip, like every other
-// account write, keyed by the account so only that row's button spins. A refused disconnect keeps the row: the account is
-// still signed in, and a list without it would say otherwise.
+// Disconnect one account by id; drop it from the list and fix the selection. A refused disconnect keeps the row: the account
+// is still signed in, and a list without it would say otherwise.
 export const disconnect = async (id: string, target: AgentProvider = managedProvider.value): Promise<void> => {
-    accountBusy.value = id;
     error.value = null;
     const current = sandboxScopeGuard();
     try {
-        await sandboxRpc.accounts.disconnect({ provider: target as NativeProvider, id });
+        await whileDisconnecting(id, async () => {
+            await sandboxRpc.accounts.disconnect({ provider: target as NativeProvider, id });
+        });
     } catch (caught) {
         if (current()) {
             error.value = messageOr(caught, t(`chat.chatAccounts.disconnectFailed`));
         }
         return;
-    } finally {
-        if (current()) {
-            accountBusy.value = undefined;
-        }
     }
     // The account was the box left behind's: this box's list and picks never held it.
     if (!current()) {

@@ -22,6 +22,7 @@ import {
     managedProvider,
     refreshAccounts,
     refreshTranslatorAccounts,
+    whileDisconnecting,
 } from "../accounts/useChat-accounts";
 import { translatorAccounts } from "../../providers/providerAccounts";
 import { accountFacts, accountState } from "../../providers/usage/usageStatus";
@@ -228,19 +229,15 @@ export const completeTranslator = async (redirectUrl: string): Promise<boolean> 
 };
 
 // Drops one of the provider's connected accounts, addressed by its translator auth-file name.
-export const disconnectTranslator = async (target: KeyedProvider, name: string): Promise<void> => {
-    accountBusy.value = translatorKey(target, name);
-    try {
+export const disconnectTranslator = (target: KeyedProvider, name: string): Promise<void> =>
+    whileDisconnecting(translatorKey(target, name), async () => {
         // A refusal needs no answer of its own: the list re-read below is what says whether the account went.
         await orRefusal(sandboxRpc.translator.disconnect({ provider: target, name }));
         if (translatorConnectFlow.value?.provider === target) {
             settleTranslator();
         }
         await refreshTranslatorAccounts();
-    } finally {
-        accountBusy.value = undefined;
-    }
-};
+    });
 
 // Abandons an in-flight subscription login without connecting anything.
 export const cancelTranslatorConnect = (): void => {

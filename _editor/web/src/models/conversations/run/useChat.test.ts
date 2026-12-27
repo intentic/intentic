@@ -1044,7 +1044,7 @@ describe(`the remembered account`, () => {
         await chat.disconnect(`first`);
         expect(chat.managedAccounts.value.map((account) => account.id)).toEqual([`first`, `second`]);
         expect(chat.error.value).toBe(`The credential store is read-only.`);
-        expect(chat.accountBusy.value).toBeUndefined();
+        expect([...chat.disconnecting.value]).toEqual([]);
 
         await chat.disconnect(`second`);
         expect(chat.managedAccounts.value.map((account) => account.id)).toEqual([`first`]);

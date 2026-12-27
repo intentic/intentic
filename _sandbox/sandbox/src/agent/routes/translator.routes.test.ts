@@ -62,6 +62,27 @@ test("a disconnect forgets every refusal on file naming that credential, and onl
     expect((await providerRefusals.onFile())["codex"]).toMatchObject([{ account: "codex-other.json" }]);
 });
 
+test("one account's verification is asked by name, and an account that is gone is said to be", async () => {
+    const asked: string[] = [];
+    const client = clientFor(
+        createApp(
+            services({
+                config: withTranslator,
+                cliProxy: {
+                    checkVerification: async (_provider, name) => {
+                        asked.push(name);
+                        return name === "antigravity-lin.json" ? "clear" : undefined;
+                    },
+                },
+            }),
+        ),
+    );
+
+    await expect(client.translator.verification({ provider: "gemini", name: "antigravity-lin.json" })).resolves.toEqual({ verification: "clear" });
+    await expect(client.translator.verification({ provider: "gemini", name: "gone.json" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(asked).toEqual(["antigravity-lin.json", "gone.json"]);
+});
+
 // A Google credential the proxy filed without a project is read as healthy by its own selector, so it keeps catching
 // turns that die on it. The account list is the surface it appears on the moment it is connected, which makes it the
 // last place it can be caught before a turn finds it.

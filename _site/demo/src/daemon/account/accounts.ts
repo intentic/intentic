@@ -10,6 +10,7 @@ import {
 import { homeRecording, seatsOff } from "../../mode";
 import { STARTED_AT } from "../board/roster";
 import { SEAT_OFF } from "./seatOff";
+import { wantsOwner, withManyWaiting } from "./verify";
 
 // The connected accounts and model catalogs the Agent tab reads: two Claude subscriptions, the translator's rows in
 // every state it can show, and one catalog per provider the picker lists.
@@ -111,7 +112,7 @@ export const demoTranslatorAccounts = (): TranslatorAccounts => ({
     kimi: [],
     // One of every state a Google row can be in, so the Agent tab shows what each says: serving, waiting on its owner
     // to verify it, its allowance spent, and benched by the proxy until an instant.
-    gemini: homeRecording ? [] : [
+    gemini: homeRecording ? [] : withManyWaiting([
         {
             name: `antigravity-ada.json`,
             label: `ada@acme.dev`,
@@ -128,7 +129,7 @@ export const demoTranslatorAccounts = (): TranslatorAccounts => ({
         {
             name: `antigravity-lin.json`,
             label: `lin@acme.dev`,
-            cooling: { reason: `Verify your account to continue.`, verify: `https://accounts.google.com/signin/continue` },
+            cooling: wantsOwner(),
         },
         {
             name: `antigravity-grace.json`,
@@ -139,7 +140,7 @@ export const demoTranslatorAccounts = (): TranslatorAccounts => ({
             label: `alan@acme.dev`,
             cooling: { until: Math.round(STARTED_AT / 1000) + 40 * 60, reason: `Resource has been exhausted.` },
         },
-    ],
+    ]),
 });
 
 const CLAUDE_MODELS: Model[] = [

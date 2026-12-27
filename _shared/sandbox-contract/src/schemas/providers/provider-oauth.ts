@@ -169,6 +169,15 @@ export const TranslatorStatusSchema = z.discriminatedUnion("status", [
     z.object({ status: z.literal("error"), error: z.string().min(1) }),
 ]);
 export type TranslatorStatus = z.infer<typeof TranslatorStatusSchema>;
+// What the provider says of one account's verification when asked now. Only the two first are its word.
+export const TranslatorVerificationSchema = z.object({
+    verification: z
+        .enum(["clear", "wanted", "unanswered"])
+        .describe(
+            "`clear`: the provider serves this account, nothing is asked of its owner. `wanted`: its owner still has to verify it on the provider's page, which the account list names. `unanswered`: the provider could not be asked, or said neither, so the account stands as it was.",
+        ),
+});
+export type TranslatorVerification = z.infer<typeof TranslatorVerificationSchema>;
 // Grant rides in the URL as `?code=&state=`.
 export const TranslatorCompleteSchema = z.object({
     provider: KeyedProviderSchema.describe("Which provider."),

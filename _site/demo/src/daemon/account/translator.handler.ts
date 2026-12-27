@@ -1,4 +1,4 @@
-import { completeRouted, connectRouted, disconnectRouted, routedAccounts, routedStatus } from "./signIns";
+import { completeRouted, connectRouted, disconnectRouted, routedAccounts, routedStatus, routedVerification } from "./signIns";
 import { type Doors, okAfter } from "../doors";
 
 // The subscriptions connected through the translator, over the sign-in store (daemon/signIns.ts). Codex, Grok and Kimi
@@ -10,4 +10,5 @@ export const translatorDoors = {
     status: ({ state }) => routedStatus(state),
     complete: ({ state, redirectUrl }) => okAfter(() => completeRouted(state, redirectUrl)),
     disconnect: ({ provider, name }) => okAfter(() => disconnectRouted(provider, name)),
+    verification: ({ provider, name }) => routedVerification(provider, name),
 } satisfies Doors<`translator`>;

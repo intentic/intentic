@@ -59,6 +59,15 @@ describe(`accountStatus`, () => {
         expect(accountStatus(facts(blocked(`reconnect`, `401 token revoked`)))).toEqual({ line: `401 token revoked` });
     });
 
+    // Several accounts are verified side by side, so each row's line has to tell its own stage from the others'.
+    it(`says how far an account being verified is, and that it came back`, () => {
+        const line = (verification: StatusFacts[`verification`], state: AccountState = VERIFY) => accountStatus(facts(state, { provider: `gemini`, name: `Google`, verification }));
+        const stages = [undefined, `opened`, `asking`, `wanted`, `unanswered`] as const;
+        expect(new Set(stages.map((stage) => line(stage)?.line)).size).toBe(stages.length);
+        expect(stages.filter((stage) => line(stage)?.busy === true)).toEqual([`asking`]);
+        expect(line(`wanted`, { kind: `ready`, room: 40 })).toEqual({ line: en.sandbox.accountStatus.verify.done, good: true });
+    });
+
     it(`names no button its reader does not have`, () => {
         const gemini = { provider: `gemini`, name: `Google` } as const;
         expect(words(accountStatus(facts(VERIFY, gemini)))).toContain(en.sandbox.aiAccountSection.verify);
@@ -74,6 +83,7 @@ describe.each(Object.entries({ en, de, es, fr, pl }))(`the status lines in %s`, 
     it(`fit a phone`, () => {
         const beside = [status.off.line, status.setup.line, status.signIn.line, status.resting.line, status.resting.lineUntil.replace(`{when}`, `Sun 12:58`)];
         expect(beside.filter((line) => line.length > BESIDE_A_BUTTON)).toEqual([]);
-        expect(fitsLine(status.verify.line)).toBe(true);
+        const { line, opened, asking, notYet, unanswered, done } = status.verify;
+        expect([line, opened, asking, notYet, unanswered, done].filter((each) => !fitsLine(each))).toEqual([]);
     });
 });
