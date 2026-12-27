@@ -57,6 +57,7 @@ import AttentionElsewhere from "./cards/AttentionElsewhere.vue";
 import WorkflowRunCard from "./cards/WorkflowRunCard.vue";
 import LaneCards from "./LaneCards.vue";
 import LaneGroupBlock from "./LaneGroupBlock.vue";
+import LaneUsual from "./LaneUsual.vue";
 import FinishedLaneActions from "./FinishedLaneActions.vue";
 import BoardSearch from "./BoardSearch.vue";
 import BoardAsk from "./ask/BoardAsk.vue";
@@ -85,6 +86,7 @@ import { useCornerFit } from "./view/cornerFit";
 import { scrollersIn, useLaneBoxes, usePageFade } from "./view/laneBox";
 import { useCardMenu } from "./view/cardMenu";
 import { useFamilyArchive } from "./view/familyArchive";
+import { useLaneUsual } from "./session/laneUsual";
 import { useCardFocus, useCardRing } from "./view/cardSelection";
 import { useBoardSearch } from "./view/boardSearch";
 import { useRowReveal } from "@intentic/ui/motion";
@@ -311,6 +313,14 @@ const rowFit = computed(() => fit.value === `full` || fit.value === `compact`);
 // lane, a row each: as panes of their own they were some twenty equal boxes, and none of them led (2026-12-27, the owner). Not
 // where a lane spans the board, whose cards stand two abreast, nor on a mini or tile board, whose cards are slimmer than rows.
 const onSheet = (lane: FleetLane): boolean => lane !== `attention` && rowFit.value && !spans(lane);
+// What each lane's header says its cards run on, for them to leave out: only where a card has the width for its facts, and
+// not over a query's results, which draw none.
+const usualIn = useLaneUsual({
+    groupsFor: lanes.groupsFor,
+    said: () => fit.value === `full` && !filtering.value && !waiting.value,
+    stacked: (agent) => stackTitleOf(agent, jobLabel) !== undefined,
+    me: () => user.value?.email,
+});
 // What a card of a lane is drawn from, read here and nowhere in its markup below: a card with none of it changed is not
 // drawn again (LaneCards), and the roster ticks about once a second per running turn.
 const cardIn = (lane: FleetLane, group: LaneGroup) => (agent: FleetAgent) => ({
@@ -321,6 +331,7 @@ const cardIn = (lane: FleetLane, group: LaneGroup) => (agent: FleetAgent) => ({
     dense: narrow.value || group.headed,
     row: group.headed && rowFit.value,
     sheet: !group.headed && onSheet(lane),
+    usual: group.headed ? undefined : usualIn(lane),
     dragging: draggedId.value === agent.id && dragging.value,
     pending: pendingFor(agent),
     ringed: ringed(agent.id),
@@ -524,6 +535,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         <template v-else-if="!filtering && sayInHeader(lane.key) && lane.empty" #info>
                             <span class="ml-2 min-w-0 truncate text-2xs text-subtle">{{ lane.empty }}</span>
                         </template>
+                        <template v-else-if="usualIn(lane.key) !== undefined" #info><LaneUsual :usual="usualIn(lane.key)!" /></template>
                         <template v-if="lane.key === 'finished'" #actions>
                             <FinishedLaneActions
                                 :view="view"
@@ -637,6 +649,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                                             :fit="card.fit"
                                             :row="card.row"
                                             :sheet="card.sheet"
+                                            :usual="card.usual"
                                             :dragging="card.dragging"
                                             :pending="card.pending"
                                             :selected="card.ringed"

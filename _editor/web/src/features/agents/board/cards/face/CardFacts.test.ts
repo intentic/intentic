@@ -5,6 +5,7 @@ import { providerAccounts } from "../../../../../models/providers/providerAccoun
 import { endpointProviders } from "../../../../../models/providers/providerCatalog";
 import { fleetAgent } from "../../../../../testing/fleetAgent";
 import { mounting } from "../../../../../testing/mounting";
+import { cardSetup } from "../../session/laneUsual";
 import CardFacts from "./CardFacts.vue";
 import { CUT_ORDER, type FactCut } from "./factCuts";
 
@@ -20,8 +21,8 @@ afterEach(() => {
     endpointProviders.value = [];
 });
 
-const mount = (over: Partial<FleetAgent>, taken: readonly FactCut[]): HTMLElement =>
-    onPage(CardFacts, { agent: fleetAgent(`a1`, { model: `claude-opus-5-6`, account: `acc`, ...over }), receipt: false, cuts: { taken: shallowRef(new Set(taken)) } });
+const mount = (over: Partial<FleetAgent>, taken: readonly FactCut[], props: object = {}): HTMLElement =>
+    onPage(CardFacts, { ...props, agent: fleetAgent(`a1`, { model: `claude-opus-5-6`, account: `acc`, ...over }), receipt: false, cuts: { taken: shallowRef(new Set(taken)) } });
 // What still stands on the line: everything but the forms put out of it.
 const standing = (el: HTMLElement): string => {
     const line = el.cloneNode(true) as HTMLElement;
@@ -47,4 +48,11 @@ it(`gives up an API key's name only where it is the sandbox's one key`, () => {
         return standing(mount({ provider: `endpoint/work`, account: undefined }, [`key`]));
     });
     expect(named.map((line) => line.includes(`Work key`))).toEqual([false, true]);
+});
+
+it(`leaves out what its lane's header says for it, and says what differs in the title's ink`, () => {
+    const usual = cardSetup({ provider: `claude`, model: `claude-opus-5-6`, account: `acc` }, undefined);
+    const lines = [{}, { model: `claude-sonnet-5` }, { model: `claude-opus-5-6`, account: `gone` }].map((over) => mount({ branch: `agent/otter-k7mq`, ...over }, [], { usual }));
+    expect(lines.map(standing)).toEqual([`otter-k7mq`, `Sonnet 5otter-k7mq`, `Opus 5.6otter-k7mq`]);
+    expect(lines.map((line) => line.querySelector(`.text-content`)?.textContent?.trim())).toEqual([undefined, `Sonnet 5`, undefined]);
 });

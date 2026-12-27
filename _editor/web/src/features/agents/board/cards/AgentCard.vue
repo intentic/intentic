@@ -34,6 +34,7 @@ import CardResend from "./face/CardResend.vue";
 import CardSendNow from "./face/CardSendNow.vue";
 import CardFacts from "./face/CardFacts.vue";
 import { createFactCuts } from "./face/factCuts";
+import type { LaneUsual } from "../session/laneUsual";
 import CardStackFigures from "./face/CardStackFigures.vue";
 import { hiddenTitleMatch, type IdMatch } from "../idMatch";
 import { changesToRead, parkVerb, retryLand, verbNamesReason, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
@@ -105,6 +106,8 @@ const props = defineProps<{
     // alone, without a card's padding or frame, with the closing row's clock (when it goes, a watch's countdown) at its end.
     // The presses the rest of the card draws are in its menu.
     row?: boolean;
+    // What its lane's header says it runs on, which the card then leaves out (laneUsual.ts); absent off the board and on a panel's rows.
+    usual?: LaneUsual | undefined;
     // One of the rows of its lane's sheet (LaneGroupBlock `sheet`): the full card, facts and presses and all, on the ground
     // the sheet lays under it rather than a pane of its own, so its padding is a row's.
     sheet?: boolean;
@@ -307,6 +310,8 @@ const hasMiddle = computed(
 const factsInFooter = computed(() => !landPresses.value && !hasMiddle.value);
 // What the facts line gives up for the login's name (factCuts.ts), its closing clock's words among it.
 const factCuts = createFactCuts();
+// Hides a box holding nothing but bare divs and facts that draw nothing.
+const NOTHING_DRAWN = `[&:not(:has(:not(div,[data-cut]:empty)))]:hidden`;
 // THE PRESS CARRIES THE TONE (2026-12-21): where the ask names its park ("Answer", "What it needs", verbNamesReason), the
 // corner says nothing it would only repeat.
 const pressSays = computed(() => ask.value !== undefined && verbNamesReason(props.agent));
@@ -605,7 +610,7 @@ const grab = (event: PointerEvent): void => {
                 <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" class="self-start" />
                 <!-- A LIVE CARD'S TITLE WRAPS, a receipt's clips. -->
                 <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="live ? 2 : 1" :hug="stacked" @open="openCard" @enter="openPage" />
-                <CardStackFigures v-if="stacked" :agent="agent" :receipt="receipt" />
+                <CardStackFigures v-if="stacked" :agent="agent" :receipt="receipt" :usual="usual" />
                 <span class="ml-auto flex min-h-5.5 shrink-0 items-center gap-2.5 self-start">
                     <!-- The card's own presses, where no pointer hovers to raise the bar. -->
                     <CardTouchPresses v-if="touchPresses" :actions="headerActions" :menu="menuFolds" :title="displayTitle" @menu="openMenu" />
@@ -639,11 +644,12 @@ const grab = (event: PointerEvent): void => {
 
             <!-- Card body, column or row depending on `dense`: column stacks one block per row; row wraps the same blocks along one line. -->
             <!-- Gone when it draws nothing, so a stack's card at rest is its title row alone, with no band of the card's gap under
-                 it: every block below draws its content in something other than a bare div, so only empty wrappers are left.
+                 it: every block below draws its content in something other than a bare div, so only empty wrappers are left, and the
+                 facts that draw nothing, on a card whose lane's header says all it had to say (laneUsual.ts).
                  Never on a row (`row`), which is that title row whatever its turn left to say. -->
             <!-- ONE LEFT EDGE: everything under the title starts where it does, past the ring and the gap beside it (`pl-8`), so a
                  lane reads down two lines, its rings and its words. -->
-            <div v-if="!row" class="pl-8" :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', '[&:not(:has(:not(div)))]:hidden']">
+            <div v-if="!row" class="pl-8" :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', NOTHING_DRAWN]">
                 <!-- Its notices, one at a time by priority (CardNotices). -->
                 <CardNotices :agent="agent" :failure="failure" :reach="reach" :away="away" :dense="dense" :busy="busy" :relanding="relanding" @reland="emit('reland')" />
 
@@ -655,7 +661,7 @@ const grab = (event: PointerEvent): void => {
                 <ParentMark v-if="parent !== undefined" :parent="parent" :sandbox-id="agent.sandboxId" />
 
                 <!-- What it runs on and where (CardFacts): on its own line above whenever a middle block or land presses occupy the footer. -->
-                <CardFacts v-if="!factsInFooter" :agent="agent" :receipt="receipt" :stacked="stacked" :cuts="factCuts" />
+                <CardFacts v-if="!factsInFooter" :agent="agent" :receipt="receipt" :stacked="stacked" :usual="usual" :cuts="factCuts" />
 
                 <!-- Never replaces the live readout below: this says what the loop is working toward, that says what it's doing right now. -->
                 <p v-if="agent.loop !== undefined" class="flex min-w-0 items-baseline gap-1.5 text-2xs" :class="loopLine?.class">
@@ -713,13 +719,14 @@ const grab = (event: PointerEvent): void => {
                     v-if="hasFooter"
                     data-card-footer
                     class="flex min-w-0 items-center gap-x-3"
-                    :class="dense ? 'grow' : 'w-full'"
+                    :class="[dense ? 'grow' : 'w-full', NOTHING_DRAWN]"
                 >
                     <CardFacts
                         v-if="factsInFooter"
                         :agent="agent"
                         :receipt="receipt"
                         :stacked="stacked"
+                        :usual="usual"
                         :cuts="factCuts"
                         :class="watchShares ? 'min-w-0 shrink' : 'min-w-0 flex-1'"
                     />

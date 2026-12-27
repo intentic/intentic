@@ -1170,6 +1170,9 @@
             "stopTurnFirst": "Stop the turn first",
             "unwatchNeedsOwnSandbox": "Ending a watch needs the agent's own sandbox"
         },
+        "laneUsual": {
+            "title": "What these run on, unless a card says otherwise"
+        },
         "archiveDoor": {
             "deleted": "{count} archived agent deleted | {count} archived agents deleted",
             "deleting": "Deleting the archived agents"

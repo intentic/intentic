@@ -1170,6 +1170,9 @@
             "stopTurnFirst": "Arrêtez d'abord le tour",
             "unwatchNeedsOwnSandbox": "Mettre fin à une surveillance nécessite le sandbox de l'agent"
         },
+        "laneUsual": {
+            "title": "Ce qu’ils utilisent, sauf mention contraire sur une carte"
+        },
         "archiveDoor": {
             "deleted": "{count} agent archivé supprimé | {count} agents archivés supprimés",
             "deleting": "Suppression des agents archivés"

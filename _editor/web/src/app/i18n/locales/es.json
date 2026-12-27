@@ -1170,6 +1170,9 @@
             "stopTurnFirst": "Detén el turno primero",
             "unwatchNeedsOwnSandbox": "Terminar una vigilancia requiere el propio sandbox del agente"
         },
+        "laneUsual": {
+            "title": "Con qué funcionan, salvo que una tarjeta diga otra cosa"
+        },
         "archiveDoor": {
             "deleted": "{count} agente archivado eliminado | {count} agentes archivados eliminados",
             "deleting": "Eliminando los agentes archivados"
