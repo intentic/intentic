@@ -10,6 +10,7 @@ import type {
     LocalBrowserCut,
     LocalBrowserExtension,
     LocalBrowserLogin,
+    LocalBrowserSharing,
     LocalBrowserPlace,
     LocalBrowserRoster,
     LocalBrowserSandboxApp,
@@ -42,6 +43,7 @@ let isPrivate = false;
 let asking: LocalBrowserAsking | null = null;
 let login: LocalBrowserLogin | null = null;
 let restartPlays = false;
+let sharing: readonly LocalBrowserSharing[] = [];
 let extensions: LocalBrowserExtension[] = [];
 const offered = (id: string): LocalBrowserExtension => ({
     id,
@@ -242,6 +244,7 @@ const said = (): LocalBrowserState => ({
     asking,
     login,
     restartPlays,
+    sharing,
 });
 
 const TROUBLES: readonly LocalBrowserTrouble[] = [`gone`, `denied`, `locked`, `tooLarge`, `failed`];
@@ -321,6 +324,11 @@ const arrive = (id: number, url: string, step = false): void => {
         });
         // One at `meet.` asks for what a call does.
         asking = new URL(url).host.startsWith(`meet.`) ? { id: next++, site: new URL(url).origin, permissions: [`camera`, `microphone`] } : null;
+        // One at `screen.` wants to see it, one at `expired.` cannot prove what it is, and one at `danger.` does harm.
+        if (new URL(url).host.startsWith(`screen.`)) {
+            asking = { id: next++, site: new URL(url).origin, permissions: [`screen`] };
+        }
+        put(id, { unproven: new URL(url).host.startsWith(`expired.`), dangerous: new URL(url).host.startsWith(`danger.`) });
         // One at `films.` has a protected video that misses its decoder.
         restartPlays = new URL(url).host.startsWith(`films.`);
         // One at `login.` wants a name and a password itself.
@@ -746,6 +754,9 @@ const lookVerbs = (given: Given): Verbs => ({
 /** What a site may do. */
 const siteVerbs = (given: Given): Verbs => ({
     browser_answer: () => {
+        if (asking?.permissions.includes(`screen`) === true && given.reply !== `block`) {
+            sharing = [{ tab: state.active ?? 0, site: asking.site }];
+        }
         asking?.permissions.forEach((permission) => given.reply !== `once` && permitted.set(permission, given.reply));
         asking = null;
         tell();
@@ -753,6 +764,10 @@ const siteVerbs = (given: Given): Verbs => ({
     // `secret` is the one that does.
     browser_log_in: () => {
         login = login === null || given.given === null || given.given.password === `secret` ? null : { ...login, id: next++, again: true };
+        tell();
+    },
+    browser_stop_sharing: () => {
+        sharing = sharing.filter(({ tab }) => tab !== Number(given.id));
         tell();
     },
     browser_restart: () => {

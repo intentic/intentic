@@ -17,7 +17,8 @@ The browser's windows are in a program of their own, `window/`, which the app st
 - An app fetches only the engine its own `engine.json` names, by its hash.
 - A patch in `patches/` is a commit on CEF's own repository, and one that no longer fits stops the build. Chromium's go into CEF's own patch list.
 - The `cef` crate in `window/Cargo.toml` must be of the engine's major version or a later one.
-- Chromium's own payment window needs a tab of Chrome's, so pages are told there is none (`OWN_TILL` in `window/src/main.rs`) and Google Pay opens its own.
+- Chromium's own payment window needs a tab of Chrome's, so pages are told there is none (`OWN_TILL` in `window/src/main.rs`) and Google Pay opens its own. The same goes for its "Continue as…" question (`OWN_SIGN_IN`): sites open their sign-in window.
+- Chromium's own page about a bad certificate stays, since only it can let somebody go on. The app takes one line out and puts its own way back in, by names `windows.ts` checks (`MADE_OURS` in the app's `engine/page.rs`).
 - The browser writes no core dumps: a crashed page is reported only once its dump is written.
 - Checks run as an ordinary user with the page sandbox on, which on Ubuntu takes an AppArmor profile.
 - The graphics chip decodes video where the system has libva and the chip's driver, which Intentic OS brings for Intel and AMD ([desktop.nix](../../_hosts/os/nix/desktop.nix)). Protected video is always the processor's.

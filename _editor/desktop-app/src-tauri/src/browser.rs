@@ -187,6 +187,12 @@ enum Word {
     /// It is the Chrome Web Store, with no button that could be pressed here (extensions/store.rs).
     #[cfg_attr(not(windows), allow(dead_code))]
     BareStore,
+    /// Whether anybody on the way could have read or changed the page, for all that its address says.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Unproven(bool),
+    /// Whether it is of a site known to do harm (engine/dangers.rs), as its page or as the warning in its place.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Dangerous(bool),
 }
 
 pub struct Browser {
@@ -388,6 +394,10 @@ pub struct State {
     /// The site in front has a video that plays once the browser was started again (engine/protected.rs).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     restart_plays: bool,
+    /// The pages that see the screen, in this window or another (engine/sharing.rs).
+    #[cfg(target_os = "linux")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sharing: Vec<engine::sharing::Sharing>,
     /// This window is a monitor's of Intentic OS, whose bar its strip is.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     screen: bool,
@@ -463,6 +473,8 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         asking,
         login,
         restart_plays,
+        #[cfg(target_os = "linux")]
+        sharing: browser.engine.sharing(),
         blocker,
         ground,
         ..state
@@ -663,7 +675,10 @@ fn forget(app: &AppHandle, id: u32) {
     blocker::page_gone(app, id);
     documents::gone(app, id);
     #[cfg(target_os = "linux")]
-    engine::protected::moved(app, id);
+    {
+        engine::protected::moved(app, id);
+        engine::sharing::ended(app, id);
+    }
     editor::gone(app, id);
     app.state::<Browser>().passwords.forget(id);
 }
@@ -826,6 +841,8 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
                 (tab.back, tab.forward) = browser.stands().listed(id, list, at);
             }
             Word::BareStore => tab.bare_store = true,
+            Word::Unproven(is) => tab.unproven = is,
+            Word::Dangerous(is) => tab.dangerous = is,
         }
         titled = tab.title.clone().map(|title| (tab.url.clone(), title));
         iconed = (tab.favicon != before.favicon)
@@ -838,7 +855,8 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
             _ => None,
         };
         stands = (tab.url != before.url && !is_own).then(|| tab.url.clone());
-        if private || is_own {
+        // Nor is one known to do harm kept, to be offered again as they type.
+        if private || is_own || tab.dangerous {
             (visit, titled, iconed) = (None, None, None);
         }
         if visit.is_some() {
@@ -1755,6 +1773,8 @@ fn forget_pages(app: &AppHandle, gone: &Host) {
     if gone.private.is_some() && !browser.hosts().values().any(|host| host.private.is_some()) {
         browser.looks().private_gone();
         browser.blocker().private_gone();
+        #[cfg(target_os = "linux")]
+        browser.engine.dangers.private_gone();
     }
 }
 
@@ -2283,6 +2303,17 @@ pub async fn browser_restart(webview: View, now: bool) -> Result<(), String> {
         let _ = now;
         Ok(())
     }
+}
+
+/// Tab `id`'s page sees the screen no more (`State::sharing`).
+#[tauri::command]
+pub async fn browser_stop_sharing(webview: View, id: u32) -> Result<(), String> {
+    refused(&webview)?;
+    #[cfg(target_os = "linux")]
+    engine::sharing::stop(&webview, id);
+    #[cfg(not(target_os = "linux"))]
+    let _ = id;
+    Ok(())
 }
 
 /// Everything the site in front keeps here, its sign-in with it, and what it was allowed; then its page again.

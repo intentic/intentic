@@ -50,6 +50,7 @@ import { addressShown, fileIconOf, pageOf, pressedOf, programIconOf, sandboxPres
 import PageAsking from "./PageAsking.vue";
 import PageLogin from "./PageLogin.vue";
 import PageRestart from "./PageRestart.vue";
+import PageSharing from "./PageSharing.vue";
 import PageBar from "./PageBar.vue";
 import BrowserStage from "./split/BrowserStage.vue";
 import { useTabCarry } from "./split/useTabCarry";
@@ -381,6 +382,8 @@ onBeforeUnmount(() => {
                 editable
                 :value="held.shown.value ?? (active?.program === undefined ? addressShown(active?.url ?? ``) : ``)"
                 :page="page"
+                :unproven="active?.unproven"
+                :dangerous="active?.dangerous"
                 :kind="ownIcon"
                 :place="place"
                 :placeholder="roster?.signedIn ? t(`local.browser.newTab.placeholder`) : t(`browsers.browsers.addressPlaceholder`)"
@@ -433,7 +436,12 @@ onBeforeUnmount(() => {
                     <BookmarkStar ref="star" :page="webPage" />
                 </template>
             </Omnibox>
-            <SiteInfo :tools="pageSite" :secure="webPage?.url.startsWith(`https:`) === true" :decided="sitePermissions" />
+            <SiteInfo
+                :tools="pageSite"
+                :secure="webPage?.url.startsWith(`https:`) === true && active?.unproven !== true"
+                :dangerous="active?.dangerous"
+                :decided="sitePermissions"
+            />
 
             <PageBar v-if="active" :items="active.bar ?? []" :of="barOf" @press="(item) => active && act({ do: `bar`, id: active.id, item })" />
             <BrowserExtensions
@@ -526,6 +534,7 @@ onBeforeUnmount(() => {
         <PageAsking v-if="state?.asking" :host="host" :asking="state.asking" />
         <PageLogin v-if="state?.login" :key="state.login.id" :host="host" :login="state.login" />
         <PageRestart v-if="state?.restartPlays" :host="host" />
+        <PageSharing v-for="one in state?.sharing ?? []" :key="one.tab" :host="host" :sharing="one" />
         <ExtensionOffer v-if="offered" :host="host" :extension="offered" :asked="asked !== undefined" @done="offerDone" />
 
         <BrowserStage

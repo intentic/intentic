@@ -20,7 +20,8 @@
 //! page as the rest is. The lists that know such notices only hide them until that is done: were the notice kept from
 //! coming, the site would never be told.
 //!
-//! The page itself is always let through: a list stops what a page brings along, never the page a person asked for.
+//! The page itself is always let through: a list stops what a page brings along, never the page a person asked for. Whether
+//! that one is dangerous is not a blocker's to say (engine/dangers.rs).
 
 use super::by_site::{site_of, Sites};
 use super::view::{self, View};
@@ -40,7 +41,7 @@ use tokio::sync::watch;
 pub mod consent;
 pub mod disguise;
 mod languages;
-mod lists;
+pub(super) mod lists;
 #[cfg(windows)]
 mod third_party;
 
@@ -371,6 +372,8 @@ pub fn start(app: &AppHandle) {
             let folder = browser.blocker().file.with_extension("");
             folder
         };
+        #[cfg(target_os = "linux")]
+        super::engine::dangers::start(&app, folder.join("dangers"));
         let mut shelf = lists::Shelf::open(folder);
         let mut made_for = None;
         loop {
@@ -381,7 +384,7 @@ pub fn start(app: &AppHandle) {
             }
             .map(|notices| lists::Wanted {
                 notices,
-                languages: languages::languages(&countries(&app)),
+                languages: spoken(&app),
             });
             if let Some(wanted) = &wanted {
                 let webkit = has_webkit(&app);
@@ -400,6 +403,11 @@ pub fn start(app: &AppHandle) {
             let _ = tokio::time::timeout(wait, woken.recv()).await;
         }
     });
+}
+
+/// The languages the person's lists are to be for.
+pub fn spoken(app: &AppHandle) -> Vec<String> {
+    languages::languages(&countries(app))
 }
 
 /// The countries most of the sites are from that the person goes to.

@@ -1695,6 +1695,7 @@
             "siteInfo": "Informacje o witrynie",
             "secure": "Połączenie jest bezpieczne",
             "insecure": "Połączenie nie jest bezpieczne",
+            "dangerous": "Niebezpieczna witryna",
             "noDevices": "W piaskownicy nie ma kamery ani mikrofonu",
             "clearSite": "Wyczyść pliki cookie i dane witryny",
             "clearSiteNote": "Wylogowuje cię z tej witryny w tej przeglądarce.",
@@ -18139,6 +18140,8 @@
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Tym razem",
+            "seeScreen": "Widzieć twój ekran",
+            "seesScreen": "{site} widzi twój ekran",
             "restart": {
                 "plays": "Chronione wideo zadziała po ponownym uruchomieniu przeglądarki",
                 "now": "Uruchom ponownie",

@@ -8,7 +8,7 @@
 //!
 //! Never one the person pinned, an agent opened or is at work on, a private window's (nothing of those is kept), a sandbox's
 //! or a file's (the app draws those), nor one of a site that may notify, or use the camera or the microphone: that is there to
-//! be heard from.
+//! be heard from. Nor is one that sees the screen.
 
 use super::permissions::{any_allowed, Permission};
 use super::tabs::Tab;
@@ -171,6 +171,10 @@ pub(super) async fn let_rest(app: &AppHandle, id: u32) -> Option<()> {
         Permission::Camera,
         Permission::Microphone,
     ];
+    #[cfg(target_os = "linux")]
+    if browser.engine.sharing().iter().any(|one| one.is_of(id)) {
+        return None;
+    }
     if !browser.stands().is_settled(id, &url) || any_allowed(app, id, &url, &heard_from) {
         return None;
     }

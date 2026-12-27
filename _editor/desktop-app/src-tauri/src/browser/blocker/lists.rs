@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum For {
+pub enum For {
     Everyone,
     /// Those whose browser tells sites no where they ask about cookies: what is hidden of the notices.
     Notices,
@@ -28,13 +28,13 @@ enum For {
     Speakers(&'static [&'static str]),
 }
 
-struct List {
-    name: &'static str,
+pub struct List {
+    pub name: &'static str,
     url: &'static str,
     who: For,
 }
 
-const fn of(name: &'static str, url: &'static str, who: For) -> List {
+pub const fn of(name: &'static str, url: &'static str, who: For) -> List {
     List { name, url, who }
 }
 
@@ -57,7 +57,8 @@ macro_rules! regional {
     };
 }
 
-/// uBlock Origin's list of dangerous sites is not among them: a page is never stopped here, and each engine warns of those.
+/// uBlock Origin's list of dangerous sites is not among them: a page is never stopped here, but where it is gone to
+/// (engine/dangers.rs, by lists of its own; WebView2 warns of those itself).
 const LISTS: &[List] = &[
     of(
         "ublock-filters",
@@ -151,7 +152,12 @@ pub struct Wanted {
 impl Wanted {
     /// All there is to have.
     fn lists(&self) -> impl Iterator<Item = &'static List> + '_ {
-        LISTS.iter().filter(|list| match list.who {
+        self.of(LISTS)
+    }
+
+    /// Those of `lists` that are for this person.
+    pub fn of(&self, lists: &'static [List]) -> impl Iterator<Item = &'static List> + '_ {
+        lists.iter().filter(|list| match list.who {
             For::Everyone => true,
             For::Notices => self.notices,
             For::Speakers(of) => self.languages.iter().any(|language| {
@@ -192,14 +198,17 @@ impl Shelf {
         Shelf { folder, kept }
     }
 
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     fn file(&self, list: &List) -> PathBuf {
         self.folder.join(format!("{}.txt", list.name))
     }
 
     /// The ones to ask for now: not here, or here for longer than they say they hold. Pure but for the files being there.
-    fn stale(&self, wanted: &Wanted) -> Vec<&'static List> {
+    fn stale(&self, wanted: impl Iterator<Item = &'static List>) -> Vec<&'static List> {
         wanted
-            .lists()
             .filter(|list| {
                 let age = self
                     .kept
@@ -213,6 +222,10 @@ impl Shelf {
 
     /// Asks for what is due, and says whether any of it is new. One that does not answer leaves what was kept of it.
     pub async fn refresh(&mut self, wanted: &Wanted) -> bool {
+        self.refresh_of(wanted.lists()).await
+    }
+
+    pub async fn refresh_of(&mut self, wanted: impl Iterator<Item = &'static List>) -> bool {
         let due = self.stale(wanted);
         if due.is_empty() || std::fs::create_dir_all(&self.folder).is_err() {
             return false;
@@ -258,12 +271,17 @@ impl Shelf {
         is_new
     }
 
+    /// What was kept of `list`, where anything was.
+    pub fn text(&self, list: &List) -> Option<String> {
+        std::fs::read_to_string(self.file(list)).ok()
+    }
+
     /// The texts of those that are here, in their order: the ones of notices, or all the others.
     fn texts(&self, wanted: &Wanted, of_notices: bool) -> Vec<String> {
         wanted
             .lists()
             .filter(|list| (list.who == For::Notices) == of_notices)
-            .filter_map(|list| std::fs::read_to_string(self.file(list)).ok())
+            .filter_map(|list| self.text(list))
             .collect()
     }
 
@@ -477,7 +495,7 @@ async fn ask(url: &str, etag: Option<String>) -> Option<Answer> {
 /// Whether it is a list at all: a network that asks for a sign-in answers everything with its own page. Pure.
 fn is_list(text: &str) -> bool {
     let start = text.trim_start_matches('\u{feff}').trim_start();
-    (start.starts_with('!') || start.starts_with("[Adblock")) && text.lines().count() > 20
+    (start.starts_with(['!', '#']) || start.starts_with("[Adblock")) && text.lines().count() > 20
 }
 
 #[cfg(test)]

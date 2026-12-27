@@ -73,6 +73,10 @@ export interface LocalBrowserTab {
     readonly refused?: boolean;
     /** The Chrome Web Store's page has no button of its own that works in it. */
     readonly bareStore?: boolean;
+    /** Its connection proves nothing, whatever the address says: its site's certificate is bad, or part of it came in the clear. */
+    readonly unproven?: boolean;
+    /** Its site is known to do harm, whether its page is here or the warning in its place. */
+    readonly dangerous?: boolean;
     /** Its page's process died: nothing is drawn there until it is reloaded. */
     readonly crashed?: boolean;
     /** What it is on is of this computer, and was not opened. */
@@ -122,11 +126,20 @@ export interface LocalBrowserStripElsewhere {
 }
 
 /** What the page in front asks to use of this computer, until the reader answers. */
+/** A page asks for the screen each time, so it is nothing a site is set to. */
+export type LocalBrowserPermission = BrowserPermission | `screen`;
+
 export interface LocalBrowserAsking {
     readonly id: number;
     /** The site, by its origin. */
     readonly site: string;
-    readonly permissions: readonly BrowserPermission[];
+    readonly permissions: readonly LocalBrowserPermission[];
+}
+
+/** A page that sees the screen, of a tab here or in another window. */
+export interface LocalBrowserSharing {
+    readonly tab: number;
+    readonly site: string;
 }
 
 /** A name and a password that what is on the way to the page in front wants (the app's browser/logins.rs). */
@@ -278,6 +291,7 @@ export interface LocalBrowserState {
     /** The site in front has a protected video, and what plays one came only after this browser started (its
      *  browser/engine/protected.rs). */
     readonly restartPlays?: boolean;
+    readonly sharing?: readonly LocalBrowserSharing[];
     /** This window is Intentic OS's screen, and its strip the bar of it: it is neither closed nor moved (its browser/screen.rs). */
     readonly screen?: boolean;
     /** The other strips a tab can go to. */
@@ -533,8 +547,10 @@ export interface LocalBrowserHost {
     suggest(url: string): Promise<string>;
     /** A window of the browser's own, a private one where asked for. */
     newWindow(options?: { readonly private: boolean }): Promise<void>;
-    /** The reader's answer to `asking`; `once` lasts until the tab leaves the site. */
+    /** The reader's answer to `asking`; `once` lasts until the tab leaves the site, and for the screen this once. */
     answer(id: number, reply: `allow` | `once` | `block`): Promise<void>;
+    /** Tab `id`'s page is to see the screen no more. */
+    stopSharing(id: number): Promise<void>;
     /** The name and the password `login` wants; with neither, the site says itself what it does without them. */
     logIn(id: number, given?: { readonly name: string; readonly password: string }): Promise<void>;
     /** The answer to `restartPlays`: this browser starts again with its windows and their tabs, `now` or when it next does. */

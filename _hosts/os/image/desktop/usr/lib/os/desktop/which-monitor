@@ -1,0 +1,8 @@
+#!/bin/sh
+# which-monitor: the monitor a program is shown that was let see the screen, as xdg-desktop-portal-wlr reads it: the one
+# there is, or of several the one pressed, with Escape for none.
+monitors=$(swaymsg -p -t get_outputs | grep '^Output ' | grep -v '(\(inactive\|disabled\))$' | cut -d ' ' -f 2)
+case $monitors in
+    '' | *[[:space:]]*) exec slurp -f 'Monitor: %o' -or ;;
+    *) echo "Monitor: $monitors" ;;
+esac

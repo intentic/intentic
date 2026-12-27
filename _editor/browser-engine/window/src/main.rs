@@ -96,7 +96,7 @@ fn switches() -> Vec<(&'static str, Option<String>)> {
         ("enable-features", Some(BOUND_SESSIONS.to_string())),
         (
             "disable-features",
-            Some(format!("{OWN_TILL},{NO_WAY_BACK}")),
+            Some(format!("{OWN_TILL},{OWN_SIGN_IN},{NO_WAY_BACK}")),
         ),
     ]
 }
@@ -105,6 +105,12 @@ fn switches() -> Vec<(&'static str, Option<String>)> {
 /// here is: a page was told it could pay that way, and then refused, so Google Pay's button did nothing (2026-12-27).
 /// Without it a shop does as in Firefox: Google Pay opens a window of its own, which the app allows as it does a sign-in's.
 const OWN_TILL: &str = "WebPayments";
+
+/// Nor does what Chromium asks "Continue as Ada?" in (FedCM), which Google, Microsoft and others sign in with: the page was
+/// told it could, and then heard nothing for up to a minute. Without it a site does as in Firefox and Safari, and its button
+/// opens a sign-in window. The switch Chromium has for drawing that question oneself says yes to it wherever nobody listens
+/// (a frame of another site's), which would tell any page who is signed in.
+const OWN_SIGN_IN: &str = "FedCm";
 
 /// An `http://` address is tried as `https://` first, and gone to as it is where that does not answer within three seconds.
 /// Not one typed without either, which Chromium takes every address it is sent to for: that one ends on an error, and is

@@ -1695,6 +1695,7 @@
             "siteInfo": "Informations sur le site",
             "secure": "La connexion est sécurisée",
             "insecure": "La connexion n'est pas sécurisée",
+            "dangerous": "Site dangereux",
             "noDevices": "Pas de caméra ni de micro dans le bac à sable",
             "clearSite": "Effacer les cookies et les données du site",
             "clearSiteNote": "Vous déconnecte de ce site dans ce navigateur.",
@@ -7408,6 +7409,8 @@
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Cette fois",
+            "seeScreen": "Voir votre écran",
+            "seesScreen": "{site} voit votre écran",
             "restart": {
                 "plays": "Les vidéos protégées seront lues après le redémarrage du navigateur",
                 "now": "Redémarrer le navigateur",

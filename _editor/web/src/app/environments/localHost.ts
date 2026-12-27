@@ -522,6 +522,7 @@ export type {
     LocalBrowserExtensionStore,
     LocalBrowserHost,
     LocalBrowserLogin,
+    LocalBrowserSharing,
     LocalBrowserListed,
     LocalBrowserSandboxApp,
     LocalBrowserLook,

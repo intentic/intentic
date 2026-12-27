@@ -1695,6 +1695,7 @@
             "siteInfo": "Información del sitio",
             "secure": "La conexión es segura",
             "insecure": "La conexión no es segura",
+            "dangerous": "Sitio peligroso",
             "noDevices": "No hay cámara ni micrófono en el sandbox",
             "clearSite": "Borrar cookies y datos del sitio",
             "clearSiteNote": "Cierra tu sesión en este sitio en este navegador.",
@@ -7408,6 +7409,8 @@
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Esta vez",
+            "seeScreen": "Ver tu pantalla",
+            "seesScreen": "{site} ve tu pantalla",
             "restart": {
                 "plays": "Los vídeos protegidos se reproducen tras reiniciar el navegador",
                 "now": "Reiniciar navegador",

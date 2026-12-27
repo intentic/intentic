@@ -4,7 +4,7 @@
 //! question of its own whose answer nothing could show or take back.
 //!
 //! A yes or a no is kept for the site, by its origin, and shown behind the padlock. "This time" lasts until the tab
-//! leaves the site. A private window keeps its answers until it closes, and hears none of the others'.
+//! leaves the site. The screen is asked for each time, and what sees it says so for as long (engine/sharing.rs). A private window keeps its answers until it closes, and hears none of the others'.
 
 use super::address::origin;
 use super::Browser;
@@ -23,6 +23,10 @@ pub enum Permission {
     ClipboardRead,
     Camera,
     Microphone,
+    /// What is on the screen, whatever that is: asked each time, and never kept. Only our own engine asks here; WebView2
+    /// has a picker of its own.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Screen,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,6 +258,12 @@ pub fn reply(app: &AppHandle, label: &str, id: u32, reply: Reply) -> Result<(), 
         // It left with its page.
         return Ok(());
     };
+    if ask.permissions.contains(&Permission::Screen) {
+        browser.asks().waiting.retain(|waits| waits.id != id);
+        answer_all(app, vec![(id, reply != Reply::Block)]);
+        super::tell(app, label);
+        return Ok(());
+    }
     for permission in &ask.permissions {
         match reply {
             Reply::Once => {

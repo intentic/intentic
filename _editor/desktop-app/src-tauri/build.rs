@@ -53,6 +53,7 @@ const COMMANDS: &[&str] = &[
     "browser_answer",
     "browser_log_in",
     "browser_restart",
+    "browser_stop_sharing",
     "browser_clear_site",
     "browser_extensions",
     "browser_extension_offer",

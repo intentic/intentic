@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BrowserPermission, PermissionSetting } from "@intentic/sandbox-contract/schemas/browser-tools";
-import { AnchoredOverlay, Button, Icon, SegmentedControl } from "@intentic/ui";
+import { AnchoredOverlay, Button, Icon, type IconName, SegmentedControl } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { SiteInfoTools } from "./useSiteInfo";
@@ -12,15 +12,26 @@ import { DECIDED, PERMISSION_ICONS, permissionName, siteName } from "./permissio
 const {
     tools,
     secure,
+    dangerous = false,
     decided = DECIDED,
 } = defineProps<{
     tools: SiteInfoTools;
     secure: boolean;
+    // The site is known to do harm, which is said in place of how its page travels.
+    dangerous?: boolean;
     // What a site can be given here, where it is not a sandbox's browser: this computer has a camera and a microphone.
     decided?: readonly BrowserPermission[];
 }>();
 const t = useT();
 
+const standing = computed((): { readonly icon: IconName; readonly color: string; readonly text: string } => {
+    if (dangerous) {
+        return { icon: `exclamation-triangle`, color: `text-danger`, text: t(`browsers.tools.dangerous`) };
+    }
+    return secure
+        ? { icon: `lock`, color: `text-success`, text: t(`browsers.tools.secure`) }
+        : { icon: `unlock`, color: `text-warning`, text: t(`browsers.tools.insecure`) };
+});
 const site = computed(() => siteName(tools.origin.value));
 const settingOf = (permission: BrowserPermission): PermissionSetting =>
     tools.site.value?.permissions.find((one) => one.permission === permission)?.setting ?? `ask`;
@@ -35,10 +46,10 @@ const choices = computed(() => [
     <AnchoredOverlay v-model="tools.open.value" :anchor="tools.anchor.value" side="bottom" cross="start">
         <div class="flex w-80 flex-col gap-3 p-3.5" role="dialog" :aria-label="t(`browsers.tools.siteInfo`)">
             <div class="flex items-start gap-2 text-xs">
-                <Icon :name="secure ? `lock` : `unlock`" class="shrink-0" :class="secure ? 'text-success' : 'text-warning'" />
+                <Icon :name="standing.icon" class="shrink-0" :class="standing.color" />
                 <div class="min-w-0 flex-1">
                     <div class="truncate text-xs font-medium text-content">{{ site ?? t(`browsers.tools.thisPage`) }}</div>
-                    <div class="text-2xs text-muted">{{ secure ? t(`browsers.tools.secure`) : t(`browsers.tools.insecure`) }}</div>
+                    <div class="text-2xs text-muted">{{ standing.text }}</div>
                 </div>
             </div>
             <template v-if="site">

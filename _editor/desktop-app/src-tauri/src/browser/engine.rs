@@ -15,11 +15,14 @@
 //! - calls.rs: the app's commands, as that page calls them.
 
 pub(crate) mod calls;
+pub mod dangers;
 mod moved;
 mod page;
 mod process;
 pub mod protected;
 mod protocol;
+pub mod sharing;
+mod sheets;
 mod supply;
 pub mod window;
 
@@ -47,6 +50,15 @@ pub struct Engine {
     pages: Mutex<HashMap<u32, page::Page>>,
     moved: moved::Moved,
     protected: protected::Protected,
+    pub dangers: dangers::Dangers,
+    sharing: sharing::Shares,
+}
+
+impl Engine {
+    /// Who sees the screen now.
+    pub fn sharing(&self) -> Vec<sharing::Sharing> {
+        self.sharing.shown()
+    }
 }
 
 impl Engine {
@@ -433,6 +445,7 @@ fn asked(app: &AppHandle, ask: u64, about: About, bytes: Vec<u8>) {
         } => page::menu(app, ask, page, under, theirs),
         About::Request {
             page,
+            popup,
             url,
             from,
             kind,
@@ -440,6 +453,7 @@ fn asked(app: &AppHandle, ask: u64, about: About, bytes: Vec<u8>) {
             origin,
         } => {
             let asked = page::Asked {
+                popup,
                 url,
                 from,
                 kind,

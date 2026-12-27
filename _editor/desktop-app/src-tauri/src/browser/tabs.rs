@@ -91,6 +91,12 @@ pub struct Tab {
     /// The Chrome Web Store's page has no button of its own that works in it (extensions/store.rs).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub bare_store: bool,
+    /// Its page came over a connection that proves nothing, whatever its address says (engine/page.rs).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unproven: bool,
+    /// Its site is known to do harm, whether the person went on to it or stands before the warning (engine/dangers.rs).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dangerous: bool,
     /// Its page's process died: nothing is drawn until it is reloaded.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub crashed: bool,

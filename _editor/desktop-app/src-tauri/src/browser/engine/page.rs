@@ -6,16 +6,19 @@
 use super::super::drops::{self, Onto};
 use super::super::menu::{self, Does};
 use super::super::permissions::{self, Permission};
+use super::super::{act_on, Act, Browser, Word as Said};
 use super::super::{
     address, blocker, documents, downloads, editor, keys, looks, pages, passwords, scripts,
 };
-use super::super::{Browser, Word as Said};
 use super::protocol::{bind, call, document, say, world, PAGE};
-use super::{answer, answer_with, moved, protected, protocol, send, window, with_page};
+use super::{
+    answer, answer_with, dangers, moved, protected, protocol, send, sharing, sheets, window,
+    with_page,
+};
 use crate::setup_link::Source;
-use crate::state::{AppState, Worn};
+use crate::state::AppState;
 use crate::windows::scripts::PageIn;
-use crate::windows::{hosted, local_pages, mode};
+use crate::windows::{hosted, local_pages};
 use intentic_browser_wire as wire;
 use intentic_browser_wire::{Order, Profile, Reply, Word};
 use serde_json::{json, Value};
@@ -50,6 +53,15 @@ struct Before {
     name: Option<String>,
 }
 
+/// Whether the engine's own page about a site that could not prove itself is what a tab stands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Warns {
+    No,
+    /// It comes next.
+    Next,
+    Now,
+}
+
 pub struct Page {
     pub label: String,
     /// The window it is in.
@@ -63,6 +75,7 @@ pub struct Page {
     is_up: bool,
     /// Something was heard from what it shows.
     pub is_heard: bool,
+    warns: Warns,
     /// How many times it was asked where it has been: only the last answer counts.
     lists: u32,
     pub next: i64,
@@ -126,6 +139,7 @@ pub fn open(app: &AppHandle, window: &str, id: u32, kind: Kind, url: &str) {
             at: String::new(),
             is_up: false,
             is_heard: false,
+            warns: Warns::No,
             lists: 0,
             next: 0,
             calls: HashMap::new(),
@@ -185,6 +199,7 @@ fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
         Kind::Web { private } => {
             begin_disguise(app, id, PAGE, private);
             protected::begin(app, id, PAGE);
+            call(app, id, PAGE, "Security.enable", json!({}));
             // Not in the document it waits on, which would take what the first of its own is to be given back.
             if let Some(script) = looks::first(app, id, private) {
                 begin_with(app, id, PAGE, &script, false);
@@ -266,6 +281,31 @@ pub fn close(app: &AppHandle, id: u32) {
     if gone.is_some() {
         send(app, Order::ClosePage { page: id });
     }
+}
+
+/// Tab `id` goes back from the warning it stands on. With nothing before that it goes altogether, and not with its window,
+/// which it may be alone in.
+pub fn leave(app: &AppHandle, id: u32) {
+    let browser = app.state::<Browser>();
+    let stood = browser.with_host_of(id, |label, host| {
+        let tab = host.tabs.get(id)?;
+        Some((label.to_string(), tab.back, host.tabs.list().len() == 1))
+    });
+    let Some((label, came_from, is_alone)) = stood.flatten() else {
+        return;
+    };
+    if came_from {
+        act_on(app, &label, Act::Back { id });
+        return;
+    }
+    if is_alone {
+        let new = Act::Open {
+            url: None,
+            beside: None,
+        };
+        act_on(app, &label, new);
+    }
+    act_on(app, &label, Act::Close { id });
 }
 
 pub fn eval(app: &AppHandle, id: u32, script: &str) {
@@ -388,7 +428,7 @@ fn hear_looks(app: &AppHandle, id: u32, session: &str, frame: Value) {
 
 /* WHAT A FILTER LIST HAS RUN (blocker.rs), as blocker/webview2.rs hands it to WebView2. */
 
-fn host_of(url: &str) -> Option<String> {
+pub fn host_of(url: &str) -> Option<String> {
     Url::parse(url).ok()?.host_str().map(str::to_string)
 }
 
@@ -557,6 +597,7 @@ fn of(word: &Word) -> Option<u32> {
         | Word::Ready { page }
         | Word::PageGone { page }
         | Word::Sounds { page }
+        | Word::Watches { page, .. }
         | Word::Protocol { page }
         | Word::Link { page, .. }
         | Word::Opens { page, .. }
@@ -665,6 +706,7 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
         Word::Sounds { page } => {
             with_page(app, page, |page| page.is_heard = true);
         }
+        Word::Watches { page, on } => sharing::watches(app, page, on),
         Word::Failed {
             page, url, name, ..
         } => failed(app, page, &url, &name),
@@ -675,7 +717,10 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
             }
             hear(page, Said::Crashed);
         }
-        Word::PageGone { page } => drop(app.state::<Browser>().engine.pages().remove(&page)),
+        Word::PageGone { page } => {
+            drop(app.state::<Browser>().engine.pages().remove(&page));
+            sharing::ended(app, page);
+        }
         Word::Protocol { page } => {
             protocol::heard(app, page, &bytes, |session, method, given| {
                 happened(app, page, session, method, given);
@@ -768,16 +813,45 @@ fn happened(app: &AppHandle, id: u32, session: &str, method: &str, given: Value)
             if session == PAGE && frame["parentId"].is_null() {
                 blocker::begun(app, id);
                 protected::moved(app, id);
-                with_page(app, id, |page| page.is_heard = false);
+                sharing::ended(app, id);
+                with_page(app, id, |page| {
+                    page.is_heard = false;
+                    if page.warns == Warns::Now {
+                        page.warns = Warns::No;
+                    }
+                });
+                let url = frame["url"].as_str().unwrap_or_default();
+                let is_dangerous = dangers::is_known(app, url);
+                super::super::hear(app, id, Said::Dangerous(is_dangerous));
                 let began = with_page(app, id, |page| page.began.clone()).flatten();
-                if let (Some(began), Some(url)) = (began, frame["url"].as_str()) {
+                if let (Some(began), false) = (began, url.is_empty()) {
                     began(url.to_string());
                 }
             }
             has_document(app, id, session, frame["id"].clone());
         }
+        // What the address bar's padlock says of it, which an address alone does not: a person may have gone on to a site
+        // that could not prove itself, and a page may bring things that travelled in the open.
+        "Security.visibleSecurityStateChanged" if session == PAGE => {
+            let state = &given["visibleSecurityState"]["securityState"];
+            let is_unproven = state
+                .as_str()
+                .is_some_and(|state| state.starts_with("insecure"));
+            super::super::hear(app, id, Said::Unproven(is_unproven));
+        }
         // Passwords run on each page once it is read.
         "Page.domContentEventFired" if session == PAGE => {
+            let warns = with_page(app, id, |page| {
+                let is_next = page.warns == Warns::Next;
+                if is_next {
+                    page.warns = Warns::Now;
+                }
+                is_next
+            });
+            if warns == Some(true) {
+                eval(app, id, MADE_OURS);
+                return;
+            }
             if let Some(script) = passwords::script(app, private) {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
@@ -896,49 +970,31 @@ fn come_to(
     });
 }
 
-/// What is shown where no page came: which one, and what the engine calls the reason, in the reader's look. Pure.
-fn nothing_came(url: &str, reason: &str, worn: Worn) -> String {
-    let safe = |text: &str| {
-        text.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;")
-    };
-    let host = host_of(url).unwrap_or_else(|| url.to_string());
-    let why = match reason {
-        "ERR_NAME_NOT_RESOLVED" => "There is no site at that address.",
-        "ERR_INTERNET_DISCONNECTED" => "This computer is not connected to the internet.",
-        "ERR_CONNECTION_REFUSED" => "The site refused to connect.",
-        "ERR_CONNECTION_TIMED_OUT" | "ERR_TIMED_OUT" => "The site took too long to answer.",
-        reason if reason.starts_with("ERR_CERT_") || reason.starts_with("ERR_SSL_") => {
-            "The site could not prove that it is what it says, so nothing was sent to it."
-        }
-        _ => "The page could not be opened.",
-    };
-    let mode::Palette {
-        canvas,
-        ink,
-        muted,
-        picked,
-        ..
-    } = mode::palette(worn);
-    format!(
-        "<!doctype html><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"{scheme}\"><title>{host}</title>\
-         <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1.5rem;background:#{canvas:06x};color:#{ink:06x}}}\
-         h1{{font-size:1.25rem;font-weight:600}}p,code{{color:#{muted:06x}}}code{{font-size:.8rem}}\
-         button{{font:inherit;padding:.4rem 1rem;border-radius:.5rem;border:0;background:#{picked:06x};color:#{ink:06x};cursor:pointer}}</style>\
-         <h1>{host}</h1><p>{why}</p><p><button onclick=\"location.reload()\">Try again</button></p><code>{reason}</code>",
-        scheme = worn.mode.id(),
-        host = safe(&host),
-        reason = safe(reason),
-    )
-}
+/// What the engine's own page about a site is made to go to where the person leaves it, for the app to hear of.
+const LEAVE: &str = "leave:";
 
-/// The engine draws nothing where no page came.
+/// The engine's own page for a site that cannot prove itself has a line that is Chrome's to say, and a way back that with no
+/// page before it is Chrome's new tab, which there is none of here. Its other pages, about the clock say, have a button of
+/// their own in that place.
+const MADE_OURS: &str = "document.getElementById('enhanced-protection-message')?.remove();
+if (loadTimeDataRaw?.type === 'SSL') {
+    document.getElementById('primary-button')?.addEventListener('click', (press) => {
+        press.stopImmediatePropagation();
+        location.href = 'leave:';
+    }, true);
+}";
+
+/// The engine draws nothing where no page came, but for a site that cannot prove what it is: the way on from there is the
+/// engine's to give, and not every site has one. A press in a page of the app's own could be its site's as well.
 fn failed(app: &AppHandle, id: u32, url: &str, reason: &str) {
+    let is_web = matches!(with_page(app, id, |page| page.kind), Some(Kind::Web { .. }));
+    if is_web && reason.starts_with("ERR_CERT_") {
+        with_page(app, id, |page| page.warns = Warns::Next);
+        return;
+    }
     let (app, html) = (
         app.clone(),
-        nothing_came(url, reason, app.state::<AppState>().worn()),
+        sheets::nothing_came(url, reason, app.state::<AppState>().worn()),
     );
     tauri::async_runtime::spawn(async move {
         if let Ok(frame) = document(&app, id, PAGE).await {
@@ -950,9 +1006,13 @@ fn failed(app: &AppHandle, id: u32, url: &str, reason: &str) {
 
 /// It was to go where no page is: to the app, or to another program.
 fn link(app: &AppHandle, id: u32, url: &str) {
-    let Some((label, kind)) = with_page(app, id, |page| (page.label.clone(), page.kind)) else {
+    let page = with_page(app, id, |page| (page.label.clone(), page.kind, page.warns));
+    let Some((label, kind, warns)) = page else {
         return;
     };
+    if warns == Warns::Now && url == LEAVE {
+        return leave(app, id);
+    }
     let Ok(to) = Url::parse(url) else {
         return;
     };
@@ -1071,8 +1131,9 @@ fn heads(status: i32, origin: Option<String>) -> Vec<(String, String)> {
     heads
 }
 
-/// What a page, or a frame of it, asks for.
+/// What a page, or a frame of it, asks for; of a window it opened (`popup`), only its documents.
 pub struct Asked {
+    pub popup: bool,
     pub url: String,
     pub from: String,
     pub kind: Cow<'static, str>,
@@ -1085,9 +1146,24 @@ pub fn judged(app: &AppHandle, ask: u64, id: u32, mut asked: Asked) {
     let Some((mut at, Kind::Web { private })) = page else {
         return goes(app, ask, false);
     };
-    // The page itself is always let through.
+    // The page itself is let through, unless it is known to do harm.
     if asked.kind == "document" {
-        return goes(app, ask, blocker::is_strict(app, &asked.url, private));
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            match dangers::instead(&app, id, &asked.url, private, asked.popup).await {
+                None => goes(&app, ask, blocker::is_strict(&app, &asked.url, private)),
+                Some(warning) => {
+                    let reply = Reply {
+                        status: 200,
+                        headers: dangers::heads(),
+                        mime: "text/html".into(),
+                        ..Reply::default()
+                    };
+                    answer_with(&app, ask, reply, warning.into_bytes());
+                }
+            }
+        });
+        return;
     }
     // A frame that is only being made is on nothing yet, and a page may ask before it has said where it is.
     if address::web(&asked.from).is_none() {
@@ -1153,8 +1229,7 @@ pub fn may(app: &AppHandle, ask: u64, id: u32, origin: String, wants: &[Cow<'sta
     if kind == Kind::Editor {
         let own = hosted::app_origin(&app.state::<AppState>());
         let is_own = Url::parse(&origin).is_ok_and(|origin| origin.origin() == own.origin());
-        // Not its "screen": the engine has no picker, and a yes would send the whole of it, whatever is on it. The camera is
-        // for a call, as the system's engines give it.
+        // Not its "screen": a yes sends whatever is on it. The camera is for a call, as the system's engines give it.
         const GIVEN: [&str; 4] = ["microphone", "camera", "clipboard-read", "local-network"];
         return said(
             app,
@@ -1165,6 +1240,7 @@ pub fn may(app: &AppHandle, ask: u64, id: u32, origin: String, wants: &[Cow<'sta
     if let Kind::File { .. } = kind {
         return said(app, wants.iter().all(|want| want == "local-network"));
     }
+    let site = address::origin(&at).filter(|_| wants.iter().any(|want| want == "screen"));
     let wanted: Option<Vec<Permission>> = wants
         .iter()
         .map(|want| match want.as_ref() {
@@ -1173,6 +1249,7 @@ pub fn may(app: &AppHandle, ask: u64, id: u32, origin: String, wants: &[Cow<'sta
             "geolocation" => Some(Permission::Geolocation),
             "notifications" => Some(Permission::Notifications),
             "clipboard-read" => Some(Permission::ClipboardRead),
+            "screen" => Some(Permission::Screen),
             _ => None,
         })
         .collect();
@@ -1187,7 +1264,12 @@ pub fn may(app: &AppHandle, ask: u64, id: u32, origin: String, wants: &[Cow<'sta
             id,
             &at,
             wanted,
-            Box::new(move |yes| said(&answer, yes)),
+            Box::new(move |yes| {
+                if let Some(site) = site.filter(|_| yes) {
+                    sharing::let_see(&answer, id, &site);
+                }
+                said(&answer, yes);
+            }),
         );
     });
 }
@@ -1213,25 +1295,11 @@ pub fn stop_fetch(app: &AppHandle, file: &std::path::Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{Look, Mode};
 
     #[test]
     fn a_ground_is_the_colour_it_says() {
         assert_eq!(argb("#1f1f1f"), Some(0xFF1F_1F1F));
         assert_eq!(argb("red"), None);
-    }
-
-    /// The address is a site's to choose, and so is the reason a page of its own might be made to read.
-    #[test]
-    fn nothing_of_an_address_is_read_as_a_page() {
-        let worn = Worn {
-            look: Look::Sunset,
-            mode: Mode::Dark,
-        };
-        let page = nothing_came("https://a.test/<script>", "<b>", worn);
-        assert!(!page.contains("<script>") && !page.contains("<b>"));
-        let odd = nothing_came("weird:<img src=x onerror=alert(1)>", "ERR_FAILED", worn);
-        assert!(!odd.contains("<img"), "{odd}");
     }
 
     #[test]

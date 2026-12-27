@@ -22,6 +22,8 @@ const {
     copyLabel,
     secureLabel,
     insecureLabel,
+    unproven = false,
+    dangerous = false,
     kind,
     place,
     page,
@@ -44,6 +46,10 @@ const {
     // What the padlock says on hover: the page is private, or it travels in the clear.
     secureLabel?: string;
     insecureLabel?: string;
+    // The page is not private for all that its address says so.
+    unproven?: boolean;
+    // Its site is known to do harm.
+    dangerous?: boolean;
     // What the address is of, where it is not a web page (`desktop://`, `app://`): drawn in the padlock's place.
     kind?: IconName | undefined;
     // The sandbox whose page the address is of: at rest it stands there by its logo (or by `kind`) and name, and what page of it.
@@ -100,7 +106,7 @@ const { focused, open, rows, highlight } = field;
 const listId = `omnibox-${useId()}`;
 
 // Off the real address, never the draft: typing changes nothing until Enter.
-const security = computed(() => securityOf(value));
+const security = computed(() => (unproven && securityOf(value) !== undefined ? `insecure` : securityOf(value)));
 const parts = computed(() =>
     place === undefined ? addressParts(value) : { host: place.name, rest: place.page === undefined || place.page === place.name ? `` : ` / ${place.page}` },
 );
@@ -109,17 +115,19 @@ const parts = computed(() =>
 const dressed = computed(() => !focused.value && parts.value !== undefined);
 
 // The glyph at the front says what Enter will do: a search while typing or on a blank page, otherwise how private the
-// page is.
+// page is, or that its site does harm, which matters more.
 const glyph = computed<IconName>(() =>
     kind !== undefined
         ? kind
         : focused.value || value === ``
           ? `search`
-          : security.value === `secure`
-            ? `lock`
-            : security.value === `insecure`
-              ? `unlock`
-              : `globe`,
+          : dangerous
+            ? `exclamation-triangle`
+            : security.value === `secure`
+              ? `lock`
+              : security.value === `insecure`
+                ? `unlock`
+                : `globe`,
 );
 
 // The padlock is a button while it stands for a web page at rest, as a browser's opens the site's information.
@@ -172,7 +180,7 @@ defineExpose({ focus });
             <span v-if="place && kind === undefined && !focused" class="flex size-4 items-center justify-center overflow-hidden rounded-sm text-3xs">
                 <SandboxLogo :image="place.image" :name="place.name" />
             </span>
-            <Icon v-else :name="glyph" :class="[variant === 'hero' ? 'text-xs' : 'text-2xs', glyph === 'unlock' ? 'text-warning' : 'text-subtle']" />
+            <Icon v-else :name="glyph" :class="[variant === 'hero' ? 'text-xs' : 'text-2xs', glyph === 'unlock' ? 'text-warning' : glyph === 'exclamation-triangle' ? 'text-danger' : 'text-subtle']" />
         </component>
         <div class="relative flex min-w-0 flex-1 items-center">
             <!-- a browser's address field (a URL, or words to search the web for on Enter), not a filter over a list -->

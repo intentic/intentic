@@ -1695,6 +1695,7 @@
             "siteInfo": "Site information",
             "secure": "Connection is secure",
             "insecure": "Connection is not secure",
+            "dangerous": "Dangerous site",
             "noDevices": "No camera or microphone in the sandbox",
             "clearSite": "Clear cookies and site data",
             "clearSiteNote": "Signs you out of this site in this browser.",
@@ -7408,6 +7409,8 @@
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "This time",
+            "seeScreen": "See your screen",
+            "seesScreen": "{site} sees your screen",
             "restart": {
                 "plays": "Protected video plays after the browser restarts",
                 "now": "Restart browser",

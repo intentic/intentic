@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 6;
+pub const SPEAKS: u32 = 8;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -241,7 +241,7 @@ pub enum Order {
     Wear {
         shades: Shades,
     },
-    /// Whether the app is asked about each thing a web page asks for.
+    /// Whether the app is asked about each thing a web page asks for. About the page itself it always is.
     Judge {
         on: bool,
     },
@@ -312,9 +312,10 @@ pub enum About {
         under: Under,
         theirs: Vec<Theirs>,
     },
-    /// Something a web page asks for, before it leaves.
+    /// Something a web page asks for, before it leaves; of a window it opened (`popup`), only the documents in it.
     Request {
         page: u32,
+        popup: bool,
         url: String,
         /// The document that asks.
         from: String,
@@ -412,6 +413,11 @@ pub enum Word {
     /// It is heard, having been silent. When that ends is not said.
     Sounds {
         page: u32,
+    },
+    /// It is given a picture of what is outside it, by the camera or of the screen, or by neither any more.
+    Watches {
+        page: u32,
+        on: bool,
     },
     /// A message of the DevTools protocol from a page, in the frame's bytes.
     Protocol {
@@ -553,7 +559,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (6, "d6d06ef5b80aa4cd")
+            (8, "94abe6b87d5fab22")
         );
     }
 

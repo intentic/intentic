@@ -82,6 +82,9 @@ interface Word {
     readonly total?: number;
     readonly host?: string;
     readonly proxy?: boolean;
+    readonly popup?: boolean;
+    readonly wants?: readonly string[];
+    readonly on?: boolean;
     readonly bytes: Buffer;
 }
 
@@ -169,6 +172,8 @@ class App {
             this.send({ do: "answer", ask: word.ask, status: 200, mime: "application/json" }, "null");
         } else if (word.about === "download") {
             this.send({ do: "answer", ask: word.ask, text: join(home, "saved", word.name ?? "") });
+        } else if (word.about === "request" && word.url?.includes(WARNED) === true) {
+            this.send({ do: "answer", ask: word.ask, status: 200, mime: "text/html", headers: [["Content-Security-Policy", "sandbox allow-scripts"]] }, "<title>a warning</title><script>opener?.postMessage(origin, '*')</script>");
         } else if (word.about === "request") {
             this.send({ do: "answer", ask: word.ask, yes: true, headers: [["Sec-GPC", "1"]] });
         } else if (word.say === "ask" && word.about !== "login") {
@@ -394,8 +399,8 @@ const bound = new BoundSite();
 const neighbour = new BoundSite();
 
 /** A certificate for `localhost` nobody signed: the engine binds no sign-in over a plain connection. */
-const certificate = (): { readonly key: string; readonly cert: string } => {
-    const [key, cert] = [join(home, "key.pem"), join(home, "cert.pem")];
+const certificate = (name: string): { readonly key: string; readonly cert: string } => {
+    const [key, cert] = [join(home, `${name}-key.pem`), join(home, `${name}.pem`)];
     const made = spawnSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "2",
         "-keyout", key, "-out", cert, "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"]); // prettier-ignore
     if (made.status !== 0) {
@@ -403,7 +408,7 @@ const certificate = (): { readonly key: string; readonly cert: string } => {
     }
     return { key: readFileSync(key, "utf8"), cert: readFileSync(cert, "utf8") };
 };
-const own = certificate();
+const own = certificate("own");
 const OWN_KEY = createHash("sha256")
     .update(new X509Certificate(own.cert).publicKey.export({ type: "spki", format: "der" }))
     .digest("base64");
@@ -412,7 +417,17 @@ const boundSite = createSecureServer(own, (request, response) => {
     (host.startsWith("localhost") ? bound : neighbour).answer(request, response, `https://${host}`);
 });
 
+/** A site whose certificate the engine was told nothing of. */
+const stranger = createSecureServer(certificate("stranger"), (_request, response) => {
+    response.setHeader("content-type", "text/html");
+    response.end("<!doctype html><title>stranger</title>");
+});
+/** The addresses the app answers in the site's place, which hears nothing of them. */
+const WARNED = "/warned";
+let reached = 0;
+
 const site = createServer((request, response) => {
+    reached += request.url?.startsWith(WARNED) === true ? 1 : 0;
     if (request.url === "/other") {
         sent.push({ cookie: request.headers.cookie !== undefined, told: request.headers["sec-gpc"] === "1" });
         response.setHeader("cache-control", "no-store");
@@ -849,6 +864,64 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
     await check("a page is offered no payment window of the engine's, which would not come up", async () => {
         return (await app.run(8, "isSecureContext && typeof PaymentRequest")) === "undefined";
     });
+    await check("a page is offered no sign-in question of the engine's, which it would wait for in vain", async () => {
+        return (await app.run(8, "isSecureContext && typeof IdentityCredential")) === "undefined";
+    });
+    await check("the app may answer in a site's place, in a page and in a window it opened, and the site hears nothing", async () => {
+        const [opened, judged] = [app.words.length, new Set<boolean | undefined>()];
+        const said = `new Promise((done) => { addEventListener("message", ({ data }) => { warned.close(); done(data); }, { once: true }); const warned = open("${WARNED}", "", "popup,width=400,height=300"); })`;
+        const origin = await app.run(8, said);
+        await app.open(6, `${at}${WARNED}`);
+        for (const word of app.words.slice(opened)) {
+            if (word.about === "request" && word.url?.endsWith(WARNED) === true) {
+                judged.add(word.popup);
+            }
+        }
+        const title = await app.run(6, "document.title");
+        app.send({ do: "closePage", page: 6 });
+        return origin === "null" && title === "a warning" && judged.size === 2 && reached === 0;
+    });
+    await check("a site that cannot prove what it is can be gone on to, from the engine's own page", async () => {
+        const address = `https://localhost:${(stranger.address() as AddressInfo).port}/`;
+        app.send({ do: "page", window: WINDOW, page: 5, profile: "web", ground: 0xffffffff });
+        app.send({ do: "go", page: 5, url: address });
+        const failed = await app.until("it to fail", ({ say, page }) => say === "failed" && page === 5);
+        const comes = async (what: string): Promise<void> => {
+            for (let tries = 0; tries < 50 && (await app.run(5, what)) !== true; tries += 1) {
+                await pause(100);
+            }
+        };
+        await comes("document.getElementById('proceed-link') !== null");
+        // The line the app takes away (page.rs `MADE_OURS`), the way back it puts its own in the place of, and the way on, are found by these names.
+        const has = await app.run(5, "['enhanced-protection-message', 'primary-button', 'details-button', 'proceed-link'].every((id) => document.getElementById(id) !== null) && loadTimeDataRaw.type === 'SSL'");
+        await app.run(5, "document.getElementById('details-button').click(); document.getElementById('proceed-link').click()");
+        await comes("document.title === 'stranger'");
+        const [title, name] = [await app.run(5, "document.title"), failed.name];
+        app.send({ do: "closePage", page: 5 });
+        if (has !== true || title !== "stranger" || name !== "ERR_CERT_AUTHORITY_INVALID") {
+            throw new Error(`${String(has)}, ${String(title)}, ${name}`);
+        }
+        return true;
+    });
+    // A page asks for it only on a site that nobody on the way can change.
+    const SCREEN = "navigator.mediaDevices.getDisplayMedia({ video: true })";
+    const wantsScreen = (): number => app.words.filter(({ about, wants }) => about === "permission" && wants?.includes("screen") === true).length;
+    // On Wayland it is the desktop's to show, and here is none.
+    if (screen === "x11") {
+        await check("a page asks for the screen, and is said to see it until it does no more", async () => {
+            const sees = (on: boolean): Promise<Word> => app.until(`the picture ${String(on)}`, (word) => word.say === "watches" && word.page === 8 && word.on === on);
+            const got = await app.run(8, `${SCREEN}.then((stream) => { globalThis.stream = stream; return stream.getVideoTracks()[0].getSettings().deviceId; }, String)`);
+            await sees(true);
+            await app.run(8, "stream.getTracks().forEach((track) => track.stop())");
+            await sees(false);
+            return String(got).startsWith("screen:") && wantsScreen() === 1;
+        });
+    }
+    await check("a window it opened may not see the screen, and nobody is asked", async () => {
+        const before = wantsScreen();
+        const turned = await app.run(8, `(() => { const own = open("/popup", "", "popup,width=400,height=300"); return new Promise((done) => { own.onload = () => own.${SCREEN}.then(() => "seen", ({ name }) => name).then((said) => { own.close(); done(said); }); }); })()`);
+        return turned === "NotAllowedError" && wantsScreen() === before;
+    });
     await check("another site's window a page pays in tells it so, and goes", async () => {
         const till = `${at.replace("127.0.0.1", "localhost")}/till`;
         const pays = `new Promise((done) => {
@@ -922,6 +995,7 @@ try {
     const env = await openScreen();
     await new Promise<void>((done) => site.listen(0, "127.0.0.1", done));
     await new Promise<void>((done) => boundSite.listen(0, "127.0.0.1", done));
+    await new Promise<void>((done) => stranger.listen(0, "127.0.0.1", done));
     await new Promise<void>((done) => deaf.listen(0, "127.0.0.1", done));
     const mute = (deaf.address() as AddressInfo).port;
     const [plain, secure] = [site, boundSite].map((server) => (server.address() as AddressInfo).port);
@@ -940,6 +1014,7 @@ for (const child of started.toReversed()) {
 site.close();
 deaf.close();
 boundSite.close();
+stranger.close();
 await pause(500);
 rmSync(home, { recursive: true, force: true });
 process.exit(failures === 0 ? 0 : 1);

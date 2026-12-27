@@ -1,5 +1,6 @@
 #!/bin/sh
-# sound: the sound server, and then what gives up when it is not there yet. Each is started again if it ends.
+# sound: the sound server, and then what gives up when it is not there yet, so that a program can be shown the screen too.
+# Each is started again if it ends.
 keep=/usr/lib/os/desktop/keep
 "$keep" pipewire &
 tries=0
@@ -7,4 +8,13 @@ until [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] || [ $((tries += 1)) -gt 500 ]; do sl
 "$keep" wireplumber &
 "$keep" pipewire-pulse &
 # Shows a window or the screen to a program that was allowed to see it, as a stream of the same server.
-exec "$keep" xdg-desktop-portal-wlr
+"$keep" xdg-desktop-portal-wlr -c /usr/lib/os/desktop/portal.conf &
+# What programs ask looks for that one once, as it starts, and without it nothing could share the screen until the session
+# ended. The first program to ask has the bus start one, which finds nothing yet: this one takes its place.
+shown() {
+    dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
+        string:org.freedesktop.impl.portal.desktop.wlr 2> /dev/null | grep -q true
+}
+tries=0
+until shown || [ $((tries += 1)) -gt 250 ]; do sleep 0.04; done
+exec "$keep" xdg-desktop-portal --replace

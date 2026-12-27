@@ -27,7 +27,7 @@ impl<T> Shut<T> {
 // SAFETY: it only goes round the engine's own thread, by its queue.
 unsafe impl<T> Send for Shut<T> {}
 
-/// The app is asked about each request.
+/// The app is asked about each request, and not of the pages themselves alone.
 static JUDGES: AtomicBool = AtomicBool::new(false);
 
 /// The presses that are the browser's, in a web page and in a sandbox.
@@ -423,6 +423,13 @@ wrap_display_handler! {
             }
         }
 
+        /// Of all it is given at once: of two pictures, the end of one is not said.
+        fn on_media_access_change(&self, browser: Option<&mut Browser>, has_video_access: i32, _has_audio_access: i32) {
+            if let Some(page) = of_page(browser) {
+                say(Word::Watches { page, on: has_video_access == 1 });
+            }
+        }
+
         fn on_console_message(
             &self,
             browser: Option<&mut Browser>,
@@ -592,14 +599,16 @@ wrap_request_handler! {
             initiator: Option<&CefString>,
             _disable_default_handling: Option<&mut i32>,
         ) -> Option<ResourceRequestHandler> {
-            let Who::Page(page) = whose(browser)? else {
-                return None;
+            let (page, popup) = match whose(browser)? {
+                Who::Page(page) => (page, false),
+                Who::Popup(page) => (page, true),
+                Who::Window(_) | Who::Gone => return None,
             };
             let request = request?;
-            let is_judged = JUDGES.load(Ordering::Relaxed)
+            let is_judged = (kind(request.resource_type()) == "document" || (JUDGES.load(Ordering::Relaxed) && !popup))
                 && is_download == 0
                 && matches!(scheme(&text(&request.url())), "http" | "https");
-            is_judged.then(|| Judged::new(page, some(lent(initiator)).filter(|from| from != "null")))
+            is_judged.then(|| Judged::new(page, popup, some(lent(initiator)).filter(|from| from != "null")))
         }
 
         fn auth_credentials(
@@ -672,10 +681,11 @@ fn kind(of: ResourceType) -> &'static str {
     }
 }
 
-// One request of page `page`'s, which the app is asked about before it leaves.
+// One request of page `page`'s, or of a window it opened, which the app is asked about before it leaves.
 wrap_resource_request_handler! {
     struct Judged {
         page: u32,
+        popup: bool,
         origin: Option<String>,
     }
 
@@ -693,6 +703,7 @@ wrap_resource_request_handler! {
             let number = request.identifier();
             let about = About::Request {
                 page: self.page,
+                popup: self.popup,
                 url: text(&request.url()),
                 from: frame.map(|frame| text(&frame.url())).unwrap_or_default(),
                 kind: kind(request.resource_type()).into(),
@@ -740,9 +751,16 @@ wrap_permission_handler! {
             callback: Option<&mut MediaAccessCallback>,
         ) -> i32 {
             use cef::sys::cef_media_access_permission_types_t as media;
-            let (Some(page), Some(callback)) = (of_page(browser), callback.cloned()) else {
+            let whose = whose(browser);
+            let (Some(Who::Page(page) | Who::Popup(page)), Some(callback)) = (&whose, callback.cloned()) else {
                 return 0;
             };
+            let page = *page;
+            // A window a page opened has no bar to say in that it sees the screen, nor to end it by.
+            if matches!(whose, Some(Who::Popup(_))) && requested & media::CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE as u32 != 0 {
+                callback.cancel();
+                return 1;
+            }
             let wants = [
                 (media::CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE, "camera"),
                 (media::CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE, "microphone"),

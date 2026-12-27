@@ -103,6 +103,7 @@ export const browserHost = (): LocalBrowserHost => ({
     suggest: (url) => invoke<string>(`browser_suggest`, { url }),
     newWindow: (options) => invoke(`browser_window`, { url: null, private: options?.private === true }),
     answer: (id, reply) => invoke(`browser_answer`, { id, reply }),
+    stopSharing: (id) => invoke(`browser_stop_sharing`, { id }),
     restart: (now) => invoke(`browser_restart`, { now }),
     logIn: (id, given) => invoke(`browser_log_in`, { id, given: given ?? null }),
     dark: (when) => invoke(`browser_dark`, { when }),
