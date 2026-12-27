@@ -44,11 +44,13 @@ afterEach(() => {
 
 const setup = () => {
     const fake = fakeWorker();
+    const standbys: (string | undefined)[] = [];
     const copies: ClipboardContent[] = [];
     const asked: string[] = [];
     const picture = mediaPicture({
         base: () => `https://sandbox.example`,
         askFresh: () => asked.push(`media`),
+        onStandby: ({ cause }) => standbys.push(cause),
         worker: () => fake.worker,
         displayRate: async () => undefined,
         clipboard: { remote: (content) => copies.push(content), gesture: () => undefined, held: () => undefined, forget: () => undefined },
@@ -59,6 +61,7 @@ const setup = () => {
         picture,
         copies,
         asked,
+        standbys,
         offer: (readOnly = false) => picture.offer({ path: `/system/browser-media/cast-1`, token: token(readOnly), expiresAt: Date.now() + 60_000 }),
     };
 };
@@ -167,6 +170,22 @@ it("pauses and resumes castd with the view, and says which on every fresh socket
     expect(fake.sent().at(-1)).toEqual({ type: `pause` });
     picture.setVisible(true);
     expect(fake.sent().at(-1)).toEqual({ type: `resume` });
+});
+
+it("holds no picture while a phone has none to send, whatever the reason it gives, and takes its stills as a picture", async () => {
+    const { fake, picture, standbys, offer } = setup();
+    offer();
+    await waitFor(() => expect(fake.dials()).toHaveLength(1));
+    fake.open();
+    fake.castd({ ...hello, stills: true });
+    const socket = fake.dials().at(-1)?.socket ?? 0;
+    expect(picture.hello.value?.stills).toBe(true);
+    fake.say({ type: `text`, socket, data: JSON.stringify({ type: `standby`, cause: `screen-off` }) });
+    expect(picture.pictured.value).toBe(false);
+    // A reason from a newer phone is no reason to pass its word over.
+    fake.say({ type: `text`, socket, data: JSON.stringify({ type: `standby`, cause: `in-a-call` }) });
+    expect(standbys).toEqual([`screen-off`, undefined]);
+    expect(picture.live.value).toBe(true);
 });
 
 it("hands no copy to the clipboard from a read-only socket", async () => {

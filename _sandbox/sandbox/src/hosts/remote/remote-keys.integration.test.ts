@@ -67,7 +67,7 @@ test("after a container restart, a fresh daemon reading the store registers each
         const netd = fakeNetd();
         const link = fakeLink({ connect: (uplinkId) => netd.up(uplinkId) });
         const remote = createRemoteAccess({
-            link,
+            link: async () => link,
             // A new store each boot, reading only what the directory kept.
             keys: fileRemoteKeys(join(dir, "remote"), { movedFrom: join(dir, "run") }),
             control: () => fakeRemoted().control,

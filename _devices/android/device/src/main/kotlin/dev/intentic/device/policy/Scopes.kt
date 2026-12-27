@@ -8,7 +8,12 @@ import org.json.JSONObject
  * The owner's switches on the phone's card in the sandbox, named as the card shows them (_shared/capability-catalog
  * PHONE_SCOPE_FIELDS), because a refusal quotes the label the owner will look for.
  */
-enum class Switch(val key: String, val label: String) {
+enum class Switch(
+    val key: String,
+    val label: String,
+    /** For a person in the sandbox's editor, never for the agent: no tool needs it (dev.intentic.device.remote). */
+    val forPeople: Boolean = false,
+) {
     SCREEN("screen", "See the screen"),
     CONTROL("control", "Tap, swipe and type"),
     FILES("files", "Read the folders you pick"),
@@ -17,6 +22,8 @@ enum class Switch(val key: String, val label: String) {
     APPS("apps", "Open apps and links"),
     DEBUG("debug", "Install and debug apps"),
     DESTRUCTIVE("destructive", "Destructive actions"),
+    REMOTE_VIEW("remoteView", "Let people see the screen", forPeople = true),
+    REMOTE_CONTROL("remoteControl", "Let people tap and type", forPeople = true),
 }
 
 /** How often the phone asks its owner before acting in an app. Stored now, enforced by stage 2's touch tools. */

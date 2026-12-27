@@ -175,6 +175,8 @@ const SAMPLES: Record<CapabilityKind, readonly Capability[]> = {
                 debug: "on",
                 destructive: "on",
                 confirm: "always",
+                remoteView: "on",
+                remoteControl: "on",
             },
         },
     ],

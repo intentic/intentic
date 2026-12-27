@@ -612,6 +612,21 @@
             }
           },
           "type": "object"
+        },
+        "StandbyCause": {
+          "description": "Why a phone has no picture to send.",
+          "oneOf": [
+            {
+              "const": "screen-off",
+              "description": "Its screen is off. A viewer that may drive turns it on with the `WakeUp` key.",
+              "type": "string"
+            },
+            {
+              "const": "approval",
+              "description": "Android asks the person holding it before the screen is shown, and they have not answered.",
+              "type": "string"
+            }
+          ]
         }
       },
       "description": "What a media socket sends as JSON text; the pictures and sound travel as binary messages with the\n[`MEDIA_HEADER_LEN`]-byte header.",
@@ -657,6 +672,13 @@
             "scale": {
               "format": "double",
               "type": "number"
+            },
+            "stills": {
+              "description": "These pictures are stills, a few a second, because nobody at the phone approved Android's live sharing yet. A\nviewer that drives asks for it with the `ScreenShare` key and answers Android's question in the picture. Only\na connected phone says it (2026-12-27).",
+              "type": [
+                "boolean",
+                "null"
+              ]
             },
             "track": {
               "description": "The pictures after this hello ride the peer's video track as RTP (the offer had one and castd took it), not\n`media`: the browser's own jitter buffer and decoder show them, NACK and PLI repair them, and castd's\nbitrate follows the track's congestion control. Only in a hello on the peer; absent, video is on `media`.",
@@ -790,6 +812,23 @@
           "required": [
             "type",
             "t"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "There is no picture to show now, and why. Sent in place of a `hello`, or after one as its pictures stop; the next\n`hello` ends it. Only a connected phone sends it (2026-12-27). A viewer that does not know it passes it over and\ngoes on waiting for a picture.",
+          "properties": {
+            "cause": {
+              "$ref": "#/$defs/StandbyCause"
+            },
+            "type": {
+              "const": "standby",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cause"
           ],
           "type": "object"
         },

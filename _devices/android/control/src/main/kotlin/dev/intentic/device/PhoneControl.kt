@@ -8,6 +8,10 @@ import android.content.Intent
 import android.widget.LinearLayout
 import dev.intentic.device.control.R
 import dev.intentic.device.debug.DebugRuntime
+import dev.intentic.device.remote.RemoteHands
+import dev.intentic.device.remote.ServiceHands
+import dev.intentic.device.remote.ServiceStills
+import dev.intentic.device.remote.Stills
 import dev.intentic.device.rules.PhoneRules
 import dev.intentic.device.rules.RulesRuntime
 import dev.intentic.device.tools.ScreenPort
@@ -22,8 +26,9 @@ import dev.intentic.device.update.DirectUpdater
 
 /**
  * What a `direct` build (downloaded from intentic.dev) adds to the common app: it updates itself, it carries the touch
- * service behind ui_elements, ui_act and device, with screenshots that need no prompt, it installs and debugs the agent's own
- * apps ([DebugRuntime]), and it holds the phone to rules ([RulesRuntime]). Google Play does not allow an agent to drive other apps through an accessibility service, which is why
+ * service behind ui_elements, ui_act and device, with screenshots that need no prompt and a person's own hands on the live
+ * screen, it installs and debugs the agent's own apps ([DebugRuntime]), and it holds the phone to rules ([RulesRuntime]).
+ * Google Play does not allow an agent to drive other apps through an accessibility service, which is why
  * a store build does not carry this module.
  */
 object PhoneControl : DeviceControl {
@@ -66,6 +71,10 @@ object PhoneControl : DeviceControl {
 
     /** Screenshots go through the touch service when it is bound (Android 11 and later), else through the screen-sharing session. */
     override fun screen(projection: ScreenPort): ScreenPort = AccessibilityScreen(projection)
+
+    override fun stills(): Stills = ServiceStills
+
+    override fun hands(): RemoteHands = ServiceHands
 
     override fun touch(context: Context): DeviceControl.Touch {
         val state = when {

@@ -1,11 +1,12 @@
 import { errorMessage } from "@intentic/base/errors";
 import { computed, type ComputedRef, onScopeDispose, ref, type Ref, shallowRef, watch } from "vue";
-import { currentSandboxTarget } from "../../../../client/sandbox/sandboxTarget";
-import { webTransportDeclared } from "../../../../client/transport/declared";
-import { mediaPicture, type MediaPicture, type MediaPictureOptions } from "../../../../models/browsers/media/mediaPicture";
-import { type RemoteApi, type RemoteIceServer, type RemoteScreenGrant, sessionGone } from "../../../../models/sandbox/devices/remote/remoteApi";
-import { tokenKeeper } from "../../../../models/sandbox/devices/remote/remoteToken";
-import { onScreen } from "../../../../workbench/window/onScreen";
+import { currentSandboxTarget } from "../../client/sandbox/sandboxTarget";
+import { webTransportDeclared } from "../../client/transport/declared";
+import type { MediaStandby } from "../../models/browsers/media/mediaMessages";
+import { mediaPicture, type MediaPicture, type MediaPictureOptions } from "../../models/browsers/media/mediaPicture";
+import { type RemoteApi, type RemoteIceServer, type RemoteScreenGrant, sessionGone } from "../../models/sandbox/devices/remote/remoteApi";
+import { tokenKeeper } from "../../models/sandbox/devices/remote/remoteToken";
+import { onScreen } from "../../workbench/window/onScreen";
 
 // ONE REMOTE SCREEN, LIVE: a connected computer's monitor on the media path the editor already draws castd's pictures
 // with (mediaPicture.ts: the decode worker, the cursor, sound, the clipboard, the stats). The sandbox opens the screen
@@ -23,6 +24,8 @@ export type ScreenStatus =
     // The computer has no screen to show now, in its own words; opened once it has one.
     | { readonly kind: `waiting`; readonly reason: string }
     | { readonly kind: `live` }
+    // Connected, with no picture for now (a phone's screen is off, or waits for a yes there); the next hello ends it.
+    | { readonly kind: `standby`; readonly cause: MediaStandby[`cause`] }
     // The picture dropped and its socket is dialling again.
     | { readonly kind: `reconnecting` }
     // The sandbox refused, or this browser cannot draw the stream: in a sentence for the person.
@@ -66,6 +69,9 @@ export const useDeviceScreen = (device: () => string, monitor: Readonly<Ref<stri
     const grant = shallowRef<RemoteScreenGrant | undefined>();
     // Counts opens, so the answer to one the person has since replaced (another monitor) is dropped.
     let opens = 0;
+
+    // On a socket that said what it shows, or why nothing yet.
+    const connected = (): boolean => status.value.kind === `live` || status.value.kind === `standby`;
 
     const offer = (token: string, expiresAt: number): void => {
         const held = grant.value;
@@ -119,8 +125,11 @@ export const useDeviceScreen = (device: () => string, monitor: Readonly<Ref<stri
         onHello: () => {
             status.value = { kind: `live` };
         },
+        onStandby: ({ cause }) => {
+            status.value = { kind: `standby`, cause };
+        },
         onDrop: () => {
-            if (status.value.kind === `live`) {
+            if (connected()) {
                 status.value = { kind: `reconnecting` };
             }
         },
@@ -142,7 +151,7 @@ export const useDeviceScreen = (device: () => string, monitor: Readonly<Ref<stri
             opens += 1;
             picture.stop();
             status.value = { kind: `waiting`, reason };
-        } else if (status.value.kind !== `live` || id === undefined || grant.value?.session !== `screen-${id}`) {
+        } else if (!connected() || id === undefined || grant.value?.session !== `screen-${id}`) {
             void open();
         }
     }, { immediate: true });

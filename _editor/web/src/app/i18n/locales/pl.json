@@ -3219,6 +3219,14 @@
                     "hint": "Powiadomienia ze wszystkich aplikacji, łącznie z kodami jednorazowymi i wiadomościami.",
                     "label": "Czytanie powiadomień"
                 },
+                "remoteControl": {
+                    "hint": "Z tego podglądu osoba używa tego telefonu. Aplikacja z Google Play tego nie potrafi.",
+                    "label": "Pozwól ludziom dotykać i pisać"
+                },
+                "remoteView": {
+                    "hint": "Osoba w edytorze tego sandboxa, nigdy agent, ogląda ekran tego telefonu na żywo. Mówi o tym komunikat na telefonie.",
+                    "label": "Pozwól ludziom widzieć ekran"
+                },
                 "screen": {
                     "label": "Podgląd ekranu"
                 },
@@ -13546,7 +13554,18 @@
             "bringBack": "Przywróć",
             "bringBackNote": "Do głównego okna",
             "windowBlocked": "Przeglądarka zablokowała nowe okno. Zezwól na wyskakujące okna dla tej strony i spróbuj ponownie.",
-            "controls": "Pokaż sterowanie"
+            "controls": "Pokaż sterowanie",
+            "screenOff": "Ekran wyłączony",
+            "screenOffLine": "Ekran {name} jest wyłączony",
+            "wake": "Wybudź",
+            "needsApproval": "Odpowiedz na telefonie",
+            "needsApprovalLine": "{name} pyta, czy udostępnić swój ekran. Odpowiedz na nim.",
+            "smooth": "Płynny obraz",
+            "smoothNote": "Telefon najpierw zapyta",
+            "phoneBack": "Wstecz",
+            "phoneHome": "Ekran główny",
+            "phoneRecents": "Ostatnie aplikacje",
+            "phoneKeyboardField": "Klawiatura dla telefonu"
         },
         "skillPage": {
             "used": "Użycie",
@@ -19165,6 +19184,10 @@
         "signedIn": {
             "title": "Ten telefon pozostaje zalogowany",
             "note": "{manager} nim zarządza i łączy się z nim przez tę aplikację. Może go zwolnić ze swojego sandboxa, a tutaj każdy, kto ma kod odzyskiwania."
+        },
+        "screen": {
+            "off": "Podgląd ekranu tego telefonu jest wyłączony",
+            "allow": "Otwórz jego ustawienia"
         }
     }
 }

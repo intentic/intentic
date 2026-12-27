@@ -1,11 +1,12 @@
 <!-- One paired phone: whether it holds its rules, what waits for an answer, the rules, what it reports, how far an agent may go, who answers for it, and what it reported. One page for whoever manages it and whoever carries it. -->
 <script setup lang="ts">
 import type { PhoneException, PhoneRule, PhoneRulesState } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { Button, Notice, Page, PageHeader } from "@intentic/ui";
+import { Button, Icon, Notice, Page, PageHeader } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
+import { RouterLink } from "vue-router";
 import { phoneSystem } from "../../models/capabilities/connections";
 import { closuresNow, heldTitles } from "../../models/phone-rules/closureWords";
 import { appNames, toldApps } from "../../models/phone-rules/phoneApps";
@@ -13,6 +14,8 @@ import { withoutRule, withRule } from "../../models/phone-rules/ruleDraft";
 import { minutesWords } from "../../models/phone-rules/phoneRuleWords";
 import { usePhoneFacts } from "../../models/phone-rules/usePhoneFacts";
 import { usePhoneSignals, usePhoneWrites } from "../../models/phone-rules/usePhoneRules";
+import { phoneScreenRoute } from "../../models/sandbox/devices/deviceLinks";
+import { usePhoneScreen } from "../../models/sandbox/devices/remote/usePhoneScreen";
 import PhoneRuleList from "../../parts/phone-rules/PhoneRuleList.vue";
 import ExposedReason from "./ExposedReason.vue";
 import PhoneAgent from "./PhoneAgent.vue";
@@ -35,6 +38,9 @@ const facts = usePhoneFacts(
 const reported = usePhoneSignals(() => phone.phone);
 const told = computed(() => toldApps(facts.value, reported.signals.value));
 const nameOf = computed(() => appNames(told.value));
+// Its screen to see and use from here; a watch has none to show.
+const screen = usePhoneScreen(() => phone.phone);
+const showsScreen = computed(() => phone.manages && screen.offered.value && facts.value?.form !== `watch`);
 
 const writes = usePhoneWrites(() => phone);
 const config = computed(() => writes.config.value ?? phone.config);
@@ -64,8 +70,25 @@ const removeRule = (id: string): void => void writes.save((current) => ({ ...cur
             :title="phone.manages ? phone.phone : t(`phoneRules.page.yours`)"
             :description="facts === undefined ? undefined : phoneSystem(facts)"
         >
-            <template v-if="phone.manages && !cannot && !closing" #actions>
-                <Button size="small" tier="boring" :label="t(`phoneRules.closures.start`)" @click="closing = true" />
+            <template v-if="showsScreen || (phone.manages && !cannot && !closing)" #actions>
+                <Button
+                    v-if="showsScreen"
+                    :as="RouterLink"
+                    :to="phoneScreenRoute(phone.phone)"
+                    size="small"
+                    tier="boring"
+                    :label="t(`sandbox.deviceRemote.screen`)"
+                    data-phone-screen
+                >
+                    <template #icon><Icon name="screen" /></template>
+                </Button>
+                <Button
+                    v-if="phone.manages && !cannot && !closing"
+                    size="small"
+                    tier="boring"
+                    :label="t(`phoneRules.closures.start`)"
+                    @click="closing = true"
+                />
             </template>
         </PageHeader>
 

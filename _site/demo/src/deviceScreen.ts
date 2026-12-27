@@ -1,5 +1,6 @@
 import { DEVICE_MEDIA_PATH, MEDIA_FLAGS, MEDIA_HEADER_LEN, MEDIA_KINDS } from "@intentic/sandbox-contract/browser-wire";
-import { remoteAllowed } from "./daemon/machine/remote.handler";
+import { isDemoPhone, remoteAllowed } from "./daemon/machine/remote.handler";
+import { type MediaHelloExtras, phoneScreenSession } from "./phoneScreen";
 import { type ClientFrame, clientFrame } from "./daemon/machine/machineKit";
 import type { DemoSession, DemoSocket } from "./transport";
 import { type CastWire, startVideoCast } from "./videoCast";
@@ -481,12 +482,12 @@ const paintScreen =
     };
 
 // remoted's wire: each frame behind browser-wire's header, whole (one stripe), its capture time counted from the hello.
-const mediaWire = (readOnly: boolean): CastWire => {
+const mediaWire = (said: MediaHelloExtras): CastWire => {
     let helloAt = 0;
     return {
         opening: (size, codec) => {
             helloAt = Date.now();
-            return JSON.stringify({ type: `hello`, width: size.width, height: size.height, scale: 1, codec, readOnly });
+            return JSON.stringify({ type: `hello`, width: size.width, height: size.height, scale: 1, codec, ...said });
         },
         frame: (payload, key, index) => {
             const out = new Uint8Array(MEDIA_HEADER_LEN + payload.byteLength);
@@ -553,7 +554,7 @@ const screenSession =
     (socket: DemoSocket) => {
         const readOnly = !remoteAllowed().control;
         const screen: Screen = { monitor, order: (MONITORS.get(monitor)?.windows ?? []).map((window) => window.id), pointer: undefined };
-        const cast = startVideoCast(socket, { width: WIDTH, height: HEIGHT }, paintScreen(screen), mediaWire(readOnly));
+        const cast = startVideoCast(socket, { width: WIDTH, height: HEIGHT }, paintScreen(screen), mediaWire({ readOnly }));
         socket.emit(JSON.stringify({ type: `cursor`, cursor: { css: `default` } }));
         socket.addEventListener(`client`, (event) => {
             const said: ClientFrame = clientFrame(event);
@@ -577,6 +578,9 @@ export const deviceScreenSocket = (url: URL): DemoSession | undefined => {
     if (!url.pathname.startsWith(`${DEVICE_MEDIA_PATH}/`)) {
         return undefined;
     }
-    const session = url.pathname.split(`/`).at(-1) ?? ``;
+    const [device = ``, session = ``] = url.pathname.split(`/`).slice(-2);
+    if (isDemoPhone(device)) {
+        return phoneScreenSession(device, mediaWire);
+    }
     return screenSession(session.replace(/^screen-/u, ``));
 };

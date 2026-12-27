@@ -50,8 +50,15 @@ object Abilities {
         val debugging: Boolean?,
     )
 
+    /** What people in the sandbox's editor may do here, themselves. A build that cannot touch shows them the screen alone. */
+    fun ofPeople(scopes: Scopes, here: Here): List<Ability> =
+        Switch.entries
+            .filter { it.forPeople && (it != Switch.REMOTE_CONTROL || here.touch != null) }
+            .map { Ability(it, if (scopes.allows(it)) given(it, here) else Stand.OFF_THERE) }
+
     fun of(scopes: Scopes, here: Here): List<Ability> =
         Switch.entries
+            .filterNot { it.forPeople }
             // Only touching can be destructive, so without it the switch decides nothing.
             .filter { it != Switch.DESTRUCTIVE || (here.touch != null && scopes.allows(Switch.CONTROL)) }
             .filter { it != Switch.DEBUG || here.debugging != null }
@@ -59,13 +66,13 @@ object Abilities {
 
     private fun given(switch: Switch, here: Here): Stand =
         when (switch) {
-            Switch.SCREEN -> when {
+            Switch.SCREEN, Switch.REMOTE_VIEW -> when {
                 here.sharing -> Stand.SHARING
                 here.seesByTouch && here.touch == Touch.State.ON -> Stand.ON
                 else -> Stand.ASKS
             }
             // Without a touch service this switch is the clipboard's alone.
-            Switch.CONTROL -> when (here.touch) {
+            Switch.CONTROL, Switch.REMOTE_CONTROL -> when (here.touch) {
                 null, Touch.State.ON -> Stand.ON
                 Touch.State.STARTING -> Stand.STARTING
                 Touch.State.OFF -> Stand.OFF_HERE

@@ -23,7 +23,15 @@ class AbilitiesTest {
     fun `what the sandbox switched off is off there, whatever the phone gives`() {
         val said = Abilities.of(Scopes(emptySet(), Confirm.ALWAYS), everything)
         assertEquals(setOf(Stand.OFF_THERE), said.map { it.stand }.toSet())
-        assertEquals("nothing can be destructive while nothing may touch", Switch.entries - Switch.DESTRUCTIVE, said.map { it.switch })
+        assertEquals("nothing can be destructive while nothing may touch", Switch.entries.filterNot { it.forPeople } - Switch.DESTRUCTIVE, said.map { it.switch })
+    }
+
+    @Test
+    fun `what people may do is said apart from the agent's, and a build that cannot touch offers them the screen alone`() {
+        assertEquals(mapOf(Switch.REMOTE_VIEW to Stand.ON, Switch.REMOTE_CONTROL to Stand.ON), Abilities.ofPeople(all, everything).associate { it.switch to it.stand })
+        assertEquals(mapOf(Switch.REMOTE_VIEW to Stand.ASKS), Abilities.ofPeople(all, nothing.copy(touch = null)).associate { it.switch to it.stand })
+        val agentOnly = Scopes(setOf(Switch.SCREEN, Switch.CONTROL), Confirm.SENSITIVE)
+        assertEquals("the agent's switches open nothing to them", setOf(Stand.OFF_THERE), Abilities.ofPeople(agentOnly, everything).map { it.stand }.toSet())
     }
 
     @Test

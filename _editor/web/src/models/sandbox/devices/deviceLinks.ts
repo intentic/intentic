@@ -40,11 +40,20 @@ export const BACKUPS_ANCHOR = `backups`;
 /** One machine's page at its Backups section, which brings itself into view. */
 export const backupsRoute = (key: string): RouteLocationRaw => ({ path: here(page.devices()), query: { device: key }, hash: `#${BACKUPS_ANCHOR}` });
 
+/** What a phone's page is asked with for its screen. */
+export const PHONE_SCREEN_QUERY = `screen`;
+
 /** One machine's screen, full page: the machine, the connection whose screen it is, and the monitor when one was picked. */
 export const screenRoute = (key: string, connection: string, monitor?: string): RouteLocationRaw => ({
     path: here(page.devices()),
     query: monitor === undefined ? { device: key, screen: connection } : { device: key, screen: connection, monitor },
 });
+
+/** One of the owner's phones, on the page that is its own. */
+export const phoneRoute = (phone: string): RouteLocationRaw => here(page.phones(phone));
+
+/** A phone's screen, full page, inside that page. */
+export const phoneScreenRoute = (phone: string): RouteLocationRaw => here(page.phones(phone, { query: { [PHONE_SCREEN_QUERY]: `live` } }));
 
 /** A listening session's transcript, read as it grows; from a machine's page, its way back goes there. */
 export const transcriptRoute = (session: string, machine?: string): RouteLocationRaw => ({

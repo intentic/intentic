@@ -166,6 +166,21 @@ export const PHONE_SCOPE_FIELDS: readonly CapabilityField[] = [
         boolean: true,
         hint: "Typing a destructive command, and acting in an app you marked sensitive on the phone.",
     },
+    // A person's live view of the phone in the editor (schemas/phone.ts), under the names a computer's switches have.
+    {
+        key: "remoteView",
+        label: "Let people see the screen",
+        default: "off",
+        boolean: true,
+        hint: "A person in this sandbox's editor, never an agent, watches this phone's screen live. A notice on the phone says so.",
+    },
+    {
+        key: "remoteControl",
+        label: "Let people tap and type",
+        default: "off",
+        boolean: true,
+        hint: "From that view, a person uses this phone. The app from Google Play cannot do this.",
+    },
     {
         key: "confirm",
         label: "Ask on the phone first",

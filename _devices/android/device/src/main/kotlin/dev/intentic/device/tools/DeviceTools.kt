@@ -32,7 +32,7 @@ class DescribeTool(private val facts: () -> JSONObject, private val scopes: () -
                 lines += "Switches: not received from the sandbox yet, so every one counts as off."
             } else {
                 lines += "Switches (from this phone's card in the sandbox): " +
-                    Switch.entries.joinToString("; ") { "${it.label}: ${if (scopes.allows(it)) "on" else "off"}" } +
+                    Switch.entries.filterNot { it.forPeople }.joinToString("; ") { "${it.label}: ${if (scopes.allows(it)) "on" else "off"}" } +
                     ". Ask on the phone first: ${scopes.confirm.key}."
             }
             val folders = facts.optJSONArray("folders")

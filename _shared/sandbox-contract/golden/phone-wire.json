@@ -54,6 +54,7 @@
           "features": [
             "touch",
             "notifications",
+            "remote",
             "rules"
           ],
           "rules": {
@@ -98,6 +99,7 @@
         "features": [
           "touch",
           "notifications",
+          "remote",
           "rules"
         ],
         "rules": {
@@ -123,6 +125,8 @@
           "apps": "on",
           "debug": "off",
           "destructive": "off",
+          "remoteView": "off",
+          "remoteControl": "off",
           "confirm": "sensitive",
           "platform": "android"
         }
@@ -140,6 +144,8 @@
           "apps": "on",
           "debug": "off",
           "destructive": "off",
+          "remoteView": "off",
+          "remoteControl": "off",
           "confirm": "sensitive",
           "platform": "android"
         }
@@ -737,6 +743,75 @@
         ],
         "more": false
       }
+    },
+    {
+      "name": "remoteStart",
+      "call": {
+        "path": [
+          "remoteStart"
+        ],
+        "input": {
+          "device": "pixel-8",
+          "uplinkToken": "uplink-token-example",
+          "mediaKey": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY"
+        }
+      },
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 8,
+        "method": "remoteStart",
+        "params": {
+          "device": "pixel-8",
+          "uplinkToken": "uplink-token-example",
+          "mediaKey": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 8,
+        "result": {
+          "version": "1.0.0",
+          "allow": {
+            "view": true,
+            "control": true,
+            "terminal": false
+          },
+          "monitors": [
+            {
+              "id": "0",
+              "name": "Google Pixel 8",
+              "x": 0,
+              "y": 0,
+              "width": 1080,
+              "height": 2400,
+              "scale": 2.625,
+              "primary": true
+            }
+          ],
+          "environments": []
+        }
+      },
+      "resolves": {
+        "version": "1.0.0",
+        "allow": {
+          "view": true,
+          "control": true,
+          "terminal": false
+        },
+        "monitors": [
+          {
+            "id": "0",
+            "name": "Google Pixel 8",
+            "x": 0,
+            "y": 0,
+            "width": 1080,
+            "height": 2400,
+            "scale": 2.625,
+            "primary": true
+          }
+        ],
+        "environments": []
+      }
     }
   ],
   "ready": {
@@ -748,5 +823,14 @@
     "salt": "c2FsdHNhbHRzYWx0c2FsdA==",
     "iterations": 210000,
     "hash": "GBmH89HtxROXzIeoFHMEK114taCO/fnuVhAwg0e0H3s="
+  },
+  "screen": {
+    "mediaKey": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY",
+    "session": "screen-0",
+    "token": "eyJzIjoibWVkaWEvc2NyZWVuLTAiLCJleHAiOjE3NjAwMDAxMjAwMDAsInJvIjpmYWxzZSwiaWF0IjoxNzYwMDAwMDAwMDAwfQ.RkVmuFvHupaxNGkn78i5_DyBJuk8bmhGovvMpI0ZPbc",
+    "s": "media/screen-0",
+    "exp": 1760000120000,
+    "ro": false,
+    "iat": 1760000000000
   }
 }

@@ -126,9 +126,10 @@ class MainActivity : LookActivity() {
     /** What stops the agent, or waits for the person's yes or no: nothing under it matters more. */
     private fun waiting(pairing: Pairing?, manager: String?) {
         val hidden = pairing != null && !Graph.notifier.noticeVisible()
-        val sharing = Graph.screen.isActive()
+        val watched = Graph.watched
+        val sharing = watched || Graph.screen.isActive()
         val requests = if (pairing == null) emptyList() else Graph.requests.all()
-        val key = listOf(hidden, sharing, requests, manager).takeIf { hidden || sharing || requests.isNotEmpty() }
+        val key = listOf(hidden, sharing, watched, requests, manager).takeIf { hidden || sharing || requests.isNotEmpty() }
         part("waiting", key) { into ->
             val asks = ArrayList<View>()
             // One accent press on the screen: the first thing asked.
@@ -148,9 +149,8 @@ class MainActivity : LookActivity() {
                 )
             }
             if (sharing) {
-                asks += ui.ask(getString(R.string.device_sharing), null, ui.button(getString(R.string.device_stop_sharing)) {
-                    Graph.log.event("The owner stopped screen sharing")
-                    Graph.screen.stop()
+                asks += ui.ask(getString(if (watched) R.string.device_watched else R.string.device_sharing), null, ui.button(getString(R.string.device_stop_sharing)) {
+                    Graph.stopShowing()
                     render()
                 })
             }
@@ -223,20 +223,25 @@ class MainActivity : LookActivity() {
             debugging = Graph.host.control.debugging(),
         )
         val may = scopes?.let { Abilities.of(it, here) }
+        val people = scopes?.let { Abilities.ofPeople(it, here) }.orEmpty()
         // The manager's sandbox is not this phone's user's to open.
         val card = if (manager == null) Graph.host.sandboxCard(this, pairing) else null
         // Before each act the agent asks as the card says; only where it may act at all, and never on a managed phone.
         val confirm = scopes?.confirm?.takeIf { touch != null && manager == null && scopes.allows(Switch.CONTROL) }
-        part("may", listOf(may, confirm, manager, card != null)) { into ->
+        part("may", listOf(may, people, confirm, manager, card != null)) { into ->
             into.addView(ui.heading(getString(if (manager == null) R.string.device_may else R.string.device_may_managed)))
             if (may == null) {
                 into.addView(ui.group(listOf(ui.row(getString(R.string.device_not_told)))))
                 return@part
             }
             val open = card?.let { { startActivity(it) } }
-            val rows = may.map { able -> ui.row(getString(able.word(touch != null)), value = getString(able.stand.word()), press = press(able, touch, open)) }.toMutableList()
+            fun rows(of: List<Abilities.Ability>) =
+                of.map { able -> ui.row(getString(able.word(touch != null)), value = getString(able.stand.word()), press = press(able, touch, open)) }.toMutableList()
+            val rows = rows(may)
             confirm?.let { rows += ui.row(getString(R.string.device_confirm), note = getString(it.word()), press = open) }
             into.addView(ui.group(rows))
+            into.addView(ui.heading(getString(R.string.device_people)))
+            into.addView(ui.group(rows(people)))
             if (open == null && may.any { it.stand == Abilities.Stand.OFF_THERE }) into.addView(ui.note(getString(R.string.device_off_there_hint)))
         }
     }
@@ -247,7 +252,7 @@ class MainActivity : LookActivity() {
             able.stand == Abilities.Stand.OFF_THERE -> open
             able.stand == Abilities.Stand.NO_FOLDER -> { { askFolder() } }
             able.switch == Switch.NOTIFICATIONS -> { { askToRead(on = able.stand == Abilities.Stand.ON) } }
-            able.switch == Switch.CONTROL && touch != null -> { { askToTouch(touch) } }
+            (able.switch == Switch.CONTROL || able.switch == Switch.REMOTE_CONTROL) && touch != null -> { { askToTouch(touch) } }
             // Android's pairing code is typed into a notification, so without them there is no way in.
             able.switch == Switch.DEBUG -> { { if (NotificationManagerCompat.from(this).areNotificationsEnabled()) Graph.host.control.changeDebugging(this) else allowNotifications() } }
             else -> open
@@ -263,6 +268,8 @@ class MainActivity : LookActivity() {
             Switch.APPS -> R.string.device_may_apps
             Switch.DEBUG -> R.string.device_may_debug
             Switch.DESTRUCTIVE -> R.string.device_may_destructive
+            Switch.REMOTE_VIEW -> R.string.device_may_screen
+            Switch.REMOTE_CONTROL -> R.string.device_may_control
         }
 
     private fun Abilities.Stand.word(): Int =

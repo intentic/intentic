@@ -1,7 +1,9 @@
+import { createHmac } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
 import { OkSchema } from "../../schemas/shared.js";
+import { RemoteStartInputSchema, RemoteStartResultSchema } from "../../schemas/device-remote.js";
 import { PhoneFactsSchema, PhoneScopesSchema } from "../../schemas/phone.js";
 import { PhonePolicySchema, PhoneSignalsAskSchema, PhoneSignalsBatchSchema } from "../../schemas/phone-rules.js";
 import { PHONE_ERROR, PHONE_SIGNALS_READY, PhoneHelloSchema, PhoneRequestSchema, PhoneResponseSchema, PhoneSignalsReadySchema } from "./phone-protocol.js";
@@ -26,7 +28,7 @@ const facts = PhoneFactsSchema.parse({
     apps: [{ package: "com.android.chrome", label: "Chrome", mode: "act" }],
     battery: { level: 81, charging: false },
     wake: { fcm: "fcm-token-example" },
-    features: ["touch", "notifications", "rules"],
+    features: ["touch", "notifications", "remote", "rules"],
     rules: { revision: 7, management: "accepted", enforcement: "managed", watching: true },
 });
 
@@ -99,6 +101,23 @@ const batch = PhoneSignalsBatchSchema.parse({
     more: false,
 });
 
+// What opens the phone's screen, and what the phone answers once its uplink is up.
+const remoteStart = RemoteStartInputSchema.parse({
+    device: "pixel-8",
+    uplinkToken: "uplink-token-example",
+    mediaKey: Buffer.from("0123456789abcdef0123456789abcdef").toString("base64url"),
+});
+const remoteStarted = RemoteStartResultSchema.parse({
+    version: "1.0.0",
+    allow: { view: true, control: true, terminal: false },
+    monitors: [{ id: "0", name: "Google Pixel 8", x: 0, y: 0, width: 1080, height: 2400, scale: 2.625, primary: true }],
+    environments: [],
+});
+// The token a viewer opens it with, in castd's format, which the daemon mints (media-token.ts) and the phone checks.
+const claims = { s: "media/screen-0", exp: 1_760_000_120_000, ro: false, iat: 1_760_000_000_000 };
+const signed = Buffer.from(JSON.stringify(claims));
+const mac = createHmac("sha256", Buffer.from(remoteStart.mediaKey, "base64url")).update(signed).digest("base64url");
+
 const callResult = { content: [{ type: "text", text: 'Tapped [e4] "Send".' }] };
 
 const wire = {
@@ -168,10 +187,18 @@ const wire = {
             response: { jsonrpc: "2.0", id: 7, result: batch },
             resolves: batch,
         },
+        {
+            name: "remoteStart",
+            call: { path: ["remoteStart"], input: remoteStart },
+            request: { jsonrpc: "2.0", id: 8, method: "remoteStart", params: remoteStart },
+            response: { jsonrpc: "2.0", id: 8, result: remoteStarted },
+            resolves: remoteStarted,
+        },
     ],
     ready: PhoneSignalsReadySchema.parse({ jsonrpc: "2.0", method: PHONE_SIGNALS_READY }),
     // A code and what the phone holds of it, so both far ends derive the same bytes.
     recovery: { code: "482915073366", ...policy.recovery },
+    screen: { mediaKey: remoteStart.mediaKey, session: "screen-0", token: `${signed.toString("base64url")}.${mac}`, ...claims },
 };
 
 test("every example frame is one the protocol's schemas accept", () => {

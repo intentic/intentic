@@ -34,6 +34,14 @@
                 android:resource="@xml/touch_service" />
         </service>
 
+        <!-- Turns the screen on for somebody using this phone from the sandbox's editor. Shows nothing of its own. -->
+        <activity
+            android:name="dev.intentic.device.remote.WakeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <receiver
             android:name="dev.intentic.device.touch.ConfirmReceiver"
             android:exported="false" />

@@ -31,7 +31,10 @@ class AndroidLinkHost(private val app: Application) : LinkHost {
     }
 
     override fun connectionEnded() {
-        Graph.screen.stop()
+        // Somebody watching came down an uplink of their own, which says for itself when it is gone.
+        if (!Graph.watched) {
+            Graph.screen.stop()
+        }
     }
 
     override fun note(text: String) {

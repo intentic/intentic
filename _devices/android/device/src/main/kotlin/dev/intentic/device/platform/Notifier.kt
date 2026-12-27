@@ -28,6 +28,10 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val openCounter = AtomicInteger(0)
 
+    /** Whose question the one about sharing the screen is, while it waits. */
+    @Volatile
+    private var askedForPerson = false
+
     fun createChannels() {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_LINK, context.getString(R.string.device_channel_link), NotificationManager.IMPORTANCE_LOW).apply {
@@ -52,11 +56,16 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
      * Whether the person can see the persistent "connected" notice: notifications are allowed for the app (Android 13 asks)
      * and its channel is not switched off. The agent is refused while this is false, so it is never connected unseen.
      */
-    fun noticeVisible(): Boolean {
+    fun noticeVisible(): Boolean = visible(CHANNEL_LINK)
+
+    /** The same of the notice that somebody watches the screen: nobody does unseen either. */
+    fun screenNoticeVisible(): Boolean = visible(CHANNEL_SCREEN)
+
+    private fun visible(channelId: String): Boolean {
         if (!manager.areNotificationsEnabled()) {
             return false
         }
-        val channel = manager.getNotificationChannel(CHANNEL_LINK)
+        val channel = manager.getNotificationChannel(channelId)
         return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
     }
 
@@ -101,11 +110,12 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
         return builder.build()
     }
 
-    fun screenSharing(): Notification =
+    /** This screen is being shown: to a person in the sandbox's editor when [watched], else to the agent. */
+    fun screen(watched: Boolean): Notification =
         NotificationCompat.Builder(context, CHANNEL_SCREEN)
             .setSmallIcon(R.drawable.device_stat_agent)
-            .setContentTitle(context.getString(R.string.device_sharing))
-            .setContentText(context.getString(R.string.device_sharing_text))
+            .setContentTitle(context.getString(if (watched) R.string.device_watched else R.string.device_sharing))
+            .setContentText(context.getString(if (watched) R.string.device_watched_text else R.string.device_sharing_text))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -115,16 +125,30 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
             .addAction(0, context.getString(R.string.device_stop_sharing), control(ControlReceiver.ACTION_STOP_SCREEN))
             .build()
 
-    /** "Your agent asks to see the screen": the tap opens the activity that shows Android's own consent dialog. */
-    fun askToShareScreen() {
+    /** Puts [screen] up, says it anew, or takes it down. While Android shares the screen the same notice is its service's own. */
+    fun screenShown(sharing: Boolean, watched: Boolean) {
+        if (sharing || watched) {
+            manager.notify(ID_SCREEN, screen(watched))
+        } else {
+            manager.cancel(ID_SCREEN)
+        }
+        if (askedForPerson && (sharing || !watched)) {
+            askedForPerson = false
+            manager.cancel(ID_SCREEN_ASK)
+        }
+    }
+
+    /** Asks for the screen, for the agent or [forPerson]: the tap opens the activity that shows Android's own consent dialog. */
+    fun askToShareScreen(forPerson: Boolean = false) {
         val tap = PendingIntent.getActivity(
             context, 0,
             Intent(context, ScreenConsentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        askedForPerson = forPerson
         manager.notify(
             ID_SCREEN_ASK,
-            ask(context.getString(R.string.device_ask_screen), context.getString(R.string.device_ask_screen_text))
+            ask(context.getString(if (forPerson) R.string.device_ask_watch else R.string.device_ask_screen), context.getString(R.string.device_ask_screen_text))
                 .setContentIntent(tap).setTimeoutAfter(FIVE_MINUTES).build(),
         )
     }

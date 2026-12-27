@@ -30,6 +30,7 @@
     <string name="device_notices_why">Elles vous montrent quand il est connecté.</string>
     <string name="device_turn_on">Activer</string>
     <string name="device_sharing">Votre agent peut voir votre écran</string>
+    <string name="device_watched">Votre sandbox voit cet écran</string>
     <string name="device_stop_sharing">Arrêter le partage</string>
     <string name="device_asks_look">Votre agent demande à regarder %1$s</string>
     <string name="device_asks_act">Votre agent demande à utiliser %1$s</string>
@@ -45,6 +46,7 @@
     <string name="device_may_apps">Ouvrir des applications et des liens</string>
     <string name="device_may_debug">Installer et déboguer des applications</string>
     <string name="device_may_destructive">Actions destructrices</string>
+    <string name="device_people">Ce que les personnes de votre sandbox peuvent faire</string>
     <string name="device_confirm">Vous demande avant d’agir</string>
     <string name="device_confirm_sensitive">Pour mots de passe, paiements et suppressions</string>
     <string name="device_confirm_always">À chaque fois</string>
@@ -142,7 +144,7 @@
     <string name="device_channel_asks">Demandes de votre agent</string>
     <string name="device_channel_asks_hint">Quand votre agent demande à voir l’écran, ouvrir quelque chose ou utiliser une application. Rien ne se passe sans votre accord.</string>
     <string name="device_channel_screen">Partage d’écran</string>
-    <string name="device_channel_screen_hint">Affichée tant que votre agent peut voir votre écran.</string>
+    <string name="device_channel_screen_hint">Affichée tant que votre agent ou quelqu’un dans votre sandbox peut voir votre écran.</string>
     <string name="device_link_paused">Votre agent est en pause</string>
     <string name="device_link_connected">Votre agent est connecté</string>
     <string name="device_link_waiting">En attente de votre sandbox</string>
@@ -152,8 +154,10 @@
     <string name="device_pause">Mettre en pause</string>
     <string name="device_resume">Reprendre</string>
     <string name="device_ask_screen">Votre agent demande à voir l’écran</string>
+    <string name="device_ask_watch">Votre sandbox demande à voir cet écran</string>
     <string name="device_ask_screen_text">Touchez pour choisir ce qu’Android partage. Rien n’est partagé avant.</string>
     <string name="device_sharing_text">Seulement des captures, quand il en demande.</string>
+    <string name="device_watched_text">Vous pouvez l’arrêter ici à tout moment.</string>
     <string name="device_ask_open">Votre agent veut ouvrir %1$s</string>
     <string name="device_ask_open_text">Touchez pour l’ouvrir.</string>
     <!-- What a call of the agent's was, by its tool (ui/Did.kt) -->

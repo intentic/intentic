@@ -190,7 +190,7 @@ export const remoteHarness = (options: Parameters<typeof fakeLink>[0] = {}): Rem
     const keys = memoryKeys();
     const audit: AuditEvent[] = [];
     const remote = createRemoteAccess({
-        link,
+        link: async () => link,
         keys,
         control: () => remoted.control,
         iceServers: async () => [{ urls: ["stun:stun.example.test:3478"] }],

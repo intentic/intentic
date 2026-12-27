@@ -1,4 +1,4 @@
-<!-- A computer's screen in a window of its own (`/s/<sandbox>/floating/screen?machine=&device=&name=&monitor=`, opened by
+<!-- A computer's screen in a window of its own (`/s/<sandbox>/floating/screen?machine=&device=&name=&form=&monitor=`, opened by
      screenPlaces.ts openScreenWindow): the screen and its toolbar, nothing around it, to keep on a second monitor or
      beside other work. The window runs the screen, not a second app (lib/windows/windowRole.ts `screen`), remembers
      where it was left so the next one for this computer opens there, and hands the screen back to the window that opened
@@ -13,7 +13,7 @@ import { useRemoteStatus } from "../../../../models/sandbox/devices/remote/remot
 import { onScreenWindowNote, openerWindow, screenFrameKey, type ScreenAt, type ScreenMoves, sendScreenHome } from "../../../../models/sandbox/devices/remote/screenPlaces";
 import { useDevices } from "../../../../models/sandbox/devices/useDevices";
 import { rememberOwnFrame } from "../../../../workbench/window/floating";
-import DeviceScreen from "./DeviceScreen.vue";
+import DeviceScreen from "../../../../parts/device-screen/DeviceScreen.vue";
 
 const t = useT();
 const route = useRoute();
@@ -27,8 +27,17 @@ const name = computed(() => devices.value.find((device) => device.hostId === con
 const status = useRemoteStatus(() => (connection.value === `` ? undefined : connection.value));
 const monitors = computed(() => status.data.value?.monitors ?? []);
 
-const at = (): ScreenAt => ({ machine: machine.value, device: connection.value, name: name.value, monitor: selectedKey(route.query[`monitor`]) });
-const show = (next: ScreenAt): void => void router.replace({ query: { machine: next.machine, device: next.device, name: next.name, monitor: next.monitor } });
+const form = computed(() => (route.query[`form`] === `phone` ? (`phone` as const) : undefined));
+
+const at = (): ScreenAt => ({
+    machine: machine.value,
+    device: connection.value,
+    name: name.value,
+    form: form.value,
+    monitor: selectedKey(route.query[`monitor`]),
+});
+const show = ({ machine: of, device, name: called, form: kind, monitor: picked }: ScreenAt): void =>
+    void router.replace({ query: { machine: of, device, name: called, form: kind, monitor: picked } });
 
 const monitor = computed({
     get: () => selectedKey(route.query[`monitor`]),
@@ -83,6 +92,7 @@ const moves: ScreenMoves =
             place="window"
             :device="connection"
             :name="name"
+            :form="form"
             :monitors="monitors"
             :screen-reason="status.data.value?.screenReason"
             :moves="moves"

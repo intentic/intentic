@@ -44,6 +44,10 @@ import { RemotedRefused, type RemotedControl } from "./remoted-control.js";
    refcounted, taken by the broker for each device stream it reads and released when the stream closes. Only an agent
    advertising the `audio` feature is asked; the broker audits each stream, never this.
 
+   (2026-12-27) One of the owner's phones is asked the same way, through its own link (phones/phone-remote.ts): its app
+   dials the same uplink and serves the same routes, so everything from the token on is a computer's. It has no terminal
+   and no service, and lets its uplink go once nobody watches, so its screen is opened again rather than refreshed.
+
    (2026-12-02) Its cameras (hosts/camera/) the same way: a camera hold for each device stream, snapshot or controls call
    the camera broker makes, only on an agent advertising `camera` (the link's `cameraRefusal`). */
 
@@ -69,7 +73,7 @@ export interface RemoteCaller {
     readonly full: boolean;
 }
 
-// The device as its machine agent serves it: why it cannot run remote access now, and starting it.
+// The device as its machine agent, or the app on a phone, serves it: why it cannot run remote access now, and starting it.
 export interface RemoteLink {
     // Offline, or an agent too old to have remote access; undefined when it can.
     readonly refusal: (device: string) => string | undefined;
@@ -88,6 +92,9 @@ export interface RemoteLink {
     // Offline, or an agent too old to lend its cameras (no `camera` feature); undefined when it can. Absent: no camera
     // can be held (a link that predates them).
     readonly cameraRefusal?: (device: string) => string | undefined;
+    // The device lets its uplink go when nobody watches (a phone's battery): a screen whose uplink is down is gone, to be
+    // opened again. Absent: it dials again by itself for as long as its switches are on, as remoted does.
+    readonly restsBetween?: true;
 }
 
 // The card's hearing switches (DeviceScopesSchema's `hearOutput`, `hearMic`).
@@ -105,7 +112,8 @@ export interface SensorHold {
 }
 
 export interface RemoteAccessDeps {
-    readonly link: RemoteLink;
+    // What serves the device, by the kind of its card: a computer's machine agent, or a phone's app.
+    readonly link: (device: string) => Promise<RemoteLink>;
     readonly keys: RemoteKeyStore;
     readonly control: (uplinkId: string) => RemotedControl;
     readonly iceServers: () => Promise<readonly RemoteIceServer[]>;
@@ -177,7 +185,7 @@ interface Held {
     readonly deps: RemoteAccessDeps;
     readonly now: () => number;
     netd: NetdUplinks | undefined;
-    readonly running: Map<string, { readonly uplinkId: string; readonly info: RemoteInfo }>;
+    readonly running: Map<string, { readonly uplinkId: string; readonly info: RemoteInfo; readonly link: RemoteLink }>;
     readonly starting: Map<string, Promise<RemoteInfo>>;
     // Audio and camera holds per device; a device leaves its map with its last hold.
     readonly audio: Map<string, number>;
@@ -194,8 +202,13 @@ const record = (held: Held, caller: RemoteCaller, action: string, device: string
     held.deps.audit({ actor: caller.actor, action: `device.remote.${action}`, target: device, details: { ...details } });
 };
 
+// Why the link cannot serve a device right now, or undefined; `RemoteLink.refusal` for a person's screen or terminal.
+type Refusal = (link: RemoteLink, device: string) => string | undefined;
+const forPerson: Refusal = (link, device) => link.refusal(device);
+
 // Why nothing can start on the device right now, or undefined.
-const refusalOf = (held: Held, device: string): string | undefined => (held.netd?.supported() === true ? held.deps.link.refusal(device) : NETD_TOO_OLD);
+const refusalOf = (held: Held, link: RemoteLink, device: string, refusal: Refusal): string | undefined =>
+    held.netd?.supported() === true ? refusal(link, device) : NETD_TOO_OLD;
 
 // The setting's servers as the URLs remoted gathers from (`stun:host:port`), each once. Pure.
 const iceUrlsOf = (servers: readonly RemoteIceServer[]): string[] => [...new Set(servers.flatMap((server) => server.urls))];
@@ -204,6 +217,7 @@ const iceUrlsOf = (servers: readonly RemoteIceServer[]): string[] => [...new Set
 // must hear it too.
 const start = async (
     held: Held,
+    link: RemoteLink,
     device: string,
     uplinkId: string,
     keys: RemoteKeys,
@@ -212,7 +226,7 @@ const start = async (
 ): Promise<RemoteInfo> => {
     let info: RemoteInfo;
     try {
-        info = await held.deps.link.start(device, {
+        info = await link.start(device, {
             device: uplinkId,
             uplinkToken: keys.uplinkToken,
             mediaKey: keys.mediaKey,
@@ -226,7 +240,7 @@ const start = async (
         throw conflict(`"${device}" did not start its remote access: ${errorMessage(error)}`);
     }
     if (!(await uplinks.whenConnected(uplinkId, UPLINK_PATIENCE_MS))) {
-        throw conflict(`"${device}" started its remote access, but it did not reach this sandbox. Check that the computer can reach the sandbox's address.`);
+        throw conflict(`"${device}" started its remote access, but it did not reach this sandbox. Check that it can reach the sandbox's address.`);
     }
     held.deps.logger.info({ device, version: info.version }, "remote access: remoted is up");
     return info;
@@ -234,6 +248,7 @@ const start = async (
 
 const startOnce = (
     held: Held,
+    link: RemoteLink,
     device: string,
     uplinkId: string,
     keys: RemoteKeys,
@@ -244,19 +259,21 @@ const startOnce = (
     if (already !== undefined) {
         return already;
     }
-    const started = start(held, device, uplinkId, keys, uplinks, iceServers).finally(() => held.starting.delete(device));
+    const started = start(held, link, device, uplinkId, keys, uplinks, iceServers).finally(() => held.starting.delete(device));
     held.starting.set(device, started);
     return started;
 };
 
 // remoted running for the device with its uplink up, starting it through the agent when it is not; refused for the
-// reason `refused` gives (a person's: no remote feature; audio's: no audio feature).
+// reason `refusal` gives (a person's: no remote feature; audio's: no audio feature).
 const ensure = async (
     held: Held,
+    link: RemoteLink,
     device: string,
-    refused: string | undefined = refusalOf(held, device),
+    refusal: Refusal = forPerson,
 ): Promise<{ readonly uplinkId: string; readonly info: RemoteInfo }> => {
     const uplinks = held.netd;
+    const refused = refusalOf(held, link, device, refusal);
     if (refused !== undefined || uplinks === undefined) {
         throw conflict(refused ?? NETD_TOO_OLD);
     }
@@ -266,8 +283,8 @@ const ensure = async (
     const keys = held.deps.keys.of(uplinkId);
     uplinks.register(uplinkId, digestOf(keys.uplinkToken));
     const said = uplinks.connected(uplinkId) ? await held.deps.control(uplinkId).info() : undefined;
-    const info = said ?? (await startOnce(held, device, uplinkId, keys, uplinks, iceServers));
-    held.running.set(device, { uplinkId, info });
+    const info = said ?? (await startOnce(held, link, device, uplinkId, keys, uplinks, iceServers));
+    held.running.set(device, { uplinkId, info, link });
     return { uplinkId, info };
 };
 
@@ -282,7 +299,7 @@ const keysFor = (held: Held, device: string): RemoteKeys => {
 
 const requireFull = (caller: RemoteCaller, what: string): void => {
     if (!caller.full) {
-        throw forbidden(`only someone with Full access to this sandbox can ${what} on the owner's computers`);
+        throw forbidden(`only someone with Full access to this sandbox can ${what} on the owner's devices`);
     }
 };
 
@@ -296,13 +313,14 @@ const attached = (held: Held, uplinkId: string, session: string, keys: RemoteKey
 // card's switches and whatever remoted said last. Environments in the PC's names, and no screen on a distro's
 // connection (remote-environments.ts).
 const status = async (held: Held, device: string, caller: RemoteCaller): Promise<RemoteStatus> => {
-    const refused = refusalOf(held, device);
+    const link = await held.deps.link(device);
+    const refused = refusalOf(held, link, device, forPerson);
     const uplinkId = uplinkIdOf(device);
     const up = refused === undefined && held.netd?.connected(uplinkId) === true;
     const control = held.deps.control(uplinkId);
     const info = up ? await control.info() : held.running.get(device)?.info;
-    const allow = up && info !== undefined ? info.allow : await held.deps.link.cardAllows(device).catch(() => NO_ALLOW);
-    const environments = held.deps.link.environments(device);
+    const allow = up && info !== undefined ? info.allow : await link.cardAllows(device).catch(() => NO_ALLOW);
+    const environments = link.environments(device);
     const screen = servesScreen(environments);
     const off = refused ?? switchedOff(device, { ...allow, view: allow.view && screen }, caller);
     const listed = up && caller.full ? ((await control.terminals()) ?? []) : [];
@@ -320,10 +338,11 @@ const status = async (held: Held, device: string, caller: RemoteCaller): Promise
 };
 
 const openScreen = async (held: Held, device: string, monitor: string | undefined, caller: RemoteCaller): Promise<RemoteScreen> => {
-    if (!servesScreen(held.deps.link.environments(device))) {
+    const link = await held.deps.link(device);
+    if (!servesScreen(link.environments(device))) {
         throw conflict(`"${device}" is a WSL distro: the computer's screen is its Windows side's. Open it on "${parseHostConnection(device).card}".`);
     }
-    const { uplinkId, info } = await ensure(held, device);
+    const { uplinkId, info } = await ensure(held, link, device);
     if (!info.allow.view) {
         throw conflict(`Watching the screen is off on "${device}".`);
     }
@@ -340,12 +359,13 @@ const openScreen = async (held: Held, device: string, monitor: string | undefine
 
 const openTerminal = async (held: Held, input: RemoteOpenTerminalInput, caller: RemoteCaller): Promise<RemoteTerminalOpened> => {
     requireFull(caller, "open a terminal");
-    const environments = held.deps.link.environments(input.device);
+    const link = await held.deps.link(input.device);
+    const environments = link.environments(input.device);
     const asked = toRemoted(input.environment, environments, input.device);
     if (!asked.ok) {
         throw conflict(asked.reason);
     }
-    const { uplinkId, info } = await ensure(held, input.device);
+    const { uplinkId, info } = await ensure(held, link, input.device);
     if (!info.allow.terminal) {
         throw conflict(`Terminals are off on "${input.device}".`);
     }
@@ -389,6 +409,9 @@ const refresh = async (held: Held, device: string, session: string, caller: Remo
     if (!session.startsWith(SCREEN_PREFIX)) {
         throw notFound(`no screen or terminal "${session}"`);
     }
+    if (held.netd?.connected(uplinkIdOf(device)) !== true && (await held.deps.link(device)).restsBetween === true) {
+        throw notFound(`"${device}" stopped showing its screen; it has to be opened again`);
+    }
     // After a daemon restart nothing is remembered of the device yet: remoted, whose uplink outlived it, says.
     const uplinkId = uplinkIdOf(device);
     const said = held.running.get(device)?.info ?? (held.netd?.connected(uplinkId) === true ? await held.deps.control(uplinkId).info() : undefined);
@@ -407,7 +430,7 @@ const closeTerminal = async (held: Held, device: string, session: string, caller
 // The device's agent asked about remoted's Windows service; whatever stopped it from answering is the person's reason.
 const askService = async (held: Held, device: string, action: RemoteServiceAction): Promise<RemoteService> => {
     try {
-        return await held.deps.link.service(device, action);
+        return await (await held.deps.link(device)).service(device, action);
     } catch (error) {
         throw conflict(errorMessage(error));
     }
@@ -427,22 +450,17 @@ const changeService = async (held: Held, device: string, action: RemoteServiceCh
     }
 };
 
-// Why the device cannot be heard: netd too old, the device offline, or its agent without the `audio` feature.
-const audioRefusalOf = (held: Held, device: string): string | undefined => (held.netd?.supported() === true ? held.deps.link.audioRefusal(device) : NETD_TOO_OLD);
+// Why the device cannot be heard: offline, or its agent without the `audio` feature.
+const forAudio: Refusal = (link, device) => link.audioRefusal(device);
 
-// Why the device's cameras cannot be seen: netd too old, a link without cameras, the device offline, or its agent
-// without the `camera` feature.
-const cameraRefusalOf = (held: Held, device: string): string | undefined => {
-    if (held.netd?.supported() !== true) {
-        return NETD_TOO_OLD;
-    }
-    const refusal = held.deps.link.cameraRefusal;
-    return refusal === undefined ? `This sandbox cannot see through "${device}"'s cameras.` : refusal(device);
-};
+// Why the device's cameras cannot be seen: a link without cameras, the device offline, or its agent without the
+// `camera` feature.
+const forCamera: Refusal = (link, device) =>
+    link.cameraRefusal === undefined ? `This sandbox cannot see through "${device}"'s cameras.` : link.cameraRefusal(device);
 
 // One hold on the device's remoted for a sensor (`what` it is held for, in the words a stale hold is refused with),
 // counted in `counts` from now until its release.
-const holdSensor = (held: Held, counts: Map<string, number>, device: string, what: string, refusal: () => string | undefined): SensorHold => {
+const holdSensor = (held: Held, counts: Map<string, number>, device: string, what: string, refusal: Refusal): SensorHold => {
     counts.set(device, (counts.get(device) ?? 0) + 1);
     let released = false;
     return {
@@ -450,7 +468,7 @@ const holdSensor = (held: Held, counts: Map<string, number>, device: string, wha
             if (released) {
                 throw conflict(`the hold on "${device}"'s ${what} was already released`);
             }
-            return (await ensure(held, device, refusal())).uplinkId;
+            return (await ensure(held, await held.deps.link(device), device, refusal)).uplinkId;
         },
         release: () => {
             if (released) {
@@ -469,8 +487,8 @@ const holdSensor = (held: Held, counts: Map<string, number>, device: string, wha
 
 // Withdraws the uplink of every device that went away.
 const sweep = (held: Held): void => {
-    for (const [device, { uplinkId }] of held.running) {
-        if (!held.deps.link.online(device)) {
+    for (const [device, { uplinkId, link }] of held.running) {
+        if (!link.online(device)) {
             held.netd?.withdraw(uplinkId);
             held.running.delete(device);
             held.deps.logger.info({ device }, "remote access: the device went away; its uplink is withdrawn");
@@ -548,9 +566,9 @@ export const createRemoteAccess = (deps: RemoteAccessDeps): RemoteAccess => {
             }
         },
         heard: (report) => held.netd?.heard(report),
-        holdAudio: (device) => holdSensor(held, held.audio, device, "sound", () => audioRefusalOf(held, device)),
+        holdAudio: (device) => holdSensor(held, held.audio, device, "sound", forAudio),
         audioHolds: () => new Map(held.audio),
-        holdCamera: (device) => holdSensor(held, held.camera, device, "cameras", () => cameraRefusalOf(held, device)),
+        holdCamera: (device) => holdSensor(held, held.camera, device, "cameras", forCamera),
         cameraHolds: () => new Map(held.camera),
         stop,
     };

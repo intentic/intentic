@@ -7,7 +7,7 @@ This is the only definition of those names and shapes, for netd, the edge, castd
 ## Rules
 
 - The editor reads the same types in TypeScript, in `_shared/sandbox-contract/src/netd/generated/`. Change them here and write the files again, never by hand. The contract's lock then says what was removed.
-- A connected computer's screen and terminals use the same protocols at other paths (`/system/device-media/…`, `/system/device-terminal/…`), carried down the uplink its remoted dials.
+- A connected computer's screen and terminals, and a phone's screen, use the same protocols at other paths (`/system/device-media/…`, `/system/device-terminal/…`), carried down the uplink its remoted, or the phone's app, dials.
 - A media or terminal socket takes a fresher `token` while it is open. netd's own terminal is opened with a ticket and ignores it.
 - What crosses the control socket between netd and Node is [netd-wire](../netd-wire), not this.
 
@@ -16,7 +16,7 @@ This is the only definition of those names and shapes, for netd, the edge, castd
 - [src/browser_wire.blood](src/browser_wire.blood): paths, vitals, the terminal's messages and the verdict.
 - [src/view.blood](src/view.blood): the browser view's messages.
 - [src/media.blood](src/media.blood) and [src/frame.blood](src/frame.blood): the media socket's messages and binary frames.
-- [src/uplink.blood](src/uplink.blood): a connected computer's uplink.
+- [src/uplink.blood](src/uplink.blood): a connected device's uplink.
 - [src/generated.blood](src/generated.blood): the TypeScript and its manifest.
 
 ## Commands

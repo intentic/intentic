@@ -843,7 +843,7 @@
     "stateCopy": [
       {
         "value": false,
-        "since": "unreleased"
+        "since": "v1.478.0"
       }
     ],
     "stopPolicy": [

@@ -1,9 +1,9 @@
 import { onScopeDispose, ref, type Ref } from "vue";
-import { mediaInput } from "../../../../models/browsers/inputWire";
-import { type LiveInput, liveInput, type TouchPhase } from "../../../../models/browsers/liveInput";
-import { mediaScroll } from "../../../../models/browsers/media/mediaHands";
-import type { MediaPicture } from "../../../../models/browsers/media/mediaPicture";
-import { pickedControl, useKeyboardRoom, useStageDot, useStageField } from "../../../../models/browsers/stageField";
+import { mediaInput } from "../../models/browsers/inputWire";
+import { type LiveInput, liveInput, type TouchPhase } from "../../models/browsers/liveInput";
+import { mediaScroll } from "../../models/browsers/media/mediaHands";
+import type { MediaPicture } from "../../models/browsers/media/mediaPicture";
+import { pickedControl, useKeyboardRoom, useStageDot, useStageField } from "../../models/browsers/stageField";
 import { type RemoteKey, type RemoteKeys, remoteKeys } from "./remoteKeys";
 import { type PointerAction, remotePointer } from "./remotePointer";
 
@@ -23,6 +23,8 @@ export interface ScreenInputOptions {
     // The box a pinch magnifies.
     readonly zoomBox: Ref<HTMLElement | null>;
     readonly isMac: boolean;
+    // The screen is touched over there too (a phone's): a finger here is the finger there, not a mouse made from gestures.
+    readonly touched?: boolean | undefined;
     // A finger tapped the picture while the person only watches.
     readonly onWatchTap: () => void;
 }
@@ -127,9 +129,17 @@ export const useScreenInput = (options: ScreenInputOptions) => {
             field.place(event);
             field.focus();
         }
-        if (event.pointerType === `touch`) {
+        const finger = event.pointerType === `touch`;
+        if (finger) {
             field.touchSeen.value ||= phase === `down`;
             touched = { x: event.clientX, y: event.clientY };
+        }
+        if (finger && options.touched === true && driving.value) {
+            // One finger there, so one here: a second one is nobody's.
+            if (!event.isPrimary) {
+                return;
+            }
+        } else if (finger) {
             if (options.zoomBox.value !== null) {
                 input.onTouch(phase, event, element, options.zoomBox.value);
             }

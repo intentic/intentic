@@ -40,7 +40,7 @@ export const PhoneHelloSchema = z.object({
 export type PhoneHello = z.infer<typeof PhoneHelloSchema>;
 
 // The procedures the daemon calls; each is a key of phoneContract.
-export const PHONE_METHODS = ["describe", "setScopes", "ping", "mcp", "setRules", "signals"] as const;
+export const PHONE_METHODS = ["describe", "setScopes", "ping", "mcp", "setRules", "signals", "remoteStart"] as const;
 export type PhoneMethod = (typeof PHONE_METHODS)[number];
 
 export const PhoneRequestSchema = z.object({
@@ -74,6 +74,9 @@ export type PhoneResponse = z.infer<typeof PhoneResponseSchema>;
 
 // The feature an app lists in its facts when it holds rules and answers `setRules` and `signals`.
 export const PHONE_RULES_FEATURE = "rules";
+
+// The feature an app lists when it can show its screen to a person and answers `remoteStart`.
+export const PHONE_REMOTE_FEATURE = "remote";
 
 // The phone's one unasked frame, sent when something worth hearing now happened while the socket is up.
 export const PHONE_SIGNALS_READY = "signals.ready";

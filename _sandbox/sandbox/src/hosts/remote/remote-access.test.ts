@@ -99,7 +99,7 @@ describe("opening a screen", () => {
     test("nothing is registered with a netd that never reported device uplinks", async () => {
         const told: unknown[] = [];
         const remote = createRemoteAccess({
-            link: fakeLink(),
+            link: async () => fakeLink(),
             keys: memoryKeys(),
             control: () => fakeRemoted().control,
             iceServers: async () => [],
@@ -273,7 +273,7 @@ test("netd's first report has held keys it does not name registered again; one i
     keys.of("omen");
     const netd = fakeNetd();
     const remote = createRemoteAccess({
-        link: fakeLink(),
+        link: async () => fakeLink(),
         keys,
         control: () => fakeRemoted().control,
         iceServers: async () => [],
@@ -361,4 +361,40 @@ describe("the sandbox's own sight of the cameras holds remoted up the same way",
         expect((await refusal(old.remote.holdCamera("rog").up())).message).toBe(`The agent on "rog" is too old to let this sandbox see through its cameras.`);
         expect(old.link.starts).toEqual([]);
     });
+});
+
+describe("a device that lets its uplink go between viewers (a phone)", () => {
+    const resting = () => {
+        const netd = fakeNetd();
+        const phone = { ...fakeLink({ connect: (uplinkId) => netd.up(uplinkId) }), restsBetween: true as const };
+        const remote = createRemoteAccess({
+            link: async () => phone,
+            keys: memoryKeys(),
+            control: () => fakeRemoted().control,
+            iceServers: async () => [],
+            audit: () => undefined,
+            logger: { info: () => undefined, warn: () => undefined },
+            now: () => NOW,
+        });
+        remote.useNetd(netd.uplinks);
+        netd.report();
+        return { netd, phone, remote };
+    };
+
+    test("refreshes a token while its uplink is up, and says the screen is gone once it is not, so it is opened again", async () => {
+        const { netd, phone, remote } = resting();
+        const { session } = await remote.openScreen("pixel", undefined, owner);
+        expect((await remote.refresh("pixel", session, owner)).expiresAt).toBe(NOW + 120_000);
+        netd.down("pixel");
+        expect((await refusal(remote.refresh("pixel", session, owner))).code).toBe("NOT_FOUND");
+        await remote.openScreen("pixel", undefined, owner);
+        expect(phone.starts).toHaveLength(2);
+    });
+});
+
+test("a computer's token is refreshed while its uplink is down, since it dials again by itself", async () => {
+    const { remote, netd } = remoteHarness();
+    const { session } = await remote.openScreen("rog", undefined, owner);
+    netd.down("rog");
+    expect((await remote.refresh("rog", session, owner)).expiresAt).toBe(NOW + 120_000);
 });

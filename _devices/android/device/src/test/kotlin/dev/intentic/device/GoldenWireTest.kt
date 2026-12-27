@@ -49,6 +49,10 @@ class GoldenWireTest {
             received = params
             return answer()
         }
+        override fun remoteStart(params: JSONObject): JSONObject {
+            received = params
+            return answer()
+        }
     }
 
     @Test
@@ -85,7 +89,8 @@ class GoldenWireTest {
     @Test
     fun `the real handler answers the golden requests with the same ids and result shapes`() {
         val rules = FakeRules()
-        val phone = FakePhone(rules)
+        val remote = FakeRemote(exchanges.single { methodOf(it) == "remoteStart" }.getJSONObject("response").getJSONObject("result"))
+        val phone = FakePhone(rules, remote = remote)
         for (exchange in exchanges.filter { !it.has("rejects") }) {
             val request = exchange.getJSONObject("request")
             val reply = JSONObject(phone.rpc.handle(request.toString())!!)
@@ -94,7 +99,7 @@ class GoldenWireTest {
             assertEquals("2.0", reply.getString("jsonrpc"))
             assertTrue("${exchange.getString("name")} has a result", reply.has("result"))
             when (request.getString("method")) {
-                "setScopes", "ping", "setRules" -> JsonAssert.same(expected.getJSONObject("result"), reply.getJSONObject("result"))
+                "setScopes", "ping", "setRules", "remoteStart" -> JsonAssert.same(expected.getJSONObject("result"), reply.getJSONObject("result"))
                 "describe" -> assertEquals(keysOf(expected.getJSONObject("result"), required = true), keysOf(reply.getJSONObject("result"), required = true))
                 "signals" -> assertEquals(setOf("epoch", "signals", "more"), reply.getJSONObject("result").keys().asSequence().toSet())
                 "mcp" -> {
@@ -107,7 +112,11 @@ class GoldenWireTest {
         }
         JsonAssert.same(paramsOf("setRules"), rules.received.single(), "the policy reaches whoever holds it, whole")
         JsonAssert.same(paramsOf("signals"), rules.asked.single(), "and so does the last signal kept")
+        JsonAssert.same(paramsOf("remoteStart"), remote.started.single(), "and the uplink to dial")
+        assertEquals("the owner's switches reach the screen as they arrive", 1, remote.changes)
     }
+
+    private fun methodOf(exchange: JSONObject): String = exchange.getJSONObject("request").getString("method")
 
     private fun paramsOf(method: String): JSONObject = exchanges.map { it.getJSONObject("request") }.single { it.getString("method") == method }.getJSONObject("params")
 
@@ -131,7 +140,7 @@ class GoldenWireTest {
         val plain = without.call("describe").getJSONObject("result")
         assertTrue(!plain.has("rules"))
         assertTrue("rules" !in plain.getJSONArray("features").items())
-        for (method in listOf("setRules", "signals")) {
+        for (method in listOf("setRules", "signals", "remoteStart")) {
             assertEquals(PhoneWire.Error.METHOD_NOT_FOUND, without.call(method, paramsOf(method)).getJSONObject("error").getInt("code"))
         }
     }

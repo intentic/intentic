@@ -23,6 +23,9 @@ answers only while that computer and its container run.
   too: signed in, **Agent on this phone** in its menu connects it, or scan the QR code on an Android phone card in
   Connections. The app on Google Play may not tap or type; Intentic Device, from the same page, adds that beside it.
   Android only.
+- A person can see and use a paired Android phone's screen in the editor, as a computer's: two switches on the phone's
+  card in Connections (**Let people see the screen**, **Let people tap and type**), both off to start and apart from the
+  agent's, then **Screen** on the phone's page. Tapping and typing need the app from intentic.dev/phone.
 - A paired phone can be held to rules, which it keeps by itself with no network: apps closed at some hours, minutes a
   day, a break after so many minutes of scrolling. They are on the phone's page under Phones. `mcp__phones__*` (only
   with a phone granted) reads them and what the phone reported, gives more time and proposes changes, as far as whoever

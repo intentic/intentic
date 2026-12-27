@@ -30,8 +30,8 @@ import { noteTitleOf } from "../../models/notes/useNotes";
 import { STORAGE_SIDE_VIEW, storagePageLook, StorageSideInputSchema } from "../../features/sandbox/overview/storage/storageSide";
 import { STORAGE_ANCHOR } from "../../features/sandbox/overview/storage/storageAnchor";
 import { here, isPage, page } from "../../lib/routes/links";
-import { screenRoute, selectedKey } from "../../models/sandbox/devices/deviceLinks";
-import { SCREEN_SIDE_VIEW, ScreenAtSchema } from "../../models/sandbox/devices/remote/screenPlaces";
+import { PHONE_SCREEN_QUERY, selectedKey } from "../../models/sandbox/devices/deviceLinks";
+import { SCREEN_SIDE_VIEW, ScreenAtSchema, screenPageOf } from "../../models/sandbox/devices/remote/screenPlaces";
 import { handOffToMainWindow } from "../../workbench/window/mainWindow";
 import { browsersSlot } from "../../workbench/window/panelSlots";
 import { FILE_SIDE_VIEW, FileSideInputSchema } from "../../workbench/side/sideFileInput";
@@ -73,8 +73,8 @@ const fallbackName = (tab: LiveTab): string => {
 // The glyph a tab of the view wears, as on the view's own strip: what kind of thing it is.
 const ICONS = { preview: `eye`, web: `globe`, desktop: `screen`, app: `window-maximize` } as const satisfies Record<LiveTab[`kind`], IconName>;
 
-// A computer's screen, live, beside whichever section is open (opened from its full page's toolbar), and back onto that
-// page whole by "Open in Devices".
+// A computer's screen, or a phone's, live, beside whichever section is open (opened from its full page's toolbar), and back onto that
+// page whole by "Open in Devices" (a phone's, in Phones).
 const registerScreenSideView = (): Disposable =>
     registerSideView({
         id: SCREEN_SIDE_VIEW,
@@ -90,14 +90,20 @@ const registerScreenSideView = (): Disposable =>
             const at = ScreenAtSchema.safeParse(input).data;
             return at === undefined
                 ? undefined
-                : { label: t(`sandbox.words.devicesSection`), open: () => void navigation().push(screenRoute(at.machine, at.device, at.monitor)) };
+                : {
+                      label: at.form === `phone` ? t(`phoneRules.page.title`) : t(`sandbox.words.devicesSection`),
+                      open: () => void navigation().push(screenPageOf(at)),
+                  };
         },
         kept: true,
         component: async () => (await import(`../../features/sandbox/devices/remote/SideDeviceScreen.vue`)).default,
         // Its full page open in the section: one picture of a computer on screen, and one stream from it.
         lent: (input) => {
             const route = navigation().currentRoute.value;
-            return isPage(route, `devices`) && selectedKey(route.query[`screen`]) === input[`device`];
+            const shown = isPage(route, `phones`)
+                ? route.query[PHONE_SCREEN_QUERY] !== undefined && route.params[`phone`]
+                : isPage(route, `devices`) && selectedKey(route.query[`screen`]);
+            return shown === input[`device`];
         },
     });
 

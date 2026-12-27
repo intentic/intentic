@@ -35,6 +35,7 @@
     <string name="device_notices_why">They show you whenever it is connected.</string>
     <string name="device_turn_on">Turn on</string>
     <string name="device_sharing">Your agent can see your screen</string>
+    <string name="device_watched">Your sandbox sees this screen</string>
     <string name="device_stop_sharing">Stop sharing</string>
     <string name="device_asks_look">Your agent asks to look at %1$s</string>
     <string name="device_asks_act">Your agent asks to use %1$s</string>
@@ -51,6 +52,7 @@
     <string name="device_may_apps">Open apps and links</string>
     <string name="device_may_debug">Install and debug apps</string>
     <string name="device_may_destructive">Destructive actions</string>
+    <string name="device_people">What people in your sandbox may do</string>
     <string name="device_confirm">Asks you before it acts</string>
     <string name="device_confirm_sensitive">For passwords, payments and deleting</string>
     <string name="device_confirm_always">Every time</string>
@@ -154,7 +156,7 @@
     <string name="device_channel_asks">Requests from your agent</string>
     <string name="device_channel_asks_hint">When your agent asks to see the screen, open something or use an app. Nothing happens until you tap.</string>
     <string name="device_channel_screen">Screen sharing</string>
-    <string name="device_channel_screen_hint">Shown while your agent can see your screen.</string>
+    <string name="device_channel_screen_hint">Shown while your agent or somebody in your sandbox can see your screen.</string>
     <string name="device_link_paused">Your agent is paused</string>
     <string name="device_link_connected">Your agent is connected</string>
     <string name="device_link_waiting">Waiting for your sandbox</string>
@@ -164,8 +166,10 @@
     <string name="device_pause">Pause</string>
     <string name="device_resume">Resume</string>
     <string name="device_ask_screen">Your agent asks to see the screen</string>
+    <string name="device_ask_watch">Your sandbox asks to see this screen</string>
     <string name="device_ask_screen_text">Tap to choose what Android shares. Nothing is shared until you do.</string>
     <string name="device_sharing_text">Screenshots only, when it asks.</string>
+    <string name="device_watched_text">Stop it here at any time.</string>
     <string name="device_ask_open">Your agent wants to open %1$s</string>
     <string name="device_ask_open_text">Tap to open it.</string>
     <!-- What a call of the agent's was, by its tool (ui/Did.kt) -->

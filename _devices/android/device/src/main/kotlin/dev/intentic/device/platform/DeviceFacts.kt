@@ -9,6 +9,7 @@ import dev.intentic.device.DeviceHost
 import dev.intentic.device.protocol.Battery
 import dev.intentic.device.protocol.FactsJson
 import dev.intentic.device.protocol.PhoneSnapshot
+import dev.intentic.device.protocol.PhoneWire
 import dev.intentic.device.store.AppAllowList
 import dev.intentic.device.store.FolderStore
 import dev.intentic.device.store.Settings
@@ -51,9 +52,9 @@ class DeviceFacts(
             debugging = host.control.debugging(),
         )
 
-    /** The tool families every build answers here: a watch has no folders and no notification access to read with. */
+    /** What every build answers here: a watch has no folders, no notification access to read with, and shows nobody its screen. */
     private fun commonFeatures(form: Form): List<String> =
-        if (form == Form.WATCH) listOf("screenshot", "apps", "clipboard") else listOf("screenshot", "files", "apps", "clipboard", "notifications")
+        if (form == Form.WATCH) listOf("screenshot", "apps", "clipboard") else listOf("screenshot", "files", "apps", "clipboard", "notifications", PhoneWire.REMOTE_FEATURE)
 
     private fun battery(): Battery? {
         val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null

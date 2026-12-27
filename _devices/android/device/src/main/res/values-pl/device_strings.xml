@@ -30,6 +30,7 @@
     <string name="device_notices_why">Pokazują, kiedy jest połączony.</string>
     <string name="device_turn_on">Włącz</string>
     <string name="device_sharing">Agent widzi Twój ekran</string>
+    <string name="device_watched">Twój sandbox widzi ten ekran</string>
     <string name="device_stop_sharing">Przestań udostępniać</string>
     <string name="device_asks_look">Agent prosi o wgląd w %1$s</string>
     <string name="device_asks_act">Agent prosi o obsługę %1$s</string>
@@ -45,6 +46,7 @@
     <string name="device_may_apps">Otwierać aplikacje i linki</string>
     <string name="device_may_debug">Instalować i debugować aplikacje</string>
     <string name="device_may_destructive">Działania niszczące</string>
+    <string name="device_people">Co mogą osoby w Twoim sandboxie</string>
     <string name="device_confirm">Pyta przed działaniem</string>
     <string name="device_confirm_sensitive">Przy hasłach, płatnościach i usuwaniu</string>
     <string name="device_confirm_always">Za każdym razem</string>
@@ -142,7 +144,7 @@
     <string name="device_channel_asks">Prośby agenta</string>
     <string name="device_channel_asks_hint">Gdy agent prosi o podgląd ekranu, otwarcie czegoś lub użycie aplikacji. Nic się nie dzieje bez Twojego dotknięcia.</string>
     <string name="device_channel_screen">Udostępnianie ekranu</string>
-    <string name="device_channel_screen_hint">Widoczne, gdy agent widzi Twój ekran.</string>
+    <string name="device_channel_screen_hint">Widoczne, gdy agent lub ktoś w Twoim sandboxie widzi Twój ekran.</string>
     <string name="device_link_paused">Agent jest wstrzymany</string>
     <string name="device_link_connected">Agent jest połączony</string>
     <string name="device_link_waiting">Czekanie na sandbox</string>
@@ -152,8 +154,10 @@
     <string name="device_pause">Wstrzymaj</string>
     <string name="device_resume">Wznów</string>
     <string name="device_ask_screen">Agent prosi o podgląd ekranu</string>
+    <string name="device_ask_watch">Twój sandbox prosi o podgląd ekranu</string>
     <string name="device_ask_screen_text">Dotknij, aby wybrać, co udostępni Android. Do tego czasu nic nie jest udostępniane.</string>
     <string name="device_sharing_text">Tylko zrzuty ekranu, gdy o nie prosi.</string>
+    <string name="device_watched_text">Możesz to tutaj zatrzymać w każdej chwili.</string>
     <string name="device_ask_open">Agent chce otworzyć %1$s</string>
     <string name="device_ask_open_text">Dotknij, aby otworzyć.</string>
     <!-- What a call of the agent's was, by its tool (ui/Did.kt) -->

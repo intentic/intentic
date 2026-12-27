@@ -18,6 +18,7 @@ import dev.intentic.device.protocol.McpServer
 import dev.intentic.device.protocol.PhonePeer
 import dev.intentic.device.protocol.PhoneSnapshot
 import dev.intentic.device.protocol.ToolAudit
+import dev.intentic.device.remote.RemoteDoor
 import dev.intentic.device.rules.PhoneRules
 import dev.intentic.device.rules.RulesFacts
 import dev.intentic.device.store.AccessRequests
@@ -153,6 +154,19 @@ class RecordingAudit : ToolAudit {
     }
 }
 
+/** The live screen as the phone's door reaches it: what it was asked, and the answer a test sets. */
+class FakeRemote(private val answer: JSONObject) : RemoteDoor {
+    val started = mutableListOf<JSONObject>()
+    var changes = 0
+    override fun start(params: JSONObject): JSONObject {
+        started += params
+        return answer
+    }
+    override fun allowedChanged() {
+        changes += 1
+    }
+}
+
 /** What a JSON array holds, as a list. */
 fun JSONArray.items(): List<Any> = (0 until length()).map { get(it) }
 
@@ -186,7 +200,12 @@ class FakeRules : PhoneRules {
  * The whole phone side of the protocol, assembled from fakes: what a unit test talks to as the sandbox would. [extra] builds the
  * tools a build flavor adds, from the same parts the common tools use. [rules] is null in a build that holds none.
  */
-class FakePhone(val rules: PhoneRules? = null, managed: () -> Boolean = { rules?.manager() != null }, extra: (ToolDeps) -> List<Tool> = { emptyList() }) {
+class FakePhone(
+    val rules: PhoneRules? = null,
+    managed: () -> Boolean = { rules?.manager() != null },
+    remote: RemoteDoor? = null,
+    extra: (ToolDeps) -> List<Tool> = { emptyList() },
+) {
     val kv = MemoryKv()
     val settings = Settings(kv, managed)
     val scopes = ScopeStore(kv)
@@ -218,7 +237,7 @@ class FakePhone(val rules: PhoneRules? = null, managed: () -> Boolean = { rules?
     val tools: List<Tool> = Registry.tools(deps, extra(deps))
     val gate = Gate(scopes::current, { settings.paused }, { managed() || noticeVisible })
     val mcp = McpServer(tools, gate, audit, "0.1.0") { toolCalls += 1 }
-    val rpc = JsonRpcPeer(PhonePeer(facts, scopes, mcp, rules))
+    val rpc = JsonRpcPeer(PhonePeer(facts, scopes, mcp, rules, remote))
 
     private var nextId = 0
 

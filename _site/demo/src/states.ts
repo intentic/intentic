@@ -104,6 +104,12 @@ export const DEMO_STATES = {
         what: `the copy of the conversations and settings a computer keeps, once turned on (mode full, which has a computer syncing the files)`,
         at: `stateCopy.ts`,
     },
+    phoneScreen: {
+        key: `intentic.demo.phoneScreen`,
+        values: [`off`, `approval`, `stills`],
+        what: `a phone's live screen (mode full, phones/pixel-9a?screen=live): asleep, waiting for a yes on it, or a few stills a second`,
+        at: `phoneScreen.ts`,
+    },
     pace: {
         key: `intentic.demo.pace`,
         values: [`real`, `refuses`],

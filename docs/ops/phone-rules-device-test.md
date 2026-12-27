@@ -31,6 +31,13 @@ On an unmanaged phone, pair **Install and debug apps**, first with a wrong code.
 - It works after a restart; a new Wi-Fi asks first.
 - Once Android forgets Intentic, a call says to set up again.
 
+## Its screen in the editor
+
+- With **Smooth video** the picture is sharp and keeps up while a page scrolls, on the phone's own video encoder. Note its frame rate from the connection badge.
+- Typing lands in a chat app, a browser and a password field, on Android 13 or later. Enter sends where the phone's keyboard would.
+- **Wake** lights a locked phone. Note what its lock screen shows and takes.
+- Turning the phone, a call and locking it each leave a picture or say why there is none.
+
 ## Let go
 
 Test each: management off in the sandbox, unpairing the card, and the recovery code offline (five wrong ones first). Afterwards every app opens and `dpm list-owners` says `no owners`.

@@ -1,5 +1,5 @@
-import type { MouseMessage } from "../../../../models/browsers/inputWire";
-import { pictureScale, viewportCoords } from "../../../../models/browsers/viewportCoords";
+import type { MouseMessage } from "../../models/browsers/inputWire";
+import { pictureScale, viewportCoords } from "../../models/browsers/viewportCoords";
 
 // A MOUSE ON SOMEONE ELSE'S COMPUTER, in the picture's own pixels, the buttons held on every message so a drag is a
 // drag, and the press count so a double click selects a word. With the pointer locked to the picture (a game, a 3D

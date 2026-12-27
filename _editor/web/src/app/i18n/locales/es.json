@@ -3219,6 +3219,14 @@
                     "hint": "Las notificaciones de todas las apps, incluidos códigos de un solo uso y mensajes.",
                     "label": "Leer notificaciones"
                 },
+                "remoteControl": {
+                    "hint": "Desde esa vista, una persona usa este teléfono. La app de Google Play no puede hacerlo.",
+                    "label": "Permitir que otras personas toquen y escriban"
+                },
+                "remoteView": {
+                    "hint": "Una persona en el editor de este sandbox, nunca un agente, ve la pantalla de este teléfono en directo. Un aviso en el teléfono lo indica.",
+                    "label": "Permitir que otras personas vean la pantalla"
+                },
                 "screen": {
                     "label": "Ver la pantalla"
                 },
@@ -14509,7 +14517,18 @@
             "bringBack": "Traer de vuelta",
             "bringBackNote": "A la ventana principal",
             "windowBlocked": "El navegador bloqueó la nueva ventana. Permite las ventanas emergentes en este sitio y vuelve a intentarlo.",
-            "controls": "Mostrar controles"
+            "controls": "Mostrar controles",
+            "screenOff": "Pantalla apagada",
+            "screenOffLine": "La pantalla de {name} está apagada",
+            "wake": "Encender",
+            "needsApproval": "Responde en el teléfono",
+            "needsApprovalLine": "{name} pregunta si comparte su pantalla. Responde allí.",
+            "smooth": "Vídeo fluido",
+            "smoothNote": "El teléfono pregunta primero",
+            "phoneBack": "Atrás",
+            "phoneHome": "Inicio",
+            "phoneRecents": "Apps recientes",
+            "phoneKeyboardField": "Teclado para el teléfono"
         },
         "skillPage": {
             "used": "Uso",
@@ -19165,6 +19184,10 @@
         "signedIn": {
             "title": "Este teléfono sigue con la sesión iniciada",
             "note": "{manager} lo gestiona y llega a él mediante esta aplicación. Puede liberarlo desde su sandbox, y aquí cualquiera que tenga su código de recuperación."
+        },
+        "screen": {
+            "off": "Ver la pantalla de este teléfono está desactivado",
+            "allow": "Abrir sus ajustes"
         }
     }
 }

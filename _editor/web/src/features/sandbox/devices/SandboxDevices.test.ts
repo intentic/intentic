@@ -134,7 +134,7 @@ jest.doMock(`../../../client/sandbox/useTier`, () => ({
 // Which sandbox is serving the page, by the hostname of its daemon: what marks a row as "the one you're using".
 const daemon = ref<string | undefined>();
 jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
-    useSandbox: () => ({ daemonUrl: daemon, sandboxes: ref([]), activeSandboxId }),
+    useSandbox: () => ({ daemonUrl: daemon, sandboxes: ref([]), activeSandboxId, active: ref(undefined) }),
     sandboxKey: (name: string) => [name],
 }));
 // The release this sandbox knows about.

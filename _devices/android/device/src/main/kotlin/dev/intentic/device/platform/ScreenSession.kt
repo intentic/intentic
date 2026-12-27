@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.Surface
 import dev.intentic.device.Graph
 import dev.intentic.device.tools.FrameMath
 import dev.intentic.device.tools.ScreenCapture
@@ -28,8 +29,11 @@ import java.io.ByteArrayOutputStream
  * with one virtual display mirroring the screen into an ImageReader at the size the agent is shown. The newest frame is
  * held, so a screenshot of a screen that has not changed since it was last drawn still has something to return.
  *
+ * A person watching from the sandbox's editor sees through the same session, since Android keeps one at a time: its display
+ * is lent to them ([lend]), and turned to a screenshot for the moment one takes.
+ *
  * The session ends when the owner pauses, the link closes, the owner stops it from the notification or Android's own
- * indicator, or fifteen minutes pass without a screenshot.
+ * indicator, or fifteen minutes pass with nobody watching and no screenshot.
  */
 class ScreenSession(private val context: Context, private val watch: Boolean = false) : ScreenPort {
     private class Size(val width: Int, val height: Int) {
@@ -48,8 +52,16 @@ class ScreenSession(private val context: Context, private val watch: Boolean = f
     private var held: Image? = null
     private var screen: Size? = null
 
+    /** What the display draws on while a person watches. */
+    private class Loan(val surface: Surface, val width: Int, val height: Int)
+
+    private var loan: Loan? = null
+
     @Volatile
     private var active = false
+
+    /** Told each time a session begins or ends. */
+    var onChange: () -> Unit = {}
 
     fun isActive(): Boolean = active
 
@@ -89,8 +101,45 @@ class ScreenSession(private val context: Context, private val watch: Boolean = f
             buildDisplay(size)
             active = true
             scheduleIdleStop()
-            return true
         }
+        onChange()
+        return true
+    }
+
+    /** Draws the screen on [surface] from now on, and once at once. False when no session is on. */
+    fun lend(surface: Surface, width: Int, height: Int): Boolean =
+        synchronized(lock) {
+            if (!active) {
+                return false
+            }
+            val taken = Loan(surface, width, height)
+            loan = taken
+            handler?.removeCallbacksAndMessages(IDLE_TOKEN)
+            // Taking the surface away and giving it back is what draws a screen that is not changing.
+            display?.surface = null
+            drawOn(taken)
+            true
+        }
+
+    /** Nobody watches any more; the session waits for a screenshot, or for them to come back. */
+    fun takeBack() {
+        synchronized(lock) {
+            if (loan == null) {
+                return
+            }
+            loan = null
+            display?.surface = null
+            // The next screenshot starts from a picture of its own.
+            screen = null
+            if (active) {
+                scheduleIdleStop()
+            }
+        }
+    }
+
+    private fun drawOn(to: Loan) {
+        display?.resize(to.width, to.height, context.resources.displayMetrics.densityDpi)
+        display?.surface = to.surface
     }
 
     override fun capture(): Shot? {
@@ -103,25 +152,33 @@ class ScreenSession(private val context: Context, private val watch: Boolean = f
                 throw ToolFailed("The phone's screen is off, so there is nothing to show.")
             }
             val now = phoneSize()
-            if (now != screen) {
+            if (now != screen || loan != null) {
                 rebuildDisplay(now)
             }
-            val deadline = SystemClock.uptimeMillis() + FRAME_WAIT_MS
-            while (held == null) {
-                val left = deadline - SystemClock.uptimeMillis()
-                if (left <= 0) {
-                    throw ToolFailed("The phone sent no picture of the screen in time. Try again.")
-                }
-                lock.wait(left)
-                if (!active) {
-                    return null
-                }
+            try {
+                val jpeg = encode(newest() ?: return null)
+                scheduleIdleStop()
+                return Shot(jpeg.bytes, jpeg.width, jpeg.height, now.width, now.height)
+            } finally {
+                loan?.let(::drawOn)
             }
-            val frame = held!!
-            val jpeg = encode(frame)
-            scheduleIdleStop()
-            return Shot(jpeg.bytes, jpeg.width, jpeg.height, now.width, now.height)
         }
+    }
+
+    /** The newest frame, waited for a moment; null when the session ended meanwhile. */
+    private fun newest(): Image? {
+        val deadline = SystemClock.uptimeMillis() + FRAME_WAIT_MS
+        while (held == null) {
+            val left = deadline - SystemClock.uptimeMillis()
+            if (left <= 0) {
+                throw ToolFailed("The phone sent no picture of the screen in time. Try again.")
+            }
+            lock.wait(left)
+            if (!active) {
+                return null
+            }
+        }
+        return held
     }
 
     /** Ends the session, whoever asked: the owner, the link closing, Android, or the idle timer. Safe to call twice. */
@@ -133,11 +190,13 @@ class ScreenSession(private val context: Context, private val watch: Boolean = f
         }
         if (wasActive) {
             context.stopService(Intent(context, ProjectionService::class.java))
+            onChange()
         }
     }
 
     private fun endLocked() {
         active = false
+        loan = null
         handler?.removeCallbacksAndMessages(null)
         held?.close()
         held = null
@@ -218,11 +277,11 @@ class ScreenSession(private val context: Context, private val watch: Boolean = f
     }
 
     private fun scheduleIdleStop() {
-        val work = handler ?: return
+        val work = handler?.takeIf { loan == null } ?: return
         work.removeCallbacksAndMessages(IDLE_TOKEN)
         work.postAtTime(
             {
-                Graph.log.event("Screen sharing ended: no screenshot for 15 minutes")
+                Graph.log.event("Screen sharing ended: nobody looked for 15 minutes")
                 stop()
             },
             IDLE_TOKEN,

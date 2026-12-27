@@ -1,4 +1,4 @@
-<!-- One of the owner's computers' screens, live, to see and use from here (useDeviceScreen.ts on the media path every
+<!-- One of the owner's computers' screens, or a phone's, live, to see and use from here (useDeviceScreen.ts on the media path every
      live picture in the editor takes). The toolbar says how it is connected and holds what remote desktop needs beside the
      picture: which monitor, how it is scaled, watching without touching, the chords a browser cannot send, sound, the
      pointer held in the picture, full screen with every key going to the far computer, and the moves to wherever else
@@ -7,34 +7,40 @@
      wherever it is drawn. On a phone or tablet a finger is its mouse or its trackpad, and its on-screen keyboard types
      over there, with the keys it lacks in a row over it (StageKeys.vue). A phone has whose screen it is over the picture,
      and what is done to it in the thumb's reach under it: the monitors, the chords, the sound and watching behind one ⋯,
-     and of the scales only the fitted one, which two fingers magnify. -->
+     and of the scales only the fitted one, which two fingers magnify.
+     A phone's screen (`form="phone"`) has a phone's keys under it instead of a computer's chords, one size, no monitor and
+     no pointer to hold, and a finger on it is a finger there. It may have no picture while connected (`standby`): off, or
+     waiting for a yes on the phone; and until that yes it may come as stills, which a press here asks the phone to
+     replace with its live screen. -->
 <script setup lang="ts">
 import { Button, ContextMenu, Icon, Picker, SegmentedControl, StatusBadge, ui, useDevice } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { useT } from "@intentic/ui/i18n";
-import { onScreen } from "../../../../workbench/window/onScreen";
+import { onScreen } from "../../workbench/window/onScreen";
 import { isApplePlatform } from "@intentic/ui/keys";
 import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
 import { type RouteLocationRaw, RouterLink, useRouter } from "vue-router";
-import { useOwnBar } from "../../../../app/environments/nativeBar";
-import { usePhoneStage } from "../../../../components/phoneStage";
-import { useBusySince, useLineWithElapsed } from "../../../../components/progress/useProgress";
-import { useSideBarSeat } from "../../../../workbench/side/sideBar";
-import { usePixelSnap } from "../../../../models/browsers/media/pixelSnap";
-import { windowOf } from "../../../../models/browsers/media/pixelRatio";
-import { type RemoteMonitor, useRemoteApi } from "../../../../models/sandbox/devices/remote/remoteApi";
-import type { ScreenMoves } from "../../../../models/sandbox/devices/remote/screenPlaces";
-import { backTo } from "../../../../lib/routes/backTo";
-import StageField from "../../../../parts/live-stage/StageField.vue";
-import StageKeys from "../../../../parts/live-stage/StageKeys.vue";
-import StageTouch from "../../../../parts/live-stage/StageTouch.vue";
+import { useOwnBar } from "../../app/environments/nativeBar";
+import { usePhoneStage } from "../../components/phoneStage";
+import { useBusySince, useLineWithElapsed } from "../../components/progress/useProgress";
+import { useSideBarSeat } from "../../workbench/side/sideBar";
+import { usePixelSnap } from "../../models/browsers/media/pixelSnap";
+import { windowOf } from "../../models/browsers/media/pixelRatio";
+import { type RemoteMonitor, useRemoteApi } from "../../models/sandbox/devices/remote/remoteApi";
+import type { ScreenForm, ScreenMoves } from "../../models/sandbox/devices/remote/screenPlaces";
+import { backTo } from "../../lib/routes/backTo";
+import StageField from "../live-stage/StageField.vue";
+import StageKeys from "../live-stage/StageKeys.vue";
+import StageTouch from "../live-stage/StageTouch.vue";
 import ConnectionBadge from "./ConnectionBadge.vue";
+import PhoneNav from "./PhoneNav.vue";
 import ScreenMore from "./ScreenMore.vue";
 import SendKeysMenu from "./SendKeysMenu.vue";
 import { useFullscreenLock } from "./fullscreenLock";
 import { screenBadge } from "./screenBadge";
 import { sendKeysItems } from "./sendKeysItems";
 import { useRemoteCursor } from "./remoteCursor";
+import { PHONE_KEYS, type PhoneKey } from "./remoteKeys";
 import { askedBox, detailOf, placePicture, type ScreenScale } from "./screenFit";
 import { useScreenInput } from "./screenInput";
 import { useDeviceScreen } from "./useDeviceScreen";
@@ -42,6 +48,7 @@ import { useDeviceScreen } from "./useDeviceScreen";
 const {
     device,
     name,
+    form = `computer`,
     monitors,
     screenReason,
     place = `page`,
@@ -53,6 +60,7 @@ const {
     device: string;
     // The computer, as its page names it.
     name: string;
+    form?: ScreenForm;
     monitors: readonly RemoteMonitor[];
     // Why the computer has no screen to show (its remote status's screenReason): said, and nothing dialled, until it has one.
     screenReason?: string | undefined;
@@ -99,9 +107,11 @@ watch(overlayEl, (overlay) => picture.attachOverlay(overlay));
 // Watching without touching: the computer's own grant, or the person's choice here.
 const viewOnly = ref(false);
 const driving = computed(() => status.value.kind === `live` && !screen.readOnly.value && !viewOnly.value);
+const handset = computed(() => form === `phone`);
 const input = useScreenInput({
     picture,
     driving,
+    touched: form === `phone`,
     stage: stageEl,
     canvas: canvasEl,
     zoomBox: zoomEl,
@@ -109,8 +119,16 @@ const input = useScreenInput({
     onWatchTap: () => sayWatching(),
 });
 watch(viewOnly, (on) => on && input.releaseAll());
-const trackpad = computed(() => ({ on: input.trackpad.value, set: input.setTrackpad }));
+// A finger on a phone's screen is that finger there, so there is nothing a trackpad would add.
+const trackpad = computed(() => (handset.value ? undefined : { on: input.trackpad.value, set: input.setTrackpad }));
 const typing = computed(() => driving.value && input.field.softKeyboard.value);
+
+// A phone's own keys go as one press each, and two of them while there is no picture to drive.
+const pressPhone = (key: PhoneKey): void => picture.send({ type: `key`, key, code: key, action: `press` });
+const mayTouch = computed(() => screen.grant.value?.readOnly === false && !viewOnly.value);
+const asleep = computed(() => status.value.kind === `standby` && status.value.cause === `screen-off`);
+const stills = computed(() => driving.value && picture.hello.value?.stills === true);
+const askSmooth = (): void => pressPhone(PHONE_KEYS.share);
 
 const lock = useFullscreenLock(rootEl, stageEl);
 watch(lock.pointerLocked, (on) => input.lockPointer(on));
@@ -154,7 +172,7 @@ const BAR_NEIGHBOURS = 240;
 const BAR_LEAD = 140;
 const room = computed(() => stage.value.width - (hoisted.value ? BAR_NEIGHBOURS : back !== undefined || place === `window` ? BAR_LEAD : 0));
 const narrow = computed(() => mobile.value || (stage.value.width > 0 && room.value < 720));
-const scaled = computed(() => !mobile.value && !(stage.value.width > 0 && room.value < 520));
+const scaled = computed(() => !handset.value && !mobile.value && !(stage.value.width > 0 && room.value < 520));
 // Slimmer still, the monitor, the chords and the occasional presses fold behind one ⋯ (ScreenMore.vue), and in the
 // slimmest the connection and watching say themselves by colour and glyph, their words in the tips.
 const folded = computed(() => stage.value.width > 0 && room.value < 360);
@@ -251,6 +269,8 @@ const message = computed(() => {
             return t(`sandbox.deviceScreen.reconnecting`);
         case `waiting`:
             return t(`sandbox.deviceScreen.noScreenYet`, { name, reason: status.value.reason });
+        case `standby`:
+            return asleep.value ? t(`sandbox.deviceScreen.screenOffLine`, { name }) : t(`sandbox.deviceScreen.needsApprovalLine`, { name });
         case `failed`:
             return status.value.reason;
         default:
@@ -262,7 +282,8 @@ const message = computed(() => {
             return onScreen.value ? t(`sandbox.deviceScreen.connectingTo`, { name }) : t(`sandbox.deviceScreen.pausedHidden`, { name });
     }
 });
-const waiting = computed(() => message.value !== undefined && status.value.kind !== `failed`);
+// A screen that is off waits for a press here, not for time to pass.
+const waiting = computed(() => message.value !== undefined && status.value.kind !== `failed` && !asleep.value);
 const messageLine = useLineWithElapsed(
     message,
     useBusySince(() => waiting.value),
@@ -328,7 +349,7 @@ const oneBar = computed(() => sideways.value || lock.fullscreen.value);
 const standing = computed(() =>
     [
         monitors.length > 1 ? shown.value?.name : undefined,
-        screenBadge(status.value, picture.carrier.value, undefined).label,
+        screenBadge(status.value, { carrier: picture.carrier.value, peers: true }, undefined).label,
         screen.readOnly.value ? t(`sandbox.deviceScreen.watching`) : undefined,
     ]
         .filter((part) => part !== undefined)
@@ -346,12 +367,23 @@ const phoneMenuItems = computed<MenuItem[]>(() => {
         ...(screen.readOnly.value
             ? []
             : [
-                  {
-                      label: t(`sandbox.deviceScreen.sendKeys`),
-                      icon: `keyboard`,
-                      disabled: !driving.value,
-                      items: sendKeysItems().map((item) => ({ label: item.label, hint: item.keys, command: () => input.sendChord(item.chord) })),
-                  },
+                  ...(handset.value
+                      ? []
+                      : [
+                            {
+                                label: t(`sandbox.deviceScreen.sendKeys`),
+                                icon: `keyboard`,
+                                disabled: !driving.value,
+                                items: sendKeysItems().map((item) => ({
+                                    label: item.label,
+                                    hint: item.keys,
+                                    command: () => input.sendChord(item.chord),
+                                })),
+                            },
+                        ]),
+                  ...(stills.value
+                      ? [{ label: t(`sandbox.deviceScreen.smooth`), hint: t(`sandbox.deviceScreen.smoothNote`), icon: `video`, command: askSmooth }]
+                      : []),
                   {
                       label: t(`sandbox.deviceScreen.viewOnly`),
                       hint: t(`sandbox.deviceScreen.viewOnlyNote`),
@@ -366,6 +398,8 @@ const phoneMenuItems = computed<MenuItem[]>(() => {
     return picks.length > 0 && presses.length > 0 ? [...picks, { separator: true }, ...presses] : [...picks, ...presses];
 });
 
+// Which of the ordinary keys the folded toolbar's ⋯ lists: a phone's are under its picture.
+const foldedKeys = computed(() => (screen.readOnly.value || handset.value ? undefined : { disabled: !driving.value }));
 // What the folded toolbar keeps behind its ⋯ besides the monitor and the chords: the presses it no longer draws.
 const moreActions = computed(() => [
     ...(picture.hello.value?.audio !== undefined
@@ -378,7 +412,7 @@ const moreActions = computed(() => [
               },
           ]
         : []),
-    ...(!mobile.value && !screen.readOnly.value
+    ...(!mobile.value && !screen.readOnly.value && !handset.value
         ? [
               {
                   id: `lock`,
@@ -478,7 +512,7 @@ const moreActions = computed(() => [
                     @update:model-value="(id: string | undefined) => (monitor = id)"
                 />
                 <!-- One monitor is no choice; beside its tab, which names the computer, its name is one word too many. -->
-                <span v-else-if="shown && !hoisted" class="min-w-0 truncate text-xs text-muted">{{ shown.name }}</span>
+                <span v-else-if="shown && !hoisted && !handset" class="min-w-0 truncate text-xs text-muted">{{ shown.name }}</span>
                 <ConnectionBadge :picture="picture" :status="status" :compact="narrow" :bare="bare" />
                 <StatusBadge
                     v-if="screen.readOnly.value"
@@ -492,6 +526,18 @@ const moreActions = computed(() => [
                 </StatusBadge>
 
                 <div class="ml-auto flex shrink-0 items-center gap-1">
+                    <!-- Stills until somebody says yes to Android's own question, which this puts on the phone's screen. -->
+                    <button
+                        v-if="stills"
+                        type="button"
+                        :class="ui.chip({}, `shrink-0 font-medium text-content`)"
+                        :aria-label="narrow ? t(`sandbox.deviceScreen.smooth`) : undefined"
+                        v-tooltip.bottom="{ title: t(`sandbox.deviceScreen.smooth`), note: t(`sandbox.deviceScreen.smoothNote`) }"
+                        @click="askSmooth"
+                    >
+                        <Icon name="video" class="text-2xs" aria-hidden="true" />
+                        <span v-if="!narrow">{{ t(`sandbox.deviceScreen.smooth`) }}</span>
+                    </button>
                     <SegmentedControl v-if="scaled" v-model="scale" :options="scales" size="xs" />
                     <button
                         v-if="!screen.readOnly.value"
@@ -505,7 +551,7 @@ const moreActions = computed(() => [
                         <Icon name="eye" class="text-2xs" aria-hidden="true" />
                         <span v-if="!narrow">{{ t(`sandbox.deviceScreen.viewOnly`) }}</span>
                     </button>
-                    <SendKeysMenu v-if="!screen.readOnly.value && !folded" :disabled="!driving" @send="input.sendChord" />
+                    <SendKeysMenu v-if="!screen.readOnly.value && !handset && !folded" :disabled="!driving" @send="input.sendChord" />
                     <!-- The computer's sound, where it sends any: on until muted (mediaSound.ts). -->
                     <button
                         v-if="picture.hello.value?.audio && !folded"
@@ -519,7 +565,7 @@ const moreActions = computed(() => [
                         <Icon :name="picture.sound.muted.value ? `volume-off` : `volume-up`" class="text-xs" />
                     </button>
                     <button
-                        v-if="!mobile && !screen.readOnly.value && !folded"
+                        v-if="!mobile && !screen.readOnly.value && !handset && !folded"
                         type="button"
                         :class="ui.iconButton({ on: lock.pointerLocked.value, size: `md`, round: !hoisted })"
                         :disabled="!driving"
@@ -563,10 +609,10 @@ const moreActions = computed(() => [
                         <Icon name="sign-in" class="text-xs" />
                     </button>
                     <ScreenMore
-                        v-if="folded && (moreMonitors.length > 0 || !screen.readOnly.value || moreActions.length > 0)"
+                        v-if="folded && (moreMonitors.length > 0 || foldedKeys !== undefined || moreActions.length > 0)"
                         :monitors="moreMonitors"
                         :monitor="shown?.id"
-                        :keys="screen.readOnly.value ? undefined : { disabled: !driving }"
+                        :keys="foldedKeys"
                         :actions="moreActions"
                         @monitor="(id) => (monitor = id)"
                         @send="input.sendChord"
@@ -602,7 +648,7 @@ const moreActions = computed(() => [
                 <canvas
                     ref="canvasEl"
                     class="absolute"
-                    :class="picture.tracked.value ? 'invisible' : ''"
+                    :class="picture.tracked.value || status.kind === 'standby' ? 'invisible' : ''"
                     :style="[canvasBox, snapStyle, { cursor }]"
                 />
                 <video
@@ -653,7 +699,7 @@ const moreActions = computed(() => [
             </div>
             <StageField
                 :field="input.field"
-                :label="t(`sandbox.deviceScreen.keyboardField`)"
+                :label="handset ? t(`sandbox.deviceScreen.phoneKeyboardField`) : t(`sandbox.deviceScreen.keyboardField`)"
                 :listeners="input.sinkListeners"
                 :dot="input.trackpadDot.value"
             />
@@ -674,6 +720,13 @@ const moreActions = computed(() => [
                         tier="boring"
                         :label="t(`sandbox.deviceScreen.reconnectNow`)"
                         @click="screen.reopen()"
+                    />
+                    <Button
+                        v-else-if="asleep && mayTouch"
+                        size="small"
+                        tier="accent"
+                        :label="t(`sandbox.deviceScreen.wake`)"
+                        @click="pressPhone(PHONE_KEYS.wake)"
                     />
                 </div>
             </div>
@@ -714,6 +767,9 @@ const moreActions = computed(() => [
             </div>
         </div>
 
+        <div v-if="handset && !onPhone && !screen.readOnly.value" class="flex shrink-0 justify-center border-t border-line bg-card py-1">
+            <PhoneNav :disabled="!driving" @press="pressPhone" />
+        </div>
         <StageKeys v-if="typing" :field="input.field" :armed="input.armed" :press-key="input.pressKey" :paste="input.paste" />
         <template v-if="onPhone">
             <Teleport defer :to="barEnd ?? `body`" :disabled="!oneBar || barEnd === undefined">
@@ -734,6 +790,10 @@ const moreActions = computed(() => [
                         {{ t(`sandbox.deviceScreen.viewOnly`) }}
                     </button>
                     <span v-if="!oneBar" class="flex-1"></span>
+                    <template v-if="handset && driving">
+                        <PhoneNav large @press="pressPhone" />
+                        <span v-if="!oneBar" class="flex-1"></span>
+                    </template>
                     <!-- Nothing the page draws beside this screen shows while it is the full one, a sheet of rows included. -->
                     <template v-if="!lock.fullscreen.value">
                         <button

@@ -32,6 +32,7 @@ import { createListeningSessions, type ListeningSessions } from "./audio/listeni
 import { listeningFiles } from "./audio/listening-store.js";
 import { createListener } from "@intentic/speech/listen";
 import { type CameraParts, cameraParts } from "./camera/camera-parts.js";
+import { phoneRemoteLink, remoteLinkByCard } from "../phones/phone-remote.js";
 import { remotePhones } from "./android/phone-remote.js";
 import { createPhoneLeases, type PhoneLeases } from "./android/phone-leases.js";
 import { type ComputerAway, createComputerAway } from "./away/computer-away.js";
@@ -79,7 +80,8 @@ export interface HostsSlice extends CameraParts {
     readonly deviceRuns: DeviceRuns;
     // A run's build holding lands into the repository it compiles, and the lands since a run was built (run-builds.ts).
     readonly runBuilds: RunBuilds;
-    // A person's remote screen and terminals on these computers, served by each one's remoted (remote/remote-access.ts).
+    // A person's remote screen and terminals on these computers, served by each one's remoted (remote/remote-access.ts),
+    // and the screens of the owner's phones, served by the app on each (phones/phone-remote.ts).
     readonly remoteAccess: RemoteAccess;
     // The sandbox hearing these computers' sound, served by the same remoted (audio/audio-broker.ts): `sources()`,
     // `open()`, `subscribe()`, for host-audio, the PulseAudio sources and the listening sessions.
@@ -120,6 +122,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
     build: ({ config: { historyRoot, workspaceRoot }, logger, peerTools, whole }: Pick<CompositionCore, "config" | "logger" | "peerTools" | "whole">) => {
         const cards = (): Promise<readonly Capability[]> => whole().capabilities.list();
         const link = hubRemoteLink(() => whole().hostHub, cards);
+        const phoneLink = phoneRemoteLink({ hub: () => whole().phoneHub, wake: () => whole().phoneWake, cards });
         return {
             hosts: filePeerStore(historyRoot, HOST_PEER.store),
             // Reads only readings already held (hosts/self-host.ts), so composing a turn never waits on a laptop.
@@ -148,7 +151,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
             runGrants: createRunGrants(),
             runBuilds: createRunBuilds(),
             remoteAccess: createRemoteAccess({
-                link,
+                link: remoteLinkByCard(cards, link, phoneLink),
                 // On the history volume, so a computer's remoted is let back in after a container restart (remote-keys.ts).
                 keys: fileRemoteKeys(join(historyRoot, "remote-keys"), { movedFrom: RUN_DIR_REMOTE_KEYS }),
                 control: (uplinkId) => remotedControl(socketOf(uplinkId)),

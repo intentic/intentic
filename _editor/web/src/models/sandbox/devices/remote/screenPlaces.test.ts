@@ -1,8 +1,10 @@
 // Where a computer's screen goes besides its full page: one tab per computer beside the section, a window shaped like its
 // monitor, and the note that hands it back from that window.
 import "@intentic/testing/dom";
+import { unstubbed } from "@intentic/testing";
 
-const { onScreenHome, openScreenBeside, openScreenWindow, SCREEN_SIDE_VIEW } = await import("./screenPlaces");
+const { onScreenHome, openScreenBeside, openScreenWindow, SCREEN_SIDE_VIEW, ScreenAtSchema, screenPageOf } = await import("./screenPlaces");
+const { phoneScreenRoute, screenRoute } = await import("../deviceLinks");
 const { closeAllTabs, sideDocked, useSidePanel } = await import("../../../../workbench/side/sideTabs");
 const { activeSandboxId } = await import("../../../../app/storage/activeSandbox");
 
@@ -67,6 +69,18 @@ it("moves a computer into a window of its own, taking its tab from beside the se
         expect(asked).toHaveLength(1);
         expect(focus).toHaveBeenCalledTimes(2);
     });
+});
+
+it("keeps a phone's screen a phone's in its window, and takes it back to the phone's own page", () => {
+    activeSandboxId.value = `sb-1`;
+    const pixel = { machine: `pixel`, device: `pixel`, name: `pixel`, form: `phone` } as const;
+    withOpen(unstubbed<Window>(`window`, { closed: false, focus: () => undefined }), (asked) => {
+        expect(openScreenWindow(pixel, { width: 1080, height: 2400 })).toBe(true);
+        const address = new URL(String(asked[0]?.[0]), window.location.href);
+        expect(ScreenAtSchema.parse(Object.fromEntries(address.searchParams))).toEqual(pixel);
+    });
+    expect(screenPageOf(pixel)).toEqual(phoneScreenRoute(`pixel`));
+    expect(screenPageOf(ROG)).toEqual(screenRoute(`rog`, `rog`));
 });
 
 it("leaves the screen where it is when the browser refuses the window", () => {

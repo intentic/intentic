@@ -27,7 +27,13 @@ local?: boolean,
  * `media`: the browser's own jitter buffer and decoder show them, NACK and PLI repair them, and castd's
  * bitrate follows the track's congestion control. Only in a hello on the peer; absent, video is on `media`.
  */
-track?: boolean, } | { "type": "cursor", cursor: MediaCursor, } | { "type": "pointer", x: number, y: number, } | { "type": "clipboard", content: ClipboardContent, } | { "type": "stats", rttMs: number, targetKbps: number, fps: number, queueMs: number, } | { "type": "pong", t: number, } | { "type": "error", message: string, } | { "type": "rtcAnswer", sdp: string, } | { "type": "rtcClosed", reason: string, };
+track?: boolean, 
+/**
+ * These pictures are stills, a few a second, because nobody at the phone approved Android's live sharing yet. A
+ * viewer that drives asks for it with the `ScreenShare` key and answers Android's question in the picture. Only
+ * a connected phone says it (2026-12-27).
+ */
+stills?: boolean, } | { "type": "cursor", cursor: MediaCursor, } | { "type": "pointer", x: number, y: number, } | { "type": "clipboard", content: ClipboardContent, } | { "type": "stats", rttMs: number, targetKbps: number, fps: number, queueMs: number, } | { "type": "pong", t: number, } | { "type": "standby", cause: StandbyCause, } | { "type": "error", message: string, } | { "type": "rtcAnswer", sdp: string, } | { "type": "rtcClosed", reason: string, };
 
 /**
  * What the editor sends on a browser view socket, each a JSON text message. Nothing that drives the page is sent
@@ -160,6 +166,11 @@ export type SelectEntry = { label: string, disabled: boolean, };
  * chosen, and where it opens, in the picture's pixels.
  */
 export type SelectMenu = { options: Array<SelectEntry>, selected: number, rect: PictureRect, };
+
+/**
+ * Why a phone has no picture to send.
+ */
+export type StandbyCause = "screen-off" | "approval";
 
 /**
  * What the browser sends on a terminal socket, each a JSON text message.

@@ -3219,6 +3219,14 @@
                     "hint": "Die Benachrichtigungen jeder App, einschließlich Einmalcodes und Nachrichten.",
                     "label": "Benachrichtigungen lesen"
                 },
+                "remoteControl": {
+                    "hint": "Aus dieser Ansicht bedient eine Person dieses Telefon. Die App aus Google Play kann das nicht.",
+                    "label": "Personen tippen und schreiben lassen"
+                },
+                "remoteView": {
+                    "hint": "Eine Person im Editor dieser Sandbox, nie ein Agent, sieht den Bildschirm dieses Telefons live. Ein Hinweis auf dem Telefon sagt es.",
+                    "label": "Personen den Bildschirm sehen lassen"
+                },
                 "screen": {
                     "label": "Den Bildschirm sehen"
                 },
@@ -14509,7 +14517,18 @@
             "bringBack": "Zurückholen",
             "bringBackNote": "Ins Hauptfenster",
             "windowBlocked": "Der Browser hat das neue Fenster blockiert. Erlaube Pop-ups für diese Seite und versuche es erneut.",
-            "controls": "Bedienelemente einblenden"
+            "controls": "Bedienelemente einblenden",
+            "screenOff": "Bildschirm aus",
+            "screenOffLine": "Der Bildschirm von {name} ist aus",
+            "wake": "Aufwecken",
+            "needsApproval": "Auf dem Telefon antworten",
+            "needsApprovalLine": "{name} fragt, ob es seinen Bildschirm teilen soll. Antworte dort.",
+            "smooth": "Flüssiges Video",
+            "smoothNote": "Das Telefon fragt zuerst",
+            "phoneBack": "Zurück",
+            "phoneHome": "Startbildschirm",
+            "phoneRecents": "Letzte Apps",
+            "phoneKeyboardField": "Tastatur für das Telefon"
         },
         "skillPage": {
             "used": "Genutzt",
@@ -19165,6 +19184,10 @@
         "signedIn": {
             "title": "Dieses Telefon bleibt angemeldet",
             "note": "{manager} verwaltet es und erreicht es über diese App. Freigeben kann es {manager} in der eigenen Sandbox, und hier jeder, der den Wiederherstellungscode hat."
+        },
+        "screen": {
+            "off": "Den Bildschirm dieses Telefons zu sehen ist ausgeschaltet",
+            "allow": "Einstellungen öffnen"
         }
     }
 }

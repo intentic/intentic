@@ -17,6 +17,7 @@ flowchart LR
     machine -->|"outbound WebSocket<br/>device tools"| daemon["Sandbox daemon"]
     machine -->|"Mutagen over SSH tunnel<br/>folder and ports"| daemon
     remoted -->|"outbound WebSocket, yamux<br/>screens, terminals, sound, cameras"| netd["Sandbox netd"]
+    android -->|"outbound WebSocket, yamux<br/>its screen, while somebody watches"| netd
     webext -->|"outbound WebSocket<br/>page tools"| daemon
     acp -->|"HTTPS, control token<br/>agent turns"| daemon
     android -->|"outbound WebSocket, JSON-RPC<br/>phone tools"| daemon
@@ -29,7 +30,7 @@ flowchart LR
 | [keyring](keyring) | `intentic-keyring`: the password vault beside the machine, typing and releasing secrets for a sandbox without its agent holding them. |
 | [acp-bridge](acp-bridge) | `intentic-acp`: drive sandbox agents from Zed, JetBrains or any ACP editor. |
 | [webext](webext) | Chrome extension letting the agent work in the user's signed-in browser. |
-| [android](android) | Intentic Device: the Android app letting the agent work on the user's phone or Wear OS watch. Its phone side is a library (`android/device`) that the editor's store app carries too. A Gradle project, outside the pnpm workspace. |
+| [android](android) | Intentic Device: the Android app letting the agent work on the user's phone or Wear OS watch, and people see and use the phone's screen in the editor. Its phone side is a library (`android/device`) that the editor's store app carries too. A Gradle project, outside the pnpm workspace. |
 | [browser](browser) | Drives a separate Chromium profile over CDP for the machine. |
 | [desktop-automation](desktop-automation) | Screen capture, pointer, keyboard and windows on Windows and Linux. |
 | [local-agent](local-agent) | State directory, login autostart and pidfiles for on-device CLIs. |

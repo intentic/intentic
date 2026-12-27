@@ -17,7 +17,7 @@ class ProjectionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val data = intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_DATA, Intent::class.java) }
-        val notification = Graph.notifier.screenSharing()
+        val notification = Graph.notifier.screen(Graph.watched)
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(Notifier.ID_SCREEN, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         } else {

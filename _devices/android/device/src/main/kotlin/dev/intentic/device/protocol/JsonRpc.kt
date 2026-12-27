@@ -27,6 +27,9 @@ interface PhoneHandler {
 
     /** `{epoch?, after}` in, `{epoch, signals, more}` out. */
     fun signals(params: JSONObject): JSONObject
+
+    /** `{device, uplinkToken, mediaKey}` in: the phone's screen is up for a person's view when this answers what may be seen and done. */
+    fun remoteStart(params: JSONObject): JSONObject
 }
 
 /**
@@ -65,6 +68,7 @@ class JsonRpcPeer(private val handler: PhoneHandler) {
                 PhoneWire.Method.SET_SCOPES -> handler.setScopes(paramsOf(request, "setScopes takes an object with the owner's switches"))
                 PhoneWire.Method.SET_RULES -> handler.setRules(paramsOf(request, "setRules takes an object with the whole policy"))
                 PhoneWire.Method.SIGNALS -> handler.signals(paramsOf(request, "signals takes an object with the last one kept, as `after`"))
+                PhoneWire.Method.REMOTE_START -> handler.remoteStart(paramsOf(request, "remoteStart takes an object with the uplink to dial"))
                 else -> handler.mcp(if (request.has("params")) request.opt("params") else JSONObject.NULL)
             }
             success(id, result)

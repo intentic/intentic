@@ -20,7 +20,8 @@ pub const DEVICE_TERMINAL_PATH: str = "/system/device-terminal"
 /// Where a connected computer's `intentic-remoted` dials the sandbox: a WebSocket upgrade carrying
 /// `authorization: Bearer <uplink token>` and [`DEVICE_HEADER`], whose binary messages then carry one yamux session.
 /// netd opens a stream per viewer and per call of the daemon's, each one HTTP/1.1 connection remoted serves; remoted
-/// opens none. netd takes it on any listener and from the tunnel, only for a token the daemon registered for that
+/// opens none. A connected phone's app dials it the same way and serves its screen as remoted does (2026-12-27).
+/// netd takes it on any listener and from the tunnel, only for a token the daemon registered for that
 /// device, and the newest uplink of a device replaces the one before it.
 pub const DEVICE_UPLINK_PATH: str = "/system/device-uplink"
 

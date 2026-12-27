@@ -1,6 +1,6 @@
-<!-- A computer's screen in a tab of the side panel (screenPlaces.ts SCREEN_SIDE_VIEW), beside whichever section the rail
+<!-- A computer's screen, or a phone's, in a tab of the side panel (screenPlaces.ts SCREEN_SIDE_VIEW), beside whichever section the rail
      picks: the same live screen and toolbar as its full page, narrower. The panel's own bar names it and holds "Open in
-     Devices"; the toolbar adds the move to a window of its own. Out of sight behind another tab the computer stops
+     Devices" (a phone's, in Phones); the toolbar adds the move to a window of its own. Out of sight behind another tab the computer stops
      sending, and while its full page is open in the section (the tab steps aside then) no stream is held here at all. -->
 <script setup lang="ts">
 import { computed } from "vue";
@@ -11,7 +11,7 @@ import { openScreenBeside, openScreenWindow, SCREEN_SIDE_VIEW, ScreenAtSchema, t
 import { useDevices } from "../../../../models/sandbox/devices/useDevices";
 import { sideTabId, type SideInput } from "../../../../workbench/side/sideTabs";
 import { drawnSideTab, shownSideTabs } from "../../../../workbench/side/sideViews";
-import DeviceScreen from "./DeviceScreen.vue";
+import DeviceScreen from "../../../../parts/device-screen/DeviceScreen.vue";
 
 // The side panel's contract for every body.
 const { input } = defineProps<{ input: SideInput; jump?: LineJump }>();
@@ -55,6 +55,7 @@ const moves = computed<ScreenMoves>(() => ({
         place="beside"
         :device="at.device"
         :name="name"
+        :form="at.form"
         :monitors="monitors"
         :screen-reason="status.data.value?.screenReason"
         :visible="visible"

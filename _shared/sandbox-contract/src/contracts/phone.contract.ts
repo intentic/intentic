@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
+import { RemoteStartInputSchema, RemoteStartResultSchema } from "../schemas/device-remote.js";
 import { PhoneFactsSchema, PhoneScopesSchema } from "../schemas/phone.js";
 import { PhonePolicySchema, PhoneSignalsAskSchema, PhoneSignalsBatchSchema } from "../schemas/phone-rules.js";
 import { OkSchema } from "../schemas/shared.js";
@@ -25,4 +26,8 @@ export const phoneContract = {
     // What happened since the last signal the daemon kept. Asked on connect and whenever the phone says it has some
     // (PHONE_SIGNALS_READY), so the phone still only answers; asking also tells it which ones it may forget.
     signals: oc.input(PhoneSignalsAskSchema).output(PhoneSignalsBatchSchema),
+    // A person opens the phone's screen: the app dials `/system/device-uplink` as a computer's remoted does and serves
+    // the picture there itself (schemas/device-remote.ts has the input and the answer). Asked only of an app that lists
+    // `remote` in its facts' features; refused while the card's `remoteView` is off or the phone is paused.
+    remoteStart: oc.input(RemoteStartInputSchema).output(RemoteStartResultSchema),
 };

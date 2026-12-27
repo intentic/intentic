@@ -16,7 +16,7 @@ test "a media socket speaks json both ends can read" {
     ]
     for (text, message) in read { assert jsonx.decode<BrowserMediaClientMessage>(text)? == message }
     assert jsonx.encode(BrowserMediaClientMessage.ReleaseAll) == r#"{"type":"releaseAll"}"#
-    let written: [(BrowserMediaServerMessage, str); 5] = [
+    let written: [(BrowserMediaServerMessage, str); 7] = [
         (
             .Hello {
                 width: 2560,
@@ -28,6 +28,7 @@ test "a media socket speaks json both ends can read" {
                 rtc: .None,
                 local: .None,
                 track: .None,
+                stills: .None,
             },
             r#"{"type":"hello","width":2560,"height":1600,"scale":2.0,"codec":"avc1.42c033","audio":{"codec":"opus","sampleRate":48000,"channels":2},"readOnly":false}"#,
         ),
@@ -42,6 +43,7 @@ test "a media socket speaks json both ends can read" {
                 rtc: .None,
                 local: .Some(true),
                 track: .None,
+                stills: .None,
             },
             r#"{"type":"hello","width":1280,"height":880,"scale":1.0,"codec":"avc1.640028","readOnly":false,"local":true}"#,
         ),
@@ -57,6 +59,7 @@ test "a media socket speaks json both ends can read" {
                 rtc: .Some(true),
                 local: .None,
                 track: .Some(true),
+                stills: .None,
             },
             r#"{"type":"hello","width":1920,"height":1080,"scale":1.0,"codec":"avc1.42c028","readOnly":true,"rtc":true,"track":true}"#,
         ),
@@ -65,6 +68,8 @@ test "a media socket speaks json both ends can read" {
             .Cursor { cursor: MediaCursor { css: .Some("pointer"), png: .None, hot_x: .None, hot_y: .None } },
             r#"{"type":"cursor","cursor":{"css":"pointer"}}"#,
         ),
+        (.Standby { cause: .ScreenOff }, r#"{"type":"standby","cause":"screen-off"}"#),
+        (.Standby { cause: .Approval }, r#"{"type":"standby","cause":"approval"}"#),
     ]
     for (message, text) in written {
         assert jsonx.encode(message) == text
@@ -109,6 +114,7 @@ test "a media peer is signalled in json both ends can read" {
         rtc: .Some(true),
         local: .None,
         track: .None,
+        stills: .None,
     }
 }
 

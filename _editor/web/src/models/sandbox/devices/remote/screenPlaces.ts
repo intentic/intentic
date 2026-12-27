@@ -1,21 +1,28 @@
+import type { RouteLocationRaw } from "vue-router";
 import { z } from "zod";
 import { desktopApp } from "../../../../app/environments/desktop";
 import { activeSandboxId } from "../../../../app/storage/activeSandbox";
 import { segmentOf } from "../../../../lib/routes/links";
+import { phoneScreenRoute, screenRoute } from "../deviceLinks";
 import { closeTabs, openBeside, type SideInput, sideDocked, tabsOfView } from "../../../../workbench/side/sideTabs";
 import { centred, popupFeatures, rememberedFrame } from "../../../../workbench/window/floating";
 
-// WHERE A COMPUTER'S SCREEN CAN BE SHOWN BESIDES ITS FULL PAGE IN DEVICES: a tab of the side panel, which stays beside
+// WHERE A COMPUTER'S SCREEN, OR A PHONE'S, CAN BE SHOWN BESIDES ITS FULL PAGE: a tab of the side panel, which stays beside
 // whichever section the rail picks (the screen watched while the reader works elsewhere), and a window of its own (on a
-// second monitor, say). Both carry the same four facts, so a screen moved from one place to the next opens on the same
+// second monitor, say). Both carry the same facts, so a screen moved from one place to the next opens on the same
 // computer and monitor.
 
 /** The side view a computer's screen is drawn in beside a section (SideDeviceScreen.vue, registered in coreSideViews.ts). */
 export const SCREEN_SIDE_VIEW = `device-screen`;
 
+/** Whose screen it is, where that decides how it is used and which page is its own. */
+export type ScreenForm = `computer` | `phone`;
+
 export const ScreenAtSchema = z.object({
-    // The machine's key on the Devices view, for its page and "Open in Devices".
+    // The machine's key on the Devices view, for its page and "Open in Devices"; a phone's own connection.
     machine: z.string().min(1),
+    // Absent is a computer, as in every tab and address kept from before a phone had a screen here.
+    form: z.literal(`phone`).optional(),
     // The connection whose screen it is (`rog`).
     device: z.string().min(1),
     // The computer, as its page names it: the tab and the window wear it before the device list is read.
@@ -36,10 +43,28 @@ export interface ScreenMoves {
 }
 
 // Left out rather than stored empty, so one screen is one tab however it was opened.
-const screenSideInput = (at: ScreenAt): SideInput => {
-    const { monitor, ...rest } = at;
-    return monitor === undefined ? rest : { ...rest, monitor };
-};
+const screenSideInput = ({ machine, device, name, form, monitor }: ScreenAt): SideInput =>
+    Object.fromEntries(Object.entries({ machine, device, name, form, monitor }).flatMap(([field, value]) => (value === undefined ? [] : [[field, value]])));
+
+/** The screen's full page: a computer's in Devices, a phone's on its own page. */
+export const screenPageOf = (at: ScreenAt): RouteLocationRaw =>
+    at.form === `phone` ? phoneScreenRoute(at.device) : screenRoute(at.machine, at.device, at.monitor);
+
+/** The moves a full page offers: beside the section or into a window of its own, the page then left through `leave`. */
+export const movesFromPage = (at: () => ScreenAt, size: () => Size | undefined, leave: () => void): ScreenMoves => ({
+    beside: () => {
+        if (openScreenBeside(at())) {
+            leave();
+        }
+    },
+    window: () => {
+        const opened = openScreenWindow(at(), size());
+        if (opened) {
+            leave();
+        }
+        return opened;
+    },
+});
 
 /**
  * Opens the screen as a tab beside the section, in place of a tab already showing that computer (on another monitor,
@@ -61,8 +86,9 @@ const leaveBeside = (device: string): void =>
 
 // --- A window of its own -------------------------------------------------------------------------------------------
 
-// The toolbar over the picture, in CSS pixels: what the window adds to the picture's own height.
+// The toolbar over the picture, and a phone's keys under it, in CSS pixels: what the window adds to the picture's own height.
 const BAR = 41;
+const barsOf = (at: ScreenAt): number => (at.form === `phone` ? 2 * BAR : BAR);
 // How much of the screen the window opens on a new window takes at most.
 const ROOM = 0.8;
 // A window for a computer whose monitor is not known yet: a laptop's screen.
@@ -76,13 +102,13 @@ export interface Size {
 
 /**
  * The size a screen's window opens at, in CSS pixels: the monitor's proportions as large as fit in most of the screen it
- * opens on, with the toolbar over it, so the picture fills it with no bars at its sides. Pure, for the suite.
+ * opens on, with its bars, so the picture fills it with no bars at its sides. Pure, for the suite.
  */
-const screenWindowSize = (monitor: Size | undefined, room: Size): Size => {
+const screenWindowSize = (monitor: Size | undefined, room: Size, bars: number): Size => {
     const most = { width: room.width * ROOM, height: room.height * ROOM };
     const ratio = monitor === undefined || monitor.width <= 0 || monitor.height <= 0 ? FALLBACK.width / FALLBACK.height : monitor.width / monitor.height;
-    const width = Math.min(most.width, (most.height - BAR) * ratio);
-    return { width: Math.round(width), height: Math.round(width / ratio + BAR) };
+    const width = Math.min(most.width, (most.height - bars) * ratio);
+    return { width: Math.round(width), height: Math.round(width / ratio + bars) };
 };
 
 /** Where a computer's screen window was left, kept per computer: on a second monitor, it opens there again. */
@@ -136,7 +162,7 @@ export const openScreenWindow = (at: ScreenAt, monitor?: Size): boolean => {
         leaveBeside(at.device);
         return true;
     }
-    const frame = rememberedFrame(screenFrameKey(at.device)) ?? centred(screenWindowSize(monitor, { width: window.screen.availWidth, height: window.screen.availHeight }));
+    const frame = rememberedFrame(screenFrameKey(at.device)) ?? centred(screenWindowSize(monitor, { width: window.screen.availWidth, height: window.screen.availHeight }, barsOf(at)));
     const win = window.open(openingAddress(at, sandbox), windowName(at.device), popupFeatures(frame));
     if (desktopApp() !== undefined) {
         // The app answers with a window of its own and hands the page null, as a blocker would.

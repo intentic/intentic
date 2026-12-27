@@ -1,6 +1,6 @@
 import type { Tip, Tone } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
-import type { MediaStats } from "../../../../models/browsers/media/frameBook";
+import type { MediaStats } from "../../models/browsers/media/frameBook";
 import type { ScreenStatus } from "./useDeviceScreen";
 
 // THE CONNECTION, IN ONE GLANCE: whether the picture comes straight from the computer (a peer connection) or through
@@ -26,7 +26,13 @@ const statsLine = (stats: MediaStats | undefined): string | undefined => {
     return parts.filter((part) => part !== undefined).join(` · `);
 };
 
-export const screenBadge = (status: ScreenStatus, carrier: `socket` | `peer`, stats: MediaStats | undefined): ScreenBadge => {
+export interface ScreenCarriage {
+    readonly carrier: `socket` | `peer`;
+    // The device offers a peer connection at all: one that does not (a phone) was never going to be direct.
+    readonly peers: boolean;
+}
+
+export const screenBadge = (status: ScreenStatus, { carrier, peers }: ScreenCarriage, stats: MediaStats | undefined): ScreenBadge => {
     if (status.kind === `live`) {
         const direct = carrier === `peer`;
         const detail = statsLine(stats);
@@ -36,7 +42,7 @@ export const screenBadge = (status: ScreenStatus, carrier: `socket` | `peer`, st
             detail,
             tip: {
                 title: direct ? t(`sandbox.deviceScreen.directTitle`) : t(`sandbox.deviceScreen.relayedTitle`),
-                note: direct ? t(`sandbox.deviceScreen.directNote`) : t(`sandbox.deviceScreen.relayedNote`),
+                note: direct ? t(`sandbox.deviceScreen.directNote`) : peers ? t(`sandbox.deviceScreen.relayedNote`) : undefined,
             },
         };
     }
@@ -46,6 +52,10 @@ export const screenBadge = (status: ScreenStatus, carrier: `socket` | `peer`, st
     if (status.kind === `waiting`) {
         const label = t(`sandbox.deviceScreen.noScreen`);
         return { tone: `warning`, label, detail: undefined, tip: { title: label, note: status.reason } };
+    }
+    if (status.kind === `standby`) {
+        const label = status.cause === `screen-off` ? t(`sandbox.deviceScreen.screenOff`) : t(`sandbox.deviceScreen.needsApproval`);
+        return { tone: status.cause === `screen-off` ? `neutral` : `warning`, label, detail: undefined, tip: { title: label } };
     }
     const label = status.kind === `reconnecting` ? t(`sandbox.deviceScreen.reconnecting`) : t(`sandbox.deviceScreen.connecting`);
     return { tone: `warning`, label, detail: undefined, tip: { title: label } };

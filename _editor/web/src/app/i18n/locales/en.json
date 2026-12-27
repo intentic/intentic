@@ -3219,6 +3219,14 @@
                     "hint": "Every app's notifications, including one-time codes and messages.",
                     "label": "Read notifications"
                 },
+                "remoteControl": {
+                    "hint": "From that view, a person uses this phone. The app from Google Play cannot do this.",
+                    "label": "Let people tap and type"
+                },
+                "remoteView": {
+                    "hint": "A person in this sandbox's editor, never an agent, watches this phone's screen live. A notice on the phone says so.",
+                    "label": "Let people see the screen"
+                },
                 "screen": {
                     "label": "See the screen"
                 },
@@ -14509,7 +14517,18 @@
             "bringBack": "Bring back",
             "bringBackNote": "Into the main window",
             "windowBlocked": "The browser blocked the new window. Allow pop-ups for this site, then try again.",
-            "controls": "Show controls"
+            "controls": "Show controls",
+            "screenOff": "Screen off",
+            "screenOffLine": "{name}’s screen is off",
+            "wake": "Wake",
+            "needsApproval": "Answer on the phone",
+            "needsApprovalLine": "{name} is asking whether to share its screen. Answer there.",
+            "smooth": "Smooth video",
+            "smoothNote": "The phone asks first",
+            "phoneBack": "Back",
+            "phoneHome": "Home",
+            "phoneRecents": "Recent apps",
+            "phoneKeyboardField": "Keyboard for the phone"
         },
         "skillPage": {
             "used": "Used",
@@ -19165,6 +19184,10 @@
         "signedIn": {
             "title": "This phone stays signed in",
             "note": "{manager} manages it and reaches it through this app. They can release it from their sandbox, and anyone with its recovery code can release it here."
+        },
+        "screen": {
+            "off": "Seeing this phone’s screen is off",
+            "allow": "Open its settings"
         }
     }
 }

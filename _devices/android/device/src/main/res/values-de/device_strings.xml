@@ -30,6 +30,7 @@
     <string name="device_notices_why">Sie zeigen dir, wann er verbunden ist.</string>
     <string name="device_turn_on">Einschalten</string>
     <string name="device_sharing">Dein Agent kann deinen Bildschirm sehen</string>
+    <string name="device_watched">Deine Sandbox sieht den Bildschirm</string>
     <string name="device_stop_sharing">Freigabe beenden</string>
     <string name="device_asks_look">Dein Agent möchte %1$s ansehen</string>
     <string name="device_asks_act">Dein Agent möchte %1$s bedienen</string>
@@ -45,6 +46,7 @@
     <string name="device_may_apps">Apps und Links öffnen</string>
     <string name="device_may_debug">Apps installieren und debuggen</string>
     <string name="device_may_destructive">Folgenschwere Aktionen</string>
+    <string name="device_people">Was Personen in deiner Sandbox dürfen</string>
     <string name="device_confirm">Fragt dich vor dem Handeln</string>
     <string name="device_confirm_sensitive">Bei Passwörtern, Zahlungen und Löschen</string>
     <string name="device_confirm_always">Jedes Mal</string>
@@ -142,7 +144,7 @@
     <string name="device_channel_asks">Anfragen deines Agenten</string>
     <string name="device_channel_asks_hint">Wenn dein Agent den Bildschirm sehen, etwas öffnen oder eine App benutzen möchte. Nichts passiert, bis du tippst.</string>
     <string name="device_channel_screen">Bildschirmfreigabe</string>
-    <string name="device_channel_screen_hint">Sichtbar, solange dein Agent deinen Bildschirm sehen kann.</string>
+    <string name="device_channel_screen_hint">Sichtbar, solange dein Agent oder jemand in deiner Sandbox deinen Bildschirm sehen kann.</string>
     <string name="device_link_paused">Dein Agent ist pausiert</string>
     <string name="device_link_connected">Dein Agent ist verbunden</string>
     <string name="device_link_waiting">Warten auf deine Sandbox</string>
@@ -152,8 +154,10 @@
     <string name="device_pause">Pausieren</string>
     <string name="device_resume">Fortsetzen</string>
     <string name="device_ask_screen">Dein Agent möchte den Bildschirm sehen</string>
+    <string name="device_ask_watch">Deine Sandbox möchte den Bildschirm sehen</string>
     <string name="device_ask_screen_text">Tippe, um zu wählen, was Android teilt. Vorher wird nichts geteilt.</string>
     <string name="device_sharing_text">Nur Screenshots, wenn er danach fragt.</string>
+    <string name="device_watched_text">Du kannst es hier jederzeit beenden.</string>
     <string name="device_ask_open">Dein Agent möchte %1$s öffnen</string>
     <string name="device_ask_open_text">Tippe, um es zu öffnen.</string>
     <!-- What a call of the agent's was, by its tool (ui/Did.kt) -->

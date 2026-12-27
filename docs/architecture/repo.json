@@ -515,7 +515,8 @@
             "name": "Phone & watch",
             "oneLiner": "Follow, answer and approve from your pocket.",
             "tasks": [
-                "phone-setup"
+                "phone-setup",
+                "phone-screen"
             ],
             "packages": [
                 "_editor/mobile-core",

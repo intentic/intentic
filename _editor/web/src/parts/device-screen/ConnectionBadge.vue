@@ -3,7 +3,7 @@
 <script setup lang="ts">
 import { StatusBadge } from "@intentic/ui";
 import { computed, onBeforeUnmount, onMounted } from "vue";
-import type { MediaPicture } from "../../../../models/browsers/media/mediaPicture";
+import type { MediaPicture } from "../../models/browsers/media/mediaPicture";
 import { screenBadge } from "./screenBadge";
 import type { ScreenStatus } from "./useDeviceScreen";
 
@@ -16,7 +16,7 @@ const { picture, status, compact = false, bare = false } = defineProps<{
     bare?: boolean;
 }>();
 
-const badge = computed(() => screenBadge(status, picture.carrier.value, picture.stats.value));
+const badge = computed(() => screenBadge(status, { carrier: picture.carrier.value, peers: picture.hello.value?.rtc === true }, picture.stats.value));
 // On its way: the spinner, rather than the tone's mark.
 const underway = computed(() => status.kind === `opening` || status.kind === `connecting` || status.kind === `reconnecting`);
 const tip = computed(() =>

@@ -335,6 +335,7 @@ fn State.hello(s: State, c: cast.viewer.Client) -> str {
         rtc: yes(s.rtc),
         local: yes(c.who.local),
         track: yes(c.on_track()),
+        stills: .None,
     })
 }
 

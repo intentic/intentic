@@ -43,11 +43,15 @@ object PhoneWire {
         const val MCP = "mcp"
         const val SET_RULES = "setRules"
         const val SIGNALS = "signals"
-        val ALL = setOf(DESCRIBE, SET_SCOPES, PING, MCP, SET_RULES, SIGNALS)
+        const val REMOTE_START = "remoteStart"
+        val ALL = setOf(DESCRIBE, SET_SCOPES, PING, MCP, SET_RULES, SIGNALS, REMOTE_START)
     }
 
     /** The feature an app lists in its facts when it holds rules and answers `setRules` and `signals`. */
     const val RULES_FEATURE = "rules"
+
+    /** The feature an app lists in its facts when it answers `remoteStart`: a person can see this phone's screen. */
+    const val REMOTE_FEATURE = "remote"
 
     /** The one frame the phone sends unasked: it has signals worth asking for now. A notification, so nothing answers it. */
     val SIGNALS_READY: String = JSONObject().put("jsonrpc", "2.0").put("method", "signals.ready").toString()

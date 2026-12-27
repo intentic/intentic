@@ -39,6 +39,8 @@ export const phoneHandler = peerHandler<PhoneConfig>({
         apps: phone.apps,
         debug: phone.debug,
         destructive: phone.destructive,
+        remoteView: phone.remoteView,
+        remoteControl: phone.remoteControl,
         confirm: phone.confirm,
     }),
 });

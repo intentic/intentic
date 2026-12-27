@@ -1,4 +1,4 @@
-<!-- The phones a reader manages or carries: one phone's rules, the list to pick it from when there are several, or the way in for the phone the page is open on (`/phones/connect`). -->
+<!-- The phones a reader manages or carries: one phone's rules, its screen live (`?screen=live`), the list to pick it from when there are several, or the way in for the phone the page is open on (`/phones/connect`). -->
 <script setup lang="ts">
 import { Await, Notice, Page, PageHeader, Row, RowGroup, RowNote, SkeletonRows, StatusBadge, useDevice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
@@ -8,9 +8,11 @@ import { useRoute } from "vue-router";
 import { here, page } from "../../lib/routes/links";
 import { holdingOf, holdingWords } from "../../models/phone-rules/holding";
 import { usePhones } from "../../models/phone-rules/usePhoneRules";
+import { PHONE_SCREEN_QUERY } from "../../models/sandbox/devices/deviceLinks";
 import { useAccess } from "../../client/sandbox/access/useAccess";
 import ConnectThisPhone from "./ConnectThisPhone.vue";
 import PhonePage from "./PhonePage.vue";
+import PhoneScreenPage from "./PhoneScreenPage.vue";
 
 const t = useT();
 const route = useRoute();
@@ -50,7 +52,8 @@ const rows = computed(() =>
 </script>
 
 <template>
-    <ConnectThisPhone v-if="connecting" />
+    <PhoneScreenPage v-if="named !== undefined && route.query[PHONE_SCREEN_QUERY] !== undefined" :key="named" :phone="named" />
+    <ConnectThisPhone v-else-if="connecting" />
     <Await v-else :of="loaded" :imprint="`phones.${named ?? ``}`">
         <template #fallback>
             <Page>

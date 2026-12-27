@@ -32,13 +32,20 @@ export const PhoneScopesSchema = z.object({
     debug: phoneScope.default("off"),
     // Typing text the command classifier reads as destructive, and acting in an app the person marked sensitive.
     destructive: phoneScope.default("off"),
+    // A PERSON at a screen in this sandbox's editor, never an agent, as on a computer (DeviceScopesSchema's
+    // `remoteView` and `remoteControl`, under the same names): what an agent may do and what a person may do are
+    // different grants, so neither is implied by `screen` or `control`. The phone shows a notice while anyone watches.
+    remoteView: phoneScope.default("off"),
+    // Touching and typing from that view. It takes the direct-download build, like `control`.
+    remoteControl: phoneScope.default("off"),
     // "sensitive" (default) asks on the phone before a password, payment or delete action; "always" before every
     // action; "never" trusts the owner to watch.
     confirm: z.enum(["sensitive", "always", "never"]).default("sensitive"),
 });
 export type PhoneScopes = z.infer<typeof PhoneScopesSchema>;
-// What a phone's card is set to as its user accepts being managed (phone-rules.ts): every switch but debugging, and no question put on
-// the screen of somebody who is not the one to answer it. Whoever manages the phone narrows it on the card afterwards.
+// What a phone's card is set to as its user accepts being managed (phone-rules.ts): every switch an agent has but debugging,
+// and no question put on the screen of somebody who is not the one to answer it. Whoever manages the phone narrows it on the
+// card afterwards. Watching the screen live is not part of what the user accepted, so those two stay off.
 export const MANAGED_PHONE_SWITCHES: PhoneScopes = {
     screen: "on",
     control: "on",
@@ -49,6 +56,8 @@ export const MANAGED_PHONE_SWITCHES: PhoneScopes = {
     // Whoever holds a managed phone could not say no to what is installed on it, so its app refuses this whatever is set.
     debug: "off",
     destructive: "on",
+    remoteView: "off",
+    remoteControl: "off",
     confirm: "never",
 };
 // And what it goes back to once it is its user's own again: a card as it is first added.

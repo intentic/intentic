@@ -1,0 +1,158 @@
+package dev.intentic.device.remote
+
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.view.Surface
+import java.io.IOException
+import java.nio.ByteBuffer
+
+/**
+ * The phone's own H.264 encoder: what is drawn on [surface] comes out as Annex B pictures, each keyframe with the
+ * parameter sets a decoder starts from. Everything it tells comes on [handler]'s thread.
+ */
+internal class ScreenEncoder(val width: Int, val height: Int, bitsPerSecond: Int, handler: Handler, private val listener: Listener) {
+    interface Listener {
+        /** The stream's codec string, before its first picture. */
+        fun began(codec: String)
+
+        fun encoded(picture: Picture)
+
+        fun broke(why: Exception)
+    }
+
+    private val codec: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+    private var parameterSets = ByteArray(0)
+    private var closed = false
+
+    /** What to draw the screen on. */
+    val surface: Surface
+
+    init {
+        try {
+            codec.setCallback(Output(), handler)
+            codec.configure(format(bitsPerSecond), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            surface = codec.createInputSurface()
+            codec.start()
+        } catch (error: RuntimeException) {
+            codec.release()
+            throw IOException("this phone cannot encode $width by $height", error)
+        }
+    }
+
+    fun keyframe() = set(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+
+    fun aimFor(bitsPerSecond: Int) = set(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bitsPerSecond)
+
+    fun close() {
+        closed = true
+        try {
+            codec.stop()
+        } catch (ignored: IllegalStateException) {
+            // It broke first; releasing it is what is left to do.
+        }
+        codec.release()
+        surface.release()
+    }
+
+    private fun set(parameter: String, value: Int) {
+        if (!closed) {
+            try {
+                codec.setParameters(Bundle().apply { putInt(parameter, value) })
+            } catch (ignored: IllegalStateException) {
+                // It broke, which its callback says.
+            }
+        }
+    }
+
+    private fun format(bitsPerSecond: Int): MediaFormat =
+        MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitsPerSecond)
+            setInteger(MediaFormat.KEY_FRAME_RATE, 60)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, KEYFRAME_EVERY_S)
+            // A screen that stopped changing is encoded a few times more, which sharpens what the last change left rough.
+            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, SETTLE_US)
+            setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+            setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+            setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
+            setInteger(MediaFormat.KEY_LATENCY, 1)
+            if (Build.VERSION.SDK_INT >= 29) {
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+            }
+        }
+
+    private inner class Output : MediaCodec.Callback() {
+        override fun onInputBufferAvailable(codec: MediaCodec, index: Int) = Unit
+
+        override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+            val sets = listOfNotNull(format.getByteBuffer("csd-0"), format.getByteBuffer("csd-1")).map(::bytesOf)
+            if (closed || sets.isEmpty()) {
+                return
+            }
+            parameterSets = sets.reduce(ByteArray::plus)
+            listener.began(AnnexB.codecOf(parameterSets) ?: return listener.broke(IOException("the encoder named no profile")))
+        }
+
+        override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+            if (closed) {
+                return
+            }
+            // The parameter sets alone, which the format above already carried.
+            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
+                val picture = codec.getOutputBuffer(index)?.let { buffer ->
+                    buffer.position(info.offset).limit(info.offset + info.size)
+                    bytesOf(buffer)
+                }
+                if (picture != null) {
+                    val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+                    listener.encoded(Picture(if (key && !AnnexB.startsWithParameters(picture)) parameterSets + picture else picture, key))
+                }
+            }
+            codec.releaseOutputBuffer(index, false)
+        }
+
+        override fun onError(codec: MediaCodec, error: MediaCodec.CodecException) {
+            if (!closed) {
+                listener.broke(error)
+            }
+        }
+    }
+
+    private fun bytesOf(buffer: ByteBuffer): ByteArray = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
+
+    private companion object {
+        const val KEYFRAME_EVERY_S = 10
+        const val SETTLE_US = 100_000L
+    }
+}
+
+/** What is read of an H.264 stream in Annex B form: NAL units, each after a start code. */
+internal object AnnexB {
+    private const val SEQUENCE_PARAMETERS = 7
+
+    /** `avc1.PPCCLL`, the profile, constraints and level of the sequence parameters in [stream], or null without any. */
+    fun codecOf(stream: ByteArray): String? {
+        val at = unit(stream, SEQUENCE_PARAMETERS) ?: return null
+        return if (at + 3 < stream.size) "avc1." + (1..3).joinToString("") { "%02x".format(stream[at + it]) } else null
+    }
+
+    fun startsWithParameters(stream: ByteArray): Boolean = unit(stream, SEQUENCE_PARAMETERS, most = 1) != null
+
+    /** Where the first unit of [type] starts, looking at no more than [most] units. */
+    private fun unit(stream: ByteArray, type: Int, most: Int = Int.MAX_VALUE): Int? {
+        var seen = 0
+        for (at in 0 until stream.size - 3) {
+            if (stream[at].toInt() == 0 && stream[at + 1].toInt() == 0 && stream[at + 2].toInt() == 1) {
+                if (stream[at + 3].toInt() and 0x1f == type) return at + 3
+                seen += 1
+                if (seen >= most) return null
+            }
+        }
+        return null
+    }
+}

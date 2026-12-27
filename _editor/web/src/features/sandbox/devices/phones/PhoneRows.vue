@@ -3,7 +3,8 @@
 import { BrandMark, type IconName, Notice, Row, RowGroup, StatusBadge, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { capabilityRoute } from "../../../../models/sandbox/devices/deviceLinks";
+import { capabilityRoute, phoneScreenRoute } from "../../../../models/sandbox/devices/deviceLinks";
+import { phonesShown } from "../../../../models/sandbox/devices/remote/usePhoneScreen";
 import { PHONE_DOOR, usePeerConnect } from "../../../../models/sandbox/devices/usePeerConnect";
 import { here, page } from "../../../../lib/routes/links";
 import { usePhoneDoors } from "../../../../models/phone-rules/usePhoneRules";
@@ -19,6 +20,8 @@ const rows = computed(() => peers.value.map(phoneRowOf));
 // The phones with rules of their own to open, and how many requests for more time wait on each.
 const phones = usePhoneDoors();
 const ruled = computed(() => new Map(phones.value.map((phone) => [phone.phone, phone.asks.length])));
+// The phones whose card lets people see their screen, which is opened from the phone's own page otherwise.
+const shown = phonesShown();
 // A finger gets the whole row for one place: the phone's rules, or its connection while it holds none.
 const placeOf = (row: PhoneRow): string => (ruled.value.has(row.id) ? here(page.phones(row.id)) : capabilityRoute(row.platform, { edit: row.id }));
 // The phone's own OS mark, as a machine's tile wears its own; a platform drawn by nobody keeps the handset.
@@ -69,6 +72,9 @@ const STATE_GLYPH: Partial<Record<PhoneRow[`state`], IconName>> = { paused: `pau
                 </span>
             </template>
             <template #control>
+                <RouterLink v-if="shown.has(row.id)" :to="phoneScreenRoute(row.id)" class="text-sm text-link hover:underline" data-phone-screen>
+                    {{ t(`sandbox.deviceRemote.screen`) }}
+                </RouterLink>
                 <RouterLink v-if="ruled.has(row.id)" :to="here(page.phones(row.id))" class="text-sm text-link hover:underline" data-phone-rules>
                     {{ ruled.get(row.id) === 0 ? t(`phoneRules.door.title`) : t(`phoneRules.door.asks`, { count: ruled.get(row.id) }, ruled.get(row.id)!) }}
                 </RouterLink>

@@ -1,4 +1,4 @@
-import type { KeyMessage } from "../../../../models/browsers/inputWire";
+import type { KeyMessage } from "../../models/browsers/inputWire";
 
 // A KEYBOARD ON SOMEONE ELSE'S COMPUTER. Every key goes as the physical key it is (`code`) with the name this layout
 // gives it (`key`), pressed and released as the hand does (`down`, `up`), so the far computer's own layout, dead keys,
@@ -57,6 +57,11 @@ export const SEND_KEYS = {
     ],
 } as const satisfies Record<string, readonly RemoteKey[]>;
 export type SendKeysChord = keyof typeof SEND_KEYS;
+
+// A phone's own keys, by the names the DOM gives them (UI Events KeyboardEvent key values), and the one that asks it for
+// Android's live sharing, which no keyboard has.
+export const PHONE_KEYS = { back: `GoBack`, home: `GoHome`, recents: `AppSwitch`, wake: `WakeUp`, share: `ScreenShare` } as const;
+export type PhoneKey = (typeof PHONE_KEYS)[keyof typeof PHONE_KEYS];
 
 // What the person's own browser types itself: a composition under way, a key an input method is holding, or one with
 // no physical key behind it (a phone's on-screen keyboard).

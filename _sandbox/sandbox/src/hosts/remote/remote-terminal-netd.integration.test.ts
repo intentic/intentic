@@ -378,7 +378,7 @@ test.skipIf(!built.runs)(
         };
         const audit: AuditEvent[] = [];
         const remote = createRemoteAccess({
-            link: agent,
+            link: async () => agent,
             keys: fileRemoteKeys(join(runDir, "keys")),
             control: (uplinkId) => remotedControl(socketOf(uplinkId, join(runDir, "devices"))),
             iceServers: async () => [],

@@ -25,6 +25,9 @@ export const HelloSchema = z.object({
     local: maybe(z.boolean()),
     // On the peer only: the pictures after it ride the peer's video track, shown by the browser's own WebRTC video.
     track: maybe(z.boolean()),
+    // A phone's pictures while nobody there approved Android's live sharing: a few stills a second. A viewer who drives
+    // asks for the live ones with the `ScreenShare` key.
+    stills: maybe(z.boolean()),
 });
 export type MediaHello = z.infer<typeof HelloSchema>;
 
@@ -50,6 +53,11 @@ const StatsSchema = z.object({
     queueMs: maybe(z.number()),
 });
 
+// There is no picture now, and why; the next hello ends it. A phone's word: its screen is off, or nobody there approved
+// showing it yet.
+const StandbySchema = z.object({ type: z.literal(`standby`), cause: maybe(z.enum([`screen-off`, `approval`])) });
+export type MediaStandby = z.infer<typeof StandbySchema>;
+
 const PongSchema = z.object({ type: z.literal(`pong`), t: z.number() });
 const ErrorSchema = z.object({ type: z.literal(`error`), message: z.string().catch(``) });
 // The peer connection's signalling (mediaRtc.ts): castd's answer, and its word that the peer is gone or never was.
@@ -62,6 +70,7 @@ const ServerSchema = z.discriminatedUnion(`type`, [
     PointerSchema,
     ClipboardSchema,
     StatsSchema,
+    StandbySchema,
     PongSchema,
     ErrorSchema,
     RtcAnswerSchema,

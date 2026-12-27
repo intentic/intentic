@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -14,7 +16,8 @@ import dev.intentic.device.Graph
 import dev.intentic.device.R
 
 /**
- * Opened by the "Your agent asks to see the screen" notification, only ever by the owner's tap. It shows Android's own
+ * Opened by a notification that asks to share the screen, for the agent or for somebody watching from the sandbox's editor,
+ * only ever by a person's tap. It shows Android's own
  * screen-sharing dialog, where the owner chooses what is shared or says no, and hands an approval to [ProjectionService].
  * It has no content of its own.
  */
@@ -44,7 +47,7 @@ class ScreenConsentActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             try {
-                consent.launch(manager.createScreenCaptureIntent())
+                consent.launch(question(manager))
             } catch (error: ActivityNotFoundException) {
                 // A device with no screen-sharing dialog at all, as a Wear OS watch is.
                 Graph.log.event("This device has no screen-sharing prompt")
@@ -53,4 +56,12 @@ class ScreenConsentActivity : ComponentActivity() {
             }
         }
     }
+
+    // Whoever watches and taps does so on the whole screen, so sharing a single app is not offered for them.
+    private fun question(manager: MediaProjectionManager): Intent =
+        if (Build.VERSION.SDK_INT >= 34 && Graph.watched) {
+            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            manager.createScreenCaptureIntent()
+        }
 }

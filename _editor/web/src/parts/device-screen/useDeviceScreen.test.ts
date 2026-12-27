@@ -4,10 +4,10 @@
 import "@intentic/testing/dom";
 import { unstubbed } from "@intentic/testing";
 import { effectScope, nextTick, ref } from "vue";
-import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
-import type { MediaPicture, MediaPictureOptions } from "../../../../models/browsers/media/mediaPicture";
-import type { MediaOffer } from "../../../../models/browsers/media/mediaMessages";
-import type { RemoteApi, RemoteScreenGrant } from "../../../../models/sandbox/devices/remote/remoteApi";
+import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
+import type { MediaPicture, MediaPictureOptions } from "../../models/browsers/media/mediaPicture";
+import type { MediaOffer } from "../../models/browsers/media/mediaMessages";
+import type { RemoteApi, RemoteScreenGrant } from "../../models/sandbox/devices/remote/remoteApi";
 import { useDeviceScreen } from "./useDeviceScreen";
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -82,6 +82,20 @@ it("opens the screen through the sandbox and offers its path and token to the me
     expect(picture.options().iceServers?.()).toEqual([{ urls: [`stun:stun.example:3478`] }]);
     picture.options().onHello?.({ type: `hello`, width: 1920, height: 1080, scale: 1, codec: `avc1`, readOnly: false });
     expect(screen.status.value).toEqual({ kind: `live` });
+    picture.options().onDrop?.();
+    expect(screen.status.value).toEqual({ kind: `reconnecting` });
+    stop();
+});
+
+it("stands by while a phone's screen is off or waits for a yes there, and is live again with its next hello", async () => {
+    const { screen, picture, stop } = mount(fakeApi().api);
+    await settle();
+    picture.options().onStandby?.({ type: `standby`, cause: `approval` });
+    expect(screen.status.value).toEqual({ kind: `standby`, cause: `approval` });
+    picture.options().onHello?.({ type: `hello`, width: 432, height: 912, scale: 1.1, codec: `avc1`, readOnly: false, stills: true });
+    expect(screen.status.value).toEqual({ kind: `live` });
+    picture.options().onStandby?.({ type: `standby`, cause: `screen-off` });
+    expect(screen.status.value).toEqual({ kind: `standby`, cause: `screen-off` });
     picture.options().onDrop?.();
     expect(screen.status.value).toEqual({ kind: `reconnecting` });
     stop();

@@ -5,7 +5,7 @@ import { type ClipboardOut, stageClipboard } from "./clipboardOut";
 import { blankCursorImage, cursorCss, DOT_CURSOR, saysHidden, supportsImageSetCursor } from "./cursorCss";
 import type { FrameWindow } from "./displayRate";
 import type { MediaStats } from "./frameBook";
-import { type MediaHello, type MediaOffer, type MediaServerMessage, readMediaText } from "./mediaMessages";
+import { type MediaHello, type MediaOffer, type MediaServerMessage, type MediaStandby, readMediaText } from "./mediaMessages";
 import { mediaRtc, type PeerLike } from "./mediaRtc";
 import { type MediaBox, mediaSize } from "./mediaSize";
 import { windowOf } from "./pixelRatio";
@@ -84,6 +84,8 @@ export interface MediaPictureOptions {
     readonly askFresh: () => void;
     // Called as each hello lands, after this view's own state took it.
     readonly onHello?: (hello: MediaHello) => void;
+    // There is no picture to send now, on a socket that stays open; the next hello ends it.
+    readonly onStandby?: (standby: MediaStandby) => void;
     readonly onPicture?: () => void;
     readonly onDrop?: () => void;
     // Whether the edge in front of the sandbox declared WebTransport (the socket may ride its session), and whether a
@@ -192,6 +194,7 @@ const textReader =
         readonly size: ReturnType<typeof mediaSize>;
         readonly clipboard: ClipboardOut;
         readonly onHello: ((hello: MediaHello) => void) | undefined;
+        readonly onStandby: ((standby: MediaStandby) => void) | undefined;
         readonly signalled: (message: MediaServerMessage | undefined) => void;
         readonly track: VideoTrack;
     }) =>
@@ -209,6 +212,9 @@ const textReader =
             parts.sound.hello(message.audio, message.local);
             parts.size.fresh();
             parts.onHello?.(message);
+        } else if (message?.type === `standby`) {
+            refs.pictured.value = false;
+            parts.onStandby?.(message);
         } else if (message?.type === `pointer`) {
             refs.pointer.value = { x: message.x, y: message.y };
         } else if (message?.type === `cursor`) {
@@ -328,6 +334,7 @@ export const mediaPicture = (options: MediaPictureOptions): MediaPicture => {
         size,
         clipboard,
         onHello: options.onHello,
+        onStandby: options.onStandby,
         signalled: (message) => peer.signalled(message),
         track: video,
     });

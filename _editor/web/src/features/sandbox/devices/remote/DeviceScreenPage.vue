@@ -9,9 +9,9 @@ import { useRoute, useRouter } from "vue-router";
 import { remoteRoute, screenRoute, selectedKey } from "../../../../models/sandbox/devices/deviceLinks";
 import { useRemoteStatus } from "../../../../models/sandbox/devices/remote/remoteApi";
 import { primaryMonitor } from "../../../../models/sandbox/devices/remote/remoteOffers";
-import { openScreenBeside, openScreenWindow, type ScreenAt, type ScreenMoves } from "../../../../models/sandbox/devices/remote/screenPlaces";
+import { movesFromPage } from "../../../../models/sandbox/devices/remote/screenPlaces";
 import { useDevices } from "../../../../models/sandbox/devices/useDevices";
-import DeviceScreen from "./DeviceScreen.vue";
+import DeviceScreen from "../../../../parts/device-screen/DeviceScreen.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -28,22 +28,11 @@ const monitor = computed({
     set: (id) => void router.replace(screenRoute(machineKey.value, connection.value, id)),
 });
 
-const at = (): ScreenAt => ({ machine: machineKey.value, device: connection.value, name: name.value, monitor: monitor.value });
-const moves: ScreenMoves = {
-    beside: () => {
-        if (openScreenBeside(at())) {
-            void router.push(remoteRoute(machineKey.value));
-        }
-    },
-    window: () => {
-        const shown = monitors.value.find((each) => each.id === monitor.value) ?? primaryMonitor(monitors.value);
-        const opened = openScreenWindow(at(), shown);
-        if (opened) {
-            void router.push(remoteRoute(machineKey.value));
-        }
-        return opened;
-    },
-};
+const moves = movesFromPage(
+    () => ({ machine: machineKey.value, device: connection.value, name: name.value, monitor: monitor.value }),
+    () => monitors.value.find((each) => each.id === monitor.value) ?? primaryMonitor(monitors.value),
+    () => void router.push(remoteRoute(machineKey.value)),
+);
 </script>
 
 <template>

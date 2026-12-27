@@ -27,6 +27,9 @@ import dev.intentic.device.policy.ScopeStore
 import dev.intentic.device.protocol.JsonRpcPeer
 import dev.intentic.device.protocol.McpServer
 import dev.intentic.device.protocol.PhonePeer
+import dev.intentic.device.remote.PhoneRemote
+import dev.intentic.device.remote.RemoteDoor
+import dev.intentic.device.remote.RemoteParts
 import dev.intentic.device.rules.PhoneRules
 import dev.intentic.device.store.AccessRequests
 import dev.intentic.device.store.ActivityLog
@@ -43,6 +46,7 @@ import dev.intentic.device.tools.NoticeLog
 import dev.intentic.device.tools.Registry
 import dev.intentic.device.tools.ToolDeps
 import dev.intentic.device.ui.MainActivity
+import org.json.JSONObject
 import java.io.File
 import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
@@ -97,6 +101,7 @@ object Graph {
                 if (paused) {
                     screen.stop()
                 }
+                door.allowedChanged()
                 changes.fire()
             }
         }
@@ -121,6 +126,48 @@ object Graph {
     val watch: Boolean get() = form == Form.WATCH
     val passwords: PasswordsHub by lazy { PasswordsHub.boxFrom(kv) { KeystoreKey.get() } }
 
+    private val workers by lazy { Executors.newCachedThreadPool { runnable -> Thread(runnable, "intentic-call").apply { isDaemon = true } } }
+
+    private val remoteParts = lazy {
+        PhoneRemote(
+            RemoteParts(
+                app = app, name = DeviceFacts.name(form), version = host.version, control = host.control, sharing = screen, awake = awake,
+                scopes = scopes::current, paused = { settings.paused }, noticeVisible = notifier::screenNoticeVisible,
+                sandboxUrl = { pairings.get()?.sandboxUrl }, askToShare = { notifier.askToShareScreen(forPerson = true) },
+                keepLink = { link.activity() }, watchChanged = ::screenShownChanged, note = log::event,
+                scheduler = ExecutorScheduler(), threads = workers,
+            ),
+        ).also { built -> changes.add(built::changed) }
+    }
+
+    /** Whether somebody in the sandbox's editor sees this screen now. */
+    val watched: Boolean get() = remoteParts.isInitialized() && remoteParts.value.watched
+
+    /** What the sandbox reaches the screen's view through. Nothing of it is built until the sandbox first asks. */
+    private val door = object : RemoteDoor {
+        override fun start(params: JSONObject): JSONObject = remoteParts.value.start(params)
+
+        override fun allowedChanged() {
+            if (remoteParts.isInitialized()) remoteParts.value.allowedChanged()
+        }
+    }
+
+    private fun screenShownChanged() {
+        notifier.screenShown(sharing = screen.isActive(), watched = watched)
+        changes.fire()
+    }
+
+    /** The person at the phone stopped whoever sees the screen, agent or person. */
+    fun stopShowing() {
+        if (watched) {
+            remoteParts.value.stop()
+        }
+        if (screen.isActive()) {
+            log.event("The owner stopped screen sharing")
+            screen.stop()
+        }
+    }
+
     private val linkParts = lazy {
         val facts = DeviceFacts(app, settings, folders, allowList, notices, form, host)
         val deps = ToolDeps(
@@ -129,7 +176,7 @@ object Graph {
         )
         val gate = Gate(scopes::current, { settings.paused }, { managed() || notifier.noticeVisible() })
         val mcp = McpServer(Registry.tools(deps, host.control.tools(deps), watch), gate, log, host.version) { link.activity() }
-        val rpc = JsonRpcPeer(PhonePeer(facts::json, scopes, mcp, rules))
+        val rpc = JsonRpcPeer(PhonePeer(facts::json, scopes, mcp, rules, door.takeUnless { watch }))
         LinkController(
             host = AndroidLinkHost(app),
             sockets = OkHttpSockets(OkHttpSockets.client()),
@@ -139,7 +186,7 @@ object Graph {
                 awake.hold(AWAKE_PER_CALL_MS)
                 rpc.handle(frame)
             },
-            worker = Executors.newCachedThreadPool { runnable -> Thread(runnable, "intentic-call").apply { isDaemon = true } },
+            worker = workers,
         )
     }
 
@@ -190,6 +237,7 @@ object Graph {
         rules?.paired(pairing.sandboxUrl)
         // The new sandbox sends its own switches on connect; until it does every one counts as off.
         scopes.clear()
+        door.allowedChanged()
         log.event("Paired with ${hostOf(pairing.sandboxUrl)}")
         link.pairingChanged()
         changes.fire()
@@ -203,6 +251,7 @@ object Graph {
         link.stop()
         pairings.clear()
         scopes.clear()
+        door.allowedChanged()
         clearGrants()
         screen.stop()
         notifier.cancelAsks()

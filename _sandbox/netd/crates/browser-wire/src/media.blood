@@ -298,6 +298,16 @@ pub enum BrowserMediaClientMessage {
     }
 }
 
+/// Why a phone has no picture to send.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(rename_all: "kebab-case")
+pub enum StandbyCause {
+    /// Its screen is off. A viewer that may drive turns it on with the `WakeUp` key.
+    ScreenOff
+    /// Android asks the person holding it before the screen is shown, and they have not answered.
+    Approval
+}
+
 /// What a media socket sends as JSON text; the pictures and sound travel as binary messages with the
 /// [`MEDIA_HEADER_LEN`]-byte header.
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)
@@ -325,6 +335,10 @@ pub enum BrowserMediaServerMessage {
         /// `media`: the browser's own jitter buffer and decoder show them, NACK and PLI repair them, and castd's
         /// bitrate follows the track's congestion control. Only in a hello on the peer; absent, video is on `media`.
         @jsonx.Json(omit: true) track: Option<bool>
+        /// These pictures are stills, a few a second, because nobody at the phone approved Android's live sharing yet. A
+        /// viewer that drives asks for it with the `ScreenShare` key and answers Android's question in the picture. Only
+        /// a connected phone says it (2026-12-27).
+        @jsonx.Json(omit: true) stills: Option<bool>
     }
     /// The pointer's look changed.
     Cursor {
@@ -353,6 +367,12 @@ pub enum BrowserMediaServerMessage {
     }
     Pong {
         t: f64
+    }
+    /// There is no picture to show now, and why. Sent in place of a `hello`, or after one as its pictures stop; the next
+    /// `hello` ends it. Only a connected phone sends it (2026-12-27). A viewer that does not know it passes it over and
+    /// goes on waiting for a picture.
+    Standby {
+        cause: StandbyCause
     }
     /// The window's media is gone for good, in words for the person; the viewer must not reconnect.
     Error {

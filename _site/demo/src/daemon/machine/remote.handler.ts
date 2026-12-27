@@ -33,15 +33,29 @@ const SIDES = new Map([
     [`ada-pc::wsl:archlinux`, `wsl:archlinux`],
 ]);
 const known = (device: string): void => {
-    if (!SIDES.has(device)) {
+    if (!SIDES.has(device) && !isDemoPhone(device)) {
         refuse(`No remote access on ${device}.`, 404);
     }
 };
 
-/** What the PC's card's three switches allow now: watching its screens, driving them, and its terminals. */
-export const remoteAllowed = (): RemoteStatus[`allow`] => {
-    const config = capabilityList().capabilities.find((capability) => capability.id === `ada-pc`)?.config ?? {};
+/** What a card's switches allow now: watching its screens, driving them, and its terminals; the PC's unless one is named. */
+export const remoteAllowed = (card = `ada-pc`): RemoteStatus[`allow`] => {
+    const config = capabilityList().capabilities.find((capability) => capability.id === card)?.config ?? {};
     return { view: config[`remoteView`] === `on`, control: config[`remoteControl`] === `on`, terminal: config[`remoteTerminal`] === `on` };
+};
+
+/** Whether a connection is one of the phones (phoneScreen.ts draws their screens). */
+export const isDemoPhone = (device: string): boolean => capabilityList().capabilities.some((card) => card.kind === `phone` && card.id === device);
+
+// A phone's one screen, known once it has been opened, as its app says it.
+const PHONE_SCREEN: RemoteStatus[`monitors`] = [{ id: `0`, name: `Phone`, x: 0, y: 0, width: 1080, height: 2400, scale: 2.625, primary: true }];
+const phoneStatus = (phone: string): RemoteStatus => {
+    const allow = remoteAllowed(phone);
+    const status: RemoteStatus = { available: allow.view, allow, monitors: allow.view ? PHONE_SCREEN : [], environments: [], terminals: [] };
+    if (!allow.view) {
+        status.reason = `Watching the screen is off on "${phone}".`;
+    }
+    return status;
 };
 
 const token = (): SandboxHandlerOutput<`remote`, `refresh`> => ({ token: `demo.${Math.random().toString(36).slice(2)}`, expiresAt: Date.now() + 5 * 60_000 });
@@ -57,6 +71,9 @@ const waitForDemoFix = async (ms: number): Promise<void> => await new Promise((r
 export const remoteDoors = {
     status: ({ device }) => {
         known(device);
+        if (isDemoPhone(device)) {
+            return phoneStatus(device);
+        }
         const allow = remoteAllowed();
         const native = device === `ada-pc`;
         const status: RemoteStatus = {
@@ -78,7 +95,7 @@ export const remoteDoors = {
             ...token(),
             session,
             path: `/system/device-media/${segment(device)}/${session}`,
-            readOnly: !remoteAllowed().control,
+            readOnly: !remoteAllowed(isDemoPhone(device) ? device : undefined).control,
             iceServers: DEFAULT_REMOTE_ICE_SERVERS.map((server) => ({ ...server, urls: [...server.urls] })),
         };
     },

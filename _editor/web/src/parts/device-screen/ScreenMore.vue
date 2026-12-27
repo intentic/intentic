@@ -13,7 +13,7 @@ const { monitors, monitor, keys, actions } = defineProps<{
     monitors: readonly { readonly id: string; readonly label: string; readonly description: string }[];
     // The one on screen.
     monitor: string | undefined;
-    // The chords, where the person may type over there; `disabled` while the picture is not theirs to drive.
+    // The chords, where the person may type over there and the far end has a computer's; `disabled` while the picture is not theirs to drive.
     keys?: { readonly disabled: boolean } | undefined;
     // The rest, one press each.
     actions: readonly { readonly id: string; readonly label: string; readonly icon: IconName; readonly on?: boolean; readonly disabled?: boolean; readonly run: () => void }[];
