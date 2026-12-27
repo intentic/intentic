@@ -37,11 +37,7 @@ export const lineLabelOf = (label: string): string => {
 const MAKERS = ["Claude", "Gemini", "GLM", "GPT", "Grok", "Kimi", "KIMI", "Muse"];
 
 // Words any maker puts on a model or a program, so the maker's is part of the name: "Gemini Pro", "Claude Code".
-const SHARED_WORDS = [
-    ...["Pro", "Max", "Ultra", "Heavy", "Plus", "Flash", "Mini", "Lite", "Nano", "Fast", "Small", "Medium", "Large"],
-    ...["Agent", "Build", "Code", "Coder", "Codex", "Instant", "Latest", "Live", "Preview", "Reasoning", "Thinking"],
-    ...["Audio", "Embedding", "Image", "Realtime", "Voice"],
-];
+const SHARED_WORDS = ['Pro', 'Max', 'Ultra', 'Heavy', 'Plus', 'Flash', 'Mini', 'Lite', 'Nano', 'Fast', 'Small', 'Medium', 'Large', 'Agent', 'Build', 'Code', 'Coder', 'Codex', 'Instant', 'Latest', 'Live', 'Preview', 'Reasoning', 'Thinking', 'Audio', 'Embedding', 'Image', 'Realtime', 'Voice'];
 
 // A maker's word with a name of the model's own right after it. A number there is a version ("Gemini 3.8 Flash",
 // "GPT-6.3-Astra"), which names nothing by itself; Kimi's K3.1 is a name.

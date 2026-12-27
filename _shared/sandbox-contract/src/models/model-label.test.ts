@@ -38,12 +38,7 @@ test.each([
 });
 
 // Without its maker's word each of these is a version, or a word any maker uses.
-test.each([
-    ...["Gemini 3.8 Flash", "Gemini 4 Neon", "Gemini Pro Agent", "Gemini Flash-Lite", "Claude 3.5 Sonnet", "GPT-6.3-Astra", "GPT-OSS 120B"],
-    ...["GLM-5.3-Flash", "Grok 4.7", "Grok Code Fast 1", "Claude Code", "Kimi Code", "Kimi CLI", "Kimi"],
-    // An id somebody typed, and a model no maker here signs.
-    ...["claude-opus-5-6", "Qwen3 Coder"],
-])("%s keeps its whole name", (label) => {
+test.each(['Gemini 3.8 Flash', 'Gemini 4 Neon', 'Gemini Pro Agent', 'Gemini Flash-Lite', 'Claude 3.5 Sonnet', 'GPT-6.3-Astra', 'GPT-OSS 120B', 'GLM-5.3-Flash', 'Grok 4.7', 'Grok Code Fast 1', 'Claude Code', 'Kimi Code', 'Kimi CLI', 'Kimi', 'claude-opus-5-6', 'Qwen3 Coder'])("%s keeps its whole name", (label) => {
     expect(shortModelLabel(label)).toBe(label);
 });
 
