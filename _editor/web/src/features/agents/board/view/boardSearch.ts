@@ -15,6 +15,8 @@ export interface BoardSearchHost extends FoundHost {
         readonly active: Readonly<Ref<boolean>>;
         readonly matchCase: Readonly<Ref<boolean>>;
         readonly snippetOf: (agent: FleetAgent) => BoardSnippet | undefined;
+        // Has the board read the words the field holds now (queryPace.ts).
+        readonly catchUp: () => void;
     };
     readonly lanes: FoundHost[`lanes`] & { readonly foundStep: (run: WorkflowRun) => FleetAgent | undefined };
     // What of the board can be scrolled (laneBox.scrollersIn).
@@ -39,7 +41,12 @@ export const useBoardSearch = (host: BoardSearchHost) => {
         // A key that confirms an IME composition is the composition's, not a request to open anything. A phone opens a match over
         // the board, so there is no walking them: only a card the query names by its id opens, else its Enter puts the keyboard away.
         onFieldStep: (event: KeyboardEvent, by: 1 | -1): void => {
-            if (composingKey(event) || (mobile.value && found.value === undefined)) {
+            if (composingKey(event)) {
+                return;
+            }
+            // An Enter right behind the last letter means the word it ended, not the one the board was still reading.
+            filter.catchUp();
+            if (mobile.value && found.value === undefined) {
                 return;
             }
             if (step(by)) {

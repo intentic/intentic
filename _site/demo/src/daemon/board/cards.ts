@@ -9,7 +9,9 @@ import { discardReview, refuseWhileRunning, settleReview } from "./review";
 import { landAgentDelta, landedPaths, sessions } from "../../fixture/workspace";
 import type { HomeSandbox } from "../../fixture/home/sandboxes";
 import { withChat } from "../../fixture/chats/chatFacts";
-import { agentAnswer, broadcastRoster, listeners, OWNER, patchAgent, roster } from "./roster";
+import { agentAnswer, broadcastRoster, listeners, OWNER, patchAgent, roster, STARTED_AT } from "./roster";
+import { vastArchive, vastMatches } from "../../fixture/vast";
+import { demoMode } from "../../mode";
 import { releaseAfter } from "./queue";
 import { sealedFromCaller } from "../seal/sealWorld";
 import { editedTranscript } from "./transcriptEdits";
@@ -131,7 +133,8 @@ export const assignAgent = ({ id, to }: SandboxHandlerInput<`agents`, `assign`>)
 };
 
 // The conversations put away this page load, newest first: the archive's whole record, as the registry keeps it.
-const archived: AgentSummary[] = [];
+// The vast recording opens with a year of them (fixture/vast.ts).
+const archived: AgentSummary[] = demoMode.id === `vast` ? vastArchive(STARTED_AT) : [];
 export const archivedAgents = (): AgentSummary[] => archived.map(withChat);
 
 // Refused for a running card, as the daemon refuses to release a copy a turn is writing to: it stays on the board with
@@ -291,10 +294,13 @@ const quoted = (id: string, sandbox: HomeSandbox, needle: string, caseSensitive:
 
 export const searchAgents = (query: string, caseSensitive: boolean, sandbox: HomeSandbox): AgentSearchResult => {
     const needle = searchTermOf(query);
+    const all = [...roster.agents, ...archived];
     const matches =
         needle.trim() === ``
             ? []
-            : [...roster.agents, ...archived]
+            : demoMode.id === `vast`
+              ? vastMatches(all, needle, caseSensitive)
+              : all
                   // A conversation sealed from the reader is never found (seal/sealWorld.ts), as the daemon finds none.
                   .filter((agent) => !sealedFromCaller(agent.id))
                   .flatMap((agent) => {

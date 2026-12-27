@@ -134,14 +134,19 @@ const useWatchedBox = (
 // PINNED OR LET GO, THE LANE SLIDES THERE. The corner arriving pins Finished to the top of the board's window and its
 // leaving puts the lane back in the board's scroll, so on a scrolled board either one moves the whole column. It is drawn
 // at its new place at once and plays the move back as a slide the compositor runs (fold.ts, FLIP), at most a screen's
-// height of it. Not when the board stacks or unstacks, which moves every lane at once.
-const useLaneSlide = (box: Readonly<Ref<HTMLElement | undefined>>, corner: () => boolean, narrow: Readonly<Ref<boolean>>): void => {
+// height of it. Not when the board stacks or unstacks, which moves every lane at once, nor for a query, which draws every
+// lane anew: a slide there is measured twice across the whole board's layout, for cards that are no longer the same ones.
+const useLaneSlide = (
+    box: Readonly<Ref<HTMLElement | undefined>>,
+    corner: () => boolean,
+    { narrow, filtering }: Pick<CornerFitHost, `narrow` | `filtering`>,
+): void => {
     const laneOf = (): HTMLElement | null | undefined => box.value?.closest<HTMLElement>(`[data-lane]`);
     let before: number | undefined;
     watch(
-        corner,
-        () => {
-            before = lessMotion() || narrow.value ? undefined : laneOf()?.getBoundingClientRect().top;
+        [corner, filtering],
+        ([, asked], [, was]) => {
+            before = lessMotion() || narrow.value || asked !== was ? undefined : laneOf()?.getBoundingClientRect().top;
         },
         { flush: `pre` },
     );
@@ -314,7 +319,7 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
         },
         { flush: `post` },
     );
-    useLaneSlide(box, drawn, narrow);
+    useLaneSlide(box, drawn, { narrow, filtering });
 
     // Finished's card box, by a function ref, so a v-for does not make it a list.
     const attach = (el: Element | ComponentPublicInstance | null): void => {

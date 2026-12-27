@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, useDevice } from "@intentic/ui";
+import { Button, fillClock, nextStep, useDevice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, watch } from "vue";
@@ -71,12 +71,41 @@ const now = useNow(true, 60_000);
 // over at one page.
 const PAGE = 40;
 const shown = ref(PAGE);
+// OF A PAGE, FIRST WHAT IS IN SIGHT. Every letter of a query is another page, and ten of its rows are over the foot of the
+// panel: the rest are drawn a few at a time once the typing has paused, as the lanes' cards are (view/laneFill.ts), behind a
+// spacer as tall as they will be. The next letter finds only a screenful to change.
+const LEAST_ROW_PX = 34;
+const ROW_PX = 52;
+const STEP_MOST = 16;
+const rowsInSight = (): number => Math.ceil((globalThis.innerHeight * (props.fill || props.flow ? 1 : 0.6)) / LEAST_ROW_PX);
+const drawn = ref(rowsInSight());
+let size = STEP_MOST / 2;
+const clock = fillClock(() => {
+    const started = performance.now();
+    const step = clock.stepOf(size);
+    drawn.value += step;
+    void nextTick(() => {
+        size = nextStep(step, performance.now() - started, STEP_MOST);
+        fillRest();
+    });
+});
+const waiting = computed(() => Math.max(0, Math.min(shown.value, props.agents.length + props.sessions.length) - drawn.value));
+const fillRest = (): void => {
+    if (waiting.value > 0) {
+        clock.next();
+    }
+};
 watch(
     () => [props.needle, props.matchCase],
     () => {
         shown.value = PAGE;
+        drawn.value = rowsInSight();
+        clock.moving();
     },
 );
+clock.moving();
+// More of them than are drawn, from other words or another answer to these: drawn when the page has a moment.
+watch(waiting, (rows, was) => rows > 0 && (was === undefined || rows > was) && void nextTick(fillRest), { immediate: true });
 
 // Both kinds on one clock, newest first: what is sorted is only an id, a time and the item, so a query with a thousand
 // hits sorts cheaply and only the page on screen is read for its facts.
@@ -97,7 +126,7 @@ const found = computed(() =>
 const apartCount = computed(() => found.value.filter((hit) => hit.apart).length);
 // Every fact a row draws, read once per row rather than once per binding, and only for the rows on screen.
 const rows = computed(() =>
-    found.value.slice(0, shown.value).map((hit) => {
+    found.value.slice(0, Math.min(shown.value, drawn.value)).map((hit) => {
         if (hit.kind === `session`) {
             const { session } = hit;
             return { ...hit, key: `session:${session.id}`, title: session.title, snippet: session.snippet };
@@ -178,7 +207,7 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
             flow
                 ? 'contents'
                 : [
-                      'board-plate relative flex flex-col border-t border-line bg-card/70 backdrop-blur-xl backdrop-saturate-150',
+                      'board-plate relative flex flex-col border-t border-line bg-card/70 backdrop-blur-xl backdrop-saturate-150 motion-safe:animate-[ui-fade-in_0.15s_ease-out]',
                       fill ? 'min-h-0 flex-1' : 'max-h-[60%] shrink-0 shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.35)]',
                   ]
         "
@@ -308,6 +337,15 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
                     </ul>
                 </section>
             </template>
+            <!-- Where the rows not drawn yet will stand. -->
+            <div
+                v-if="waiting > 0"
+                :ref="clock.attach"
+                class="shrink-0"
+                :style="{ height: `${waiting * ROW_PX}px` }"
+                aria-hidden="true"
+                data-beyond-rest
+            />
             <!-- One-way, as the archive's own tail is: folding back would lose the reader's place mid-search. -->
             <Button v-if="hidden > 0" tier="quiet" size="small" class="mt-1 shrink-0 self-center" @click="showMore">
                 <Icon name="chevron-down" />{{ t(`agents.beyondResults.showMore`, { count: Math.min(PAGE, hidden), hidden }) }}

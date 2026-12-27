@@ -97,7 +97,7 @@ describe(`a press on a card`, () => {
             filter: {
                 active: ref(false),
                 matches: (agent: FleetAgent) => agent.id !== `hidden`,
-                query: ref(`log`),
+                clear: () => undefined,
                 needle: ref(`log`),
                 matchCase: ref(false),
                 snippetOf: (agent: FleetAgent) => (agent.id === `said` ? { text: `read the log first` } : undefined),
@@ -310,7 +310,7 @@ describe(`a link to a card`, () => {
             useCardFocus({
                 ring,
                 lanes: { paneOrder: shallowRef([]), finishedWindow: shallowRef({ shown: roster.slice(0, 1) }), cardOf: (agent: FleetAgent) => agent },
-                filter: { active: ref(over.filtering ?? false), matches: () => false, query, needle: query, matchCase: ref(false), snippetOf: () => undefined, sessionMatches: shallowRef([]) },
+                filter: { active: ref(over.filtering ?? false), matches: () => false, clear: () => (query.value = ``), needle: query, matchCase: ref(false), snippetOf: () => undefined, sessionMatches: shallowRef([]) },
                 agents: { open, markSeen: () => undefined, agentById: (id: string) => cards.value.find((agent) => agent.id === id) },
                 drag: { consumeSuppressedOpen: () => false },
                 move,

@@ -173,7 +173,7 @@ export const useRowReveal = (root: Readonly<Ref<Element | null | undefined>>, { 
 export const DISMISS_MS = 150;
 /** The step between one row leaving and the next. */
 export const DISMISS_STEP_MS = REVEAL_STEP_MS / 2;
-/** The scale a leaving row settles to: the board's own leave (AgentsView's `lane-leave-to`). */
+/** The scale a leaving row settles to: the board's own leave (cardComings.ts). */
 const DISMISS_SCALE = 0.95;
 // Tags this module's exits among an element's animations, so `settleDismissed` cancels only its own.
 const DISMISS = `row-dismiss`;

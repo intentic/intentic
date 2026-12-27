@@ -24,6 +24,7 @@ const searchOf = (over: { mobile?: boolean; named?: string } = {}) => {
                 exact: (one) => one.id === over.named,
                 apart: () => false,
                 snippetOf: () => undefined,
+                catchUp: () => {},
             },
             lanes: {
                 paneOrder: cards,

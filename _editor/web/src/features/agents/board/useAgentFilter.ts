@@ -1,196 +1,35 @@
-import { FILED_QUOTES, matchOf, type MatchSnippet, quoteOf, type Speaker, searchable, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
+import { FILED_QUOTES, matchOf, searchable, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import { useQuery } from "@tanstack/vue-query";
 import { useSettled } from "@intentic/ui/async";
 import { useRemembered } from "@intentic/ui";
 import { computed, type Ref, shallowRef } from "vue";
 import { boolPreference } from "@intentic/ui/preference";
-import { heldDrafts } from "../../../models/conversations/drafts/composerDrafts";
-import { draftPreview } from "../../../models/conversations/drafts/draftPreview";
-import type { Conversation } from "../../../models/conversations/session/conversation";
-import { useChat } from "../../../models/conversations/run/useChat";
-import { askedWords } from "../../../models/conversations/transcript/transcript";
 import type { ChatSession } from "../../../models/conversations/run/useChat-sessions";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { holdsTerm } from "../../../models/fleet/board/holdsTerm";
 import { useAgents } from "../../../models/fleet/useAgents";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
-import { handleOf, type IdMatch, idMatchOf } from "./idMatch";
-import { kindTitle } from "../../../models/fleet/board/childLook";
+import { type AgentHit, type Asked, hitFor, modelMatcher, sameHit } from "./agentHit";
+import { handleOf, type IdMatch } from "./idMatch";
+import { useQueryPace } from "./queryPace";
+import { type BoardSnippet, useSaidHere } from "./saidHere";
 import { stackTitleOf } from "../../../models/agent-status/extensionRuns";
-import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
-import { modelLabelFor } from "../../../models/providers/providerCatalog";
 import { keepWithinSandbox, rpcKey } from "../../../lib/queryKeys";
 
-// Filters the fleet by what was said or drafted, as a factory (not a singleton) so each surface owns its own query. Matches
-// in two tiers, local per keystroke over open transcripts, titles and unsent drafts, debounced daemon for the rest, merged
-// as a union so refining a query never empties the board: until the daemon answers, what is left of its last answer is what
+// Filters the fleet by what was said or drafted, as a factory (not a singleton) so each surface owns its own query. The
+// field's words are the board's a moment after they are typed (queryPace.ts), never in the key's own task. Matches in two
+// tiers, local over open transcripts, titles and unsent drafts (saidHere.ts), debounced daemon for the rest, merged as a
+// union so refining a query never empties the board: until the daemon answers, what is left of its last answer is what
 // still holds the words as they now read. Match case is shared across every surface since it's a reading habit, not a
 // per-search setting; minimum two characters besides spaces, matching the daemon's own floor. Spaces are never trimmed:
 // " ui " asks for the word, and the tiers read it by one rule (agent-search.ts).
 
-// A match snippet as the board shows it: the wire shape, or a match from a conversation's unsent draft.
-export type BoardSnippet = MatchSnippet & { readonly draft?: true };
-
-// What an open conversation said, matchable without asking the daemon: both user and assistant text, whitespace collapsed
-// once here rather than per test, since the board asks about a card roughly seven times per render.
-interface SpokenLine {
-    readonly text: string;
-    readonly speaker: Speaker;
-}
-
-interface LocalDraft {
-    readonly text: string;
-    readonly box?: string | undefined;
-}
-
-const collapse = (text: string): string => text.replace(/\s+/gu, ` `).trim();
-
-const linesOf = (conversation: Conversation): readonly SpokenLine[] =>
-    conversation.transcript.messages.value.flatMap((message) => {
-        const asked = askedWords(message);
-        if (asked === undefined && message.role !== `assistant`) {
-            return [];
-        }
-        const text = collapse(asked ?? message.text);
-        return [
-            {
-                text,
-                speaker: asked === undefined ? (`agent` as const) : (`user` as const),
-            },
-        ];
-    });
-
-// The user's own words win when both sides match, as the daemon's index does it: a query is typed from memory of one's
-// own phrasing. Counted with the rest, so a card tells a conversation about the words from one that names them once. Lines
-// with the words apart answer only where none has them together.
-const snippetFor = (lines: readonly SpokenLine[], needle: string, caseSensitive: boolean): MatchSnippet | undefined => {
-    const { together, apart = [] } = Object.groupBy(lines, (spoken) => matchOf(spoken.text, needle, caseSensitive) ?? `none`);
-    const hits = together ?? apart;
-    const quoted = hits.find((spoken) => spoken.speaker === `user`) ?? hits[0];
-    return quoted === undefined
-        ? undefined
-        : {
-              text: quoteOf(quoted.text, needle, caseSensitive),
-              speaker: quoted.speaker,
-              messages: hits.length,
-              ...(together === undefined ? { apart: true as const } : {}),
-          };
-};
-
-// An unsent draft's match, marked so the card labels it as a draft rather than something already sent.
-const draftSnippetFor = (text: string, needle: string, caseSensitive: boolean): BoardSnippet | undefined => {
-    const how = matchOf(text, needle, caseSensitive);
-    if (how === undefined) {
-        return undefined;
-    }
-    return how === `apart`
-        ? { text: quoteOf(text, needle, caseSensitive), speaker: `user`, draft: true, apart: true }
-        : { text: quoteOf(text, needle, caseSensitive), speaker: `user`, draft: true };
-};
-
-// What this browser saw said and what the daemon found said, as one: the words together beat them apart, then this
-// browser's line. An open chat may hold only its last page, so the count is the fuller of the two.
-const saidBy = (local: MatchSnippet | undefined, answered: MatchSnippet | undefined): MatchSnippet | undefined => {
-    if (local === undefined || answered === undefined) {
-        return local ?? answered;
-    }
-    if (local.apart !== answered.apart) {
-        return local.apart === true ? answered : local;
-    }
-    return { ...local, messages: Math.max(local.messages ?? 0, answered.messages ?? 0) };
-};
-
-// A match and its evidence; neither is present when the hit was the title, which the card already shows. `id` is set
-// when the query named the agent's id (idMatch.ts), which outranks anything it also said: a pasted id is looking for
-// that card, not for the conversations that mention it; or the model it runs on, the last thing asked and the one fact a
-// found card would not otherwise say (AgentCard's `found`).
-interface AgentHit {
-    readonly snippet?: BoardSnippet;
-    readonly id?: IdMatch;
-    // Found only by its origin's name, which a review's or a test's title repeats (`repeats`).
-    readonly echo?: true;
-}
-
-// Whether two answers for one card say the same thing, so the first object can keep standing for both.
-const sameSnippet = (left: BoardSnippet | undefined, right: BoardSnippet | undefined): boolean =>
-    left === right ||
-    (left !== undefined &&
-        right !== undefined &&
-        left.text === right.text &&
-        left.speaker === right.speaker &&
-        left.draft === right.draft &&
-        left.messages === right.messages &&
-        left.apart === right.apart);
-const sameId = (left: IdMatch | undefined, right: IdMatch | undefined): boolean =>
-    left === right ||
-    (left !== undefined && right !== undefined && left.text === right.text && left.mark === right.mark && left.exact === right.exact);
-const sameHit = (left: AgentHit, right: AgentHit): boolean =>
-    left.echo === right.echo && sameSnippet(left.snippet, right.snippet) && sameId(left.id, right.id);
+export type { BoardSnippet } from "./saidHere";
 
 // One card, addressed by box and id, never id alone: ids are minted per daemon and a wider board can hold two cards
 // sharing one.
 const cardKey = (agent: FleetAgent): string => `${agent.sandboxId ?? ``}/${agent.id}`;
-
-// What a card says runs it, as the card names it (AgentCard's `model`), and the raw id as well, so either "opus" or the
-// pasted id finds it. Falls back to the provider's name as the card does when no model is recorded.
-const modelNamesOf = (agent: FleetAgent): readonly string[] =>
-    agent.model === undefined ? [providerLabel(agent.provider)] : [modelLabelFor(agent.provider, agent.model), agent.model];
-
-const modelMatchOf = (agent: FleetAgent, term: string, caseSensitive: boolean): IdMatch | undefined => {
-    const name = modelNamesOf(agent).find((candidate) => holdsTerm(candidate, term, caseSensitive));
-    return name === undefined ? undefined : { text: name, mark: term, exact: false, words: true };
-};
-
-// What one evaluation of the filter knows, read once per reactive change rather than per card.
-interface HitInputs {
-    readonly term: string;
-    readonly caseSensitive: boolean;
-    // The query read as a handle as well, undefined while it reads only as words.
-    readonly named: ReturnType<typeof handleOf>;
-    readonly lines: readonly SpokenLine[];
-    readonly draft: string | undefined;
-    readonly answered: AgentHit | undefined;
-}
-
-// One card's match, strongest evidence first: its id, its title (or the opening preview an untitled card shows), what
-// this browser saw said, what the daemon found said, its unsent draft, then its model. A title hit carries no evidence,
-// since the card already shows it.
-const hitFor = (agent: FleetAgent, inputs: HitInputs): AgentHit | undefined => {
-    const { term, caseSensitive, named, answered } = inputs;
-    const id = named === undefined ? undefined : idMatchOf(agent, named);
-    if (id !== undefined) {
-        return { id };
-    }
-    const names = (title: string | undefined): boolean => title !== undefined && holdsTerm(title, term, caseSensitive);
-    // "Code review: Draft the release notes" is about the release notes only as far as its origin is, so what it said
-    // itself is the better evidence, and its title counts last.
-    const kind = kindTitle(agent);
-    const echo = names(agent.title) && kind !== undefined && !names(kind);
-    if (names(agent.title) && !echo) {
-        return {};
-    }
-    // An untitled draft card on the board shows its opening words as its title (AgentCard); BeyondResults does not.
-    const preview = agent.title === undefined && agent.archivedAt === undefined ? draftPreview(inputs.draft ?? ``) : undefined;
-    if (names(preview)) {
-        return {};
-    }
-    const snippet = saidBy(snippetFor(inputs.lines, term, caseSensitive), answered?.snippet);
-    const draft = inputs.draft === undefined ? undefined : draftSnippetFor(inputs.draft, term, caseSensitive);
-    const evidence: BoardSnippet | undefined =
-        draft === undefined ? snippet : snippet === undefined ? draft : snippet.apart === true && draft.apart !== true ? draft : snippet;
-    if (evidence !== undefined) {
-        return { snippet: evidence };
-    }
-    if (echo) {
-        return { echo };
-    }
-    if (answered !== undefined) {
-        return answered;
-    }
-    const model = modelMatchOf(agent, term, caseSensitive);
-    return model === undefined ? undefined : { id: model };
-};
 
 const DEBOUNCE_MS = 150;
 
@@ -202,11 +41,13 @@ const QUOTES_AHEAD = 80;
 const matchCase = boolPreference(`ui-fleet-filter-case`);
 
 // The daemon's half of the filter: what it answered for the words as they settle, and whether that answer is whole.
-const useDaemonTier = (needle: Readonly<Ref<string>>) => {
+// `typed` is the field's own words and `needle` the ones the board has read: the daemon is asked off the first, so its
+// answer never waits on the board as well, and what stands on the board is held to the second.
+const useDaemonTier = (typed: Readonly<Ref<string>>, needle: Readonly<Ref<string>>) => {
     const { reachable } = useSandbox();
-    // The daemon tier's input, trailing the typed one so a keystroke burst becomes one request. Read off `needle`, not
-    // `query`, so a doubled space doesn't spend a round trip.
-    const settled = useSettled(needle, DEBOUNCE_MS);
+    // The daemon tier's input, trailing the typed one so a keystroke burst becomes one request. Read off the folded words,
+    // not the field's own, so a doubled space doesn't spend a round trip.
+    const settled = useSettled(typed, DEBOUNCE_MS);
 
     const enabled = computed(() => reachable.value && searchable(settled.value));
 
@@ -276,10 +117,10 @@ const useDaemonTier = (needle: Readonly<Ref<string>>) => {
     // Whether the local+daemon merge is complete, distinct from whether a request is in flight: partial while the
     // daemon hasn't answered for the current query, or has answered but says its own index is still filling.
     const partial = computed(() => {
-        if (!searchable(needle.value)) {
+        if (!searchable(typed.value)) {
             return false;
         }
-        if (settled.value !== needle.value || (fleetSearch.isFetching.value && (fleetOlder.value || fleetSearch.data.value === undefined)) || sessionSearch.isFetching.value) {
+        if (needle.value !== typed.value || settled.value !== typed.value || (fleetSearch.isFetching.value && (fleetOlder.value || fleetSearch.data.value === undefined)) || sessionSearch.isFetching.value) {
             return true;
         }
         return fleetSearch.data.value?.indexing === true;
@@ -297,75 +138,76 @@ const useDaemonTier = (needle: Readonly<Ref<string>>) => {
 
 // `jobLabel`: what an extension's job is called (extensionRuns.useJobLabel), which names the stack its runs are drawn as.
 export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
-    const { archived, archiveLoading } = useAgents();
+    const { fleet, archived, archiveLoading, agentById } = useAgents();
 
+    // What the field holds, which nothing but the field draws: the board reads `asked`, the same words at its own pace.
     const query = useRemembered(`agents.query`, ``, `filter`);
+    const { asked, catchUp } = useQueryPace(query);
     // Folded once to whatever case rule is in force, so every tier runs a substring test against a haystack folded the
-    // same way. Whitespace runs fold to one space, as every searched line is folded; spaces at the ends stay.
-    const needle = computed(() => (matchCase.value ? searchTermOf(query.value) : searchTermOf(query.value).toLowerCase()));
-    const active = computed(() => searchable(needle.value));
+    // same way. Whitespace runs fold to one space, as every searched line is folded; spaces at the ends stay. Empty until
+    // there is enough to search for: the first letter of a word marked itself on every title of the board and drew all of
+    // it again, for a filter that was not on yet.
+    const folded = (text: string): string => {
+        const term = searchTermOf(text);
+        return !searchable(term) ? `` : matchCase.value ? term : term.toLowerCase();
+    };
+    const needle = computed(() => folded(asked.value));
+    const active = computed(() => needle.value !== ``);
 
-    const { remote, sessions, partial: asking, quoteAhead } = useDaemonTier(needle);
+    const { remote, sessions, partial: asking, quoteAhead } = useDaemonTier(computed(() => folded(query.value)), needle);
     // An archived hit has a card to be shown by only once the archive has been read.
     const partial = computed(() => asking.value || (active.value && archiveLoading.value));
 
-    // What this browser can match, indexed once per change rather than re-read per card. Gated on `active` so an empty
-    // box costs nothing and a streaming turn doesn't rebuild the index every frame.
-    const localLines = computed<ReadonlyMap<string, readonly SpokenLine[]>>(() => {
-        if (!active.value) {
-            return new Map();
-        }
-        return new Map(useChat().conversations.value.map((conversation) => [conversation.conversationId, linesOf(conversation)]));
-    });
-    // Every unsent draft with words in it, collapsed once per change while filtering: covers both open composers and closed
-    // draft cards (synced from the daemon or kept in this browser). Gated on `active` so typing while unfiltered costs nothing.
-    const localDrafts = computed<ReadonlyMap<string, LocalDraft>>(() => {
-        if (!active.value) {
-            return new Map();
-        }
-        return new Map(
-            heldDrafts.value.flatMap((draft) => {
-                const text = collapse(draft.text);
-                return text === `` ? [] : [[draft.conversationId, { text, box: draft.box }] as const];
-            }),
-        );
-    });
+    const { said, drafts } = useSaidHere(needle, matchCase, active);
 
     // A hit's identity held across evaluations, since `snippetOf` feeds `v-memo`: a same-content object avoids
-    // redrawing every matched card on every roster frame. Keyed by card, not by card-and-title.
+    // redrawing every matched card on every roster frame. Keyed by card, not by card-and-title. Only a hit with evidence
+    // of its own: the others are one object for every card (agentHit.ts).
     const held = new Map<string, AgentHit>();
+    const steady = (agent: FleetAgent, hit: AgentHit): AgentHit => {
+        if (hit.snippet === undefined && hit.id === undefined) {
+            return hit;
+        }
+        const card = cardKey(agent);
+        const previous = held.get(card);
+        if (previous !== undefined && sameHit(previous, hit)) {
+            return previous;
+        }
+        held.set(card, hit);
+        return hit;
+    };
 
     // A memoising closure re-minted on every reactive change (query, case rule, transcripts, drafts, daemon reply), since the
-    // board tests every card in a lane several times per render. The title and the session id ride in the memo key, being
-    // the inputs read lazily off the agent handed in that can change under the same card, and so does the model.
+    // board tests every card in a lane several times per render. By the card's own object: the fleet and the archive hand
+    // over a new one whenever anything of a card changed (useAgents-fleet stabilizeFleetEntry), a title or a session with it.
     const finder = computed(() => {
-        const on = active.value;
-        const term = needle.value;
-        const caseSensitive = matchCase.value;
-        const index = localLines.value;
-        const drafts = localDrafts.value;
+        if (!active.value) {
+            return undefined;
+        }
+        const words: Asked = {
+            term: needle.value,
+            caseSensitive: matchCase.value,
+            named: handleOf(asked.value),
+            model: modelMatcher(needle.value, matchCase.value),
+        };
+        const heard = said.value;
+        const unsent = drafts.value;
         const answered = remote.value;
-        const named = handleOf(query.value);
-        const found = new Map<string, AgentHit | undefined>();
+        const found = new Map<FleetAgent, AgentHit | undefined>();
         return (agent: FleetAgent): AgentHit | undefined => {
-            if (!on) {
-                return undefined;
+            const known = found.get(agent);
+            if (known !== undefined || found.has(agent)) {
+                return known;
             }
-            const card = cardKey(agent);
-            const key = `${card}/${agent.sessionId ?? ``}/${agent.model ?? ``}/${agent.title ?? ``}`;
-            if (found.has(key)) {
-                return found.get(key);
-            }
-            const heldDraft = drafts.get(agent.id);
-            const draft = heldDraft?.box === agent.sandboxId ? heldDraft?.text : undefined;
-            const hit = hitFor(agent, { term, caseSensitive, named, lines: index.get(agent.id) ?? [], draft, answered: answered.get(agent.id) });
-            const previous = hit === undefined ? undefined : held.get(card);
-            const reported = previous !== undefined && hit !== undefined && sameHit(previous, hit) ? previous : hit;
-            if (reported !== undefined) {
-                held.set(card, reported);
-            }
-            found.set(key, reported);
-            return reported;
+            const draft = unsent.get(agent.id);
+            const hit = hitFor(agent, words, {
+                said: heard.get(agent.id),
+                draft: draft?.box === agent.sandboxId ? draft?.text : undefined,
+                answered: answered.get(agent.id),
+            });
+            const kept = hit === undefined ? undefined : steady(agent, hit);
+            found.set(agent, kept);
+            return kept;
         };
     });
 
@@ -374,11 +216,11 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
     // origin renamed or gone it is the one place the name still stands, so it stays.
     const repeats = (agent: FleetAgent): boolean => {
         const of = agent.fresh?.of;
-        const origin = of === undefined ? undefined : (useAgents().agentById(of) ?? archived.value.find((filed) => filed.id === of));
-        return origin !== undefined && finder.value(origin) !== undefined;
+        const origin = of === undefined ? undefined : agentById(of);
+        return origin !== undefined && finder.value?.(origin) !== undefined;
     };
     const hitOf = (agent: FleetAgent): AgentHit | undefined => {
-        const hit = finder.value(agent);
+        const hit = finder.value?.(agent);
         return hit?.echo === true && repeats(agent) ? undefined : hit;
     };
 
@@ -408,30 +250,40 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
         return worn !== undefined && holdsTerm(worn, needle.value, matchCase.value);
     };
 
-    // Matches agents off the board, in the archive, since a filter answering "no matches" for something one click away
-    // is unforgivable. Excludes anything already lifted back onto the live lanes, to avoid reporting one chat as two
-    // results.
-    const archivedMatches = computed(() => {
-        if (!active.value) {
-            return [];
-        }
-        const onBoard = new Set(useAgents().fleet.value.map((agent) => agent.id));
-        return archived.value.filter((agent) => !onBoard.has(agent.id) && hitOf(agent) !== undefined);
+    // The archive less what has been lifted back onto the live lanes, or one chat would be two results: the same list for
+    // as long as neither changed, so the roster's tick, about one a second per running turn, asks no filed card again.
+    const filed = computed<readonly FleetAgent[]>((was) => {
+        const onBoard = new Set(fleet.value.map((agent) => agent.id));
+        const off = archived.value.filter((agent) => !onBoard.has(agent.id));
+        return was?.length === off.length && off.every((agent, at) => agent === was[at]) ? was : off;
     });
+    // Matches agents off the board, in the archive, since a filter answering "no matches" for something one click away
+    // is unforgivable.
+    const archivedMatches = computed(() => (active.value ? filed.value.filter((agent) => hitOf(agent) !== undefined) : []));
 
     // Conversations no agent owns; sessions a fleet agent already carries are dropped so one chat isn't reported twice.
     const sessionMatches = computed<readonly ChatSession[]>(() => {
-        if (!active.value) {
+        if (!active.value || sessions.value.length === 0) {
             return [];
         }
-        const { fleet } = useAgents();
-        const carded = new Set([...fleet.value, ...archived.value].flatMap((agent) => (agent.sessionId === undefined ? [] : [agent.sessionId])));
+        const carded = new Set([...fleet.value, ...archived.value].map((agent) => agent.sessionId));
         return sessions.value.filter((session) => !carded.has(session.id));
     });
 
+    // Taken off by a press elsewhere, which goes on to what the filter was hiding: the board is whole on its next line.
+    const clear = (): void => {
+        query.value = ``;
+        catchUp();
+    };
+
     return {
+        // The field's own words: read nowhere but in it (BoardSearch), or every letter would draw whatever read them.
         query,
+        clear,
+        // The words as the board has read them, empty while they are too few to search for.
         needle,
+        // For a key that acts on the results: the board reads what the field holds now, not a moment later.
+        catchUp,
         // The `Aa` switch itself, one preference so every surface shows the same one.
         matchCase,
         active,

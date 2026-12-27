@@ -82,7 +82,8 @@ export const useFoundCard = (host: FoundHost) => {
             standing.value = id;
         }
     });
-    const at = computed(() => walked.value.findIndex((agent) => agent.id === standing.value));
+    // Nowhere until a step is taken, and nothing is put in order to learn it: the walk goes through thousands filed.
+    const at = computed(() => (standing.value === undefined ? -1 : walked.value.findIndex((agent) => agent.id === standing.value)));
     // Opens the match `by` steps on, round the end and back to the start; the card a query names whole, whichever way. False
     // when there is nothing to open, so the field knows whether its key did anything.
     const step = (by: 1 | -1): boolean => {

@@ -67,6 +67,10 @@ const FULL: DemoMode = {
 // window over a foot of routines with their earlier runs (`busyFinished`).
 const BUSY: DemoMode = { ...FULL, id: `busy` };
 
+// The whole fleet over a year of conversations: 135 on the board, 7,800 filed (fixture/vast.ts). What a search over them all
+// costs is measured here.
+const VAST: DemoMode = { ...FULL, id: `vast` };
+
 // What the site's screenshots are taken of (_site/site/scripts/shots), and served quiet: the curated three plus two
 // more at work (one on Codex, one on Opus) and two more finished (one landed by hand, one started from Discord by the
 // nightly automation), so the board reads as an ordinary afternoon with a few things moving: one card asking for you,
@@ -142,7 +146,7 @@ const FIRST: DemoMode = {
 // A visitor before signing in.
 const WELCOME: DemoMode = { ...FIRST, id: `welcome`, signedOut: true };
 
-const DEMO_MODES: readonly DemoMode[] = [MINIMAL, DEFAULT, FULL, BUSY, SHOWCASE, HOME, HERO, DESK, FRESH, FIRST, WELCOME];
+const DEMO_MODES: readonly DemoMode[] = [MINIMAL, DEFAULT, FULL, BUSY, VAST, SHOWCASE, HOME, HERO, DESK, FRESH, FIRST, WELCOME];
 
 /** State this page load serves, resolved once before boot; every fixture reads it. */
 export const demoMode = DEMO_MODES.find((mode) => mode.id === demoState(`mode`)) ?? MINIMAL;

@@ -99,9 +99,11 @@ const cardOf = (id: string): FleetAgent => useAgents().agentById(id) as FleetAge
 // onScopeDispose, which a bare call would warn about and leak.
 let scope: EffectScope;
 let filter: ReturnType<typeof useAgentFilter>;
-// Types a query and waits for the tiers this browser answers itself; `settle` waits for the daemon's too.
+// Types a query, has the board read it (its own moment to is queryPace.test.ts's) and waits for the tiers this browser
+// answers itself; `settle` waits for the daemon's too.
 const type = async (query: string): Promise<void> => {
     filter.query.value = query;
+    filter.catchUp();
     await nextTick();
 };
 const matching = (): string[] => useAgents().fleet.value.filter((card) => filter.matches(card)).map((card) => card.id);
@@ -207,6 +209,28 @@ it(`matches what an open tab says without the daemon, and quotes the line under 
 
     // A notice is neither side speaking: something happened to the turn.
     await type(`rebased`);
+    expect(matching()).toEqual([]);
+});
+
+it(`is no filter yet at one letter, and marks nothing for it`, async () => {
+    await type(`s`);
+    expect([filter.active.value, filter.needle.value]).toEqual([false, ``]);
+    await type(`se`);
+    expect([filter.active.value, filter.needle.value]).toEqual([true, `se`]);
+    filter.clear();
+    expect([filter.query.value, filter.active.value]).toEqual([``, false]);
+});
+
+it(`hears a reply still being written, and drops the card once it no longer says the words`, async () => {
+    setAgents([agent(`a1`)], 1);
+    const conversation = openTab(`a1`, { role: `assistant`, text: `The webhook is` });
+    await type(`webhook`);
+    expect(filter.snippetOf(cardOf(`a1`))?.text).toBe(`The webhook is`);
+    conversation.transcript.restoreMessages([{ role: `assistant`, text: `The webhook is retried five times.` }]);
+    await nextTick();
+    expect(filter.snippetOf(cardOf(`a1`))?.text).toBe(`The webhook is retried five times.`);
+    conversation.transcript.restoreMessages([{ role: `assistant`, text: `Never mind.` }]);
+    await nextTick();
     expect(matching()).toEqual([]);
 });
 

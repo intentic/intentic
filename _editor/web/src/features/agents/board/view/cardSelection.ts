@@ -117,7 +117,7 @@ export interface FocusHost {
     readonly filter: {
         readonly active: Readonly<Ref<boolean>>;
         readonly matches: (agent: FleetAgent) => boolean;
-        readonly query: Ref<string>;
+        readonly clear: () => void;
         // What the filter reads, its case rule, and the line it found a card by: what a chat opened from the results opens at.
         readonly needle: Readonly<Ref<string>>;
         readonly matchCase: Readonly<Ref<boolean>>;
@@ -196,7 +196,7 @@ const followFocusLink = (host: FocusHost): void => {
             void router.replace({ query: { ...route.query, focus: undefined } });
             // Uncovers the card: the window lifts itself only for a ring, which a phone loses with the flash.
             if (filter.active.value && !filter.matches(agent)) {
-                filter.query.value = ``;
+                filter.clear();
             }
             if (agent.archivedAt !== undefined) {
                 host.move({ kind: `uncover`, into: `archive` });

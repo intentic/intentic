@@ -5,15 +5,18 @@
      How many matches the board holds is said inside the field, as a find bar says it (2026-12-24: it was "49 of 84" at the
      header's far end, past the metrics), and Enter or the arrows walk them from it (foundCard.ts). -->
 <script setup lang="ts">
-import { SearchBar, ui } from "@intentic/ui";
+import { SearchBar, ui, useLoadingReveal } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, useTemplateRef } from "vue";
 import { formatChord, isApplePlatform } from "../../../workbench/commands/keybindings";
+import type { useAgentFilter } from "./useAgentFilter";
 
-const { folds, busy = false, tally = `` } = defineProps<{
+const { filter, folds, tally = `` } = defineProps<{
+    // Its words, its case rule, and whether an answer is still on its way. Handed over whole and read here alone: a word
+    // bound in the board's own template had the board drawn again on every letter, ahead of the letter itself.
+    filter: Pick<ReturnType<typeof useAgentFilter>, "query" | "matchCase" | "partial">;
     // Whether the board is slim enough to fold it.
     folds: boolean;
-    busy?: boolean;
     dense: boolean;
     // Where the open field sits in the header row.
     fieldClass: string;
@@ -22,8 +25,16 @@ const { folds, busy = false, tally = `` } = defineProps<{
 }>();
 // A key that walks the matches: on to the next, or back to the one before.
 const emit = defineEmits<{ step: [event: KeyboardEvent, by: 1 | -1] }>();
-const query = defineModel<string>({ required: true });
-const matchCase = defineModel<boolean>("matchCase", { required: true });
+const { query, matchCase, partial } = filter;
+// The magnifier turns only once an answer is late, counted from the last letter: asked again on every pause of the typing
+// and answered in a blink, it spun and stopped on every word, which read as a board struggling with it.
+const LATE_MS = 450;
+const slow = useLoadingReveal(
+    partial,
+    query,
+    () => 0,
+    () => LATE_MS,
+);
 const open = defineModel<boolean>("open", { default: false });
 
 const t = useT();
@@ -67,7 +78,7 @@ const tallyTip = computed(() => ({
         variant="field"
         :dense="dense"
         clearable
-        :busy="busy"
+        :busy="slow"
         :aria-label="t(`agents.agentsView.filterAgentsByMessages`)"
         :placeholder="t(`agents.words.filterByMessages`)"
         :class="folds ? 'min-w-0 flex-1' : fieldClass"

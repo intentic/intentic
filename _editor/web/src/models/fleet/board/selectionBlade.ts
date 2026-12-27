@@ -27,6 +27,10 @@ const STILL_MS = 6_480;
 const ACROSS = [{ maskPosition: `816% 0` }, { maskPosition: `-864% 0` }];
 
 const running = new WeakMap<Element, Animation>();
+// Cards just mounted selected, whose first sweep starts with the frame that shows them. Started in the mount itself it had
+// the browser style the page there and then, in the middle of a board being drawn (85ms of a slow laptop clearing a search,
+// 2026-12-27), and again for the frame.
+const mounting = new WeakSet<Element>();
 
 const sweep = (card: HTMLElement): void => {
     if (!canAnimate(card)) {
@@ -41,6 +45,7 @@ const sweep = (card: HTMLElement): void => {
 };
 
 const still = (card: HTMLElement): void => {
+    mounting.delete(card);
     running.get(card)?.cancel();
     running.delete(card);
 };
@@ -57,7 +62,12 @@ export const sweepNow = (card: HTMLElement): void => {
 export const vSelectionBlade: Directive<HTMLElement, boolean> = {
     mounted: (card, { value }) => {
         if (value) {
-            sweep(card);
+            mounting.add(card);
+            requestAnimationFrame(() => {
+                if (mounting.delete(card)) {
+                    sweep(card);
+                }
+            });
         }
     },
     updated: (card, { value, oldValue }) => {

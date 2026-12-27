@@ -173,6 +173,7 @@ const STAT_MARK = `touch-target inline-flex cursor-pointer items-center gap-1 ro
         </template>
     </div>
 
-    <!-- Outside the box above, since a dense card may draw no box and still has to be able to open this. -->
-    <ReactionPicker v-model="picker" :anchor="anchor ?? trigger ?? undefined" :worn="wornSet" @pick="pick" />
+    <!-- Outside the box above, since a dense card may draw no box and still has to be able to open this. Not before it is first
+         asked for: a board draws a card for every letter of a search, and each brought this unseen. -->
+    <ReactionPicker v-if="anchor !== null" v-model="picker" :anchor="anchor" :worn="wornSet" @pick="pick" />
 </template>

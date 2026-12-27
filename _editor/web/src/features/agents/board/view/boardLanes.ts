@@ -286,10 +286,19 @@ export const useBoardLanes = (host: LanesHost) => {
     // The list off the board then stands in the lanes' place. Said once an answer is whole, and kept through the next
     // letters' partial ones, or the empty lanes came back between every two keystrokes.
     const beyondOnly = computed<boolean>((was) => beyondVisible.value && kept.value === 0 && (was === true || !filter.partial.value));
-    // The filter's own empty state (cards exist, none matched), never while its answer is still partial.
-    const noMatches = computed(
-        () => filter.active.value && !filter.partial.value && !view.value.archive && kept.value === 0 && beyondCount.value === 0,
-    );
+    // The words a whole answer found nothing for. More typed onto them is found nowhere either, so they stand while that is
+    // read and asked, or the note went and came back on every letter past the first that matched nothing.
+    const noneFor = computed<string | undefined>((was) => {
+        if (!filter.active.value || kept.value > 0 || beyondCount.value > 0) {
+            return undefined;
+        }
+        const words = filter.needle.value;
+        return !filter.partial.value ? words : was !== undefined && words.includes(was) ? was : undefined;
+    });
+    // The filter's own empty state (cards exist, none matched), never on a partial answer alone.
+    const noMatches = computed(() => noneFor.value !== undefined && !view.value.archive);
+    // Whether a lane that kept nothing says 0: once a query's first whole answer is in, and from then on, for the same reason.
+    const answered = computed<boolean>((was) => filter.active.value && (was === true || !filter.partial.value));
     // Counted off the very ids Clear sends, so the button never offers a sweep that would move nothing.
     const clearable = computed(() => clearableOf(agents.lanes.value).length);
     // AN EMPTY BOARD ALWAYS SHOWS THE LANES. A first board used to be a centred hero that turned into three columns the
@@ -326,10 +335,12 @@ export const useBoardLanes = (host: LanesHost) => {
         hiddenFinished,
         archivedHits,
         beyondVisible,
+        beyondCount,
         beyondLabel,
         beyondOnly,
         matchTally,
         noMatches,
+        answered,
         clearable,
         first,
         laneDropClass,

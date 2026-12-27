@@ -4,10 +4,11 @@
 import { searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import type { useAgentFilter } from "./useAgentFilter";
 
 const t = useT();
-const query = defineModel<string>("query", { required: true });
-const matchCase = defineModel<boolean>("matchCase", { required: true });
+const { filter } = defineProps<{ filter: Pick<ReturnType<typeof useAgentFilter>, "query" | "matchCase"> }>();
+const { query, matchCase } = filter;
 const asked = computed(() => searchTermOf(query.value));
 const link = `font-medium text-link underline-offset-2 hover:underline`;
 </script>

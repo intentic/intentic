@@ -50,3 +50,20 @@ test(`sweeps once a selection, again when one ends, and stops with the selection
     app.unmount();
     expect([started.length, cancelled]).toEqual([4, 2]);
 });
+
+test(`starts a card mounted selected with the frame that shows it, and not at all once it is gone`, async () => {
+    const frame = (): Promise<unknown> => new Promise((resolve) => requestAnimationFrame(resolve));
+    const mount = () => {
+        const app = createApp({ render: () => withDirectives(h(`div`), [[vSelectionBlade, true]]) });
+        app.mount(document.createElement(`div`));
+        return app;
+    };
+    const app = mount();
+    expect(started).toHaveLength(0);
+    await frame();
+    expect(started).toHaveLength(1);
+    app.unmount();
+    mount().unmount();
+    await frame();
+    expect(started).toHaveLength(1);
+});

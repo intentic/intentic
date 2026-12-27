@@ -1,0 +1,64 @@
+import "@intentic/testing/dom";
+import { effectScope, nextTick, ref } from "vue";
+import { cardComings, useAnswering } from "../cardComings";
+
+// The test DOM animates nothing, so what a card was asked to play is recorded, and ended by hand.
+const card = () => {
+    const el = document.createElement(`div`);
+    const played: Keyframe[][] = [];
+    const run = new EventTarget();
+    Object.assign(el, {
+        animate: (frames: Keyframe[]) => {
+            played.push(frames);
+            return run;
+        },
+    });
+    return { el, played, end: () => run.dispatchEvent(new Event(`finish`)) };
+};
+
+it(`fades a card into its lane and out of it, out of the column from the first frame, and gone once it has played`, () => {
+    const comings = cardComings(() => false);
+    const done = jest.fn();
+    const coming = card();
+    comings.enter(coming.el, done);
+    expect([coming.played.length, done.mock.calls.length]).toEqual([1, 0]);
+    coming.end();
+    expect(done).toHaveBeenCalledTimes(1);
+
+    const leaving = card();
+    comings.leave(leaving.el, done);
+    expect([leaving.played.length, leaving.el.classList.contains(`lane-leave-active`), done.mock.calls.length]).toEqual([1, true, 1]);
+    leaving.end();
+    expect(done).toHaveBeenCalledTimes(2);
+});
+
+it(`plays nothing for a query's results, however long ago the card was drawn`, () => {
+    let answering = false;
+    const comings = cardComings(() => answering);
+    answering = true;
+    const { el, played } = card();
+    const done = jest.fn();
+    comings.leave(el, done);
+    comings.enter(el, done);
+    expect([played.length, done.mock.calls.length, el.classList.contains(`lane-leave-active`)]).toEqual([0, 2, false]);
+});
+
+it(`counts the render that takes the query back as part of its answer, and nothing after it`, async () => {
+    const words = ref(``);
+    const scope = effectScope();
+    const answering = scope.run(() => useAnswering(words))!;
+    expect(answering()).toBe(false);
+    words.value = `/se`;
+    expect(answering()).toBe(true);
+    await nextTick();
+    words.value = ``;
+    let within: boolean | undefined;
+    void Promise.resolve().then(() => {
+        within = answering();
+    });
+    await nextTick();
+    expect(within).toBe(true);
+    await nextTick();
+    expect(answering()).toBe(false);
+    scope.stop();
+});

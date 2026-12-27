@@ -196,10 +196,28 @@ describe(`what the board says it holds`, () => {
 
     it(`says nothing matched only once the daemon's half of the answer is in`, () => {
         const { lanes, filter, filterBy } = boardOf(finished(3));
-        filterBy(`nothing like it`);
-        expect(lanes.noMatches.value).toBe(true);
         filter.partial.value = true;
+        filterBy(`nothing like it`);
         expect(lanes.noMatches.value).toBe(false);
+        filter.partial.value = false;
+        expect(lanes.noMatches.value).toBe(true);
+    });
+
+    it(`goes on saying so while more is typed onto the words nothing holds, and not for other ones`, () => {
+        const { lanes, filter, filterBy } = boardOf(finished(3));
+        filterBy(`zzz`);
+        expect([lanes.noMatches.value, lanes.answered.value]).toEqual([true, true]);
+        // The field is a letter ahead of the board, then the board of the daemon.
+        filter.partial.value = true;
+        expect(lanes.noMatches.value).toBe(true);
+        filterBy(`zzza`);
+        expect(lanes.noMatches.value).toBe(true);
+        filterBy(`zzzab`);
+        expect(lanes.noMatches.value).toBe(true);
+        filterBy(`webhook`);
+        expect([lanes.noMatches.value, lanes.answered.value]).toEqual([false, true]);
+        filter.active.value = false;
+        expect(lanes.answered.value).toBe(false);
     });
 
     it(`gives the lanes' place to what is off the board once nothing on it matches, and keeps it there while more is typed`, () => {

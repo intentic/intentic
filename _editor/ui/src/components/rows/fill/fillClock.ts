@@ -24,6 +24,8 @@ export interface FillClock {
     readonly attach: (el: Element | ComponentPublicInstance | null) => void;
     /** How many rows a step of this size draws now: more once the spacer is in sight. */
     readonly stepOf: (size: number) => number;
+    /** Whether the part not drawn yet is in sight. */
+    readonly inSight: () => boolean;
     readonly next: () => void;
     readonly cancel: () => void;
     /** What the rows came with starts moving now, and what is out of sight waits until it is done. */
@@ -102,6 +104,7 @@ export const fillClock = (step: () => void): FillClock => {
     });
     return {
         attach,
+        inSight,
         stepOf: (size) => (inSight() ? Math.max(size, SIGHT_STEP) : size),
         next,
         cancel,

@@ -67,7 +67,7 @@ export const SOFT_DELETES_JOBS = (now: number) =>
         },
     ] as const;
 
-const NO_ATTENTION = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false } as const;
+export const NO_ATTENTION = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false } as const;
 
 // The program the key-rotation helper is parked on: its transcript's waiting card and its board card show the same one.
 export const KEY_EXPIRE_PROGRAM = {

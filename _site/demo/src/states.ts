@@ -20,8 +20,8 @@ interface DemoState {
 export const DEMO_STATES = {
     mode: {
         key: `intentic.demo.mode`,
-        values: [`minimal`, `default`, `full`, `busy`, `showcase`, `home`, `hero`, `desk`, `fresh`, `first`, `welcome`],
-        what: `how much the recording holds; minimal unless asked, full has every agent and extension`,
+        values: [`minimal`, `default`, `full`, `busy`, `vast`, `showcase`, `home`, `hero`, `desk`, `fresh`, `first`, `welcome`],
+        what: `how much the recording holds; minimal unless asked, full has every agent and extension, vast a year of conversations`,
         at: `mode.ts`,
     },
     as: {

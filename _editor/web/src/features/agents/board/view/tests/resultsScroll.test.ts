@@ -36,3 +36,24 @@ it(`reads every query from the top and puts the reader back where they were once
     expect([port.scrollTop, lane.scrollTop]).toEqual([420, 70]);
     scope.stop();
 });
+
+it(`leaves alone what never left its top, since asking a page to scroll lays all of it out`, async () => {
+    const still = document.createElement(`div`);
+    const wrote = jest.fn();
+    Object.defineProperty(still, `scrollTop`, { get: () => 0, set: wrote });
+    const needle = ref(``);
+    const filtering = ref(false);
+    const scope = effectScope();
+    scope.run(() => useResultsScroll(() => [still], needle, filtering));
+    for (const [words, on] of [
+        [`te`, true],
+        [`tes`, true],
+        [``, false],
+    ] as const) {
+        needle.value = words;
+        filtering.value = on;
+        await nextTick();
+    }
+    expect(wrote).not.toHaveBeenCalled();
+    scope.stop();
+});

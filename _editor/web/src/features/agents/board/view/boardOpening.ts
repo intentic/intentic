@@ -1,6 +1,6 @@
 import { nextTick, onBeforeUnmount, type Ref, shallowRef, watch } from "vue";
 import type { FleetLane } from "../../../../models/agent-status/agentStatus-lanes";
-import { type LaneFillHost, useLaneFill } from "./laneFill";
+import { type LaneFillsHost, useLaneFills } from "./laneFill";
 import type { LaneGroup } from "./laneGroups";
 
 // THE BOARD ANSWERS THE PRESS WITH ITS LANES, AND DEALS ITS CARDS OVER THE NEXT FRAMES. Coming back to a board of twenty
@@ -130,18 +130,21 @@ export const useBoardOpening = ({ groupsFor, waiting }: BoardOpeningHost) => {
     };
 };
 
-/** The board's cards as they are drawn: dealt by its opening, and Finished's filled in from what is dealt (laneFill.ts). */
-export const useBoardCards = ({ groupsFor, waiting, board, view, reveal }: BoardOpeningHost & Omit<LaneFillHost, `lanes`>) => {
+/** The board's cards as they are drawn: dealt by its opening, and each lane filled in from what is dealt (laneFill.ts). */
+export const useBoardCards = ({ groupsFor, waiting, reveal, ...host }: BoardOpeningHost & LaneFillsHost) => {
     const opening = useBoardOpening({ groupsFor, waiting });
-    const fill = useLaneFill({
-        board,
-        lanes: opening,
-        view,
+    const { fills, reveal: revealDrawn } = useLaneFills({
+        ...host,
+        groupsFor: opening.groupsFor,
         // A card asked for while the board is still being dealt is not there to scroll to.
-        reveal: async (id) => {
-            await opening.finish();
-            await reveal(id);
-        },
+        reveal,
     });
-    return { opening, fill };
+    return {
+        opening,
+        fills,
+        reveal: async (id: string): Promise<void> => {
+            await opening.finish();
+            await revealDrawn(id);
+        },
+    };
 };
