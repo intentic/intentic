@@ -11,7 +11,8 @@ import type { SlashRow } from "../../../../models/conversations/commands/slashCo
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { currentChecklist } from "../../../../models/conversations/transcript/transcript";
 import { effortsFor } from "../../../../models/providers/effortScale";
-import { modelLabelFor, providerDisplayLabel } from "../../../../models/providers/providerCatalog";
+import { modelChoiceLabel } from "../../../../models/providers/modelPins";
+import { providerDisplayLabel } from "../../../../models/providers/providerCatalog";
 import { poolResetNote } from "../../../../models/providers/usage/usageNotes";
 import { formatRemaining, planHeadroom, poolGroups, spendablePools, usageStatusFor } from "../../../../models/providers/usage/usageStatus";
 import { modeMeta } from "../../models/catalog";
@@ -45,7 +46,7 @@ const compacts = computed(() => availableCommands.value.some((command) => comman
 const todos = computed(() => currentChecklist(messages.value));
 const levels = computed(() => effortsFor(provider.value, model.value, selection.value.thinking.value, selection.value.harness.value));
 const status = computed(() => [
-    { label: t(`shared.model`), value: `${providerDisplayLabel(provider.value)} · ${modelLabelFor(provider.value, model.value)}` },
+    { label: t(`shared.model`), value: modelChoiceLabel({ provider: provider.value, model: model.value }) },
     ...(selection.value.capabilities.value.effort && !selection.value.auto.value
         ? [{ label: t(`shared.effort`), value: selection.value.effort.value }]
         : []),

@@ -3,6 +3,7 @@ import { AUTO_MODEL_GUIDANCE_MAX } from "@intentic/sandbox-contract/schemas/sett
 import { type ModelRole, type ModelRoleEntry, PRESET_SETUPS, type WornRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { SetupSettings } from "@intentic/sandbox-contract/models/model-setups";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { Button, MarkdownDocument, Modal, Notice, ResponsiveOverlay, Section, type Tip, useTrimmedDraft } from "@intentic/ui";
 import { computed, nextTick, provide, ref, shallowRef, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -36,7 +37,6 @@ import SetupCard from "./SetupCard.vue";
 import { firstDecider } from "./decisionJob";
 import { IMAGE_ROLE, imageChipNote, imageDrawer } from "./imageJob";
 import { modelLabelFor } from "../../../../models/providers/providerCatalog";
-import { shortModelLabel } from "../../../../models/providers/shortModelLabel";
 import { providerReady } from "../../../../models/providers/access";
 import { centreInPane } from "../../../../workbench/hub/settingAnchor";
 import { roleLabel, setupName } from "./roleWords";

@@ -4,13 +4,13 @@
 <script setup lang="ts">
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { sandboxNow } from "../../../../models/agent-status/sandboxClock";
 import { childLook } from "../../../../models/fleet/board/childLook";
 import { waitTip } from "../../../../models/fleet/launches/childWait";
-import { shortModelLabel } from "../../../../models/providers/shortModelLabel";
 import PeekFigures from "./PeekFigures.vue";
 import type { PeekFigure } from "./peekFigures";
 import PeekLine from "./PeekLine.vue";

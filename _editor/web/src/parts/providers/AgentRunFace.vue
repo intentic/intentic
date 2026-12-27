@@ -3,12 +3,12 @@
      agents board says it. All in the button's own ink. Nothing at all where nothing here could run it. -->
 <script setup lang="ts">
 import { AgentHarnessSchema } from "@intentic/sandbox-contract/schemas/agent";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import type { AgentRunChoice } from "@intentic/ui";
 import { computed } from "vue";
 import { accessKnown, providerReadyOn, runningHarness } from "../../models/providers/access";
 import { effortRungOf } from "../../models/providers/effortScale";
 import { modelTierOf } from "../../models/providers/modelTier";
-import { shortModelLabel } from "../../models/providers/shortModelLabel";
 import EffortRungs from "./EffortRungs.vue";
 import ProviderLogo from "./ProviderLogo.vue";
 import TierDots from "./TierDots.vue";

@@ -1,5 +1,6 @@
 import type { IconName } from "@intentic/ui";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { type StandingChip, standingChip } from "../../../models/agent-status/agentStatus-chips";
 import { type TileRim, tileRim } from "../../../models/agent-status/agentStatus-lanes";
 import { activityLine } from "../../../models/agent-status/agentStatus-meta";
@@ -15,7 +16,6 @@ import { modelLabelFor } from "../../../models/providers/providerCatalog";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { isArchived, originOf } from "./tabs";
 import { statusLookOf } from "./statusLook";
-import { shortModelLabel } from "../../../models/providers/shortModelLabel";
 import { t } from "@intentic/ui/i18n";
 
 // Everything a rail row is handed that isn't a primitive, derived in one place per card. Kept apart from the list

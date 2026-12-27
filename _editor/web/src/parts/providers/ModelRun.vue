@@ -4,13 +4,13 @@
      provider's mark, where the row it stands on does not already. -->
 <script setup lang="ts">
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { effortLabelOf, effortRungOf, effortsFor } from "../../models/providers/effortScale";
 import { describePin } from "../../models/providers/modelPins";
 import { honoredPinKnobs } from "../../models/providers/pickerRunSettings";
 import { modelLabelFor } from "../../models/providers/providerCatalog";
-import { shortModelLabel } from "../../models/providers/shortModelLabel";
 import EffortRungs from "./EffortRungs.vue";
 import ProviderLogo from "./ProviderLogo.vue";
 

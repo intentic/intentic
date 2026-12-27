@@ -1,10 +1,10 @@
 <!-- Model pill (provider mark, name, chevron) that opens <ChatModelPicker>, shared by both composers. -->
 <script setup lang="ts">
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { newerVersionOf } from "../../../models/providers/providerCatalog";
 import { composerModelReading, stillRunningOn } from "./composerModelLabel";
-import { shortModelLabel } from "../../../models/providers/shortModelLabel";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
 import { useT } from "@intentic/ui/i18n";
 

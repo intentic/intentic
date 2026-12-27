@@ -273,7 +273,7 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
             }
         }
         // One with nothing left stays a press: the figures lag, and the provider decides.
-        sheet.row(choice.label, spent?.replaceFirstChar { it.titlecase() } ?: named, value = fast, checked = checked, dim = spent != null, end = figure, said = left) { pick(offer, choice) }
+        sheet.row(Catalog.short(choice.label), spent?.replaceFirstChar { it.titlecase() } ?: named, value = fast, checked = checked, dim = spent != null, end = figure, said = left) { pick(offer, choice) }
     }
 
     private fun ticked(offer: ModelProvider, choice: ModelChoice): Boolean {

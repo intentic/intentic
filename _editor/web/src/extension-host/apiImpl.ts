@@ -8,6 +8,7 @@ import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/sch
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import { HOST_NATIVE_ENVIRONMENT, hostConnectionKey, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { watch } from "vue";
 import { projectScope, setProjectScope, withinScope } from "../app/projectScope";
 import { useAudience } from "../app/useAudience";
@@ -113,6 +114,12 @@ const named = (selection: {
         ...(thinking !== undefined ? { thinking } : {}),
         ...(fast !== undefined ? { fast } : {}),
     };
+};
+
+// The same for a view to draw: by the short name every card and picker here says ("Opus 5.6").
+const drawn = (selection: Parameters<typeof named>[0]): PickedModel => {
+    const picked = named(selection);
+    return { ...picked, label: shortModelLabel(picked.label) };
 };
 
 // Live activation per extension id; a second createExtensionApi for the same id retires the prior one.
@@ -514,9 +521,9 @@ export const createExtensionApi = (
             },
             // The shell's own reading (runServing.ts), the one the composer's Send books by.
             allowance: runAllowance,
-            describe: named,
-            // The Jobs page's own reading of the ladder (modelRungs.ts), each rung's models named as every other is here.
-            rungs: () => modelRungs(named),
+            describe: drawn,
+            // The Jobs page's own reading of the ladder (modelRungs.ts), each rung's models named as `describe` names one.
+            rungs: () => modelRungs(drawn),
             pick: async (options) => {
                 const choice = await shellModelPicking().pick(options);
                 if (choice === undefined) {

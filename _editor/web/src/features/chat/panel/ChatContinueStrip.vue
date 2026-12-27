@@ -13,6 +13,7 @@ import { accountsOutdated } from "../../../models/providers/accountsOutdated";
 import { modelLabelFor, modelOptionsFor } from "../../../models/providers/providerCatalog";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { fallbackAccount, fallbackLabel, heldOffer } from "../session/limitFallback";
 import { askLimitReset, claimAndContinue, limitResetFor, limitResetKey, limitResetNote, limitResetRun } from "../session/limitReset";
 import { type ContinueOptions, handoffPicked, memoryKilled, pickUpNext, pickUpStatus, pressCost, waitsForPress } from "../../../models/conversations/endings/pickUp";
@@ -32,7 +33,6 @@ import { useAccessWall } from "../../../models/conversations/endings/accessWall"
 import { modelsHref } from "../../../lib/routes/modelsPath";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { useTier } from "../../../client/sandbox/useTier";
-import { shortModelLabel } from "../../../models/providers/shortModelLabel";
 
 // One card for every ending that leaves work behind a live session (a dead turn, an outage, a spent allowance), and it
 // asks exactly one question: what happens next. Three lines, in the order a reader needs them — what happened, what
@@ -186,7 +186,7 @@ const continueHint = computed((): TooltipValue => {
 // model (the daemon cuts the stopped response out of the session first) or picks another, which the conversation then
 // stays on, as a pick in the picker would.
 const flagged = computed(() => ending.value === `flagged`);
-const modelLabel = computed(() => modelLabelFor(provider.value, model.value));
+const modelLabel = computed(() => shortModelLabel(modelLabelFor(provider.value, model.value)));
 const otherModels = computed(() =>
     flagged.value
         ? modelOptionsFor(provider.value).filter((option) => option.value !== model.value && option.helperOnly === undefined && option.foldedInto === undefined)

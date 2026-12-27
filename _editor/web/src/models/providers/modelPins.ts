@@ -1,10 +1,10 @@
 import { type ModelChoice, pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
+import { shortLineLabel, shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { accessKnown, providerReady } from "./access";
 import { accountName, connectedAccounts } from "./accountName";
 import { modelLabelFor, providerDisplayLabel } from "./providerCatalog";
 import { t } from "@intentic/ui/i18n";
-import { shortLineLabel, shortModelLabel } from "./shortModelLabel";
 
 // Naming a stored pin, shared by the settings rows that keep one (Quick model, Agent runs, the automatic tier's
 // cheaper model): all draw the list the user wrote, not the resolved one. A pin whose account is disconnected

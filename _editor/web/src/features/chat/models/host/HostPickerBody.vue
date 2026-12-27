@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AgentHarness } from "@intentic/sandbox-contract/schemas/agent";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { Button, type IconName, type Tip, useNow } from "@intentic/ui";
 import { computed } from "vue";
 import { commitModelPick, dismissModelPick, modelRequest, stageModelPick } from "../../../../models/conversations/accounts/hostModelPicker";
@@ -100,7 +101,7 @@ const spend = computed<string>(() => {
                   reopens.reopensAt,
                   now.value,
               );
-    return [modelLabelFor(held.provider, held.model), ...(tier === undefined ? [] : [tier]), ...(back === undefined ? [] : [back])].join(` · `);
+    return [shortModelLabel(modelLabelFor(held.provider, held.model)), ...(tier === undefined ? [] : [tier]), ...(back === undefined ? [] : [back])].join(` · `);
 });
 // A booked press's tip says what pressing does instead of starting now.
 const bookedNote = computed(() => (booked.value === undefined ? undefined : t(`chat.hostPickerBody.bookedNote`)));

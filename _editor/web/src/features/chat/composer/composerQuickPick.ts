@@ -1,6 +1,7 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { type CatalogOption, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { FULL_ACCESS_ROLE, NO_ACCOUNTS_ROLE, type Role } from "@intentic/sandbox-contract/schemas/roles";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { builtInRoleView, roleLabel } from "../../../models/sandbox/roles/builtInRoles";
 import type { IconName } from "@intentic/ui";
 import { entryMatch, filterEntries, type PickerEntry, READINESS, type Readiness } from "../../../models/conversations/accounts/modelPickerState";
@@ -177,7 +178,7 @@ const modelRow = (source: NonNullable<QuickPickSources[`model`]>, entry: PickerE
     kind: `model`,
     key: `model:${entry.key}`,
     entry,
-    label: entry.label,
+    label: shortModelLabel(entry.label),
     detail: source.older(entry) ? `${providerLabel(entry.provider)} · ${t(`chat.modelPicker.older`)}` : providerLabel(entry.provider),
     current: entry.provider === source.provider && entry.value === source.model,
 });
@@ -304,7 +305,7 @@ const currentValue = (sources: QuickPickSources, kind: QuickKind): string | unde
         case `sandbox`:
             return sources.sandbox === undefined ? undefined : sandboxValue(sources.sandbox);
         case `model`:
-            return sources.model?.label;
+            return sources.model === undefined ? undefined : shortModelLabel(sources.model.label);
         case `effort`:
             return sources.effort === undefined ? undefined : effortValue(sources.effort);
         case `send`:

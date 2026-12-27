@@ -14,6 +14,7 @@ import { turnPins } from "@intentic/sandbox-contract/models/model-pins";
 import { isPresetSetup, ladderPins, setupLadder, storedSetup } from "@intentic/sandbox-contract/models/model-setups";
 import type { PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
 import type { AutomationNeed, Need } from "@intentic/sandbox-contract/schemas/needs";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { Code, Icon, Notice, ui } from "@intentic/ui";
 import { formatDateTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -121,7 +122,7 @@ const rungWords = (it: Automation): string | undefined => {
         return undefined;
     }
     if (it.setup === undefined && it.models !== undefined && it.models.length > 0) {
-        return t(`needs.automation.ownRung`, { models: it.models.map((pin) => modelLabelFor(pin.provider, pin.model)).join(`, `) });
+        return t(`needs.automation.ownRung`, { models: it.models.map((pin) => shortModelLabel(modelLabelFor(pin.provider, pin.model))).join(`, `) });
     }
     if (it.setup === undefined && props.subject.replaces === true) {
         return t(`needs.automation.rungKept`);
@@ -136,7 +137,7 @@ const rungWords = (it: Automation): string | undefined => {
         readLatestCatalogs(ladder.pins);
     }
     const [first] = turnPins(ladderPins(ladder, roleSources.value), roleSources.value);
-    return first === undefined ? name : t(`needs.automation.rungFirst`, { rung: name, model: modelLabelFor(first.provider, first.model) });
+    return first === undefined ? name : t(`needs.automation.rungFirst`, { rung: name, model: shortModelLabel(modelLabelFor(first.provider, first.model)) });
 };
 
 // Who its wakes act as, by name: the role cards live in the sandbox feature, which this one may not reach

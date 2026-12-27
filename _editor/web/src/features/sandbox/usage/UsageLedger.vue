@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { UsageRollupRow } from "@intentic/sandbox-contract/schemas/providers/usage";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { Card, formatCompact, formatMoney, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -74,7 +75,7 @@ const exportCsv = (): void => {
                                 {{ providerDisplayLabel(row.provider) }}
                             </span>
                         </td>
-                        <td class="py-1.5 pr-3">{{ row.model === undefined ? `—` : modelLabelFor(row.provider, row.model) }}</td>
+                        <td class="py-1.5 pr-3">{{ row.model === undefined ? `—` : shortModelLabel(modelLabelFor(row.provider, row.model)) }}</td>
                         <td class="max-w-40 truncate py-1.5 pr-3">
                             {{ row.conversationId === undefined ? t(`sandbox.sandboxUsage.mainTree`) : agentTitle(row.conversationId) }}
                         </td>

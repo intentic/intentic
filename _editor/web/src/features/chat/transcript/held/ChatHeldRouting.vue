@@ -3,6 +3,7 @@ import { Button } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { loopLabel, loopOf, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AgentHarness, AgentProvider, QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { computed } from "vue";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { accountsOf } from "../../../../models/conversations/accounts/useChat-accounts";
@@ -35,7 +36,7 @@ interface Side {
     readonly account?: string | undefined;
 }
 const named = (side: Side, apart: ServedApart, other: Side): string => {
-    const model = modelLabelFor(side.agent, side.model ?? ``);
+    const model = shortModelLabel(modelLabelFor(side.agent, side.model ?? ``));
     if (apart === `account`) {
         return accountsOf(side.agent).find((account) => account.id === side.account)?.label ?? side.account ?? model;
     }

@@ -1,4 +1,5 @@
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { formatMoney, type Signal } from "@intentic/ui";
 import { formatCompact, formatCount } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -16,7 +17,6 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import { bareBranch } from "../../../../models/fleet/presses/agentMenu";
 import { providerAccounts } from "../../../../models/providers/providerAccounts";
 import { apiKeyName } from "../../../../models/providers/providerCatalog";
-import { shortModelLabel } from "../../../../models/providers/shortModelLabel";
 import { presenceOthers } from "../../../../workbench/presence/usePresence";
 import type { useCardReading } from "../cards/cardReading";
 import { keyBadge, sessionLogin } from "../session/accountChip";

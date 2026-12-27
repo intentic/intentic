@@ -3,11 +3,11 @@ import { browserOwnsClick, SearchBar, useDevice, useListNavigation } from "@inte
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { shortLineLabel, shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { accessKnown, hasSignIn, providerReady } from "../../../models/providers/access";
 import { formatReset } from "../../../models/providers/usage/usageStatus";
 import { providerWithheld } from "../../../models/providers/aiReach";
 import { badgeMeta } from "./catalog";
-import { shortLineLabel, shortModelLabel } from "../../../models/providers/shortModelLabel";
 import { latestWords } from "../../../models/providers/modelPins";
 import { type CatalogLoadState, providerDisplayLabel, providerModelsState } from "../../../models/providers/providerCatalog";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
@@ -500,7 +500,7 @@ onMounted(() => {
                     <template v-for="block in section.blocks" :key="block.key">
                         <!-- Family header, shown only for older-version blocks; the latest band needs none, since the section header above already names the group. -->
                         <p v-if="block.label !== undefined" class="px-3 pb-0.5 pt-1.5 pl-8 text-2xs text-subtle" role="presentation">
-                            {{ block.label }}
+                            {{ shortModelLabel(block.label) }}
                         </p>
                         <button
                             v-for="row in block.rows"

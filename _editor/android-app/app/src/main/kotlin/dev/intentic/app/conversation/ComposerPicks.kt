@@ -196,6 +196,19 @@ object Catalog {
     fun model(provider: String?, model: String?): ModelChoice? =
         model?.let { id -> (providerOf(id, provider))?.models?.firstOrNull { it.id == id } }
 
-    /** What a model is called on screen: its catalog label, else its id. */
-    fun label(provider: String?, model: String?): String? = model?.let { model(provider, it)?.label ?: it }
+    /** What a model is called on screen: its catalog label in its short form, else its id. */
+    fun label(provider: String?, model: String?): String? = model?.let { model(provider, it)?.label?.let(::short) ?: it }
+
+    /**
+     * A model's label without its maker's word, where a name of its own follows ("Claude Opus 5.6" is "Opus 5.6", "Kimi K3.1
+     * Pro" is "K3.1 Pro") and not a version or a word any maker uses: the web's `shortModelLabel` (`model-label.ts`).
+     */
+    fun short(label: String): String = MAKER_BEFORE_NAME.replaceFirst(label, "")
+
+    private val MAKER_BEFORE_NAME = Regex(
+        "^(?:Claude|Gemini|GLM|GPT|Grok|Kimi|KIMI|Muse)[ -]" +
+            "(?!(?:Pro|Max|Ultra|Heavy|Plus|Flash|Mini|Lite|Nano|Fast|Small|Medium|Large" +
+            "|Agent|Build|Code|Coder|Codex|Instant|Latest|Live|Preview|Reasoning|Thinking" +
+            "|Audio|Embedding|Image|Realtime|Voice)\\b)(?=[A-Z][a-z\\d])",
+    )
 }

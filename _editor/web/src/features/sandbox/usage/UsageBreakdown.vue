@@ -2,6 +2,7 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { UsageRollupRow } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { modelPinKey, parsePinned } from "@intentic/sandbox-contract/models/model-pins";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { Button, Card, formatCompact, formatPercent, Section, SegmentedControl, useRemembered } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { seriesColor } from "@intentic/ui/series";
@@ -64,7 +65,7 @@ const DIMENSIONS = {
         (row) => (row.model === undefined ? undefined : modelPinKey({ provider: row.provider, model: row.model })),
         (key) => {
             const choice = parsePinned(key)!;
-            return modelLabelFor(choice.provider, choice.model);
+            return shortModelLabel(modelLabelFor(choice.provider, choice.model));
         },
         t(`sandbox.sandboxUsage.providerDefault`),
     ],

@@ -2,6 +2,7 @@ import { changeIsFrom, originsOfChange } from "@intentic/sandbox-contract/schema
 import { type GitChange, type GitDiffSide, type RepoChanges, UNATTRIBUTED_ORIGIN } from "@intentic/sandbox-contract/schemas/git/git";
 import { landedCommitMessage } from "@intentic/sandbox-contract/state/landed-commit";
 import type { LandedMessage, LandedMessageDraft, LandedMessageStep } from "@intentic/sandbox-contract/schemas/agents";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import type { TooltipValue } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { modelLabelFor } from "../../../models/providers/providerCatalog";
@@ -148,7 +149,7 @@ export interface DraftReportRow {
     readonly key: string;
     // A step status, or `reading`/`failed` for the two draft-level rows with no model of their own.
     readonly status: LandedMessageStep[`status`] | `reading` | `failed`;
-    // What the model is called (providerCatalog.modelLabelFor); absent on the two draft-level rows.
+    // What the model is called, in its short form; absent on the two draft-level rows.
     readonly model?: string;
     // What happened, in a few words: the reason's headline, or the phase.
     readonly detail?: string;
@@ -159,7 +160,7 @@ export interface DraftReportRow {
 }
 
 const stepRow = (step: LandedMessageStep, index: number, now: number): DraftReportRow => {
-    const model = modelLabelFor(step.provider, step.model);
+    const model = shortModelLabel(modelLabelFor(step.provider, step.model));
     const elapsed =
         step.status === `asking`
             ? step.at === undefined

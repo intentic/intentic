@@ -1,9 +1,9 @@
 import type { ChildAgentAsk, ChildRun } from "@intentic/sandbox-contract/events/requests";
 import { childRunOf, sameChildRun } from "@intentic/sandbox-contract/events/child-run";
 import { loopLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { t } from "@intentic/ui/i18n";
 import { modelLabelFor } from "../../../../models/providers/providerCatalog";
-import { shortModelLabel } from "../../../../models/providers/shortModelLabel";
 import { accountsOf } from "../../../../models/conversations/accounts/useChat-accounts";
 import type { ModelChoice } from "../../../../models/conversations/accounts/hostModelPicker";
 import { effortLabelOf, effortRungFill, effortRungOf } from "../../../../models/providers/effortScale";

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import ProviderLogo from "../providers/ProviderLogo.vue";
 import { effortRungFill } from "../../models/providers/effortScale";
 import type { RunLook } from "../../models/fleet/board/childLook";
-import { shortModelLabel } from "../../models/providers/shortModelLabel";
 
 // WHAT A CHILD RUNS ON: the model by its catalog name and the tier it ran at, drawn on the composer's own ladder
 // (EffortMeter) so a child's tier reads the way the reader set their own. On a tray row it is a quiet run of text, the

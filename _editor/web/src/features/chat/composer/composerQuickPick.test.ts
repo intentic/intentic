@@ -36,13 +36,13 @@ const drills = (sources: QuickPickSources): unknown[] => quickRows(sources, anyw
 
 it(`summarises every offered kind with its current value, a pick on no list included, and nothing withheld`, () => {
     expect(drills(ALL)).toEqual([`role`, `sandbox`, `model`, `effort`, `send`, `land`]);
-    expect(details(ALL)).toEqual([`Intentic`, `Here`, `Claude Opus 5`, `High`, `Now`, `Holds on branch`]);
+    expect(details(ALL)).toEqual([`Intentic`, `Here`, `Opus 5`, `High`, `Now`, `Holds on branch`]);
     expect(details({
         ...ALL,
         role: { roles: [], picked: `deleted` },
         sandbox: { runners: [], boxes: [], box: `unknown-box`, runner: undefined },
         send: { ...ALL.send!, picked: { kind: `after`, conversationId: `gone-fox` } },
-    })).toEqual([`deleted`, `Another sandbox`, `Claude Opus 5`, `High`, `another agent`, `Holds on branch`]);
+    })).toEqual([`deleted`, `Another sandbox`, `Opus 5`, `High`, `another agent`, `Holds on branch`]);
 
     const withheld: QuickPickSources = { ...ALL, role: undefined, send: undefined, land: undefined };
     expect(drills(withheld)).toEqual([`sandbox`, `model`, `effort`]);
@@ -72,13 +72,13 @@ it(`puts an exact name above names that hold the word, a whole word above a word
         ]),
         effort: { options: [{ label: `High`, value: `high` }, { label: `X-High`, value: `xhigh` }], picked: `high` },
     };
-    expect(labels(sources, anywhere(`high`))).toEqual([`High`, `X-High`, `Gemini 4 Hydrogen (High)`, `Kimi K2.7 Code HighSpeed`]);
+    expect(labels(sources, anywhere(`high`))).toEqual([`High`, `X-High`, `Gemini 4 Hydrogen (High)`, `K2.7 Code HighSpeed`]);
 });
 
 // Matching ignores separators, as the model list does, and never reads a detail line (a role's brief, a runner's).
 it.each<[Token, string[]]>([
     [anywhere(`radar`), [`radarsu`]],
-    [anywhere(`sonnet45`), [`Claude Sonnet 4.5`]],
+    [anywhere(`sonnet45`), [`Sonnet 4.5`]],
     [anywhere(`login`), [`Fix the login bug`]],
     [anywhere(`product`), []],
     [anywhere(`computer`), []],
@@ -96,8 +96,8 @@ it(`caps the models so files stay within reach, and leads a drilled list with th
     expect(quickRows(sources, anywhere(`claude`)).filter((row) => row.kind === `model`)).toHaveLength(FLAT_MODEL_ROWS);
     const drilled = labels(sources, { kind: `model`, query: `` });
     expect(drilled).toHaveLength(DRILLED_ROWS);
-    expect(drilled.slice(0, 2)).toEqual([`Claude M7`, `Claude M0`]);
-    expect(labels(sources, { kind: `model`, query: `m1` })).toEqual([`Claude M1`, `Claude M10`, `Claude M11`, `Claude M12`]);
+    expect(drilled.slice(0, 2)).toEqual([`M7`, `M0`]);
+    expect(labels(sources, { kind: `model`, query: `m1` })).toEqual([`M1`, `M10`, `M11`, `M12`]);
 });
 
 // All accounts is what no pick means, so it carries none; No accounts is a pick like a card.
@@ -125,5 +125,5 @@ it(`carries what each pick needs, the one in force ticked`, () => {
 it(`lists a superseded version under the newer one`, () => {
     const versions = [entry(`claude`, `claude-opus-5`, `Claude Opus 5`), entry(`claude`, `claude-opus-5-5`, `Claude Opus 5.5`)];
     const sources: QuickPickSources = { ...ALL, model: { ...modelsOf(versions)!, older: (row) => row.value === `claude-opus-5` } };
-    expect(labels(sources, { kind: `model`, query: `opus` })).toEqual([`Claude Opus 5.5`, `Claude Opus 5`]);
+    expect(labels(sources, { kind: `model`, query: `opus` })).toEqual([`Opus 5.5`, `Opus 5`]);
 });

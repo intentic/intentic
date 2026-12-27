@@ -2,6 +2,7 @@
      whose it is, the model, the machine, the login, the branch and what it changed, and the geek metrics while opted in.
      A slim card (boardGrid.ts `CardFit`) draws none of it: the card's chat says it whole. -->
 <script setup lang="ts">
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { SandboxLogo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useTemplateRef } from "vue";
@@ -9,7 +10,6 @@ import { useAuth } from "../../../../../client/auth/useAuth";
 import { sessionMark } from "../../../../../models/agent-status/ownership";
 import { boxImageOf, boxNameOf } from "../../../../../models/fleet/fleetScope";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
-import { shortModelLabel } from "../../../../../models/providers/shortModelLabel";
 import ModelMark from "../../../../../parts/providers/ModelMark.vue";
 import { presenceOthers } from "../../../../../workbench/presence/usePresence";
 import SessionMetrics from "../../../metrics/SessionMetrics.vue";

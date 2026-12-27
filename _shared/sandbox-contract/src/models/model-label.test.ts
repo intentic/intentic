@@ -1,4 +1,4 @@
-import { humanizeModelId, lineLabelOf } from "./model-label.js";
+import { humanizeModelId, lineLabelOf, shortLineLabel, shortModelLabel } from "./model-label.js";
 
 test.each([
     ["gpt-oss-120b-medium", "GPT OSS 120b Medium"],
@@ -24,4 +24,36 @@ test.each([
     ["o3", "o3"],
 ])("the line %s is a release of is called %s", (label, line) => {
     expect(lineLabelOf(label)).toBe(line);
+});
+
+test.each([
+    ["Claude Opus 5.6", "Opus 5.6"],
+    ["Kimi K3.1 Pro", "K3.1 Pro"],
+    ["KIMI-K3", "K3"],
+    ["Gemini Helium", "Helium"],
+    ["Gemini Helium (High)", "Helium (High)"],
+    ["Muse Spark 1.3", "Spark 1.3"],
+])("%s is drawn as %s", (label, short) => {
+    expect(shortModelLabel(label)).toBe(short);
+});
+
+// Without its maker's word each of these is a version, or a word any maker uses.
+test.each([
+    ...["Gemini 3.8 Flash", "Gemini 4 Neon", "Gemini Pro Agent", "Gemini Flash-Lite", "Claude 3.5 Sonnet", "GPT-6.3-Astra", "GPT-OSS 120B"],
+    ...["GLM-5.3-Flash", "Grok 4.7", "Grok Code Fast 1", "Claude Code", "Kimi Code", "Kimi CLI", "Kimi"],
+    // An id somebody typed, and a model no maker here signs.
+    ...["claude-opus-5-6", "Qwen3 Coder"],
+])("%s keeps its whole name", (label) => {
+    expect(shortModelLabel(label)).toBe(label);
+});
+
+test.each([
+    ["Claude Opus 5.6", "Opus"],
+    ["Gemini 4 Neon", "Neon"],
+    ["Gemini Helium", "Helium"],
+    ["GPT-6.3-Astra", "Astra"],
+    ["Kimi K3.1 Pro", "Kimi Pro"],
+    ["Kimi K3", "Kimi"],
+])("the line of %s is drawn as %s", (label, line) => {
+    expect(shortLineLabel(label)).toBe(line);
 });

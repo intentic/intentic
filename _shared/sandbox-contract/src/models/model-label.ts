@@ -33,6 +33,29 @@ export const lineLabelOf = (label: string): string => {
     return line === "" ? label : line;
 };
 
+// The makers whose word opens their models' names. "Opus 5.6" beside a provider's mark says all "Claude Opus 5.6" does.
+const MAKERS = ["Claude", "Gemini", "GLM", "GPT", "Grok", "Kimi", "KIMI", "Muse"];
+
+// Words any maker puts on a model or a program, so the maker's is part of the name: "Gemini Pro", "Claude Code".
+const SHARED_WORDS = [
+    ...["Pro", "Max", "Ultra", "Heavy", "Plus", "Flash", "Mini", "Lite", "Nano", "Fast", "Small", "Medium", "Large"],
+    ...["Agent", "Build", "Code", "Coder", "Codex", "Instant", "Latest", "Live", "Preview", "Reasoning", "Thinking"],
+    ...["Audio", "Embedding", "Image", "Realtime", "Voice"],
+];
+
+// A maker's word with a name of the model's own right after it. A number there is a version ("Gemini 3.8 Flash",
+// "GPT-6.3-Astra"), which names nothing by itself; Kimi's K3.1 is a name.
+const MAKER_BEFORE_NAME = new RegExp(`^(?:${MAKERS.join("|")})[ -](?!(?:${SHARED_WORDS.join("|")})\\b)(?=[A-Z][a-z\\d])`);
+
+/**
+ * A model's label as every picker, chip and card draws it: "Claude Opus 5.6" → "Opus 5.6", "Kimi K3.1 Pro" → "K3.1 Pro",
+ * "Gemini Helium" → "Helium". Display only: a hover and a search keep the full name.
+ */
+export const shortModelLabel = (label: string): string => label.replace(MAKER_BEFORE_NAME, "");
+
+/** The line a model is a release of, in the same compact form: "Claude Opus 5.6" → "Opus", "Gemini 4 Neon" → "Neon". */
+export const shortLineLabel = (label: string): string => shortModelLabel(lineLabelOf(label));
+
 /** Raw model id → display label: `claude-opus-5-5` → "Claude Opus 5.5", `gpt-5-codex` → "GPT 5 Codex". */
 export const humanizeModelId = (id: string): string => {
     const words: string[] = [];

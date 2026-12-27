@@ -3,9 +3,9 @@ import { type ModelSource, pinDraws } from "@intentic/sandbox-contract/models/mo
 import { DRAWING_PROVIDERS } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import type { AgentProvider, ModelPin } from "@intentic/sandbox-contract/schemas/agent";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { t } from "@intentic/ui/i18n";
 import { modelLabelFor, providerDisplayLabel } from "../../../../models/providers/providerCatalog";
-import { shortModelLabel } from "../../../../models/providers/shortModelLabel";
 import type { JobNote } from "./jobState";
 
 /* WHAT DRAWS THE IMAGES JOB'S PICTURES on a given setup, as the daemon picks it (agent/run/images/image-backends.ts):
