@@ -82,8 +82,11 @@ join() {
     [ -s "$metal/wifi" ] || return 0
     local ssid password
     { IFS= read -r ssid; IFS= read -r password; } < <(tr -d '\r' < "$metal/wifi"; echo)
+    # What the stick names is for a PC that knows no network, or whose own does not get it online. One that knows some is
+    # on the one picked last in seconds, and joining another would be picking that.
     until online; do
         sleep 5
+        ! grep -q '^network=' /var/lib/os/wifi.conf 2> /dev/null || [ "$(up)" -ge 90 ] || continue
         online || printf '%s\n' "$password" | os wifi join "$ssid" >> $me/wifi.log 2>&1
     done
 }

@@ -217,7 +217,7 @@ pub fn join_wifi(ssid: str, password: str) -> Reply needs { Kernel } {
     if exists(OFF) { return Reply.Refused { why: "Wi-Fi is turned off" } }
     let d = door_of(name) catch { std.os.Errno { code } => return Reply.Refused { why: "the radio does not answer: ${errno_text(code)}" } }
     let r: Result<Reply, std.os.Errno> = try { join_by(d, ssid, password)? }
-    // Joining one turns the others off; they count again now, for when this one is out of reach.
+    // One that could not be joined leaves the others on as well.
     let _ = (try d.ask("ENABLE_NETWORK all")).ok()
     d.shut()
     match r { .Ok(x) => x.clone(), .Err(e) => Reply.Refused { why: "the radio did not do it: ${errno_text(e.code)}" } }
@@ -256,10 +256,14 @@ priv fn join_by(d: Door, ssid: str, password: str) -> Reply needs { Kernel } fai
         }
         if set is .Err(_) { if made { let _ = d.ask("REMOVE_NETWORK $id")? }; return Reply.NeedsPassword }
     }
+    // The one it is on is joined anew: told to select that one, the key exchange would do nothing and say nothing.
+    d.does("DISCONNECT")?
     d.does("SELECT_NETWORK $id")?
     let wrong = "WRONG_KEY"
     let out = d.event(["CTRL-EVENT-CONNECTED", wrong, "pre-shared key may be incorrect", "reason=AUTH_FAILED", "CTRL-EVENT-AUTH-REJECT"], 30_000)
     if out == .Some("CTRL-EVENT-CONNECTED") {
+        // Selecting one turned the others off. They count again, also after a restart, for when this one is out of reach.
+        d.does("ENABLE_NETWORK all")?
         // Of the networks in reach, the one picked last is the one to come back to.
         let ranks = [(k.0.clone(), d.ask("GET_NETWORK ${k.0} priority")?) for k in known_networks(d.ask("LIST_NETWORKS")?)]
         d.does("SET_NETWORK $id priority ${rank_above(ranks, id)}")?

@@ -252,6 +252,12 @@ def test_wifi():
         vm.run("sed -i 's/^network={/network={\\n\\tssid=\"earlier\"\\n\\tkey_mgmt=NONE\\n\\tpriority=4\\n}\\n&/' /run/os/wifi.conf; /var/tmp/t/wpa_cli -s /tmp -p /run/os/wpa -i wlan0 reconfigure")
         assert vm.run("echo | os wifi join 'Kawiarnia Ł'", 60, check=False) == '"Done"'
         assert "priority=5" in vm.run("cat /var/lib/os/wifi.conf")
+        # The others stay in use, for when this one is out of reach.
+        assert "disabled=1" not in vm.run("cat /var/lib/os/wifi.conf")
+        # Picked again while in use it is joined anew, which is what somebody whose Wi-Fi is stuck tries first.
+        began = time.time()
+        assert vm.run("echo | os wifi join 'Kawiarnia Ł'", 60, check=False) == '"Done"'
+        note("joining the one in use again", time.time() - began)
         assert "correct horse" in vm.run("cat /var/lib/os/wifi.conf") and vm.run("stat -c %a /var/lib/os/wifi.conf") == "600"
         vm.os("restart")
         vm.restarted()
