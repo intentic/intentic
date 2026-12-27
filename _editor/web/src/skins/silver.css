@@ -501,6 +501,12 @@
     --sheet-lo: rgb(24 25 27 / 0.7);
     --sheet-frost: var(--silver-frost);
 }
+/* Frost reaches a pixel past the row it is on wherever one ends between two pixels, and wiped a line of the picture across
+   the row beside it, most of all under the picked row, which is drawn last (styles.css). On a layer of its own, which its
+   frost already gives it, a row is snapped to the pixel. */
+[data-skin="silver"][data-wallpaper] .agents-board .sheet-row {
+    will-change: transform;
+}
 
 /* A STACKED BOARD KEEPS ITS FROST. Its page dissolves under the board's header in the other looks (laneBox.ts
    `usePageFade`), but a mask over the page leaves the panes on it no picture to blur, and the trees stood sharp behind

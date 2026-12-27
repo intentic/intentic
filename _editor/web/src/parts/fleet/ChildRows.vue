@@ -134,10 +134,10 @@ const menu = (child: TrayChild, event: MouseEvent): void => {
 // box still painted a sliver under the card. Worn from the render that shuts the fold, so a shutting fold, pinned
 // outside the flow (trayFold), has already left the column its final height.
 const drawn = computed(() => shown.value || (tray.value?.asks.length ?? 0) > 0 || runs.value.length > 0);
-// Where the rows start: the card's title edge (its border, padding, identity tile and the gap after it). AgentCard: 1 + 16
-// (12 on its lane's sheet) + 22 + 10. Under a slim card or a panel's row, less a row's own `px-2`, so the glyph, not the hover
-// wash, lines up with the title. RailCard: 1 + 12 + 24 + 8; a compact AgentCard and a panel's row: 1 + 12 + 22 + 10.
-const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.raised ? `ml-12.25` : `ml-11.25`));
+// Where the rows start: the card's title edge (its border, padding, identity tile and the gap after it), where the board's
+// trays start their names (styles.css `[data-tray]`). A raised AgentCard: 1 + 16 + 22 + 10; a compact one, a sheet's row and a
+// panel's: 1 + 12 + 22 + 10. RailCard: 1 + 12 + 24 + 8, less a row's own `px-2`, so the name, not the hover wash, lines up.
+const inset = computed(() => (props.rail ? `ml-9.25` : props.raised && !props.compact ? `ml-12.25` : `ml-11.25`));
 </script>
 
 <template>

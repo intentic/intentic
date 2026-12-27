@@ -191,7 +191,7 @@
     transition: opacity 1.8s ease-in-out;
 }
 
-/* Session cards and panels of rows keep their state colours on solid slate. Usage left, child trays and the off-board search list (`[data-beyond]`) share the glass below. */
+/* Session cards and panels of rows keep their state colours on solid slate. Usage left, a raised card's child tray and the off-board search list (`[data-beyond]`) share the glass below. */
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .session-card {
     --session-card-fill-hi: var(--sunset-pane-hi);
     --session-card-fill-lo: var(--sunset-pane-lo);
@@ -201,6 +201,7 @@
     --sheet-hi: var(--sunset-pane-hi);
     --sheet-lo: var(--sunset-pane-lo);
     --sheet-ledge: var(--sunset-ledge);
+    --tray-elbow: rgb(196 208 245 / 0.32);
 }
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .board-plate {
     border-color: transparent;
@@ -210,14 +211,15 @@
     box-shadow: var(--sunset-ledge), var(--wallpaper-card-drop);
     text-shadow: none;
 }
-[data-skin="sanctum-sunset"][data-wallpaper] .agents-board :is(.board-plate:not(.ground-rows), .child-tray) {
+[data-skin="sanctum-sunset"][data-wallpaper] .agents-board :is(.board-plate:not(.ground-rows), .child-tray:not(.ground-rows *)) {
     background: linear-gradient(180deg, rgb(24 30 50 / 0.52), rgb(18 23 40 / 0.52)) border-box;
     -webkit-backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
     backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
+    text-shadow: none;
 }
 /* Over the dusk, which is dark already, a dark tint made it one more solid card: here the glass is a breath of light, thin
    enough for the ridges and the mist to be made out through it, on a drop that lets it float (2026-12-26, the owner). */
-[data-skin="sanctum-sunset"][data-wallpaper="sunset"] .agents-board :is(.board-plate:not(.ground-rows), .child-tray) {
+[data-skin="sanctum-sunset"][data-wallpaper="sunset"] .agents-board :is(.board-plate:not(.ground-rows), .child-tray:not(.ground-rows *)) {
     --color-muted: #c9baa2;
     --color-subtle: #bbab91;
     background: linear-gradient(180deg, rgb(190 200 235 / 0.07), rgb(190 200 235 / 0.045)) border-box;
@@ -250,41 +252,4 @@
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .lane-words :is(button, a, [role="button"]) {
     --color-muted: var(--role-muted);
     --color-subtle: var(--role-subtle);
-}
-
-/* THE AGENTS UNDER A CARD stand on glass, tucked a little inside the card's left edge. Every
-   name in it starts under the card's title; the gutter to its left holds what a row is, by its shape: the elbow of an
-   agent that hangs off the card, a run's glyph, a fold's chevron. */
-[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .child-tray {
-    left: -1.5rem;
-    margin-top: 0.25rem;
-    margin-right: -1.5rem;
-    padding: 0.1875rem 0.25rem;
-    border-radius: 0.75rem;
-    text-shadow: none;
-}
-[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .child-tray .child-row {
-    position: relative;
-    padding-left: 1.25rem;
-}
-[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .child-tray .child-row:not(:has([data-nest-guide]))::before {
-    content: "";
-    position: absolute;
-    top: 0.5625rem;
-    left: 0.375rem;
-    width: 0.4375rem;
-    height: 0.4375rem;
-    border: 0 solid rgb(196 208 245 / 0.32);
-    border-width: 0 0 1px 1px;
-    border-bottom-left-radius: 2px;
-}
-[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .child-tray .child-run {
-    padding-left: 0.3125rem;
-}
-[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .child-tray .child-run > :first-child {
-    gap: 0.25rem;
-}
-[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .child-tray .child-fold {
-    padding-left: 0.25rem;
-    gap: 0.25rem;
 }

@@ -152,14 +152,12 @@
         box-shadow: var(--wallpaper-card-drop);
     }
 
-    /* A card's tray of children is rows, not a card: a frosted strip under them, so a row's small type never lands on
-       the brightest part of the picture. */
-    [data-wallpaper] .agents-board .child-tray {
+    /* A raised card's tray of children is rows, not a card: a frosted strip under them, so a row's small type never lands on
+       the brightest part of the picture. A row's tray lies on the sheet its card does (styles.css). */
+    [data-wallpaper] .agents-board .child-tray:not(.ground-rows *) {
         background-color: var(--wallpaper-tray);
         -webkit-backdrop-filter: blur(10px);
         backdrop-filter: blur(10px);
-        border-radius: 0.5rem;
-        padding-bottom: 0.25rem;
     }
 }
 
