@@ -133,6 +133,12 @@ export const CONVERSATIONS_STEPS: readonly SqliteStep[] = [
             entry TEXT NOT NULL CHECK (json_valid(entry))
         ) STRICT;`),
     },
+    {
+        // Where a landing's files are counted from (agents-store.ts RepoRecord). Null on every row written before, which
+        // counts the whole branch, as an older build does.
+        describe: "adds conversation_repo.landed_from",
+        up: (db) => db.exec("ALTER TABLE conversation_repo ADD COLUMN landed_from TEXT"),
+    },
 ];
 
 // The upgrade runs in the boot step (store/evolution/state-convergence.ts), under its journal, with the database and its sidecars

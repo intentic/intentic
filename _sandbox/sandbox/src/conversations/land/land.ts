@@ -97,6 +97,8 @@ interface RepoLandTarget {
     readonly tip: string;
     // The anchor the patch spans from; what a failed write is re-read against to name its paths.
     readonly from: string;
+    // Where what this land leaves in the tree is counted from (countedFrom).
+    readonly landedFrom?: string | undefined;
     // Set where `main` is a branch's checkout (branch-land.ts).
     readonly onto?: BranchLine | undefined;
 }
@@ -123,6 +125,18 @@ const withRepoLocks = async <T>({ worktrees, entry, into, lines }: LandRun, task
     return withoutBuilds(into === undefined ? ordered.map((repo) => lineDirOf(worktrees, lines, repo)) : [], () => acquire(0));
 };
 
+// Where a landing's files are counted from (RepoRecord.landedFrom): undefined counts the whole branch, which is right
+// while the lands before this one may still sit uncommitted in the same tree. A remainder past work the main line took
+// another way, absorbed into history or landed into a parent's checkout and by it, is counted alone: that work is the main
+// line's by now, to change as it will. On 2026-12-27 a child's land of one path past what its parent had landed was
+// counted for its whole branch, and every file the main line had since moved past read as removed.
+const countedFrom = ({ entry, into }: LandRun, composed: RepoRecord, from: string): string | undefined => {
+    if (from !== composed.landedTip) {
+        return undefined;
+    }
+    return composed.absorbed !== undefined || entry.placement.landedInto !== into ? from : composed.landedFrom;
+};
+
 const advancedRepo = async (target: RepoLandTarget, git: GitRunner): Promise<RepoRecord> => {
     const landedHead = await headSha(target.main, git);
     return {
@@ -130,6 +144,7 @@ const advancedRepo = async (target: RepoLandTarget, git: GitRunner): Promise<Rep
         base: target.base,
         landedTip: target.tip,
         ...(landedHead !== undefined ? { landedHead } : {}),
+        ...opt("landedFrom", target.landedFrom),
         landedAt: Date.now(),
     };
 };
@@ -333,7 +348,7 @@ const planAgainstMain = async (
         const moved = (composed.landedTip ?? base) !== tip;
         return moved ? { plan: { next: { repo, base, landedTip: tip } }, changed: false, advanced: true } : { plan: { next: composed }, changed: false };
     }
-    const target = { main, repo, base, tip, from, onto: run.lines.get(repo) } satisfies RepoLandTarget;
+    const target = { main, repo, base, tip, from, landedFrom: countedFrom(run, composed, from), onto: run.lines.get(repo) } satisfies RepoLandTarget;
     const patchPath = join(run.patchDir, `${encodeURIComponent(repo)}.patch`);
     if ((await run.time("plan", "patch", () => writePatch(main, patchPath, [from, tip, ...UNDERIVED], git), repo)) === 0) {
         // Net-zero delta: nothing to apply, but the tip must advance or a future land re-reports it.
@@ -376,7 +391,7 @@ const wholeBranchPlan = async (
     if ((await writePatch(target.main, patchPath, [from, target.tip, ...UNDERIVED], git)) === 0) {
         return undefined;
     }
-    const whole = { ...target, from };
+    const whole = { ...target, from, landedFrom: undefined };
     const judged = run.mode === "measure" ? await measureRepo(run, composed, whole, patchPath) : await judgeRepo({ ...run, mode: "check" }, composed, whole, patchPath);
     if (judged.conflict !== undefined) {
         return undefined;

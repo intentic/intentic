@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { newRepo, sh, tempDir, write } from "../git.testing.js";
-import { restoreLostGitlinks } from "./lost-gitlinks.js";
+import { restoreLostGitlinks, restoreMovedGitlinks } from "./lost-gitlinks.js";
 
 // Pins which submodule deletions on a conversation's branch are put back: only one the branch's own `.gitmodules` still
-// declares and nothing took the place of, in one commit on top.
+// declares and nothing took the place of, in one commit on top. And which moved pointers: only one the branch moved itself.
 
 const POINTER = "1".repeat(40);
 const declaration = (...paths: string[]): string => paths.map((path) => `[submodule "${path}"]\n\tpath = ${path}\n\turl = https://example.invalid/${path}.git\n`).join("");
@@ -54,4 +54,28 @@ test("leaves a submodule taken out on purpose, one replaced by files, and a bran
 
     const without = await dropped((repo) => sh(repo, "rm", "-q", "--cached", ".gitmodules"));
     expect(await restoreLostGitlinks(without.dir, "agent/c1", without.since)).toEqual([]);
+});
+
+const point = async (dir: string, sha: string, message: string): Promise<string> => {
+    await sh(dir, "update-index", "--add", "--cacheinfo", `160000,${sha.repeat(40)},api`);
+    await sh(dir, "commit", "-q", "-m", message);
+    return sh(dir, "rev-parse", "HEAD");
+};
+
+test("puts back the pointer a branch moved, to its last land or else the commit it stands on, and leaves one the main line moved", async () => {
+    const dir = await newRepo(join(await tempDir(), "repo"), { ".gitmodules": declaration("api") });
+    const older = await point(dir, "1", "baseline");
+    const base = await point(dir, "2", "the main line moves it");
+    await sh(dir, "checkout", "-q", "-b", "agent/c1");
+    // Last landed before the branch was carried onto `base`: what moved since is the main line's.
+    expect(await restoreMovedGitlinks(dir, "agent/c1", { since: older, base })).toEqual([]);
+
+    const landed = await point(dir, "3", "Agent: committed with its work, and landed");
+    await point(dir, "4", "Agent: put away");
+    await sh(dir, "checkout", "-q", "-f", "main");
+    expect(await restoreMovedGitlinks(dir, "agent/c1", { since: landed, base })).toEqual(["api"]);
+    expect(await submodules(dir, "agent/c1")).toEqual(await submodules(dir, landed));
+    expect(await restoreMovedGitlinks(dir, "agent/c1", { since: older, base })).toEqual(["api"]);
+    expect(await submodules(dir, "agent/c1")).toEqual(await submodules(dir, base));
+    expect(await restoreMovedGitlinks(dir, "agent/c1", { since: base, base })).toEqual([]);
 });

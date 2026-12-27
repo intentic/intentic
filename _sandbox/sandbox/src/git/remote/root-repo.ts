@@ -15,7 +15,7 @@ import { headSha } from "../changes/changes.js";
 import { identity } from "../git.js";
 import { commitIndex, stageAll, unstagePaths } from "../changes/changes-index.js";
 import { scratchOf, scratchScopeOf } from "../changes/scratch.js";
-import { absentSubmodules, committedGitlinks, submodulePaths } from "../gitlinks/gitlinks.js";
+import { checkoutPointers, committedGitlinks, submodulePaths } from "../gitlinks/gitlinks.js";
 import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
 import { convergeSharedConfig } from "./repo-git-dirs.js";
 import { ensureLines } from "../../store/plain-files/text-file.js";
@@ -229,11 +229,12 @@ export type RemainderCapture = "clean" | "committed" | "kept";
 // `leave` names paths that stay out of the commit as they are in the tree: a land's, whose own commit is still to come
 // (version-landed.ts), so this one cannot take them under another subject.
 // `message` may be read off what is about to be committed: it is asked for only once there is something to commit.
-// A conversation's copy also keeps every declared submodule whose folder is merely gone from it (gitlinks.ts
-// absentSubmodules). On 2026-12-21 a landed child's idle checkout was retired: the nested checkout at `integra` went
-// first, the capture of the root checkout around it committed the submodule as deleted, and the child's branch carried
-// that commit past its landed tip. Its card read ready again, and the land pressed on it refused on `integra`, a
-// repository the child never changed. In the main tree a folder is the owner's to remove, so its capture records it.
+// A conversation's copy also keeps the pointer of every declared submodule only its own checkout moved or took away
+// (gitlinks.ts checkoutPointers). On 2026-12-21 a landed child's idle checkout was retired: the nested checkout at
+// `integra` went first, the capture of the root checkout around it committed the submodule as deleted, and the child's
+// branch carried that commit past its landed tip. Its card read ready again, and the land pressed on it refused on
+// `integra`, a repository the child never changed. On 2026-12-27 two children that had changed it asked for the same press:
+// theirs had committed the pointer moved. In the main tree both are the owner's, so its capture records them.
 export const captureWorktreeRemainder = async (
     repo: string,
     dir: string,
@@ -257,7 +258,7 @@ export const captureWorktreeRemainder = async (
     const said = typeof message === "string" ? message : await message();
     const scratch = await scratchOf(dir, await scratchScopeOf(repo, workspaceRoot, dir), git);
     await stageAll(dir, scratch, git).catch(skippedPaths);
-    const kept = resolve(dir) === resolve(main) ? [] : await absentSubmodules(dir, git);
+    const kept = resolve(dir) === resolve(main) ? [] : await checkoutPointers(dir, repo === "root", git);
     // Back to HEAD in the index only: the tree keeps them, uncommitted, for the commit that owes them.
     await unstagePaths(dir, [...leave, ...kept, ...(repo === "root" ? await stagedGeneratedSkills(dir, git) : [])], git);
     if (repo === "root") {

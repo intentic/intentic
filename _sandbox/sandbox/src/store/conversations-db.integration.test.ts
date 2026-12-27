@@ -80,7 +80,7 @@ test("a fire in flight before fires were filed by conversation moves to its conv
     // The database as the build before the step left it: the step's table absent, its version one short of the step's.
     const step = CONVERSATIONS_STEPS.findIndex(({ describe }) => describe.includes("fire_journal_by_conversation"));
     const before = openConversationsDb(path);
-    before.db.exec(`DROP TABLE fire_journal_by_conversation; PRAGMA user_version = ${step + 1}`);
+    before.db.exec(`DROP TABLE fire_journal_by_conversation; ALTER TABLE conversation_repo DROP COLUMN landed_from; PRAGMA user_version = ${step + 1}`);
     const origin = { automationId: "team", provider: "discord", channelId: "c1", threadId: "t1", author: "alice" };
     before.db
         .prepare(

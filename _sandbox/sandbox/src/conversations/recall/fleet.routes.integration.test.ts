@@ -246,6 +246,7 @@ test("what the daemon keeps is one flag away: every row naming the conversation 
             base: "a".repeat(40),
             landed_tip: null,
             landed_head: null,
+            landed_from: null,
             landed_at: null,
             absorbed: null,
         },

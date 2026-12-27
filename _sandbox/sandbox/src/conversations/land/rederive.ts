@@ -10,6 +10,7 @@ import { z } from "zod";
 import { materializedPaths } from "../../git/changes/changes-porcelain.js";
 import { runCheck } from "../../workload/run-check.js";
 import type { ActivityStore } from "../../activity/activity-store.js";
+import { ROOT_REPO } from "../../workspace/layout/repo-discovery.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import type { LandOutcome } from "./land.js";
 import { unhiddenSentences } from "./unhidden/unhidden.js";
@@ -29,6 +30,9 @@ export const REPO_FIXERS = "_tools/scripts/verify/fixers.mjs";
 
 // The pathspec that ends every delta a land reads: the whole tree but what the repository marks derived.
 export const UNDERIVED: readonly string[] = ["--", ":/", ":(exclude,attr:merge=derived)"];
+// The same for a reading of which files a land put in `repo`'s tree. Root's submodules are nested repositories, each with
+// a land of its own, and `git apply` writes no pointer to one, so a pointer the branch moved is no file the land wrote.
+export const landedFilesIn = (repo: string): readonly string[] => (repo === ROOT_REPO ? ["--ignore-submodules=all", ...UNDERIVED] : UNDERIVED);
 // The same mark asked the other way: only what the repository derives.
 const DERIVED: readonly string[] = ["--", ":(attr:merge=derived)"];
 

@@ -52,26 +52,29 @@ export const gitlinkKinds = async (dir: string, gitlinks: ReadonlySet<string>, g
     return new Map([...gitlinks].map((path) => [path, declared(path) ? "submodule" : "embedded"]));
 };
 
-// The declared submodules a stage-everything just took out of the index only because nothing stands at their path:
-// HEAD records each as a gitlink, `.gitmodules` still declares it, and its folder is gone. In a conversation's copy that
-// folder is the nested repository's own checkout, which comes and goes with the composition, so its absence is no edit
-// the conversation wrote: a retire removes it before it captures the root checkout around it, and a repo that leaves the
-// composition takes it along. A submodule taken out on purpose loses its `.gitmodules` entry too and is not listed. No
-// staged removal, nothing else read.
-export const absentSubmodules = async (dir: string, git: GitRunner = defaultGit): Promise<string[]> => {
-    const { stdout } = await git(dir, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "--diff-filter=D"]);
-    const removed = parseRawRows(stdout).filter(({ srcMode }) => srcMode === GITLINK_MODE);
-    if (removed.length === 0) {
+// The declared submodules whose pointer a stage-everything of a conversation's copy just changed only because of the
+// conversation's own checkout of the nested repository, which is what stands in that folder. That checkout comes and goes
+// with the composition, so its absence is no edit the conversation wrote: a retire removes it before it captures the root
+// checkout around it, and a repo that leaves the composition takes it along. A submodule taken out on purpose loses its
+// `.gitmodules` entry too and is not listed.
+// `moved` adds each pointer that followed the checkout to the commit it stands on: in the workspace root's copy, whose
+// submodules are repositories the composition carries, that commit is on the conversation's own branch there, lands
+// through it, and is one the main line never holds. Elsewhere a moved pointer is the conversation's edit.
+// With neither staged, nothing else is read.
+export const checkoutPointers = async (dir: string, moved: boolean, git: GitRunner = defaultGit): Promise<string[]> => {
+    const { stdout } = await git(dir, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", `--diff-filter=${moved ? "DM" : "D"}`]);
+    const changed = parseRawRows(stdout).filter(({ srcMode }) => srcMode === GITLINK_MODE);
+    if (changed.length === 0) {
         return [];
     }
     const declared = await declaredBy(dir, git);
-    const absent: string[] = [];
-    for (const { path } of removed) {
-        if (declared(path) && !(await pathExists(join(dir, path)))) {
-            absent.push(path);
+    const pointers: string[] = [];
+    for (const { path, dstMode } of changed) {
+        if (declared(path) && (dstMode === GITLINK_MODE || !(await pathExists(join(dir, path))))) {
+            pointers.push(path);
         }
     }
-    return absent;
+    return pointers;
 };
 
 // A path Stop tracking will not take: not a gitlink in the index, or one .gitmodules declares.

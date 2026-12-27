@@ -12,7 +12,7 @@ import type { AgentsRegistry } from "../registry/agents-registry.js";
 import { type PersistedAgent, reposOf, worktreeOf } from "../registry/agents-store.js";
 import { branchOf } from "./branch/branch-repos.js";
 import { createPathLists, type ExpiryTracker } from "../registry/expiry.js";
-import { derivedChanges, UNDERIVED } from "./rederive.js";
+import { derivedChanges, landedFilesIn } from "./rederive.js";
 
 // Per-file attribution for the Changes panel, derived from git, never recorded separately: land patches landedTip's
 // range in and records the tip (land.ts), so the claim is the diff back to the merge-base, not the frozen creation base
@@ -35,6 +35,8 @@ interface Landing {
     readonly base: string;
     readonly tip: string;
     readonly head: string;
+    // Where its files are counted from, when not from where the branch left the main line (RepoRecord.landedFrom).
+    readonly from: string | undefined;
     readonly at: number;
 }
 
@@ -78,24 +80,24 @@ export const createAgentOrigins = (
 
     // Every path a span touches, including both legs of a rename (`--no-renames`, since git defaults renames on):
     // `--name-only` alone reports a rename only at its destination, hiding the deletion from the panel entirely.
-    const pathsBetween = async (dir: string, key: string, args: readonly string[]): Promise<readonly string[]> => {
+    const pathsBetween = async (dir: string, repo: string, key: string, args: readonly string[]): Promise<readonly string[]> => {
         const hit = cache.get(key);
         if (hit !== undefined) {
             return hit;
         }
         // Copied out of stdout, never sliced: a sliced path would pin the whole parent listing here.
-        const paths = materializedPaths((await git(dir, ["diff", "--name-only", "--no-renames", "-z", ...args, ...UNDERIVED])).stdout);
+        const paths = materializedPaths((await git(dir, ["diff", "--name-only", "--no-renames", "-z", ...args, ...landedFilesIn(repo)])).stdout);
         cache.set(key, paths);
         return paths;
     };
 
     // What the agent wrote, read as it wrote it (anchor..tip).
     const landedPaths = (dir: string, repo: string, anchor: string, tip: string): Promise<readonly string[]> =>
-        pathsBetween(dir, `landed ${repo} ${anchor} ${tip}`, [anchor, tip]);
+        pathsBetween(dir, repo, `landed ${repo} ${anchor} ${tip}`, [anchor, tip]);
 
     // What the land actually put in the tree (landedHead..tip); both ends fixed, so read once per landing, ever.
     const appliedPaths = (dir: string, repo: string, landedHead: string, tip: string): Promise<readonly string[]> =>
-        pathsBetween(dir, `applied ${repo} ${landedHead} ${tip}`, [landedHead, tip]);
+        pathsBetween(dir, repo, `applied ${repo} ${landedHead} ${tip}`, [landedHead, tip]);
 
     // Where the branch left the main line (mainLineUnder), so the claim is the agent's own work, not what a rebase pulled
     // in nor what a rewritten main dropped under it; falls back to the recorded base for unrelated histories. Keyed on tip alone: a rebase already mints a new tip.
@@ -140,7 +142,7 @@ export const createAgentOrigins = (
                 if (composed.absorbed !== undefined || unresolvable.has(landingKey(repo, composed.landedHead, composed.landedTip))) {
                     return [];
                 }
-                return [{ id, base: composed.base, tip: composed.landedTip, head: composed.landedHead, at: composed.landedAt ?? 0 }];
+                return [{ id, base: composed.base, tip: composed.landedTip, head: composed.landedHead, from: composed.landedFrom, at: composed.landedAt ?? 0 }];
             })
             .toSorted((a, b) => b.at - a.at);
 
@@ -150,7 +152,7 @@ export const createAgentOrigins = (
         try {
             const applied = new Set(await appliedPaths(dir, repo, landing.head, landing.tip));
             const retired = await expiry.committedSince(dir, repo, landing.head, head, applied);
-            const anchor = await checkpointOf(dir, repo, head, landing.tip, landing.base);
+            const anchor = landing.from ?? (await checkpointOf(dir, repo, head, landing.tip, landing.base));
             let total = 0;
             let claimed = 0;
             for (const path of await landedPaths(dir, repo, anchor, landing.tip)) {

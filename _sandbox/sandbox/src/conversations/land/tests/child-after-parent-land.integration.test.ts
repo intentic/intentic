@@ -4,6 +4,7 @@ import { unstubbed } from "@intentic/testing";
 import { childActor } from "../../../auth/principal.js";
 import { branchSha } from "../../../git/agent-refs.js";
 import { AGENT_GIT_AUTHOR } from "../../../git-identity.js";
+import { discardPaths } from "../../../git/changes/changes-index.js";
 import { identity } from "../../../git/git.js";
 import { commitWorktreeRemainder } from "../../../git/remote/root-repo.js";
 import { EMPTY_TREE } from "../../../workspace/layout/git-layout.js";
@@ -13,7 +14,9 @@ import type { IsolatedAgent, RepoRecord } from "../../registry/agents-store.js";
 import { isolatedAgent } from "../../registry/agents-store.testing.js";
 import { restoreLostSubmodules } from "../branch/lost-submodules.js";
 import type { AgentWorktrees } from "../../worktrees/worktrees.js";
+import { createExpiryTracker } from "../../registry/expiry.js";
 import { landAgent } from "../land.js";
+import { createLandedPresences, type LandedPresence } from "../landed-presence.js";
 import { createLandStandings } from "../standing.js";
 import { syncBeforeLand } from "../sync.js";
 import { commitAll, headOf, landWorkspace, lines, logger, read, sh, write } from "./land-workspace.testing.js";
@@ -84,6 +87,23 @@ const standingOf = async (worktrees: AgentWorktrees, parentRepos: readonly RepoR
     return standings.of("c1");
 };
 
+// What the repair at the sandbox's start (branch/lost-submodules.ts) reads of a board holding the child alone, and how
+// often it had the standings read again.
+const startServices = (worktrees: AgentWorktrees, entry: IsolatedAgent) => {
+    let count = 0;
+    const services = {
+        agentWorktrees: worktrees,
+        agents: unstubbed<Services["agents"]>("agents", {
+            // SAFETY: the pass reads a card's id alone.
+            list: () => [{ id: "c1" }] as ReturnType<Services["agents"]["list"]>,
+            entry: () => entry,
+            refreshStandings: async () => void (count += 1),
+        }),
+        conversations: unstubbed<Services["conversations"]>("conversations", { withLandLock: async (_id, task) => task() }),
+    };
+    return { services, refreshed: () => count };
+};
+
 test("a child landed into its parent stays landed, clashing with nothing, once the parent is landed as one commit", async () => {
     const fixture = await family(false);
     const { worktrees, parent, child } = fixture;
@@ -150,6 +170,24 @@ test("retiring a landed child's checkout leaves its branch at its landed tip, a 
     expect({ landed: pressed.landed, changed: pressed.changed, conflicts: pressed.conflicts, files: pressed.diff.files }).toEqual({ landed: true, changed: false, conflicts: undefined, files: 1 });
 });
 
+// 2026-12-27: two finished children stood in Finished asking to be accepted a day after their parent had landed all they
+// wrote. Each had worked in the nested repo, so its own checkout there stood on its own commit, and retiring the root
+// checkout around it had committed root's pointer to that commit past the landed tip: work no land can write. Ready, they
+// stayed behind when their parent was filed away.
+test("retiring a landed child that worked in the nested repo leaves its branch at its landed tip in both", async () => {
+    const fixture = await family(true);
+    const { work, worktrees, child, childRepos, parentRepos } = fixture;
+    await write(child, { "data.json": lines({ 10: "CHILD" }), "integra/lib.ts": "CHILD\n" });
+    const landed = await landAgent(worktrees, childEntry(await followParent(worktrees, childRepos)), "check", "outstanding", "p1");
+    expect({ landed: landed.landed, conflicts: landed.conflicts }).toEqual({ landed: true, conflicts: undefined });
+
+    await worktrees.retire("c1", landed.repos, "the child");
+
+    const tips = { root: await branchSha(work, "agent/c1", defaultGit), integra: await branchSha(join(work, "integra"), "agent/c1", defaultGit) };
+    expect(tips).toEqual(Object.fromEntries(landed.repos.map(({ repo, landedTip }) => [repo, landedTip])) as typeof tips);
+    expect(await standingOf(worktrees, parentRepos, childEntry(landed.repos, { landedInto: "p1" }))).toBe("landed");
+});
+
 // The branches retired before that fix: each still ends on the commit that took the nested repo's gitlink out. On
 // 2026-12-22 one sandbox's board held sixteen of them asking to be landed, and the press on one did nothing, every time.
 describe("a branch that already recorded the nested repo as deleted", () => {
@@ -185,28 +223,18 @@ describe("a branch that already recorded the nested repo as deleted", () => {
 
     test("gets it back as the sandbox starts, and holds nothing past its last land", async () => {
         const { work, worktrees, parentRepos, settled, landedTip } = await poisoned();
-        let refreshed = 0;
-        const services = {
-            agentWorktrees: worktrees,
-            agents: unstubbed<Services["agents"]>("agents", {
-                // SAFETY: the pass reads a card's id alone.
-                list: () => [{ id: "c1" }] as ReturnType<Services["agents"]["list"]>,
-                entry: () => settled,
-                refreshStandings: async () => void (refreshed += 1),
-            }),
-            conversations: unstubbed<Services["conversations"]>("conversations", { withLandLock: async (_id, task) => task() }),
-        };
+        const { services, refreshed } = startServices(worktrees, settled);
 
         await restoreLostSubmodules(services, logger);
 
         const healed = await branchSha(work, "agent/c1", defaultGit);
         expect(await sh(work, "diff", "--name-only", landedTip, healed!)).toBe("");
-        expect({ standing: await standingOf(worktrees, parentRepos, settled), refreshed }).toEqual({ standing: "landed", refreshed: 1 });
+        expect({ standing: await standingOf(worktrees, parentRepos, settled), refreshed: refreshed() }).toEqual({ standing: "landed", refreshed: 1 });
         const pressed = await landAgent(worktrees, settled, "check", "outstanding", "p1");
         expect({ landed: pressed.landed, changed: pressed.changed, conflicts: pressed.conflicts }).toEqual({ landed: true, changed: false, conflicts: undefined });
         // Nothing left to repair: the next start moves no branch.
         await restoreLostSubmodules(services, logger);
-        expect({ tip: await branchSha(work, "agent/c1", defaultGit), refreshed }).toEqual({ tip: healed, refreshed: 1 });
+        expect({ tip: await branchSha(work, "agent/c1", defaultGit), refreshed: refreshed() }).toEqual({ tip: healed, refreshed: 1 });
     });
 });
 
@@ -220,24 +248,88 @@ test("a put-away branch that says every file of the nested repo was deleted gets
     const kept = await branchSha(inner, "agent/c1", defaultGit);
     const emptied = (await defaultGit(inner, [...identity(AGENT_GIT_AUTHOR), "commit-tree", EMPTY_TREE, "-p", kept!, "-m", "Agent: the child"])).stdout.trim();
     await sh(inner, "update-ref", "refs/agent/c1", emptied);
-    let refreshed = 0;
-    const services = {
-        agentWorktrees: worktrees,
-        agents: unstubbed<Services["agents"]>("agents", {
-            // SAFETY: the pass reads a card's id alone.
-            list: () => [{ id: "c1" }] as ReturnType<Services["agents"]["list"]>,
-            entry: () => childEntry(childRepos),
-            refreshStandings: async () => void (refreshed += 1),
-        }),
-        conversations: unstubbed<Services["conversations"]>("conversations", { withLandLock: async (_id, task) => task() }),
-    };
+    const { services, refreshed } = startServices(worktrees, childEntry(childRepos));
 
     await restoreLostSubmodules(services, logger);
 
     const healed = await branchSha(inner, "agent/c1", defaultGit);
     expect(await sh(inner, "diff", "--name-status", "main", healed!)).toBe("A\tnew.ts");
-    expect({ over: await sh(inner, "rev-parse", `${healed}^`), refreshed }).toEqual({ over: emptied, refreshed: 1 });
+    expect({ over: await sh(inner, "rev-parse", `${healed}^`), refreshed: refreshed() }).toEqual({ over: emptied, refreshed: 1 });
     // Nothing left to repair: the next start moves no branch.
     await restoreLostSubmodules(services, logger);
-    expect({ tip: await branchSha(inner, "agent/c1", defaultGit), refreshed }).toEqual({ tip: healed, refreshed: 1 });
+    expect({ tip: await branchSha(inner, "agent/c1", defaultGit), refreshed: refreshed() }).toEqual({ tip: healed, refreshed: 1 });
+});
+
+// How much of the child's landed work a card says the main tree lost.
+const missingOf = async (worktrees: AgentWorktrees, child: IsolatedAgent): Promise<LandedPresence | undefined> => {
+    const presences = createLandedPresences(worktrees, logger, createExpiryTracker());
+    await presences.refresh([child]);
+    return presences.of("c1");
+};
+
+// The same two cards, once pressed, read "21 of 25 files removed" and "1 of 115 files removed": the land had written the
+// one path past the last land, and was counted for the whole branch, which the parent had landed and the main line had
+// since moved past.
+test("a child landing on its own after its parent did is counted for what that land wrote, not for what the parent landed", async () => {
+    const fixture = await family(false);
+    const { work, worktrees, child, parent } = fixture;
+    await write(child, { "data.json": lines({ 10: "CHILD" }), "scan.txt": "CHILD\n" });
+    const landed = await landAgent(worktrees, childEntry(await followParent(worktrees, fixture.childRepos)), "check", "outstanding", "p1");
+    await landParentAsOneCommit(fixture);
+    // The main line goes on with the child's files, and the child turns up with one more of its own.
+    await write(work, { "data.json": lines({ 10: "CHILD, then MAIN" }), "scan.txt": "MAIN\n" });
+    await commitAll(work, "later work");
+    await write(child, { "late.txt": "CHILD\n" });
+
+    // Its parent filed away, it lands as any conversation does.
+    const alone = await landAgent(worktrees, childEntry(landed.repos, { landedInto: "p1" }));
+
+    expect({ landed: alone.landed, status: await sh(work, "status", "--porcelain") }).toEqual({ landed: true, status: "?? late.txt" });
+    expect(await missingOf(worktrees, childEntry(alone.repos))).toBeUndefined();
+    await discardPaths(work, ["late.txt"]);
+    expect(await missingOf(worktrees, childEntry(alone.repos))).toEqual({ landed: 1, present: 0 });
+    expect(await read(parent, "data.json")).toBe(lines({ 10: "CHILD" }));
+});
+
+// The branches put away before that fix: each still ends on the commit that moved root's pointer to the nested repo.
+describe("a branch that already recorded the nested repo's pointer moved", () => {
+    const moved = async (): Promise<Family & { readonly settled: IsolatedAgent; readonly landedTip: string }> => {
+        const fixture = await family(true);
+        const { worktrees, child, childRepos } = fixture;
+        await write(child, { "data.json": lines({ 10: "CHILD" }), "integra/lib.ts": "CHILD\n" });
+        const landed = await landAgent(worktrees, childEntry(await followParent(worktrees, childRepos)), "check", "outstanding", "p1");
+        const landedTip = await headOf(child);
+        await sh(child, "commit", "-q", "-m", "Agent: the child", "--", "integra");
+        await worktrees.retire("c1", landed.repos, "the child");
+        return { ...fixture, settled: childEntry(landed.repos, { landedInto: "p1" }), landedTip };
+    };
+
+    test("gets it back as the sandbox starts, and holds nothing past its last land", async () => {
+        const { work, worktrees, parentRepos, settled, landedTip } = await moved();
+        expect(await standingOf(worktrees, parentRepos, settled)).toBe("ready");
+        const { services, refreshed } = startServices(worktrees, settled);
+
+        await restoreLostSubmodules(services, logger);
+
+        const healed = await branchSha(work, "agent/c1", defaultGit);
+        expect(await sh(work, "diff", "--name-only", landedTip, healed!)).toBe("");
+        expect({ standing: await standingOf(worktrees, parentRepos, settled), refreshed: refreshed() }).toEqual({ standing: "landed", refreshed: 1 });
+        // Nothing left to repair: the next start moves no branch.
+        await restoreLostSubmodules(services, logger);
+        expect({ tip: await branchSha(work, "agent/c1", defaultGit), refreshed: refreshed() }).toEqual({ tip: healed, refreshed: 1 });
+    });
+
+    test("pressed all the same, has nothing counted as taken out of the main tree", async () => {
+        const fixture = await moved();
+        const { work, worktrees, settled } = fixture;
+        await landParentAsOneCommit(fixture);
+        await commitAll(join(work, "integra"));
+        await commitAll(work, "Edit integra");
+
+        const pressed = await landAgent(worktrees, settled);
+
+        expect({ landed: pressed.landed, conflicts: pressed.conflicts, status: await sh(work, "status", "--porcelain") }).toEqual({ landed: true, conflicts: undefined, status: "" });
+        const root = pressed.repos.filter(({ repo }) => repo === "root");
+        expect(await missingOf(worktrees, childEntry(root))).toBeUndefined();
+    });
 });

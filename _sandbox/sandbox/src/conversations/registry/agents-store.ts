@@ -53,11 +53,14 @@ export type AgentTitleSource = z.infer<typeof AgentTitleSourceSchema>;
 
 // One repo of a worktree conversation's checkout: `base` is the main-line sha the branch stands on, moved by the pre-turn
 // rebase; `landedTip`/`landedHead`/`landedAt` are the last land's provenance; `absorbed` marks it fully committed.
+// `landedFrom` is where that land's files are counted from, once what the branch holds before it reached the main line
+// another way (land.ts countedFrom); absent, the whole branch counts.
 const RepoRecordSchema = z.object({
     repo: z.string(),
     base: z.string(),
     landedTip: z.string().optional(),
     landedHead: z.string().optional(),
+    landedFrom: z.string().optional(),
     landedAt: z.number().optional(),
     absorbed: z.number().optional(),
 });
@@ -491,6 +494,7 @@ interface RepoRow {
     readonly base: string;
     readonly landed_tip: string | null;
     readonly landed_head: string | null;
+    readonly landed_from: string | null;
     readonly landed_at: number | null;
     readonly absorbed: number | null;
 }
@@ -500,6 +504,7 @@ const fromRow = (row: RepoRow): RepoRecord => ({
     base: row.base,
     ...(row.landed_tip === null ? {} : { landedTip: row.landed_tip }),
     ...(row.landed_head === null ? {} : { landedHead: row.landed_head }),
+    ...(row.landed_from === null ? {} : { landedFrom: row.landed_from }),
     ...(row.landed_at === null ? {} : { landedAt: row.landed_at }),
     ...(row.absorbed === null ? {} : { absorbed: row.absorbed }),
 });
@@ -557,7 +562,7 @@ export const sqliteAgentsStore = ({ db, path, transaction }: ConversationsDb, lo
     const upsert = db.prepare("INSERT INTO conversation(id, record) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET record = excluded.record");
     const dropRepos = db.prepare("DELETE FROM conversation_repo WHERE conversation_id = ?");
     const insertRepo = db.prepare(
-        "INSERT INTO conversation_repo(conversation_id, position, repo, base, landed_tip, landed_head, landed_at, absorbed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO conversation_repo(conversation_id, position, repo, base, landed_tip, landed_head, landed_from, landed_at, absorbed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     const deleteConversation = db.prepare("DELETE FROM conversation WHERE id = ?");
     const selectConversations = db.prepare("SELECT id, record FROM conversation");
@@ -633,6 +638,7 @@ export const sqliteAgentsStore = ({ db, path, transaction }: ConversationsDb, lo
                             repo.base,
                             repo.landedTip ?? null,
                             repo.landedHead ?? null,
+                            repo.landedFrom ?? null,
                             repo.landedAt ?? null,
                             repo.absorbed ?? null,
                         ),

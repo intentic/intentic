@@ -7,7 +7,7 @@ import { materializedPaths } from "../../git/changes/changes-porcelain.js";
 import { checkpointOf } from "./agent-changes.js";
 import type { IsolatedAgent, Remover } from "../registry/agents-store.js";
 import { mainTreeRepos } from "./branch/branch-repos.js";
-import { UNDERIVED } from "./rederive.js";
+import { landedFilesIn } from "./rederive.js";
 import { createPathLists, type ExpiryTracker } from "../registry/expiry.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 
@@ -16,7 +16,7 @@ import type { AgentWorktrees } from "../worktrees/worktrees.js";
 // into history, or on disk where the checkout's ignore rules hide it from git (ignoredOnDisk); opposite of origins.ts,
 // where a commit ENDS a claim instead of confirming it.
 //
-// A FILE THE REPOSITORY DERIVES IS NOT COUNTED (UNDERIVED, as in every other reading of a land): no land puts one in the
+// A FILE THE REPOSITORY DERIVES IS NOT COUNTED (landedFilesIn, as in every other reading of a land): no land puts one in the
 // tree, the repository's writers do, seconds later (rederive.ts). Counted, each read as taken out until they had, so a
 // land that touched one said "116/117" and offered Land again until its commit (2026-12-24).
 //
@@ -177,12 +177,12 @@ export const createLandedPresences = (
     let noted = new Map<string, Remover>();
     // One diff per fixed span, cached; `--no-renames` so a rename's source isn't lost; paths copied out.
     const spans = createPathLists();
-    const pathsBetween = async (dir: string, key: string, from: string, to: string): Promise<readonly string[]> => {
+    const pathsBetween = async (dir: string, repo: string, key: string, from: string, to: string): Promise<readonly string[]> => {
         const hit = spans.get(key);
         if (hit !== undefined) {
             return hit;
         }
-        const { stdout } = await git(dir, ["diff", "--name-only", "--no-renames", "-z", from, to, ...UNDERIVED]);
+        const { stdout } = await git(dir, ["diff", "--name-only", "--no-renames", "-z", from, to, ...landedFilesIn(repo)]);
         const paths = materializedPaths(stdout);
         spans.set(key, paths);
         return paths;
@@ -233,14 +233,14 @@ export const createLandedPresences = (
                 id: string,
                 composed: IsolatedAgent["placement"]["repos"][number],
             ): Promise<{ readonly landed: number; readonly present: number } | `unread`> => {
-                const { repo, base, landedTip, landedHead, absorbed } = composed;
+                const { repo, base, landedTip, landedHead, landedFrom, absorbed } = composed;
                 if (landedTip === undefined || landedHead === undefined) {
                     return { landed: 0, present: 0 };
                 }
                 // Already-absorbed counts on both sides for free: history holds every path (markLandingAbsorbed).
                 if (absorbed !== undefined) {
                     // Cached spans are dead weight once absorbed; dropped here since another module wrote the mark.
-                    const anchor = anchors.get(`${repo} ${landedTip}`);
+                    const anchor = landedFrom ?? anchors.get(`${repo} ${landedTip}`);
                     spans.delete(`applied ${repo} ${landedHead} ${landedTip}`);
                     if (anchor !== undefined) {
                         spans.delete(`own ${repo} ${anchor} ${landedTip}`);
@@ -258,9 +258,9 @@ export const createLandedPresences = (
                         return `unread`;
                     }
                     // Own work narrowed to what the patch carried, same intersection origins.ts uses.
-                    const applied = new Set(await pathsBetween(dir, `applied ${repo} ${landedHead} ${landedTip}`, landedHead, landedTip));
-                    const anchor = await anchorFor(dir, repo, landedTip, base);
-                    const own = await pathsBetween(dir, `own ${repo} ${anchor} ${landedTip}`, anchor, landedTip);
+                    const applied = new Set(await pathsBetween(dir, repo, `applied ${repo} ${landedHead} ${landedTip}`, landedHead, landedTip));
+                    const anchor = landedFrom ?? (await anchorFor(dir, repo, landedTip, base));
+                    const own = await pathsBetween(dir, repo, `own ${repo} ${anchor} ${landedTip}`, anchor, landedTip);
                     const committed = await expiry.committedSince(dir, repo, landedHead, head, applied);
                     // Every-path-committed is the absorbed condition, but the durable mark is written elsewhere.
                     const { count, missing } = tallyLanding(own, applied, committed, uncommitted);

@@ -40,7 +40,7 @@ describe("the conversations database", () => {
         expect(Object.keys(rows).toSorted()).toEqual(["checkpoint", "conversation", "conversation_repo"]);
         expect(rows["checkpoint"]).toEqual([{ conversation_id: "c1", message: 3, anchor: { kind: "tree", snapshot: "s" } }]);
         expect(rows["conversation_repo"]).toEqual([
-            { conversation_id: "c1", position: 0, repo: "root", base: "a", landed_tip: null, landed_head: null, landed_at: null, absorbed: null },
+            { conversation_id: "c1", position: 0, repo: "root", base: "a", landed_tip: null, landed_head: null, landed_from: null, landed_at: null, absorbed: null },
         ]);
         expect(db.rowsOf("nobody")).toEqual({});
     });

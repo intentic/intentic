@@ -5,15 +5,16 @@ import type { Logger } from "pino";
 import type { Services } from "../../../composition.js";
 import { type BranchStand, restoreEmptiedTree } from "../../../git/gitlinks/emptied-submodule.js";
 import { submodulePaths } from "../../../git/gitlinks/gitlinks.js";
-import { restoreLostGitlinks } from "../../../git/gitlinks/lost-gitlinks.js";
+import { restoreLostGitlinks, restoreMovedGitlinks } from "../../../git/gitlinks/lost-gitlinks.js";
+import { ROOT_REPO } from "../../../workspace/layout/repo-discovery.js";
 import { type IsolatedAgent, isIsolated } from "../../registry/agents-store.js";
 
-// Conversations whose put-away branch says it deleted a submodule it never touched (git/gitlinks/lost-gitlinks.ts), or
-// every file inside one (git/gitlinks/emptied-submodule.ts), each repaired once as the sandbox starts: afterwards the
-// branch holds only what the conversation wrote, so a card with nothing past its last land reads landed again, with no
-// press. Only a branch no checkout stands on: one still checked out commits its remainder the way that no longer loses
-// them, and moving a branch under its checkout would leave the files behind it. A runner's conversation has a mirror here
-// that the runner itself writes.
+// Conversations whose put-away branch says it deleted a submodule it never touched, or moved one's pointer to a commit of
+// its own (git/gitlinks/lost-gitlinks.ts), or deleted every file inside one (git/gitlinks/emptied-submodule.ts), each
+// repaired once as the sandbox starts: afterwards the branch holds only what the conversation wrote, so a card with
+// nothing past its last land reads landed again, with no press. Only a branch no checkout stands on: one still checked out
+// commits its remainder the way that no longer records either, and moving a branch under its checkout would leave the
+// files behind it. A runner's conversation has a mirror here that the runner itself writes.
 
 type RepairServices = Pick<Services, "agents" | "agentWorktrees" | "conversations">;
 
@@ -70,6 +71,13 @@ export const restoreLostSubmodules = async (services: RepairServices, logger: Lo
                 if (paths.length > 0) {
                     count += 1;
                     logger.info({ conversationId: id, repo, paths }, "agents: submodules its branch had lost with its checkout are recorded again");
+                }
+                // Only root's submodules are nested repositories a conversation has checkouts of; elsewhere a moved
+                // pointer is what the conversation wrote.
+                const moved = (repo === ROOT_REPO && submodules.size > 0 ? await repaired(services, entry, repo, restoreMovedGitlinks) : undefined) ?? [];
+                if (moved.length > 0) {
+                    count += 1;
+                    logger.info({ conversationId: id, repo, paths: moved }, "agents: submodule pointers only its own checkout had moved are back where they were");
                 }
             } catch (error) {
                 logger.warn({ err: error, conversationId: id, repo }, "agents: what its branch lost with its checkout could not be put back");
