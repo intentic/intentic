@@ -607,6 +607,13 @@ impl Shell {
                     self.look();
                 }
             }
+            (ipc::EVENT_WINDOW, "fullscreen_mode") => {
+                if let (Some(window), Some(mode)) =
+                    (window, event["container"]["fullscreen_mode"].as_i64())
+                {
+                    self.programs.fullscreen(window, mode != 0);
+                }
+            }
             (ipc::EVENT_WINDOW, "focus") => {
                 let Some(window) = window else {
                     return;
@@ -646,15 +653,14 @@ impl Shell {
             let Some(id) = window["id"].as_i64() else {
                 continue;
             };
-            let mark = if intentic_sway_ipc::sandbox_tier(window).is_some() {
+            let added = if intentic_sway_ipc::sandbox_tier(window).is_some() {
                 self.programs.opened(window)
             } else {
                 self.own(id, window)
             };
-            let Some(mark) = mark else {
+            if added.is_none() {
                 continue;
-            };
-            sway(&mark);
+            }
             // What asks something of whoever closed its window's tab is to be seen.
             if let Some(Kind::OverWindow(of)) = self.programs.get(id).map(|known| &known.kind) {
                 if self.ending.contains(of) {
@@ -683,7 +689,7 @@ impl Shell {
     }
 
     /// What is no sandbox's: This computer once it is asked for, a folder's window, and a sign-in a page opened.
-    fn own(&mut self, id: i64, window: &Value) -> Option<String> {
+    fn own(&mut self, id: i64, window: &Value) -> Option<()> {
         let title = window["name"].as_str().unwrap_or_default();
         let in_tab = Kind::Tab { fixed: false };
         if window["pid"].as_u64() == Some(u64::from(std::process::id())) {
@@ -863,11 +869,7 @@ impl Shell {
 
     /// Every window where it is to be, and whoever asks told where that is.
     fn settle(&mut self) {
-        let commands = self.programs.commands(&self.strips);
-        for command in &commands {
-            sway(command);
-        }
-        if commands.iter().any(|command| command.contains(" resize ")) {
+        if self.programs.arrange(&self.strips, sway) {
             let now = Instant::now();
             self.looks = LOOKS.map(|after| now + after).to_vec();
         }

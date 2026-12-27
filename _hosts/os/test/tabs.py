@@ -1,0 +1,123 @@
+"""nix-build nix -A tabTest. Exercise the native tab placement from shell/programs.rs on a headless output."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+
+
+def until(read):
+    end = time.monotonic() + 15
+    while time.monotonic() < end:
+        if result := read():
+            return result
+        time.sleep(0.05)
+    raise AssertionError(f"Timed out waiting for {read.__name__}")
+
+
+def window(title):
+    def windows(node):
+        yield node
+        for child in node["nodes"] + node["floating_nodes"]:
+            yield from windows(child)
+
+    tree = json.loads(subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"]))
+    return next((w for w in windows(tree) if w["name"] == title), None)
+
+
+def command(steps):
+    subprocess.run(["swaymsg", "-q", steps], check=True)
+
+
+def check_box(x, width, top=80, title="Wide", surface=None):
+    expected = dict(x=x, y=top, width=width, height=1080 - top)
+    left, y, w, h = surface or (x, top, width, 1080 - top)
+
+    def contained():
+        # The container can have the right size while the client's surface still covers the next pane.
+        screen = subprocess.check_output(["grim", "-t", "ppm", "-"])
+        header, size, maximum, pixels = screen.split(b"\n", 3)
+        assert (header, size, maximum) == (b"P6", b"1920 1080", b"255")
+        blue = b"\x00\x00\xff"
+        row = blue * w
+        first = 3 * (1920 * y + left)
+        last = first + 3 * 1920 * (h - 1)
+        return pixels.startswith(row, first) and pixels.startswith(row, last) and pixels.count(blue) == w * h
+
+    try:
+        until(contained)
+    except AssertionError as error:
+        raise AssertionError(f"Expected blue pixels in {surface or expected}, Sway reports {window(title)['rect']}") from error
+    assert window(title)["rect"] == expected
+
+
+def click(x, title):
+    # Aim at pixel centres. Sway converts these coordinates to single-precision fractions of the output.
+    command(f"seat seat0 cursor set {x + 0.5} 350.5; seat seat0 cursor press button1; seat seat0 cursor release button1")
+    assert window(title)["focused"], f"Expected a click at {x} to focus {title}"
+
+
+def check():
+    until(lambda: window("Browser"))
+    wide = until(lambda: window("Wide"))
+    number = wide["id"]
+    target = f"[con_id={number}]"
+    setup = (f"mark --add intentic-tab-{number}, border none, "
+             'floating enable, sticky disable, move container to workspace "1", ')
+    # Single, two, three, drag the divider, move to the middle, then unsplit.
+    for x, width in [(0, 1920), (0, 956), (0, 635), (0, 320), (643, 634), (0, 1920)]:
+        command(f"{target} {setup}resize set {width} px 1000 px, move absolute position {x} px 80 px")
+        setup = ""
+        check_box(x, width)
+        if width == 635:
+            click(634, "Wide")
+            click(635, "Browser")
+            click(634, "Wide")
+            click(643, "Browser")
+            command(f"{target} fullscreen enable")
+            check_box(0, 1920, top=0)
+            command(f"{target} fullscreen disable")
+            check_box(x, width)
+
+    # A separate dialog keeps its own minimum, even when placed by the same shell.
+    dialog = f"intentic-over-{number}-1"
+    command(f"{target} mark --replace {dialog}, resize set 635 px 1000 px, move absolute position 0 px 80 px")
+    check_box(0, 940)
+    # Once that dialog has a tab of its own, it must stay in the pane even if it is already floating.
+    command(f"{target} unmark {dialog}, mark --add intentic-tab-{number}-fixed, border none, "
+            "floating enable, sticky disable, move container to workspace 1, "
+            "resize set 320 px 1000 px, move absolute position 0 px 80 px")
+    check_box(0, 320)
+
+    # A smaller surface stays in the middle even though Sway reports the full pane to the shell.
+    small = until(lambda: window("Small"))["id"]
+    command(f'{target} move container to workspace "99:Out of sight"; '
+            f'[con_id={small}] mark --add intentic-tab-{small}, border none, floating enable, '
+            'move container to workspace "1", resize set 635 px 1000 px, move absolute position 0 px 80 px')
+    check_box(0, 635, title="Small", surface=(117, 480, 400, 200))
+
+
+runtime = Path.cwd()
+os.environ.update(WLR_BACKENDS="headless", WLR_RENDERER="pixman", GDK_BACKEND="wayland",
+                  XDG_RUNTIME_DIR=str(runtime), SWAYSOCK=str(runtime / "sway.sock"), HOME=str(runtime))
+config = runtime / "sway.conf"
+config.write_text("""output * mode 1920x1080
+swaybg_command -
+default_border none
+default_floating_border none
+xwayland disable
+focus_follows_mouse no
+assign [title="^(Wide|Small)$"] workspace "99:Out of sight"
+""")
+with subprocess.Popen(["sway", "-c", config]) as sway:
+    try:
+        until(lambda: (runtime / "wayland-1").is_socket() and (runtime / "sway.sock").is_socket())
+        os.environ["WAYLAND_DISPLAY"] = "wayland-1"
+        with subprocess.Popen(["./wide"]) as client:
+            try:
+                check()
+            finally:
+                client.terminate()
+    finally:
+        sway.terminate()

@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// The workspace of what is out of sight, which nothing goes to.
 pub(super) const APART: &str = "99:Out of sight";
 
+// Also how the OS compositor knows to keep the surface inside this tab (sway-tabs.patch).
 const IN_TAB: &str = "intentic-tab-";
 /// The end of the mark of one that can have one size alone.
 const FIXED: &str = "-fixed";
@@ -79,12 +80,28 @@ pub(super) struct Known {
     pub pid: i64,
     /// The sandbox it is of, by the name `ic` has for that.
     pub slug: Option<String>,
+    trusted: bool,
+    fullscreen: bool,
     /// As large as it came.
     size: (i64, i64),
     /// It was told a second time to fill its tab's room.
     twice: bool,
     /// As large as it stayed though it was.
     keeps: Option<(i64, i64)>,
+}
+
+impl Known {
+    fn mark(&self, id: i64) -> String {
+        let mark = match self.kind {
+            Kind::Tab { fixed } => format!("{IN_TAB}{id}{}", if fixed { FIXED } else { "" }),
+            Kind::OverWindow(of) => format!("{OVER}{id}-{of}"),
+            Kind::OverTab { .. } => format!("{OVER}{id}"),
+        };
+        // The tab names the sandbox. An untrusted window keeps its frame as well.
+        let bare = self.trusted && matches!(self.kind, Kind::Tab { .. });
+        let border = if bare { ", border none" } else { "" };
+        format!("mark --add {mark}{border}")
+    }
 }
 
 /// A strip there is: the workspace it fills, and where that is on the screens.
@@ -105,6 +122,8 @@ pub(super) struct Programs {
     known: BTreeMap<i64, Known>,
     /// The tabs in front on each strip, and the windows that stand in them.
     fronts: HashMap<String, (Vec<u32>, Vec<Standing>)>,
+    /// Marks to apply before placement in the same request, including dialogs that acquired a tab.
+    marks: HashMap<i64, String>,
     /// Where each window was put last; out of sight by none.
     put: HashMap<i64, Option<Put>>,
     /// The size each in sight was told to have, and the windows to be told it again.
@@ -147,9 +166,8 @@ impl Programs {
         known.filter(|(_, known)| matches!(known.kind, Kind::Tab { .. }))
     }
 
-    /// `window` of a sandbox's opened, or was there before this app was: what it is, and the command that keeps it so. None
-    /// for one known already.
-    pub fn opened(&mut self, window: &Value) -> Option<String> {
+    /// Register a sandbox window on opening or on shell startup. None for one known already.
+    pub fn opened(&mut self, window: &Value) -> Option<()> {
         let slug = slug_of(window)?;
         let id = window["id"].as_i64()?;
         let pid = window["pid"].as_i64()?;
@@ -177,34 +195,26 @@ impl Programs {
     }
 
     /// `window`, one of the app's own or of the browser's engine, is `kind`.
-    pub fn add(&mut self, window: &Value, kind: Kind, slug: Option<String>) -> Option<String> {
+    pub fn add(&mut self, window: &Value, kind: Kind, slug: Option<String>) -> Option<()> {
         let id = window["id"].as_i64()?;
         if self.known.contains_key(&id) {
             return None;
         }
-        let mark = match &kind {
-            Kind::Tab { fixed } => format!("{IN_TAB}{id}{}", if *fixed { FIXED } else { "" }),
-            Kind::OverWindow(of) => format!("{OVER}{id}-{of}"),
-            Kind::OverTab { .. } => format!("{OVER}{id}"),
-        };
         let rect = Rect::of(window)?;
-        self.known.insert(
-            id,
-            Known {
-                kind,
-                title: called(window),
-                pid: window["pid"].as_i64()?,
-                slug,
-                size: (rect.width, rect.height),
-                twice: false,
-                keeps: None,
-            },
-        );
-        // The tab says whose it is, so a hairline in it is one more line. What the owner does not trust keeps its frame.
-        let is_trusted = sandbox_tier(window) == Some(Tier::Trusted);
-        let bare = is_trusted && mark.starts_with(IN_TAB);
-        let border = if bare { ", border none" } else { "" };
-        Some(format!("[con_id={id}] mark --add {mark}{border}"))
+        let known = Known {
+            kind,
+            title: called(window),
+            pid: window["pid"].as_i64()?,
+            slug,
+            trusted: sandbox_tier(window) == Some(Tier::Trusted),
+            fullscreen: window["fullscreen_mode"].as_i64().unwrap_or_default() != 0,
+            size: (rect.width, rect.height),
+            twice: false,
+            keeps: None,
+        };
+        self.marks.insert(id, known.mark(id));
+        self.known.insert(id, known);
+        Some(())
     }
 
     /// The window a dialog of process `pid`, or else of sandbox `slug`, stands over: the one of its last used.
@@ -245,10 +255,16 @@ impl Programs {
         self.put.remove(&window);
         self.told.remove(&window);
         self.again.remove(&window);
+        self.marks.remove(&window);
         self.had_keys.retain(|had| *had != window);
-        for known in self.known.values_mut() {
+        for (&id, known) in &mut self.known {
             if known.kind == Kind::OverWindow(window) {
                 known.kind = Kind::Tab { fixed: true };
+                self.put.remove(&id);
+                self.marks.insert(
+                    id,
+                    format!("unmark {OVER}{id}-{window}, {}", known.mark(id)),
+                );
             }
         }
         let gone = self.known.remove(&window);
@@ -283,8 +299,11 @@ impl Programs {
                 let (workspace, room) = self.room(window, strips)?;
                 let size = if *fixed {
                     Some(known.size)
-                } else {
+                } else if self.told.get(&window) == Some(&(room.width, room.height)) {
                     known.keeps
+                } else {
+                    // A size the client kept in its old pane does not constrain the new one.
+                    None
                 };
                 Some((workspace, size.map_or(room, |size| room.middle(size))))
             }
@@ -308,6 +327,9 @@ impl Programs {
         let Kind::Tab { fixed } = known.kind else {
             return None;
         };
+        if known.fullscreen {
+            return None;
+        }
         let (_, room) = self.room(window, strips)?;
         let room = if fixed { room.middle(known.size) } else { room };
         Some((room.width, room.height))
@@ -320,7 +342,7 @@ impl Programs {
         let (Some(room), Some(known)) = (room, self.known.get_mut(&window)) else {
             return;
         };
-        if known.kind != (Kind::Tab { fixed: false }) {
+        if known.fullscreen || known.kind != (Kind::Tab { fixed: false }) {
             return;
         }
         let leaves_room = size.0 < room.width || size.1 < room.height;
@@ -331,51 +353,94 @@ impl Programs {
         }
     }
 
-    /// What sway is to do for every window to be where it should: each command by itself, the ones over others last.
-    pub fn commands(&mut self, strips: &[Strip]) -> Vec<String> {
-        let is_over = |known: &Known| !matches!(known.kind, Kind::Tab { .. });
-        let mut windows: Vec<(bool, i64)> = self
-            .known
-            .iter()
-            .map(|(window, known)| (is_over(known), *window))
-            .collect();
-        windows.sort_unstable();
+    /// Sway commits a layout after each IPC request. Move both sides of a divider together, with dialogs last.
+    /// Returns whether a resize was sent, so the shell can check the resulting sizes.
+    pub fn arrange(&mut self, strips: &[Strip], send: impl FnOnce(&str) -> bool) -> bool {
         let mut commands = Vec::new();
-        for (_, window) in windows {
+        let mut dialogs = Vec::new();
+        let mut changes = Vec::new();
+        let mut resized = false;
+        for (&window, known) in &self.known {
             let size = self.size_for(window, strips);
             let is_new = self.told.get(&window).copied() != size;
-            if is_new {
-                if let Some(known) = self.known.get_mut(&window) {
-                    (known.twice, known.keeps) = (false, None);
-                }
-            }
-            let again = self.again.remove(&window);
+            let again = self.again.contains(&window);
             let to = self.place(window, strips);
             if !is_new && !again && self.put.get(&window) == Some(&to) {
                 continue;
             }
-            let on = format!("[con_id={window}]");
-            match &to {
-                None => commands.push(format!("{on} move container to workspace \"{APART}\"")),
-                Some((workspace, rect)) => {
-                    let Rect { x, y, .. } = rect;
-                    commands.push(format!(
-                        "{on} floating enable, sticky disable, move container to workspace \"{workspace}\""
-                    ));
-                    // One that fills the screen is as large as that until it does not.
-                    if let Some((width, height)) = size.filter(|_| is_new || again) {
-                        commands.push(format!("{on} resize set {width} px {height} px"));
-                    }
-                    commands.push(format!("{on} move absolute position {x} px {y} px"));
-                }
+
+            let over = !matches!(known.kind, Kind::Tab { .. });
+            let mut steps = Vec::new();
+            if let Some(mark) = self.marks.get(&window) {
+                steps.push(mark.clone());
             }
-            match size {
-                Some(size) => self.told.insert(window, size),
-                None => self.told.remove(&window),
-            };
-            self.put.insert(window, to);
+            if let Some((workspace, rect)) = &to {
+                let here = self.seen(window).filter(|(at, _)| at == workspace);
+                if here.is_none() {
+                    steps.push(format!(
+                        "floating enable, sticky disable, move container to workspace \"{workspace}\""
+                    ));
+                }
+                // A fullscreen window still follows its tab between workspaces, but owns the whole output.
+                if !known.fullscreen {
+                    let Rect { x, y, .. } = rect;
+                    if let Some((width, height)) = size.filter(|_| is_new || again) {
+                        steps.push(format!("resize set {width} px {height} px"));
+                        resized = true;
+                    }
+                    // Sway resizes about the centre, so even an unchanged left edge must be positioned again.
+                    steps.push(format!("move absolute position {x} px {y} px"));
+                }
+            } else {
+                steps.push(format!("move container to workspace \"{APART}\""));
+            }
+            if steps.is_empty() {
+                continue;
+            }
+            let batch = if over { &mut dialogs } else { &mut commands };
+            batch.push(format!("[con_id={window}] {}", steps.join(", ")));
+            changes.push((window, to, size));
         }
-        commands
+        if changes.is_empty() {
+            return false;
+        }
+        commands.append(&mut dialogs);
+        if send(&commands.join("; ")) {
+            self.marks.clear();
+            for (window, to, size) in changes {
+                self.again.remove(&window);
+                let previous = match size {
+                    Some(size) => self.told.insert(window, size),
+                    None => self.told.remove(&window),
+                };
+                if previous != size {
+                    if let Some(known) = self.known.get_mut(&window) {
+                        (known.twice, known.keeps) = (false, None);
+                    }
+                }
+                self.put.insert(window, to);
+            }
+            resized
+        } else {
+            // Some commands may have run. Re-establish these placements on the next pass.
+            for (window, _, _) in changes {
+                self.put.remove(&window);
+                self.told.remove(&window);
+            }
+            false
+        }
+    }
+
+    pub fn fullscreen(&mut self, window: i64, fullscreen: bool) {
+        if let Some(known) = self.known.get_mut(&window) {
+            known.fullscreen = fullscreen;
+            if !fullscreen {
+                // Sway restores the pre-fullscreen rectangle, which may no longer be the tab's.
+                self.put.remove(&window);
+                self.told.remove(&window);
+                self.again.remove(&window);
+            }
+        }
     }
 
     /// Where `window` is on the screens now.
@@ -435,37 +500,103 @@ mod tests {
         }
     }
 
+    fn arrange(programs: &mut Programs) -> String {
+        let mut sent = String::new();
+        let resized = programs.arrange(&strips(), |command| {
+            sent = command.to_string();
+            true
+        });
+        assert_eq!(
+            resized,
+            sent.contains("resize set"),
+            "only schedule size checks for resizes"
+        );
+        sent
+    }
+
     #[test]
     fn a_program_is_over_its_tabs_room_and_out_of_sight_behind_another() {
         let mut programs = Programs::default();
-        assert_eq!(
-            programs.opened(&window(41, 7, "con", "home")).as_deref(),
-            Some("[con_id=41] mark --add intentic-tab-41, border none")
-        );
+        assert!(programs.opened(&window(41, 7, "con", "home")).is_some());
         assert_eq!(
             programs.opened(&window(41, 7, "con", "home")),
             None,
             "known"
         );
         assert_eq!(
-            programs.commands(&strips()),
-            ["[con_id=41] move container to workspace \"99:Out of sight\""]
+            arrange(&mut programs),
+            "[con_id=41] mark --add intentic-tab-41, border none, move container to workspace \"99:Out of sight\""
         );
         programs.stand("browser-2", vec![5], vec![standing(41, 0.0, 1920.0)]);
         assert_eq!(
-            programs.commands(&strips()),
-            [
-                "[con_id=41] floating enable, sticky disable, move container to workspace \"2:Intentic Browser\"",
-                "[con_id=41] resize set 1920 px 1000 px",
-                "[con_id=41] move absolute position 1920 px 80 px",
-            ]
+            arrange(&mut programs),
+            concat!(
+                "[con_id=41] floating enable, sticky disable, move container to workspace \"2:Intentic Browser\", ",
+                "resize set 1920 px 1000 px, move absolute position 1920 px 80 px"
+            )
         );
-        assert!(programs.commands(&strips()).is_empty(), "it is there");
+        assert!(arrange(&mut programs).is_empty(), "it is there");
         assert_eq!(programs.seen(41).map(|(_, rect)| rect.x), Some(1920));
         programs.stand("browser-2", vec![6], Vec::new());
-        assert_eq!(programs.commands(&strips()).len(), 1);
+        assert_eq!(
+            arrange(&mut programs),
+            "[con_id=41] move container to workspace \"99:Out of sight\""
+        );
         assert_eq!(programs.seen(41), None);
         assert!(programs.gone(41) && !programs.gone(41));
+    }
+
+    #[test]
+    fn a_divider_moves_neighbours_in_one_request_without_moving_them_between_workspaces() {
+        let mut programs = Programs::default();
+        for id in 41..=43 {
+            programs.opened(&window(id, 7, "con", "home"));
+        }
+        let panes = |left: f64| {
+            vec![
+                standing(41, 0.0, left),
+                standing(42, left + 8.0, 1269.0 - left),
+                standing(43, 1285.0, 635.0),
+            ]
+        };
+        programs.stand("browser-1", vec![1, 2, 3], panes(635.0));
+        arrange(&mut programs);
+        programs.stand("browser-1", vec![1, 2, 3], panes(500.0));
+        assert_eq!(
+            arrange(&mut programs),
+            concat!(
+                "[con_id=41] resize set 500 px 1000 px, move absolute position 0 px 80 px; ",
+                "[con_id=42] resize set 769 px 1000 px, move absolute position 508 px 80 px"
+            )
+        );
+        assert!(arrange(&mut programs).is_empty());
+    }
+
+    #[test]
+    fn a_failed_request_retries_the_mark_and_placement_together() {
+        let mut programs = Programs::default();
+        programs.opened(&window(41, 7, "con", "home"));
+        programs.stand("browser-1", vec![1, 2, 3], vec![standing(41, 0.0, 635.0)]);
+        assert!(!programs.arrange(&strips(), |_| false));
+        assert!(programs.seen(41).is_none());
+        let again = arrange(&mut programs);
+        assert!(again
+            .starts_with("[con_id=41] mark --add intentic-tab-41, border none, floating enable"));
+        assert!(again.contains("resize set 635 px 1000 px"));
+    }
+
+    #[test]
+    fn a_fullscreen_window_takes_the_latest_pane_only_on_exit() {
+        let mut programs = Programs::default();
+        programs.opened(&window(41, 7, "con", "home"));
+        programs.stand("browser-1", vec![1, 2, 3], vec![standing(41, 0.0, 635.0)]);
+        arrange(&mut programs);
+        programs.fullscreen(41, true);
+        programs.stand("browser-1", vec![1, 2, 3], vec![standing(41, 0.0, 320.0)]);
+        assert!(arrange(&mut programs).is_empty());
+        programs.fullscreen(41, false);
+        assert!(arrange(&mut programs)
+            .ends_with("resize set 320 px 1000 px, move absolute position 0 px 80 px"));
     }
 
     #[test]
@@ -483,22 +614,30 @@ mod tests {
         assert_eq!(kind(&programs, 52), Kind::OverWindow(42));
         assert_eq!(programs.typed_in(41), 51);
         programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
-        let commands = programs.commands(&strips());
-        let at = |command: &str| commands.iter().position(|own| own == command);
+        let commands = arrange(&mut programs);
         // In the middle of it, after it, and as large as it came.
+        let dialog = commands
+            .split("; ")
+            .find(|command| command.starts_with("[con_id=51]"))
+            .unwrap();
         assert!(
-            at("[con_id=51] move absolute position 300 px 480 px")
-                > at("[con_id=41] move absolute position 0 px 80 px")
+            commands.find(dialog).unwrap()
+                > commands.find("move absolute position 0 px 80 px").unwrap()
         );
-        assert!(!commands
-            .iter()
-            .any(|own| own.starts_with("[con_id=51] resize")));
+        assert!(dialog.ends_with("move absolute position 300 px 480 px"));
+        assert!(!dialog.contains("resize"));
         assert_eq!(programs.has_keys(51), Some(41), "the person is at that tab");
         programs.stand("browser-1", vec![6], Vec::new());
-        assert_eq!(programs.commands(&strips()).len(), 2);
+        assert_eq!(arrange(&mut programs).matches(APART).count(), 2);
         // One that is left without its window has a tab.
         assert!(programs.gone(41));
         assert_eq!(kind(&programs, 51), Kind::Tab { fixed: true });
+        programs.stand("browser-1", vec![7], vec![standing(51, 0.0, 320.0)]);
+        let promoted = arrange(&mut programs);
+        assert!(promoted.starts_with(
+            "[con_id=51] unmark intentic-over-51-41, mark --add intentic-tab-51-fixed, border none"
+        ));
+        assert!(promoted.ends_with("resize set 320 px 200 px, move absolute position 0 px 480 px"));
     }
 
     #[test]
@@ -506,7 +645,7 @@ mod tests {
         let mut programs = Programs::default();
         programs.opened(&window(41, 7, "floating_con", "home"));
         programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
-        programs.commands(&strips());
+        arrange(&mut programs);
         let (_, rect) = programs.seen(41).unwrap();
         assert_eq!(
             (rect.x, rect.y, rect.width, rect.height),
@@ -522,35 +661,28 @@ mod tests {
         let mut programs = Programs::default();
         programs.opened(&window(41, 7, "con", "home"));
         programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
-        programs.commands(&strips());
-        let resize = |commands: &[String]| {
-            let resize = commands.iter().find(|own| own.contains("resize set"));
-            resize.cloned()
-        };
+        arrange(&mut programs);
         let at = |programs: &Programs| programs.seen(41).map(|(_, rect)| (rect.x, rect.y));
         let whole = "[con_id=41] resize set 1000 px 1000 px";
 
         programs.sized(41, (1000, 1000), &strips());
-        assert!(programs.commands(&strips()).is_empty(), "it fills it");
+        assert!(arrange(&mut programs).is_empty(), "it fills it");
         programs.sized(41, (300, 400), &strips());
         // Told all of it from its corner, or sway would have it off the middle until it is looked at next.
-        assert_eq!(
-            resize(&programs.commands(&strips())).as_deref(),
-            Some(whole)
-        );
+        assert!(arrange(&mut programs).starts_with(whole));
         assert_eq!(at(&programs), Some((0, 80)));
         programs.sized(41, (300, 400), &strips());
-        let commands = programs.commands(&strips());
-        assert_eq!(resize(&commands), None, "it was told twice");
+        let commands = arrange(&mut programs);
+        assert!(!commands.contains("resize set"), "it was told twice");
         assert_eq!(at(&programs), Some((350, 380)));
         programs.sized(41, (300, 400), &strips());
-        assert!(programs.commands(&strips()).is_empty(), "it is there");
+        assert!(arrange(&mut programs).is_empty(), "it is there");
         // It took another size by itself since, and then all of it.
         programs.sized(41, (500, 400), &strips());
-        programs.commands(&strips());
+        arrange(&mut programs);
         assert_eq!(at(&programs), Some((250, 380)));
         programs.sized(41, (1000, 1000), &strips());
-        assert_eq!(resize(&programs.commands(&strips())), None);
+        assert!(!arrange(&mut programs).contains("resize set"));
         assert_eq!(at(&programs), Some((0, 80)));
     }
 
@@ -560,15 +692,15 @@ mod tests {
         let mut programs = Programs::default();
         programs.opened(&window(41, 7, "con", "home"));
         programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
-        programs.commands(&strips());
+        arrange(&mut programs);
         programs.sized(41, (1000, 1078), &strips());
-        let commands = programs.commands(&strips());
+        let commands = arrange(&mut programs);
         assert!(
-            commands.contains(&"[con_id=41] resize set 1000 px 1000 px".to_string()),
+            commands.starts_with("[con_id=41] resize set 1000 px 1000 px"),
             "{commands:?}"
         );
         programs.sized(41, (1000, 1078), &strips());
-        assert!(programs.commands(&strips()).is_empty());
+        assert!(arrange(&mut programs).is_empty());
         assert_eq!(
             programs.seen(41).map(|(_, rect)| (rect.x, rect.y)),
             Some((0, 80))
@@ -584,15 +716,22 @@ mod tests {
         let small = |programs: &mut Programs| {
             for window in [41, 41, 42] {
                 programs.sized(window, (300, 400), &strips());
-                programs.commands(&strips());
+                arrange(programs);
             }
         };
         let sizes = |programs: &mut Programs, width: f64| {
             let windows = vec![standing(41, 0.0, width), standing(42, width, 800.0)];
             programs.stand("browser-1", vec![5, 6], windows);
-            let commands = programs.commands(&strips());
-            let told = commands.into_iter().filter(|own| own.contains("resize"));
-            told.collect::<Vec<_>>()
+            arrange(programs)
+                .split("; ")
+                .filter_map(|command| {
+                    let (id, steps) = command.split_once("] ")?;
+                    let resize = steps
+                        .split(", ")
+                        .find(|step| step.starts_with("resize set "))?;
+                    Some(format!("{id}] {resize}"))
+                })
+                .collect::<Vec<_>>()
         };
         let own = "[con_id=42] resize set 400 px 200 px";
         assert_eq!(
@@ -609,7 +748,7 @@ mod tests {
         // Out of sight and back, too.
         small(&mut programs);
         programs.stand("browser-1", vec![7], Vec::new());
-        programs.commands(&strips());
+        arrange(&mut programs);
         assert_eq!(
             sizes(&mut programs, 900.0),
             ["[con_id=41] resize set 900 px 1000 px", own]
@@ -623,13 +762,15 @@ mod tests {
         let mut ordinary = window(42, 8, "con", "lab");
         ordinary["sandbox_engine"] = json!("dev.intentic.sandbox");
         programs.opened(&window(41, 7, "con", "home"));
+        arrange(&mut programs);
         for (window, is_bare) in [
             (window(43, 9, "con", "home"), true),
             (window(51, 7, "floating_con", "home"), false),
             (ordinary, false),
         ] {
-            let command = programs.opened(&window).unwrap();
-            assert_eq!(command.ends_with(", border none"), is_bare, "{command}");
+            programs.opened(&window).unwrap();
+            let command = arrange(&mut programs);
+            assert_eq!(command.contains(", border none"), is_bare, "{command}");
         }
     }
 
@@ -645,10 +786,10 @@ mod tests {
         };
         assert!(programs.add(&popup, kind, None).is_some());
         programs.stand("browser-1", vec![5], Vec::new());
-        programs.commands(&strips());
+        arrange(&mut programs);
         assert_eq!(programs.seen(61).map(|(_, rect)| rect.x), Some(760));
         programs.stand("browser-1", vec![6], Vec::new());
-        programs.commands(&strips());
+        arrange(&mut programs);
         assert_eq!(programs.seen(61), None);
     }
 
@@ -665,7 +806,9 @@ mod tests {
         programs.opened(&over);
         programs.opened(&tab);
         let fixed = window(43, 9, "floating_con", "home");
-        let said = Programs::default().opened(&fixed).unwrap();
+        let mut first = Programs::default();
+        first.opened(&fixed).unwrap();
+        let said = arrange(&mut first);
         assert!(said.contains("mark --add intentic-tab-43-fixed"), "{said}");
         programs.opened(&marked(fixed, "intentic-tab-43-fixed"));
         assert_eq!(programs.get(41).unwrap().kind, Kind::Tab { fixed: false });

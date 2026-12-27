@@ -1,0 +1,104 @@
+The desktop shell marks windows it places in tabs (shell/programs.rs).
+They float over the browser, but the shell owns their bounds as for a tile.
+A client may commit a buffer larger than requested, e.g. Discord in a
+three-way split. Keep the requested box, center smaller surfaces and clip
+even client-side decorations. Menus and separate dialogs keep their normal rules.
+
+--- a/include/sway/tree/container.h
++++ b/include/sway/tree/container.h
+@@ -328,6 +328,8 @@
+  */
+ void container_clear_marks(struct sway_container *container);
+ 
++bool container_is_intentic_tab(struct sway_container *con);
++
+ bool container_has_mark(struct sway_container *container, char *mark);
+ 
+ void container_add_mark(struct sway_container *container, char *mark);
+--- a/sway/desktop/xdg_shell.c
++++ b/sway/desktop/xdg_shell.c
+@@ -321,7 +321,8 @@
+ 		// containers, we resize the container to match. For tiling containers,
+ 		// we only recenter the surface.
+ 		memcpy(&view->geometry, new_geo, sizeof(struct wlr_box));
+-		if (container_is_floating(view->container)) {
++		if (container_is_floating(view->container) &&
++				!container_is_intentic_tab(view->container)) {
+ 			view_update_size(view);
+ 			// Only set the toplevel size the current container actually has a size.
+ 			if (view->container->current.width) {
+--- a/sway/input/seatop_move_floating.c
++++ b/sway/input/seatop_move_floating.c
+@@ -57,6 +57,9 @@
+ 
+ void seatop_begin_move_floating(struct sway_seat *seat,
+ 		struct sway_container *con) {
++	if (container_is_intentic_tab(con)) {
++		return;
++	}
+ 	seatop_end(seat);
+ 
+ 	struct sway_cursor *cursor = seat->cursor;
+--- a/sway/input/seatop_resize_floating.c
++++ b/sway/input/seatop_resize_floating.c
+@@ -160,6 +160,9 @@
+ 
+ void seatop_begin_resize_floating(struct sway_seat *seat,
+ 		struct sway_container *con, enum wlr_edges edge) {
++	if (container_is_intentic_tab(con)) {
++		return;
++	}
+ 	seatop_end(seat);
+ 
+ 	struct seatop_resize_floating_event *e =
+--- a/sway/tree/container.c
++++ b/sway/tree/container.c
+@@ -953,7 +953,7 @@
+ 		container_detach(container);
+ 		workspace_add_floating(workspace, container);
+ 		if (container->view) {
+-			view_set_tiled(container->view, false);
++			view_set_tiled(container->view, container_is_intentic_tab(container));
+ 			if (container->view->using_csd) {
+ 				container->saved_border = container->pending.border;
+ 				container->pending.border = B_CSD;
+@@ -1607,6 +1607,15 @@
+ 	ipc_event_window(con, "mark");
+ }
+ 
++bool container_is_intentic_tab(struct sway_container *con) {
++	for (int i = 0; i < con->marks->length; ++i) {
++		if (has_prefix(con->marks->items[i], "intentic-tab-")) {
++			return true;
++		}
++	}
++	return false;
++}
++
+ bool container_has_mark(struct sway_container *con, char *mark) {
+ 	for (int i = 0; i < con->marks->length; ++i) {
+ 		char *item = con->marks->items[i];
+--- a/sway/tree/view.c
++++ b/sway/tree/view.c
+@@ -1050,13 +1050,20 @@
+ 	// only make sure to clip the content if there is content to clip
+ 	if (!wl_list_empty(&con->view->content_tree->children)) {
+ 		struct wlr_box clip = {0};
+-		if (clip_to_geometry) {
++		bool tab = con->pending.fullscreen_mode == FULLSCREEN_NONE &&
++				container_is_intentic_tab(con);
++		if (clip_to_geometry || tab) {
+ 			clip = (struct wlr_box){
+ 				.x = con->view->geometry.x,
+ 				.y = con->view->geometry.y,
+ 				.width = con->current.content_width,
+ 				.height = con->current.content_height,
+ 			};
++			if (tab) {
++				// A smaller client is centered above. Clip its shadows at its own edges.
++				clip.width = fmin(clip.width, view->geometry.width);
++				clip.height = fmin(clip.height, view->geometry.height);
++			}
+ 		}
+ 		wlr_scene_subsurface_tree_set_clip(&con->view->content_tree->node, &clip);
+ 	}

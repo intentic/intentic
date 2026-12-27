@@ -199,7 +199,31 @@ rec {
   } ''
     python3 ${../cursors}/build.py "$out/share/icons"
   '';
-  desktop = import ./desktop.nix { inherit pkgs cursors; deb = app; };
+
+  # A native window in a browser tab floats over its pane. Only the compositor can keep it inside that pane.
+  desktop = import ./desktop.nix {
+    inherit cursors;
+    deb = app;
+    pkgs = pkgs // {
+      sway-unwrapped = pkgs.sway-unwrapped.overrideAttrs (old: {
+        patches = old.patches ++ [ ./sway-tabs.patch ];
+      });
+    };
+  };
+
+  # Exercise the desktop's actual compositor without needing the app, a disk image or KVM.
+  tabTest = pkgs.runCommandCC "intentic-os-tab-test" {
+    nativeBuildInputs = [
+      (lib.findFirst (p: p.pname or "" == "sway-unwrapped") (throw "desktop has no sway") desktop.programs)
+      pkgs.grim pkgs.python3 pkgs.pkg-config
+    ];
+    buildInputs = [ pkgs.gtk3 ];
+    FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = []; };
+  } ''
+    cc -o wide ${../test/wide.c} $(pkg-config --cflags --libs gtk+-3.0)
+    python3 ${../test/tabs.py}
+    touch $out
+  '';
 
   firmware = "${pkgs.linux-firmware}/lib/firmware";
 
