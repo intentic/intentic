@@ -107,25 +107,27 @@ it(`names a workflow run its agent started at the head of the tray, with its Sto
 it(`draws the same Finished cards as subagents unfold above Usage left, and scrolls the lane only while they outgrow it`, async () => {
     setAgents([{ ...lead, status: `landed`, updatedAt: 2_000 }, agent(`following`), agent(`last`)], 100);
     roster(Array.from({ length: 10 }, (_, at) => inProcess(`call-${at}`, { status: `completed`, endedAt: 950, activityAt: 950 })));
-    const board = await mountBoard({ withCorner: true });
-    const lane = board.querySelector<HTMLElement>(`[data-lane="finished"]`)!;
-    const box = lane.querySelector<HTMLElement>(`:scope > .overflow-clip`)!;
-    const units = [...lane.querySelectorAll<HTMLElement>(`[data-fold-unit]`)];
     // Three cards 100 tall and 20 apart in a box of 300, with room for two and a shut tray. The first one's tray is a
-    // line, or its ten runs under that line.
-    const trayHeight = (): number => (tray(board) === null ? 0 : fold(board)?.getAttribute(`aria-expanded`) === `true` ? 300 : 36);
+    // line, or its ten runs under that line. Laid out before the board mounts, as a page is: the board keeps the corner's
+    // height it read first when another chat is opened (cornerHeight.ts holdCorner).
+    const page = document.body;
+    const unitsDrawn = (): HTMLElement[] => [...page.querySelectorAll<HTMLElement>(`[data-lane="finished"] [data-fold-unit]`)];
+    const trayHeight = (): number => (tray(page) === null ? 0 : fold(page)?.getAttribute(`aria-expanded`) === `true` ? 300 : 36);
     const stands = (el: HTMLElement): { top: number; height: number } => {
-        const at = units.indexOf(el);
+        const at = unitsDrawn().indexOf(el);
         if (at !== -1) {
             return { top: at === 0 ? 0 : at * 120 + trayHeight(), height: at === 0 ? 100 + trayHeight() : 100 };
         }
-        return { top: 0, height: el === box ? 300 : el.matches(`[data-tray], [data-tray-fold]`) ? trayHeight() : 0 };
+        return { top: 0, height: el.matches(`[data-lane="finished"] > [data-lane-box]`) ? 300 : el.matches(`[data-tray], [data-tray-fold]`) ? trayHeight() : 0 };
     };
     for (const [side, read] of [[`offsetTop`, `top`], [`offsetHeight`, `height`]] as const) {
         jest.spyOn(HTMLElement.prototype, side, `get`).mockImplementation(function (this: HTMLElement) {
             return stands(this)[read];
         });
     }
+    const board = await mountBoard({ withCorner: true });
+    const box = board.querySelector<HTMLElement>(`[data-lane="finished"] > [data-lane-box]`)!;
+    const units = unitsDrawn();
     const fitCards = async (): Promise<void> => {
         await settle();
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
