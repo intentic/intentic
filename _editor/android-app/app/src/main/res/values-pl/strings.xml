@@ -781,4 +781,8 @@
     <string name="chat_drafts_discarded">Szkic odrzucony</string>
     <string name="agents_active_groups_drafts">Szkice</string>
     <string name="common_match_line_draft">Szkic:</string>
+    <string name="shell_mobile_menu_pin_sandbox">Dodaj do ekranu głównego</string>
+    <string name="shell_mobile_menu_shortcut_name">Nazwa skrótu</string>
+    <string name="shell_mobile_menu_pin_failed">Nie udało się dodać skrótu. Spróbuj ponownie.</string>
+    <string name="shell_mobile_menu_sandbox_unavailable">Ten sandbox jest niedostępny dla tego konta.</string>
 </resources>

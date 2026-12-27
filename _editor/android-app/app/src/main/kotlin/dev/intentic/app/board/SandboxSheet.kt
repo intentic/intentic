@@ -13,10 +13,13 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import dev.intentic.app.R
 import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.Placement
 import dev.intentic.app.core.SandboxRow
+import dev.intentic.app.shell.SandboxPin
 import dev.intentic.app.shell.countBadge
 import dev.intentic.app.shell.sandboxLogo
 import dev.intentic.app.state.Snapshot
@@ -41,6 +44,7 @@ class SandboxSheet(
     private val sheet = Sheet(activity)
     private val ui = sheet.ui
     private var drawn: List<Tile>? = null
+    private var canPin = false
 
     /** Built ahead, for the first press: its window, and its tiles as they stand. */
     fun prepare(snapshot: Snapshot) {
@@ -66,7 +70,9 @@ class SandboxSheet(
             val working = if (open) snapshot.board.orEmpty().count { it.working } else waits?.working?.toInt() ?: 0
             Tile(sandbox, open, if (open) 0 else waits?.needsYou?.toInt() ?: 0, presenceOf(sandbox, open, snapshot, working, offline), working)
         }
-        if (tiles == drawn) return
+        val supported = SandboxPin.supported(activity)
+        if (tiles == drawn && canPin == supported) return
+        canPin = supported
         drawn = tiles
         sheet.clear()
         sheet.title(activity.getString(R.string.sandbox_sandbox_switcher_sandboxes), if (adds) addButton() else null)
@@ -148,6 +154,14 @@ class SandboxSheet(
                     sandbox.unfinished -> place("$ADD&finish=${Uri.encode(sandbox.id)}", activity.getString(R.string.sandbox_words_finish_setting_up, sandbox.name))
                     !tile.open -> pick(sandbox)
                 }
+            }
+            if (canPin && !sandbox.unfinished) {
+                setOnLongClickListener {
+                    sheet.dismiss()
+                    SandboxPin.ask(activity, sandbox)
+                    true
+                }
+                ViewCompat.replaceAccessibilityAction(this, AccessibilityActionCompat.ACTION_LONG_CLICK, activity.getString(R.string.shell_mobile_menu_pin_sandbox), null)
             }
         }
         return cell

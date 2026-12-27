@@ -66,6 +66,7 @@ class MoreView(
     private var stopObserving: (() -> Unit)? = null
     private var needs: List<NeedsRow> = emptyList()
     private var sandbox: SandboxRow? = null
+    private var canPin = false
     // Redesign area 3b: the Account group, and the Devices row's count of live computers.
     private val accountGroup = group()
     private var email: String? = null
@@ -94,6 +95,7 @@ class MoreView(
                 if (event == Lifecycle.Event.ON_RESUME && isShown) {
                     sayNotifications()
                     sayPhone()
+                    refreshPin()
                 }
             },
         )
@@ -171,7 +173,7 @@ class MoreView(
             fillNeeds(nextNeeds)
         }
         val open = snapshot.openSandbox
-        if (open?.id != sandbox?.id || open?.name != sandbox?.name || open?.role != sandbox?.role) {
+        if (open != sandbox) {
             sandbox = open
             fillPlaces(open)
         }
@@ -189,6 +191,7 @@ class MoreView(
         if (!isVisible) return
         sayNotifications()
         sayPhone()
+        refreshPin()
         // Asked each time More shows, as the avatar's sheet asks: a sandbox deleted elsewhere is a row at once.
         places.count()
     }
@@ -264,6 +267,11 @@ class MoreView(
         divide(group)
     }
 
+    private fun refreshPin() {
+        val open = sandbox ?: return
+        if (canPin != SandboxPin.supported(activity)) fillPlaces(open)
+    }
+
     private fun fillPlaces(open: SandboxRow?) {
         sandboxGroup.removeAllViews()
         val shown = if (open == null) GONE else VISIBLE
@@ -294,6 +302,12 @@ class MoreView(
                 devicesValue = count
             }
             sandboxGroup.addView(row)
+        }
+        canPin = SandboxPin.supported(activity)
+        if (canPin && !open.unfinished) {
+            sandboxGroup.addView(menuRow(R.drawable.logo_home, activity.getString(R.string.shell_mobile_menu_pin_sandbox), null, wrap = true, goes = AccountPlaces.Goes.ACTS) {
+                SandboxPin.ask(activity, open)
+            })
         }
         divide(sandboxGroup)
         sayLive()

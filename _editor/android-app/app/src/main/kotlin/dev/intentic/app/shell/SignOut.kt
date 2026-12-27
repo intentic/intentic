@@ -7,6 +7,7 @@ import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.state.AppState
+import dev.intentic.app.ui.showOverSandbox
 import dev.intentic.device.IntenticDevice
 
 /**
@@ -42,7 +43,7 @@ object SignOut {
             .setMessage(email)
             .setNegativeButton(R.string.ui_action_cancel, null)
             .setPositiveButton(R.string.shell_words_sign_out) { _, _ -> send() }
-            .show()
+            .create().showOverSandbox(activity)
     }
 
     /** Whether this phone stays signed in, having said why. */
@@ -52,7 +53,7 @@ object SignOut {
             .setTitle(R.string.phone_rules_signed_in_title)
             .setMessage(activity.getString(R.string.phone_rules_signed_in_note, manager))
             .setPositiveButton(android.R.string.ok, null)
-            .show()
+            .create().showOverSandbox(activity)
         return true
     }
 }

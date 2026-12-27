@@ -700,3 +700,9 @@ chat.drafts.kept
 chat.drafts.discarded
 agents.activeGroups.drafts
 common.matchLine.draft
+
+# Pinned sandbox shortcuts on Android.
+shell.mobileMenu.pinSandbox
+shell.mobileMenu.shortcutName
+shell.mobileMenu.pinFailed
+shell.mobileMenu.sandboxUnavailable

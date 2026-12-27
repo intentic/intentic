@@ -727,4 +727,8 @@
     <string name="chat_drafts_discarded">Entwurf verworfen</string>
     <string name="agents_active_groups_drafts">Entwürfe</string>
     <string name="common_match_line_draft">Entwurf:</string>
+    <string name="shell_mobile_menu_pin_sandbox">Zum Startbildschirm hinzufügen</string>
+    <string name="shell_mobile_menu_shortcut_name">Name der Verknüpfung</string>
+    <string name="shell_mobile_menu_pin_failed">Die Verknüpfung konnte nicht hinzugefügt werden. Versuche es erneut.</string>
+    <string name="shell_mobile_menu_sandbox_unavailable">Diese Sandbox ist für dieses Konto nicht verfügbar.</string>
 </resources>

@@ -98,6 +98,11 @@ class AssistantShell(
 
     private fun showMenu() {
         menu.clear()
+        snapshot.openSandbox?.takeIf { !it.unfinished && SandboxPin.supported(activity) }?.let { sandbox ->
+            menu.row(activity.getString(R.string.shell_mobile_menu_pin_sandbox), R.drawable.logo_home) {
+                SandboxPin.ask(activity, sandbox)
+            }
+        }
         if (snapshot.assistant != null) {
             val yours = activity.getString(R.string.phone_rules_page_yours)
             menu.row(yours, R.drawable.glyph_mobile) { WebActivity.open(activity, WebActivity.onSandbox(PHONES, snapshot.open), yours) }

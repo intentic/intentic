@@ -12,6 +12,7 @@ import androidx.core.view.ViewCompat
 import dev.intentic.app.R
 import dev.intentic.app.ui.SheetFrame
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.showOverSandbox
 
 /**
  * A sheet up from the bottom of the screen: the board's menus (a card's long press, the sandbox sheet, the account's)
@@ -185,6 +186,6 @@ class Sheet(private val activity: Activity) {
 
     fun show() {
         prepare()
-        dialog.show()
+        dialog.showOverSandbox(activity)
     }
 }

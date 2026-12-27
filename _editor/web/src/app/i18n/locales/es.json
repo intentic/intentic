@@ -16441,7 +16441,11 @@
         "mobileMenu": {
             "away": " · ausente",
             "phone": "Este teléfono",
-            "agentOnPhone": "Agente en este teléfono"
+            "agentOnPhone": "Agente en este teléfono",
+            "pinSandbox": "Añadir a la pantalla de inicio",
+            "shortcutName": "Nombre del acceso directo",
+            "pinFailed": "No se pudo añadir el acceso directo. Inténtalo de nuevo.",
+            "sandboxUnavailable": "Este sandbox no está disponible para esta cuenta."
         },
         "mobileRail": {
             "showTabs": "Mostrar las pestañas",

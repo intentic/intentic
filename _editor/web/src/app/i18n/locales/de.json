@@ -16441,7 +16441,11 @@
         "mobileMenu": {
             "away": " · weg",
             "phone": "Dieses Telefon",
-            "agentOnPhone": "Agent auf diesem Telefon"
+            "agentOnPhone": "Agent auf diesem Telefon",
+            "pinSandbox": "Zum Startbildschirm hinzufügen",
+            "shortcutName": "Name der Verknüpfung",
+            "pinFailed": "Die Verknüpfung konnte nicht hinzugefügt werden. Versuche es erneut.",
+            "sandboxUnavailable": "Diese Sandbox ist für dieses Konto nicht verfügbar."
         },
         "mobileRail": {
             "showTabs": "Tabs anzeigen",

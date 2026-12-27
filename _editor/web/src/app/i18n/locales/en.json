@@ -16441,7 +16441,11 @@
         "mobileMenu": {
             "away": " · away",
             "phone": "This phone",
-            "agentOnPhone": "Agent on this phone"
+            "agentOnPhone": "Agent on this phone",
+            "pinSandbox": "Add to Home screen",
+            "shortcutName": "Shortcut name",
+            "pinFailed": "Couldn't add the shortcut. Try again.",
+            "sandboxUnavailable": "This sandbox isn't available to this account."
         },
         "mobileRail": {
             "showTabs": "Show the tabs",

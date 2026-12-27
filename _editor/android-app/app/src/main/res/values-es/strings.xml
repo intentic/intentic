@@ -754,4 +754,8 @@
     <string name="chat_drafts_discarded">Borrador descartado</string>
     <string name="agents_active_groups_drafts">Borradores</string>
     <string name="common_match_line_draft">Borrador:</string>
+    <string name="shell_mobile_menu_pin_sandbox">Añadir a la pantalla de inicio</string>
+    <string name="shell_mobile_menu_shortcut_name">Nombre del acceso directo</string>
+    <string name="shell_mobile_menu_pin_failed">No se pudo añadir el acceso directo. Inténtalo de nuevo.</string>
+    <string name="shell_mobile_menu_sandbox_unavailable">Este sandbox no está disponible para esta cuenta.</string>
 </resources>

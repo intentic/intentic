@@ -727,4 +727,8 @@
     <string name="chat_drafts_discarded">Draft discarded</string>
     <string name="agents_active_groups_drafts">Drafts</string>
     <string name="common_match_line_draft">Draft:</string>
+    <string name="shell_mobile_menu_pin_sandbox">Add to Home screen</string>
+    <string name="shell_mobile_menu_shortcut_name">Shortcut name</string>
+    <string name="shell_mobile_menu_pin_failed">Couldn\'t add the shortcut. Try again.</string>
+    <string name="shell_mobile_menu_sandbox_unavailable">This sandbox isn\'t available to this account.</string>
 </resources>

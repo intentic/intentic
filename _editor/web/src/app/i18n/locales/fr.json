@@ -16441,7 +16441,11 @@
         "mobileMenu": {
             "away": " · absent",
             "phone": "Ce téléphone",
-            "agentOnPhone": "Agent sur ce téléphone"
+            "agentOnPhone": "Agent sur ce téléphone",
+            "pinSandbox": "Ajouter à l’écran d’accueil",
+            "shortcutName": "Nom du raccourci",
+            "pinFailed": "Impossible d’ajouter le raccourci. Réessayez.",
+            "sandboxUnavailable": "Ce sandbox n’est pas accessible avec ce compte."
         },
         "mobileRail": {
             "showTabs": "Afficher les onglets",

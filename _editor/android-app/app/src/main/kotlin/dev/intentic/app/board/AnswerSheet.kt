@@ -31,6 +31,7 @@ import dev.intentic.app.core.CardAnswer
 import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.SheetFrame
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.showOverSandbox
 import kotlin.math.abs
 
 /** One thing the answer sheet walks: an ask of a waiting card, or the card itself while its asks are not read yet. */
@@ -163,7 +164,7 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
         ownWordsOf = card.id.takeIf { ownWords }
         draw()
         keyboard(up = ownWords)
-        if (!dialog.isShowing) dialog.show()
+        dialog.showOverSandbox(activity)
     }
 
     /** The board moved, or a read came in, while the sheet shows: what waits now, the ask on screen kept on screen. */

@@ -754,4 +754,8 @@
     <string name="chat_drafts_discarded">Brouillon supprimé</string>
     <string name="agents_active_groups_drafts">Brouillons</string>
     <string name="common_match_line_draft">Brouillon :</string>
+    <string name="shell_mobile_menu_pin_sandbox">Ajouter à l’écran d’accueil</string>
+    <string name="shell_mobile_menu_shortcut_name">Nom du raccourci</string>
+    <string name="shell_mobile_menu_pin_failed">Impossible d’ajouter le raccourci. Réessayez.</string>
+    <string name="shell_mobile_menu_sandbox_unavailable">Ce sandbox n’est pas accessible avec ce compte.</string>
 </resources>

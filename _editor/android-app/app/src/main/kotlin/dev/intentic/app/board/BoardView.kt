@@ -45,6 +45,7 @@ import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Pool
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.padForBars
+import dev.intentic.app.ui.showOverSandbox
 import dev.intentic.app.usage.Allowances
 import dev.intentic.app.usage.Gauge
 import dev.intentic.app.usage.UsageSheet
@@ -265,6 +266,14 @@ class BoardView(
         receipt.requestLayout()
     }
 
+    internal fun fromShortcut() {
+        revealing = null
+        draftsBefore = null
+        header.closeSearch()
+        if (archiveOpen) closeArchive()
+        list.scrollToPosition(0)
+    }
+
     /** Back to the board's first card, as a press on the picked Agents tab asks. */
     fun toTop() {
         val first = (list.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition()
@@ -295,6 +304,8 @@ class BoardView(
         if (sandboxChanged) linkStands(null)
         linkStands(linkLine.next(next.open, next.link))
         if (sandboxChanged) {
+            // The diff can keep a shared lane heading in sight halfway down the new sandbox's board.
+            toStart = true
             archiveOpen = false
             hidden = emptySet()
             draftsBefore = null
@@ -508,7 +519,7 @@ class BoardView(
             .setNegativeButton(R.string.ui_action_cancel) { _, _ -> cancelled() }
             .setOnCancelListener { cancelled() }
             .setPositiveButton(activity.resources.getQuantityString(R.plurals.agents_agents_view_archive_with_subagents, all.size, all.size)) { _, _ -> archive(all) }
-            .show()
+            .create().showOverSandbox(activity)
     }
 
     override fun restore(ids: List<String>) {

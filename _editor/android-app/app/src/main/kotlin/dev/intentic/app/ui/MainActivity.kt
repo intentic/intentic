@@ -1,5 +1,8 @@
 package dev.intentic.app.ui
 
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -17,8 +20,11 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.util.Consumer
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnAttach
+import androidx.core.view.doOnDetach
 import androidx.lifecycle.Lifecycle
 import dev.intentic.app.BuildConfig
 import dev.intentic.app.R
@@ -28,6 +34,7 @@ import dev.intentic.app.conversation.ConversationActivity
 import dev.intentic.app.conversation.ConversationScreen
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
+import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.SessionState
@@ -37,6 +44,8 @@ import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.newagent.NewAgentSheet
 import dev.intentic.app.newagent.Shortcuts
 import dev.intentic.app.shell.AssistantShell
+import dev.intentic.app.shell.PinLaunch
+import dev.intentic.app.shell.SandboxPin
 import dev.intentic.app.shell.Seed
 import dev.intentic.app.shell.Shell
 import dev.intentic.app.shell.SignOut
@@ -90,6 +99,9 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
     // Where one of the app's own notifications leads when it is about no conversation, opened as that link is.
     private var placeLink: PlaceLink? = null
 
+    // Kept through sign-in, consumed once the selected sandbox's own shell is on screen.
+    private var pin: PinLaunch? = null
+
     // Redesign area 6: the New agent sheet, built once the board's first frame is up; and what was asked of it (a share,
     // a shortcut, a fork) before it could open, which may be before signing in.
     private var sheet: NewAgentSheet? = null
@@ -133,11 +145,12 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         savedInstanceState?.let { state ->
             androidx.core.os.BundleCompat.getParcelable(state, ASKED, Intent::class.java)?.let { kept -> asked = NewAgent.ask(kept, this)?.also { askedRaw = kept } }
         }
-        watching = AppState.watch(::render)
         // Not again for the same link when the activity is only being remade, or reopened from Recents.
-        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
-            arrived(intent)
-        }
+        val fresh = savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        val target = if (fresh) SandboxPin.target(intent) else savedInstanceState?.getString(PIN)
+        pin = target?.let(::PinLaunch)
+        watching = AppState.watch(::render)
+        if (fresh && target == null) arrived(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -164,6 +177,7 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         signIn?.save(outState)
         sheet?.let { outState.putBundle(SHEET, it.save()) }
         askedRaw?.let { outState.putParcelable(ASKED, it) }
+        pin?.let { outState.putString(PIN, it.id) }
     }
 
     override fun onDestroy() {
@@ -184,7 +198,7 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         frame.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 val snapshot = AppState.snapshot
-                val known = snapshot.settled || snapshot.session is SessionState.SignedOut || snapshot.failure != null
+                val known = (snapshot.settled && pin == null) || snapshot.session is SessionState.SignedOut || snapshot.failure != null
                 if (known || SystemClock.uptimeMillis() - since > HOLD_MS) {
                     frame.viewTreeObserver.removeOnPreDrawListener(this)
                     return true
@@ -207,12 +221,15 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
             snapshot.session is SessionState.SignedIn -> {
                 // The sandboxes come a moment after the sign-in, and the open one says which shell: until then what is up
                 // stays (the starting window, or the sign-in screen still at work).
+                val launch = pin
+                if (launch != null && !resolvePin(launch, snapshot)) return
                 if (!snapshot.settled) return
                 signIn = null
                 handoff = null
                 stale = false
                 val face = snapshot.face
                 if (face == Face.WHOLE) renderShell(snapshot) else renderAssistant(snapshot)
+                if (launch != null && snapshot.open == launch.id) shell?.fromShortcut()
                 agentLink?.let { link ->
                     agentLink = null
                     openLink(link, snapshot)
@@ -374,6 +391,16 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
      * sheet, asked for by a share, a shortcut or another screen, opened once someone is signed in.
      */
     private fun arrived(intent: Intent?) {
+        SandboxPin.target(intent)?.let { id ->
+            sheet?.close()
+            agentLink = null
+            placeLink = null
+            asked = null
+            askedRaw = null
+            pin = PinLaunch(id)
+            render(AppState.snapshot)
+            return
+        }
         intent?.let { NewAgent.ask(it, this) }?.let { ask ->
             asked = ask
             askedRaw = intent.takeIf { ask.files.isNotEmpty() || it.action == Intent.ACTION_SEND || it.action == Intent.ACTION_SEND_MULTIPLE }
@@ -404,6 +431,31 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         }
         handoff = id to verifier
         render(AppState.snapshot)
+    }
+
+    /** Defer drawing the previous sandbox until the pin resolves, even while the core sends the new board. */
+    private fun resolvePin(launch: PinLaunch, snapshot: Snapshot): Boolean {
+        when (launch.step(snapshot)) {
+            PinLaunch.Step.WAIT -> return false
+            PinLaunch.Step.SWITCH -> {
+                Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox = launch.id))) { outcome ->
+                    if (outcome is Outcome.Failed && pin === launch && !isDestroyed) {
+                        pin = null
+                        render(AppState.snapshot)
+                        pinFailed(R.string.ui_await_couldnt_load)
+                    }
+                }
+                return false
+            }
+            PinLaunch.Step.UNAVAILABLE -> pinFailed(if (snapshot.unread) R.string.sandbox_diagnosis_platform_down_title else R.string.shell_mobile_menu_sandbox_unavailable)
+            PinLaunch.Step.SHOW -> Unit
+        }
+        pin = null
+        return true
+    }
+
+    private fun pinFailed(message: Int) {
+        AlertDialog.Builder(this).setMessage(message).setPositiveButton(android.R.string.ok, null).create().showOverSandbox(this)
     }
 
     // The agent's conversation, natively, on the sandbox the link names (the core takes requests in order, so the
@@ -507,6 +559,19 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         const val TAG = "MainActivity"
         const val HOLD_MS = 2_000L
         const val ASKED = "newAgent.asked"
+        const val PIN = "sandbox.pin"
         const val SHEET = "newAgent.sheet"
+    }
+}
+
+/** A shortcut can bring the same activity back with another sandbox. Its old menus and prompts must go too. */
+internal fun Dialog.showOverSandbox(activity: Activity) {
+    if (isShowing) return
+    show()
+    if (activity !is MainActivity) return
+    window?.decorView?.doOnAttach { decor ->
+        val listener = Consumer<Intent> { if (SandboxPin.target(it) != null) cancel() }
+        activity.addOnNewIntentListener(listener)
+        decor.doOnDetach { activity.removeOnNewIntentListener(listener) }
     }
 }

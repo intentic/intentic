@@ -22,6 +22,7 @@ import dev.intentic.app.core.RequestReactInner
 import dev.intentic.app.core.RequestRenameInner
 import dev.intentic.app.core.RequestStopFamilyInner
 import dev.intentic.app.core.RequestStopWatchingInner
+import dev.intentic.app.ui.showOverSandbox
 
 /** What a card's menu reaches beyond the card's own presses: the board files cards away and says receipts. */
 interface MenuHost : CardActs {
@@ -115,7 +116,7 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
                     if (outcome is Outcome.Failed) host.say(activity.getString(R.string.agents_agent_status_couldnt_land, outcome.content.message))
                 }
             }
-            .show()
+            .create().showOverSandbox(activity)
     }
 
     private fun rename(card: BoardCard) =

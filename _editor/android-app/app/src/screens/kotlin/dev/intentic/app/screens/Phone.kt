@@ -273,12 +273,15 @@ class Phone {
             automation.injectInputEvent(event, true)
             event.recycle()
         }
+        val receiver = windows().lastOrNull()
         say(MotionEvent.ACTION_DOWN, from.x.toFloat(), from.y.toFloat())
         for (at in 1..frames) {
             frame()
             if (from != to) say(MotionEvent.ACTION_MOVE, from.x + (to.x - from.x) * at / frames.toFloat(), from.y + (to.y - from.y) * at / frames.toFloat())
         }
-        say(MotionEvent.ACTION_UP, to.x.toFloat(), to.y.toFloat())
+        // A long press can replace a sheet with a dialog. Android drops the rest of the gesture when its window
+        // goes away. Robolectric would deliver the lift to the new dialog and dismiss it as an outside touch.
+        if (receiver?.isAttachedToWindow == true) say(MotionEvent.ACTION_UP, to.x.toFloat(), to.y.toFloat())
     }
 
     private val automation get() = InstrumentationRegistry.getInstrumentation().uiAutomation

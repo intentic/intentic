@@ -366,6 +366,17 @@ class PreviewBoard : Activity() {
             PreviewModels.park(request.content.words)
         }
         is Request.TakeDraft -> Outcome.Draft(OutcomeDraftInner(PreviewModels.take(request.content.agent).also { drafts[null] = it }))
+        // A tile or a pinned shortcut can switch to another fixture even though the core is signed out.
+        is Request.OpenSandbox -> Outcome.Done.also {
+            val id = request.content.sandbox
+            Handler(Looper.getMainLooper()).post {
+                val state = AppState.snapshot
+                if (state.sandboxes.any { it.id == id && !it.unfinished }) {
+                    AppState.apply(Event.Board(EventBoardInner(sandbox = id, cards = state.boards[id].orEmpty())))
+                    AppState.apply(Event.Sandboxes(EventSandboxesInner(sandboxes = state.sandboxes, open = id)))
+                }
+            }
+        }
         is Request.OpenConversation -> if (opened > 0) Outcome.Done.also { fixture(request.content.agent) } else null
         Request.ArchivedAgents -> Outcome.Cards(OutcomeCardsInner(FixtureAsks.filed))
         is Request.Archive -> Outcome.Done.also { FixtureAsks.file(request.content.agents) }

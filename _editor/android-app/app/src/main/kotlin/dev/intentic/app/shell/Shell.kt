@@ -320,6 +320,14 @@ class Shell(
         if (started) resumed()
     }
 
+    /** A pinned icon opens the board even if the last visit ended in an archive, search or web tab. */
+    internal fun fromShortcut() {
+        dock.fold()
+        if (place != null || tab != Tab.AGENTS) home()
+        board.fromShortcut()
+        dock.reveal()
+    }
+
     /** The page handed over the app's home: the board, here. */
     fun home(): Boolean {
         if (place != null) closePlace(Tab.AGENTS) else select(Tab.AGENTS)

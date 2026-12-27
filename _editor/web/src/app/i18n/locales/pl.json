@@ -15456,7 +15456,11 @@
         "mobileMenu": {
             "away": " · nieobecny",
             "phone": "Ten telefon",
-            "agentOnPhone": "Agent na tym telefonie"
+            "agentOnPhone": "Agent na tym telefonie",
+            "pinSandbox": "Dodaj do ekranu głównego",
+            "shortcutName": "Nazwa skrótu",
+            "pinFailed": "Nie udało się dodać skrótu. Spróbuj ponownie.",
+            "sandboxUnavailable": "Ten sandbox jest niedostępny dla tego konta."
         },
         "mobileRail": {
             "showTabs": "Pokaż karty",

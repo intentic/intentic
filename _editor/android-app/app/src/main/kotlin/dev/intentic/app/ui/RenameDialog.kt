@@ -2,6 +2,8 @@ package dev.intentic.app.ui
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.text.InputFilter
 import android.view.Gravity
 import android.view.View
@@ -13,6 +15,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
+import androidx.core.widget.doAfterTextChanged
 import dev.intentic.app.R
 
 /**
@@ -23,36 +26,71 @@ import dev.intentic.app.R
  * sideways the keyboard leaves it a hand's breadth, where the platform's kept their places and the field between them was cut
  * in half. There the presses stand beside the field, and the name, which the field and Save say too, goes.
  */
-internal fun askTitle(activity: Activity, title: String, named: (String) -> Unit) {
+internal fun askTitle(activity: Activity, title: String, named: (String) -> Unit) =
+    askName(activity, title, R.string.ui_action_rename, R.string.agents_words_agent_title, R.string.ui_action_save) {
+        if (it.isNotEmpty() && it != title) named(it)
+    }
+
+/** Keep the keyboard down until the reader chooses to change the suggested shortcut name. */
+internal fun askShortcutName(activity: Activity, title: String, icon: Bitmap, named: (String) -> Unit) =
+    askName(activity, title, R.string.shell_mobile_menu_pin_sandbox, R.string.shell_mobile_menu_shortcut_name, R.string.ui_action_next, icon, named)
+
+private fun askName(activity: Activity, title: String, heading: Int, hint: Int, action: Int, icon: Bitmap? = null, named: (String) -> Unit) {
     val ui = Ui(activity)
     val name = TextView(activity, null, 0, R.style.Intentic_Dialog_Title).apply {
-        setText(R.string.ui_action_rename)
+        setText(heading)
+        if (icon != null) maxLines = 3
         setPadding(ui.dp(4), 0, ui.dp(4), ui.dp(8))
         ViewCompat.setAccessibilityHeading(this, true)
     }
-    val field = ui.field(activity.getString(R.string.agents_words_agent_title)).apply {
+    val field = ui.field(activity.getString(hint)).apply {
         filters = arrayOf(InputFilter.LengthFilter(LONGEST))
         setText(title)
         setSelection(text.length)
     }
     val cancel = Button(activity, null, 0, R.style.Intentic_Dialog_Press_Quiet).apply { setText(R.string.ui_action_cancel) }
-    val save = Button(activity, null, 0, R.style.Intentic_Dialog_Press).apply { setText(R.string.ui_action_save) }
-    val content = Asked(ui, name, field, ui.row(cancel, save).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL })
+    val save = Button(activity, null, 0, R.style.Intentic_Dialog_Press).apply { setText(action) }
+    if (icon != null) {
+        val logo = BitmapDrawable(activity.resources, icon).apply { setBounds(0, 0, ui.dp(28), ui.dp(28)) }
+        field.setCompoundDrawablesRelative(logo, null, null, null)
+        field.compoundDrawablePadding = ui.dp(10)
+        fun validate() {
+            save.isEnabled = field.text.isNotBlank()
+            save.alpha = if (save.isEnabled) 1f else 0.4f
+        }
+        validate()
+        field.doAfterTextChanged { validate() }
+    }
+    // Keep each button label whole when larger text or a translation needs more than one row.
+    val presses = object : LinearLayout(activity) {
+        private val together = listOf(cancel, save).sumOf { it.measure(0, 0); it.measuredWidth }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val fits = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED || together <= MeasureSpec.getSize(widthMeasureSpec)
+            orientation = if (fits) HORIZONTAL else VERTICAL
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }.apply {
+        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        addView(cancel)
+        addView(save)
+    }
+    val content = Asked(ui, name, field, presses)
     val dialog = AlertDialog.Builder(activity).setView(content.view).create()
     cancel.setOnClickListener { dialog.dismiss() }
     save.setOnClickListener {
         dialog.dismiss()
-        val written = field.text.toString().trim()
-        if (written.isNotEmpty() && written != title) named(written)
+        named(field.text.toString().trim())
     }
     dialog.window?.apply {
-        setTitle(activity.getString(R.string.ui_action_rename))
+        setTitle(activity.getString(heading))
         // Said, since Android slides a window with nothing in it to scroll under the keyboard instead.
+        val keyboard = if (icon == null) WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE else WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
         @Suppress("DEPRECATION")
-        setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        setSoftInputMode(keyboard or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
-    dialog.show()
-    field.requestFocus()
+    dialog.showOverSandbox(activity)
+    if (icon == null) field.requestFocus()
 }
 
 /** The dialog's [name] over its [field] over its [presses], or with no height left the last two on one line. */
