@@ -1,5 +1,17 @@
 import type { LocalBrowserTab } from "../../../app/environments/localHost";
-import { besideOf, hasRoomFor, inFront, isOutside, landingOf, paneBoxes, paneStyles, reachOf, sharesOnceAt } from "./splitLayout";
+import {
+    besideOf,
+    comingOf,
+    hasRoomFor,
+    inFront,
+    isOutside,
+    landingOf,
+    paneBoxes,
+    paneStyles,
+    pushedOff,
+    reachOf,
+    sharesOnceAt,
+} from "./splitLayout";
 
 const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab => ({
     id,
@@ -57,6 +69,13 @@ describe(`a divider`, () => {
     });
 });
 
+it(`puts a pane away once its divider is halfway from its least to the window's side`, () => {
+    const off = (wanted: number): string | undefined => pushedOff(1200, wanted);
+    expect([off(159), off(161), off(600), off(1039), off(1041)]).toEqual([`left`, undefined, undefined, undefined, `right`]);
+    // With no room for two of the least, from where it stands still.
+    expect([pushedOff(500, 126), pushedOff(500, 124)]).toEqual([undefined, `left`]);
+});
+
 it(`has no room for a fourth, nor for one that would have less than its least`, () => {
     expect([hasRoomFor(2, 648), hasRoomFor(2, 647), hasRoomFor(3, 1440), hasRoomFor(4, 9000)]).toEqual([true, false, true, false]);
 });
@@ -89,6 +108,16 @@ describe(`a tab let go over the page`, () => {
             undefined,
         ]);
     });
+});
+
+it(`shows a tab held over another where either of them is in front, and the one that would come there`, () => {
+    const panes = [tab(1, { split: 4 }), tab(2, { split: 4 })];
+    const coming = (id: number, by: number, side: `left` | `right`) => comingOf({ id, by, side }, paneBoxes(1008, [1, 1]), panes);
+    expect(coming(9, 2, `right`)).toEqual({ comes: `id`, box: { left: 758, width: 250 } });
+    expect(coming(9, 1, `left`)).toEqual({ comes: `id`, box: { left: 0, width: 250 } });
+    // The one in front held over one that is not: that one comes, to the other side of it.
+    expect(coming(1, 9, `left`)).toEqual({ comes: `by`, box: { left: 250, width: 250 } });
+    expect(coming(8, 9, `left`)).toBeUndefined();
 });
 
 it(`is outside past any edge of the window`, () => {

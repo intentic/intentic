@@ -1,5 +1,5 @@
 import { shallowRef } from "vue";
-import type { LocalBrowserAct } from "../../../app/environments/localHost";
+import type { LocalBrowserAct, LocalBrowserSide } from "../../../app/environments/localHost";
 import type { StripCarrier } from "../../../features/browsers/strip/stripCarry";
 import type { StripTab } from "../../../features/browsers/stripTab";
 import type { OpenFace } from "../opener/openThings";
@@ -7,8 +7,9 @@ import { isOutside, type Landing } from "./splitLayout";
 
 /* A TAB DRAGGED OFF THE STRIP (2026-12-26). Over the page it is shown where it would stand beside what is there, and let go it
    does; past the window's edge it goes to whichever window or monitor is there, or to a new one. Anywhere else it stays
-   where it was, and on the strip it has never left. No window follows the pointer: until then one did, and left a tab behind
-   that switched nothing. What is dragged out of the + (opener/useOpening.ts) is shown the same way. */
+   where it was, and on the strip it has never left: held there over another tab it is shown to come beside that, on the strip
+   and, where one of the two is in front, over the page. No window follows the pointer: until then one did, and left a tab
+   behind that switched nothing. What is dragged out of the + (opener/useOpening.ts) is shown the same way. */
 
 export interface Carried {
     /** The tab it is; none for what is not open yet. */
@@ -18,12 +19,24 @@ export interface Carried {
     readonly y: number;
 }
 
+/** Tab `id`, held over tab `by` on the strip, and the side of it it would come to. */
+export interface Joining {
+    readonly id: number;
+    readonly face: OpenFace;
+    readonly by: number;
+    readonly byFace: OpenFace;
+    readonly side: LocalBrowserSide;
+}
+
 /** `landing` is where what is `carried` now is shown to land. */
 export const useTabCarry = (landing: () => Landing | undefined, act: (asked: LocalBrowserAct) => void) => {
     const carried = shallowRef<Carried>();
+    const joining = shallowRef<Joining>();
     const carrier: StripCarrier<StripTab> = {
         over: (tab, { x, y }) => (carried.value = { id: Number(tab.id), face: tab, x, y }),
         back: () => (carried.value = undefined),
+        joins: (tab, by, side) =>
+            (joining.value = by === undefined ? undefined : { id: Number(tab.id), face: tab, by: Number(by.id), byFace: by, side }),
         drop: ({ id }, { x, y }) => {
             const lands = landing();
             const at = { x, y, viewport: window.innerWidth };
@@ -35,5 +48,5 @@ export const useTabCarry = (landing: () => Landing | undefined, act: (asked: Loc
             }
         },
     };
-    return { carried, carrier };
+    return { carried, joining, carrier };
 };

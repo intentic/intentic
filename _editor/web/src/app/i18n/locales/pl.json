@@ -1552,6 +1552,8 @@
             "unmuteTab": "Wyłącz wyciszenie karty",
             "closeOtherTabs": "Zamknij inne karty",
             "closeTabsRight": "Zamknij karty po prawej",
+            "seam": "Rozdziel",
+            "seamBy": "Dwuklik",
             "reopenClosedTab": "Otwórz ponownie zamkniętą kartę",
             "recentlyClosed": "Ostatnio zamknięte",
             "copyTabAddress": "Kopiuj adres",
@@ -18145,14 +18147,20 @@
             "unpinTab": "Odepnij kartę",
             "tabPlace": {
                 "beside": "Otwórz obok",
-                "split": "Podziel",
-                "part": "Pokaż osobno",
+                "join": "Połącz z",
+                "joinOne": "Połącz z {name}",
+                "joinNew": "Połącz z nową kartą",
+                "separate": "Rozdziel karty",
+                "separateOne": "Odłącz tę kartę",
+                "separateAll": "Rozdziel wszystkie karty",
                 "newWindow": "Przenieś do nowego okna",
                 "toWindow": "Przenieś do: {name}",
                 "toOtherMonitor": "Przenieś na drugi monitor"
             },
             "split": {
-                "divider": "Zmień szerokość"
+                "divider": "Zmień szerokość",
+                "swap": "Zamień stronami",
+                "even": "Równa szerokość"
             },
             "allTabs": {
                 "title": "Otwarte karty",

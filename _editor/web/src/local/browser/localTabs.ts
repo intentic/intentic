@@ -83,6 +83,7 @@ export const stripTabOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrow
     closable: tab.pinned !== true,
     movable: true,
     pinned: leads,
+    pinnedBeside: leads && tab.pinned !== true,
     compact: tab.pinned === true,
 });
 
@@ -181,11 +182,11 @@ export const isAmongPinned = (tabs: readonly LocalBrowserTab[], tab: LocalBrowse
     tab.pinned === true || (tab.split !== undefined && tabs.some((other) => other.split === tab.split && other.pinned === true));
 
 /** Where tab `id`, dragged after `to` of the other tabs of its own kind, goes on the whole strip: how many stand before it there,
- *  with the ones that move along with it left out. */
-export const placeOnStrip = (tabs: readonly LocalBrowserTab[], id: number, to: number): number => {
+ *  with the ones that move along with it left out; pulled out of its split, it goes `alone`, and is pinned only if it itself is. */
+export const placeOnStrip = (tabs: readonly LocalBrowserTab[], id: number, to: number, alone = false): number => {
     const moved = tabs.find((tab) => tab.id === id);
-    const isPinned = moved !== undefined && isAmongPinned(tabs, moved);
-    const others = tabs.filter((tab) => tab.id !== id && (moved?.split === undefined || tab.split !== moved.split));
+    const isPinned = moved !== undefined && (alone ? moved.pinned === true : isAmongPinned(tabs, moved));
+    const others = tabs.filter((tab) => tab.id !== id && (alone || moved?.split === undefined || tab.split !== moved.split));
     return isPinned ? to : to + others.filter((tab) => isAmongPinned(tabs, tab)).length;
 };
 

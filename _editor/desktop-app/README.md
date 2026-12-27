@@ -13,6 +13,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - Browser tabs, history and bookmarks are files on this computer and ask no server of Intentic's. A sign-in moves to a sandbox only on a yes given that time.
 - A tab is on one strip and no other. Moved to another window or monitor (`browser/moving.rs`), it goes with its page still running, and nothing of it stays behind.
 - Two or three tabs can stand side by side: they share a `split` (`browser/tabs.rs`), and the address bar is about the one with the keyboard.
+- What is pressed is what moves: a tab dragged onto another and rested there joins it, one pulled out of its pair leaves alone, and the seam between two moves both. A double-click on the seam, or on the divider between the pages, separates them. Where a tab comes is `_editor/web/src/features/browsers/strip/stripPlace.ts`.
 - Opening something never takes the page away to ask what: the + and its keys only ask the strip's page to list it (`Ask::NewTab`), and an act says where it goes (`beside`).
 - On Intentic OS every open thing is a tab: no window floats but the app's cards and a program's own dialogs, which stay over its tab (`shell/programs.rs`). Each monitor has its own strip.
 - The Print Screen key is Intentic OS's alone: sway names the press (`sway.conf`), `shell/capture.rs` takes the screen, `src/capture` draws. Its windows lie on a layer of the compositor's, so nothing under them moves or loses the keyboard.

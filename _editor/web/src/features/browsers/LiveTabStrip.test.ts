@@ -52,3 +52,44 @@ test(`a carried tab lands where it is let go and is not picked; Escape puts it b
     click(`p3`);
     expect(picked).toEqual([`p3`]);
 });
+
+test(`of two that stand as one, each is pulled out by itself, and the seam between them moves both and lets them go`, async () => {
+    const said: string[] = [];
+    const host = mount(LiveTabStrip, {
+        tabs: [tab(`p1`), { ...tab(`p2`), split: `7` }, { ...tab(`p3`), split: `7` }],
+        activeId: `p1`,
+        onMove: (one: StripTab, to: number) => said.push(`move ${one.id} ${to}`),
+        onPart: (one: StripTab, to: number) => said.push(`part ${one.id} ${to}`),
+        onJoin: (one: StripTab, by: StripTab, side: string) => said.push(`join ${one.id} ${side} of ${by.id}`),
+        onSeparate: (one: StripTab) => said.push(`separate ${one.id}`),
+        onPick: (one: StripTab) => said.push(`pick ${one.id}`),
+    });
+    await nextTick();
+    const tabOf = (id: string): HTMLElement => host.querySelector<HTMLElement>(`[data-tab-id="${id}"]`)!;
+    for (const [index, id] of [`p1`, `p2`, `p3`].entries()) {
+        Object.defineProperties(tabOf(id), { offsetLeft: { value: index * 100 }, offsetWidth: { value: 100 } });
+    }
+    const drag = async (from: Element, x: number, to: number): Promise<void> => {
+        from.dispatchEvent(pointer(`pointerdown`, x));
+        window.dispatchEvent(pointer(`pointermove`, to));
+        await nextTick();
+    };
+    const drop = async (at: number): Promise<void> => {
+        window.dispatchEvent(pointer(`pointerup`, at));
+        await new Promise((resolve) => setTimeout(resolve));
+    };
+
+    expect([...host.querySelectorAll(`.tab-seam`)].map((seam) => seam.closest<HTMLElement>(`[data-tab-id]`)?.dataset[`tabId`])).toEqual([`p3`]);
+    await drag(tabOf(`p3`), 250, 280);
+    // Out of its unit, neither is drawn as part of one.
+    expect([tabOf(`p2`).dataset[`unit`], tabOf(`p3`).dataset[`unit`]]).toEqual([undefined, undefined]);
+    await drop(280);
+    await drag(tabOf(`p3`), 250, 180);
+    await drop(180);
+    const seam = host.querySelector<HTMLElement>(`.tab-seam`)!;
+    await drag(seam, 200, 130);
+    await drop(130);
+    seam.dispatchEvent(new MouseEvent(`dblclick`, { bubbles: true }));
+    seam.click();
+    expect(said).toEqual([`part p3 2`, `join p3 left of p2`, `move p3 0`, `separate p3`, `pick p3`]);
+});

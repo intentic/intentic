@@ -1552,6 +1552,8 @@
             "unmuteTab": "Unmute tab",
             "closeOtherTabs": "Close other tabs",
             "closeTabsRight": "Close tabs to the right",
+            "seam": "Separate",
+            "seamBy": "Double-click",
             "reopenClosedTab": "Reopen closed tab",
             "recentlyClosed": "Recently closed",
             "copyTabAddress": "Copy address",
@@ -7366,14 +7368,20 @@
             "unpinTab": "Unpin tab",
             "tabPlace": {
                 "beside": "Open beside",
-                "split": "Split",
-                "part": "Show on its own",
+                "join": "Join with",
+                "joinOne": "Join with {name}",
+                "joinNew": "Join with a new tab",
+                "separate": "Separate tabs",
+                "separateOne": "Separate this tab",
+                "separateAll": "Separate all tabs",
                 "newWindow": "Move to a new window",
                 "toWindow": "Move to {name}",
                 "toOtherMonitor": "Move to the other monitor"
             },
             "split": {
-                "divider": "Resize"
+                "divider": "Resize",
+                "swap": "Swap sides",
+                "even": "Equal widths"
             },
             "allTabs": {
                 "title": "Open tabs",

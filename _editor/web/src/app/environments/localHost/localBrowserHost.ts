@@ -327,8 +327,12 @@ export type LocalBrowserAct =
     | { readonly do: `bar`; readonly id: number; readonly item: string }
     /** Tab `id` to that side of tab `by`, or of the one in front; within one split, to another place in it. */
     | { readonly do: `beside`; readonly id: number; readonly by?: number; readonly side: LocalBrowserSide }
-    /** Out of its split, right after it. */
-    | { readonly do: `part`; readonly id: number }
+    /** Out of its split: after `to` of the strip's other tabs, or right beside the ones it leaves. It comes to the front, or stays
+     *  `behind` those. */
+    | { readonly do: `part`; readonly id: number; readonly to?: number; readonly behind?: true }
+    /** The split of tab `id` is none any more, or only the `seam` between it and the tab at its left is undone. Each tab stays
+     *  where it is, and the same one in front. */
+    | { readonly do: `separate`; readonly id: number; readonly seam?: true }
     /** How the width is shared between the tabs of a split, each by its part. */
     | { readonly do: `share`; readonly shares: readonly (readonly [id: number, share: number])[] }
     /** To the strip `window`; to whichever is under the pointer `at`, or a new window there; or, with neither, a new window. */

@@ -1552,6 +1552,8 @@
             "unmuteTab": "Réactiver le son de l'onglet",
             "closeOtherTabs": "Fermer les autres onglets",
             "closeTabsRight": "Fermer les onglets à droite",
+            "seam": "Séparer",
+            "seamBy": "Double-clic",
             "reopenClosedTab": "Rouvrir l'onglet fermé",
             "recentlyClosed": "Récemment fermés",
             "copyTabAddress": "Copier l'adresse",
@@ -7366,14 +7368,20 @@
             "unpinTab": "Détacher l’onglet",
             "tabPlace": {
                 "beside": "Ouvrir à côté",
-                "split": "Diviser",
-                "part": "Afficher seul",
+                "join": "Joindre à",
+                "joinOne": "Joindre à {name}",
+                "joinNew": "Joindre à un nouvel onglet",
+                "separate": "Séparer les onglets",
+                "separateOne": "Séparer cet onglet",
+                "separateAll": "Séparer tous les onglets",
                 "newWindow": "Déplacer dans une nouvelle fenêtre",
                 "toWindow": "Déplacer vers {name}",
                 "toOtherMonitor": "Déplacer vers l’autre écran"
             },
             "split": {
-                "divider": "Changer la largeur"
+                "divider": "Changer la largeur",
+                "swap": "Inverser les côtés",
+                "even": "Même largeur"
             },
             "allTabs": {
                 "title": "Onglets ouverts",

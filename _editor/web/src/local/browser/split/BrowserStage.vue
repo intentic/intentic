@@ -1,14 +1,21 @@
 <!-- WHERE WHAT IS IN FRONT IS SHOWN, under the browser's bars: one tab, or two or three side by side (splitLayout.ts), each in
      a place of its own (BrowserPane.vue) with their pages laid over it by the app (usePageStage.ts). Between two of them is
-     what they are drawn wider and narrower by. A line over the one the address bar is about says which that is; it is drawn on
+     what they are drawn wider and narrower by, and let go by (SplitDivider.vue). A line over the one the address bar is about says which that is; it is drawn on
      the foot of the bar above, so nothing here has another size for being one of a few.
-     A tab dragged here from the strip is shown the half of a place it would stand in, and so is what the + (opener/) is about to
-     open beside the one in front. -->
+     A tab dragged here from the strip is shown the half of a place it would stand in, and so is one held over another's there,
+     and what the + (opener/) is about to open beside the one in front. -->
 <script setup lang="ts">
-import { ResizeSeam } from "@intentic/ui";
+import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
-import { computed, type ComponentPublicInstance, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
-import type { LocalBrowserAct, LocalBrowserHost, LocalBrowserRoster, LocalBrowserState, LocalBrowserTab } from "../../../app/environments/localHost";
+import { computed, type ComponentPublicInstance, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef } from "vue";
+import type {
+    LocalBrowserAct,
+    LocalBrowserHost,
+    LocalBrowserRoster,
+    LocalBrowserSide,
+    LocalBrowserState,
+    LocalBrowserTab,
+} from "../../../app/environments/localHost";
 import type { HistoryOverlay } from "../../../features/browsers/history/historyOverlay";
 import CardAhead from "../CardAhead.vue";
 import OpenMark from "../opener/OpenMark.vue";
@@ -16,11 +23,12 @@ import { isKept, type OpenFace } from "../opener/openThings";
 import { faceOf } from "../paneFace";
 import { type StagePane, usePageStage } from "../usePageStage";
 import BrowserPane from "./BrowserPane.vue";
-import { besideOf, inFront, type Landing, landingOf, paneBoxes, paneStyles, reachOf, sharesOnceAt, SPLIT_GAP } from "./splitLayout";
+import SplitDivider from "./SplitDivider.vue";
+import { besideOf, comingOf, inFront, type Landing, landingOf, paneBoxes, paneStyles, sharesOnceAt, SPLIT_GAP } from "./splitLayout";
 import { useShares } from "./useShares";
-import type { Carried } from "./useTabCarry";
+import type { Carried, Joining } from "./useTabCarry";
 
-const { host, state, library, roster, act, carried, aimed } = defineProps<{
+const { host, state, library, roster, act, carried, joining, aimed } = defineProps<{
     host: LocalBrowserHost;
     state: LocalBrowserState | undefined;
     library: HistoryOverlay;
@@ -29,6 +37,8 @@ const { host, state, library, roster, act, carried, aimed } = defineProps<{
     act: (asked: LocalBrowserAct) => Promise<void>;
     /** A tab off the strip under the pointer, or something out of the +, which is at this place of the page. */
     carried: Carried | undefined;
+    /** One held over another on the strip, to come side by side with it. */
+    joining: Joining | undefined;
     /** What a press would open beside the one in front. */
     aimed: OpenFace | undefined;
 }>();
@@ -82,12 +92,35 @@ onMounted(() => stage.value !== null && sizes.observe(stage.value));
 onBeforeUnmount(() => sizes.disconnect());
 const boxes = computed(() => paneBoxes(width.value, shares.value));
 const dividers = computed(() =>
-    boxes.value.slice(0, -1).map((box, at) => {
-        const between = box.width + (boxes.value[at + 1]?.width ?? 0);
-        return { size: box.width, reset: between / 2, ...reachOf(between) };
-    }),
+    boxes.value.slice(0, -1).map((box, at) => ({ size: box.width, between: box.width + (boxes.value[at + 1]?.width ?? 0) })),
 );
 const activeAt = computed(() => tabs.value.findIndex((tab) => tab.id === state?.active));
+// Which pane a divider is about to put away.
+const leavingAt = shallowRef<number>();
+const paneBy = (divider: number, side: LocalBrowserSide): number => (side === `left` ? divider : divider + 1);
+const putAway = (at: number): void => {
+    const tab = tabs.value[at];
+    if (tab !== undefined) {
+        void act({ do: `part`, id: tab.id, behind: true });
+    }
+};
+const separate = (divider: number): void => {
+    const tab = tabs.value[divider + 1];
+    if (tab !== undefined) {
+        void act({ do: `separate`, id: tab.id, seam: true });
+    }
+};
+// The one with the address bar is the one that goes over, so that it stays that.
+const swap = (divider: number): void => {
+    const [left, right] = [tabs.value[divider], tabs.value[divider + 1]];
+    if (left !== undefined && right !== undefined) {
+        void act(
+            right.id === state?.active
+                ? { do: `beside`, id: right.id, by: left.id, side: `left` }
+                : { do: `beside`, id: left.id, by: right.id, side: `right` },
+        );
+    }
+};
 
 /* WHAT IS LET GO OVER THEM, or is about to come beside the one in front. */
 // Nothing no tab goes by.
@@ -107,6 +140,10 @@ const landing = computed<Landing | undefined>(() => {
 });
 const coming = computed(() => (state?.active === undefined || state.active === null ? undefined : besideOf(state.active, width.value, tabs.value)));
 const marked = computed(() => {
+    const met = joining === undefined ? undefined : comingOf(joining, boxes.value, tabs.value);
+    if (joining !== undefined) {
+        return met === undefined ? undefined : { face: met.comes === `id` ? joining.face : joining.byFace, box: met.box, stands: `justify-center` };
+    }
     const [face, at] = carried === undefined ? [aimed, coming.value] : [carried.face, landing.value];
     // What the + lists hangs over the middle, and over the foot of the page never.
     return face === undefined || at === undefined
@@ -139,20 +176,26 @@ defineExpose({ landing });
             @act="act"
             @go="(url, newTab) => emit(`go`, url, newTab)"
         />
-        <div
+        <SplitDivider
             v-for="(divider, at) in dividers"
             :key="at"
-            class="split-divider group/divider absolute inset-y-0 flex justify-center bg-canvas"
+            :size="divider.size"
+            :between="divider.between"
             :style="{ left: `calc(${styles[at + 1]?.left} - ${SPLIT_GAP}px)`, width: `${SPLIT_GAP}px` }"
+            @size="(size) => share(sharesOnceAt(boxes, shares, at, size))"
+            @leaving="(side) => (leavingAt = side === undefined ? undefined : paneBy(at, side))"
+            @put-away="(side) => putAway(paneBy(at, side))"
+            @separate="separate(at)"
+            @swap="swap(at)"
+        />
+        <div
+            v-if="leavingAt !== undefined"
+            data-over-page
+            class="pointer-events-none absolute inset-y-0 flex flex-col items-center justify-center gap-2 bg-canvas px-4 text-sm text-muted"
+            :style="styles[leavingAt]"
         >
-            <ResizeSeam
-                :model-value="divider.size"
-                :min="divider.min"
-                :max="divider.max"
-                :reset="divider.reset"
-                :aria-label="t(`local.browser.split.divider`)"
-                @update:model-value="(size: number) => share(sharesOnceAt(boxes, shares, at, size))"
-            />
+            <Icon name="separate-tabs" class="text-xl" aria-hidden="true" />
+            <span class="max-w-full truncate">{{ t(`local.browser.tabPlace.separate`) }}</span>
         </div>
         <div
             v-if="marked"
@@ -177,17 +220,6 @@ defineExpose({ landing });
     transition:
         left 160ms var(--ease-smooth),
         width 160ms var(--ease-smooth);
-}
-
-/* PSEUDO-ELEMENTS: a hairline in the middle of the gap, over which the seam lights as it is taken hold of. */
-.split-divider::before {
-    content: "";
-    position: absolute;
-    inset-block: 0;
-    left: 50%;
-    width: 1px;
-    translate: -50% 0;
-    background: var(--color-line);
 }
 
 /* As good as opaque: over a page there is nothing behind it but this page's own ground. */

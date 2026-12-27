@@ -14,9 +14,6 @@ const words = {
     closeRight: `Close tabs to the right`,
     reopen: `Reopen closed tab`,
     recentlyClosed: `Recently closed`,
-    beside: `Open beside`,
-    split: `Split`,
-    part: `Show on its own`,
     newWindow: `New window`,
 };
 
@@ -55,20 +52,39 @@ describe(`a web page tab's own menu`, () => {
         const act = actions();
         const said = (what: string) => (): void => void act.calls.push(what);
         const places = {
-            beside: said(`beside`),
-            split: said(`split`),
-            part: said(`part`),
+            join: { label: `Join with GitHub`, run: said(`join`) },
+            separate: [
+                { label: `Separate this tab`, run: said(`one`) },
+                { label: `Separate all tabs`, run: said(`all`) },
+            ],
             newWindow: said(`window`),
             toWindow: [{ label: `Move to Dell`, monitor: true, run: said(`dell`) }],
         };
         const menu = (more: { program?: boolean } = {}): readonly MenuItem[] =>
             tabMenu({ page: page(`a`), pages: [page(`a`)], closed: [], words, act: { ...act, ...places }, ...more });
-        const [all, close] = [`Open beside | Split | Show on its own | New window | Move to Dell`, `— | Close tab`];
+        const [all, close] = [`Join with GitHub | Separate this tab | Separate all tabs | New window | Move to Dell`, `— | Close tab`];
         expect(rows(menu())).toBe(`Reload | Duplicate | ${all} | Copy address | ${close}`);
         expect(rows(menu({ program: true }))).toBe(`${all} | ${close}`);
         expect(rows(tabMenu({ page: page(`a`), program: true, pages: [page(`a`)], closed: [], words, act }))).toBe(`Close tab`);
+        run(menu(), `Join with GitHub`);
         run(menu(), `Move to Dell`);
-        expect(act.calls).toEqual([`dell`]);
+        expect(act.calls).toEqual([`join`, `dell`]);
+    });
+
+    test(`lists the tabs one can be joined with where it names none`, () => {
+        const act = actions();
+        const among = [`New tab`, `GitHub`].map((label) => ({ label, icon: `globe` as const, run: () => void act.calls.push(label) }));
+        const menu = tabMenu({
+            page: page(`a`),
+            program: true,
+            pages: [page(`a`)],
+            closed: [],
+            words,
+            act: { ...act, join: { label: `Join with`, among } },
+        });
+        expect(rows(menu)).toBe(`Join with [New tab | GitHub] | — | Close tab`);
+        run(menu, `GitHub`);
+        expect(act.calls).toEqual([`GitHub`]);
     });
 
     test(`leaves out what would do nothing: no others to close, none to the right, nothing to copy or duplicate`, () => {

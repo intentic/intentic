@@ -23,7 +23,7 @@ import type {
 import { articleHtml, articlePicture } from "./devArticle";
 import { downloadVerbs } from "./devDownloads";
 import { installDevOs, osVerb } from "./devOs";
-import { broughtBeside, gone, led, moved, parted, splitOf } from "./devSplit";
+import { broughtBeside, gone, led, moved, parted, separated, splitOf } from "./devSplit";
 
 /* THE BROWSER STOOD IN FOR ON A DEV SERVER (src-tauri/src/browser.rs): its tabs kept here, and each page in front a frame laid
    over its part of the rectangle the editor leaves, above everything the editor draws, as the app's own webviews are. A site that refuses
@@ -556,8 +556,15 @@ const act = (asked: LocalBrowserAct): void => {
             setTabs(broughtBeside(state.tabs, asked.id, asked.by ?? state.active ?? asked.id, asked.side, () => next++));
             state = { ...state, active: asked.id };
             break;
-        case `part`:
-            setTabs(parted(state.tabs, asked.id));
+        case `part`: {
+            const left = splitOf(state.tabs, asked.id).find((tab) => tab.id !== asked.id);
+            setTabs(parted(state.tabs, asked.id, asked.to));
+            const active = asked.behind !== true ? asked.id : state.active === asked.id ? (left?.id ?? asked.id) : state.active;
+            state = { ...state, active };
+            break;
+        }
+        case `separate`:
+            setTabs(separated(state.tabs, asked.id, asked.seam === true ? next++ : undefined));
             break;
         case `share`: {
             const shares = new Map(asked.shares);

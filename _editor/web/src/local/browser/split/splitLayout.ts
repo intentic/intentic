@@ -62,6 +62,13 @@ export const reachOf = (between: number): { readonly min: number; readonly max: 
     return { min, max: between - min };
 };
 
+/** Which of two panes a divider is let go to put away, dragged to where the first would be `wanted` wide of what they have
+ *  `between` them: halfway from where it stops to the window's side, as a hand that means it goes on past. */
+export const pushedOff = (between: number, wanted: number): LocalBrowserSide | undefined => {
+    const away = reachOf(between).min / 2;
+    return wanted < away ? `left` : wanted > between - away ? `right` : undefined;
+};
+
 /** The shares once pane `at` is `wanted` wide, taken from or given to the one after it; the others keep theirs. */
 export const sharesOnceAt = (boxes: readonly PaneBox[], shares: readonly number[], at: number, wanted: number): readonly number[] => {
     const between = (boxes[at]?.width ?? 0) + (boxes[at + 1]?.width ?? 0);
@@ -80,6 +87,8 @@ export const isSameSplit = (one: readonly number[], other: readonly number[]): b
     const [of, to] = [one, other].map((shares) => shares.reduce((sum, share) => sum + share, 0));
     return one.length === other.length && one.every((share, at) => Math.abs(share / (of ?? 1) - (other[at] ?? 0) / (to ?? 1)) < 0.0005);
 };
+
+const halfOf = ({ left, width }: PaneBox, side: LocalBrowserSide): PaneBox => ({ left: side === `left` ? left : left + width / 2, width: width / 2 });
 
 /** Where a tab let go over the page goes: to that side of tab `by`. */
 export interface Landing {
@@ -108,8 +117,22 @@ export const landingOf = (id: number, x: number, width: number, panes: readonly 
     if (from !== -1 && from === (side === `left` ? at - 1 : at + 1)) {
         return undefined;
     }
-    const half = box.width / 2;
-    return { by, side, box: { left: side === `left` ? box.left : box.left + half, width: half } };
+    return { by, side, box: halfOf(box, side) };
+};
+
+/** Of two tabs to come side by side, the one that is not among `panes`, and the half of the other's it would have; none while
+ *  neither is in front. */
+export const comingOf = (
+    { id, by, side }: { readonly id: number; readonly by: number; readonly side: LocalBrowserSide },
+    boxes: readonly PaneBox[],
+    panes: readonly Shared[],
+): { readonly comes: `id` | `by`; readonly box: PaneBox } | undefined => {
+    const boxOf = (tab: number): PaneBox | undefined => boxes[panes.findIndex((pane) => pane.id === tab)];
+    const [there, own] = [boxOf(by), boxOf(id)];
+    if (there !== undefined) {
+        return { comes: `id`, box: halfOf(there, side) };
+    }
+    return own === undefined ? undefined : { comes: `by`, box: halfOf(own, side === `left` ? `right` : `left`) };
 };
 
 /** Where what is opened beside tab `by` comes, of `panes` that share `width`; none where there is no room for one more. */
@@ -119,9 +142,7 @@ export const besideOf = (by: number, width: number, panes: readonly Shared[]): L
         panes.map(({ share }) => share ?? 1),
     );
     const box = boxes[panes.findIndex((pane) => pane.id === by)];
-    return box === undefined || !hasRoomFor(panes.length + 1, width)
-        ? undefined
-        : { by, side: `right`, box: { left: box.left + box.width / 2, width: box.width / 2 } };
+    return box === undefined || !hasRoomFor(panes.length + 1, width) ? undefined : { by, side: `right`, box: halfOf(box, `right`) };
 };
 
 /** Whether a pointer is past the edges of the window it was pressed in. */

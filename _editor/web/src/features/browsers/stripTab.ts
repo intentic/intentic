@@ -32,6 +32,8 @@ export interface StripTab {
     readonly movable?: boolean | undefined;
     // Pins sit before the web pages, set off by a hairline; the strip draws the seam where the group changes.
     readonly pinned: boolean;
+    // Among them only for being side by side with one: by itself it is among the others.
+    readonly pinnedBeside?: boolean | undefined;
     // Drawn as its icon alone, as a browser draws the tabs a person pinned.
     readonly compact?: boolean | undefined;
     // The logo of the sandbox whose own page it is, drawn in place of the glyph: where the thing in it runs.
@@ -129,21 +131,15 @@ export const placeInUnit = (tabs: readonly StripTab[], tab: StripTab): `first` |
     return at === 0 ? `first` : at === unit.length - 1 ? `last` : `middle`;
 };
 
-// The first tab of each thing that stands as one in `run`, which is what it is known by to the hand that carries it.
-export const unitsOf = (run: readonly StripTab[]): readonly StripTab[] => run.filter((tab) => unitOf(run, tab.id)[0] === tab);
-
-// How many tabs of `run` stand before the one `unit` is dropped at, a place among those that stand as one.
-export const tabsBefore = (run: readonly StripTab[], unit: string, to: number): number =>
-    unitsOf(run)
-        .filter((tab) => tab.id !== unit)
-        .slice(0, to)
-        .reduce((sum, tab) => sum + unitOf(run, tab.id).length, 0);
-
-// Where a tab dragged along its run lands: the run's tab ids with the dragged one taken out and put back at `to`.
-// Only tabs of the same run (one window's pages, its pinned ones apart) trade places; anything else stays as it is.
-export const runOf = (tabs: readonly StripTab[], id: string): StripTab[] => {
+// The tabs one is dragged among, itself one of them: only those of the same run (one window's pages, its pinned ones apart)
+// trade places. Dragged `alone`, without the ones it is side by side with, it is among those it would be with by itself.
+export const runOf = (tabs: readonly StripTab[], id: string, alone = false): StripTab[] => {
     const tab = tabs.find((candidate) => candidate.id === id);
-    return tab === undefined || tab.movable !== true
-        ? []
-        : tabs.filter((candidate) => candidate.movable === true && candidate.pinned === tab.pinned && candidate.group?.id === tab.group?.id);
+    if (tab === undefined || tab.movable !== true) {
+        return [];
+    }
+    const isPinned = tab.pinned && !(alone && tab.pinnedBeside === true);
+    return tabs.filter(
+        (candidate) => candidate === tab || (candidate.movable === true && candidate.pinned === isPinned && candidate.group?.id === tab.group?.id),
+    );
 };

@@ -11,6 +11,7 @@
      (2026-12-25, the owner: "stop showing all sandboxes person has on tabs"; until then every one stood at its left end.) -->
 <script setup lang="ts">
 import { writeClipboard } from "@intentic/ui/clipboard";
+import { oneLine } from "@intentic/base/one-line";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, inject, shallowRef, useTemplateRef, watch } from "vue";
@@ -131,28 +132,70 @@ const openNew = (): void => {
 };
 defineExpose({ openNew });
 
-const placeOf = (id: string, to: number): number => placeOnStrip(tabs.value, Number(id), to);
-
 // A tab on its way to a sandbox, while the reader is asked what goes with it.
 const sending = shallowRef<{ readonly sandbox: LocalBrowserSandbox; readonly tab: { readonly id: number; readonly url: string } }>();
 const bar = useTemplateRef<HTMLElement>(`bar`);
-// Where else tab `own` can stand. What is side by side has a strip's width of its own to be so in.
-const placesOf = ({ id, split }: LocalBrowserTab): Pick<TabMenuActions, `beside` | `split` | `part` | `newWindow` | `toWindow`> => {
-    const isShown = shown.value.has(id);
-    const hasRoom = hasRoomFor(shown.value.size + 1, bar.value?.clientWidth ?? 0);
-    return {
-        beside: !isShown && hasRoom ? () => act({ do: `beside`, id, side: `right` }) : undefined,
-        split: isShown && hasRoom ? () => act({ do: `open`, beside: { by: id, side: `right` } }) : undefined,
-        part: split === undefined ? undefined : () => act({ do: `part`, id }),
-        newWindow: state?.screen !== true && tabs.value.length > 1 ? () => act({ do: `toWindow`, id }) : undefined,
-        toWindow: (state?.windows ?? []).map((other) => ({
-            // A computer's own panel has no name anybody knows it by.
-            label: other.name === `` ? t(`local.browser.tabPlace.toOtherMonitor`) : t(`local.browser.tabPlace.toWindow`, { name: other.name }),
-            monitor: other.monitor === true,
-            run: () => act({ do: `toWindow`, id, window: other.id }),
-        })),
-    };
+// Whether one more can stand with tab `id` and what it is side by side with, which have the strip's width to be so in.
+const hasRoomBy = (id: number): boolean => hasRoomFor(inFront(tabs.value, id).length + 1, bar.value?.clientWidth ?? 0);
+const canJoin = (tab: StripTab, by: StripTab): boolean => hasRoomBy(idOf(by));
+// A menu is as wide as its longest row.
+const NAME_MOST = 32;
+const nameOf = (id: number | undefined): string => oneLine(strip.value.find((tab) => idOf(tab) === id)?.label ?? ``, NAME_MOST);
+// Tab `id` side by side with another: one behind, with the one in front, and that one with whichever is picked.
+const joinOf = (id: number): TabMenuActions[`join`] => {
+    if (!shown.value.has(id)) {
+        return front.value === undefined || !hasRoomBy(front.value)
+            ? undefined
+            : { label: t(`local.browser.tabPlace.joinOne`, { name: nameOf(front.value) }), run: () => act({ do: `beside`, id, side: `right` }) };
+    }
+    if (!hasRoomBy(id)) {
+        return undefined;
+    }
+    const openNewBy = (): void => act({ do: `open`, beside: { by: id, side: `right` } });
+    const others = strip.value.filter((tab) => !shown.value.has(idOf(tab)));
+    return others.length === 0
+        ? { label: t(`local.browser.tabPlace.joinNew`), run: openNewBy }
+        : {
+              label: t(`local.browser.tabPlace.join`),
+              among: [
+                  { label: t(`browsers.browsers.newTab`), icon: `plus`, run: openNewBy },
+                  ...others.map((tab) => ({
+                      label: nameOf(idOf(tab)),
+                      icon: tab.icon,
+                      run: () => act({ do: `beside`, id: idOf(tab), by: id, side: `right` }),
+                  })),
+              ],
+          };
 };
+// The one in front stays that, whichever goes.
+const separateOf = (id: number): TabMenuActions[`separate`] => {
+    const all = (): void => act({ do: `separate`, id });
+    const count = inFront(tabs.value, id).length;
+    if (count < 2) {
+        return undefined;
+    }
+    return count === 2
+        ? [{ label: t(`local.browser.tabPlace.separate`), run: all }]
+        : [
+              {
+                  label: t(`local.browser.tabPlace.separateOne`),
+                  run: () => act(id === front.value ? { do: `part`, id } : { do: `part`, id, behind: true }),
+              },
+              { label: t(`local.browser.tabPlace.separateAll`), run: all },
+          ];
+};
+// Where else tab `id` can stand.
+const placesOf = (id: number): Pick<TabMenuActions, `join` | `separate` | `newWindow` | `toWindow`> => ({
+    join: joinOf(id),
+    separate: separateOf(id),
+    newWindow: state?.screen !== true && tabs.value.length > 1 ? () => act({ do: `toWindow`, id }) : undefined,
+    toWindow: (state?.windows ?? []).map((other) => ({
+        // A computer's own panel has no name anybody knows it by.
+        label: other.name === `` ? t(`local.browser.tabPlace.toOtherMonitor`) : t(`local.browser.tabPlace.toWindow`, { name: other.name }),
+        monitor: other.monitor === true,
+        run: () => act({ do: `toWindow`, id, window: other.id }),
+    })),
+});
 const menuOf = (tab: StripTab): MenuItem[] => {
     const listed = pages.value.find((candidate) => candidate.id === tab.id);
     const id = idOf(tab);
@@ -175,9 +218,6 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             duplicate: t(`browsers.browsers.duplicateTab`),
             pin: t(`local.browser.pinTab`),
             unpin: t(`local.browser.unpinTab`),
-            beside: t(`local.browser.tabPlace.beside`),
-            split: t(`local.browser.tabPlace.split`),
-            part: t(`local.browser.tabPlace.part`),
             newWindow: t(`local.browser.tabPlace.newWindow`),
             mute: t(`browsers.browsers.muteTab`),
             unmute: t(`browsers.browsers.unmuteTab`),
@@ -195,7 +235,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             // A sandbox has one tab, and an app in one is the same app in another.
             duplicate: own.drawn === undefined ? () => act({ do: `open`, url: listed.url }) : undefined,
             pin: (on) => act({ do: `pin`, id, pinned: on }),
-            ...placesOf(own),
+            ...placesOf(id),
             copyAddress: () => void writeClipboard(listed.url),
             settings: own.drawn === `editor` && box !== undefined ? () => act({ do: `sandbox`, path: sandboxSettingsPath(box) }) : undefined,
             // A sandbox has none of this computer's files, and is itself no page of another's browser.
@@ -222,12 +262,16 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             :launcher="false"
             :menu-of="menuOf"
             :carrier="carrier"
+            :joins="canJoin"
             :new-tab-note="waitingUnopened"
             :new-tab-open="state?.private === true ? undefined : opener?.isOpen === true"
             @pick="(tab) => onTab(`select`, tab)"
             @close="(tab) => onTab(`close`, tab)"
             @quick-open="openNew"
-            @move="(tab, to) => act({ do: `move`, id: idOf(tab), to: placeOf(tab.id, to) })"
+            @move="(tab, to) => act({ do: `move`, id: idOf(tab), to: placeOnStrip(tabs, idOf(tab), to) })"
+            @part="(tab, to) => act({ do: `part`, id: idOf(tab), to: placeOnStrip(tabs, idOf(tab), to, true) })"
+            @join="(tab, by, side) => act({ do: `beside`, id: idOf(tab), by: idOf(by), side })"
+            @separate="(tab) => act({ do: `separate`, id: idOf(tab), seam: true })"
         >
             <template #list="{ crowded }">
                 <AllTabs

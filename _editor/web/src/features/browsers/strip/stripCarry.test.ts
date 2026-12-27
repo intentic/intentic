@@ -1,7 +1,8 @@
-// A tab under the pointer: when it is off the strip and when on it again, who steps aside, and what its carrier is told.
+// A tab under the pointer: when it is off the strip and when on it again, who steps aside, what it comes to let go, and what its
+// carrier is told. Where on the strip it comes is stripPlace's.
 import "@intentic/testing/dom";
 import { effectScope } from "vue";
-import { isOffStrip, slotOnceAt, type StripCarrier, useStripCarry } from "./stripCarry";
+import { isOffStrip, type StripCarrier, useStripCarry } from "./stripCarry";
 
 const STRIP = { left: 100, right: 900, top: 4, bottom: 36 };
 
@@ -23,20 +24,11 @@ const pointer = (type: string, clientX: number, clientY: number): PointerEvent =
         pointerId: 1,
     }) as unknown as PointerEvent;
 
-it.each<[string, number, number, number]>([
-    // Three of 100 and one of 300 among them, at 100 to 400, by how far that one is drawn from its own place.
-    [`stays while its edge has not reached the next one's middle`, 100, 49, 1],
-    [`goes past it once it has`, 100, 51, 2],
-    [`gets to the start as its own start does, however wide it is`, 100, -60, 0],
-])(`a wide one %s`, (_what, _left, dx, slot) => {
-    expect(slotOnceAt({ middles: [50, 250, 450, 550], from: 1, width: 300 }, dx)).toBe(slot);
-});
-
 describe(`one with somewhere to go`, () => {
     // Three things along a strip 32 high, as a layout would have them: a tab of 100, two of 100 that stand as one, a tab of 100.
     const UNITS: Readonly<Record<string, string>> = { a: `a`, b: `b`, b2: `b`, c: `c` };
-    const BOXES: Readonly<Record<string, readonly [number, number]>> = { a: [0, 100], b: [100, 200], c: [300, 100] };
-    const stage = (leaves = true) => {
+    const ORDER = [`a`, `b`, `b2`, `c`];
+    const stage = ({ leaves = true, joins = false } = {}) => {
         const strip = document.createElement(`div`);
         strip.getBoundingClientRect = () => new DOMRect(0, 0, 400, 32);
         const bar = document.createElement(`div`);
@@ -46,20 +38,21 @@ describe(`one with somewhere to go`, () => {
             over: (id, at) => void said.push(`${id} over ${at.x},${at.y}`),
             back: () => void said.push(`back`),
             drop: (id, at) => void said.push(`${id} dropped at ${at.x},${at.y}`),
+            joins: (id, by, side) => void said.push(by === undefined ? `${id} joins none` : `${id} ${side} of ${by}?`),
         };
         const scope = effectScope();
         const carry = scope.run(() =>
             useStripCarry({
                 strip: () => strip,
                 bar: () => bar,
-                boxOf: (unit) => {
-                    const [left, width] = BOXES[unit] ?? [0, 0];
-                    return { left, offset: left, width };
-                },
-                unitOf: (id) => UNITS[id] ?? id,
-                runOf: () => [`a`, `b`, `c`],
+                boxOf: (id) => ({ left: ORDER.indexOf(id) * 100, offset: ORDER.indexOf(id) * 100, width: 100 }),
+                standing: () => ORDER.map((id) => ({ id, unit: UNITS[id] ?? id })),
+                runOf: () => ORDER,
+                joins: () => joins,
                 carrier: () => (leaves ? carrier : undefined),
-                moved: (unit, to) => void said.push(`moved ${unit} to ${to}`),
+                moved: (id, to) => void said.push(`moved ${id} to ${to}`),
+                parted: (id, to) => void said.push(`parted ${id} to ${to}`),
+                joined: (id, { by, side }) => void said.push(`joined ${id} ${side} of ${by}`),
             }),
         );
         if (carry === undefined) {
@@ -73,8 +66,8 @@ describe(`one with somewhere to go`, () => {
         const { said, carry, scope } = stage();
         carry.press(pointer(`pointerdown`, 230, 10), `b2`);
         move(232, 30);
-        // Along the strip it has the one it stands with beside it.
-        expect([carry.carrying(`b`), carry.carrying(`b2`), carry.carrying(`a`)]).toEqual([true, true, false]);
+        // What is pressed is what moves, and not the one it stands with.
+        expect([carry.carrying(`b`), carry.carrying(`b2`), carry.carrying(`a`)]).toEqual([false, true, false]);
         move(240, 80);
         expect([carry.lifted.value, carry.busy()]).toEqual([`b2`, false]);
         window.dispatchEvent(pointer(`pointerup`, 240, 80));
@@ -85,15 +78,76 @@ describe(`one with somewhere to go`, () => {
 
     it(`is carried along the strip again once it is over it, on any part of its bar`, () => {
         const { said, carry, scope } = stage();
-        carry.press(pointer(`pointerdown`, 130, 10), `b`);
-        move(140, 80);
-        move(260, 16);
+        carry.press(pointer(`pointerdown`, 30, 10), `a`);
+        move(40, 80);
+        move(290, 16);
         expect(carry.lifted.value).toBeUndefined();
-        expect([carry.shiftOf(`b`), carry.shiftOf(`b2`), carry.shiftOf(`c`)]).toEqual([130, 130, -200]);
+        expect([carry.shiftOf(`a`), carry.shiftOf(`b`), carry.shiftOf(`b2`), carry.shiftOf(`c`)]).toEqual([260, -100, -100, -100]);
         move(560, 16);
         window.dispatchEvent(pointer(`pointerup`, 560, 16));
-        expect(said).toEqual([`b over 140,80`, `back`, `moved b to 2`]);
+        expect(said).toEqual([`a over 40,80`, `back`, `moved a to 3`]);
         scope.stop();
+    });
+
+    it(`is drawn in its new place until the strip has it there`, () => {
+        const { carry, scope } = stage();
+        carry.press(pointer(`pointerdown`, 30, 10), `a`);
+        move(290, 16);
+        window.dispatchEvent(pointer(`pointerup`, 290, 16));
+        expect([carry.busy(), carry.docked(), carry.shiftOf(`a`), carry.shiftOf(`c`)]).toEqual([true, true, 300, -100]);
+        carry.settled();
+        expect([carry.busy(), carry.shiftOf(`a`), carry.shiftOf(`c`)]).toEqual([false, 0, 0]);
+        scope.stop();
+    });
+
+    it(`is pulled out of the ones it stands with, and all of them are moved by what holds them`, () => {
+        const { said, carry, scope } = stage();
+        carry.press(pointer(`pointerdown`, 150, 10), `b`);
+        move(120, 16);
+        expect(carry.standing().map((one) => one.unit === carry.standing()[1]?.unit)).toEqual([false, true, false, false]);
+        window.dispatchEvent(pointer(`pointerup`, 120, 16));
+        // Not far enough to be out, it is where it was.
+        carry.press(pointer(`pointerdown`, 150, 10), `b`);
+        move(140, 16);
+        window.dispatchEvent(pointer(`pointerup`, 140, 16));
+        carry.press(pointer(`pointerdown`, 150, 10), `b`);
+        move(220, 16);
+        window.dispatchEvent(pointer(`pointerup`, 220, 16));
+        carry.press(pointer(`pointerdown`, 200, 10), `b2`, true);
+        move(270, 16);
+        expect([carry.carrying(`b`), carry.carrying(`b2`), carry.shiftOf(`b`), carry.shiftOf(`c`)]).toEqual([true, true, 70, -200]);
+        // Nor do they leave the strip together.
+        move(270, 90);
+        window.dispatchEvent(pointer(`pointerup`, 270, 90));
+        expect(said).toEqual([`parted b to 1`, `joined b right of b2`, `moved b2 to 2`]);
+        scope.stop();
+    });
+
+    it(`joins the one it rests on, and none it only passes`, () => {
+        jest.useFakeTimers();
+        const { said, carry, scope } = stage({ joins: true });
+        carry.press(pointer(`pointerdown`, 350, 10), `c`);
+        move(290, 16);
+        expect([carry.docked(), carry.joining(`b2`)]).toEqual([false, false]);
+        // Still on its way.
+        jest.advanceTimersByTime(100);
+        move(270, 16);
+        jest.advanceTimersByTime(100);
+        expect(carry.docked()).toBe(false);
+        jest.advanceTimersByTime(60);
+        expect([carry.docked(), carry.joining(`b2`), carry.joining(`c`), carry.joining(`a`)]).toEqual([true, true, true, false]);
+        // In its place beside it, wherever the pointer is.
+        expect(carry.shiftOf(`c`)).toBe(0);
+        window.dispatchEvent(pointer(`pointerup`, 270, 16));
+        expect(said).toEqual([`c right of b2?`, `c joins none`, `joined c right of b2`]);
+        said.length = 0;
+        // Thrown over it, it is past it.
+        carry.press(pointer(`pointerdown`, 50, 10), `a`);
+        move(190, 16);
+        window.dispatchEvent(pointer(`pointerup`, 190, 16));
+        expect(said).toEqual([`moved a to 2`]);
+        scope.stop();
+        jest.useRealTimers();
     });
 
     it(`stays where it was on Escape, and with the strip that had it`, () => {
@@ -112,14 +166,14 @@ describe(`one with somewhere to go`, () => {
     });
 
     it(`trades places on the strip and goes no further where nothing has it off it`, () => {
-        const { said, carry, scope } = stage(false);
-        carry.press(pointer(`pointerdown`, 130, 10), `b`);
+        const { said, carry, scope } = stage({ leaves: false });
+        carry.press(pointer(`pointerdown`, 330, 10), `c`);
         // Down is no way for it to go.
-        move(131, 80);
+        move(331, 80);
         expect(carry.busy()).toBe(false);
         move(30, 200);
         window.dispatchEvent(pointer(`pointerup`, 30, 200));
-        expect(said).toEqual([`moved b to 0`]);
+        expect(said).toEqual([`moved c to 0`]);
         scope.stop();
     });
 });

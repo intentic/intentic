@@ -457,14 +457,10 @@ impl Tabs {
     /// left one at the strip's end.
     fn remove(&mut self, id: u32) -> Option<(usize, Tab)> {
         let at = self.at(id)?;
-        let beside = self.beside(id);
+        let next = self.next_beside(id);
         let tab = self.list.remove(at);
         if self.active == Some(id) {
-            let own = beside.iter().position(|other| *other == id).unwrap_or(0);
-            let next = beside
-                .get(own + 1)
-                .or(own.checked_sub(1).map(|left| &beside[left]));
-            self.active = next.copied().or_else(|| self.near(at));
+            self.active = next.or_else(|| self.near(at));
         }
         for held in [&mut self.before, &mut self.opened_after] {
             *held = held.filter(|held| *held != id);
@@ -559,6 +555,14 @@ impl Tabs {
         self.list.iter().filter(is_its).map(|tab| tab.id).collect()
     }
 
+    /// The one of those at its right, or else at its left; none in no split.
+    fn next_beside(&self, id: u32) -> Option<u32> {
+        let beside = self.beside(id);
+        let own = beside.iter().position(|other| *other == id)?;
+        let left = own.checked_sub(1).map(|left| &beside[left]);
+        beside.get(own + 1).or(left).copied()
+    }
+
     /// What is in front, left to right, each with its part of the width: one tab, or the split that one is in.
     pub fn panes(&self) -> Vec<(u32, f64)> {
         let front = self.active.map_or_else(Vec::new, |id| self.beside(id));
@@ -592,19 +596,65 @@ impl Tabs {
         true
     }
 
-    /// Tab `id` out of its split, right after it. Whether it was in one.
-    pub fn part(&mut self, id: u32) -> bool {
+    /// Tab `id` out of its split: to place `to` of the strip without it, or right beside the others, on the side of them it
+    /// was on. Whether it was in one.
+    pub fn part(&mut self, id: u32, to: Option<usize>) -> bool {
         let Some((at, split)) = self.at(id).and_then(|at| Some((at, self.list[at].split?))) else {
             return false;
         };
+        let is_first = self.beside(id).first() == Some(&id);
         let past = self.past(id) - 1;
         let tab = Tab {
             split: None,
             share: None,
             ..self.list.remove(at)
         };
-        self.list.insert(past, tab);
         self.even(split);
+        self.settle();
+        self.put(to.unwrap_or(if is_first { at } else { past }), vec![tab]);
+        true
+    }
+
+    /// The same of one that is not looked at any more: what stood beside it is in front.
+    pub fn part_behind(&mut self, id: u32) -> bool {
+        let next = self.next_beside(id);
+        let was_front = self.active == Some(id);
+        let is_out = self.part(id, None);
+        if is_out && was_front {
+            self.turn(next);
+        }
+        is_out
+    }
+
+    /// Every tab of the split tab `id` is in by itself again, each where it is, and the same one in front. Whether it was in
+    /// one.
+    pub fn separate(&mut self, id: u32) -> bool {
+        let Some(split) = self.get(id).and_then(|tab| tab.split) else {
+            return false;
+        };
+        let its = self.list.iter_mut().filter(|tab| tab.split == Some(split));
+        its.for_each(|tab| (tab.split, tab.share) = (None, None));
+        self.settle();
+        true
+    }
+
+    /// The same of the seam alone between tab `id` and the one at its left: the ones on either side of it stay together, those
+    /// from tab `id` on as split `split`. Whether there was one.
+    pub fn cut(&mut self, id: u32, split: u32) -> bool {
+        let its = self.beside(id);
+        let Some(at) = its.iter().position(|one| *one == id).filter(|at| *at > 0) else {
+            return false;
+        };
+        let was = self.get(id).and_then(|tab| tab.split);
+        self.each(|tab| {
+            if its[at..].contains(&tab.id) {
+                tab.split = Some(split);
+            }
+        });
+        [was, Some(split)]
+            .into_iter()
+            .flatten()
+            .for_each(|split| self.even(split));
         self.settle();
         true
     }
@@ -963,16 +1013,80 @@ mod tests {
     fn a_split_gives_up_a_tab_and_is_none_with_one_left() {
         let mut tabs = split();
         tabs.select(2);
-        assert!(tabs.part(2));
-        assert_eq!((ids(&tabs), front(&tabs)), (vec![1, 3, 2, 4, 5], vec![2]));
+        assert!(tabs.part(2, None));
+        // On the side of the other it was on.
+        assert_eq!((ids(&tabs), front(&tabs)), (vec![1, 2, 3, 4, 5], vec![2]));
         assert!(tabs.list().iter().all(|tab| tab.split.is_none()));
-        assert!(!tabs.part(2), "in none");
+        assert!(!tabs.part(2, None), "in none");
         // The one beside it stays in front as one of them is closed.
         let mut tabs = split();
         tabs.close(3);
         assert_eq!((front(&tabs), tabs.active()), (vec![2], Some(2)));
         assert_eq!(tabs.reopen(None, 8), Some(3));
         assert_eq!((ids(&tabs), front(&tabs)), (vec![1, 2, 8, 4, 5], vec![8]));
+    }
+
+    #[test]
+    fn a_tab_pulled_out_of_a_split_of_three_leaves_the_others_together_wherever_it_goes() {
+        let three = || {
+            let mut tabs = split();
+            assert!(tabs.join(4, 3, Side::Right, 91));
+            tabs.share(&[(2, 3.0)]);
+            tabs
+        };
+        let out = |id: u32, to: Option<usize>| {
+            let mut tabs = three();
+            assert!(tabs.part(id, to));
+            tabs.select(2);
+            (ids(&tabs), tabs.panes())
+        };
+        let even = |a: u32, b: u32| vec![(a, 1.0), (b, 1.0)];
+        // Out of the middle it stands after them.
+        assert_eq!(out(3, None), (vec![1, 2, 4, 3, 5], even(2, 4)));
+        assert_eq!(out(4, None), (vec![1, 2, 3, 4, 5], even(2, 3)));
+        assert_eq!(out(3, Some(0)), (vec![3, 1, 2, 4, 5], even(2, 4)));
+        assert_eq!(out(3, Some(9)), (vec![1, 2, 4, 5, 3], even(2, 4)));
+        // Never between the two it left.
+        assert_eq!(out(3, Some(2)), (vec![1, 2, 4, 3, 5], even(2, 4)));
+    }
+
+    #[test]
+    fn a_tab_put_away_from_a_split_leaves_the_other_in_front() {
+        let mut tabs = split();
+        assert!(tabs.part_behind(3));
+        assert_eq!((ids(&tabs), front(&tabs)), (vec![1, 2, 3, 4, 5], vec![2]));
+        // One that was not the one with the bar goes as quietly.
+        let mut tabs = split();
+        assert!(tabs.part_behind(2));
+        assert_eq!((ids(&tabs), front(&tabs)), (vec![1, 2, 3, 4, 5], vec![3]));
+        assert!(!tabs.part_behind(2), "in none");
+    }
+
+    #[test]
+    fn a_split_undone_leaves_every_tab_where_it_was_and_the_same_one_in_front() {
+        let mut tabs = split();
+        assert!(tabs.join(4, 3, Side::Right, 91));
+        tabs.select(3);
+        assert!(tabs.separate(2));
+        assert_eq!((ids(&tabs), front(&tabs)), (vec![1, 2, 3, 4, 5], vec![3]));
+        assert!(!tabs.separate(2), "in none");
+        // Of three, one seam undone leaves the other two together, on whichever side of it they are.
+        for (at, left, right) in [(3, vec![2], vec![3, 4]), (4, vec![2, 3], vec![4])] {
+            let mut tabs = split();
+            assert!(tabs.join(4, 3, Side::Right, 91));
+            tabs.select(2);
+            assert!(tabs.cut(at, 92));
+            assert_eq!((ids(&tabs), front(&tabs)), (vec![1, 2, 3, 4, 5], left));
+            tabs.select(4);
+            assert_eq!(front(&tabs), right);
+            assert!(!tabs.cut(2, 93), "nothing at its left");
+        }
+        // But for the pinned, which lead.
+        let mut tabs = split();
+        tabs.pin(3, true);
+        assert_eq!(ids(&tabs), vec![2, 3, 1, 4, 5]);
+        assert!(tabs.separate(3));
+        assert_eq!(ids(&tabs), vec![3, 2, 1, 4, 5]);
     }
 
     #[test]
@@ -1001,7 +1115,7 @@ mod tests {
         tabs.move_to(1, 0);
         assert_eq!(ids(&tabs), vec![5, 2, 3, 1, 4]);
         // Out of it, the other is one of the rest again; and a pinned one that joins an unpinned takes it along.
-        tabs.part(2);
+        tabs.part(2, None);
         assert_eq!(ids(&tabs), vec![5, 3, 2, 1, 4]);
         assert!(tabs.join(5, 4, Side::Right, 91));
         assert_eq!(ids(&tabs), vec![3, 4, 5, 2, 1]);

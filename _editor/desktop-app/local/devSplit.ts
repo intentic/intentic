@@ -25,16 +25,29 @@ const evened = (tabs: Tabs, split: number): Tabs => {
     });
 };
 
-/** Out of its split, after the ones that stay in it. */
-export const parted = (tabs: Tabs, id: number): Tabs => {
+/** Out of its split, to place `to` of the strip without it, or on the side of the ones that stay in it that it was on. */
+export const parted = (tabs: Tabs, id: number, to?: number): Tabs => {
     const tab = tabs.find((one) => one.id === id);
     if (tab?.split === undefined) {
         return tabs;
     }
     const { split, share: _share, ...alone } = tab;
     const others = tabs.filter((one) => one.id !== id);
-    const after = others.findLastIndex((one) => one.split === split) + 1;
-    return evened(others.toSpliced(after, 0, alone), split);
+    const isFirst = tabs.find((one) => one.split === split)?.id === id;
+    const beside = isFirst ? others.findIndex((one) => one.split === split) : others.findLastIndex((one) => one.split === split) + 1;
+    return evened(others.toSpliced(to ?? beside, 0, alone), split);
+};
+
+/** Its split undone, or with a number for them, only the ones from it on are a split of their own. */
+export const separated = (tabs: Tabs, id: number, own?: number): Tabs => {
+    const its = splitOf(tabs, id);
+    const split = its[0]?.split;
+    if (split === undefined) {
+        return tabs;
+    }
+    const goes = own === undefined ? its : its.slice(its.findIndex((one) => one.id === id));
+    const next = tabs.map((tab, at): LocalBrowserTab => (goes.includes(tab) ? { ...tab, split: own ?? -1 - at } : tab));
+    return [split, ...new Set(next.map((tab) => tab.split))].reduce<Tabs>((now, one) => (one === undefined ? now : evened(now, one)), next);
 };
 
 export const broughtBeside = (tabs: Tabs, id: number, by: number, side: LocalBrowserSide, next: () => number): Tabs => {

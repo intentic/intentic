@@ -135,6 +135,8 @@ it(`counts the tabs before the place a split is let go at, itself left out and o
     // A pinned one, one it is beside, two side by side, and one alone.
     const tabs = [tab(1, { pinned: true, split: 5 }), tab(2, { split: 5 }), tab(3, { split: 6 }), tab(4, { split: 6 }), tab(9)];
     expect([placeOnStrip(tabs, 3, 0), placeOnStrip(tabs, 3, 1), placeOnStrip(tabs, 9, 0), placeOnStrip(tabs, 2, 0)]).toEqual([2, 3, 2, 0]);
+    // Pulled out of its split, the one it leaves is among those it is let go after.
+    expect([placeOnStrip(tabs, 3, 1, true), placeOnStrip(tabs, 3, 2, true), placeOnStrip(tabs, 2, 1, true)]).toEqual([3, 4, 2]);
 });
 
 it.each([

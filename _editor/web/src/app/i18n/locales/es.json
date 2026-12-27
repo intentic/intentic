@@ -1552,6 +1552,8 @@
             "unmuteTab": "Activar el sonido de la pestaña",
             "closeOtherTabs": "Cerrar otras pestañas",
             "closeTabsRight": "Cerrar pestañas a la derecha",
+            "seam": "Separar",
+            "seamBy": "Doble clic",
             "reopenClosedTab": "Volver a abrir la pestaña cerrada",
             "recentlyClosed": "Cerradas recientemente",
             "copyTabAddress": "Copiar dirección",
@@ -7366,14 +7368,20 @@
             "unpinTab": "Desfijar pestaña",
             "tabPlace": {
                 "beside": "Abrir al lado",
-                "split": "Dividir",
-                "part": "Mostrar sola",
+                "join": "Unir con",
+                "joinOne": "Unir con {name}",
+                "joinNew": "Unir con una pestaña nueva",
+                "separate": "Separar las pestañas",
+                "separateOne": "Separar esta pestaña",
+                "separateAll": "Separar todas las pestañas",
                 "newWindow": "Mover a una ventana nueva",
                 "toWindow": "Mover a {name}",
                 "toOtherMonitor": "Mover al otro monitor"
             },
             "split": {
-                "divider": "Cambiar el ancho"
+                "divider": "Cambiar el ancho",
+                "swap": "Intercambiar los lados",
+                "even": "Mismo ancho"
             },
             "allTabs": {
                 "title": "Pestañas abiertas",

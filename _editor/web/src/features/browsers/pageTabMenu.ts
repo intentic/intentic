@@ -1,4 +1,5 @@
 import type { BrowserClosedTab, BrowserPage } from "@intentic/sandbox-contract/schemas/terminal";
+import type { IconName } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 
 // A web page tab's own menu, as a browser's right-click on a tab offers it: reload, a copy beside it, mute, copy its
@@ -6,6 +7,13 @@ import type { MenuItem } from "primevue/menuitem";
 // closed one back (the last, or one of the recently closed by name). What each row does is the caller's; this decides
 // only which rows a tab has and what they say. A row that would do nothing (close the others of a lone tab, reopen with
 // nothing closed) is left out rather than greyed, so the menu stays short.
+
+export interface TabMenuJoin {
+    readonly label: string;
+    // What the row does, or the rows it opens: a new tab, then the ones that are open.
+    readonly run?: (() => void) | undefined;
+    readonly among?: readonly { readonly label: string; readonly icon: IconName; readonly run: () => void }[] | undefined;
+}
 
 export interface TabMenuActions {
     readonly reload: () => void;
@@ -15,11 +23,10 @@ export interface TabMenuActions {
     readonly pin?: ((pinned: boolean) => void) | undefined;
     // Present where the window can mute a tab (the person's own window); absent, the row is not offered.
     readonly mute?: ((muted: boolean) => void) | undefined;
-    // Where else it can stand, each present where that would change something: beside the tab in front; with a new one beside
-    // it; by itself again, out of the ones it is beside; in a window of its own; on another strip, by its name.
-    readonly beside?: (() => void) | undefined;
-    readonly split?: (() => void) | undefined;
-    readonly part?: (() => void) | undefined;
+    // Where else it can stand, each present where that would change something: side by side with another tab, the one it says or
+    // one picked out of a list; by itself again, or all of them; in a window of its own; on another strip, by its name.
+    readonly join?: TabMenuJoin | undefined;
+    readonly separate?: readonly { readonly label: string; readonly run: () => void }[] | undefined;
     readonly newWindow?: (() => void) | undefined;
     readonly toWindow?: readonly { readonly label: string; readonly monitor: boolean; readonly run: () => void }[] | undefined;
     readonly copyAddress: () => void;
@@ -42,9 +49,6 @@ export interface TabMenuWords {
     readonly settings?: string | undefined;
     readonly pin?: string | undefined;
     readonly unpin?: string | undefined;
-    readonly beside?: string | undefined;
-    readonly split?: string | undefined;
-    readonly part?: string | undefined;
     readonly newWindow?: string | undefined;
     readonly mute: string;
     readonly unmute: string;
@@ -97,10 +101,22 @@ const pinRows = ({ page, pinned = NONE_PINNED, words, act }: TabMenuInput): Menu
     return pin === undefined ? [] : [{ label: held ? words.unpin : words.pin, icon: `pin`, command: () => pin(!held) }];
 };
 
+const joinRows = ({ join }: TabMenuActions): MenuItem[] => {
+    if (join === undefined) {
+        return [];
+    }
+    const { label, run, among } = join;
+    return [
+        among === undefined
+            ? { label, icon: `join-tabs`, command: () => run?.() }
+            : { label, icon: `join-tabs`, items: among.map((row) => ({ label: row.label, icon: row.icon, command: row.run })) },
+    ];
+};
+
 const placeRows = ({ words, act }: TabMenuInput): MenuItem[] => [
-    ...(act.beside === undefined ? [] : [{ label: words.beside, icon: `split-columns`, command: act.beside }]),
-    ...(act.split === undefined ? [] : [{ label: words.split, icon: `split-columns`, command: act.split }]),
-    ...(act.part === undefined ? [] : [{ label: words.part, icon: `separate-tabs`, command: act.part }]),
+    ...joinRows(act),
+    // The first names the kind of row it is for the one after it too, as closing does.
+    ...(act.separate ?? []).map(({ label, run }, at) => ({ label, icon: at === 0 ? `separate-tabs` : undefined, command: run })),
     ...(act.newWindow === undefined ? [] : [{ label: words.newWindow, icon: `browsers`, command: act.newWindow }]),
     ...(act.toWindow ?? []).map(({ label, monitor, run }) => ({ label, icon: monitor ? `desktop` : `browsers`, command: run })),
 ];

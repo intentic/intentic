@@ -182,7 +182,7 @@ const onLaid = (id: number): void => {
 };
 
 /* A TAB DRAGGED OFF THE STRIP. */
-const { carried, carrier } = useTabCarry(() => stage.value?.landing, act);
+const { carried, joining, carrier } = useTabCarry(() => stage.value?.landing, act);
 /* WHAT THE + OPENS, by itself or beside what is in front. */
 const strip = useTemplateRef<{ openNew: () => void }>(`strip`);
 const opening = useOpening({ act: done, front: active, carried, landing: () => stage.value?.landing });
@@ -545,6 +545,7 @@ onBeforeUnmount(() => {
             :roster="roster"
             :act="done"
             :carried="carried"
+            :joining="joining"
             :aimed="aimed"
             @go="go"
             @laid="onLaid"

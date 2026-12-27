@@ -1300,9 +1300,19 @@ pub enum Act {
         by: Option<u32>,
         side: Side,
     },
-    /// Out of the split it is in, a tab by itself again.
+    /// Out of the split it is in, a tab by itself again: at place `to` of the strip without it, or beside the others. In front,
+    /// or `behind` what it stood beside.
     Part {
         id: u32,
+        to: Option<usize>,
+        #[serde(default)]
+        behind: bool,
+    },
+    /// The split tab `id` is in is none any more; or only the `seam` between it and the tab at its left is undone.
+    Separate {
+        id: u32,
+        #[serde(default)]
+        seam: bool,
     },
     /// How much of a split's width each of its tabs has.
     Share {
@@ -1365,6 +1375,7 @@ fn turn_tabs(app: &AppHandle, label: &str, act: Act) -> Option<String> {
         | Act::Select { .. }
         | Act::Beside { .. }
         | Act::Part { .. }
+        | Act::Separate { .. }
         | Act::Close { .. }
         | Act::Reopen { .. }
         | Act::Sandbox { .. } => true,
@@ -1454,11 +1465,26 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                     return;
                 }
             }
-            Act::Part { id } => {
-                if !host.tabs.part(id) {
+            Act::Part { id, behind, .. } if behind => {
+                if !host.tabs.part_behind(id) {
+                    return;
+                }
+            }
+            Act::Part { id, to, .. } => {
+                if !host.tabs.part(id, to) {
                     return;
                 }
                 host.tabs.select(id);
+            }
+            Act::Separate { id, seam } => {
+                let is_done = if seam {
+                    host.tabs.cut(id, browser.id())
+                } else {
+                    host.tabs.separate(id)
+                };
+                if !is_done {
+                    return;
+                }
             }
             Act::Share { shares } => host.tabs.share(&shares),
             Act::OpenFrom { id, url } => {
@@ -2761,6 +2787,28 @@ mod tests {
             Act::Sandbox { path, beside: None }
         );
         assert_eq!(serde_json::json!(Ask::NewTab), "newTab");
+    }
+
+    #[test]
+    fn a_page_says_where_a_tab_goes_as_it_leaves_a_split_or_leaves_that_out() {
+        let said = |act: serde_json::Value| serde_json::from_value::<Act>(act).unwrap();
+        let part = |to: Option<usize>, behind: bool| Act::Part { id: 4, to, behind };
+        assert_eq!(
+            [
+                said(serde_json::json!({ "do": "part", "id": 4 })),
+                said(serde_json::json!({ "do": "part", "id": 4, "to": 2 })),
+                said(serde_json::json!({ "do": "part", "id": 4, "behind": true })),
+                said(serde_json::json!({ "do": "separate", "id": 4 })),
+                said(serde_json::json!({ "do": "separate", "id": 4, "seam": true })),
+            ],
+            [
+                part(None, false),
+                part(Some(2), false),
+                part(None, true),
+                Act::Separate { id: 4, seam: false },
+                Act::Separate { id: 4, seam: true },
+            ]
+        );
     }
 
     #[test]

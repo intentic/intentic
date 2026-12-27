@@ -1552,6 +1552,8 @@
             "unmuteTab": "Stummschaltung aufheben",
             "closeOtherTabs": "Andere Tabs schließen",
             "closeTabsRight": "Tabs rechts schließen",
+            "seam": "Trennen",
+            "seamBy": "Doppelklick",
             "reopenClosedTab": "Geschlossenen Tab wieder öffnen",
             "recentlyClosed": "Kürzlich geschlossen",
             "copyTabAddress": "Adresse kopieren",
@@ -7366,14 +7368,20 @@
             "unpinTab": "Tab lösen",
             "tabPlace": {
                 "beside": "Daneben öffnen",
-                "split": "Teilen",
-                "part": "Einzeln anzeigen",
+                "join": "Zusammenlegen mit",
+                "joinOne": "Mit {name} zusammenlegen",
+                "joinNew": "Mit neuem Tab zusammenlegen",
+                "separate": "Tabs trennen",
+                "separateOne": "Diesen Tab trennen",
+                "separateAll": "Alle Tabs trennen",
                 "newWindow": "In neues Fenster verschieben",
                 "toWindow": "Nach {name} verschieben",
                 "toOtherMonitor": "Auf den anderen Monitor verschieben"
             },
             "split": {
-                "divider": "Breite ändern"
+                "divider": "Breite ändern",
+                "swap": "Seiten tauschen",
+                "even": "Gleiche Breite"
             },
             "allTabs": {
                 "title": "Offene Tabs",
