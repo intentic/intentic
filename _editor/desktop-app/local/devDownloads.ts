@@ -55,7 +55,7 @@ const forgetDownloads = (is: (one: LocalBrowserDownload) => boolean): void => {
     downloads = downloads.filter((one) => one.state === `going` || !is(one));
     void emit(`browser://downloads`, downloads);
 };
-/** The commands of the list. `open` shows an address in a tab, and `called` says a sandbox's name by its address. */
+/** The commands of the list. `open` shows an address in a tab, and `called` says a sandbox's name by its id or its address. */
 export const downloadVerbs = (
     given: { readonly id: string; readonly does: string; readonly sandbox: string },
     open: (url: string) => void,

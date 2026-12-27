@@ -7406,6 +7406,11 @@
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Cette fois",
+            "restart": {
+                "plays": "Les vidéos protégées seront lues après le redémarrage du navigateur",
+                "now": "Redémarrer le navigateur",
+                "later": "Plus tard"
+            },
             "login": {
                 "wants": "{site} demande un nom et un mot de passe",
                 "name": "Nom",

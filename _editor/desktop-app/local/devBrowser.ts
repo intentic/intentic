@@ -42,6 +42,7 @@ let isDefault = false;
 let isPrivate = false;
 let asking: LocalBrowserAsking | null = null;
 let login: LocalBrowserLogin | null = null;
+let restartPlays = false;
 let extensions: LocalBrowserExtension[] = [];
 const offered = (id: string): LocalBrowserExtension => ({
     id,
@@ -241,6 +242,7 @@ const said = (): LocalBrowserState => ({
     blocker,
     asking,
     login,
+    restartPlays,
 });
 
 const TROUBLES: readonly LocalBrowserTrouble[] = [`gone`, `denied`, `locked`, `tooLarge`, `failed`];
@@ -320,6 +322,8 @@ const arrive = (id: number, url: string, step = false): void => {
         });
         // One at `meet.` asks for what a call does.
         asking = new URL(url).host.startsWith(`meet.`) ? { id: next++, site: new URL(url).origin, permissions: [`camera`, `microphone`] } : null;
+        // One at `films.` has a protected video that misses its decoder.
+        restartPlays = new URL(url).host.startsWith(`films.`);
         // One at `login.` wants a name and a password itself.
         login = new URL(url).host.startsWith(`login.`) ? { id: next++, site: new URL(url).origin, proxy: false, open: url.startsWith(`http:`), again: false } : null;
         tell();
@@ -752,6 +756,10 @@ const siteVerbs = (given: Given): Verbs => ({
         login = login === null || given.given === null || given.given.password === `secret` ? null : { ...login, id: next++, again: true };
         tell();
     },
+    browser_restart: () => {
+        restartPlays = false;
+        tell();
+    },
     browser_permissions: () =>
         [`notifications`, `geolocation`, `camera`, `microphone`].map((permission) => ({
             permission,
@@ -909,7 +917,7 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
 export const browserVerb = (command: string, args: InvokeArgs | undefined): (() => unknown) | undefined => {
     // SAFETY: the dev server's own calls, each made by src/browser/browserHost.ts with exactly these fields.
     const given = (args ?? {}) as Given;
-    const verbs: Verbs = { ...pageVerbs(given, args), ...lookVerbs(given), ...downloadVerbs(given, (url) => act({ do: `open`, url }), (url) => agents.sandboxes.find((one) => one.url === url)?.name), ...siteVerbs(given), ...extensionVerbs(given), ...agentVerbs(given) };
+    const verbs: Verbs = { ...pageVerbs(given, args), ...lookVerbs(given), ...downloadVerbs(given, (url) => act({ do: `open`, url }), (at) => nameOf(at) ?? agents.sandboxes.find((one) => one.url === at)?.name), ...siteVerbs(given), ...extensionVerbs(given), ...agentVerbs(given) };
     return verbs[command];
 };
 

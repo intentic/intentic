@@ -5,7 +5,7 @@ import { HostsListSchema } from "../schemas/hosts.js";
 import { PhonesListSchema, PhoneWakeRegistrationSchema } from "../schemas/phone.js";
 import { OkSchema } from "../schemas/shared.js";
 import { PeerPairingAnswerSchema, StandingKeySchema } from "../schemas/short-codes.js";
-import { WebExtsListSchema } from "../schemas/webext.js";
+import { WebExtDownloadPassSchema, WebExtsListSchema } from "../schemas/webext.js";
 
 // The machines paired with this sandbox, each kind behind a door of its own: computers (`hosts`), browsers (`webext`),
 // phones and runners. Here is what a person does with them: the roster, a single-use pairing minted for one id, and an
@@ -82,6 +82,17 @@ export const peersContract = {
         })
         .input(PairingFor("The browser's card, which has to exist already."))
         .output(PeerPairingAnswerSchema),
+    // Whoever may upload here may send a download here, from a browser that is no connection of this sandbox's.
+    passDownload: peerPress
+        .meta({ floor: "writer" })
+        .route({
+            method: "POST",
+            path: "/system/webext/download/pass",
+            summary: "Let a browser send one download here",
+            description: "A pass for one file of your downloads in Intentic Browser, which lands in this workspace's `downloads/`. It opens nothing else, and lapses by itself.",
+        })
+        .input(z.object({ upload: z.uuid().describe("What the browser calls this sending.") }))
+        .output(WebExtDownloadPassSchema),
     removeBrowser: peerPress
         .route({
             method: "DELETE",

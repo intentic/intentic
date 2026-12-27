@@ -1,6 +1,7 @@
 pub mod apps;
 pub mod bar;
 pub mod pairing;
+pub mod passes;
 
 use crate::labels;
 use serde::{Deserialize, Serialize};
@@ -976,6 +977,9 @@ pub enum Link {
         sandbox: String,
         list: Vec<apps::Installed>,
     },
+    /// `intentic://send-pass[?for=<upload>&code=…|&status=…&said=…]`: a pass the app asked such a page for, to send one
+    /// download with (browser/downloads/pass.rs), or why there is none; bare, the page can be asked. The same pages' to say.
+    SendPass(passes::Passed),
     /// See [`BadgeArgs`]: what the workspace's tab says, for the app's icon.
     Badge(BadgeArgs),
     /// See [`NoticeVerb`]: the system's notifications, put up for the workspace while the reader is elsewhere.
@@ -1216,6 +1220,8 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             list: apps::list_of(&get("list")?)?,
         }),
         "apps" => None,
+        "send-pass" if reads_sandboxes(source) => passes::passed(get).map(Link::SendPass),
+        "send-pass" => None,
         "badge" if source.is_app() || source.is_home() => badge_of(get).map(Link::Badge),
         "badge" => None,
         // The workspace's own page and no other: a floating panel is the same page, and has no ears (wake.rs).
@@ -2280,6 +2286,21 @@ mod tests {
         assert_eq!(parse_link(&link("cm9x_01", "not json"), APP), None);
         assert_eq!(parse_link(&link("..%2Fshop", json), APP), None);
         assert_eq!(parse_link("intentic://apps?list=%5B%5D", APP), None);
+    }
+
+    /// A pass says where a file of the person's goes: from anyone else's page it would be to anyone's address.
+    #[test]
+    fn a_pass_is_said_by_the_pages_that_can_ask_for_one() {
+        let link = "intentic://send-pass?for=u&status=404";
+        let tab = Source::App { window: "editor-7" };
+        assert!(matches!(parse_link(link, tab), Some(Link::SendPass(_))));
+        assert_eq!(parse_link(link, tab), parse_link(link, APP));
+        let popup = Source::App {
+            window: "someones-popup",
+        };
+        for from in [Source::External, Source::Files { window: "home" }, popup] {
+            assert_eq!(parse_link(link, from), None);
+        }
     }
 
     /// Who is signed in rides beside the list: an address, and a name and an `https` avatar when there are any.

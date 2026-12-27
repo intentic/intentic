@@ -99,6 +99,9 @@ enum State {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Shown {
     url: String,
+    /// What it is in the person's own list of them (editor.rs `Listed`), where that is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
     name: String,
     host: String,
     state: State,
@@ -111,6 +114,7 @@ impl Held {
     fn shown(&self) -> Vec<Shown> {
         let show = |sandbox: &Paired, state: State, why: Option<String>| Shown {
             url: sandbox.url.clone(),
+            id: sandbox.id.clone(),
             name: sandbox.called(),
             host: sandbox.host(),
             state,
@@ -195,6 +199,14 @@ pub fn find(app: &AppHandle, url: &str) -> Result<Paired, String> {
         .find(|sandbox| sandbox.url == url)
         .cloned()
         .ok_or_else(|| "This browser is not connected to that sandbox any more.".to_string())
+}
+
+/// The one that `sandbox` is, by its address or by its id in the person's own list.
+pub fn connected(app: &AppHandle, sandbox: &str) -> Option<Paired> {
+    let sandboxes = app.state::<Sandboxes>();
+    let held = sandboxes.held();
+    let is_it = |one: &&Paired| one.url == sandbox || one.id.as_deref() == Some(sandbox);
+    held.paired.iter().find(is_it).cloned()
 }
 
 /// Whether the file server has a connection to keep.

@@ -172,6 +172,12 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
         Some(Link::Apps { sandbox, list }) => {
             crate::browser::pinned_apps::heard(app, &sandbox, list);
         }
+        // What a download goes to a sandbox on (browser/downloads/pass.rs).
+        Some(Link::SendPass(passed)) => {
+            if let Some(page) = source.window() {
+                crate::browser::downloads::pass::heard(app, page, passed);
+            }
+        }
         // The workspace tab's mark, for the app's icon (badge.rs); its notifications, for the system's (notice.rs).
         Some(Link::Badge(args)) => crate::badge::show(app, args, source.window()),
         Some(Link::Notice(NoticeVerb::Show(args))) => {

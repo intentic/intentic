@@ -1,6 +1,6 @@
 import { formatBytes, timeAgo } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
-import type { LocalBrowserDownload } from "../../../app/environments/localHost";
+import type { LocalBrowserDownload, LocalBrowserListed, LocalBrowserSandbox } from "../../../app/environments/localHost";
 import type { Arriving } from "../../../features/browsers/downloads/downloadWords";
 
 // How this computer's downloads read, in the words the sandbox's browser has for its own.
@@ -32,6 +32,23 @@ const stands = ({ state, gone, received, total, at }: LocalBrowserDownload, now:
 /** The line under its name: how far it is or how it ended, and the site it is from. */
 export const lineOf = (download: LocalBrowserDownload, now = Date.now()): string =>
     [stands(download, now), download.from].filter((part) => part !== undefined).join(` · `);
+
+/** Where a download can be sent. */
+export interface SendPlace {
+    /** What the app knows it by: its id among the reader's own, or its address. */
+    readonly at: string;
+    readonly name: string;
+    readonly image?: string | undefined;
+}
+
+/** Every sandbox of the reader's that is there, in their order, and after them the ones only connected to this browser. One
+ *  connected by a pasted code has no id, and is one of theirs by its name. */
+export const sendPlaces = (own: readonly LocalBrowserListed[], connected: readonly LocalBrowserSandbox[]): readonly SendPlace[] => [
+    ...own.filter(({ making }) => making === undefined).map(({ id, name, image }) => ({ at: id, name, image })),
+    ...connected
+        .filter(({ id, name, state }) => (state === `open` || state === `connecting`) && !own.some((box) => (id === undefined ? box.name === name : box.id === id)))
+        .map(({ url, name }) => ({ at: url, name })),
+];
 
 /** The line of its way to a sandbox. */
 export const sentLine = ({ sent, received }: LocalBrowserDownload): string | undefined => {

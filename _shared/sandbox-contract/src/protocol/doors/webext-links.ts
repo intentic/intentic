@@ -66,7 +66,9 @@ export const webextPresentationUrl = (sandboxUrl: string): string => `${sandboxU
 export const webextPageUrl = (sandboxUrl: string): string => `${sandboxUrl.replace(/\/$/, "")}/system/webext/page`;
 
 // Where Intentic Browser sends a file of its person's downloads (2026-12-27; the desktop app's browser/downloads/send.rs),
-// bearer-authenticated, in parts: the way here may refuse a request as long as a film. `upload` is the browser's own UUID
+// in parts: the way here may refuse a request as long as a film. Its bearer is the token of a browser connected here, or a
+// pass for this one `upload` (`peers.passDownload`), which a browser that is not gets through its person's own session in
+// the editor. `upload` is the browser's own UUID
 // for the sending, `offset` where the part goes and `total` how long the file is; its name is in WEBEXT_MEDIA_NAME_HEADER
 // and the bytes are the raw body. A sandbox from before it answers 404.
 export const webextDownloadUrl = (sandboxUrl: string, part: { readonly upload: string; readonly offset: number; readonly total: number }): string =>

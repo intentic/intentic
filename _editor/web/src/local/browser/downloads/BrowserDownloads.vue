@@ -6,16 +6,17 @@ import { errorMessage } from "@intentic/base/errors";
 import { AnchoredOverlay, Button, Icon, ProgressRing, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
-import type { LocalBrowserDownload, LocalBrowserHost, LocalBrowserSandbox } from "../../../app/environments/localHost";
+import type { LocalBrowserDownload, LocalBrowserHost } from "../../../app/environments/localHost";
 import { ringPercent, underway } from "../../../features/browsers/downloads/downloadWords";
 import DownloadRow from "./DownloadRow.vue";
-import { arrivingOf } from "./localDownloads";
+import { arrivingOf, type SendPlace } from "./localDownloads";
 
-const { host, closed, sandboxes, menu } = defineProps<{
+const { host, closed, places, menu } = defineProps<{
     host: LocalBrowserHost;
     // A private window's.
     closed: boolean;
-    sandboxes: readonly LocalBrowserSandbox[];
+    // Where they can be sent.
+    places: readonly SendPlace[];
     // What the list opens from while there is no button of its own.
     menu: HTMLElement | undefined;
 }>();
@@ -97,9 +98,9 @@ defineExpose({ open, isListed });
                     v-for="download in list"
                     :key="download.id"
                     :download="download"
-                    :sandboxes="closed ? undefined : sandboxes"
+                    :places="closed ? undefined : places"
                     @act="(does) => act(download.id, does)"
-                    @send="(sandbox) => run(host.sendDownload(download.id, sandbox))"
+                    @send="(at) => run(host.sendDownload(download.id, at))"
                     @connect="connect"
                 />
             </ul>

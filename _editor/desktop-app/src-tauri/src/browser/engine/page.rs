@@ -11,7 +11,7 @@ use super::super::{
 };
 use super::super::{Browser, Word as Said};
 use super::protocol::{bind, call, document, say, world, PAGE};
-use super::{answer, answer_with, moved, protocol, send, window, with_page};
+use super::{answer, answer_with, moved, protected, protocol, send, window, with_page};
 use crate::setup_link::Source;
 use crate::state::{AppState, Worn};
 use crate::windows::scripts::PageIn;
@@ -184,6 +184,7 @@ fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
     match kind {
         Kind::Web { private } => {
             begin_disguise(app, id, PAGE, private);
+            protected::begin(app, id, PAGE);
             // Not in the document it waits on, which would take what the first of its own is to be given back.
             if let Some(script) = looks::first(app, id, private) {
                 begin_with(app, id, PAGE, &script, false);
@@ -365,6 +366,12 @@ pub fn say_to(app: &AppHandle, id: u32, line: &str) {
 async fn world_in(app: &AppHandle, id: u32, name: &str) -> Result<Value, String> {
     let frame = document(app, id, PAGE).await?;
     world(app, id, PAGE, frame, name).await
+}
+
+/// `frame` of `session` has a new document, or one that came before anybody listened.
+fn has_document(app: &AppHandle, id: u32, session: &str, frame: Value) {
+    protected::hears(app, id, session);
+    hear_looks(app, id, session, frame);
 }
 
 /// Gives the looks' script in `frame`'s document its way out, and hears what it had to say until now.
@@ -760,13 +767,14 @@ fn happened(app: &AppHandle, id: u32, session: &str, method: &str, given: Value)
             let frame = &given["frame"];
             if session == PAGE && frame["parentId"].is_null() {
                 blocker::begun(app, id);
+                protected::moved(app, id);
                 with_page(app, id, |page| page.is_heard = false);
                 let began = with_page(app, id, |page| page.began.clone()).flatten();
                 if let (Some(began), Some(url)) = (began, frame["url"].as_str()) {
                     began(url.to_string());
                 }
             }
-            hear_looks(app, id, session, frame["id"].clone());
+            has_document(app, id, session, frame["id"].clone());
         }
         // Passwords run on each page once it is read.
         "Page.domContentEventFired" if session == PAGE => {
@@ -822,6 +830,7 @@ fn happened(app: &AppHandle, id: u32, session: &str, method: &str, given: Value)
 fn frame_begins(app: &AppHandle, id: u32, own: &str, private: bool, at: &str, url: &str) {
     call(app, id, own, "Page.enable", json!({}));
     begin_disguise(app, id, own, private);
+    protected::begin(app, id, own);
     if let Some(script) = looks::script(app, private) {
         begin_with(app, id, own, &script, true);
         like(app, id, own, looks::scheme(app, at, private));
@@ -834,7 +843,7 @@ fn frame_begins(app: &AppHandle, id: u32, own: &str, private: bool, at: &str, ur
     let (app, own) = (app.clone(), own.to_string());
     tauri::async_runtime::spawn(async move {
         if let Ok(frame) = document(&app, id, &own).await {
-            hear_looks(&app, id, &own, frame);
+            has_document(&app, id, &own, frame);
         }
     });
 }
@@ -858,6 +867,7 @@ fn said(app: &AppHandle, id: u32, session: &str, given: Value) {
             |code, is_page, then| come_to(app, id, session, &code, is_page, then),
         ),
         passwords::SAY => passwords::heard(app, id, text, back),
+        name if protected::heard(app, id, name) => {}
         name => {
             let hears = with_page(app, id, |page| page.hears.get(name).cloned());
             if let Some(hears) = hears.flatten() {

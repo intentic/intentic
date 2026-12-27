@@ -377,6 +377,9 @@ pub struct State {
     asking: Option<Asking>,
     /// The site it is from, or the way to it, wants a name and a password.
     login: Option<logins::Login>,
+    /// The site in front has a video that plays once the browser was started again (engine/protected.rs).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    restart_plays: bool,
     /// This window is a monitor's of Intentic OS, whose bar its strip is.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     screen: bool,
@@ -433,6 +436,12 @@ fn state_of(app: &AppHandle, label: &str) -> State {
     let login = state
         .active
         .and_then(|tab| browser.logins().of(tab).cloned());
+    #[cfg(target_os = "linux")]
+    let restart_plays = state
+        .active
+        .is_some_and(|tab| engine::protected::waits(&browser, tab));
+    #[cfg(not(target_os = "linux"))]
+    let restart_plays = false;
     let front = state.tabs.iter().find(|tab| Some(tab.id) == state.active);
     // As `Host::site`.
     let site = front.filter(|tab| tab.is_site());
@@ -445,6 +454,7 @@ fn state_of(app: &AppHandle, label: &str) -> State {
     State {
         asking,
         login,
+        restart_plays,
         blocker,
         ground,
         ..state
@@ -644,6 +654,8 @@ fn forget(app: &AppHandle, id: u32) {
     looks::page_gone(app, id);
     blocker::page_gone(app, id);
     documents::gone(app, id);
+    #[cfg(target_os = "linux")]
+    engine::protected::moved(app, id);
     editor::gone(app, id);
     app.state::<Browser>().passwords.forget(id);
 }
@@ -2250,6 +2262,19 @@ pub async fn browser_log_in(
     refused(&webview)?;
     logins::answered(webview.app_handle(), webview.label(), id, given.as_ref());
     Ok(())
+}
+
+/// The person's answer to `State::restart_plays`: the browser starts again, `now` or when they next do it.
+#[tauri::command]
+pub async fn browser_restart(webview: View, now: bool) -> Result<(), String> {
+    refused(&webview)?;
+    #[cfg(target_os = "linux")]
+    return engine::protected::answered(&webview, now);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = now;
+        Ok(())
+    }
 }
 
 /// Everything the site in front keeps here, its sign-in with it, and what it was allowed; then its page again.

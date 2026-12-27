@@ -18139,6 +18139,11 @@
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Tym razem",
+            "restart": {
+                "plays": "Chronione wideo zadziała po ponownym uruchomieniu przeglądarki",
+                "now": "Uruchom ponownie",
+                "later": "Później"
+            },
             "login": {
                 "wants": "{site} prosi o nazwę i hasło",
                 "name": "Nazwa",

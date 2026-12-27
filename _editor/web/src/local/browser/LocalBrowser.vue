@@ -41,6 +41,7 @@ import BrowserBlocker from "./BrowserBlocker.vue";
 import BrowserDark from "./BrowserDark.vue";
 import BrowserExtensions from "./BrowserExtensions.vue";
 import BrowserDownloads from "./downloads/BrowserDownloads.vue";
+import { sendPlaces } from "./downloads/localDownloads";
 import { sandboxPath } from "./sandboxPaths";
 import ExtensionOffer from "./ExtensionOffer.vue";
 import { extensionAt, type StoreExtension } from "./extensionStores";
@@ -48,6 +49,7 @@ import { provideLocalBrowsing } from "./localBrowsing";
 import { addressShown, fileIconOf, pageOf, pressedOf, programIconOf, sandboxPressed } from "./localTabs";
 import PageAsking from "./PageAsking.vue";
 import PageLogin from "./PageLogin.vue";
+import PageRestart from "./PageRestart.vue";
 import PageBar from "./PageBar.vue";
 import BrowserStage from "./split/BrowserStage.vue";
 import { useTabCarry } from "./split/useTabCarry";
@@ -473,7 +475,7 @@ onBeforeUnmount(() => {
                 ref="downloads"
                 :host="host"
                 :closed="isPrivate"
-                :sandboxes="agents?.sandboxes ?? []"
+                :places="sendPlaces(roster?.sandboxes ?? [], agents?.sandboxes ?? [])"
                 :menu="menuTrigger ?? undefined"
             />
             <!-- On a screen the strip says it, by what goes back from them. -->
@@ -550,6 +552,7 @@ onBeforeUnmount(() => {
         <BookmarksBar v-if="bookmarksBarShown" @open="go" />
         <PageAsking v-if="state?.asking" :host="host" :asking="state.asking" />
         <PageLogin v-if="state?.login" :key="state.login.id" :host="host" :login="state.login" />
+        <PageRestart v-if="state?.restartPlays" :host="host" />
         <ExtensionOffer v-if="offered" :host="host" :extension="offered" :asked="asked !== undefined" @done="offerDone" />
 
         <BrowserStage

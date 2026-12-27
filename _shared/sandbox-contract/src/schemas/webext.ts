@@ -172,6 +172,11 @@ export const WebExtDownloadAnswerSchema = union([
 ]);
 export type WebExtDownloadAnswer = z.infer<typeof WebExtDownloadAnswerSchema>;
 
+// What a person's own session here gives their browser to send one download with, where the two are not connected: the
+// bearer of that door in place of a connected browser's token, for that one upload.
+export const WebExtDownloadPassSchema = object({ pass: string(), expiresAt: number() });
+export type WebExtDownloadPass = z.infer<typeof WebExtDownloadPassSchema>;
+
 // (2026-12-15) What a paired browser is told about the sandbox it serves (webextPresentationUrl), so its popup can show
 // the sandbox the way the app's switcher does: what the owner calls it and its logo, an image data URL. Both null until
 // the sandbox has heard them from the platform once (its GET /system/presentation copy, which only members may read).

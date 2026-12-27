@@ -218,6 +218,7 @@ pub fn run() {
             browser::browser_permit,
             browser::browser_answer,
             browser::browser_log_in,
+            browser::browser_restart,
             browser::browser_clear_site,
             browser::browser_extensions,
             browser::browser_extension_offer,

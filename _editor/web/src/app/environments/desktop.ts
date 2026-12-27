@@ -77,6 +77,9 @@ interface DesktopWebview {
     /* A SIGN-IN TAKEN IN THIS PAGE MAY END ON THE NEW TAB IT WAS ASKED FOR ON (2026-12-27, `intentic://window?do=signed-in`,
      * the app's browser/editor.rs; presence/intenticBrowser.ts). An older one drops the link. */
     signInEnds?: boolean;
+    /* THIS BUILD ASKS A PAGE FOR A PASS TO SEND A DOWNLOAD TO ONE OF THE PERSON'S SANDBOXES (2026-12-27, presence/desktopSends.ts;
+     * its browser/downloads/pass.rs). An older one sends only to those connected to the browser. */
+    sendPasses?: boolean;
 }
 
 declare global {

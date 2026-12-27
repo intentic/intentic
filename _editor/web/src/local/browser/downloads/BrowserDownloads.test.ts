@@ -2,10 +2,10 @@ import "@intentic/testing/dom";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import PrimeVue from "primevue/config";
-import type { LocalBrowserDownload, LocalBrowserHost, LocalBrowserSandbox } from "../../../app/environments/localHost";
+import type { LocalBrowserDownload, LocalBrowserHost, LocalBrowserListed, LocalBrowserSandbox } from "../../../app/environments/localHost";
 import { mounting } from "../../../testing/mounting";
 import BrowserDownloads from "./BrowserDownloads.vue";
-import { lineOf, percentOf, sentLine } from "./localDownloads";
+import { lineOf, percentOf, type SendPlace, sendPlaces, sentLine } from "./localDownloads";
 
 const MB = 1024 * 1024;
 const PLAN: LocalBrowserDownload = {
@@ -20,14 +20,14 @@ const PLAN: LocalBrowserDownload = {
     isNew: true,
 };
 const FILM: LocalBrowserDownload = { ...PLAN, id: 6, name: `film.mp4`, received: MB, total: 4 * MB, state: `going` };
-const SANDBOX: LocalBrowserSandbox = { url: `https://box.example`, name: `Bright Harbor`, host: `box.example`, state: `open` };
+const PLACES: readonly SendPlace[] = [{ at: `box_1`, name: `Bright Harbor` }];
 
 const mount = mounting();
 // Nothing has a box here, and a card whose anchor has none takes it for gone and closes.
 beforeEach(() => jest.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 24, 24)));
 afterEach(() => jest.restoreAllMocks());
 
-const placed = async (list: readonly LocalBrowserDownload[] | undefined, closed = false) => {
+const placed = async (list: readonly LocalBrowserDownload[] | undefined, closed = false, places = PLACES) => {
     const did: unknown[] = [];
     let hear = (_: readonly LocalBrowserDownload[]): void => {};
     const doing = async (...what: readonly unknown[]): Promise<void> => void did.push(what);
@@ -42,12 +42,12 @@ const placed = async (list: readonly LocalBrowserDownload[] | undefined, closed 
         clearDownloads: () => doing(`clear`),
         connectSandbox: () => doing(`connect`),
     });
-    const place = mount(BrowserDownloads, { host, closed, sandboxes: [SANDBOX], menu: undefined }, { plugins: [(app) => app.use(PrimeVue, { unstyled: true })] });
+    const place = mount(BrowserDownloads, { host, closed, places, menu: undefined }, { plugins: [(app) => app.use(PrimeVue, { unstyled: true })] });
     await new Promise((resolve) => setTimeout(resolve));
     return { did, place, hear: (now: readonly LocalBrowserDownload[]) => hear(now) };
 };
-const opened = async (list: readonly LocalBrowserDownload[], closed = false) => {
-    const made = await placed(list, closed);
+const opened = async (list: readonly LocalBrowserDownload[], closed = false, places = PLACES) => {
+    const made = await placed(list, closed, places);
     made.place.querySelector(`button`)?.click();
     await waitFor(() => expect(document.querySelector(`[data-download]`)).not.toBeNull());
     const press = (label: string): void => document.querySelector<HTMLElement>(`[aria-label^="${label}"]`)?.click();
@@ -70,10 +70,34 @@ it(`opens a file by its name, and sends it to the sandbox picked`, async () => {
     const { did, press, row } = await opened([PLAN]);
     press(`Send to…`);
     await waitFor(() => expect(row()?.textContent).toContain(`Bright Harbor`));
+    // With a sandbox to send it to, nothing asks for one to be connected.
+    expect(row()?.querySelectorAll(`[role=group] button`)).toHaveLength(1);
     row()?.querySelector<HTMLElement>(`[role=group] button`)?.click();
-    await waitFor(() => expect(did).toEqual([[`send`, 5, `https://box.example`]]));
+    await waitFor(() => expect(did).toEqual([[`send`, 5, `box_1`]]));
     row()?.querySelector(`button`)?.click();
     await waitFor(() => expect(did.at(-1)).toEqual([`open`, 5]));
+});
+
+it(`has one connected where there is none to send to`, async () => {
+    const { did, press, row } = await opened([PLAN], false, []);
+    press(`Send to…`);
+    await waitFor(() => expect(row()?.querySelector(`[role=group] button`)).not.toBeNull());
+    row()?.querySelector<HTMLElement>(`[role=group] button`)?.click();
+    await waitFor(() => expect(did).toEqual([[`connect`]]));
+});
+
+it(`goes to every sandbox of the reader's that is there, and to one that is only connected`, () => {
+    const own: readonly LocalBrowserListed[] = [
+        { id: `a`, name: `Bright Harbor`, image: `data:image/png;base64,AA==` },
+        { id: `b`, name: `This PC`, making: {} },
+    ];
+    const connected = (name: string, change: Partial<LocalBrowserSandbox>): LocalBrowserSandbox => ({ url: `https://${name}.example`, name, host: `${name}.example`, state: `open`, ...change });
+    const places = sendPlaces(own, [connected(`harbor`, { id: `a` }), connected(`friend`, { id: `c` }), connected(`pasted`, { name: `Bright Harbor` }), connected(`new`, { state: `joining` })]);
+    expect(places.map(({ at, name }) => [at, name])).toEqual([
+        [`a`, `Bright Harbor`],
+        [`https://friend.example`, `friend`],
+    ]);
+    expect(places[0]?.image).toBe(own[0]?.image);
 });
 
 it(`only stops one on its way`, async () => {

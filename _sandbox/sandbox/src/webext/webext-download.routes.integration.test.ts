@@ -5,7 +5,9 @@ import { WEBEXT_MEDIA_NAME_HEADER, webextDownloadUrl } from "@intentic/sandbox-c
 import { type WebExtDownloadAnswer, WebExtDownloadAnswerSchema } from "@intentic/sandbox-contract/schemas/webext";
 import { unstubbed } from "@intentic/testing";
 import { Hono } from "hono";
+import { createMediaTickets } from "../auth/tokens/media-tickets.js";
 import type { Services } from "../composition.js";
+import { mintDownloadPass } from "./download-pass.js";
 import { createWebExtDownloadRoute } from "./webext.routes.js";
 
 // POST /system/webext/download: a file of the person's downloads, sent here from Intentic Browser in parts, on that
@@ -14,9 +16,11 @@ import { createWebExtDownloadRoute } from "./webext.routes.js";
 const UPLOAD = "0b1c2d3e-0000-4000-8000-000000000001";
 let root = "";
 let writes = 0;
+let tickets = createMediaTickets();
 beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "webext-download-"));
     writes = 0;
+    tickets = createMediaTickets();
 });
 afterEach(async () => {
     await rm(root, { recursive: true, force: true });
@@ -38,6 +42,7 @@ const send = async (body: string, { offset = 0, total = body.length, name = "pla
             webexts: unstubbed<Services["webexts"]>("webexts", { verify: async (held) => (held === "iwx_mine" ? { kind: "enrolled", id: "browser", card: "browser" } : { kind: "unknown" }) }),
             workspace: unstubbed<Services["workspace"]>("workspace", { root }),
             logger: unstubbed<Services["logger"]>("logger", { info: () => undefined }),
+            mediaTickets: tickets,
             history: unstubbed<Services["history"]>("history", { notifyUserWrite: () => void (writes += 1) }),
         }),
     );
@@ -83,6 +88,17 @@ describe("a download sent here", () => {
     test("comes from no browser this sandbox does not know", async () => {
         expect((await send("x", { token: "iwx_other" })).status).toBe(401);
         expect(await readdir(root)).toEqual([]);
+    });
+
+    test("comes on a pass of the person's own, for that one file and as long as they are one of its people", async () => {
+        const { pass } = mintDownloadPass({ mediaTickets: tickets }, UPLOAD, undefined);
+        const other = UPLOAD.replace(/1$/u, "2");
+        expect((await send("words", { token: pass, upload: other })).status).toBe(401);
+        expect((await send("first ", { token: pass, total: 11 })).answer).toEqual({ ok: true });
+        expect((await send("words", { token: pass, offset: 6, total: 11 })).answer).toEqual({ ok: true, path: "downloads/plan.pdf" });
+        tickets.revoke();
+        expect((await send("words", { token: pass })).status).toBe(401);
+        expect((await send("words", { token: pass.slice(4) })).status).toBe(401);
     });
 
     test("that stopped half-way is not kept for ever", async () => {

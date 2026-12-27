@@ -8,6 +8,7 @@
 mod asks;
 mod assets;
 mod client;
+mod decoder;
 mod fetches;
 mod menu;
 mod popup;
@@ -93,7 +94,10 @@ fn switches() -> Vec<(&'static str, Option<String>)> {
         // Its folder is the person's alone to read, as WebKit's is; the system's keyring would ask for a password first.
         ("password-store", Some("basic".to_string())),
         ("enable-features", Some(BOUND_SESSIONS.to_string())),
-        ("disable-features", Some(OWN_TILL.to_string())),
+        (
+            "disable-features",
+            Some(format!("{OWN_TILL},{NO_WAY_BACK}")),
+        ),
     ]
 }
 
@@ -101,6 +105,11 @@ fn switches() -> Vec<(&'static str, Option<String>)> {
 /// here is: a page was told it could pay that way, and then refused, so Google Pay's button did nothing (2026-12-27).
 /// Without it a shop does as in Firefox: Google Pay opens a window of its own, which the app allows as it does a sign-in's.
 const OWN_TILL: &str = "WebPayments";
+
+/// An `http://` address is tried as `https://` first, and gone to as it is where that does not answer within three seconds.
+/// Not one typed without either, which Chromium takes every address it is sent to for: that one ends on an error, and is
+/// tried again and again. The app says `http://` only where the person did.
+const NO_WAY_BACK: &str = "HttpsUpgradesTypedSchemelessNavigationNoTimeoutFallback";
 
 /// A site may tie its sign-in to a key of this browser's (Device Bound Session Credentials), so that a cookie copied from
 /// here is worth nothing once it runs out. On Linux Chromium leaves that off, having no hardware there to keep the key in.
@@ -116,6 +125,7 @@ wrap_browser_process_handler! {
             say(Word::Up { chromium: chromium(), speaks: wire::SPEAKS });
             // The profile of nearly every page, so the first is not waited for.
             profiles::with(wire::Profile::Web, |_| ());
+            decoder::fetch(&profiles::home());
         }
     }
 }

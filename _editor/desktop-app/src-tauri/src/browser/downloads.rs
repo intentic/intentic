@@ -7,6 +7,7 @@
 //! (`_hosts/ic/src/os/policy/downloads.blood`), so what a private window keeps goes to one beside it that no sandbox has. Its
 //! downloads are in no list but that window's own, which ends with it.
 
+pub mod pass;
 pub mod send;
 
 use super::drops::{self, Onto};
@@ -220,6 +221,10 @@ impl Downloads {
     fn keep(&mut self, is_there: impl Fn(&str) -> bool) {
         self.list
             .retain(|one| one.private.as_deref().is_none_or(&is_there));
+    }
+
+    pub fn any_going(&self) -> bool {
+        self.list.iter().any(|one| one.state == State::Going)
     }
 
     /// The engine that had them ended.

@@ -18,6 +18,7 @@ pub(crate) mod calls;
 mod moved;
 mod page;
 mod process;
+pub mod protected;
 mod protocol;
 mod supply;
 pub mod window;
@@ -42,6 +43,7 @@ pub struct Engine {
     windows: Mutex<HashMap<String, window::Stands>>,
     pages: Mutex<HashMap<u32, page::Page>>,
     moved: moved::Moved,
+    protected: protected::Protected,
 }
 
 impl Engine {
@@ -379,6 +381,8 @@ fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
                 active,
             },
         ),
+        // Those of a run that ends to begin again come back with their tabs (process.rs `came_down`).
+        Word::WindowGone { .. } if process::is_beginning_again(app) => {}
         Word::WindowGone { window } => window::gone(app, &window),
         Word::WindowLink { window, url } => window::link(app, &window, url),
         Word::WindowDropped { window, files } => {

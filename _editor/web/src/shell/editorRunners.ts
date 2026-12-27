@@ -30,6 +30,7 @@ import { startRememberingSandboxes } from "../features/sandbox/recovery/remember
 import { startDraftingReceipts } from "../features/workspace/changes/commit/draftingReceipts";
 import { startQueuedCommits } from "../features/workspace/changes/commit/queuedCommit";
 import { windowRole } from "../lib/windows/windowRole";
+import { startDownloadPasses } from "../models/home/downloadPasses";
 import { startOwnSandboxListing } from "../models/home/ownSandboxListed";
 import { startMessageReads } from "../models/messages/messageReads";
 import { startRecordedFailures } from "../models/changes/actionRuns";
@@ -84,6 +85,8 @@ const EDITOR_RUNNERS: readonly Runner[] = [
     { name: `this-computer-rail`, lifetime: `window`, start: () => startThisComputerRail() },
     // The sandbox an Intentic OS PC came with, on the account's list from the moment the app says it is made.
     { name: `own-sandbox-listing`, lifetime: `window`, start: () => startOwnSandboxListing() },
+    // A download in Intentic Browser going to any of the account's sandboxes, on a pass this page asks that sandbox for.
+    { name: `download-passes`, lifetime: `window`, start: () => startDownloadPasses() },
     // A sandbox set up from a page that closed before its check-in was counted, let go of once the sandbox answers.
     { name: `setting-up-release`, lifetime: `window`, start: () => startSettingUpRelease((sandboxId) => sandboxScopeOf(sandboxId).reachable.value) },
 

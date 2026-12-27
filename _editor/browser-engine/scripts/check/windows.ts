@@ -10,7 +10,7 @@ import { createHash, createPublicKey, type JsonWebKey, type KeyObject, verify, X
 import { chownSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createSecureServer } from "node:https";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as createDeafServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Duplex, Readable } from "node:stream";
@@ -107,7 +107,7 @@ class App {
     private left = Buffer.alloc(0);
     private next = 1;
 
-    constructor(env: Record<string, string>) {
+    constructor(env: Record<string, string>, more: readonly string[] = []) {
         const args = [
             "--wire=3",
             `--home=${join(home, "profile")}`,
@@ -115,6 +115,7 @@ class App {
             "--disable-gpu",
             "--disable-dev-shm-usage",
             `--ignore-certificate-errors-spki-list=${OWN_KEY}`,
+            ...more,
         ];
         this.program = start(resolve(program), args, { ...env, LD_LIBRARY_PATH: resolve(engine) }, true);
         this.wire = this.program.stdio[3] as Duplex;
@@ -440,6 +441,10 @@ let pressed = 0; addEventListener("click", () => pressed++);
 let typed = 0; addEventListener("keydown", () => typed++);</script>`);
 });
 
+// A site as old ones are: its https is there and says nothing. Never at a `.test` name, whose https no browser tries.
+const HTTP_ALONE = "old.example.com";
+const deaf = createDeafServer(() => {});
+
 let failures = 0;
 const check = async (name: string, look: () => Promise<boolean>): Promise<void> => {
     let reason = "";
@@ -758,6 +763,28 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await app.run(page, `fetch("/bound/page").then((said) => said.status)`);
         return there.signedIn.at(-1);
     };
+    await check("a site with http alone, whose https nobody answers, comes and is never said to have failed", async () => {
+        const url = `http://${HTTP_ALONE}/?first`;
+        app.send({ do: "page", window: WINDOW, page: 40, profile: "web", ground: 0xffffffff });
+        app.send({ do: "go", page: 40, url });
+        await app.until("its page", (word) => word.page === 40 && word.say === "loading" && word.loading === false);
+        const has = (say: string, at?: string): boolean => app.words.some((word) => word.page === 40 && word.say === say && (at === undefined || word.url === at));
+        const [came, broke] = [has("address", url), has("failed")];
+        app.send({ do: "closePage", page: 40 });
+        return came && !broke;
+    });
+    await check("a page of the first run is told that nothing plays protected video, and only the app hears it say so", async () => {
+        await app.open(41, `${at}/first`);
+        const heard = app.happens(41, "Runtime.bindingCalled");
+        await app.run(41, `var say; Object.defineProperty(globalThis, "says", { set(given) { say = given; } }); 0`);
+        await app.ask(41, "Runtime.addBinding", { name: "says" });
+        const asks = `navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{ initDataTypes: ["cenc"], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.640028"' }] }])`;
+        await app.run(41, `${asks}.catch(({ name }) => say(name))`);
+        const { payload } = (await heard) as { readonly payload?: string };
+        const left = await app.run(41, "typeof says");
+        app.send({ do: "closePage", page: 41 });
+        return payload === "NotSupportedError" && left === "undefined";
+    });
     await check("a site can tie its sign-in to a key of the browser's", async () => {
         await app.open(10, `${boundAt}/bound/begin`);
         await app.open(11, `${boundAt.replace("localhost", "127.0.0.1")}/bound/begin`);
@@ -882,8 +909,11 @@ try {
     const env = await openScreen();
     await new Promise<void>((done) => site.listen(0, "127.0.0.1", done));
     await new Promise<void>((done) => boundSite.listen(0, "127.0.0.1", done));
+    await new Promise<void>((done) => deaf.listen(0, "127.0.0.1", done));
+    const mute = (deaf.address() as AddressInfo).port;
     const [plain, secure] = [site, boundSite].map((server) => (server.address() as AddressInfo).port);
-    await checks(new App(env), `http://127.0.0.1:${plain}`, `https://localhost:${secure}`, env);
+    const old = `--host-resolver-rules=MAP ${HTTP_ALONE}:80 127.0.0.1:${plain},MAP ${HTTP_ALONE}:443 127.0.0.1:${mute}`;
+    await checks(new App(env, [old]), `http://127.0.0.1:${plain}`, `https://localhost:${secure}`, env);
 } catch (error) {
     failures += 1;
     console.log(`FAIL  ${screen}  ${String(error)}`);
@@ -895,6 +925,7 @@ for (const child of started.toReversed()) {
     child.kill();
 }
 site.close();
+deaf.close();
 boundSite.close();
 await pause(500);
 rmSync(home, { recursive: true, force: true });

@@ -145,6 +145,8 @@ export interface LocalBrowserLogin {
 export interface LocalBrowserSandbox {
     /** Its address, which names it in what is asked of the app. */
     readonly url: string;
+    /** What it is among the reader's own (`LocalBrowserListed`), where the app knows. */
+    readonly id?: string;
     readonly name: string;
     readonly host: string;
     /** `joining`: said yes to, its code not redeemed yet; `failed`: it was not, and `why`. */
@@ -273,6 +275,9 @@ export interface LocalBrowserState {
     readonly blocker?: LocalBrowserBlocker;
     readonly asking?: LocalBrowserAsking | null;
     readonly login?: LocalBrowserLogin | null;
+    /** The site in front has a protected video, and what plays one came only after this browser started (its
+     *  browser/engine/protected.rs). */
+    readonly restartPlays?: boolean;
     /** This window is Intentic OS's screen, and its strip the bar of it: it is neither closed nor moved (its browser/screen.rs). */
     readonly screen?: boolean;
     /** The other strips a tab can go to. */
@@ -519,7 +524,8 @@ export interface LocalBrowserHost {
     actOnDownload(id: number, does: `stop` | `open` | `folder` | `forget`): Promise<void>;
     /** Takes all off the list but what is on its way. */
     clearDownloads(): Promise<void>;
-    /** Puts a copy of it in a sandbox's workspace, by that sandbox's address; the list says how far it is. */
+    /** Puts a copy of it in a sandbox's workspace: one of the reader's by its id, or one connected here by its address. The
+     *  list says how far it is. */
     sendDownload(id: number, sandbox: string): Promise<void>;
     /** Passwords, which keeps this browser's sign-ins, or its bringing in of another browser's. */
     openPasswords(at: `kept` | `import`): Promise<void>;
@@ -531,6 +537,8 @@ export interface LocalBrowserHost {
     answer(id: number, reply: `allow` | `once` | `block`): Promise<void>;
     /** The name and the password `login` wants; with neither, the site says itself what it does without them. */
     logIn(id: number, given?: { readonly name: string; readonly password: string }): Promise<void>;
+    /** The answer to `restartPlays`: this browser starts again with its windows and their tabs, `now` or when it next does. */
+    restart(now: boolean): Promise<void>;
     /** When light sites are shown in the dark, for every one nothing was said of. */
     dark(when: LocalBrowserDark): Promise<void>;
     /** Shows the site in front in the dark, or as it was made; with neither, the other of what it is. */

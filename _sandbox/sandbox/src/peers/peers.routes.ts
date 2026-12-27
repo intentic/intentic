@@ -11,6 +11,7 @@ import { PHONE_PEER, phoneSummaries } from "../phones/phone-peer.js";
 import { labelRunner } from "../runners/naming/runner-label.js";
 import { RUNNER_PEER, runnerSummaries } from "../runners/runner-peer.js";
 import { refusedWith } from "../http/refusal.js";
+import { mintDownloadPass } from "../webext/download-pass.js";
 import { WEBEXT_PEER, webextSummaries } from "../webext/webext-peer.js";
 import type { PeerDoor } from "./peer.js";
 import type { PeerHub } from "./peer-hub.js";
@@ -86,6 +87,7 @@ export const createPeersRoutes = (services: Services) => {
         }),
         browsers: os.browsers.handler(async () => ({ browsers: await webextSummaries(services) })),
         pairBrowser: os.pairBrowser.handler(({ input, context }) => browsers.mint(context.headers, input.query.id)),
+        passDownload: os.passDownload.handler(({ input, context }) => mintDownloadPass(services, input.upload, context.identity)),
         removeBrowser: os.removeBrowser.handler(({ input, context }) => browsers.revoke(context.headers, input.id)),
         phones: os.phones.handler(async () => ({ phones: await phoneSummaries(services) })),
         pairPhone: os.pairPhone.handler(({ input, context }) => phones.mint(context.headers, input.query.id)),

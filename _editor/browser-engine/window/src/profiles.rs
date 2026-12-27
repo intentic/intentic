@@ -45,6 +45,10 @@ pub fn at(folder: PathBuf) {
     FOLDER.set(folder);
 }
 
+pub fn home() -> PathBuf {
+    FOLDER.with_borrow(PathBuf::clone)
+}
+
 fn folder(profile: Profile) -> Option<PathBuf> {
     let name = match profile {
         Profile::App => "app",

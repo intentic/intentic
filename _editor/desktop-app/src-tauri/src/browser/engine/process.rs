@@ -2,6 +2,7 @@
 //! up, the browser is the system engine's for the rest of this run.
 
 use super::super::{blocker, identity, Browser};
+use super::protected;
 use super::supply::{self, Supply};
 use intentic_browser_wire::{read, write, Order, Word, SPEAKS};
 use std::ffi::{OsStr, OsString};
@@ -35,6 +36,8 @@ enum Run {
     Failed,
     /// The app ends, and it is told to.
     Ending,
+    /// It ends to begin again, with the windows it had.
+    Again,
 }
 
 #[derive(Default)]
@@ -79,7 +82,11 @@ pub fn is_up(app: &AppHandle) -> bool {
     // One that came meanwhile is taken up by the first window after all of the system's engine's have closed: a tab goes
     // from window to window, and not from engine to engine.
     let is_only = browser.hosts().len() <= 1;
-    let mut run = process.run();
+    let is_ending = |run: &mut Run| matches!(run, Run::Again);
+    let (mut run, _) = process
+        .changed
+        .wait_timeout_while(process.run(), COMES_UP_WITHIN, is_ending)
+        .unwrap_or_else(PoisonError::into_inner);
     if matches!(*run, Run::Not) || (is_only && matches!(*run, Run::Absent)) {
         *run = match supplied(app) {
             None => Run::Absent,
@@ -121,6 +128,7 @@ fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
     let home = home(app);
     std::fs::create_dir_all(&home)?;
     supply::tidy(app, &supply.engine);
+    protected::begins(app);
     let (ours, theirs) = UnixStream::pair()?;
     let mut held = OsString::from("--home=");
     held.push(&home);
@@ -211,6 +219,7 @@ fn came_down(app: &AppHandle) {
         let is_wanted = !matches!(*run, Run::Ending);
         *run = match &*run {
             Run::Up(_, since) if since.elapsed() > SOON => Run::Not,
+            Run::Again => Run::Not,
             _ => Run::Failed,
         };
         is_wanted
@@ -230,6 +239,20 @@ fn came_down(app: &AppHandle) {
     if !lost.is_empty() {
         super::super::came_down(app, &lost);
     }
+}
+
+/// It ends, and begins again with the windows that come back: what it only takes up as it starts is there.
+pub fn again(app: &AppHandle) {
+    let process = &app.state::<Browser>().engine.process;
+    process.send(Order::Quit, Vec::new());
+    let mut run = process.run();
+    if matches!(*run, Run::Up(..)) {
+        *run = Run::Again;
+    }
+}
+
+pub fn is_beginning_again(app: &AppHandle) -> bool {
+    matches!(*app.state::<Browser>().engine.process.run(), Run::Again)
 }
 
 /// How long its pages may take to write down what they keep, as the app ends. It goes on without the app past that, but

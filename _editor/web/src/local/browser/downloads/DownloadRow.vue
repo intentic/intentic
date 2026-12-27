@@ -1,18 +1,18 @@
 <!-- One download in the list: its name opens the file, and what else can be done with it stands beside it. The sandboxes it can
-     be sent to open under it. -->
+     be sent to open under it; one is connected from there only by a reader with none. -->
 <script setup lang="ts">
-import { Icon, iconForEntry, ui } from "@intentic/ui";
+import { Icon, iconForEntry, SandboxLogo, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import type { LocalBrowserDownload, LocalBrowserSandbox } from "../../../app/environments/localHost";
-import { lineOf, percentOf, sentLine } from "./localDownloads";
+import type { LocalBrowserDownload } from "../../../app/environments/localHost";
+import { lineOf, percentOf, type SendPlace, sentLine } from "./localDownloads";
 
-const { download, sandboxes } = defineProps<{
+const { download, places } = defineProps<{
     download: LocalBrowserDownload;
-    // Those it can be sent to; none at all where nothing goes to one.
-    sandboxes: readonly LocalBrowserSandbox[] | undefined;
+    // Where it can be sent; none at all where nothing goes to a sandbox.
+    places: readonly SendPlace[] | undefined;
 }>();
-const emit = defineEmits<{ act: [does: `stop` | `open` | `folder` | `forget`]; send: [sandbox: string]; connect: [] }>();
+const emit = defineEmits<{ act: [does: `stop` | `open` | `folder` | `forget`]; send: [at: string]; connect: [] }>();
 
 const t = useT();
 const isHere = computed(() => download.state === `done` && !download.gone);
@@ -20,9 +20,9 @@ const line = computed(() => sentLine(download));
 const percent = computed(() => percentOf(download));
 
 const picking = ref(false);
-const send = (sandbox: string): void => {
+const send = (at: string): void => {
     picking.value = false;
-    emit(`send`, sandbox);
+    emit(`send`, at);
 };
 const QUIET = `opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100`;
 const CHOICE = `flex w-full cursor-pointer items-center gap-2 rounded-md py-1 pr-1.5 pl-8 text-left text-xs text-content transition-colors hover:bg-content/5`;
@@ -87,7 +87,7 @@ const CHOICE = `flex w-full cursor-pointer items-center gap-2 rounded-md py-1 pr
                         <Icon name="folder-open" class="text-2xs" />
                     </button>
                     <button
-                        v-if="sandboxes !== undefined && download.sent?.state !== `going`"
+                        v-if="places !== undefined && download.sent?.state !== `going`"
                         type="button"
                         :class="ui.iconButton({ size: `sm`, round: true, on: picking })"
                         :aria-expanded="picking"
@@ -101,11 +101,11 @@ const CHOICE = `flex w-full cursor-pointer items-center gap-2 rounded-md py-1 pr
             </template>
         </div>
         <div v-if="picking && isHere" class="flex flex-col" role="group" :aria-label="t(`local.browser.downloads.send`)">
-            <button v-for="sandbox in sandboxes" :key="sandbox.url" type="button" :class="CHOICE" :title="sandbox.host" @click="send(sandbox.url)">
-                <Icon name="box" class="shrink-0 text-2xs text-muted" />
-                <span class="min-w-0 truncate">{{ sandbox.name }}</span>
+            <button v-for="place in places" :key="place.at" type="button" :class="CHOICE" @click="send(place.at)">
+                <SandboxLogo :image="place.image ?? null" :name="place.name" :size="16" class="shrink-0" />
+                <span class="min-w-0 truncate">{{ place.name }}</span>
             </button>
-            <button type="button" :class="CHOICE" @click="emit(`connect`)">
+            <button v-if="places?.length === 0" type="button" :class="CHOICE" @click="emit(`connect`)">
                 <Icon name="plus" class="shrink-0 text-2xs text-muted" />
                 <span class="min-w-0 truncate">{{ t(`local.browser.sandboxes.connect`) }}</span>
             </button>

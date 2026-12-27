@@ -19,7 +19,9 @@ import type { Context } from "hono";
 import type { z } from "zod";
 import { openOwnBrowser } from "../browser/sessions/own-browser.js";
 import type { Services } from "../composition.js";
+import { bearerFrom } from "../auth/auth.js";
 import { bearerPeer } from "../peers/peer-store.js";
+import { isPassFor } from "./download-pass.js";
 import { DESCRIBE_TIMEOUT_MS } from "./webext-peer.js";
 import { ticketTag } from "./secret-tickets.js";
 import { exportBrowserSession } from "./session-export.js";
@@ -188,12 +190,19 @@ export const createWebExtMediaRoute =
         return c.json({ ok: true, path: stored.path, bytes: stored.bytes, mimeType: stored.mimeType } satisfies WebExtMediaAnswer, 200);
     });
 
-// A file the person sends here from their downloads in Intentic Browser (sent-download.ts), a part at a time. The log line
-// comes with the last, and names where the file is and never what it is of.
+// A file the person sends here from their downloads in Intentic Browser (sent-download.ts), a part at a time, by a browser
+// connected here or on a pass for this one sending (download-pass.ts). The log line comes with the last, and names where the
+// file is and never what it is of.
 export const createWebExtDownloadRoute =
-    (services: Pick<Services, "webexts" | "workspace" | "logger" | "history">) =>
-    browserDoor(services.webexts, async (c, id) => {
+    (services: Pick<Services, "webexts" | "workspace" | "logger" | "history" | "mediaTickets">) =>
+    async (c: Context): Promise<Response> => {
         const part = sentPartOf({ upload: c.req.query("upload"), offset: c.req.query("offset"), total: c.req.query("total") });
+        const bearer = bearerFrom(c.req.header("authorization"));
+        const isPassed = part !== undefined && isPassFor(services, bearer, part.upload);
+        const browser = isPassed ? undefined : await bearerPeer(services.webexts, c);
+        if (browser instanceof Response) {
+            return browser;
+        }
         if (part === undefined) {
             return unreadable(c);
         }
@@ -203,10 +212,10 @@ export const createWebExtDownloadRoute =
         }
         if (taken.path !== undefined) {
             services.history.notifyUserWrite();
-            services.logger.info({ browser: id, bytes: part.total, path: taken.path }, "webext: a download sent from the owner's browser");
+            services.logger.info({ ...opt("browser", browser), bytes: part.total, path: taken.path }, "webext: a download sent from the owner's browser");
         }
         return c.json({ ok: true, ...opt("path", taken.path) } satisfies WebExtDownloadAnswer, 200);
-    });
+    };
 
 // One shelf file handed to the browser for a page's file input, for the ticket the daemon added to the agent's
 // `upload_file` call (file-tickets.ts), on that browser's own token. The bytes are the answer's body; the log line names
@@ -262,7 +271,7 @@ const createWebExtPresentationRoute =
 // stores what it saved from a page, `download` a file the person sends here, and `file` hands it one shelf file for a
 // ticket (file-tickets.ts); `grants-changed`, its allowed sites moving; and `presentation`, the sandbox's name and logo
 // for its popup.
-export const webextRawRoutes = defineRawRoutes((services: WebExtRoutesDeps & Pick<Services, "secretTickets" | "fileTickets" | "presentation" | "history">) => ({
+export const webextRawRoutes = defineRawRoutes((services: WebExtRoutesDeps & Pick<Services, "secretTickets" | "fileTickets" | "presentation" | "history" | "mediaTickets">) => ({
     "POST /system/webext/session": createWebExtSessionRoute(services),
     "POST /system/webext/lend": createWebExtLendRoute(services),
     "POST /system/webext/page": createWebExtPageRoute(services),
