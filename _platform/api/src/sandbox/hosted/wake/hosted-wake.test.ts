@@ -10,7 +10,7 @@ import * as usageOriginal from "../hosted-usage.js";
 const wakeHosted = jest.fn(async (..._args: Parameters<typeof hostedOriginal.wakeHosted>) => false);
 const forgetHostedMachine = jest.fn(async (..._args: Parameters<typeof hostedOriginal.forgetHostedMachine>) => {});
 jest.doMock("../hosted.js", () => ({ ...hostedOriginal, wakeHosted, forgetHostedMachine }));
-const settleHostedStretch = jest.fn(async (..._args: Parameters<typeof usageOriginal.settleHostedStretch>) => {});
+const settleHostedStretch = jest.fn(async (..._args: Parameters<typeof usageOriginal.settleHostedStretch>): Promise<boolean | undefined> => false);
 const hostedBudgetOf = jest.fn(async (..._args: Parameters<typeof usageOriginal.hostedBudgetOf>): Promise<usageOriginal.HostedBudget> => ({
     kind: "free",
     tier: "free",
@@ -54,6 +54,16 @@ test("a wake settles the old stretch, checks hours, starts the machine and only 
     expect(heal?.()).toEqual({ sandboxId: "s1", connectToken: "connect-s1", ownerEmail: "owner@example.com", region: "iad", tier: "free" });
     const order = [settleHostedStretch, hostedBudgetOf, wakeHosted, openHostedStretch].map((step) => step.mock.invocationCallOrder[0] ?? 0);
     expect(order.every((at, index) => at > (order[index - 1] ?? 0))).toBe(true);
+});
+
+// The page says "Waking" on this word alone: a machine that was up all along is a sandbox that is only slow to answer.
+test.each([
+    ["was off", false, true],
+    ["was up", true, false],
+    ["could not be asked about", undefined, undefined],
+])("a wake of a machine that %s answers whether it slept", async (_, running, asleep) => {
+    settleHostedStretch.mockResolvedValueOnce(running);
+    expect(await wakeHostedSandbox(context(), hostedWakeSandbox())).toBe(asleep);
 });
 
 // Only a person withdraws an idle notice: an alarm starting the machine for its schedules is nobody opening it.

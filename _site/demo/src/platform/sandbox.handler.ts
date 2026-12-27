@@ -73,15 +73,13 @@ export const sandboxAnswers = {
         return { ok: true };
     },
     wake: ({ sandboxId }) => {
-        if (sandboxId === DEMO_SANDBOX.id) {
-            wakeOutage();
-        }
+        const slept = sandboxId === DEMO_SANDBOX.id && wakeOutage();
         if (isSleeper(sandboxId)) {
             wakeSleeper(sandboxId);
-            return { ok: true };
+            return { ok: true, asleep: true };
         }
-        wakeHosted(sandboxId);
-        return { ok: true };
+        const off = wakeHosted(sandboxId);
+        return { ok: true, asleep: slept || off };
     },
     // Addresses are minted, so the new sandbox's dialog offers the connected machines and the command for a server.
     addressOffer: () => ({ enabled: true }),

@@ -4,7 +4,8 @@
 ///
 /// A link that cannot reach its sandbox asks the platform to wake it, as the web does (its `useSandbox.ts` and `connection.ts`), hosted or
 /// on one of the owner's computers: the platform starts a hosted machine itself, and leaves the ask for a computer's keeper (`ic`), which
-/// starts the container within seconds.
+/// starts the container within seconds. It asks before it can know whether anything slept, and the platform's answer says: only then is it
+/// waking, and one that is up and too busy to answer is reconnected to (2026-12-27).
 namespace mobile
 
 priv const NOT_FOR_YOU: str = "This sandbox does not open for this account."
@@ -82,7 +83,7 @@ priv fn kept_live(core: Core, sandbox: str, errand: mobile.net.Errand) -> Option
 priv struct Wake {
     /// When the next ask is due; none means at once.
     due: Option<u64> = .None
-    /// When the platform first took one in this outage, which later asks leave where it is.
+    /// When the platform first took one that found it asleep in this outage, which later asks leave where it is.
     taken: Option<u64> = .None
 }
 
@@ -92,9 +93,10 @@ priv fn Wake.ask(mut w: Wake, core: Core, sandbox: str, errand: mobile.net.Erran
     if w.due is .Some(due) && at < due { return }
     let .Ok(cookie) = (try signed_cookie(core)) else { return }
     match (try core.platform().wake(cookie, sandbox, errand)) {
-        .Ok(_) => {
+        .Ok(asleep) => {
             w.due = .Some(at + core.pace.wake_again)
-            if w.taken is .None { w.taken = .Some(at) }
+            // A platform that does not say leaves it a wake, as every one it took was.
+            if w.taken is .None && (asleep ?? true) { w.taken = .Some(at) }
         }
         .Err(why) => {
             note("wake $sandbox: ${why.message()}")
@@ -103,7 +105,7 @@ priv fn Wake.ask(mut w: Wake, core: Core, sandbox: str, errand: mobile.net.Erran
     }
 }
 
-/// Whether the sandbox is due back: the platform took a wake for it in this outage, not so long ago.
+/// Whether the sandbox is due back: the platform took a wake that found it asleep in this outage, not so long ago.
 priv fn Wake.expected(w: Wake, pace: Pace) -> bool needs { std.sys.Clock } { if w.taken is .Some(at) { std.sys.Clock.now() - at < pace.waking_for } else { false } }
 
 /// Waits while the sandbox is due back, until its daemon answers, asking for the wake again as each ask falls due. Nothing tells a phone

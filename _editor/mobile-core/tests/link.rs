@@ -77,7 +77,7 @@ async fn awake(daemon: &MockServer) {
     daemon.reset().await;
     Mock::given(method("GET"))
         .and(path("/health"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true, "asleep": true})))
         .mount(daemon)
         .await;
     Mock::given(method("POST"))
@@ -138,13 +138,25 @@ async fn a_link_comes_back_quickly_and_wakes_a_sandbox_asleep_on_a_computer() {
         ))
         .mount(&platform)
         .await;
-    // The platform refuses to wake the first, so its link walks the ladder; it takes the second's.
+    // The platform refuses to wake the first, and once that one is back and drops again takes the ask and says it never
+    // slept: its link walks the ladder both times. The second it finds asleep.
     Mock::given(method("POST"))
         .and(path("/rpc/sandbox/wake"))
         .and(wiremock::matchers::body_json(json!({"sandboxId": "sbx_first"})))
         .respond_with(ResponseTemplate::new(404).set_body_json(
             json!({"defined": false, "code": "NOT_FOUND", "status": 404, "message": "sandbox not found"}),
         ))
+        .up_to_n_times(1)
+        .mount(&platform)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/rpc/sandbox/wake"))
+        .and(wiremock::matchers::body_json(
+            json!({"sandboxId": "sbx_first"}),
+        ))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"ok": true, "asleep": false})),
+        )
         .mount(&platform)
         .await;
     Mock::given(method("POST"))
@@ -215,6 +227,7 @@ async fn a_link_comes_back_quickly_and_wakes_a_sandbox_asleep_on_a_computer() {
         matches!(state, LinkState::Reconnecting { .. })
     });
     assert_eq!(retries(&seen), [1000], "{seen:?}");
+    assert!(!seen.contains(&LinkState::Waking), "{seen:?}");
 
     // Asleep on its owner's computer, which the platform wakes through the computer's keeper: the link says so, asks,
     // and dials every second until the daemon answers.

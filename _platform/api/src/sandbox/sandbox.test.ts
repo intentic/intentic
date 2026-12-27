@@ -351,8 +351,21 @@ describe(`sandbox.wake on a sandbox intentic does not host`, () => {
         const update = jest.fn(async (args: { data: object }) => order.push(...Object.keys(args.data)));
         const wakeSignals = { ...localWakeSignals(), notify: jest.fn(async (tunnelId: string) => void order.push(`told ${tunnelId}`)) };
         const prisma = fakePrisma({ sandbox: { findFirst: jest.fn().mockResolvedValue({ ...sandboxRow, hosted: null }), update } });
-        expect(await call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: context({ prisma, wakeSignals }) })).toEqual({ ok: true });
+        expect(await call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: context({ prisma, wakeSignals }) })).toEqual({ ok: true, asleep: false });
         expect(order).toEqual([`wakeRequestedAt`, `told ${sandboxRow.tunnelId}`]);
+    });
+
+    // A page asks whenever its stream breaks, and a daemon under load breaks it too: only a sandbox its machine put to
+    // sleep, and nothing has been heard from since, is one this ask wakes.
+    it.each([
+        [`put to sleep`, new Date(Date.now() - 60_000), true],
+        [`that announced since`, new Date(), false],
+    ])(`says whether it slept: one %s`, async (_, lastSeenAt, asleep) => {
+        const at = new Date(Date.now() - 30_000).toISOString();
+        const hostReport = { source: `agent`, stage: `done`, outcome: `healthy`, machine: `rog`, os: `linux`, asleep: true, checks: [], at };
+        const row = { ...sandboxRow, hosted: null, hostReport, sleepCheckedAt: null, lastSeenAt };
+        const prisma = fakePrisma({ sandbox: { findFirst: jest.fn().mockResolvedValue(row), update: jest.fn() } });
+        expect(await call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: context({ prisma }) })).toEqual({ ok: true, asleep });
     });
 
     it(`is NOT_FOUND for a removed sandbox, and stamps nothing`, async () => {

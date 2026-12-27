@@ -2,7 +2,7 @@
 
 As someone who opened Intentic and found my sandbox not answering, I want to be told what is actually wrong and what, if anything, I have to do, so that I am not left on a spinner guessing between commands, and so that a sandbox that is merely busy never frightens me into restarting it.
 
-The page finds out before it says anything. It checks this device's own connection, Intentic, the sandbox's address, the machine the sandbox runs on, and the sandbox itself, and it names the one link that broke. A sandbox that is alive and slow is busy, and it says so calmly: the tab does not turn to Offline, nothing asks me to act for a minute and a half, and a restart is only mentioned after five minutes, as an option rather than advice. When something is actually down, I get one sentence about it and at most one thing to press.
+The page finds out before it says anything. It checks this device's own connection, Intentic, the sandbox's address, the machine the sandbox runs on, and the sandbox itself, and it names the one link that broke. A sandbox that is alive and slow is busy, and it says so calmly: a small mark turns on its logo, which says on hover what it is busy with, the tab does not turn to Offline, nothing asks me to act for a minute and a half, and a restart is only mentioned after five minutes, as an option rather than advice. "Waking" is said only of a sandbox that was asleep. When something is actually down, I get one sentence about it and at most one thing to press.
 
 Whatever can be fixed without me is fixed without me. On my own computer the Intentic agent notices first. It starts Docker Desktop when it isn't running, including after a reboot, restarts a sandbox that gave up, and clears leftover images when the disk is full. The page shows what it is doing while it does it ("rog is starting Docker Desktop"), even when I am looking from my phone. It does nothing disruptive by itself: restarting a stuck Docker, rolling back an update, or switching Docker's mode is always asked first.
 
@@ -14,6 +14,8 @@ What the machine checked is a short list, not a wall of text: what is wrong, whe
 
 - [ ] A sandbox whose netd says its daemon is up, or that answers anything at its address, is shown as busy and never as down, however long it lasts
 - [ ] While a sandbox is busy, the browser tab does not say Offline and no card appears for the first 90 seconds
+- [ ] Within seconds of a busy sandbox going quiet, its logo carries a turning mark, on a computer and on a phone, and hovering it names what it is busy with
+- [ ] Nothing says a sandbox is waking unless it was asleep, however often the page asked for it back
 - [ ] A restart is offered for a busy sandbox only after five minutes, and only among the other options
 - [ ] The recovery panel appears when the diagnosis finds a cause with something to do about it, never because a timer ran out
 - [ ] Each diagnosis shows one title, one sentence, and at most one primary action; anything else is behind "Other options"

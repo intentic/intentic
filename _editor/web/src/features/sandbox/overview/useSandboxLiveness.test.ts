@@ -9,7 +9,7 @@ type Signal = { readonly kind: string; readonly failure?: { readonly kind: strin
 
 const signals: Signal[] = [];
 const daemonUrl = ref<string | undefined>(`https://daemon.test`);
-const connection = ref({ phase: `connecting`, retryDelayMs: 0 });
+const connection = ref<{ phase: string; failure?: { kind: string }; retryDelayMs: number }>({ phase: `connecting`, retryDelayMs: 0 });
 const activeSandboxId = ref<string | undefined>(`sb-1`);
 const refresh = jest.fn(async (): Promise<void> => {});
 const daemonBase = ref<string | undefined>(`https://daemon.test`);
@@ -224,25 +224,28 @@ test.each([`throws`, `ends`] as const)(`a stream silent past the watchdog is cut
     await waitFor(() => expect({ failures: failures(), cut: cut?.aborted }).toEqual({ failures: [`timeout`], cut: true }));
 });
 
-// A wake this browser asked for puts the sandbox back within seconds, and until then every attempt is answered at once
-// (the edge's 502, netd's 503), so the loop redials every 400 ms instead of waiting out its rung, busy or not, and asks
-// the platform for the list at most every five seconds. Outside a wake, the rung (here the 5 s ceiling, stretched to
-// 10 s for a sandbox that seems alive) and a list on every break, as before. Each case dials its own sandbox, so the
-// list one case asked for is not the one the next measures from.
+// A wake that found the sandbox asleep puts it back within seconds, and until then every attempt is answered at once
+// (the edge's 502, netd's 503), so the loop redials every 400 ms instead of waiting out its rung, and asks the platform for
+// the list at most every five seconds. One that found nothing asleep is a container that restarted, dialled as fast, unless
+// the sandbox is seen alive: that one is too busy to answer, and waits like any busy sandbox. Outside a wake, the rung (here
+// the 5 s ceiling, stretched to 10 s for a sandbox seen alive) and a list on every break. Each case dials its own sandbox,
+// so the list one case asked for is not the one the next measures from.
 test.each([
-    [`a pending wake`, true, false, { dials: 24, lists: 2 }],
-    [`a pending wake on a sandbox that seems alive`, true, true, { dials: 24, lists: 2 }],
-    [`no wake`, false, false, { dials: 2, lists: 2 }],
-    [`no wake on a sandbox that seems alive`, false, true, { dials: 1, lists: 1 }],
-] as const)(`over 9.5 s of failures with %s, the loop dials and lists as the wake allows`, async (_name, waking, alive, expected) => {
+    [`a wake from sleep`, `slept`, false, { dials: 24, lists: 2 }],
+    [`a wake from sleep on a sandbox that seems alive`, `slept`, true, { dials: 24, lists: 2 }],
+    [`a wake that found nothing asleep`, `up`, false, { dials: 24, lists: 2 }],
+    [`a wake that found nothing asleep on a sandbox that seems alive`, `up`, true, { dials: 1, lists: 1 }],
+    [`no wake`, undefined, false, { dials: 2, lists: 2 }],
+    [`no wake on a sandbox that seems alive`, undefined, true, { dials: 1, lists: 1 }],
+] as const)(`over 9.5 s of failures with %s, the loop dials and lists as the wake allows`, async (_name, wake, alive, expected) => {
     jest.useFakeTimers();
-    const sandboxId = `sb-waking-${String(waking)}-${String(alive)}`;
+    const sandboxId = `sb-waking-${wake ?? `none`}-${String(alive)}`;
     activeSandboxId.value = sandboxId;
     await nextTick();
-    connection.value = { phase: `retrying`, retryDelayMs: 5_000 };
+    connection.value = { phase: `retrying`, failure: { kind: `timeout` }, retryDelayMs: 5_000 };
     seemsAlive = alive;
-    if (waking) {
-        openWakeWindow(sandboxId, Date.now());
+    if (wake !== undefined) {
+        openWakeWindow(sandboxId, Date.now(), wake === `slept`);
     }
     events.mockImplementation(async () => {
         throw new Error(`fetch failed`);
@@ -261,7 +264,7 @@ test(`the loop goes back to its rung once the waking window has passed`, async (
     await nextTick();
     connection.value = { phase: `retrying`, retryDelayMs: 5_000 };
     // Asked long enough ago that the window has two seconds left.
-    openWakeWindow(`sb-waking-lapses`, Date.now() - (3 * 60_000 - 2_000));
+    openWakeWindow(`sb-waking-lapses`, Date.now() - (3 * 60_000 - 2_000), true);
     events.mockImplementation(async () => {
         throw new Error(`fetch failed`);
     });

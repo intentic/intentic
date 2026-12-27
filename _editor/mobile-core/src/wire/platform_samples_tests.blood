@@ -15,7 +15,7 @@ test "platform calls" {
         let _ = samples.checked<SandboxId>("sandbox.ownerTicket:input")?
         let _ = samples.checked<MintedOwnerTicket>("sandbox.ownerTicket:output")?
         let _ = samples.checked<SandboxId>("sandbox.wake:input")?
-        let _ = samples.checked<Done>("sandbox.wake:output")?
+        let _ = samples.checked<Woken>("sandbox.wake:output")?
         // The account sheet's "Recently deleted" counts what can still come back.
         let now: f64 = iso_millis("2026-12-15T12:00:00.000Z") ?? 0.0
         let recoverable: u64 = 0

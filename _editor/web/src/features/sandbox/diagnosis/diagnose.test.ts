@@ -3,18 +3,21 @@ import { CRASH_LOOP_RESTARTS } from "@intentic/sandbox-contract/state/update-pro
 import type { SandboxVitals } from "@intentic/sandbox-contract/netd/generated/browser-wire";
 import {
     addressOf,
+    ALIVE_FRESH_MS,
     ASLEEP_WAKE_PATIENCE_MS,
     diagnose,
     type Diagnosis,
     type DiagnosisInput,
     type Evidence,
     freshReport,
+    heldEvidence,
     HOSTED_COLD_PATIENCE_MS,
     HOSTED_WARM_PATIENCE_MS,
     isAlive,
     machineStanding,
     OWN_REDIAL_PATIENCE_MS,
     RESTARTING_PATIENCE_MS,
+    showsLife,
     SILENT_PATIENCE_MS,
 } from "./diagnose";
 
@@ -227,5 +230,27 @@ describe(`which of the machine's reports count`, () => {
         expect(machineStanding(report({ stage: `checking` }))).toBe(`working`);
         expect(machineStanding(report({ stage: `done`, outcome: `healthy` }))).toBe(`fixed`);
         expect(machineStanding(report({ stage: `done`, outcome: `failed` }))).toBe(`needs-you`);
+    });
+});
+
+// A sandbox under load answers one probe and is late for the next, and the page went from busy to offline and back with
+// each. (2026-12-27)
+describe(`what one probe leaves of the last`, () => {
+    const seen = evidence({ netd: { kind: `vitals`, vitals: vitals() } });
+    const later = (netd: Evidence[`netd`], after: number): Evidence => evidence({ at: seen.at + after, platform: `down`, netd });
+
+    it(`keeps a fresh sign of life through one that ran out of time, on the clock of when it was seen`, () => {
+        const held = heldEvidence(seen, later({ kind: `silent` }, 12_000));
+        expect(held).toMatchObject({ at: seen.at, netd: seen.netd, platform: `down` });
+        expect(showsLife(held, seen.at + ALIVE_FRESH_MS)).toBe(true);
+        expect(showsLife(held, seen.at + ALIVE_FRESH_MS + 1)).toBe(false);
+    });
+
+    it(`gives way to silence once that sign is old, and to any answer at once`, () => {
+        const silent = later({ kind: `silent` }, ALIVE_FRESH_MS + 1);
+        const gone = later({ kind: `edge`, verdict: `no-tunnel` }, 12_000);
+        expect(heldEvidence(seen, silent)).toBe(silent);
+        expect(heldEvidence(seen, gone)).toBe(gone);
+        expect(heldEvidence(undefined, silent)).toBe(silent);
     });
 });

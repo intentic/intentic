@@ -153,7 +153,7 @@ test("a token Discord refuses drops its hold", async () => {
 test("the production start is the request wake's: as a request, never a person, and once while it boots", async () => {
     const row = wakeAlarmRow(null, "s1");
     const { prisma } = fakeWakeAlarms([row]);
-    const wake = jest.fn(async (..._args: Parameters<typeof wakeHostedSandbox>): Promise<void> => {});
+    const wake = jest.fn(async (..._args: Parameters<typeof wakeHostedSandbox>): Promise<boolean | undefined> => true);
     const start = requestStart({ prisma, config, logger }, wake);
     const first = await start("s1", HELD_AT);
     expect(first.kind).toBe("started");

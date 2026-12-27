@@ -17,6 +17,7 @@ import { useWorkspaceTree } from "../../../models/workspace/tree/useWorkspaceTre
 import { localFace } from "../../../app/environments/local";
 import { localHost } from "../../../app/environments/localHost";
 import { openSandboxSettings, useSwitcherDuties } from "./switching/switcherDuties";
+import { useDiagnosisNotice, useVisibleOutage } from "./useVisibleOutage";
 import { useT } from "@intentic/ui/i18n";
 
 // The rail's top tile, shared by the workspace and the desktop app's local windows, and a plain door in both: no panel
@@ -49,6 +50,11 @@ const restarting = computed(() => restartRunning(sandbox.activeSandboxId.value))
 // plated mark (the rail's own "needs you" chip) and a press on the logo goes to the button that ends the wait.
 const waiting = computed(() => restartWaiting(sandbox.activeSandboxId.value));
 const WAITING_BADGE: ViewBadge = { mark: `refresh`, tone: `info` };
+// THE SANDBOX TOO BUSY TO ANSWER, the one sign of it for its first minute and a half (shell/notifications/sandboxOutage.ts
+// BUSY_CARD_AFTER_MS): the running mark turns, and the tooltip says it is busy and on what. Until 2026-12-27 a card came
+// up over the workspace instead, and called it a wake.
+const busyNotice = useDiagnosisNotice(useVisibleOutage());
+const busy = computed(() => (availability.value === `busy` ? busyNotice.value : undefined));
 
 // WHERE THIS SANDBOX RUNS: Intentic's cloud, a machine of the owner's, or somebody else's. Drawn as one mark with the
 // connection's state — the glyph says which machine, its ink says whether that machine answers — because both are
@@ -74,12 +80,14 @@ const connectionInkClass = computed(() => availabilityVisual.value.inkClass);
 // THE LOGO, IN THE WORKSPACE: a door to this sandbox's settings (the tile already lights up on that page). Its tooltip is
 // just the cog's own word.
 const settingsHere = (): void => openSandboxSettings(router, sandbox.active.value);
-// While it waits, the tooltip says what for, in the receipt's own words, rather than the cog's.
-const doorTip = computed<TooltipValue>(() =>
-    waiting.value === undefined
-        ? t(`shared.settings`)
-        : { title: t(`sandbox.restartWatch.builtWaiting`), note: t(`sandbox.restartWatch.builtWaitingDetail`), tone: `info` },
-);
+// While it waits, the tooltip says what for, in the receipt's own words, rather than the cog's; while it is busy, what the
+// diagnosis found.
+const doorTip = computed<TooltipValue>(() => {
+    if (waiting.value !== undefined) {
+        return { title: t(`sandbox.restartWatch.builtWaiting`), note: t(`sandbox.restartWatch.builtWaitingDetail`), tone: `info` };
+    }
+    return busy.value === undefined ? t(`shared.settings`) : { title: busy.value.title, note: busy.value.body, tone: `info` };
+});
 const doorLabel = computed(() =>
     t(`sandbox.sandboxSwitcher.settingsOf`, { name: sandbox.active.value?.name ?? t(`sandbox.sandboxSwitcher.sandboxes`) }) +
     switcherLabel.value.slice((sandbox.active.value?.name ?? t(`sandbox.sandboxSwitcher.sandboxes`)).length),
@@ -177,7 +185,7 @@ const openLogo = (): void => {
             class="sandbox-switcher-mark pointer-events-none absolute bottom-0.5 right-0.5"
         />
         <TileMark
-            v-else-if="restarting !== undefined || (local && logoBadge?.running !== undefined)"
+            v-else-if="restarting !== undefined || busy !== undefined || (local && logoBadge?.running !== undefined)"
             name="spinner"
             spin
             :class="[RUNNING_MARK_CLASS, `sandbox-switcher-mark pointer-events-none absolute bottom-0.5 right-0.5`]"

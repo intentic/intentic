@@ -26,15 +26,20 @@ export type HostedWakeCause = "person" | "alarm" | "request";
 // The same admission, state gate and billing for a browser's wake, a durable alarm and a request at a wake door. An alarm
 // and a door are the owner's earlier word; neither can bypass a suspension, spent hours, a move, a removal or a failed
 // image's rollback. Only a person's wake withdraws an idle notice and moves `personSeenAt`: neither of the others is
-// somebody opening the sandbox (hosted-idle.ts).
-export const wakeHostedSandbox = async (context: HostedWakeContext, sandbox: HostedWakeSandbox, cause: HostedWakeCause = "person"): Promise<void> => {
+// somebody opening the sandbox (hosted-idle.ts). Answers whether the machine was off as the ask arrived; undefined where
+// its provider did not say.
+export const wakeHostedSandbox = async (
+    context: HostedWakeContext,
+    sandbox: HostedWakeSandbox,
+    cause: HostedWakeCause = "person",
+): Promise<boolean | undefined> => {
     const { hosted } = sandbox;
     // A person asked for it, whatever the wake then finds: what the free lane's idle collection measures from.
     if (cause === "person") {
         await context.prisma.sandbox.update({ where: { id: sandbox.id }, data: { personSeenAt: new Date() } });
     }
     await requireHostedStanding(context, sandbox.ownerId);
-    await settleHostedStretch(context.prisma, context.config, context.logger, { ...hosted, ownerId: sandbox.ownerId });
+    const running = await settleHostedStretch(context.prisma, context.config, context.logger, { ...hosted, ownerId: sandbox.ownerId });
     const budget = await hostedBudgetOf(context.prisma, context.config, { sandboxId: sandbox.id, ownerId: sandbox.ownerId });
     if (budget.metered && budget.remainingMinutes === 0) {
         throw paymentRequired(hoursSpent(budget, "anyone"));
@@ -62,4 +67,5 @@ export const wakeHostedSandbox = async (context: HostedWakeContext, sandbox: Hos
         throw new ORPCError("BAD_GATEWAY", { message: error instanceof Error ? error.message : "waking the machine failed" });
     }
     await openStretchOrStop(context, hosted, sandbox.ownerId, { keepIdleWarning: cause !== "person" });
+    return running === undefined ? undefined : !running;
 };

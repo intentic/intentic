@@ -4,7 +4,7 @@ import { desyncAgents } from "../../../models/fleet/useAgents";
 import { reloadOnHotUpdate } from "../../../app/hotReload";
 import { queryClient } from "../../../lib/queryPersistence";
 import { clearPresence, presenceStreamOpened } from "../../../workbench/presence/usePresence";
-import { classifyFailure, type ConnectionFailure, nextAttemptDelayMs, watchdogRecoveryDelay } from "../../../client/sandbox/connection";
+import { classifyFailure, type ConnectionFailure, nextAttemptDelayMs, redialsFast, watchdogRecoveryDelay } from "../../../client/sandbox/connection";
 import { forgetEdgeVerdict, lastEdgeVerdict } from "../../../client/sandbox/edgeVerdict";
 import { SandboxUnaddressedError } from "../../../client/sandbox/sandboxAuthFetch";
 import { daemonErrorMessage, daemonErrorStatus, sandboxRpc } from "../../../client/sandbox/sandboxRpc";
@@ -16,7 +16,7 @@ import { applySystemEvent } from "../live/systemEvents";
 import { sandboxQueryPredicate } from "../live/systemEventRouting";
 import { useEndpoint } from "../../../client/endpoint/useEndpoint";
 import { signalConnection, useSandbox } from "../../../client/sandbox/useSandbox";
-import { wakePendingFor } from "../../../client/sandbox/wake/wakeWindow";
+import { sleeperWakingFor, wakePendingFor } from "../../../client/sandbox/wake/wakeWindow";
 import { uuid } from "../../../lib/uuid";
 import { sandboxSeemsAlive, startDiagnosis, stopDiagnosis } from "../diagnosis/useDiagnosis";
 import { t } from "@intentic/ui/i18n";
@@ -310,8 +310,12 @@ const loop = async (run: AbortSignal): Promise<void> => {
         const signal = attempts.next(run);
         // a reconnect loop is sequential by definition
         await attempt(signal, run);
-        // The ladder, or a short beat while a wake this browser asked for is pending (connection.ts nextAttemptDelayMs).
-        const waitMs = nextAttemptDelayMs(connection.value, { busy: sandboxSeemsAlive(), waking: wakePendingFor(activeSandboxId.value, Date.now()) });
+        // The ladder, a long wait for a sandbox too busy to answer, or a short beat while a wake is expected to bring it back
+        // (connection.ts nextAttemptDelayMs).
+        const now = Date.now();
+        const busy = sandboxSeemsAlive(now);
+        const wake = { pending: wakePendingFor(activeSandboxId.value, now), slept: sleeperWakingFor(activeSandboxId.value, now) };
+        const waitMs = nextAttemptDelayMs(connection.value, { busy, waking: redialsFast(wake, busy) });
         // ditto: the backoff IS the loop
         await sleep(waitMs, { signal });
     }

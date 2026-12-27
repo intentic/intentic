@@ -174,9 +174,9 @@ pub fn Platform.report_message(p: Platform, cookie: str, report: mobile.wire.Mes
     let _ = p.read<mobile.wire.Done>(mobile.wire.MESSAGE_REPORT, .Some(cookie.clone()), .Some(jsonx.encode(report)), errand)?
 }
 
-/// Asks the platform to start a hosted sandbox that is asleep.
-pub fn Platform.wake(p: Platform, cookie: str, sandbox: str, errand: mobile.net.Errand) needs { fetch.Http } fails { SessionError } {
-    let _ = p.read<std.json.Value>(mobile.wire.WAKE, .Some(cookie.clone()), .Some(jsonx.encode(mobile.wire.SandboxId { sandbox_id: sandbox.clone() })), errand)?
+/// Asks the platform to wake a sandbox; answers whether it slept, where the platform says.
+pub fn Platform.wake(p: Platform, cookie: str, sandbox: str, errand: mobile.net.Errand) -> Option<bool> needs { fetch.Http } fails { SessionError } {
+    p.read<mobile.wire.Woken>(mobile.wire.WAKE, .Some(cookie.clone()), .Some(jsonx.encode(mobile.wire.SandboxId { sandbox_id: sandbox.clone() })), errand)?.asleep
 }
 
 /// The owner's wallet on `network`: its ceilings, its lists, and whether an approval needs a passkey.

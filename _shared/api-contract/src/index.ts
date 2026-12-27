@@ -181,10 +181,13 @@ export const sandboxRegistryContract = {
     // Builds the approved overlay into the image and reboots; re-hashed against what the owner approved.
     hostedRebuild: oc.route({ method: "POST", path: "/sandbox/hosted-rebuild" }).input(HostedRebuildInputSchema).output(HostedBuildStateSchema),
     hostedBuildStatus: oc.route({ method: "POST", path: "/sandbox/hosted-build-status" }).input(sandboxIdInput).output(HostedBuildStatusSchema),
+    // `asleep` is whether it slept (or was still on its way up) as this ask arrived. A page asks whenever its stream breaks,
+    // and one whose daemon is only busy never slept, so without this word every stall read as a wake (2026-12-27). Absent
+    // from an older platform, and where a hosted machine's provider could not be asked.
     wake: oc
         .route({ method: "POST", path: "/sandbox/wake" })
         .input(sandboxIdInput)
-        .output(z.object({ ok: z.boolean() })),
+        .output(z.object({ ok: z.boolean(), asleep: z.boolean().optional() })),
     // Whether this platform hands out addresses at all, read beside `hostedOffer` before lanes are drawn.
     addressOffer: oc.route({ method: "GET", path: "/sandbox/address-offer" }).output(AddressOfferSchema),
     // Signed way into a hosted sandbox for its owner; owner-only, hosted-only, 404 elsewhere.

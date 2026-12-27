@@ -22,6 +22,25 @@ priv fn says(seen: [mobile.bridge.Event], state: mobile.bridge.LinkState) -> boo
     false
 }
 
+/// A sandbox too busy to answer drops its links too, and each asks for a wake: the platform takes it, and says nothing slept.
+test "a sandbox that was up all along is reconnected to, never woken" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_busy"])
+            s.fake.holding("POST", "/rpc/sandbox/wake", "sbx_busy", json(r#"{"ok":true,"asleep":false}"#))
+            s.asleep("sbx_busy")
+            s.sign_in()
+            let down = s.up_to("sbx_busy", .Reconnecting { retry_in_ms: 20 })
+            assert !says(down, .Waking)
+            assert retries(down, "sbx_busy").len() == 2
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
 test "a link comes back quickly and wakes a sandbox asleep on a computer" {
     provide { Props.Real } {
         let pace = Pace.quick()
@@ -32,7 +51,7 @@ test "a link comes back quickly and wakes a sandbox asleep on a computer" {
             s.platform(["sbx_first", "sbx_asleep"])
             // The platform refuses to wake the first, so its link walks the ladder; it takes the second's.
             s.fake.holding("POST", "/rpc/sandbox/wake", "sbx_first", refusal(404, r#"{"defined":false,"code":"NOT_FOUND","status":404,"message":"sandbox not found"}"#))
-            s.fake.holding("POST", "/rpc/sandbox/wake", "sbx_asleep", json(r#"{"ok":true}"#))
+            s.fake.holding("POST", "/rpc/sandbox/wake", "sbx_asleep", json(r#"{"ok":true,"asleep":true}"#))
             s.asleep("sbx_first")
             s.asleep("sbx_asleep")
             s.sign_in()

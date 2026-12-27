@@ -6,6 +6,7 @@ import {
     initialConnection,
     isBlocked,
     nextAttemptDelayMs,
+    redialsFast,
     watchdogRecoveryDelay,
 } from "./connection";
 
@@ -57,22 +58,34 @@ describe(`watchdogRecoveryDelay`, () => {
     });
 });
 
-// The wait the loop takes after an attempt: the machine's ladder, stretched for a sandbox that seems alive, and cut short
-// while a wake this browser asked for is pending.
+// The wait the loop takes after an attempt: the machine's ladder, stretched for a sandbox that seems alive and hangs, and
+// cut short while a wake is expected to bring it back.
 describe(`nextAttemptDelayMs`, () => {
-    const fail = failed();
     // One state per rung, as the machine reaches it over consecutive transient failures.
-    const rungs = [1, 2, 3, 6].map((count) => drive({ kind: `connect` }, ...Array.from({ length: count }, () => fail)));
+    const rungsOf = (fail: ConnectionSignal): ConnectionState[] =>
+        [1, 2, 3, 6].map((count) => drive({ kind: `connect` }, ...Array.from({ length: count }, () => fail)));
+    const hung = rungsOf(failed(watchdog()));
+    const rungs = rungsOf(failed());
     const blocked = drive({ kind: `connect` }, failed(forbidden()));
-    const waitsOn = (context: { busy: boolean; waking: boolean }): number[] => rungs.map((state) => nextAttemptDelayMs(state, context));
+    const waitsOn = (context: { busy: boolean; waking: boolean }, states = rungs): number[] => states.map((state) => nextAttemptDelayMs(state, context));
 
     it(`walks the ladder untouched without a wake`, () => {
         expect(waitsOn({ busy: false, waking: false })).toEqual([1000, 2000, 4000, 5000]);
         expect(nextAttemptDelayMs(blocked, { busy: false, waking: false })).toBe(5000);
     });
 
-    it(`stretches every rung to ten seconds for a sandbox that seems alive, without a wake`, () => {
-        expect(waitsOn({ busy: true, waking: false })).toEqual([10_000, 10_000, 10_000, 10_000]);
+    it(`stretches every rung to ten seconds for a sandbox that seems alive and left the attempt hanging`, () => {
+        expect(waitsOn({ busy: true, waking: false }, hung)).toEqual([10_000, 10_000, 10_000, 10_000]);
+        expect(waitsOn({ busy: false, waking: false }, hung)).toEqual([1000, 2000, 4000, 5000]);
+    });
+
+    it(`keeps the ladder for a sandbox that seems alive behind a link that broke at once`, () => {
+        expect(waitsOn({ busy: true, waking: false })).toEqual([1000, 2000, 4000, 5000]);
+    });
+
+    it(`redials a stream that had been working at once when it goes quiet, busy or not`, () => {
+        const stalled = drive({ kind: `connect` }, { kind: `opened` }, frame(0), failed(watchdog(), 20_000));
+        expect(nextAttemptDelayMs(stalled, { busy: true, waking: false })).toBe(0);
     });
 
     it(`redials at one quick pace within a wake, whichever rung the failures reached`, () => {
@@ -80,7 +93,7 @@ describe(`nextAttemptDelayMs`, () => {
     });
 
     it(`ignores the busy stretch within a wake`, () => {
-        expect(waitsOn({ busy: true, waking: true })).toEqual([400, 400, 400, 400]);
+        expect(waitsOn({ busy: true, waking: true }, hung)).toEqual([400, 400, 400, 400]);
     });
 
     it(`keeps a refusal at its ceiling within a wake, since no wake changes one`, () => {
@@ -92,6 +105,17 @@ describe(`nextAttemptDelayMs`, () => {
         const repair = drive({ kind: `connect` }, { kind: `opened` }, frame(0), failed(network(), 20_000));
         expect(nextAttemptDelayMs(repair, { busy: false, waking: true })).toBe(0);
     });
+});
+
+// Every break asks for a wake, so an ask alone says nothing: one that found the sandbox asleep sets the pace, and one that
+// did not gives way to a sandbox seen alive, which each redial would only load further.
+it.each([
+    [`found it asleep`, { pending: true, slept: true }, true, true],
+    [`found nothing asleep, nor any sign of life`, { pending: true, slept: false }, false, true],
+    [`found nothing asleep in one seen alive`, { pending: true, slept: false }, true, false],
+    [`was never asked for`, { pending: false, slept: false }, false, false],
+])(`paces the loop by a wake that %s`, (_, wake, alive, fast) => {
+    expect(redialsFast(wake, alive)).toBe(fast);
 });
 
 describe(`applyConnectionSignal`, () => {

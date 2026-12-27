@@ -53,7 +53,7 @@ export const DEMO_STATES = {
     move: { key: `intentic.demo.move`, values: [`fails`], what: `a move of this sandbox fails after its handover`, at: `mode.ts` },
     outage: {
         key: `intentic.demo.outage`,
-        values: [`busy`, `restarting`, `down`, `fixing`, `needs-you`, `fixed`, `hosted`, `asleep`, `hosted-asleep`, `others-asleep`],
+        values: [`busy`, `stalls`, `restarting`, `down`, `fixing`, `needs-you`, `fixed`, `hosted`, `asleep`, `hosted-asleep`, `others-asleep`],
         what: `the sandbox does not answer, and why`,
         at: `outage.ts`,
     },

@@ -7,7 +7,12 @@ import { t } from "@intentic/ui/i18n";
 // inventing its own offline threshold.
 
 // Added on top of the watchdog's own liveness allowance, so ordinary stalls don't read as an outage.
-export const SANDBOX_BUSY_AFTER_MS = 30_000;
+export const SANDBOX_QUIET_AFTER_MS = 30_000;
+
+// How soon a sandbox seen alive reads as busy, on top of that same allowance: once there is a reason to give, the logo's
+// mark gives it, so a page that stopped moving is not left unexplained for half a minute. Longer than a reconnect takes.
+// (2026-12-27)
+export const SANDBOX_BUSY_AFTER_MS = 5_000;
 
 // How long a sandbox the edge says is not dialled in is still given the benefit of the doubt: a container that
 // restarts is detached for a few seconds. Lives here rather than in the gate because the gate's words and this
@@ -27,7 +32,7 @@ export interface SandboxAvailabilityVisual {
     readonly inkClass: string;
 }
 
-// One label/color per state; `stale` deliberately reads as live, since a retry shorter than the busy threshold
+// One label/color per state; `stale` deliberately reads as live, since a retry shorter than either threshold above
 // shouldn't be visible.
 export const sandboxAvailabilityVisual = (availability: SandboxAvailability): SandboxAvailabilityVisual => {
     switch (availability) {
@@ -77,7 +82,7 @@ const settledAvailability = (state: ConnectionState, removed: boolean): SandboxA
 // A WAKE IS ONE WORD (2026-12-03). Read off the clocks below alone, one ordinary wake could pass through every word this
 // projection has: none while `stale`, "Not connected" once the edge's verdict was DETACHED_AFTER_MS old (a hosted wake
 // takes about that long), none again when its netd's 503 replaced that verdict, "Not responding" past
-// SANDBOX_BUSY_AFTER_MS, "Starting" once the stream opened, each repainting the badge, the subline and the switcher's dot.
+// SANDBOX_QUIET_AFTER_MS, "Starting" once the stream opened, each repainting the badge, the subline and the switcher's dot.
 // While a wake is known to be under way, every wait it explains is that wake, so it reads `starting` until the sandbox
 // answers; the diagnosis takes over once the wake stops being expected (wake/wakeWindow.ts WAKE_FAST_RETRY_MS).
 export const sandboxAvailability = (
@@ -108,10 +113,11 @@ export const sandboxAvailability = (
     if (!established) {
         return `starting`;
     }
-    if (outageMs(state, now) - hiddenMs < SANDBOX_BUSY_AFTER_MS) {
-        return `stale`;
+    const waited = outageMs(state, now) - hiddenMs;
+    if (alive) {
+        return waited < SANDBOX_BUSY_AFTER_MS ? `stale` : `busy`;
     }
-    return alive ? `busy` : `unreachable`;
+    return waited < SANDBOX_QUIET_AFTER_MS ? `stale` : `unreachable`;
 };
 
 // Blocks only when nothing can be painted yet or the wait needs explaining; a still-warm reconnect can render a

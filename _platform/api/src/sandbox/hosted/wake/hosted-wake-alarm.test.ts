@@ -17,7 +17,7 @@ import type { wakeHostedSandbox } from "./hosted-wake.js";
 
 const NOW = Date.parse("2026-10-18T12:00:00Z");
 const logger = pino({ level: "silent" });
-const wakeSpy = () => jest.fn(async (..._args: Parameters<typeof wakeHostedSandbox>): Promise<void> => {});
+const wakeSpy = () => jest.fn(async (..._args: Parameters<typeof wakeHostedSandbox>): Promise<boolean | undefined> => true);
 
 const postAlarm = (app: ReturnType<typeof hostedWakeAlarmRoutes>, at: unknown, token: string | null = "connect-s1", personAt?: number) => {
     const headers = new Headers({ "content-type": "application/json" });

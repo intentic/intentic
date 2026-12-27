@@ -169,10 +169,11 @@ export const releaseHosted = (sandboxId: string): void => {
     placeHosted(sandboxId, null);
 };
 
-/** sandbox.wake / hostedRestart: an asleep or stopped machine of ours starts again. */
-export const wakeHosted = (sandboxId: string): void => {
+/** sandbox.wake / hostedRestart: an asleep or stopped machine of ours starts again. Answers whether it slept. */
+export const wakeHosted = (sandboxId: string): boolean => {
+    const state = rowOf(sandboxId)?.hosted?.state;
     if (rowOf(sandboxId)?.hosted === null) {
-        return;
+        return false;
     }
     power.set(sandboxId, `starting`);
     pace([
@@ -185,4 +186,5 @@ export const wakeHosted = (sandboxId: string): void => {
             placeHosted(sandboxId, { state: `awake`, region: `arn`, warm: true, canRollBack: false });
         },
     ]);
+    return state === `asleep` || state === `starting`;
 };

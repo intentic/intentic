@@ -106,8 +106,8 @@ export interface PresentationInput {
     readonly now: number;
     // Hosted only: whether its machine comes warm from the pool, which decides how long a wake usually takes.
     readonly warm?: boolean | undefined;
-    // This page asked the platform to start the sandbox's machine just now and the platform took it (client/sandbox/wake/
-    // wakeWindow.ts): its waking is established, whatever the provider's state read says by now.
+    // This page asked the platform to start the sandbox's machine just now and the platform found it asleep (client/sandbox/
+    // wake/wakeWindow.ts): its waking is established, whatever the provider's state read says by now.
     readonly woken?: boolean | undefined;
 }
 
@@ -457,21 +457,23 @@ export const presentDiagnosis = (input: PresentationInput): DiagnosisNotice => {
             );
         case `crashing`:
             return crashingNotice(input, diagnosis.restarts, machine);
-        case `waking`:
+        case `waking`: {
+            // Only on the platform's word that its machine is not running, or that this page's own wake found it asleep: the
+            // edge's "detached" alone is also what a container restarting for a few seconds looks like, which is a reconnect
+            // and deserves no card. A stopped machine reads `started` a second or two after the wake and boots for twenty
+            // more, and a visitor back after days saw a stale board for that long with nothing said (2026-11-23).
+            const slept = input.woken === true || (diagnosis.machine !== undefined && !HOSTED_RUNNING.has(diagnosis.machine));
             return notice(
                 {
-                    title: t(`sandbox.diagnosis.asleepTitle`, { name }),
+                    title: t(slept ? `sandbox.diagnosis.asleepTitle` : `sandbox.diagnosis.redialTitle`, { name }),
                     waiting: true,
-                    awaits: `wake`,
-                    // Only on the platform's word that its machine is not running, or this page's own wake of it: the edge's
-                    // "detached" alone is also what a container restarting for a few seconds looks like, which deserves no
-                    // card. A stopped machine reads `started` a second or two after the wake and boots for twenty more,
-                    // and a visitor back after days saw a stale board for that long with nothing said (2026-11-23).
-                    sayAtOnce: input.woken === true || (diagnosis.machine !== undefined && !HOSTED_RUNNING.has(diagnosis.machine)),
+                    awaits: slept ? `wake` : `answer`,
+                    sayAtOnce: slept,
                     wait: wakingWait(input),
                 },
                 chainOf([`ok`, `ok`, `working`, `unknown`], machine),
             );
+        }
         case `hosted-down`:
             return hostedDownNotice(input, diagnosis, machine);
         case `machine`:

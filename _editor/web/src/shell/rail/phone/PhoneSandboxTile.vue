@@ -2,7 +2,8 @@
      Atop the phone's rail, and in its place in the sandbox bar along the foot once there are more (PhoneSandboxBar.vue);
      with a bar, the rail's one calls it up and puts it away (`barOpen`), and the bar's one opens the Menu. The same three corners as the
      desktop's switcher: what it needs from its owner (the badge), where it runs and whether it answers (the placement
-     mark, inked by the connection), and work under way that ends by replacing it (the turning mark). -->
+     mark, inked by the connection), and work under way that ends by replacing it, or that keeps it too busy to answer (the
+     turning mark). -->
 <script setup lang="ts">
 import type { ViewBadge } from "@intentic/extension-api";
 import { SandboxLogo } from "@intentic/ui";
@@ -72,7 +73,7 @@ const label = computed(() =>
             aria-hidden="true"
         />
         <TileMark
-            v-else-if="restarting !== undefined"
+            v-else-if="restarting !== undefined || availability === `busy`"
             name="spinner"
             spin
             :class="[RUNNING_MARK_CLASS, `icon-rail-mark pointer-events-none absolute bottom-0.5 right-0.5`]"

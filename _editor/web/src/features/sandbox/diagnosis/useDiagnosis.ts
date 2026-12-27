@@ -8,7 +8,7 @@ import type { ConnectionFailure } from "../../../client/sandbox/connection";
 import { candidatesFor, couldBeOnThisMachine, probeEndpoint, sandboxIdOf } from "../../../client/endpoint/endpoint";
 import { rememberedLocalId } from "../../../client/directory/deviceDirectory";
 import { sandboxFace } from "../../../app/environments/local";
-import { addressOf, type Diagnosis, diagnose, type Evidence, type NetdProbe, type HostedMachineState } from "./diagnose";
+import { addressOf, type Diagnosis, diagnose, type Evidence, type NetdProbe, type HostedMachineState, heldEvidence, showsLife } from "./diagnose";
 import { probeNetd } from "./probes";
 
 // THE DIAGNOSIS, gathered while the active sandbox is unreachable and dropped the moment it answers. A module singleton
@@ -21,8 +21,6 @@ const PROBE_EVERY_MS = 12_000;
 // While the machine is mid-run (a pasted command, the app, or its agent), the page mirrors it: the platform is asked
 // this often, which is the only way its report reaches this page.
 const MIRROR_EVERY_MS = 4_000;
-// A "busy" reading older than this is not evidence of life any more.
-const ALIVE_FRESH_MS = 45_000;
 
 // Network-shaped failures: the only ones a diagnosis is about. A refusal, a removal and a missing address each have
 // their own screen.
@@ -132,7 +130,7 @@ const probe = async (): Promise<void> => {
             // Dropped if the sandbox answered or changed while it ran: it describes a moment that has passed.
             const still = outageNow();
             if (still?.sandboxId === now.sandboxId && still.outage === now.outage) {
-                held.value = { sandboxId: now.sandboxId, outage: now.outage, evidence };
+                held.value = { sandboxId: now.sandboxId, outage: now.outage, evidence: heldEvidence(diagnosisEvidence.value, evidence) };
             } else {
                 // The outage under way now, if any, has not been asked about yet: at once, not a cadence after this one.
                 lastProbeAt = 0;
@@ -209,14 +207,8 @@ export const diagnosisEvidence = computed<Evidence | undefined>(() => {
         : undefined;
 });
 
-// For the connection loop, which has no component scope: whether the last probe of this outage saw the sandbox alive.
-export const sandboxSeemsAlive = (now = Date.now()): boolean => {
-    const evidence = diagnosisEvidence.value;
-    if (evidence === undefined || now - evidence.at > ALIVE_FRESH_MS || evidence.netd === undefined) {
-        return false;
-    }
-    return evidence.netd.kind === `answered` || (evidence.netd.kind === `vitals` && evidence.netd.vitals.node === `up`);
-};
+// For the connection loop, which has no component scope: whether this outage's probes saw the sandbox alive just now.
+export const sandboxSeemsAlive = (now = Date.now()): boolean => showsLife(diagnosisEvidence.value, now);
 
 // Component-scoped (its clocks bind to the caller): the diagnosis of the active sandbox, or undefined while it answers
 // or while what is wrong is not a silence. `elapsed` is the visible part of the outage (gates/useVisibleOutage.ts),

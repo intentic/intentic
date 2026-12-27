@@ -160,7 +160,7 @@ const wakeAnswer = async (face: MachineFace, request: Request, wake: WakeHere): 
     }
     try {
         await wake(sandbox);
-        return json<OutputOf<typeof apiContract.sandbox.wake>>({ ok: true });
+        return json<OutputOf<typeof apiContract.sandbox.wake>>({ ok: true, asleep: true });
     } catch (error) {
         return json({ message: errorMessage(error) }, 500);
     }

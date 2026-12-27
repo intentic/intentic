@@ -35,7 +35,7 @@ const { signalConnection, useSandbox } = await import("../useSandbox");
 const { rememberListed, rememberedAccount } = await import("../../directory/deviceDirectory");
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { recentSandboxes } = await import("../recentSandboxes");
-const { wakePendingFor } = await import("../wake/wakeWindow");
+const { sleeperWakingFor, wakePendingFor } = await import("../wake/wakeWindow");
 
 const summary = (id: string): SandboxSummary => sandboxSummary({ id });
 
@@ -351,6 +351,20 @@ describe(`the wake a sleeping sandbox is asked back with`, () => {
         answer.resolve({ ok: true });
         await retry;
         expect(handed).toEqual([`intentic://sandbox-wakes`]);
+    });
+
+    // Every break asks, so the platform's word is what tells a sandbox that slept from one too busy to answer; a platform
+    // from before it said leaves the list's word.
+    it.each([
+        [`the platform found it asleep`, { ok: true, asleep: true }, undefined, true],
+        [`the platform found it up, whatever the list still says`, { ok: true, asleep: false }, { wakeable: true, heardAt: `2026-12-27T09:00:00.000Z` }, false],
+        [`an older platform's list says it sleeps`, { ok: true }, { wakeable: true, heardAt: `2026-12-27T09:00:00.000Z` }, true],
+        [`an older platform's list says nothing of sleep`, { ok: true }, null, false],
+    ])(`is a wake only where it slept: %s`, async (name, answer, sleep, waking) => {
+        mocked(apiClient.sandbox.wake).mockResolvedValue(answer);
+        const id = `own-${name}`;
+        await asleep({ ...summary(id), ...(sleep === undefined ? {} : { sleep }) });
+        expect({ pending: wakePendingFor(id, Date.now()), waking: sleeperWakingFor(id, Date.now()) }).toEqual({ pending: true, waking });
     });
 
     it(`closes the window on the stream's first frame`, async () => {

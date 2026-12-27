@@ -39,6 +39,7 @@ const requestAddSandbox = useRequestAddSandbox();
 const { hasSnapshot } = useWorkspaceTree();
 const availability = useSandboxAvailability(hasSnapshot);
 const availabilityVisual = computed(() => sandboxAvailabilityVisual(availability.value));
+const connectionWords = computed(() => (availability.value === `live` || availability.value === `stale` ? undefined : availabilityVisual.value.label));
 // What the rail's sandbox tile badges, one row per item, so the badge that brought the reader here is answered first.
 const { needs: sandboxAttention, notes: sandboxNotes } = useSandboxAttention();
 // "Rebuild needed" carries its own press where one press is the whole errand (useRebuildOffer); the row still links to
@@ -157,6 +158,10 @@ const resumeSetup = (id: string) => finishOnHome(id);
                                 isActive(option) ? `${placementFor(option).detail} · ${availabilityVisual.label}` : placementFor(option).detail
                             "
                         />
+                        <!-- Its words beside it wherever it is not simply online: a phone has no hover to ask the ink what it means. -->
+                        <span v-if="isActive(option) && connectionWords !== undefined" class="truncate text-2xs" :class="availabilityVisual.inkClass" aria-hidden="true">{{
+                            connectionWords
+                        }}</span>
                         <StatusBadge v-if="option.tier !== 'owner'" variant="neutral" size="xs" :label="t(`shared.shared`)" class="shrink-0" />
                     </template>
                 </MenuRow>

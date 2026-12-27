@@ -6,7 +6,9 @@
 //! `connection.ts`), hosted or on one of the owner's computers: the platform starts a hosted machine itself, and leaves
 //! the ask for a computer's keeper (`ic`), which starts the container within seconds. (2026-12-16) Only a hosted one was
 //! asked, once per outage, so a sandbox asleep on the owner's PC never woke for the phone, and the backoff climbed to 30 s
-//! and never came down after the link went live again: every sandbox read "Reconnecting… retrying in 30s".
+//! and never came down after the link went live again: every sandbox read "Reconnecting… retrying in 30s". It asks
+//! before it can know whether anything slept, and the platform's answer says: only then is it waking, and one that is up
+//! and too busy to answer is reconnected to. (2026-12-27)
 
 use super::Client;
 use super::counts::{self, DEVICES_EVERY, reads};
@@ -161,7 +163,7 @@ pub(super) async fn run(client: &'static Client, sandbox: String) {
 struct Wake {
     /// When the next ask is due; none means at once.
     due: Option<Instant>,
-    /// When the platform first took one in this outage, which later asks leave where it is.
+    /// When the platform first took one that found it asleep in this outage, which later asks leave where it is.
     taken: Option<Instant>,
 }
 
@@ -173,9 +175,12 @@ impl Wake {
             return;
         }
         match client.platform().wake(cookie, sandbox).await {
-            Ok(()) => {
+            Ok(asleep) => {
                 self.due = Some(now + WAKE_AGAIN);
-                self.taken.get_or_insert(now);
+                // A platform that does not say leaves it a wake, as every one it took was.
+                if asleep.unwrap_or(true) {
+                    self.taken.get_or_insert(now);
+                }
             }
             Err(error) => {
                 log::info!("wake {sandbox}: {error}");
@@ -190,7 +195,7 @@ impl Wake {
         }
     }
 
-    /// Whether the sandbox is due back: the platform took a wake for it in this outage, not so long ago.
+    /// Whether the sandbox is due back: the platform took a wake that found it asleep in this outage, not so long ago.
     fn expected(&self) -> bool {
         self.taken.is_some_and(|at| at.elapsed() < WAKING_FOR)
     }

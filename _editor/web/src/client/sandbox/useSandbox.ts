@@ -21,6 +21,7 @@ import { withConcurrency } from "../../lib/concurrency";
 import { nameSandboxesFrom } from "../../lib/routes/links";
 import { applyConnectionSignal, type ConnectionSignal } from "./connection";
 import { connection, reachable } from "./wake/sandboxAway";
+import { listedSleep, noteAnswered, noteListRead } from "./wake/sandboxWaking";
 import { closeAllWakeWindows, closeWakeWindow, openWakeWindow } from "./wake/wakeWindow";
 import { forgetAddress } from "../directory/deviceDirectory";
 import { directMode } from "../directory/directState";
@@ -116,7 +117,10 @@ const sandboxes = ref<SandboxSummary[]>([]);
 const listAnswered = ref(false);
 queryClient.getQueryCache().subscribe((event) => {
     if (event.query.queryHash === SANDBOX_LIST_HASH) {
-        const rows = queryClient.getQueryData<SandboxSummary[]>(SANDBOX_LIST_KEY);
+        const read = queryClient.getQueryState<SandboxSummary[]>(SANDBOX_LIST_KEY);
+        const rows = read?.data;
+        // Ahead of the rows, so whoever they wake up already knows how old they are.
+        noteListRead(read?.dataUpdatedAt ?? 0);
         sandboxes.value = rows ?? [];
         listAnswered.value = rows !== undefined;
     }
@@ -133,6 +137,7 @@ export const signalConnection = (signal: ConnectionSignal): void => {
     // the loop that was dialling it torn down.
     if (signal.kind === `frame` && activeSandboxId.value !== undefined) {
         closeWakeWindow(activeSandboxId.value);
+        noteAnswered(activeSandboxId.value, signal.at);
     } else if (signal.kind === `disconnect`) {
         closeAllWakeWindows();
     }
@@ -335,16 +340,18 @@ const requestWake = withConcurrency<{ sandboxId: string; source: `retry` | `swit
     async ({ sandboxId, source }) => {
         wakeAfter.set(sandboxId, Date.now() + WAKE_THROTTLE_MS);
         try {
-            await apiClient.sandbox.wake({ sandboxId });
+            const { asleep } = await apiClient.sandbox.wake({ sandboxId });
+            const box = sandboxes.value.find((candidate) => candidate.id === sandboxId);
             // Taken, so the sandbox is due back within seconds: the connection loop redials it every second until it answers
             // (wake/wakeWindow.ts), whether this ask came from a failure (above) or from selecting one asleep (select).
+            // Whether it slept is the platform's word; one from before it said so leaves the list's.
             // Only for the sandbox the loop dials, and not one whose stream already proved itself while the ask was out: a
             // list that still said asleep, or a box that came back on its own (2026-10-19).
             if (activeSandboxId.value === sandboxId && connection.value.onlineSince === undefined) {
-                openWakeWindow(sandboxId, Date.now());
+                openWakeWindow(sandboxId, Date.now(), asleep ?? (box !== undefined && listedSleep(box) !== undefined));
             }
             recordWake(sandboxId, undefined);
-            collectWakeHere(sandboxes.value.find((box) => box.id === sandboxId));
+            collectWakeHere(box);
             track(`sandbox_wake`, { source, outcome: `success` });
         } catch (error) {
             // No wake was accepted: a network error or 5xx must not leave the machine asleep for the successful wake's

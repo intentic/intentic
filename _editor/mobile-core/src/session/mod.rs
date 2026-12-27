@@ -14,7 +14,7 @@ use crate::wire::platform::{
     DESKTOP_REDEEM, Done, HandoffRedeem, IDENTITY, IDENTITY_ASSERTION, ME, MESSAGE_REPORT,
     MessageReport, MintedProof, PlatformIdentity, Redeemed, SANDBOX_LIST, SANDBOX_TRASH, SandboxId,
     SandboxList, SandboxSummary, TrashList, TrashedSandbox, User, WAKE, WALLET_APPROVE,
-    WALLET_STATUS, WalletApproval, WalletApprove, WalletNetwork, WalletStatus,
+    WALLET_STATUS, WalletApproval, WalletApprove, WalletNetwork, WalletStatus, Woken,
 };
 use crate::wire::session::{CONNECT_TOKEN_HEADER, DaemonSession, SESSION, SessionRefusal};
 use crate::wire::{Endpoint, Method, Millis};
@@ -293,14 +293,13 @@ impl Platform<'_> {
         Ok(())
     }
 
-    /// Asks the platform to start a hosted sandbox that is asleep.
-    pub async fn wake(&self, cookie: &str, sandbox: &str) -> Result<(), SessionError> {
+    /// Asks the platform to wake a sandbox; answers whether it slept, where the platform says.
+    pub async fn wake(&self, cookie: &str, sandbox: &str) -> Result<Option<bool>, SessionError> {
         let body = SandboxId {
             sandbox_id: sandbox.to_owned(),
         };
-        self.call::<serde_json::Value>(&WAKE, Some(cookie), Some(&body))
-            .await?;
-        Ok(())
+        let (woken, _) = self.call::<Woken>(&WAKE, Some(cookie), Some(&body)).await?;
+        Ok(woken.asleep)
     }
 
     /// The owner's wallet on `network`: its ceilings, its lists, and whether an approval needs a passkey.

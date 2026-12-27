@@ -169,30 +169,40 @@ export const applyConnectionSignal = (state: ConnectionState, signal: Connection
 };
 
 // The daemon's heartbeat is produced on its own event loop, so a sandbox the diagnosis saw alive but slow (its netd
-// answering for it, diagnosis/) gets a longer watchdog (useSandboxLiveness.ts), and a retry waits at least this long:
-// each reconnect adds load it has to work through before its first frame.
+// answering for it, diagnosis/) gets a longer watchdog (useSandboxLiveness.ts), and a retry after one that hung waits at
+// least this long: each reconnect adds load it has to work through before its first frame.
 const BUSY_RETRY_MS = 10_000;
 
-// The wait between attempts while a wake this browser asked for is pending (wake/wakeWindow.ts). The sandbox is due back
+// The wait between attempts while the sandbox is expected back from a wake (wake/wakeWindow.ts). The sandbox is due back
 // any second, and until it is, every attempt is cheap to answer: the edge's 502 with no tunnel, netd's 503 while Node
 // boots. On the ladder, a sandbox already serving again waited on average 2.5 s (up to 5 s, 10 s with the busy rule)
 // for the next attempt, a large share of a wake once its machine starts it in a few seconds (2026-10-19). A second between
 // them still cost half of one on average with the sandbox up and nobody asking; at this pace a fifth (2026-12-23).
 const WAKING_RETRY_MS = 400;
 
-// How long the loop waits after an attempt before the next. Outside a wake, the machine's ladder, stretched to
-// BUSY_RETRY_MS while the sandbox seems alive. Inside one, at most WAKING_RETRY_MS for every transient failure, the busy
-// stretch included, since a booting sandbox is what the wake is waiting for; a blocked one (403, no address, no such
-// sandbox) keeps its ceiling, as no wake changes those (2026-10-19).
+// How long the loop waits after an attempt before the next. Outside a wake, the machine's ladder. While the sandbox seems
+// alive, an attempt that hung until the watchdog cut it is a daemon too busy to answer, and the next waits BUSY_RETRY_MS;
+// one refused or closed at once is a link that broke, back within seconds, and keeps the ladder, as the free repair of a
+// stream that had been working keeps its nothing: that one waiting attempt is the first to hear the daemon again. Inside a
+// wake, at most WAKING_RETRY_MS for every transient failure, the busy stretch included, since a booting sandbox is what the
+// wake is waiting for; a blocked one (403, no address, no such sandbox) keeps its ceiling, as no wake changes those
+// (2026-10-19). `waking` is never a sandbox that is merely busy (redialsFast below): one this browser took for asleep was
+// dialled every 400 ms through its worst minutes (2026-12-27).
 export const nextAttemptDelayMs = (
-    state: Pick<ConnectionState, "phase" | "retryDelayMs">,
+    state: Pick<ConnectionState, "phase" | "failure" | "retryDelayMs">,
     context: { readonly busy: boolean; readonly waking: boolean },
 ): number => {
     if (context.waking) {
         return state.phase === `blocked` ? state.retryDelayMs : Math.min(state.retryDelayMs, WAKING_RETRY_MS);
     }
-    return context.busy ? Math.max(state.retryDelayMs, BUSY_RETRY_MS) : state.retryDelayMs;
+    const hung = context.busy && state.failure?.kind === `timeout` && state.retryDelayMs > 0;
+    return hung ? Math.max(state.retryDelayMs, BUSY_RETRY_MS) : state.retryDelayMs;
 };
+
+// Whether a wake asked for sets the loop's pace: one that found the sandbox asleep does, and one that did not only until the
+// sandbox is seen alive (a container that restarted, back within seconds).
+export const redialsFast = (wake: { readonly pending: boolean; readonly slept: boolean }, alive: boolean): boolean =>
+    wake.slept || (wake.pending && !alive);
 
 // A late watchdog callback means the scheduler was paused, not that the stream is dead; aborting immediately would
 // fake an outage, so queued network tasks get one second to drain before tripping for real.

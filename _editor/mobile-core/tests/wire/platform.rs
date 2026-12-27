@@ -27,7 +27,7 @@ fn platform_calls() {
     samples.checked::<SandboxId>("sandbox.ownerTicket:input");
     samples.checked::<MintedOwnerTicket>("sandbox.ownerTicket:output");
     samples.checked::<SandboxId>("sandbox.wake:input");
-    samples.checked::<Done>("sandbox.wake:output");
+    samples.checked::<Woken>("sandbox.wake:output");
     // Redesign area 3 (shell): the account sheet's "Recently deleted" counts what can still come back.
     let trashed = samples.checked::<TrashList>("sandbox.trash:output");
     let now = iso_millis("2026-12-15T12:00:00.000Z").unwrap();

@@ -210,16 +210,17 @@ const chargeStretch = async (tx: Prisma.TransactionClient, machine: { sandboxId:
 };
 
 // Closes an open stretch if it has actually ended; safe to call on anything. A still-running machine is left open
-// (accountHoursOf reads it live); the whole stretch is attributed to the month it started in, never split.
+// (accountHoursOf reads it live); the whole stretch is attributed to the month it started in, never split. Answers whether
+// the machine was up, which one still starting is not yet; undefined where Fly could not be asked.
 export const settleHostedStretch = async (
     prisma: PrismaClient,
     config: Config,
     logger: Logger,
     machine: { id: string; sandboxId: string; ownerId: string; appName: string; machineId: string; wokeAt: Date | null; tier?: string; memoryMb?: number },
-): Promise<void> => {
+): Promise<boolean | undefined> => {
     // Falsy, not `=== null`: no column means no open stretch, and reading it as open would bill from the epoch.
     if (!machine.wokeAt) {
-        return;
+        return false;
     }
     // The DETAIL rather than the bare state: the same round trip, and it also carries how the machine ended. A
     // machine the kernel killed for memory is the one fact nothing else on the platform can see.
@@ -232,21 +233,25 @@ export const settleHostedStretch = async (
         logger.warn({ err: error, app: machine.appName }, `hosted meter: could not read machine state; stretch left open`);
         return undefined;
     });
-    if (state === undefined || (state !== `gone` && LIVE_STATES.has(state.state))) {
-        return;
+    if (state === undefined) {
+        return undefined;
+    }
+    if (state !== `gone` && LIVE_STATES.has(state.state)) {
+        return state.state !== `starting`;
     }
     // Fly's stamp of the last transition is when it stopped. A destroyed machine has no stamp left to read at
     // all, so it takes the honest ceiling chargeStretch falls back to: now.
     const minutes = await closeHostedStretch(prisma, machine, state === `gone` ? undefined : state.updatedAt);
     // Another writer settled or replaced this stretch after it was read; how it ended is that writer's to record.
     if (minutes === undefined) {
-        return;
+        return false;
     }
     // A suspended machine never ended, so the newest exit on file is an earlier stretch's, which recorded it.
     if (state !== `gone` && state.oomKilled && !SUSPENDED_STATES.has(state.state)) {
         await recordHostedOom(prisma, logger, machine);
     }
     logger.info({ app: machine.appName, minutes }, `hosted meter: stretch settled`);
+    return false;
 };
 
 /* THE MACHINE WAS KILLED FOR MEMORY, as the provider reported it. Written by the settle that closed the stretch, so

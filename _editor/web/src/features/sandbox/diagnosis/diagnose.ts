@@ -271,5 +271,22 @@ export const diagnose = (input: DiagnosisInput): Diagnosis => {
     return input.failure?.kind === `detached` ? detached(input) : { kind: `checking` };
 };
 
+// A sign of life older than this is no evidence of life any more.
+export const ALIVE_FRESH_MS = 45_000;
+
+const aliveProbe = (netd: NetdProbe | undefined): boolean => netd?.kind === `answered` || (netd?.kind === `vitals` && netd.vitals.node === `up`);
+
+/** Whether what was gathered shows the sandbox alive, as of `now`. */
+export const showsLife = (evidence: Evidence | undefined, now: number): boolean =>
+    evidence !== undefined && now - evidence.at <= ALIVE_FRESH_MS && aliveProbe(evidence.netd);
+
+/**
+ * What the next probe leaves known. One that merely ran out of time says nothing a loaded sandbox would not: its netd
+ * answers one ask and is late for the next. Its last sign of life stands until it is old, with the time it was seen, rather
+ * than the page calling it offline and back with every probe.
+ */
+export const heldEvidence = (before: Evidence | undefined, next: Evidence): Evidence =>
+    before !== undefined && next.netd?.kind === `silent` && showsLife(before, next.at) ? { ...next, netd: before.netd, at: before.at } : next;
+
 // Whether the sandbox has shown a sign of life: the busy reading, and the one every "is it down" question defers to.
 export const isAlive = (diagnosis: Diagnosis): boolean => diagnosis.kind === `busy`;

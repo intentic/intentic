@@ -103,6 +103,14 @@
     },
     "sandbox.wake:output": {
         "woken": {
+            "ok": true,
+            "asleep": true
+        },
+        "up all along": {
+            "ok": true,
+            "asleep": false
+        },
+        "a platform that does not say": {
             "ok": true
         }
     },

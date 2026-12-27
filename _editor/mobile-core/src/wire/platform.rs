@@ -23,7 +23,7 @@ pub const SANDBOX_LIST: Endpoint = Endpoint::get("/rpc/sandbox/list");
 pub const IDENTITY_ASSERTION: Endpoint = Endpoint::post("/rpc/sandbox/identity-assertion");
 /// A hosted sandbox's owner's way in without Google: [`SandboxId`] in, [`MintedOwnerTicket`] out, spent the same way.
 pub const OWNER_TICKET: Endpoint = Endpoint::post("/rpc/sandbox/owner-ticket");
-/// Wakes an asleep hosted machine: [`SandboxId`] in, [`Done`] out.
+/// Wakes a sandbox asleep on a hosted machine or on its owner's computer: [`SandboxId`] in, [`Woken`] out.
 pub const WAKE: Endpoint = Endpoint::post("/rpc/sandbox/wake");
 /// The desktop sign-in's first half, from a browser that is signed in: [`HandoffStart`] in, [`Handoff`] out.
 pub const DESKTOP_HANDOFF: Endpoint = Endpoint::post("/rpc/desktop/handoff");
@@ -289,6 +289,15 @@ pub struct MintedOwnerTicket {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Done {
     pub ok: bool,
+}
+
+/// What a wake answers. `asleep` is whether the sandbox slept as the ask arrived: a link that only broke, or a daemon
+/// too busy to answer, is asked for as well. None from a platform that does not say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Woken {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asleep: Option<bool>,
 }
 
 /// The browser's half: a PKCE `challenge` (43 to 64 characters) and, for a Google account, the ID token the app will

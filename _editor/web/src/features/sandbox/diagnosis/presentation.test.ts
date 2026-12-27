@@ -99,9 +99,9 @@ it.each<{ name: string; diagnosis: Diagnosis; over?: Over; atOnce: boolean; awai
     { name: `its machine having started it`, diagnosis: { kind: `machine`, report: wakeStarted, standing: `fixed` }, atOnce: true, awaits: `wake` },
     { name: `its machine mending it`, diagnosis: { kind: `machine`, report: fixing, standing: `working` }, atOnce: true, awaits: `cause` },
     { name: `a hosted machine stopped`, diagnosis: { kind: `waking`, machine: `stopped` }, over: hosted, atOnce: true, awaits: `wake` },
-    // The edge's "detached" alone is also what a container restarting for a few seconds looks like.
-    { name: `a hosted machine nobody read`, diagnosis: { kind: `waking`, machine: undefined }, over: hosted, atOnce: false, awaits: `wake` },
-    { name: `a hosted machine up already`, diagnosis: { kind: `waking`, machine: `started` }, over: hosted, atOnce: false, awaits: `wake` },
+    // The edge's "detached" alone is also what a container restarting for a few seconds looks like: a reconnect, not a wake.
+    { name: `a hosted machine nobody read`, diagnosis: { kind: `waking`, machine: undefined }, over: hosted, atOnce: false, awaits: `answer` },
+    { name: `a hosted machine up already`, diagnosis: { kind: `waking`, machine: `started` }, over: hosted, atOnce: false, awaits: `answer` },
     { name: `a hosted machine this page woke`, diagnosis: { kind: `waking`, machine: `started` }, over: { ...hosted, woken: true }, atOnce: true, awaits: `wake` },
     { name: `silence`, diagnosis: { kind: `silent`, patient: true }, atOnce: false, awaits: `answer` },
     { name: `a restart`, diagnosis: { kind: `restarting`, restarts: 1 }, atOnce: false, awaits: `answer` },

@@ -389,7 +389,7 @@ describe(`the hosted hour meter`, () => {
             stubMachine(`stopped`, `2026-08-13T10:30:00.000Z`);
             const wokeAt = new Date(`2026-08-13T10:00:00.000Z`);
             const prisma = holding(wokeAt);
-            await settleHostedStretch(prisma, config(), logger, machine(wokeAt));
+            expect(await settleHostedStretch(prisma, config(), logger, machine(wokeAt))).toBe(false);
             // The row names both: the sandbox whose ceiling it counts against, and the account it outlives.
             expect(prisma.hostedUsage.upsert).toHaveBeenCalledWith({
                 where: { sandboxId_month_tier: { sandboxId: `s1`, month: `2026-08`, tier: FREE_TIER.id } },
@@ -402,12 +402,13 @@ describe(`the hosted hour meter`, () => {
         // Billing a running machine now would risk counting it twice at the next settle, and unreachable isn't evidence
         // anything stopped.
         it.each([
-            [`the machine still runs`, () => stubMachine(`started`)],
-            [`Fly cannot be reached`, () => stubGlobal(`fetch`, () => Promise.reject(new Error(`network down`)))],
-        ])(`leaves the stretch open and bills nothing while %s`, async (_, stub) => {
+            [`the machine still runs`, () => stubMachine(`started`), true],
+            [`the machine is on its way up`, () => stubMachine(`starting`), false],
+            [`Fly cannot be reached`, () => stubGlobal(`fetch`, () => Promise.reject(new Error(`network down`))), undefined],
+        ])(`leaves the stretch open and bills nothing while %s, and answers whether it is up`, async (_, stub, up) => {
             stub();
             const prisma = prismaWith({});
-            await settleHostedStretch(prisma, config(), logger, machine(new Date(Date.now() - 60_000)));
+            expect(await settleHostedStretch(prisma, config(), logger, machine(new Date(Date.now() - 60_000)))).toBe(up);
             expect(prisma.hostedUsage.upsert).not.toHaveBeenCalled();
             expect(prisma.hostedMachine.update).not.toHaveBeenCalled();
         });

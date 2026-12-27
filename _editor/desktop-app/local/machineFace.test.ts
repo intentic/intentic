@@ -171,8 +171,8 @@ describe(`the editor's wake`, () => {
             woken.push(asleep.slug);
             return Promise.resolve();
         });
-        expect(answered).toEqual({ status: 200, body: { ok: true } });
-        expect(outputSchemaOf(apiContract.sandbox.wake).parse(answered.body)).toEqual({ ok: true });
+        expect(answered).toEqual({ status: 200, body: { ok: true, asleep: true } });
+        expect(outputSchemaOf(apiContract.sandbox.wake).parse(answered.body)).toEqual({ ok: true, asleep: true });
         expect(woken).toEqual([`nap`]);
     });
 

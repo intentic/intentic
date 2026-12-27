@@ -9,6 +9,9 @@ import { type DemoHandler, json } from "./transport";
 // diagnosis and the recovery panel (`@intentic/web` features/sandbox/diagnosis/) without breaking a real sandbox.
 // `?outage=none` ends it. Each one is what a real sandbox in that state answers, at the same seams:
 //   busy        netd answers vitals (daemon up, CPU starved); everything else hangs until the caller gives up
+//   stalls      it answers until STALLS_AFTER_MS after the page connected, then its daemon stands still for STALL_MS under a
+//               workspace already on screen, as one under heavy load does: streams go silent, calls wait, netd goes on
+//               answering vitals, and all of it carries on where it stopped
 //   restarting  netd says its daemon is restarting, and keeps saying it
 //   down        the edge holds no tunnel; nothing on the machine has reported
 //   fixing      the edge holds no tunnel; the machine agent is starting Docker Desktop
@@ -122,11 +125,13 @@ const HOSTED_BOOT_MS = 20_000;
 // the one demo machine this page load acts out
 let hostedWokenAt: number | undefined;
 
-/** The platform was asked to start the demo sandbox's machine (sandbox.wake, hostedRestart). */
-export const wakeOutage = (): void => {
+/** The platform was asked to start the demo sandbox's machine (sandbox.wake, hostedRestart); answers whether it slept. */
+export const wakeOutage = (): boolean => {
     if (demoOutage === `hosted-asleep` && hostedWokenAt === undefined) {
         hostedWokenAt = Date.now();
+        return true;
     }
+    return demoOutage === `asleep` && Date.now() < WAKES_AT;
 };
 
 /** What the provider says the demo sandbox's machine is doing, for the outages on a machine we run. */
@@ -153,6 +158,35 @@ const hang = (request: Request): Promise<Response> =>
     new Promise((_, reject) => {
         request.signal.addEventListener(`abort`, () => reject(new DOMException(`The operation was aborted.`, `AbortError`)), { once: true });
     });
+
+// A DAEMON THAT STANDS STILL AND THEN CARRIES ON (`stalls`): long enough past the page's 10 s watchdog to see everything a
+// reader is told of it, the sandbox's mark first and the card at a minute and a half.
+const STALLS_AFTER_MS = 6_000;
+const STALL_MS = 2 * 60_000;
+// Counted from the page's first `/events`, since the page itself can take longer than that to load.
+let stallsAt = Number.POSITIVE_INFINITY;
+const stalled = (): boolean => demoOutage === `stalls` && Date.now() >= stallsAt && Date.now() < stallsAt + STALL_MS;
+const carriedOn = async (): Promise<void> => {
+    if (stalled()) {
+        await new Promise((resolve) => setTimeout(resolve, stallsAt + STALL_MS - Date.now()));
+    }
+};
+
+// The answer of a daemon that may stand still halfway through it: what it had yet to say waits with it.
+const stalling = (answer: Response): Response =>
+    answer.body === null
+        ? answer
+        : new Response(
+              answer.body.pipeThrough(
+                  new TransformStream<Uint8Array, Uint8Array>({
+                      transform: async (chunk, out) => {
+                          await carriedOn();
+                          out.enqueue(chunk);
+                      },
+                  }),
+              ),
+              answer,
+          );
 
 /** What Intentic's edge answers for a sandbox that is not dialled in. */
 export const noTunnel = (): Response =>
@@ -188,6 +222,18 @@ export const withOutage =
                 return daemon(request, url);
             case `busy`:
                 return url.pathname === VITALS_PATH ? json(BUSY_VITALS) : hang(request);
+            case `stalls`:
+                if (url.pathname === `/events` && stallsAt === Number.POSITIVE_INFINITY) {
+                    stallsAt = Date.now() + STALLS_AFTER_MS;
+                }
+                if (!stalled()) {
+                    return stalling(await daemon(request, url));
+                }
+                if (url.pathname === VITALS_PATH) {
+                    return json(BUSY_VITALS);
+                }
+                await Promise.race([carriedOn(), hang(request)]);
+                return stalling(await daemon(request, url));
             case `restarting`:
                 return url.pathname === VITALS_PATH
                     ? json(RESTARTING_VITALS)

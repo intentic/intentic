@@ -25,7 +25,7 @@ import {
 } from "./hosted/hosted-cleanup.js";
 import { recordHostedProvision } from "./hosted/abuse/hosted-source.js";
 import { hostedRegionFor } from "./hosted/region.js";
-import { mintFixCode } from "./host-report.js";
+import { hostReportsOf, mintFixCode, sleepOf } from "./host-report.js";
 import { mintSandbox } from "./mint-sandbox.js";
 import { listTrash, restoreSandbox, SandboxHeldByOrganisation, trashSandbox, TrashedSandboxGone } from "./sandbox-trash.js";
 import { arrivalMode, definitionSeedFor } from "./profiles/profiles.js";
@@ -422,11 +422,11 @@ export const sandboxRoutes = {
         if (sandbox.hosted === null) {
             await context.prisma.sandbox.update({ where: { id: sandbox.id }, data: { wakeRequestedAt: new Date() } });
             await context.wakeSignals.notify(sandbox.tunnelId);
-            return { ok: true };
+            const evidence = { reports: hostReportsOf(sandbox.hostReport), sleepCheckedAt: sandbox.sleepCheckedAt, lastSeenAt: sandbox.lastSeenAt };
+            return { ok: true, asleep: sleepOf(evidence, Date.now()) !== null };
         }
         const { hosted } = sandbox;
-        await wakeHostedSandbox(context, { ...sandbox, hosted }, "person");
-        return { ok: true };
+        return { ok: true, asleep: await wakeHostedSandbox(context, { ...sandbox, hosted }, "person") };
     }),
     // Whether this platform mints addresses, the same switch setupCode enforces; asked here so the wizard never draws a
     // lane it has to take back down.

@@ -15,7 +15,7 @@ const logger = pino({ level: "silent" });
 const digest = (secret: string): string => createHash("sha256").update(secret).digest("hex");
 const FIRE = "/automations/auto-1/fire";
 const doored = (id = "s1"): WakeAlarmRow => ({ ...wakeAlarmRow(null, id), wakeDoors: [{ path: FIRE, digest: digest(`token-${id}`) }] });
-const wakeSpy = () => jest.fn(async (..._args: Parameters<typeof wakeHostedSandbox>): Promise<void> => {});
+const wakeSpy = () => jest.fn(async (..._args: Parameters<typeof wakeHostedSandbox>): Promise<boolean | undefined> => true);
 const ask = (row: WakeAlarmRow, path = FIRE, secrets: readonly string[] = [`token-${row.id}`]) => ({
     sandboxId: row.tunnelId,
     path,
