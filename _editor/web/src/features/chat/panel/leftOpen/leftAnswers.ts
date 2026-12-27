@@ -1,4 +1,5 @@
 import { sandboxValue } from "@intentic/extension-api";
+import { leftOpenAnswerIsErrand } from "@intentic/sandbox-contract/schemas/agents";
 import type { LeftOpenItem, LeftOpenPick } from "@intentic/sandbox-contract/schemas/agents";
 import { t } from "@intentic/ui/i18n";
 import { reactive } from "vue";
@@ -31,6 +32,10 @@ export type LeftKind = keyof typeof PICKS;
 export const leftKind = ({ kind, asks, text }: LeftOpenItem): LeftKind => {
     if (kind !== `owner`) {
         return `offer`;
+    }
+    // An older read filed "answer the approval card" as an open question; it is an action, with an action's answers.
+    if (asks === `open` && leftOpenAnswerIsErrand(text)) {
+        return `errand`;
     }
     // compat(daemon<1.474.0): such a sandbox says only that an item is the reader's, not that it is a question.
     return asks ?? (text.trimEnd().endsWith(`?`) ? `open` : `errand`);

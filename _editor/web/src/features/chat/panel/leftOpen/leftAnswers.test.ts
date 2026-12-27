@@ -13,6 +13,11 @@ it(`offers what one press can answer, by what is asked`, () => {
     expect(picksOf({ id: `q4`, kind: `owner`, text: `Drop the old column?` })).toEqual([`decide`]);
 });
 
+it(`takes answering another agent's card as an errand, including one an older record filed as open`, () => {
+    const item: LeftOpenItem = { id: `q5`, kind: `owner`, asks: `open`, text: `answer fawn-8r92's approval card for deleting its leftover test files on jurek` };
+    expect(picksOf(item)).toEqual([`done`, `doIt`]);
+});
+
 it(`keeps an answer until it is sent, and says it beside its question`, () => {
     setLeftAnswer(`c1`, DROP, { pick: `yes`, words: `` });
     setLeftAnswer(`c1`, WHICH, { pick: undefined, words: ` the work one ` });

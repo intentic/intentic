@@ -24,6 +24,22 @@ export const LeftOpenItemSchema = z.object({
     ),
 });
 export type LeftOpenItem = z.infer<typeof LeftOpenItemSchema>;
+
+// A decision worded as an errand ("Decide on the tab lock suggestion", "Clarify what the screenshot shows") still takes
+// words. Answering a card is different: it is something the reader does, so Done and You do it answer it, not a text field.
+const CHOICE_LEAD = String.raw`(?:(?:please|you|to|your|a|the) )*`;
+const CHOICE = new RegExp(
+    String.raw`^${CHOICE_LEAD}(?:decide|decision|choose|choice|clarify|pick (?:one|a|an|between|which|what|how)|(?:confirm|say|tell (?:me|us|it|the agent)|answer) (?:if|whether|which|what|how))\b|\?\s*$`,
+    "iu",
+);
+const ANSWER = new RegExp(String.raw`^${CHOICE_LEAD}answer\b`, "iu");
+
+/** Whether an item filed as something for a person to do asks them to decide or say something. */
+export const leftOpenAsksChoice = (text: string): boolean => CHOICE.test(text.trim());
+
+/** Whether an item that an older read called an open question is really the act of answering a card. */
+export const leftOpenAnswerIsErrand = (text: string): boolean => ANSWER.test(text.trim()) && !leftOpenAsksChoice(text);
+
 export const LeftOpenSchema = z.object({
     at: z.number().describe("When the turn that said it ended, in milliseconds."),
     run: z.string().describe("The run whose closing said it."),

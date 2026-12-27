@@ -377,6 +377,11 @@
             0 6px 16px -6px rgb(6 4 2 / 0.6);
     }
 
+    /* A time-labelled Send is text on limestone, not a bare glyph: both split halves keep the plate's dark ink. */
+    [data-skin|="sanctum"] .p-button.composer-send.composer-scheduled:enabled {
+        color: #1d160e;
+    }
+
     /* Committing severity is a smooth verdigris plate. */
     [data-skin|="sanctum"] .p-button.p-button-success:where(:not(.p-button-text, .p-button-outlined, .p-button-link)) {
         color: #142118;

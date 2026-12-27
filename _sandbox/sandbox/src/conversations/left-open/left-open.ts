@@ -1,12 +1,12 @@
 import { oneLine } from "@intentic/base/one-line";
-import { type AgentSetAsideLeftOpen, type LeftOpen, leftOpenAsks, leftOpenForYou, type LeftOpenItem, type LeftOpenPick } from "@intentic/sandbox-contract/schemas/agents";
+import { type AgentSetAsideLeftOpen, type LeftOpen, leftOpenAnswerIsErrand, leftOpenAsks, leftOpenAsksChoice, leftOpenForYou, type LeftOpenItem, type LeftOpenPick } from "@intentic/sandbox-contract/schemas/agents";
 import { spokenByPerson } from "@intentic/sandbox-contract/schemas/speaker";
 import type { Logger } from "pino";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import type { RoleAnswer } from "../../engines/role-answer.js";
 import { opt } from "../../opt.js";
 import { type LeftOpenAnswered, type LeftOpenHeld, type PersistedAgent, worktreeOf } from "../registry/agents-store.js";
-import { asksChoice, asksYesNo, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, metBy, namedBy, onlyShips, questionsIn, sameMatter, saysNothingLeft } from "./left-open-read.js";
+import { asksYesNo, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, metBy, namedBy, onlyShips, questionsIn, sameMatter, saysNothingLeft } from "./left-open-read.js";
 
 /* WHAT A TURN SAID IT LEFT UNDONE STAYS ON ITS CARD UNTIL SOMEBODY DEALS WITH IT. Agents close a turn with a "Still open"
    or "Not done" part, and a person skimming a long reply files the card as finished with it: the 2026-12-17 audit
@@ -214,7 +214,7 @@ const itemsOf = (listed: readonly Omit<LeftOpenItem, "id">[]): LeftOpenItem[] =>
 
 // How a sorted item is kept, undefined for one that is not. A decision a model filed as an errand is still a question.
 const writtenDown = ({ kind, text }: Extract<SortedItem, { readonly kind: SortedKind }>): Omit<LeftOpenItem, "id"> | undefined => {
-    const as = kind === `owner` && asksChoice(text) ? KINDS.ask : KINDS[kind];
+    const as = (kind === `owner` || kind === `ask`) && leftOpenAnswerIsErrand(text) ? KINDS.owner : kind === `owner` && leftOpenAsksChoice(text) ? KINDS.ask : KINDS[kind];
     return as === undefined || onlyShips(text) ? undefined : { text, ...as };
 };
 

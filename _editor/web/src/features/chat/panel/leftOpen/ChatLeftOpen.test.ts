@@ -17,6 +17,7 @@ const WHICH: LeftOpenItem = { id: `q2`, kind: `owner`, asks: `open`, text: `Whic
 const SIGN: LeftOpenItem = { id: `q3`, kind: `owner`, text: `Sign in to the registry` };
 const EXCEL: LeftOpenItem = { id: `w1`, kind: `work`, text: `Stream the Excel export` };
 const PROGRESS: LeftOpenItem = { id: `w2`, kind: `work`, text: `Show progress` };
+const APPROVAL: LeftOpenItem = { id: `q4`, kind: `owner`, asks: `open`, text: `answer fawn-8r92's approval card for deleting its leftover test files on jurek` };
 
 const card = ref<Partial<FleetAgent>>({});
 const setAsideLeftOpen = jest.fn(async (_id: string, _held: LeftOpen, _answers: ReadonlyMap<string, LeftOpenAnswer>) => undefined);
@@ -116,7 +117,7 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
 
 beforeEach(() => {
     setAsideLeftOpen.mockClear();
-    forgetLeftAnswers(`c1`, [DROP, WHICH, SIGN, EXCEL, PROGRESS]);
+    forgetLeftAnswers(`c1`, [DROP, WHICH, SIGN, EXCEL, PROGRESS, APPROVAL]);
 });
 
 describe(`offers alone`, () => {
@@ -200,6 +201,15 @@ describe(`with something asked`, () => {
         await press(`Send 2 answers`);
         expect([sent(), aside()]).toEqual([[`${DROP.text}\n→ Yes.\n\n${WHICH.text}\n→ the work one`], [[`q1`, `q2`]]]);
         expect([DROP, WHICH].some((item) => isAnswered(leftAnswer(`c1`, item)))).toBe(false);
+    });
+
+    it(`lets an approval-card errand be handed back, rather than offering only You decide`, async () => {
+        const { sent, aside, button, press } = draw([APPROVAL, EXCEL, PROGRESS]);
+        expect(button(`You decide`)).toBeUndefined();
+        await press(`You do it`);
+        await press(`Send answer`);
+        expect(sent()).toEqual([`${APPROVAL.text}\n→ You do it.`]);
+        expect(aside()).toEqual([[APPROVAL.id]]);
     });
 
     it(`sends one question's answer at once when it is typed`, async () => {

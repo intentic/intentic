@@ -357,6 +357,13 @@ test("a decision filed as an errand is asked as a question", () => {
     ]);
 });
 
+test("answering another agent's card is an errand, however the sort filed it", () => {
+    const text = "answer fawn-8r92's approval card for deleting its leftover test files on jurek";
+    for (const kind of ["owner", "ask"] as const) {
+        expect(stillOpen(undefined, [], [{ kind, text }])).toEqual([item(text, "owner")]);
+    }
+});
+
 describe("what happened by itself", () => {
     const held: LeftOpen = { at: 1, run: "run-1", items: [item("Land the change", "owner"), item("Push the branch", "owner"), item("Land it, then restart the app", "owner"), item("Merge the two pages", "work")] };
 
