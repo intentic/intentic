@@ -123,6 +123,7 @@
     <string name="device_stays_paired">This phone stays connected</string>
     <string name="device_updates_check">Check for updates</string>
     <string name="device_version">Version %1$s</string>
+    <string name="device_version_built">Version %1$s, built from source. Published updates can\'t replace it.</string>
     <!-- Connecting the phone -->
     <string name="device_unpaired_title">No agent uses this phone</string>
     <string name="device_unpaired_body">Connect it to a sandbox, and the agent there gets what you turn on here, and nothing else.</string>

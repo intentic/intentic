@@ -2,11 +2,19 @@ package dev.intentic.device.update
 
 import org.json.JSONException
 import org.json.JSONObject
+import java.security.MessageDigest
 
 /** A release as its manifest (`intentic-device.json`, `intentic.json`) says it: the version, where its APK is, and the APK's SHA-256. */
 data class Release(val version: String, val url: String, val sha256: String)
 
 object UpdateManifest {
+    /** The SHA-256 of the certificate every published APK is signed with, as intentic.dev's assetlinks.json says it. */
+    const val SIGNER = "EF:0C:A1:44:E2:A0:F0:99:49:75:0E:1D:5C:DB:8A:47:E5:1E:24:4E:D8:4D:85:0F:C8:32:A1:3A:4D:98:63:BF"
+
+    /** Whether a published APK can replace an app signed with [certificate]. One that cannot be read is left for Android to judge. */
+    fun replaces(certificate: ByteArray?): Boolean =
+        certificate == null || MessageDigest.getInstance("SHA-256").digest(certificate).joinToString(":") { "%02X".format(it) } == SIGNER
+
     /** The release the manifest names, or null when it is not a manifest this app can trust: no version, a url that is not https, a digest that is not 64 hex characters. */
     fun parse(text: String): Release? =
         try {

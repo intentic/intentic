@@ -542,7 +542,8 @@ class MainActivity : LookActivity() {
     }
 
     private fun about() {
-        val updates = Graph.host.control.updates
+        val updater = Graph.host.control.updates
+        val updates = updater?.takeIf { it.possible() }
         val newer = updates?.available()
         val status = updates?.status()
         part("about", listOf(newer, status)) { into ->
@@ -554,7 +555,8 @@ class MainActivity : LookActivity() {
                 }
                 into.addView(ui.group(listOf(row)), below(0).apply { topMargin = ui.dp(12) })
             }
-            into.addView(ui.note(getString(R.string.device_version, Graph.host.version)))
+            val version = if (updater != null && updates == null) R.string.device_version_built else R.string.device_version
+            into.addView(ui.note(getString(version, Graph.host.version)))
         }
     }
 

@@ -20,6 +20,7 @@ import dev.intentic.device.Graph
 import dev.intentic.device.R
 import dev.intentic.device.Updates
 import dev.intentic.device.link.OkHttpSockets
+import dev.intentic.device.platform.Signer
 import dev.intentic.device.ui.MainActivity
 import okhttp3.Request
 import java.io.File
@@ -72,6 +73,10 @@ object DirectUpdater : Updates {
         )
     }
 
+    private val replaceable by lazy { UpdateManifest.replaces(Signer.certificate(app)) }
+
+    override fun possible(): Boolean = replaceable
+
     override fun status(): String? = line
 
     override fun available(): String? = release?.version
@@ -95,6 +100,10 @@ object DirectUpdater : Updates {
 
     /** The daily job's check, on the job's own thread. Posts a notification when something newer is there. */
     fun checkNow(announce: Boolean) {
+        if (!possible()) {
+            line = null
+            return
+        }
         try {
             val address = Graph.host.updateManifest ?: return
             val manifest = http.newCall(Request.Builder().url(address).build()).execute().use { response ->

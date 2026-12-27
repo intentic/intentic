@@ -113,6 +113,7 @@
     <string name="device_stays_paired">Ten telefon pozostaje połączony</string>
     <string name="device_updates_check">Sprawdź aktualizacje</string>
     <string name="device_version">Wersja %1$s</string>
+    <string name="device_version_built">Wersja %1$s, zbudowana ze źródeł. Opublikowane aktualizacje nie mogą jej zastąpić.</string>
     <string name="device_unpaired_title">Żaden agent nie używa tego telefonu</string>
     <string name="device_unpaired_body">Połącz go z sandboxem, a tamtejszy agent dostanie to, co tu włączysz, i nic więcej.</string>
     <string name="device_connect_phone">Połącz ten telefon</string>

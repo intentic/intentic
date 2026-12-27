@@ -15,6 +15,7 @@ Intentic Device, the Android app that lets your sandbox's agent work on your pho
 - Without Android's own sharing approved, a viewer gets the touch service's stills, a few a second. `play` has no such service, so there it waits for the approval.
 - A managed phone's user cannot pause the agent, and is told so before accepting.
 - Releases are signed with one key that must never change, or installed apps cannot update. Its fingerprint is in [assetlinks.json](../../_site/site/public/.well-known/assetlinks.json), which pairing links rely on.
+- A copy built from source is signed with another key, so it says so instead of offering updates. The updater knows the release key from `UpdateManifest.SIGNER`.
 - Library resources are named `device_…` so they never shadow the chat app's.
 - A Gradle project outside the pnpm workspace, with no wrapper jar: use `scripts/gradle.sh`.
 - What still needs a real phone to check is in the [device checklist](../../docs/ops/phone-rules-device-test.md).

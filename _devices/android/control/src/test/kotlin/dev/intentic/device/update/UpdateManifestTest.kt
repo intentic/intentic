@@ -1,10 +1,12 @@
 package dev.intentic.device.update
 
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** The `direct` build's updater only reads, compares and verifies; these are the parts that run without a phone. */
 class UpdateManifestTest {
@@ -27,6 +29,22 @@ class UpdateManifestTest {
         assertNull(UpdateManifest.parse("""{"url":"https://x/y.apk","sha256":"$digest"}"""))
         assertNull(UpdateManifest.parse("""{"version":"","url":"https://x/y.apk","sha256":"$digest"}"""))
         assertNull(UpdateManifest.parse("""{"version":1,"url":"https://x/y.apk","sha256":"$digest"}"""))
+    }
+
+    @Test
+    fun `a copy signed with another key is not replaced by a release`() {
+        assertFalse(UpdateManifest.replaces("a debug certificate".toByteArray()))
+        assertTrue(UpdateManifest.replaces(null))
+    }
+
+    @Test
+    fun `the key releases are signed with is the one intentic dev vouches for`() {
+        val apps = JSONArray(File(System.getProperty("intentic.assetlinks")!!).readText())
+        val prints = (0 until apps.length()).associate { index ->
+            val target = apps.getJSONObject(index).getJSONObject("target")
+            target.getString("package_name") to target.getJSONArray("sha256_cert_fingerprints").getString(0)
+        }
+        assertEquals(mapOf("dev.intentic.device" to UpdateManifest.SIGNER, "dev.intentic.app" to UpdateManifest.SIGNER), prints)
     }
 
     @Test
