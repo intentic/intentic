@@ -12,7 +12,8 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - The build stops when the kernel did not take an option from [kernel/base.config](kernel/base.config).
 - An image built with `OS_HARNESS=1` has a root shell on a virtual port. Never publish one.
 - Names in `base/` are global: two functions with the same name in different files do not compile.
-- Nothing is published. It is proven on one real PC, a laptop with a security chip and two graphics chips. No release key exists yet, and releases are signed with RSA alone. A post-quantum signature has to be settled before the first key is made.
+- Nothing is published. It is proven on one real PC, a laptop with a security chip and two graphics chips.
+- A release is signed twice, with RSA and with `hsig-root/1` ([pq-suite](../../_shared/pq-suite)), and a machine asks for both. The public keys are in [keys](keys), and an image takes releases only when built with them: `OS_RELEASE_CERT=keys/release.x509.bin OS_RELEASE_SLH_KEY=keys/release.slh.pub.bin`. The private ones are the secrets `OS_RELEASE_SIGNING_KEY` (RSA) and `OS_RELEASE_PQ_SIGNING_SEED`. New keys reach a machine only in a release signed with these, so losing them ends updates.
 - No NVIDIA driver, Bluetooth, microphone for sandboxes, brightness control or SSH server.
 
 ## Build and test

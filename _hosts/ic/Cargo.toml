@@ -35,7 +35,7 @@ blake2 = { version = "0.10", default-features = false }
 # hkem/1 (X25519 + ML-KEM-1024) for a move's handshake (sandbox/device_move/wire.rs),
 # the same bytes the TypeScript suites make. On the aws-lc-rs above, so it adds no crate; by path, so every build of ic
 # needs the repository's `_shared/pq-suite` beside `_hosts/ic` (each one builds from a whole checkout).
-pq-suite = { path = "../../_shared/pq-suite" }
+pq-suite = { path = "../../_shared/pq-suite", features = ["root"] }
 tempfile = "3"
 # The time-limited capture the desktop app shares with this binary (bounded/src/lib.rs says why there is one).
 intentic-bounded = { path = "bounded" }

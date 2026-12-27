@@ -247,6 +247,14 @@ enum OsCommand {
         #[arg(long, value_name = "SECONDS", default_value_t = 600)]
         wait: u64,
     },
+    /// Whether a release of the system carries the post-quantum signature of the key in this image. Exit 0 when it does
+    /// (the system asks this before it stages one)
+    Signed {
+        /// The release's release.json
+        note: std::path::PathBuf,
+        /// Its release.slh.sig
+        signature: std::path::PathBuf,
+    },
     /// Pair with a setup code on the console, or on the LAN page when pairOnLan is enabled
     Pair {
         /// The port the local page is served on (when 80 cannot be had, 8080 is tried)
@@ -2499,6 +2507,7 @@ fn run_os(command: OsCommand) -> util::Result<()> {
         OsCommand::Shutdown { no_resume } => resumed(no_resume, os::reboot::shutdown),
         OsCommand::Record => os::reboot::record(),
         OsCommand::Health { wait } => os::health::run(wait),
+        OsCommand::Signed { note, signature } => os::base::signed(&note, &signature),
         OsCommand::Pair {
             port,
             no_lan,
@@ -3424,6 +3433,10 @@ mod tests {
         assert!(matches!(
             os(&["health", "--wait", "30"]),
             OsCommand::Health { wait: 30 }
+        ));
+        assert!(matches!(
+            os(&["signed", "release.json", "release.slh.sig"]),
+            OsCommand::Signed { .. }
         ));
         assert!(matches!(
             os(&["pair"]),

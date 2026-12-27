@@ -2,8 +2,8 @@
 """The whole system, end to end, in virtual machines: system.py <work folder> <images> [test ...]
 
 <images> holds folders assemble.sh made with OS_HARNESS=1: `one`, and for the update tests `two` (newer), `bad` (newer
-still, its engine cannot start) and `dead` (newer still, its kernel looks for a root nobody has). Each needs a release.sig
-except `one`. See make-images.sh.
+still, its engine cannot start) and `dead` (newer still, its kernel looks for a root nobody has). Each needs its two
+signatures except `one`. See make-images.sh.
 """
 import functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, threading, time
 
@@ -1060,7 +1060,7 @@ class Files(http.server.SimpleHTTPRequestHandler):
 
 def fetch(vm, name):
     vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
-    vm.run(f"rm -rf /var/tmp/r; mkdir -p /var/tmp/r; cd /var/tmp/r; for f in release.json release.sig root.img kernel.efi; do wget -q {served()}/{name}/$f; done", 120)
+    vm.run(f"rm -rf /var/tmp/r; mkdir -p /var/tmp/r; cd /var/tmp/r; for f in release.json release.sig release.slh.sig root.img kernel.efi; do wget -q {served()}/{name}/$f; done", 120)
 
 
 def version(vm):
@@ -1079,6 +1079,9 @@ def test_update():
             "a changed kernel": "echo x >> kernel.efi",
             "a changed system": "printf x | dd of=root.img bs=1 seek=5000000 conv=notrunc",
             "no signature": "rm release.sig",
+            "one signature": "rm release.slh.sig",
+            "a changed Ed25519 half": "printf xx | dd of=release.slh.sig bs=1 seek=9 conv=notrunc",
+            "a changed SLH-DSA half": "printf xx | dd of=release.slh.sig bs=1 seek=20000 conv=notrunc",
         }.items():
             vm.run(f"rm -rf /var/tmp/b; cp -r /var/tmp/r /var/tmp/b; cd /var/tmp/b; {break_it}", 60)
             said = vm.os("stage", "/var/tmp/b", timeout=60, check=False)

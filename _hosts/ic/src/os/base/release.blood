@@ -129,7 +129,7 @@ priv fn staged(channel: str) needs { ic.Machine, ic.ui.Screen } fails { ic.Fail 
     ic.os.write_atomic(offer_file(ic.os.Paths.here()), found.text)?
 }
 
-/// The four files of a release in `folder`, and the base told to take them.
+/// The files of a release in `folder`, and the base told to take them.
 priv fn handed_over(from: ic.os.base.feed.Feed, found: Newest, channel: str, status: base.StatusReply, folder: str)
     needs { ic.Machine, ic.ui.Screen } fails { ic.Fail }
 {
@@ -137,6 +137,7 @@ priv fn handed_over(from: ic.os.base.feed.Feed, found: Newest, channel: str, sta
     let bytes = found.offer.rootBytes
     put("$folder/release.json", found.text)?
     put("$folder/release.sig", from.small("$channel.sig")?)?
+    put("$folder/release.slh.sig", from.small("$channel.slh.sig")?)?
     from.kernel(version, "$folder/kernel.efi")?
     let running = ic.os.base.feed.Running { image: status.image.clone(), blocks: status.blocks }
     let kept = from.image(version, "$folder/root.img", bytes, running)?

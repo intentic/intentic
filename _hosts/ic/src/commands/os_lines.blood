@@ -97,6 +97,13 @@ priv fn os_spec() -> ic.cli.Spec {
                 How long to wait for everything to answer, in seconds
                 """).called("SECONDS").of(.Unsigned { lo: 0, hi: std.u64.MAX }).or("600"),
         ]),
+        ic.cli.command("signed", """
+            Whether a release of the system carries the post-quantum signature of the key in this image. Exit 0 when it
+            does (the system asks this before it stages one)
+            """, [
+            ic.cli.operand("note", "The release's release.json").must(),
+            ic.cli.operand("signature", "Its release.slh.sig").must(),
+        ]),
         ic.cli.command("pair", """
             Pair with a setup code on the console, or on the LAN page when pairOnLan is enabled
             """, [

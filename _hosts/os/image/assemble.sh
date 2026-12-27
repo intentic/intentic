@@ -11,7 +11,8 @@
 # OS_EDITION, OS_VERSION, OS_CHANNEL, OS_REPOSITORY
 # DESKTOP, DESKTOP_PATHS   with OS_EDITION=desktop, its programs and the list of everything they need (../nix/desktop.nix)
 # OS_SIGN_KEY, OS_SIGN_CERT  sign the kernel for Secure Boot; left out, it is unsigned
-# OS_RELEASE_CERT          the certificate (DER) a newer release has to be signed for; left out, none is accepted
+# OS_RELEASE_CERT, OS_RELEASE_SLH_KEY  what a newer release has to be signed for: the certificate (DER) of an RSA key and
+#                          the 96 bytes of an hsig-root/1 one; left out, none is accepted
 # OS_HARNESS=1             put the test harness's root shell in it (../test/vm.py); DROPBEAR, for one reached over a network
 # OS_EXTRA_CMDLINE         more kernel options, for a development image; the default is a quiet start
 #
@@ -44,7 +45,12 @@ if [ "${OS_EDITION:-server}" = desktop ]; then
   # Where `ic os keyboard` reads the layouts.
   mkdir -p "$root/usr/share/X11"; ln -s ../../lib/os/programs/xkb "$root/usr/share/X11/xkb"
 fi
-[ -z "${OS_RELEASE_CERT:-}" ] || install -m 0644 "$OS_RELEASE_CERT" "$root/usr/lib/os/release.x509"
+if [ -n "${OS_RELEASE_CERT:-}" ]; then
+  # Never one without the other: a machine started with this image asks for both of everything that follows it.
+  [ "$(stat -c %s "${OS_RELEASE_SLH_KEY:?goes with OS_RELEASE_CERT}")" = 96 ]
+  install -m 0644 "$OS_RELEASE_CERT" "$root/usr/lib/os/release.x509"
+  install -m 0644 "$OS_RELEASE_SLH_KEY" "$root/usr/lib/os/release.slh.pub"
+fi
 install -m 0755 "$BASE" "$root/usr/bin/os"
 ln -s os "$root/usr/bin/modprobe"
 ln -s os "$root/usr/bin/init"

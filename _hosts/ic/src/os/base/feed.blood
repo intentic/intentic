@@ -1,8 +1,8 @@
-/// WHERE RELEASES COME FROM. A release is four files under `release.json`'s `repository`, a URL: `<channel>.json` (what it
-/// is and the hash of every block, signed), `<channel>.sig`, and `<version>/root.img` and `<version>/kernel.efi`. Nothing
-/// here is trusted by the base, which checks the signature and every block again, so a download that went wrong costs time
-/// and nothing else. What a stranger sends is bounded all the same: it is written to this machine's disk before anybody
-/// has checked it.
+/// WHERE RELEASES COME FROM. A release is five files under `release.json`'s `repository`, a URL: `<channel>.json` (what
+/// it is and the hash of every block), its two signatures `<channel>.sig` and `<channel>.slh.sig`, and
+/// `<version>/root.img` and `<version>/kernel.efi`. Nothing here is trusted by the base, which checks the signatures
+/// and every block again, so a download that went wrong costs time and nothing else. What a stranger sends is bounded
+/// all the same: it is written to this machine's disk before anybody has checked it.
 namespace ic.os.base.feed
 
 /// A file may take this long, and be silent for so long on the way.

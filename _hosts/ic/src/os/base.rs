@@ -15,9 +15,10 @@ use crate::util::{bail, Fail, Result};
 ask. A request is one line of JSON and so is its answer; there is no sudo and no command line in between.
 
 The base never goes to the network for a system: it checks and starts what it is handed. Fetching is here. A release is
-four files under `release.json`'s `repository`, a URL: `<channel>.json` (what it is and the hash of every block, signed),
-`<channel>.sig`, and `<version>/root.img` and `<version>/kernel.efi`. Nothing here is trusted by the base, which checks the
-signature and every block again, so a download that went wrong costs time and nothing else.
+five files under `release.json`'s `repository`, a URL: `<channel>.json` (what it is and the hash of every block), its two
+signatures `<channel>.sig` and `<channel>.slh.sig`, and `<version>/root.img` and `<version>/kernel.efi`. Nothing here is
+trusted by the base, which checks the signatures and every block again, so a download that went wrong costs time and
+nothing else.
 
 ONLY WHAT CHANGED IS DOWNLOADED. A system image carries a hash of each of its 4 KiB blocks (dm-verity's tree, at its
 end), and so does the image that runs. So the new tree is fetched first, under a hundredth of the image, and every
@@ -239,6 +240,29 @@ pub fn between(status: &Value, channel: &str, offer: Option<&Value>) -> Standing
     }
 }
 
+/// The key a release's second signature is made with, and what that says it is for: it is over `release.json`, byte for
+/// byte.
+const SIGNED_BY_TOO: &str = "/usr/lib/os/release.slh.pub";
+const RELEASE_DOMAIN: &str = "intentic-os-release";
+
+/// `ic os signed <note> <signature>`: whether the key in this image's root signed the note. The base has the kernel check
+/// the first signature, RSA's, and is linked with nothing that knows `hsig-root/1`; ic is, and lies in the same verified
+/// root. So before it stages a release the base runs this on the bytes it read, and takes the release only when it ends
+/// with 0.
+pub fn signed(note: &Path, signature: &Path) -> Result<()> {
+    let whole = |path: &Path| {
+        std::fs::read(path).map_err(|err| Fail(format!("could not read {}: {err}", path.display())))
+    };
+    let key = whole(&Paths::here().at(SIGNED_BY_TOO))?;
+    if !pq_suite::hsig_root::verify(RELEASE_DOMAIN, &whole(note)?, &whole(signature)?, &key) {
+        bail!(
+            "the release does not carry the {} signature of the key this system was made with.",
+            pq_suite::hsig_root::SUITE
+        );
+    }
+    Ok(())
+}
+
 /// Asks the channel for its newest release and remembers the answer.
 pub fn look(channel: Option<&str>) -> Result<Value> {
     let channel = channel.map(str::to_string).unwrap_or_else(followed);
@@ -268,6 +292,10 @@ pub fn stage(channel: Option<&str>) -> Result<bool> {
         std::fs::write(
             folder.join("release.sig"),
             feed.small(&format!("{name}.sig"))?,
+        )?;
+        std::fs::write(
+            folder.join("release.slh.sig"),
+            feed.small(&format!("{name}.slh.sig"))?,
         )?;
         let version = offer["release"]["version"].as_str().unwrap_or_default();
         if !super::update::valid_channel(version) {

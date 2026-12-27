@@ -24,7 +24,7 @@ pub mod screen;
 pub mod lock;
 
 #[cfg(unix)]
-mod base;
+pub mod base;
 #[cfg(unix)]
 pub mod clock;
 #[cfg(unix)]

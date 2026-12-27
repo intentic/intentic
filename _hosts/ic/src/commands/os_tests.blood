@@ -63,6 +63,7 @@ test "os verbs parse as their callers spell them" {
             ("record", .Record),
             ("health", .Health { wait: 600 }),
             ("health --wait 30", .Health { wait: 30 }),
+            ("signed release.json release.slh.sig", .Signed { note: "release.json", signature: "release.slh.sig" }),
             ("pair", .Pair { port: 80, no_lan: false, no_console: false }),
             ("pair --port 8080 --no-lan --no-console", .Pair { port: 8080, no_lan: true, no_console: true }),
         ]) == ""

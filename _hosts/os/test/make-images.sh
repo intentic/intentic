@@ -1,7 +1,7 @@
 #!/bin/bash
 # The images system.py wants, out of parts already built: make-images.sh <out dir> ["one two bad dead now"]. Takes what
 # ../image/assemble.sh takes. One after the other: they link their kernels in the same folder.
-# Their releases are signed with a key made here, which only these images accept.
+# Their releases are signed with keys made here, which only these images accept.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd)
@@ -9,6 +9,17 @@ export OS_HARNESS=1 OS_ZSTD_LEVEL=${OS_ZSTD_LEVEL:-1} OS_EXTRA_CMDLINE=${OS_EXTR
 [ -f "$out/key.pem" ] || openssl req -x509 -newkey rsa:4096 -nodes -sha256 -days 30 -subj "/CN=test release" -keyout "$out/key.pem" -out "$out/cert.pem" 2> /dev/null
 openssl x509 -in "$out/cert.pem" -outform DER -out "$out/cert.der"
 export OS_RELEASE_CERT=$out/cert.der
+# The hsig-root/1 key is two, and so are its signatures: Ed25519's bytes, then SLH-DSA's (_shared/pq-suite).
+for kind in ed25519 slh-dsa-sha2-256s; do [ -f "$out/key-$kind.pem" ] || openssl genpkey -algorithm $kind -out "$out/key-$kind.pem"; done
+public() { openssl pkey -in "$out/key-$1.pem" -pubout -outform DER | tail -c "$2"; }
+{ public ed25519 32; public slh-dsa-sha2-256s 64; } > "$out/release.slh.pub"
+export OS_RELEASE_SLH_KEY=$out/release.slh.pub
+sign() { # folder
+  openssl dgst -sha256 -sign "$out/key.pem" -out "$1/release.sig" "$1/release.json"
+  { echo "intentic-sig/1 intentic-os-release"; cat "$1/release.json"; } > "$1/signed"
+  for kind in ed25519 slh-dsa-sha2-256s; do openssl pkeyutl -sign -rawin -inkey "$out/key-$kind.pem" -in "$1/signed"; done > "$1/release.slh.sig"
+  rm "$1/signed"
+}
 # The kernels are signed for the firmware too, with a key of 2048 bits because no other is sure to be read, and there is a
 # firmware's memory that trusts this key and no other.
 [ -f "$out/boot.pem" ] || openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 30 -subj "/CN=test start" -keyout "$out/boot.pem" -out "$out/boot.crt" 2> /dev/null
@@ -21,7 +32,7 @@ cp -f "$WPA_CLI" "$out/tools/wpa_cli"
 export OS_REPOSITORY=http://10.0.2.2:18780
 make() { # name version parts
   OS_VERSION=$2 PARTS=$3 "$here/../image/assemble.sh" "$out/$1"
-  openssl dgst -sha256 -sign "$out/key.pem" -out "$out/$1/release.sig" "$out/$1/release.json"
+  sign "$out/$1"
 }
 # A channel as machines ask for it.
 channel() { # name image
@@ -46,5 +57,5 @@ case $want in *" dead "*)
   cp "$out/nowhere/kernel.efi" "$out/dead/kernel.efi"; rm -rf "$out/nowhere"
   sum=$(sha256sum "$out/dead/kernel.efi" | cut -d' ' -f1)
   sed -i "s/\"kernelSha256\":\"[0-9a-f]*\"/\"kernelSha256\":\"$sum\"/" "$out/dead/release.json"
-  openssl dgst -sha256 -sign "$out/key.pem" -out "$out/dead/release.sig" "$out/dead/release.json" ;;
+  sign "$out/dead" ;;
 esac

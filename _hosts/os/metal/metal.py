@@ -482,7 +482,7 @@ def cmd_update(pc, a):
     say(f"sending {version} beside {before}")
     to = "/var/tmp/metal-update"
     pc.run(f"mkdir -p {to}")
-    for f in ("release.json", "release.sig", "kernel.efi", "root.img"):
+    for f in ("release.json", "release.sig", "release.slh.sig", "kernel.efi", "root.img"):
         if not (folder / f).exists():
             raise Wrong(f"{folder} has no {f}: a release is signed (test/make-images.sh)")
         carry(pc, folder / f, f"{to}/{f}")

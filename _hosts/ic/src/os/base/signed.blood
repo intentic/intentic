@@ -1,0 +1,19 @@
+/// A RELEASE'S SECOND SIGNATURE, checked for the base. It has the kernel check the first, RSA's, and is linked with nothing
+/// that knows `hsig-root/1`; ic is, and lies in the same verified root. So before it stages a release the base runs
+/// `ic os signed` on the bytes it read, and takes the release only when this ends with 0.
+namespace ic.os.base.signed
+
+/// What the signature says it is for. It is over `release.json`, byte for byte.
+const DOMAIN: str = "intentic-os-release"
+
+/// `ic os signed <note> <signature>`: whether the key in this image's root signed the note.
+pub fn run(note: str, signature: str) needs { awslc.Native, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let key = whole(ic.os.Paths.here().at(base.SIGNED_BY_TOO))?
+    if !pq_suite.hsig_root.verify(DOMAIN, whole(note)?, whole(signature)?, key) {
+        fail ic.Fail { said: "the release does not carry the ${pq_suite.hsig_root.SUITE} signature of the key this system was made with." }
+    }
+}
+
+priv fn whole(path: str) -> Vec<u8> needs { std.sys.Fs } fails { ic.Fail } {
+    try { std.sys.Fs.read(path)? } catch { e => fail ic.Fail { said: "could not read $path: ${bounded.words(e.kind)}" } }
+}

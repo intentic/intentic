@@ -6,11 +6,11 @@
 #
 # OS_WORK        where the kernel is unpacked and built, kept between runs (default: ~/.cache/intentic-os)
 # IC             the static `ic` program (_tools/scripts/build/build-ic.sh linux-x64); without it the image is a machine
-#                that runs containers and knows nothing of sandboxes
+#                that runs containers, knows nothing of sandboxes and takes no newer release
 # OS_APP         the desktop app's .deb for the desktop edition (default: the newest release, fetched at every build)
 # OS_NO_FIRMWARE=1  leave the firmware out: a small image for virtual machines
 # and what image/assemble.sh takes: OS_EDITION (server or desktop), OS_VERSION, OS_CHANNEL, OS_REPOSITORY, OS_SIGN_KEY, OS_SIGN_CERT,
-# OS_RELEASE_CERT, OS_HARNESS, OS_EXTRA_CMDLINE
+# OS_RELEASE_CERT, OS_RELEASE_SLH_KEY, OS_HARNESS, OS_EXTRA_CMDLINE
 #
 # OS_ONLY=inputs stops when the kernel and the base are built and leaves their places in $OS_WORK/inputs, a file to
 # source, for test/make-images.sh.

@@ -17,6 +17,7 @@ pub enum Os {
     Shutdown { no_resume: bool },
     Record,
     Health { wait: u64 },
+    Signed { note: str, signature: str },
     Pair { port: u16, no_lan: bool, no_console: bool },
     Network(OsNetwork),
     Sound(OsSound),
@@ -52,6 +53,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "shutdown" => .Shutdown { no_resume: m.on("no_resume") },
         "record" => .Record,
         "health" => .Health { wait: m.count("wait") ?? 0 },
+        "signed" => .Signed { note: m.must("note"), signature: m.must("signature") },
         "pair" => .Pair {
             port: (m.number("port") ?? 0).to_u16(),
             no_lan: m.on("no_lan"),

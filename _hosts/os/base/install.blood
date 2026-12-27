@@ -7,7 +7,10 @@
 namespace base
 
 const INSTALLING: str = "/run/os/installing"
+/// The two keys every release is signed with: an RSA one, as its certificate, and an `hsig-root/1` one (Ed25519 and
+/// SLH-DSA, `_shared/pq-suite`), which holds when a quantum computer has broken RSA.
 const SIGNED_BY: str = "/usr/lib/os/release.x509"
+pub const SIGNED_BY_TOO: str = "/usr/lib/os/release.slh.pub"
 
 /// Why something was not done, for whoever asked.
 pub struct No { pub why: str }
@@ -167,9 +170,9 @@ pub fn new_uuid() -> str needs { Kernel } {
 @derive(std.Json) pub struct Offer { pub release: Release, pub rootHash: str, pub rootBytes: u64, pub kernelSha256: str }
 
 /// Puts a downloaded release into the spare slot and has the firmware try it once. The folder holds
-/// `release.json`, its signature `release.sig`, `root.img` and `kernel.efi`.
+/// `release.json`, its signatures `release.sig` and `release.slh.sig`, `root.img` and `kernel.efi`.
 ///
-/// Nothing in the folder is believed before it is checked: the note by the key in this system's own root,
+/// Nothing in the folder is believed before it is checked: the note by the keys in this system's own root,
 /// the kernel by its sum in the note, and every block of the root by the hash in the note, read back from
 /// the slot.
 pub fn stage(folder: str) -> Option<str> needs { Kernel } {
@@ -177,7 +180,8 @@ pub fn stage(folder: str) -> Option<str> needs { Kernel } {
     if slice_on(root.disk, PART_DATA).is_none() { return .Some("this system is not installed") }
     let text = read_file("$folder/release.json") catch { std.os.Errno { .. } => return .Some("there is no release in $folder") }
     let sig = read_file("$folder/release.sig") catch { std.os.Errno { .. } => return .Some("the release is not signed") }
-    if !signed(text.view_of(), sig.view_of()) { return .Some("the release is not signed by Intentic") }
+    let sig_too = read_file("$folder/release.slh.sig") catch { std.os.Errno { .. } => return .Some("the release has only one of its two signatures") }
+    if !signed(text.view_of(), sig.view_of()) || !signed_too(text.view_of(), sig_too.view_of()) { return .Some("the release is not signed by Intentic") }
     let offer = std.json.decode<Offer>(text.to_str() ?? "") catch { std.json.Bad { .. } => return .Some("the release cannot be read") }
     let here = release()
     if offer.release.edition != here.edition { return .Some("that is the ${offer.release.edition} edition and this is the ${here.edition} one") }
@@ -254,4 +258,33 @@ priv fn signed(text: [u8], sig: [u8]) -> bool needs { Kernel } {
     let ok = (try Kernel.verify(250, 28, p, "enc=pkcs1 hash=sha256\0", digest, sig)).is_ok()
     let _ = Kernel.w6(250, 3, key.to_u64(), 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
     ok
+}
+
+/// Whether `sig` is this text signed by the other key. The suite's arithmetic is AWS-LC's, which this program is not
+/// linked with, so `ic` is asked, out of the same verified root; without it no release is taken. It gets the bytes that
+/// were read here and not the folder, which is the owner's: a file there could be another one by the time `ic` looks.
+priv fn signed_too(text: [u8], sig: [u8]) -> bool needs { Kernel } {
+    let code: Result<u64, std.os.Errno> = try {
+        let note = handed("release", text)?
+        defer close(note)
+        let seal = handed("signature", sig)?
+        defer close(seal)
+        let f = fork_into(-1, 0)?
+        if f.pid == 0 {
+            let _ = try exec("/usr/bin/ic", ["ic", "os", "signed", "/proc/self/fd/$note", "/proc/self/fd/$seal"], foreign_environment())
+            exit(127)
+        }
+        defer close(f.pidfd)
+        exit_code(wait_for(f.pid))
+    }
+    code == .Ok(0)
+}
+
+/// These bytes as a descriptor that a program we start still has.
+priv fn handed(name: str, bytes: [u8]) -> i32 needs { Kernel } fails { std.os.Errno } {
+    let fd = memfd(name)?
+    errdefer close(fd)
+    write_all(fd, bytes)?
+    dup_to(fd, fd)?
+    fd
 }

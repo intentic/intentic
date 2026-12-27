@@ -56,6 +56,7 @@ fn puts(channel: str, runs: [u8]) -> str needs { awslc.Native, fetch.StubControl
     let note = "${std.json.encode(offered("1.1", "bb", image.len()))} \n"
     fetch.Http.Stub.on(.Get, "$FEED/$channel.json", body(note))
     fetch.Http.Stub.on(.Get, "$FEED/$channel.sig", body("signed"))
+    fetch.Http.Stub.on(.Get, "$FEED/$channel.slh.sig", body("signed too"))
     fetch.Http.Stub.on(.Get, "$FEED/1.1/kernel.efi", body("kernel"))
     let tree = image[runs.len() * BLOCK..].to_vec()
     fetch.Http.Stub.on(.Get, "$FEED/1.1/root.img", fetch.Canned { status: 206, body: tree })
