@@ -1106,6 +1106,8 @@ jobs:
             [ "$attempt" -lt 3 ] || exit 1
             sleep "$((attempt * 15))"
           done
+      # The demo is served from source; only the script's own process reads a build, the constants the site's words import.
+      - run: pnpm turbo run build --filter=@intentic/constants --output-logs=errors-only
       # Ends non-zero when a page could not be photographed; the step after it still commits the rest.
       - name: Take the pictures
         run: pnpm --filter @intentic/site shots
