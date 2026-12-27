@@ -4305,7 +4305,8 @@
             "toMessage": "Ajouter au message",
             "toMessageHint": "Va dans la zone de message, à toi de l'envoyer",
             "doWith": "Fais aussi ceci :\n{items}",
-            "leaveOut": "Pas utile :\n{items}"
+            "leaveOut": "Pas utile :\n{items}",
+            "allAnswered": "Tout est répondu"
         },
         "chatLeftRunning": {
             "atPrompt": "En attente d’une saisie depuis {elapsed} · {program}",
@@ -4976,8 +4977,16 @@
             "notSharedAria": "{model}, non partagé avec vous"
         },
         "composerStrips": {
-            "more": "{count} de plus",
-            "less": "Afficher moins"
+            "name": {
+                "edit": "Le message en cours de modification",
+                "unsent": "Votre message est revenu",
+                "command": "Résultat de la commande",
+                "gate": "Si ce chat peut envoyer",
+                "fresh": "Nouveau chat",
+                "queue": "Messages en attente",
+                "fleet": "Une autre machine a de la place",
+                "status": "État de l’agent"
+            }
         },
         "composerMore": {
             "howMuchMayDo": "Ce qu'il peut faire avant de demander.",
@@ -5414,7 +5423,6 @@
             "waitingOnOthers": "En attente d’une personne qui lance des agents",
             "showInChat": "Afficher dans le chat",
             "fold": "Replier",
-            "unfold": "Déplier",
             "show": "Afficher",
             "showIt": "Afficher",
             "fetching": "Récupération…",
@@ -6401,6 +6409,12 @@
             "keep": "Garder en brouillon",
             "kept": "Gardé en brouillon",
             "discarded": "Brouillon supprimé"
+        },
+        "dock": {
+            "all": "Tout afficher",
+            "instead": "Envoyer plutôt comme message",
+            "ownWords": "Ou répondez avec vos mots…",
+            "enterAnswers": "Entrée répond · Échap pour un message"
         }
     },
     "common": {

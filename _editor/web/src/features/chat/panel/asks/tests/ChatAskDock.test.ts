@@ -11,8 +11,9 @@ import { provided } from "../../../../../testing/inSetup";
 import { mounting } from "../../../../../testing/mounting";
 import type { NeedReach } from "../../../../needs/needReach";
 
-// The asks in the dock above the composer: a line each in the order asked, the open one answered in place, a plan's
-// answers at the end of its line. The cards themselves are their own suites'; here each stands in as one answer.
+// The asks in the dock above the composer: ONE at a time, answered in place, the others behind its count. A short
+// question's options and a plan's answers are on the line; a longer card is drawn whole. The cards themselves are their
+// own suites'; here each stands in as one answer.
 
 const retryHydrate = jest.fn();
 jest.doMock("../../../../../models/conversations/run/useChat-sessions", () => ({ ...sessionsOriginal, retryHydrate }));
@@ -73,6 +74,14 @@ const QUESTION: ChatMessage = {
         status: `pending`,
     },
 };
+/** The same question with a word on what its option means: read before it is picked, so it is a card. */
+const EXPLAINED: ChatMessage = {
+    ...QUESTION,
+    question: {
+        ...QUESTION.question!,
+        questions: [{ ...QUESTION.question!.questions[0]!, options: [{ label: `MIT`, description: `Anyone may sell it.` }] }],
+    },
+};
 const RUN = permission(2, `r1`, `Run a command`);
 const PLAN: ChatMessage = { id: 2, role: `assistant`, text: ``, plan: { requestId: `d1`, text: `# Ship the importer\n\nSteps.`, status: `pending` } };
 
@@ -125,7 +134,7 @@ afterEach(() => {
 it(`opens the oldest ask and answers it in place, then follows the turn`, async () => {
     const { chat, dock, pin, lines, press } = await dockOver([RUN, QUESTION]);
     const reply = jest.spyOn(chat.requests, `reply`).mockResolvedValue(true);
-    expect(lines()).toEqual([`Answer r1`, `Question Which licence?`]);
+    expect(lines()).toEqual([`Answer r1`]);
     // Its card is drawn here, so the row it was asked in draws only a stub.
     expect(dock.holds(`card:r1`)).toBe(true);
     await press(`Answer r1`);
@@ -133,31 +142,50 @@ it(`opens the oldest ask and answers it in place, then follows the turn`, async 
     expect(pin).toHaveBeenCalledTimes(1);
 });
 
-it(`stands two asks and folds the rest behind the first of them, never the open one`, async () => {
-    const many = [RUN, QUESTION, ...[4, 5, 6].map((id) => permission(id, `r${id}`, `Edit file ${id}`))];
-    const { element, lines, press, dock, settle } = await dockOver(many);
-    const rest = () => element.querySelector(`[data-asks-rest]`)?.textContent?.replaceAll(/\s+/gu, ` `).trim();
-    expect(lines()).toEqual([`Answer r1`, `Question Which licence?`]);
-    expect(rest()).toMatch(/Permission\s*Edit file 4\s*\+2/u);
-    dock.pick(`card:r5`);
-    await settle();
-    expect(lines()).toEqual([`Permission Run a command`, `Question Which licence?`, `Answer r5`]);
-    expect(rest()).toMatch(/Edit file 4\s*\+1/u);
-    // Out, every ask stands in the order asked, the open one in its place.
-    await press(`Edit file 4`);
-    expect(lines()).toEqual([`Permission Run a command`, `Question Which licence?`, `Permission Edit file 4`, `Answer r5`, `Permission Edit file 6`]);
-    expect(rest()).toMatch(/Needs you\s*3/u);
+it(`answers a short question by its options, on the line`, async () => {
+    const { chat, lines, press } = await dockOver([QUESTION]);
+    const reply = jest.spyOn(chat.requests, `reply`).mockResolvedValue(true);
+    expect(lines()).toEqual([`Which licence? MIT`]);
+    await press(`MIT`);
+    expect(reply.mock.calls).toEqual([[`q1`, { kind: `question`, answers: { [`Which licence?`]: [`MIT`] } }]]);
+});
+
+it(`opens a question whose options have to be read as its card, and a short one's from its title`, async () => {
+    expect((await dockOver([EXPLAINED])).lines()).toEqual([`Answer q1`]);
+    const { lines, press } = await dockOver([QUESTION]);
+    await press(`Which licence?`);
+    expect(lines()).toEqual([`Answer q1`]);
+});
+
+it(`draws one ask however many wait, says which it is, and brings up the one pressed in the list`, async () => {
+    const { lines, element } = await dockOver([QUESTION, RUN, permission(4, `r4`, `Edit a file`)]);
+    expect(lines()).toEqual([`Which licence? 1/3 MIT`]);
+    const count = element.querySelector<HTMLElement>(`[data-dock-list]`)!;
+    // A panel closes over an anchor with no size, which is every element here.
+    jest.spyOn(count, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 24, 24));
+    count.click();
+    await nextTick();
+    const listed = [...document.querySelectorAll<HTMLElement>(`[data-asks-list] button`)];
+    expect(listed.map((row) => row.textContent?.replaceAll(/\s+/gu, ` `).trim())).toEqual([
+        `Which licence?`,
+        `PermissionRun a command`,
+        `PermissionEdit a file`,
+    ]);
+    listed[2]!.click();
+    await nextTick();
+    expect(lines()).toEqual([`Answer r4`]);
 });
 
 // The one picked, answered, gives way to the one after it rather than jumping back to the top.
-it(`opens the ask pressed, folding the other to its line, and moves on from it once answered`, async () => {
+it(`moves on to the ask after the one picked once it is answered`, async () => {
     const third = permission(4, `r2`, `Edit a file`);
-    const { chat, lines, press, settle } = await dockOver([RUN, QUESTION, third]);
-    await press(`Which licence?`);
-    expect(lines()).toEqual([`Permission Run a command`, `Answer q1`, `Permission Edit a file`]);
-    chat.transcript.adopt([RUN, { ...QUESTION, question: { ...QUESTION.question!, status: `answered` } }, third]);
+    const { chat, dock, lines, settle } = await dockOver([RUN, EXPLAINED, third]);
+    dock.pick(`card:q1`);
     await settle();
-    expect(lines()).toEqual([`Permission Run a command`, `Answer r2`]);
+    expect(lines()).toEqual([`Answer q1`]);
+    chat.transcript.adopt([RUN, { ...EXPLAINED, question: { ...EXPLAINED.question!, status: `answered` } }, third]);
+    await settle();
+    expect(lines()).toEqual([`Answer r2`]);
 });
 
 it(`stands on the agents list's word before the card is drawn, and asks for the card on Show it`, async () => {
@@ -168,12 +196,16 @@ it(`stands on the agents list's word before the card is drawn, and asks for the 
     expect((await dockOver([], { card: { status: `idle`, attention: NO_ATTENTION } })).lines()).toEqual([]);
 });
 
-it(`lists a child's ask after the chat's own, by the child this chat started`, async () => {
+it(`brings up a child's ask after the chat's own, by the child this chat started`, async () => {
     // SAFETY: the dock reads a child's id, title, standing and starter alone; the rest of a card is never touched here.
     fleet.value = [
         { id: `k1`, title: `Child k1`, status: `awaiting`, attention: { ...NO_ATTENTION, permission: true }, startedBy: `agent:c1` } as FleetAgent,
     ];
-    expect((await dockOver([RUN])).lines()).toEqual([`Answer r1`, `Permission Child k1 Open chat`]);
+    const { dock, lines, settle } = await dockOver([RUN]);
+    expect(lines()).toEqual([`Answer r1`]);
+    dock.pick(dock.asks.value[1]!.key);
+    await settle();
+    expect(lines()).toEqual([`Permission Child k1 2/2 Open chat`]);
 });
 
 // The store no longer holds it (pruned, or a transcript from another sandbox).
@@ -195,6 +227,22 @@ it(`draws a need from its row when the store has no live copy of it`, async () =
     dock.pick(`need:n1`);
     await settle();
     expect(element.textContent).toContain(`Add NPM_TOKEN for the publish step?`);
+});
+
+// The agent went on without a need's answer, so an older one does not hold the line over the card the turn is parked on.
+it(`stands what parks the turn before an older need`, async () => {
+    const need = NeedSchema.parse({
+        id: `n1`,
+        conversationId: `c1`,
+        title: `Add NPM_TOKEN?`,
+        status: `open`,
+        createdAt: 1,
+        updatedAt: 1,
+        subject: { kind: `secret`, name: `NPM_TOKEN`, where: `the publish step` },
+    });
+    const { dock, lines } = await dockOver([{ id: 1, role: `notice`, text: ``, need }, RUN]);
+    expect(dock.asks.value.map(({ source }) => source)).toEqual([`need`, `card`]);
+    expect(lines()).toEqual([`Answer r1`]);
 });
 
 // Its turn is over, so no stream tells this window: the need is what every window hears.
@@ -229,14 +277,14 @@ it(`reads a gate's card as it was answered in another window, and leaves the one
             ...told,
         });
     // `need-b` drawn again by a later turn is one line.
-    const { chat, lines, settle } = await dockOver([
+    const { chat, dock, lines, settle } = await dockOver([
         permission(1, `need-a`, `Run a command`),
         permission(2, `need-b`, `Run a command`),
         permission(3, `need-b`, `Run a command`),
     ]);
     gateAsks.value = [need(`need-a`), need(`need-b`)];
     await settle();
-    expect(lines()).toHaveLength(2);
+    expect(dock.asks.value).toHaveLength(2);
     gateAsks.value = [need(`need-a`, { status: `met`, answeredBy: `owner@corp.com` }), need(`need-b`)];
     await settle();
     expect(chat.transcript.messages.value[0]?.permission?.status).toBe(`allowed`);

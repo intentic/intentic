@@ -4305,7 +4305,8 @@
             "toMessage": "In die Nachricht",
             "toMessageHint": "Kommt ins Nachrichtenfeld, das Senden bleibt bei dir",
             "doWith": "Erledige auch das:\n{items}",
-            "leaveOut": "Nicht nötig:\n{items}"
+            "leaveOut": "Nicht nötig:\n{items}",
+            "allAnswered": "Alles beantwortet"
         },
         "chatLeftRunning": {
             "atPrompt": "Wartet seit {elapsed} auf Eingabe · {program}",
@@ -4976,8 +4977,16 @@
             "notSharedAria": "{model}, nicht mit dir geteilt"
         },
         "composerStrips": {
-            "more": "{count} weitere",
-            "less": "Weniger anzeigen"
+            "name": {
+                "edit": "Nachricht in Bearbeitung",
+                "unsent": "Nachricht kam zurück",
+                "command": "Ergebnis des Befehls",
+                "gate": "Kann dieser Chat senden",
+                "fresh": "Neuer Chat",
+                "queue": "Wartende Nachrichten",
+                "fleet": "Ein anderer Rechner hat Platz",
+                "status": "Agentenstatus"
+            }
         },
         "composerMore": {
             "howMuchMayDo": "Wie viel er tun darf, bevor er fragt.",
@@ -5414,7 +5423,6 @@
             "waitingOnOthers": "Wartet auf jemanden, der Agenten ausführt",
             "showInChat": "Im Chat zeigen",
             "fold": "Einklappen",
-            "unfold": "Ausklappen",
             "show": "Zeigen",
             "showIt": "Anzeigen",
             "fetching": "Wird geholt…",
@@ -6401,6 +6409,12 @@
             "keep": "Als Entwurf behalten",
             "kept": "Als Entwurf behalten",
             "discarded": "Entwurf verworfen"
+        },
+        "dock": {
+            "all": "Alle zeigen",
+            "instead": "Stattdessen als Nachricht senden",
+            "ownWords": "Oder in eigenen Worten antworten…",
+            "enterAnswers": "Eingabe antwortet · Esc für eine Nachricht"
         }
     },
     "common": {

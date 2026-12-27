@@ -1,8 +1,11 @@
+import type { IconName } from "@intentic/ui";
+
 // ONE STRIP OVER THE COMPOSER AT A TIME: the composerMore rule (../composerMore.ts: a control at its default waits in More)
 // carried to the strips that stack above the box. Up to a dozen of them could stand there at once (a gate, the dock, the
 // queue, an armed edit, a command's answer…), each its own card, and the box sank under them. Now the one that matters
-// most stands alone against the box; the rest wait behind a quiet "2 more" over it, which opens them all above it in the
-// same order, the least pressing furthest from the box.
+// most stands alone against the box, and each of the rest is a small icon that stands it instead: on the dock's own row of
+// icons where the dock stands (dockSeats.ts), else on a row over the strip that does. A quiet "2 more" opened them all at
+// once until 2026-12-27, which was the stack again.
 //
 // THE ORDER, most pressing first, by the question each strip answers for the reader at the box:
 //
@@ -18,7 +21,7 @@
 // | `fleet`   | Another machine with room for a new chat               | An offer                                                    |
 // | `status`  | What the runtime's extensions show while the turn runs  | A reading                                                   |
 //
-// What stands in the BOX's place is not a strip and is never folded: the subagent bar, a reader's read-only line, and the
+// What stands in the BOX's place is not a strip and never gives way: the subagent bar, a reader's read-only line, and the
 // account refusal or wait that replaces the whole footer (ChatPane).
 
 const STRIP_PRIORITY = [`edit`, `unsent`, `command`, `dock`, `gate`, `fresh`, `queue`, `fleet`, `status`] as const;
@@ -27,19 +30,37 @@ export type ComposerStrip = (typeof STRIP_PRIORITY)[number];
 /** Top to bottom on the page: the least pressing furthest from the box, so the one standing alone is always against it. */
 export const STRIP_SEATS: readonly ComposerStrip[] = STRIP_PRIORITY.toReversed();
 
-export interface StripsDrawn {
-    /** The strips drawn now: the most pressing one present, or all of them while the reader has opened the rest. */
-    readonly drawn: ReadonlySet<ComposerStrip>;
-    /** How many present strips wait behind the affordance; 0 draws none. */
-    readonly folded: number;
+/** The strip the reader brought up, and what stood and was asked over the box by then. */
+export interface StripPick {
+    readonly strip: ComposerStrip;
+    readonly beside: readonly ComposerStrip[];
+    readonly asked: readonly string[];
 }
 
-/** Which of the present strips are drawn: the first by priority alone, or every one once opened. */
-export const stripsDrawn = (present: Iterable<ComposerStrip>, open: boolean): StripsDrawn => {
+/**
+ * Which of the present strips is drawn: the reader's pick, while it is there and nothing more pressing than it has come
+ * since; else the first by priority. `news`: the dock asks something it did not when they picked.
+ */
+export const stripDrawn = (present: Iterable<ComposerStrip>, picked?: StripPick, news = false): ComposerStrip | undefined => {
     const here = new Set(present);
     const ranked = STRIP_PRIORITY.filter((strip) => here.has(strip));
-    if (open || ranked.length <= 1) {
-        return { drawn: new Set(ranked), folded: 0 };
+    if (picked !== undefined && here.has(picked.strip)) {
+        const over = ranked.slice(0, ranked.indexOf(picked.strip));
+        if (over.every((strip) => picked.beside.includes(strip) && !(strip === `dock` && news))) {
+            return picked.strip;
+        }
     }
-    return { drawn: new Set(ranked.slice(0, 1)), folded: ranked.length - 1 };
+    return ranked[0];
 };
+
+/** What each strip is as an icon; the dock's lines are icons of their own. */
+export const STRIP_ICONS = {
+    edit: `pencil`,
+    unsent: `undo`,
+    command: `terminal`,
+    gate: `exclamation-triangle`,
+    fresh: `user`,
+    queue: `clock`,
+    fleet: `server`,
+    status: `info-circle`,
+} as const satisfies Record<Exclude<ComposerStrip, "dock">, IconName>;

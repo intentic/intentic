@@ -4305,7 +4305,8 @@
             "toMessage": "Dodaj do wiadomości",
             "toMessageHint": "Trafi do pola wiadomości, wyślesz to sam",
             "doWith": "Zrób też to:\n{items}",
-            "leaveOut": "Niepotrzebne:\n{items}"
+            "leaveOut": "Niepotrzebne:\n{items}",
+            "allAnswered": "Na wszystko odpowiedziano"
         },
         "chatLeftRunning": {
             "atPrompt": "Czeka na odpowiedź od {elapsed} · {program}",
@@ -4976,8 +4977,16 @@
             "notSharedAria": "{model}, nieudostępniony Tobie"
         },
         "composerStrips": {
-            "more": "{count} więcej",
-            "less": "Pokaż mniej"
+            "name": {
+                "edit": "Edytowana wiadomość",
+                "unsent": "Wiadomość wróciła",
+                "command": "Wynik polecenia",
+                "gate": "Czy ten czat może wysyłać",
+                "fresh": "Nowy czat",
+                "queue": "Oczekujące wiadomości",
+                "fleet": "Inny komputer ma miejsce",
+                "status": "Stan agenta"
+            }
         },
         "composerMore": {
             "howMuchMayDo": "Ile może zrobić, zanim zapyta.",
@@ -5414,7 +5423,6 @@
             "waitingOnOthers": "Czeka na kogoś, kto uruchamia agentów",
             "showInChat": "Pokaż w czacie",
             "fold": "Zwiń",
-            "unfold": "Rozwiń",
             "show": "Pokaż",
             "showIt": "Pokaż",
             "fetching": "Pobieranie…",
@@ -6401,6 +6409,12 @@
             "keep": "Zachowaj jako szkic",
             "kept": "Zachowano jako szkic",
             "discarded": "Szkic odrzucony"
+        },
+        "dock": {
+            "all": "Pokaż wszystkie",
+            "instead": "Wyślij jako zwykłą wiadomość",
+            "ownWords": "Albo odpowiedz własnymi słowami…",
+            "enterAnswers": "Enter odpowiada · Esc, aby wysłać wiadomość"
         }
     },
     "common": {

@@ -14,13 +14,16 @@ export const askLabel = (ask: PendingAsk, t: T): string => {
     return kindWord(ask.source === `need` ? `other` : ask.kind, t);
 };
 
-/** The word for what an ask is, before its own few words on its line; none where those words already are that word. */
+/** The word for what an ask is, before its own few words on its line; none where those words already are that word, or say it as a question's own do. */
 export const askKind = (ask: PendingAsk, t: T): string | undefined => {
-    if (ask.label === ``) {
-        return undefined;
-    }
-    if (ask.source === `card` && ask.field === `pageAsk`) {
+    if (ask.source === `card` && ask.field === `pageAsk` && ask.label !== ``) {
         return t(`chat.askDock.kind.page`);
+    }
+    if (ask.label === `` || (ask.source !== `need` && ask.kind === `question`)) {
+        return undefined;
     }
     return kindWord(ask.source === `need` ? `other` : ask.kind, t);
 };
+
+/** The same word where "Needs you" is said already, by the list the ask is in or by the card it heads: only a word that says more. */
+export const askSort = (ask: PendingAsk, t: T): string | undefined => (ask.source === `need` || ask.kind === `other` ? undefined : askKind(ask, t));

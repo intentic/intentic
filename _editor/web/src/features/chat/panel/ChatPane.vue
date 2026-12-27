@@ -55,6 +55,9 @@ import ChatQueue from "../composer/later/ChatQueue.vue";
 import ComposerMentionMarks from "../composer/mentions/ComposerMentionMarks.vue";
 import ComposerSandboxMark from "../composer/ComposerSandboxMark.vue";
 import { provideAskDock } from "./asks/askDock";
+import { useDockAnswer } from "./dock/dockAnswer";
+import ChatDockSeats from "./dock/ChatDockSeats.vue";
+import { provideDock } from "./dock/dockSeats";
 import ChatHeldMessages from "../transcript/held/ChatHeldMessages.vue";
 import ChatAttachmentStrip from "../composer/ChatAttachmentStrip.vue";
 import ChatMentionPopover from "../composer/ChatMentionPopover.vue";
@@ -214,7 +217,8 @@ const { pin } = usePaneScroll({
     streaming,
     grow,
 });
-provideAskDock({ view: paneView, canDrive: () => readOnly.value === undefined, pin, toChat: () => (inRoom.value ? () => emit(`talk`) : undefined) }); // every ask, for the dock over the composer and the rows it stubs
+const dock = provideDock(() => props.conversation.conversationId); // which one line stands over the composer
+const askDock = provideAskDock({ view: paneView, canDrive: () => readOnly.value === undefined, pin, raise: () => dock.pick(`ask`), toChat: () => (inRoom.value ? () => emit(`talk`) : undefined) }); // every ask, for the dock over the composer and the rows it stubs
 const { takeFocus, closeHint } = usePaneFocus({
     focused: () => props.focused,
     raise: () => emit(`focus`),
@@ -337,6 +341,14 @@ const {
 });
 
 const history = useRecallRing(() => props.conversation);
+// The question over the box, which what is typed in it answers.
+const dockAnswer = useDockAnswer({
+    view: paneView,
+    dock,
+    asks: askDock,
+    taken: () => voiceAgent.value || runThroughState.value !== `idle`,
+    refocus: () => input.value?.focus(),
+});
 // This chat's answer to a spent allowance, which a scheduled press sets and a stopped turn's bare press may find set.
 const limitResend = useLimitResend(() => props.conversation);
 // The composer's own `/` commands (`/usage`, `/model`, `/clear`…) answer here, ahead of the send, and never reach the agent.
@@ -368,9 +380,11 @@ const composerSend = commands.intercept(useComposerSend({
     armLimitResend: limitResend.arm,
     limitArmed: limitResend.armed,
     laterOffered,
+    dockAnswer,
     titleOf,
 }));
 const {
+    intent,
     waits,
     bookable,
     scheduledLabel,
@@ -535,6 +549,7 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
     voice: { ...voice, slotHint: computed(() => talk.hint.value ?? voice.slotHint.value) },
     mobile,
     grow,
+    dockAnswer,
     send: composerSend,
 });
 const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
@@ -599,16 +614,17 @@ defineExpose({ listen: toggleVoice });
                     <Notice v-if="denied" tone="danger">{{ t(`chat.chatPane.googleAccountNoAccess`) }}</Notice>
                     <Notice v-else-if="blocked" tone="info" icon="clock">{{ t(`chat.chatPane.chatAvailableAfterSandbox`) }}</Notice>
                     <template v-if="!blocked">
-                        <!-- THE STRIPS OVER THE BOX, one at a time by priority with a quiet "2 more" over it (ComposerStrips, composerStrips.ts): each strip still decides for itself whether it has anything to say. -->
-                        <ComposerStrips>
+                        <!-- THE STRIPS OVER THE BOX, one at a time by priority, the rest an icon each (ComposerStrips, composerStrips.ts): each strip still decides for itself whether it has anything to say. -->
+                        <ComposerStrips :dock="dock">
+                            <template #rail><ChatDockSeats /></template>
                             <!-- An armed edit, and the two ways out of it. -->
                             <template #edit><ChatEditNotice v-if="composing" /></template>
                             <template #unsent><ChatUnsentNote v-if="composing" /></template>
                             <!-- What a `/` command the composer answered itself says back (ChatCommandResult). -->
                             <template #command><ChatCommandResult v-if="composing" /></template>
-                            <!-- THE DOCK: a line each to press, in one frame and in its order (ChatPaneDock): the turn that stopped and the way on (ChatContinueStrip), or out of a wall a press would only hit again (ChatWayOutStrip), a subagent's bar carrying its own. -->
+                            <!-- THE DOCK: everything the chat offers to press, one line of it at a time, joined to the box under it (ChatPaneDock): the turn that stopped and the way on (ChatContinueStrip), or out of a wall a press would only hit again (ChatWayOutStrip), a subagent's bar carrying its own. -->
                             <template #dock>
-                                <ChatPaneDock :quick="strip" :lists="inRoom" :can-drive="!readOnly" @approve="approvePlan()" @keep-planning="keepPlanning()" @sent="pin()">
+                                <ChatPaneDock :quick="strip" :lists="inRoom" :can-drive="!readOnly" :joined="composing && !alone && !inRoom" @approve="approvePlan()" @keep-planning="keepPlanning()" @sent="pin()">
                                     <ChatWayOutStrip v-if="wayOut !== undefined && !subagentOf && !strip && !readOnly" :way-out="wayOut" />
                                     <ChatContinueStrip
                                         v-if="!subagentOf && !strip && !readOnly"
@@ -877,6 +893,7 @@ defineExpose({ listen: toggleVoice });
                                             :scheduled-when="scheduledWhen"
                                             :scheduled-icon="scheduledIcon"
                                             :continue-name="continueName"
+                                            :answers="intent === `answer`"
                                             @stop="paneView.stop()"
                                         />
                                     </div>

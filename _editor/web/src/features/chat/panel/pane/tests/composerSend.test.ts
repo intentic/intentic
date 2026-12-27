@@ -26,6 +26,7 @@ import { runningTurn } from "../../../../../testing/runningTurn";
 import { sandboxIs } from "../../../../../testing/sandboxAnswering";
 import { awayAt } from "../../../../../client/sandbox/wake/sandboxAway";
 import type { SendIntent } from "../../../composer/composerIntent";
+import type { DockWords } from "../../dock/dockSeats";
 import { useComposerSend } from "../composerSend";
 
 const CHIP: PendingAttachment = { id: `u1`, name: `shot.png`, path: `${STATE_DIR}/a/shot.png`, status: `done`, progress: 100 };
@@ -44,9 +45,10 @@ const claudeIs = (state: object): void => {
 type Card = AgentStanding & { readonly run?: string; readonly updatedAt?: number };
 const cardOf = (status: AgentStatus): Card => ({ status, attention: NO_ATTENTION, run: `r-elsewhere`, updatedAt: 2_000 });
 
+const none = computed(() => undefined);
 let unmount: (() => void) | undefined;
 // A pane's composer on one connected Claude account, spent until `spentReopensAt` when given one.
-const composerOf = (spentReopensAt?: number) => {
+const composerOf = (spentReopensAt?: number, line?: DockWords) => {
     claudeIs(spentReopensAt === undefined ? {} : { usage: allowance(100, spentReopensAt) });
     const chat = new Conversation(`c1`);
     const card = shallowRef<Card>();
@@ -87,6 +89,8 @@ const composerOf = (spentReopensAt?: number) => {
         armLimitResend: doors.armLimitResend,
         limitArmed: ref(false),
         laterOffered: ref(true),
+        // The line over the box whose question what is typed answers, where one stands.
+        ...(line === undefined ? {} : { dockAnswer: { askMessage: none, standing: computed(() => line), answering: view.staged, asMessage: computed(() => false) } }),
         titleOf: (id: string): string | undefined => (id === `brave-otter` ? `Fix the login bug` : undefined),
     };
     const { result: send, stop } = inSetup(() => useComposerSend(host));
@@ -645,6 +649,21 @@ describe(`while the sandbox is away`, () => {
         expect([went(), ...box(), send.held.value]).toEqual([sent, ``, [], false]);
         // The reader may be typing elsewhere by then.
         expect(host.refocus).not.toHaveBeenCalled();
+    });
+
+    // The line's own message goes the ordinary way, to the outbox, so nothing here is held for it.
+    it(`hands words typed to what the last reply asked to the line that asked, at the press`, async () => {
+        const take = jest.fn();
+        const { chat, host, send, went, box } = composerOf(undefined, { placeholder: `Or answer`, hint: `Answers it`, take });
+        expect(send.composerPlaceholder.value).toBe(`Or answer`);
+        sandboxIs(`away`);
+        chat.draft.value = ` only the old one `;
+        expect(send.intent.value).toBe(`answer`);
+        send.submit();
+        expect([take.mock.calls, went(), ...box(), send.held.value]).toEqual([[[`only the old one`]], {}, ``, [], false]);
+        expect(host.history.value.previous(``)).toBe(`only the old one`);
+        await nextTick();
+        expect(host.refocus).toHaveBeenCalledTimes(1);
     });
 
     it(`holds a send for a file that cannot go up yet, and drops it when that file fails`, async () => {

@@ -33,8 +33,13 @@ page by name.
 
 ## Chat
 
-- Question cards (`AskUserQuestion`), plan approval, connection and secret asks and payment approvals render in the
-  chat. A need stays pinned above the composer until answered.
+- Everything a chat waits on the owner for stands over its composer until answered, **one line at a time**: a question
+  card (`AskUserQuestion`), a plan, a connection, secret or payment ask, a stopped turn's way on, work to land, a server
+  left running. The most pressing stands; the rest are small icons at its end, and a press on one brings it up. **1/5**
+  opens the whole list, the chevron folds the line away to its icons. A question with a few short options is answered on
+  the line; one whose options need reading opens as a card.
+- The composer answers the question over it: what is typed while it is up goes as its answer (the send button turns into a
+  reply arrow), until **Send as a message instead** or Escape. Words already in the box when a question comes stay a message.
 - **Documents in chat**: `mcp__ui__show_document` shows typed parts (figures, charts, sortable tables, steps, graphs,
   Markdown), which the reader's app draws with its own controls, in the chat and in a tab of its own (**Open in a tab**).
   No HTML, no script. One can be an app, a WebAssembly module with a permission for each file and site it uses
@@ -72,7 +77,8 @@ page by name.
   summary (where a model is set for hand-off summaries), the latest messages and where the work stands. The chat, its card
   and its branch stay. The context icon on the chat's **Fresh session** divider opens all of what the new session was told,
   the summary first. It is off until pressed; taking up only what a turn offered (**Do it**, **Do all**) turns it on.
-- The composer shows one strip at a time over it, with "N more". A card shows one notice at a time.
+- Notices over the composer (a queue, a blocked account, an armed edit) share that one place too, each an icon while
+  another stands. A board card shows one notice at a time.
 
 ## Agents
 

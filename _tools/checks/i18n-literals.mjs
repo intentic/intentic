@@ -17,6 +17,7 @@ const NOT_FOR_READERS = new Set([
     "_editor/web/src/features/settings/DesignKit.vue", // the dev-only design kit, mounted behind import.meta.env.DEV
     "_editor/web/src/features/settings/DesignKitAssistants.vue", // a section of that kit, mounted only inside it
     "_editor/web/src/features/settings/DesignKitDock.vue", // another section of that kit, mounted only inside it
+    "_editor/web/src/features/settings/DesignKitDockSeats.vue", // that section's working example
     "_editor/web/src/local/repair/RepairKitSection.vue", // the local Repair view's states, routed only under DEV (/kit/repair)
 ]);
 

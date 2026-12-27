@@ -1,4 +1,4 @@
-<!-- What a chat whose turn is over still has going: one thing is the line itself, several fold behind the first of them. -->
+<!-- What a chat whose turn is over still has going, one line of the dock: the first of them, or the one at a prompt, and the rest behind its count. -->
 <script setup lang="ts">
 import type { AgentJob, AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
 import { Button, formatElapsed, type IconName } from "@intentic/ui";
@@ -15,8 +15,8 @@ import { useOperations } from "../../../../workbench/operations/operations";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { portsLine, runningJobs } from "../../transcript/jobPhase";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
-import ChatDockRow from "../dock/ChatDockRow.vue";
-import { useDockFold } from "../dock/dockFold";
+import ChatDockLine from "../dock/ChatDockLine.vue";
+import ChatDockList from "../dock/ChatDockList.vue";
 import { type LeftRunningRow, portOf, previewable } from "./leftRunningRow";
 import LeftRunningPresses from "./LeftRunningPresses.vue";
 
@@ -100,10 +100,9 @@ const rows = computed((): readonly LeftRunningRow[] => [
     })),
 ]);
 
-const only = computed(() => (visible.value && rows.value.length === 1 ? rows.value[0] : undefined));
-// Several stand folded: they run without the reader. One that waits at a prompt does not, so then they are out, whatever
-// the reader folded before it did.
-const { open, fold, toggle } = useDockFold(() => `left-running/${conversation.value.conversationId}/${atPrompt.value ? `prompt` : `going`}`, () => atPrompt.value);
+// One of them on the line: the one at a prompt, which never ends by itself, else the first. All of them are a press away.
+const current = computed(() => (visible.value ? (rows.value.find(({ warn }) => warn) ?? rows.value[0]) : undefined));
+const prompting = computed(() => rows.value.filter(({ warn }) => warn).map(({ key }) => key));
 const outlook = computed(() =>
     atPrompt.value ? t(`chat.chatLeftRunning.stuckAtPrompt`) : wakes.value ? t(`chat.chatLeftRunning.wakes`) : t(`chat.chatLeftRunning.leftForYou`),
 );
@@ -163,56 +162,51 @@ const preview = (job: AgentJob): void => {
 </script>
 
 <template>
-    <ChatDockRow
-        v-if="only !== undefined"
-        :icon="only.icon"
-        :spin="only.spin"
-        :tone="only.warn ? `warning` : only.spin ? `busy` : `quiet`"
+    <ChatDockLine
+        v-if="current !== undefined"
+        :seat="atPrompt ? `stuck` : `running`"
+        :about="atPrompt ? prompting : conversation.conversationId"
+        :icon="current.icon"
+        :spin="current.spin"
+        :tone="current.warn ? `warning` : current.spin ? `busy` : `quiet`"
         :kind="t(`chat.chatLeftRunning.title`)"
-        :title="only.label"
+        :title="current.label"
+        :count="rows.length"
         class="chat-left-running"
         role="status"
     >
         <template #detail>
-            <p :class="only.warn && `text-warning`">{{ only.detail }}</p>
-            <p v-if="only.warn">{{ outlook }}</p>
+            <p :class="current.warn && `text-warning`">{{ current.detail }}</p>
+            <p v-if="current.warn">{{ outlook }}</p>
+            <p v-if="refused !== undefined" role="alert" class="text-danger">{{ refused }}</p>
         </template>
-        <template #tail><LeftRunningPresses :row="only" :held="!reachable || pressing(only.key)" @stop="stop(only)" /></template>
-        <template v-if="previewable(only.job)" #actions>
-            <Button size="small" thumb tier="boring" @click="preview(only.job)">{{ t(`chat.chatLeftRunning.openInPreview`) }}</Button>
+        <template #actions>
+            <Button v-if="previewable(current.job)" size="small" thumb tier="boring" @click="preview(current.job)">{{ t(`chat.chatLeftRunning.openInPreview`) }}</Button>
+            <LeftRunningPresses :row="current" :held="!reachable || pressing(current.key)" @stop="stop(current)" />
         </template>
-        <p v-if="refused !== undefined" role="alert" class="text-danger">{{ refused }}</p>
-    </ChatDockRow>
-    <ChatDockRow
-        v-else-if="visible"
-        :icon="wakes ? `clock` : `server`"
-        :tone="atPrompt ? `warning` : `quiet`"
-        :kind="open ? undefined : t(`chat.chatLeftRunning.title`)"
-        :title="open ? t(`chat.chatLeftRunning.title`) : (rows[0]?.label ?? ``)"
-        :fold="fold"
-        class="chat-left-running"
-        role="status"
-        @toggle="toggle"
-    >
-        <template #meta>{{ open ? rows.length : `+${rows.length - 1}` }}</template>
-        <template #detail>{{ outlook }}</template>
-        <!-- Name above what happens next, so a narrow pane cuts neither: the deadline and the port are the point of the row.
-             Each row is the card's own header one step in: its glyph in a box the header glyph's width, standing on the name's
-             line as the header's stands on the title's. Centred on the two lines (until 2026-11-24) it sat on neither, a stray
-             mark between the card's words and the row's rather than the row's bullet. The presses stay centred on the row. -->
-        <div v-for="row in rows" :key="row.key" class="flex min-w-0 items-start gap-(--chat-card-gap) border-t border-line py-1.5 first:border-t-0 first:pt-0 last:pb-0">
-            <span class="flex h-4 w-(--chat-card-mark) shrink-0 items-center justify-center" aria-hidden="true">
-                <Icon :name="row.icon" :spin="row.spin" class="text-xs" :class="row.warn ? `text-warning` : row.icon === `spinner` ? `text-link` : `text-subtle`" />
-            </span>
-            <div class="flex min-w-0 flex-1 flex-col">
-                <span class="truncate text-content" v-tooltip.top.overflow="row.label">{{ row.label }}</span>
-                <span :class="row.warn ? `text-warning` : `text-subtle`">{{ row.detail }}</span>
-            </div>
-            <div class="flex shrink-0 items-center gap-0.5 self-center">
-                <Button v-if="previewable(row.job)" size="small" thumb tier="quiet" @click="preview(row.job)">{{ t(`chat.chatLeftRunning.openInPreview`) }}</Button>
-                <LeftRunningPresses :row="row" :held="!reachable || pressing(row.key)" @stop="stop(row)" />
-            </div>
-        </div>
-        <p v-if="refused !== undefined" role="alert" class="pt-1.5 text-danger">{{ refused }}</p>
-    </ChatDockRow>
+        <template v-if="rows.length > 1" #tail>
+            <ChatDockList :count="`+${rows.length - 1}`" :header="t(`chat.chatLeftRunning.title`)">
+                <p class="mb-1 text-muted">{{ outlook }}</p>
+                <!-- Name above what happens next, so a narrow panel cuts neither: the deadline and the port are the point of the row.
+                     The glyph stands on the name's line. Centred on the two lines (until 2026-11-24) it sat on neither. The presses
+                     stay centred on the row. -->
+                <div class="flex max-h-[50dvh] flex-col overflow-y-auto">
+                    <div v-for="row in rows" :key="row.key" class="flex min-w-0 items-start gap-2 border-t border-line py-2 first:border-t-0" data-left-running-row>
+                        <span class="flex h-4 w-3.5 shrink-0 items-center justify-center" aria-hidden="true">
+                            <Icon :name="row.icon" :spin="row.spin" class="text-xs" :class="row.warn ? `text-warning` : row.icon === `spinner` ? `text-link` : `text-subtle`" />
+                        </span>
+                        <div class="flex min-w-0 flex-1 flex-col">
+                            <span class="truncate text-content" v-tooltip.top.overflow="row.label">{{ row.label }}</span>
+                            <span :class="row.warn ? `text-warning` : `text-subtle`">{{ row.detail }}</span>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-0.5 self-center">
+                            <Button v-if="previewable(row.job)" size="small" thumb tier="quiet" @click="preview(row.job)">{{ t(`chat.chatLeftRunning.openInPreview`) }}</Button>
+                            <LeftRunningPresses :row="row" :held="!reachable || pressing(row.key)" @stop="stop(row)" />
+                        </div>
+                    </div>
+                </div>
+                <p v-if="refused !== undefined" role="alert" class="pt-1.5 text-danger">{{ refused }}</p>
+            </ChatDockList>
+        </template>
+    </ChatDockLine>
 </template>

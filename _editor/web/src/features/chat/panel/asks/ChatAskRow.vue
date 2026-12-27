@@ -1,4 +1,4 @@
-<!-- An ask as one line of the dock: a plan's answers, the way to a page, an ask still on its way, or a card folded to its head. -->
+<!-- An ask as one line of the dock: a plan's answers, a short question's options, the way to a page, an ask still on its way, or a card folded to its head. -->
 <script setup lang="ts">
 import { Button } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -6,8 +6,10 @@ import { computed, ref } from "vue";
 import { dockedBody, type PendingAsk } from "../../../../models/conversations/panel/pendingAsks";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { retryHydrate } from "../../../../models/conversations/run/useChat-sessions";
-import ChatDockRow from "../dock/ChatDockRow.vue";
+import ChatDockLine from "../dock/ChatDockLine.vue";
 import { useAskDock } from "./askDock";
+import ChatAskList from "./ChatAskList.vue";
+import { lineOptions } from "./askOptions";
 import { askKind, askLabel } from "./askWords";
 
 const t = useT();
@@ -23,8 +25,6 @@ const plan = computed(() => props.ask.source === `card` && props.ask.field === `
 const page = computed(() => props.ask.source === `card` && props.ask.field === `pageAsk`);
 // A card the dock carries whole, folded to this line: its title and the fold open it again.
 const folded = computed(() => dockedBody(props.ask));
-// The word for what it is goes before its name, unless the name already is that word (an ask with no words of its own).
-const kind = computed(() => askKind(props.ask, t));
 const title = computed(() => askLabel(props.ask, t));
 // The title goes where the ask is read: a folded card opens here, a plan in the chat it was made in. A page's one press
 // already goes there, and an ask not drawn yet is nowhere to go.
@@ -36,10 +36,21 @@ const opens = computed(() => {
 });
 const open = (): void => {
     if (folded.value) {
-        dock?.pick(props.ask.key);
+        dock?.toggle();
         return;
     }
     void dock?.showInChat(props.ask.key);
+};
+
+// A question whose options are only their names is answered right here (askOptions.ts); its title still opens the card,
+// where it can be dismissed or answered with a file.
+const options = computed(() => (props.canDrive ? lineOptions(props.ask) : undefined));
+const kind = computed(() => askKind(props.ask, t));
+const choose = (label: string): void => {
+    const asked = options.value;
+    if (asked !== undefined && requestId.value !== undefined) {
+        void dock?.reply(requestId.value, { kind: `question`, answers: { [asked.question]: [label] } });
+    }
 };
 
 const requestId = computed(() => (props.ask.source === `card` ? props.ask.requestId : undefined));
@@ -56,34 +67,41 @@ const fetchIt = (): void => {
 </script>
 
 <template>
-    <ChatDockRow
+    <ChatDockLine
+        v-if="dock"
+        v-bind="dock.seat.value"
         :icon="ask.source === `undrawn` && fetching ? `spinner` : ask.icon"
         :spin="ask.source === `undrawn` && fetching"
         tone="ask"
         :kind="kind"
         :title="title"
+        :prose="options !== undefined"
         :opens="opens"
-        :fold="folded ? `closed` : undefined"
         :data-ask-line="ask.key"
         @open="open"
-        @toggle="dock?.pick(ask.key)"
     >
         <!-- A reader who may not answer is told who will, as a card says it in its answers' place (ChatCard). -->
         <template v-if="plan && !canDrive" #detail>
             <span class="flex items-center gap-1.5" data-card-withheld><Icon name="lock" aria-hidden="true" class="shrink-0" />{{ t(`chat.cardReplies.waitsOnDriver`) }}</span>
         </template>
         <template v-else-if="ask.source === `undrawn`" #detail>{{ t(`chat.askDock.fetching`) }}</template>
-        <template v-if="(plan && canDrive) || page || ask.source === `undrawn`" #actions>
+        <template v-if="!plan || canDrive" #actions>
             <template v-if="plan">
                 <Button tier="boring" size="small" thumb :disabled="replying" @click="emit(`keepPlanning`)">{{ t(`chat.askDock.keepPlanning`) }}</Button>
                 <Button tier="accent" size="small" thumb :disabled="replying" @click="emit(`approve`)">
                     <Icon name="check" />{{ staged ? t(`chat.askDock.approveWithNotes`) : t(`ui.action.approve`) }}
                 </Button>
             </template>
+            <!-- None of them bright: the agent put them side by side, and which is right is the reader's to say. -->
+            <template v-else-if="options">
+                <Button v-for="label in options.labels" :key="label" tier="boring" size="small" thumb :disabled="replying" @click="choose(label)">{{ label }}</Button>
+            </template>
             <Button v-else-if="page" tier="accent" size="small" thumb @click="dock?.showInChat(ask.key)">
                 <Icon name="arrow-up" />{{ t(`chat.askDock.openPage`) }}
             </Button>
             <Button v-else-if="ask.source === `undrawn`" tier="quiet" size="small" thumb :disabled="fetching" @click="fetchIt">{{ t(`chat.askDock.showIt`) }}</Button>
+            <Button v-else tier="accent" size="small" thumb @click="open">{{ opens }}</Button>
         </template>
-    </ChatDockRow>
+        <template #tail><ChatAskList /></template>
+    </ChatDockLine>
 </template>

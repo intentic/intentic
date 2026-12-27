@@ -9,7 +9,7 @@ import { memoryShare, sendAnywayTip } from "../../../../models/agent-status/memo
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { useHeldLineSeen } from "./heldLineSeen";
 import ChatAskDock from "../asks/ChatAskDock.vue";
-import ChatDockRow from "../dock/ChatDockRow.vue";
+import ChatDockLine from "../dock/ChatDockLine.vue";
 
 // What waits on the reader, pinned right above the composer so it is on screen at any scroll position: every ask the
 // agent made of them (ChatAskDock), and a message held because the sandbox is short of memory. Both sat in the transcript
@@ -53,10 +53,10 @@ const memoryLine = computed(() => {
 </script>
 
 <template>
-    <!-- `contents`: always in the tree, so the bar can find its pane's held line before it shows, yet its lines stand in the dock's own column. -->
+    <!-- `contents`: always in the tree, so the bar can find its pane's held line before it shows, yet its line stands in the dock's own column. -->
     <div ref="root" class="contents">
         <ChatAskDock @approve="emit(`approve`)" @keep-planning="emit(`keepPlanning`)" />
-        <ChatDockRow v-if="memoryShown" icon="pause" tone="warning" :title="memoryLine" role="status">
+        <ChatDockLine v-if="holdKey !== undefined && memoryShown" seat="held" :about="holdKey" icon="pause" tone="warning" :title="memoryLine" prose role="status">
             <template v-if="reopen.blockedLine.value !== undefined" #detail>{{ reopen.blockedLine.value }}</template>
             <!-- Leaving it held first and quiet, then sending it now, then booking it for the reopen where there is one. -->
             <template #actions>
@@ -87,6 +87,6 @@ const memoryLine = computed(() => {
                     ><Icon name="clock" />{{ reopen.label.value }}</Button
                 >
             </template>
-        </ChatDockRow>
+        </ChatDockLine>
     </div>
 </template>

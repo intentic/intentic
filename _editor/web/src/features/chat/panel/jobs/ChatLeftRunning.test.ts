@@ -30,9 +30,21 @@ const card = () => {
     return {
         element,
         button,
-        unfold: async (): Promise<void> => {
-            element.querySelector<HTMLButtonElement>(`button[aria-expanded="false"]`)?.click();
+        /** Opens all of them over the chat, as pressing how many more there are does. */
+        list: async (): Promise<{ rows: () => string[]; press: (row: number, text: string) => Promise<void> }> => {
+            const count = element.querySelector<HTMLElement>(`[data-dock-list]`)!;
+            // A panel closes over an anchor with no size, which is every element here.
+            jest.spyOn(count, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 24, 24));
+            count.click();
             await settled();
+            const rows = () => [...document.querySelectorAll<HTMLElement>(`[data-left-running-row]`)];
+            return {
+                rows: () => rows().map((row) => row.textContent ?? ``),
+                press: async (row, text) => {
+                    [...rows()[row]!.querySelectorAll(`button`)].find((each) => each.textContent?.trim() === text || each.getAttribute(`aria-label`) === text)!.click();
+                    await settled();
+                },
+            };
         },
         said: (): string => element.textContent ?? ``,
         alert: () => element.querySelector(`[role="alert"]`)?.textContent,
@@ -84,23 +96,24 @@ it(`says a finished turn's chat still wakes by itself, on a job's own row and no
     expect(text).not.toContain(`Background job`);
 });
 
-it(`folds several behind the first of them, unless one waits at a prompt`, async () => {
+it(`says the first of several with its own presses, one at a prompt before the rest, and lists them all`, async () => {
     roster.watches = [WATCH];
     const several = card();
-    expect(several.said()).toContain(`This chat wakes by itself when these finish.`);
-    expect([several.said().includes(SERVER.label), several.said().includes(WATCH.note), several.button(`Stop`)]).toEqual([true, false, undefined]);
-    await several.unfold();
-    expect(several.said()).toContain(WATCH.note);
-    roster.jobs = [{ ...SERVER, handed: false, inputWait: { program: `npm`, since: NOW - 1_000 } }];
-    expect(card().said()).toContain(WATCH.note);
+    expect([several.said().includes(SERVER.label), several.said().includes(WATCH.note), several.button(`Stop`)?.disabled]).toEqual([true, false, false]);
+    expect(several.said()).toContain(`+1`);
+    const listed = (await several.list()).rows();
+    expect([listed.length, listed[0]?.includes(SERVER.label), listed[1]?.includes(WATCH.note)]).toEqual([2, true, true]);
+    document.body.replaceChildren();
+    roster.jobs = [SERVER, { ...SERVER, id: `login`, label: `Sign in to npm`, handed: false, ports: [], inputWait: { program: `npm`, since: NOW - 1_000 } }];
+    const stuck = card();
+    expect([stuck.said().includes(`Sign in to npm`), stuck.said().includes(SERVER.label)]).toEqual([true, false]);
 });
 
 it(`stops the one job or watch pressed`, async () => {
     roster.watches = [WATCH];
-    const { press, unfold } = card();
-    await unfold();
+    const { press, list } = card();
     await press(`Stop`);
-    await press(`Stop watching`);
+    await (await list()).press(1, `Stop watching`);
     expect([stopJob.mock.calls, stopWatching.mock.calls]).toEqual([[[`agent-1`, `web`]], [[`agent-1`, `watch-1`]]]);
 });
 

@@ -30,7 +30,7 @@ const chooseModel = async (): Promise<void> => {
 </script>
 
 <template>
-    <Button ref="listButton" size="small" class="shrink-0" :tier="props.tier" @click="chooseModel">
+    <Button ref="listButton" size="small" thumb class="shrink-0" :tier="props.tier" @click="chooseModel">
         <Icon name="th-large" />{{ props.label ?? t(`chat.chatChooseModelButton.chooseModel`) }}
     </Button>
 </template>

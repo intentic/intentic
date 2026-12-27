@@ -1,9 +1,9 @@
-<!-- The strips over the composer, one at a time by priority (composerStrips.ts), with a quiet "2 more" opening the rest. -->
+<!-- The strips over the composer, one at a time by priority (composerStrips.ts), the rest an icon each. -->
 <script setup lang="ts">
-import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onBeforeUnmount, onMounted, ref, type VNode, watch } from "vue";
-import { type ComposerStrip, STRIP_SEATS, stripsDrawn } from "./composerStrips";
+import { computed, onBeforeUnmount, onMounted, ref, type VNode, watchEffect } from "vue";
+import type { Dock } from "../../panel/dock/dockSeats";
+import { type ComposerStrip, STRIP_ICONS, STRIP_SEATS, stripDrawn, type StripPick } from "./composerStrips";
 
 // Each strip is a slot named for its seat, and decides by itself whether it shows (a notice with nothing to say draws
 // nothing, the dock with no line hides its frame): which ones stand is read off the page, a seat standing when something
@@ -12,11 +12,13 @@ import { type ComposerStrip, STRIP_SEATS, stripsDrawn } from "./composerStrips";
 
 const t = useT();
 
-defineSlots<Partial<Record<ComposerStrip, () => VNode[]>>>();
+/** The dock among the strips, whose own icons these stand beside. */
+const { dock } = defineProps<{ dock?: Dock }>();
+/** `rail`: the icons, over the strip that stands where the dock is not there to carry them. */
+defineSlots<Partial<Record<ComposerStrip | `rail`, () => VNode[]>>>();
 
 const root = ref<HTMLElement>();
 const present = ref<readonly ComposerStrip[]>([]);
-const open = ref(false);
 
 // A seat stands when anything in it is drawn: a strip that shows nothing leaves a comment, or an element it hides itself.
 const standing = (seat: Element): boolean => [...seat.children].some((child) => getComputedStyle(child).display !== `none`);
@@ -49,33 +51,32 @@ onBeforeUnmount(() => {
     cancelAnimationFrame(reading);
 });
 
-const shown = computed(() => stripsDrawn(present.value, open.value));
-// Opened, the rest stay open until there is one strip or none left to fold again.
-watch(
-    () => present.value.length,
-    (count) => {
-        if (count <= 1) {
-            open.value = false;
-        }
-    },
+const picked = ref<StripPick>();
+const drawn = computed(() => stripDrawn(present.value, picked.value, picked.value !== undefined && dock?.news(picked.value.asked) === true));
+const bring = (strip: ComposerStrip): void => {
+    picked.value = { strip, beside: present.value, asked: dock?.asked() ?? [] };
+};
+// Beside the dock's own icons, wherever those are drawn: on its line while it stands, here while another strip does.
+const marks = computed(() =>
+    STRIP_SEATS.toReversed().flatMap((strip) =>
+        strip === `dock` || !present.value.includes(strip)
+            ? []
+            : [{ key: strip, icon: STRIP_ICONS[strip], label: t(`chat.composerStrips.name.${strip}`), on: strip === drawn.value, press: () => bring(strip) }],
+    ),
 );
+watchEffect(() => {
+    if (dock !== undefined) {
+        dock.strips.value = { marks: marks.value, bring: () => bring(`dock`) };
+    }
+});
+const rail = computed(() => drawn.value !== `dock` && present.value.length > 1);
 </script>
 
 <template>
     <div ref="root" class="contents" data-composer-strips>
-        <!-- Over the strip standing against the box, so what it opens comes in above it, the least pressing furthest away. -->
-        <button
-            v-if="shown.folded > 0 || open"
-            type="button"
-            :class="ui.textButton({ tone: `subtle`, size: `xs` }, `flex items-baseline self-end px-1`)"
-            :aria-expanded="open"
-            data-strips-more
-            @click="open = !open"
-        >
-            {{ open ? t(`chat.composerStrips.less`) : t(`chat.composerStrips.more`, { count: shown.folded }) }}
-            <Icon :name="open ? `chevron-down` : `chevron-up`" class="text-2xs" />
-        </button>
-        <div v-for="seat in STRIP_SEATS" :key="seat" :data-strip="seat" :class="shown.drawn.has(seat) || present.length === 0 ? `contents` : `hidden`">
+        <!-- Over the strip that stands, where the dock is not there to carry them. -->
+        <div v-if="rail" class="-mb-1 flex justify-end px-1" data-strips-rail><slot name="rail" /></div>
+        <div v-for="seat in STRIP_SEATS" :key="seat" :data-strip="seat" :class="seat === drawn || present.length === 0 ? `contents` : `hidden`">
             <slot :name="seat" />
         </div>
     </div>

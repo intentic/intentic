@@ -55,6 +55,10 @@ it.each<[SendIntent, Partial<ComposerSituation>]>([
     // options had to pick one to be heard (2026-11-03).
     [`answer`, { ...live, awaitingDecision: true, pendingAsk: true }],
     [`answer`, { waitingOnYou: true, pendingAsk: true, later: true }],
+    // The same for what the last reply asked, on the line over the box; a time the reader picked is a message's.
+    [`answer`, { answering: true }],
+    [`answer`, { ...spent, answering: true }],
+    [`later`, { answering: true, later: true }],
     // A plan awaiting an answer turns the box into the revision field, whatever the turn does.
     [`plan`, { streaming: true, waitingOnYou: true, pendingPlan: true }],
     [`plan`, { ...spent, later: true, pendingPlan: true }],
@@ -112,6 +116,7 @@ it(`never refuses over an account reading: a press goes anyway, or waits for a k
     expect(waitsForReopen({ ...waiting, later: true }, `edit`)).toBe(false);
     // An answer starts no turn on the account.
     expect(sendAnyway(chat({ staged: true, waitingOnYou: true, pendingAsk: true, accountBlock: `reconnect` }))).toBeUndefined();
+    expect(sendAnyway(chat({ staged: true, answering: true, accountBlock: `reconnect` }))).toBeUndefined();
 });
 
 it(`lets a picked time book every press that starts or joins a turn, and none that settles one`, () => {

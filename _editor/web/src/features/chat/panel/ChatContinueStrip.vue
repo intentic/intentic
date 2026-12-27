@@ -27,7 +27,7 @@ import { useOperation } from "../../../workbench/operations/operations";
 import { useT } from "@intentic/ui/i18n";
 import { RouterLink } from "vue-router";
 import ChatChooseModelButton from "../models/ChatChooseModelButton.vue";
-import ChatDockRow from "./dock/ChatDockRow.vue";
+import ChatDockLine from "./dock/ChatDockLine.vue";
 import { useAccessWall } from "../../../models/conversations/endings/accessWall";
 import { modelsHref } from "../../../lib/routes/modelsPath";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
@@ -439,7 +439,7 @@ const waysRows = computed((): readonly { key: string; icon: IconName; title: str
 
 <template>
     <!-- What happened, said in full, and the press that skips whatever is booked below; a wall a person must answer in the warning's colour. -->
-    <ChatDockRow v-if="shown" :icon="mark" :tone="accessWall !== undefined ? `warning` : `quiet`" :title="status" prose role="status" :data-access-wall="accessWall !== undefined || undefined">
+    <ChatDockLine v-if="shown" seat="stopped" :about="`${conversation.conversationId}:${accessWall === undefined ? ending : `wall`}`" :icon="mark" :tone="accessWall !== undefined ? `warning` : `quiet`" :title="status" prose role="status" :data-access-wall="accessWall !== undefined || undefined">
         <template #actions>
             <!-- What the press spends, said on the control that spends it: a once-a-week grant, worth telling the user about before it's gone. -->
             <Button
@@ -534,7 +534,7 @@ const waysRows = computed((): readonly { key: string; icon: IconName; title: str
         <span v-if="resetNote !== undefined" class="text-2xs text-subtle">{{ resetNote }}</span>
         <!-- A sandbox too old to move a conversation: no other account is offered, and this says why and how to update. -->
         <SandboxOutdatedNotice v-if="outdated" :missing="t(`chat.chatContinueStrip.outdatedMissing`)" />
-    </ChatDockRow>
+    </ChatDockLine>
     <!-- The models a flagged turn can go on with: picking one switches the conversation to it and sends the turn again. -->
     <ResponsiveOverlay
         v-model="modelsOpen"

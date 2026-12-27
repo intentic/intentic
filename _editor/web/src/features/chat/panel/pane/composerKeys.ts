@@ -6,6 +6,7 @@ import { useSpeechPlayer } from "../../../../models/voice/speechPlayer";
 import { type InputHistory, inputHistoryFor, recallStep } from "../../drafts/inputHistory";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
+import type { DockAnswer } from "../dock/dockAnswer";
 import type { ComposerPopovers } from "./composerPopovers";
 import { composingKey, primaryHeld } from "@intentic/ui/keys";
 import { formatChord, isApplePlatform } from "../../../../workbench/commands/keybindings";
@@ -51,6 +52,8 @@ export interface KeysHost {
     readonly voice: Pick<ComposerVoice, "live" | "quit" | "slotHint">;
     readonly mobile: Readonly<Ref<boolean>>;
     readonly grow: () => void;
+    // What the words in the box are to the question over it (dockAnswer.ts): Escape makes an answer a message.
+    readonly dockAnswer?: Pick<DockAnswer, "typing" | "letGo" | "typed">;
     // The pane's Send (composerSend.ts): what Enter does on an empty box over a stopped turn (continue now, or at a spent
     // account's reopen) as a sentence, undefined when it does neither; the press; and Cmd/Ctrl+Enter's draft for a new
     // agent (freshAgentSend.ts): whether the key would open one, and the press itself.
@@ -72,6 +75,10 @@ const composerHintOf = (host: KeysHost): ComputedRef<string> => {
         const spoken = host.voice.slotHint.value;
         if (spoken !== undefined) {
             return spoken;
+        }
+        // Words typed to a question over the box: what Enter does with them, and the way to say something else.
+        if (host.dockAnswer?.typing.value === true) {
+            return t(`chat.dock.enterAnswers`);
         }
         // While generating, the way out is the shortcut worth the slot: the only place Escape's meaning is learned. A
         // turn already ending has nothing left to stop. Live as the card says it too (ConversationView.turnStoppable), so
@@ -159,7 +166,8 @@ export const useComposerKeys = (host: KeysHost) => {
     };
 
     const speech = useSpeechPlayer();
-    // Escape, after the lists and recall had their claim: voice catches a counting-down send and quits hands-free; an
+    // Escape, after the lists and recall had their claim: voice catches a counting-down send and quits hands-free; words
+    // typed to a question become a message (dockAnswer.ts), and pressed again go on down this ladder; an
     // armed edit is abandoned (free: nothing changed); only then does it stop a turn that is generating, since a
     // card-parked turn spends nothing and Stop is the way out of it instead, and one already ending has nothing to stop.
     // The same Stop as the button's (ConversationView.stop): a turn only the card says runs is stopped by the card's run.
@@ -171,6 +179,10 @@ export const useComposerKeys = (host: KeysHost) => {
         }
         if (host.voice.live.value) {
             host.voice.quit();
+            return true;
+        }
+        if (host.dockAnswer?.typing.value === true) {
+            host.dockAnswer.letGo();
             return true;
         }
         if (view.editing.value !== undefined) {
@@ -224,6 +236,7 @@ export const useComposerKeys = (host: KeysHost) => {
         // Typing reclaims a recalled draft as the user's own and catches an armed voice send; only real keystrokes reach
         // here, since programmatic writes go through v-model with no input event.
         onInput: (): void => {
+            host.dockAnswer?.typed();
             host.grow();
             popovers.syncCaret();
             host.voice.quit();

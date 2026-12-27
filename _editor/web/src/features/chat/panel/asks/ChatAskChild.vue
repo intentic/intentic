@@ -11,13 +11,18 @@ import { agentTabOf } from "../../../../models/conversations/panel/useChat-revea
 import { summonChat } from "../../../../models/conversations/run/summon";
 import { agentSeed, revealConversation } from "../../../../models/fleet/useAgents-actions";
 import { useAgents } from "../../../../models/fleet/useAgents";
-import ChatDockRow from "../dock/ChatDockRow.vue";
+import ChatDockLine from "../dock/ChatDockLine.vue";
+import { useAskDock } from "./askDock";
+import ChatAskList from "./ChatAskList.vue";
 import { kindWord } from "./askWords";
 
 const t = useT();
 
 const props = defineProps<{ agentId: string; kind: WaitKind; canDrive: boolean; askKey: string }>();
 
+// The page of every ask (AsksView) lists it with no dock around it, on a line of its own.
+const dock = useAskDock();
+const seat = computed(() => dock?.seat.value ?? ({ seat: `ask`, about: [props.askKey] } as const));
 const { agentById } = useAgents();
 const agent = computed(() => agentById(props.agentId));
 // A permission answered right here, as on the board: Allow once or Skip. Anything else is answered in the child's own chat.
@@ -33,8 +38,9 @@ const open = (): void => {
 
 <template>
     <!-- The way to the child's own chat: its title, a side door, when the answer is here; else the one way forward. -->
-    <ChatDockRow
+    <ChatDockLine
         v-if="agent"
+        v-bind="seat"
         icon="subagents"
         tone="ask"
         :kind="kindWord(kind, t)"
@@ -46,6 +52,7 @@ const open = (): void => {
         <template v-if="!answersHere" #actions>
             <Button size="small" thumb tier="accent" @click="open"><Icon name="external-link" />{{ t(`chat.askDock.openChat`) }}</Button>
         </template>
+        <template #tail><ChatAskList /></template>
         <CardPermissionAsk v-if="answersHere" :agent="agent" />
-    </ChatDockRow>
+    </ChatDockLine>
 </template>

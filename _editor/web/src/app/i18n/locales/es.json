@@ -4305,7 +4305,8 @@
             "toMessage": "Añadir al mensaje",
             "toMessageHint": "Va al cuadro del mensaje, para que lo envíes tú",
             "doWith": "Haz también esto:\n{items}",
-            "leaveOut": "No hace falta:\n{items}"
+            "leaveOut": "No hace falta:\n{items}",
+            "allAnswered": "Todo respondido"
         },
         "chatLeftRunning": {
             "atPrompt": "Esperando una respuesta desde hace {elapsed} · {program}",
@@ -4976,8 +4977,16 @@
             "notSharedAria": "{model}, no compartido contigo"
         },
         "composerStrips": {
-            "more": "{count} más",
-            "less": "Mostrar menos"
+            "name": {
+                "edit": "El mensaje que editas",
+                "unsent": "Tu mensaje volvió",
+                "command": "Resultado del comando",
+                "gate": "Si este chat puede enviar",
+                "fresh": "Chat nuevo",
+                "queue": "Mensajes en espera",
+                "fleet": "Otro equipo tiene sitio",
+                "status": "Estado del agente"
+            }
         },
         "composerMore": {
             "howMuchMayDo": "Cuánto puede hacer antes de preguntar.",
@@ -5414,7 +5423,6 @@
             "waitingOnOthers": "A la espera de alguien que ejecute agentes",
             "showInChat": "Mostrar en el chat",
             "fold": "Plegar",
-            "unfold": "Desplegar",
             "show": "Mostrar",
             "showIt": "Mostrar",
             "fetching": "Obteniéndolo…",
@@ -6401,6 +6409,12 @@
             "keep": "Guardar como borrador",
             "kept": "Guardado como borrador",
             "discarded": "Borrador descartado"
+        },
+        "dock": {
+            "all": "Mostrar todo",
+            "instead": "Enviar como mensaje",
+            "ownWords": "O responde con tus palabras…",
+            "enterAnswers": "Intro responde · Esc para un mensaje"
         }
     },
     "common": {

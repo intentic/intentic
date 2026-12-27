@@ -10,7 +10,7 @@ import type { FleetAgent } from "../../models/fleet/useAgents-fleet";
 
 // One body for the desktop header and a phone's Changes screen, so the role split (maintainers land, collaborators
 // ask, the daemon enforcing the floor either way) is decided in one template rather than kept in step across two.
-const { block = false, lit = true, agent } = defineProps<{
+const { block = false, thumb = false, lit = true, agent } = defineProps<{
     /** A maintainer, whose press lands. */
     canShip: boolean;
     /** The card: whether a collaborator has already asked (which turns their press into a fact), and where its land goes. */
@@ -23,6 +23,8 @@ const { block = false, lit = true, agent } = defineProps<{
     requestHint: Tip;
     /** A phone's full-width, thumb-high press under the review, rather than the header's small one. */
     block?: boolean;
+    /** Thumb-high under a finger while it stays the small press, as the ones beside it on the chat's dock are. */
+    thumb?: boolean;
     /** Whether the land is the bright press where it stands; off beside a brighter one (an ask the agent waits on). */
     lit?: boolean;
     /**
@@ -48,7 +50,7 @@ const fixRuns = computed(() => (agent?.model === undefined ? [] : [{ label: t(`s
             v-if="fix !== undefined"
             :size="block ? undefined : `small`"
             :tier="fix.state === `ready` ? `accent` : `boring`"
-            :thumb="block"
+            :thumb="block || thumb"
             class="shrink-0 whitespace-nowrap"
             :class="block ? `w-full` : ``"
             :disabled="fix.state !== `ready` || fix.busy"
@@ -65,7 +67,7 @@ const fixRuns = computed(() => (agent?.model === undefined ? [] : [{ label: t(`s
             :tier="lit ? `accent` : `boring`"
             :size="block ? undefined : `small`"
             :tone="lit ? `success` : undefined"
-            :thumb="block"
+            :thumb="block || thumb"
             class="shrink-0 whitespace-nowrap"
             :class="block ? `w-full` : ``"
             :disabled="landDisabled"
@@ -82,7 +84,7 @@ const fixRuns = computed(() => (agent?.model === undefined ? [] : [{ label: t(`s
             v-else
             :size="block ? undefined : `small`"
             tier="boring"
-            :thumb="block"
+            :thumb="block || thumb"
             class="shrink-0 whitespace-nowrap"
             :class="block ? `w-full` : ``"
             :disabled="requesting"

@@ -1,4 +1,4 @@
-<!-- What this chat itself offers the reader to press, as lines of the dock over its composer: a request to read it, its way back from the archive, its land, its commit and push. -->
+<!-- What this chat itself offers the reader to press, each a line of the dock over its composer: a request to read it, its way back from the archive, its land, its commit and push. -->
 <script setup lang="ts">
 import { Button } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -9,7 +9,7 @@ import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { useAgents } from "../../../../models/fleet/useAgents";
-import ChatDockRow from "./ChatDockRow.vue";
+import ChatDockLine from "./ChatDockLine.vue";
 import ChatLandStrip from "../landing/ChatLandStrip.vue";
 import ChatShipStrip from "../landing/ChatShipStrip.vue";
 import { usePaneLandStrip } from "../landing/paneLandStrip";
@@ -65,14 +65,14 @@ const shipAgent = computed(() => {
         <!-- Who asked to read this private conversation, answered by its reader here (SealAsks). -->
         <SealAsks />
         <!-- This conversation's agent is off the board. -->
-        <ChatDockRow v-if="activeArchived !== undefined" icon="archive" :title="t(`chat.chatPaneNotices.archived`)" role="status">
+        <ChatDockLine v-if="activeArchived !== undefined" seat="land" :about="`${activeArchived.id}:archived`" icon="archive" tone="quiet" :title="t(`chat.chatPaneNotices.archived`)" role="status">
             <template #detail>{{ t(`chat.chatPaneNotices.archivedDetail`) }}</template>
             <template #actions>
                 <Button size="small" thumb tier="boring" :disabled="!reachable || busyIds.includes(activeArchived.id)" @click="restore([activeArchived.id])">
                     {{ t(`ui.action.restore`) }}
                 </Button>
             </template>
-        </ChatDockRow>
+        </ChatDockLine>
         <ChatLandStrip v-else-if="landStrip !== undefined" :agent="landStrip.agent" :strip="landStrip.strip" />
         <ChatShipStrip v-else-if="shipAgent !== undefined" :agent="shipAgent" />
     </template>

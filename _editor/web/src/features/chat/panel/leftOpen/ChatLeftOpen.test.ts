@@ -1,8 +1,7 @@
 import "@intentic/testing/dom";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { LeftOpen, LeftOpenAnswer, LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
-import { type App, computed, nextTick, ref } from "vue";
-import * as useSandboxOriginal from "../../../../client/sandbox/useSandbox";
+import { type App, computed, defineComponent, h, nextTick, ref } from "vue";
 import { conversationView, PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
 import { Conversation } from "../../../../models/conversations/session/conversation";
 import { CHAT_SURFACE } from "../../../../models/conversations/tools/chatToolSurface";
@@ -10,7 +9,8 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import { provided } from "../../../../testing/inSetup";
 import { mounting } from "../../../../testing/mounting";
 
-// What a closing asked and offered is answered in one place and sent as one message; in a list a press only chooses.
+// What a closing asked and offered is answered one question at a time on one line, or in any order in its list, and sent
+// as one message.
 
 const DROP: LeftOpenItem = { id: `q1`, kind: `owner`, asks: `yes-no`, text: `Drop the old column?` };
 const WHICH: LeftOpenItem = { id: `q2`, kind: `owner`, asks: `open`, text: `Which account should it use?` };
@@ -24,10 +24,9 @@ jest.doMock("../../../../models/fleet/useAgents", () => ({
     useAgents: () => ({ agentById: () => card.value, setBreakPolicy: async () => undefined, setAsideLeftOpen }),
 }));
 jest.doMock("../../../../models/sandbox/useSandboxSettings", () => ({ useSandboxSettings: () => ({ settings: computed(() => undefined) }) }));
-const realUseSandbox = useSandboxOriginal.useSandbox;
-jest.doMock("../../../../client/sandbox/useSandbox", () => ({ ...useSandboxOriginal, useSandbox: () => ({ ...realUseSandbox(), reachable: computed(() => true) }) }));
 
 const { default: ChatLeftOpen } = await import("./ChatLeftOpen.vue");
+const { provideDock } = await import("../dock/dockSeats");
 const { forgetLeftAnswers, isAnswered, leftAnswer } = await import("./leftAnswers");
 
 const mount = mounting();
@@ -61,10 +60,17 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
         spentReopensAt: ref(on.spentReopensAt),
     };
     const draftMessage = (words: string): void => void (chat.draft.value = words);
-    const element = mount(ChatLeftOpen, {}, { provides: [provided(PANE_VIEW, view), provided(CHAT_SURFACE, { imageUrl: () => undefined, draftMessage })], plugins: [counting] });
+    let dock!: ReturnType<typeof provideDock>;
+    const Host = defineComponent(() => {
+        dock = provideDock(() => `c1:${run}`);
+        return () => h(ChatLeftOpen);
+    });
+    const element = mount(Host, {}, { provides: [provided(PANE_VIEW, view), provided(CHAT_SURFACE, { imageUrl: () => undefined, draftMessage })], plugins: [counting] });
     const named = (button: HTMLButtonElement): string => (button.textContent?.trim() || button.getAttribute(`aria-label`)) ?? ``;
     const buttons = (within: Element = element) => [...within.querySelectorAll(`button`)];
-    const rowOf = (item: LeftOpenItem): Element => [...element.querySelectorAll(`[data-left-open-item]`)].find((row) => row.textContent?.includes(item.text))!;
+    // The list opens over the chat, outside the line.
+    const list = (): Element => [...document.querySelectorAll(`[data-left-open-list]`)].at(-1)!;
+    const rowOf = (item: LeftOpenItem): Element => [...list().querySelectorAll(`[data-left-open-item]`)].find((row) => row.textContent?.includes(item.text))!;
     const pressIn = async (within: Element, label: string | RegExp): Promise<void> => {
         buttons(within)
             .find((button) => (typeof label === `string` ? named(button) === label : label.test(named(button))))!
@@ -82,8 +88,25 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
         words: (): string => element.textContent?.replaceAll(/\s+/gu, ` `).trim() ?? ``,
         button: (label: string) => buttons().find((button) => named(button) === label),
         press: (label: string | RegExp) => pressIn(element, label),
+        /** Opens everything it stands for, as pressing its count does. */
+        open: async (): Promise<void> => {
+            const count = element.querySelector<HTMLElement>(`[data-dock-list]`)!;
+            // A panel closes over an anchor with no size, which is every element here.
+            jest.spyOn(count, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 24, 24));
+            count.click();
+            await nextTick();
+        },
+        listed: (): string => list().textContent?.replaceAll(/\s+/gu, ` `).trim() ?? ``,
+        pressListed: (label: string | RegExp) => pressIn(list(), label),
+        listedButton: (label: string) => buttons(list()).find((button) => named(button) === label),
         pick: (item: LeftOpenItem, label: string) => pressIn(rowOf(item), label),
-        fields: () => [...element.querySelectorAll(`textarea`)],
+        fields: () => [...list().querySelectorAll(`textarea`)],
+        /** What the message box says while the line takes its words, and those words sent to it. */
+        placeholder: () => dock.shown.value?.words?.placeholder,
+        say: async (typed: string): Promise<void> => {
+            dock.shown.value!.words!.take(typed);
+            await nextTick();
+        },
     };
 };
 
@@ -94,9 +117,11 @@ beforeEach(() => {
 
 describe(`offers alone`, () => {
     it(`fold to the first of them and how many more, and are all taken on one press`, async () => {
-        const { words, sent, aside, press } = draw([EXCEL, PROGRESS]);
+        const { words, sent, aside, press, placeholder } = draw([EXCEL, PROGRESS]);
         expect(words()).toMatch(/Could also do\s*Stream the Excel export\s*\+1/u);
         expect(words()).not.toContain(PROGRESS.text);
+        // Nobody has to answer an offer, so what is typed under one is the next message.
+        expect(placeholder()).toBeUndefined();
         await press(`Do all`);
         expect(sent()).toEqual([`Do this too:\n- ${EXCEL.text}\n- ${PROGRESS.text}`]);
         // What was asked for stays on the record: the next closing says whether it was done.
@@ -105,13 +130,13 @@ describe(`offers alone`, () => {
 
     // 2026-12-25: "Do this" on one of a list sent that one there and then, so it was one of them or all.
     it(`are picked one by one, nothing sent until the list's own press`, async () => {
-        const { sent, aside, answered, press, pick, button } = draw([EXCEL, PROGRESS]);
-        await press(`Unfold`);
+        const { sent, aside, answered, open, pressListed, pick, listedButton } = draw([EXCEL, PROGRESS]);
+        await open();
         await pick(EXCEL, `Do it`);
         await pick(PROGRESS, `Skip`);
         expect(sent()).toEqual([]);
-        expect(button(`Do all`)).toBeUndefined();
-        await press(`Send 2 answers`);
+        expect(listedButton(`Do all`)).toBeUndefined();
+        await pressListed(`Send 2 answers`);
         expect(sent()).toEqual([`Do this too:\n- ${EXCEL.text}\n\nNot needed:\n- ${PROGRESS.text}`]);
         expect(aside()).toEqual([[`w2`]]);
         // With how it was answered, so the next closing that mentions it does not offer it again.
@@ -119,23 +144,23 @@ describe(`offers alone`, () => {
     });
 
     it(`start no turn when every one picked is turned down`, async () => {
-        const { sent, aside, press, pick } = draw([EXCEL, PROGRESS]);
-        await press(`Unfold`);
+        const { sent, aside, open, pressListed, pick } = draw([EXCEL, PROGRESS]);
+        await open();
         await pick(EXCEL, `Skip`);
-        await press(`Skip 1`);
+        await pressListed(`Skip 1`);
         expect([sent(), aside()]).toEqual([[], [[`w1`]]]);
     });
 
     it(`take the reader's own words with them`, async () => {
-        const { sent, press, pick, fields } = draw([EXCEL, PROGRESS]);
-        await press(`Unfold`);
+        const { sent, open, pressListed, pick, fields } = draw([EXCEL, PROGRESS]);
+        await open();
         expect(fields()).toEqual([]);
         await pick(EXCEL, `In your own words`);
         const [field] = fields();
         field!.value = `only the big ones`;
         field!.dispatchEvent(new Event(`input`));
         await nextTick();
-        await press(`Send answer`);
+        await pressListed(`Send answer`);
         expect(sent()).toEqual([`Do this too:\n- ${EXCEL.text} → only the big ones`]);
     });
 
@@ -155,21 +180,46 @@ describe(`with something asked`, () => {
         expect([sent(), aside()]).toEqual([[`Drop the old column?\n→ Yes.`], [[`q1`]]]);
     });
 
+    // Five questions drawn as a list took more than half of a side pane (2026-12-27).
+    it(`goes through its questions one at a time, and sends them together once the last has its answer`, async () => {
+        const { sent, aside, words, press, say, placeholder, button } = draw([DROP, WHICH]);
+        expect(words()).toMatch(/^Drop the old column\?\s*1\/2/u);
+        expect(words()).not.toContain(WHICH.text);
+        await press(`Yes`);
+        expect(words()).toMatch(/^Which account should it use\?\s*2\/2/u);
+        expect([sent(), button(`Send 2 answers`)]).toEqual([[], undefined]);
+        // No field on the line: the message box under it is the field.
+        expect(placeholder()).toBe(`Or answer in your own words…`);
+        await say(`the work one`);
+        expect(words()).toMatch(/^All answered\s*Yes · the work one/u);
+        expect(placeholder()).toBeUndefined();
+        await press(`Send 2 answers`);
+        expect([sent(), aside()]).toEqual([[`${DROP.text}\n→ Yes.\n\n${WHICH.text}\n→ the work one`], [[`q1`, `q2`]]]);
+        expect([DROP, WHICH].some((item) => isAnswered(leftAnswer(`c1`, item)))).toBe(false);
+    });
+
+    it(`sends one question's answer at once when it is typed`, async () => {
+        const { sent, say } = draw([WHICH]);
+        await say(`the work one`);
+        expect(sent()).toEqual([`${WHICH.text}\n→ the work one`]);
+    });
+
     // As two lines, an offer taken up in one took the questions in the other off the record unanswered.
     it(`sends answers and offers as one message, naming the question it leaves open`, async () => {
-        const { sent, aside, pick, press, button } = draw([DROP, SIGN, EXCEL, PROGRESS]);
-        expect(button(`Send answer`)?.disabled).toBe(true);
+        const { sent, aside, open, pick, pressListed, listedButton } = draw([DROP, SIGN, EXCEL, PROGRESS]);
+        await open();
+        expect(listedButton(`Send answer`)?.disabled).toBe(true);
         await pick(DROP, `No`);
-        await press(/^Could also do/u);
         await pick(EXCEL, `Do it`);
-        await press(`Send 2 answers`);
+        await pressListed(`Send 2 answers`);
         expect(sent()).toEqual([`${DROP.text}\n→ No.\n\n${SIGN.text}\n→ No answer yet.\n\nDo this too:\n- ${EXCEL.text}`]);
         expect(aside()).toEqual([[`q1`]]);
         expect([DROP, EXCEL].some((item) => isAnswered(leftAnswer(`c1`, item)))).toBe(false);
     });
 
-    it(`sends on Enter once every question has its answer, whatever is offered beside them`, async () => {
-        const { sent, pick, fields } = draw([DROP, WHICH, EXCEL]);
+    it(`sends from its list on Enter once every question has its answer, whatever is offered beside them`, async () => {
+        const { sent, open, pick, fields } = draw([DROP, WHICH, EXCEL]);
+        await open();
         const [field] = fields();
         field!.value = `the work one`;
         field!.dispatchEvent(new Event(`input`));
@@ -182,20 +232,24 @@ describe(`with something asked`, () => {
     });
 
     // 2026-12-25: one question with seven offers drawn out under it read as eight things that needed the reader.
-    it(`folds what is offered beside it to one line`, async () => {
-        const { words, press } = draw([DROP, EXCEL, PROGRESS]);
+    it(`says what it could also do only once the questions have their answers, before the message goes`, async () => {
+        const { words, press, listed, button } = draw([DROP, EXCEL, PROGRESS]);
+        expect(words()).toMatch(/^Drop the old column\?\s*\+2/u);
+        expect(words()).not.toContain(EXCEL.text);
+        await press(`Yes`);
         expect(words()).toMatch(/Could also do\s*Stream the Excel export\s*\+1/u);
-        expect(words()).not.toContain(PROGRESS.text);
+        expect(button(`Send answer`)?.disabled).toBe(false);
         await press(/^Could also do/u);
-        expect(words()).toContain(PROGRESS.text);
+        expect(listed()).toContain(PROGRESS.text);
     });
 
-    it(`takes a pick back when it is pressed again`, async () => {
-        const { button, pick } = draw([DROP, WHICH]);
+    it(`takes a pick back when it is pressed again in the list, and asks it again`, async () => {
+        const { words, open, press, pick } = draw([DROP, WHICH]);
+        await press(`Yes`);
+        await open();
         await pick(DROP, `Yes`);
-        expect(button(`Yes`)?.getAttribute(`aria-pressed`)).toBe(`true`);
-        await pick(DROP, `Yes`);
-        expect([button(`Yes`)?.getAttribute(`aria-pressed`), button(`Send answer`)?.disabled]).toEqual([`false`, true]);
+        expect(isAnswered(leftAnswer(`c1`, DROP))).toBe(false);
+        expect(words()).toContain(DROP.text);
     });
 });
 

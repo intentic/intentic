@@ -9,7 +9,7 @@ import { turnFailureTelemetry } from "../../../../models/agent-status/turnFailur
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import ChatChooseModelButton from "../../models/ChatChooseModelButton.vue";
-import ChatDockRow from "../dock/ChatDockRow.vue";
+import ChatDockLine from "../dock/ChatDockLine.vue";
 
 /* THE WAYS OUT OF A WALL THE SAME TURN KEEPS HITTING (wayOut.ts): drawn where Continue would be, on the same card, once
    the daemon has withdrawn Continue because pressing it again would only fail the same way. Every way is a press, and
@@ -94,7 +94,7 @@ const retry = (): void => {
 
 <template>
     <!-- The wall a press here would only hit again, and the ways past it, the one this layer recommends lit and last. -->
-    <ChatDockRow v-if="shown" icon="repeat" tone="warning" :title="status" prose role="status" data-way-out :data-layer="wayOut.layer">
+    <ChatDockLine v-if="shown" seat="stopped" :about="`${conversation.conversationId}:${wayOut.layer}`" icon="repeat" tone="warning" :title="status" prose role="status" data-way-out :data-layer="wayOut.layer">
         <template #actions>
             <template v-for="way in ways" :key="way">
                 <Button
@@ -120,5 +120,5 @@ const retry = (): void => {
                 </Button>
             </template>
         </template>
-    </ChatDockRow>
+    </ChatDockLine>
 </template>

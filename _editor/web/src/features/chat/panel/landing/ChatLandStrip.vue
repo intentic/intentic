@@ -18,8 +18,7 @@ import { navigateInApp } from "../../../../workbench/window/mainWindow";
 import AgentLandPress from "../../../../parts/fleet/AgentLandPress.vue";
 import { useCardRequests } from "../../../../models/fleet/presses/cardRequests";
 import type { LandStrip } from "./landStrip";
-import ChatDockRow from "../dock/ChatDockRow.vue";
-import { useDockLit } from "../dock/dockLit";
+import ChatDockLine from "../dock/ChatDockLine.vue";
 import { useLandingLine } from "../../../../parts/fleet/landingLine";
 
 const props = defineProps<{ agent: FleetAgent; strip: LandStrip }>();
@@ -28,7 +27,6 @@ const t = useT();
 const words = useVocabulary();
 const router = useRouter();
 const { canShip } = useTier();
-const lit = useDockLit(() => props.agent);
 // "Landing…", with how long the land has run once it outlasts a blip.
 const landingLine = useLandingLine(() => props.agent);
 
@@ -63,8 +61,10 @@ const conflict = computed(() => ({
 
 <template>
     <!-- The work waiting to land, its land under way, or its land refused: one line of the dock, as the board card says it. -->
-    <ChatDockRow
+    <ChatDockLine
         v-if="strip.kind === `ready`"
+        seat="land"
+        :about="`${agent.id}:ready`"
         icon="git-branch"
         :tone="separate ? `quiet` : `done`"
         :title="separate ? t(`agents.agentStatus.keptSeparate`) : words.readyToLand"
@@ -79,23 +79,43 @@ const conflict = computed(() => ({
         <template #actions>
             <Button size="small" thumb tier="boring" class="whitespace-nowrap" @click="openReview">{{ words.review }}</Button>
             <AgentLandPress
+                thumb
                 :can-ship="canShip"
                 :agent="agent"
                 :land-disabled="landDisabled"
                 :requesting="requesting"
                 :land-hint="landHint"
                 :request-hint="requestHint"
-                :lit="lit && !separate"
+                :lit="!separate"
                 @land="land"
                 @request="requestLand"
             />
         </template>
-    </ChatDockRow>
-    <ChatDockRow v-else-if="strip.kind === `landing`" icon="spinner" spin tone="busy" :title="landingLine" role="status" data-land-strip />
-    <ChatDockRow v-else icon="exclamation-triangle" tone="warning" :title="conflict.chip" role="status" data-land-strip>
+    </ChatDockLine>
+    <ChatDockLine
+        v-else-if="strip.kind === `landing`"
+        seat="land"
+        :about="`${agent.id}:landing`"
+        icon="spinner"
+        spin
+        tone="busy"
+        :title="landingLine"
+        role="status"
+        data-land-strip
+    />
+    <ChatDockLine
+        v-else
+        seat="land"
+        :about="`${agent.id}:refused`"
+        icon="exclamation-triangle"
+        tone="warning"
+        :title="conflict.chip"
+        role="status"
+        data-land-strip
+    >
         <!-- The one way on from a refused land: its review, where the conflict is read and fixed. -->
         <template #actions>
-            <Button size="small" thumb :tier="lit ? `accent` : `boring`" class="whitespace-nowrap" @click="openReview">{{ conflict.verb }}</Button>
+            <Button size="small" thumb tier="accent" class="whitespace-nowrap" @click="openReview">{{ conflict.verb }}</Button>
         </template>
-    </ChatDockRow>
+    </ChatDockLine>
 </template>

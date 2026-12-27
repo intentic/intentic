@@ -49,6 +49,7 @@ import { uploading } from "../../drafts/useChatAttachments";
 import { useFreshAgentSend } from "./freshAgentSend";
 import { useComposerSpend } from "./composerSpend";
 import { useContinueLater } from "./continueLater";
+import type { DockAnswer } from "../dock/dockAnswer";
 import { planAnswers, useAskAnswer } from "./cardAnswers";
 import { spentUntilOf } from "../../../../models/conversations/accounts/runServing";
 import { pressGoes } from "../../../../models/conversations/endings/pressWay";
@@ -94,6 +95,8 @@ export interface SendHost {
     readonly limitArmed: Readonly<Ref<boolean>>;
     // Whether this composer may book a message for a time or another agent's land (the send's own caret, ChatPane).
     readonly laterOffered: Readonly<Ref<boolean>>;
+    // What the words in the box are to the question over it (dockAnswer.ts); none where no dock stands over the composer.
+    readonly dockAnswer?: Pick<DockAnswer, "askMessage" | "standing" | "answering" | "asMessage">;
     // The title an agent's card goes by, for a message booked to wait for it.
     readonly titleOf: (conversationId: string) => string | undefined;
 }
@@ -305,8 +308,10 @@ const stopPress = (host: Pick<SendHost, "mobile" | "away">, words: Readonly<Ref<
 
 export const useComposerSend = (host: SendHost) => {
     const { view, voiceAgent, history } = host;
-    const { attachments, editing, awaitingDecision, pickUp, queued, connected, staged } = view;
-    const { live, stoppable, parked, planMessage, askMessage } = composerTurn(view);
+    const { draft, attachments, editing, awaitingDecision, pickUp, queued, connected, staged } = view;
+    const { live, stoppable, parked, planMessage, askMessage: pendingAsk } = composerTurn(view);
+    // The question that is up, where a dock says which; else the one the turn waits on.
+    const askMessage = host.dockAnswer?.askMessage ?? pendingAsk;
     const t = useT();
     const later = laterPick(host);
     // Running only while something counts down to a named instant (an allowance reset, a press's rest after a refusal, a
@@ -320,7 +325,7 @@ export const useComposerSend = (host: SendHost) => {
     const words = computed<ComposerWords>(() => {
         // Only a sandbox that books the whole queue lets a booking go with an ordinary send (`scheduled` is a hold only
         // there, bookings.ts holdOfQueue); one that books each message keeps every booking on its time.
-        const base: ComposerWords = { ...host.words.value, heldGoesToo: view.queuePaused.value === `scheduled` };
+        const base: ComposerWords = { ...host.words.value, heldGoesToo: view.queuePaused.value === `scheduled`, answers: host.dockAnswer?.standing.value?.hint };
         const picked = later.value;
         const own: ComposerWords = picked === undefined ? base : { ...base, later: laterLabel(picked, paneNow.value, host.titleOf) };
         const until = spentUntil.value;
@@ -343,7 +348,8 @@ export const useComposerSend = (host: SendHost) => {
         voiceAgent: voiceAgent.value,
         editing: editing.value !== undefined,
         pendingPlan: planMessage.value !== undefined,
-        pendingAsk: askMessage.value !== undefined,
+        pendingAsk: askMessage.value !== undefined && host.dockAnswer?.asMessage.value !== true,
+        answering: host.dockAnswer?.answering.value === true,
         streaming: live.value,
         awaitingDecision: parked.value,
         waitingOnYou: view.waitingOnYou.value,
@@ -424,6 +430,22 @@ export const useComposerSend = (host: SendHost) => {
 
     const { approvePlan, keepPlanning } = planAnswers(host, planMessage, spending.answerPlan);
 
+    // Typed to what the last reply asked: the line that asked takes the words, on to its next question or out as the message.
+    // The box is emptied first, since a line that cannot send now writes its message into it (offeredSend.ts). Never held for
+    // a sandbox that is away: that message waits in the outbox as any other does.
+    const askAnswer = useAskAnswer(host, askMessage, spending);
+    const answerDraft = (): void => {
+        const line = host.dockAnswer?.answering.value === true ? host.dockAnswer.standing.value : undefined;
+        if (line === undefined) {
+            askAnswer.answer();
+            return;
+        }
+        const text = draft.value.trim();
+        history.value?.record(text);
+        spending.settle(view.conversation.value, false);
+        line.take(text);
+    };
+
     // The presses that never reach the ordinary send: words placed as the agent's, the card above answered, and an armed
     // edit, which goes as a message does, booked or now: only its rewind, which the press confirms, never waits.
     const intercepts = {
@@ -431,7 +453,7 @@ export const useComposerSend = (host: SendHost) => {
             const chat = view.conversation.value;
             whenThere(chat, true, (heldBack) => void placeDraft(chat, heldBack));
         },
-        answer: useAskAnswer(host, askMessage, spending).answer,
+        answer: answerDraft,
         edit: (now: boolean): void => spend(now, true),
     } satisfies Record<`place` | `answer` | `edit`, (now: boolean) => void>;
 
@@ -516,7 +538,10 @@ export const useComposerSend = (host: SendHost) => {
             const plain = words.value.plain === true;
             // Nothing to send with: the box still takes the task, without naming a vendor nobody chose.
             if (connected.value) {
-                return placeholderFor(intent.value, words.value);
+                const asked = host.dockAnswer?.standing.value;
+                return asked !== undefined && !staged.value && (intent.value === `idle` || intent.value === `scheduled` || intent.value === `parked`)
+                    ? asked.placeholder
+                    : placeholderFor(intent.value, words.value);
             }
             return words.value.invite ?? (plain ? t(`chat.composerIntent.plain.placeholderIdle`) : unconnectedPlaceholder());
         }),

@@ -24,6 +24,12 @@ export const CARD_ANSWERS_WITHHELD: InjectionKey<Readonly<Ref<string | undefined
 export const CARD_HEADER_TAIL: InjectionKey<Readonly<Ref<Component | undefined>>> = Symbol(`card-header-tail`);
 
 /**
+ * Provided by the same host: what it adds after the card's answers, in their row (the dock's icons, ChatDockFoot), so it
+ * adds no row under the card either. A card with no such row tells the header's tail so instead (`alone`).
+ */
+export const CARD_ACTIONS_TAIL: InjectionKey<Readonly<Ref<Component | undefined>>> = Symbol(`card-actions-tail`);
+
+/**
  * Provided by the same host: the title as a press that brings the row the card was asked in on screen, said by `label`
  * on hover, as every line of the dock opens its own (ChatDockRow). Only a live card's title presses.
  */
@@ -63,6 +69,7 @@ const {
 
 const injected = inject(CARD_ANSWERS_WITHHELD, undefined);
 const tail = inject(CARD_HEADER_TAIL, undefined);
+const actionsTail = inject(CARD_ACTIONS_TAIL, undefined);
 const titlePress = inject(CARD_TITLE_PRESS, undefined);
 const opens = computed(() => (status === undefined ? titlePress?.value : undefined));
 // The host's word for the kind goes before the title on its line; a card's own goes over it, and wins.
@@ -109,7 +116,7 @@ const withheld = computed(() => (status === undefined ? injected?.value : undefi
                 <Icon :name="status.tone === `done` ? `check` : `times`" :class="status.tone === `done` ? `text-success` : `text-subtle`" />
                 {{ status.label }}
             </span>
-            <component :is="tail" v-if="tail" />
+            <component :is="tail" v-if="tail" v-bind="actionsTail !== undefined && $slots[`actions`] === undefined ? { alone: true } : {}" />
         </div>
 
         <slot />
@@ -118,11 +125,13 @@ const withheld = computed(() => (status === undefined ? injected?.value : undefi
              not answer gets who it waits on in its place, quiet, since following along is how this chat is for them. -->
         <div v-if="$slots[`actions`] && withheld" class="chat-card-row flex items-center gap-2 text-2xs text-muted" data-card-withheld>
             <Icon name="lock" aria-hidden="true" class="shrink-0" />{{ withheld }}
+            <component :is="actionsTail" v-if="actionsTail" />
         </div>
         <!-- At the row's end, the bright answer last, as every line of the dock over the composer has its presses (ChatDockRow):
              a card the dock carries reads like the lines around it, and the same card up the transcript like itself. -->
         <div v-else-if="$slots[`actions`]" class="chat-card-row chat-card-actions flex flex-wrap items-center justify-end gap-2">
             <slot name="actions" />
+            <component :is="actionsTail" v-if="actionsTail" />
         </div>
     </div>
 </template>

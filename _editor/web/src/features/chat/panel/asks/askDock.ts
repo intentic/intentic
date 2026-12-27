@@ -8,6 +8,7 @@ import type { ConversationView } from "../../../../models/conversations/panel/us
 import type { CardAnswer } from "../../../../models/conversations/session/cardReplies";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useNeeds } from "../../../../models/needs/useNeeds";
+import { lineOptions } from "./askOptions";
 import { askRowIn, focusAsk, revealRow, roomAbove } from "./waitingCard";
 
 // The least room above the footer a row is worth showing in, in px: under it the dock folds out of the way first.
@@ -21,13 +22,17 @@ const ROOM_TO_READ = 220;
 export interface AskDock {
     /** Every ask this chat waits on a person for, oldest first. */
     readonly asks: ComputedRef<readonly PendingAsk[]>;
-    /** The ask the dock has open: the reader's pick, else, once that one is answered, the one after it. */
+    /** Their one place in the dock over the composer, as whichever of them is up fills it (dockSeats.ts). */
+    readonly seat: ComputedRef<{ readonly seat: "ask"; readonly about: readonly string[]; readonly count: number }>;
+    /** The ask the dock has up: the reader's pick, and once that one is answered the one after it; else the oldest that parks the turn. */
     readonly selected: ComputedRef<PendingAsk | undefined>;
-    /** Whether the dock shows the picked ask's whole card, or every ask folded to its line. */
+    /** Whether the dock shows the picked ask's whole card, or only its line. */
     readonly open: ComputedRef<boolean>;
     /** Whether this reader may answer, or only follows the chat. */
     readonly canDrive: ComputedRef<boolean>;
+    /** Brings an ask up where it is answered: its whole card, or its line where the options are on it. */
     readonly pick: (key: string) => void;
+    /** Between the whole card and its line. */
     readonly toggle: () => void;
     /** Whether the dock draws this ask's whole card, so the row it was asked in draws only a stub. */
     readonly holds: (key: string) => boolean;
@@ -52,6 +57,8 @@ export interface AskDockHost {
     readonly pin: () => void;
     /** Where this pane's transcript is not drawn: the way to where it is, which showing an ask in the chat then takes. */
     readonly toChat?: () => (() => void) | undefined;
+    /** Stands the asks in the dock again, whichever line has their place (dockSeats.ts). */
+    readonly raise?: () => void;
 }
 
 // The reader's fold, per conversation, for this window's life: switching tabs and back keeps it.
@@ -66,8 +73,10 @@ const useChildren = (conversationId: () => string): ComputedRef<readonly ChildSt
     );
 };
 
-// THE OLDEST ASK FIRST, until the reader picks one; then THE PICK STAYS PUT: a newer ask arriving leaves it open, and
+// WHAT PARKS THE TURN FIRST, and of those the oldest, until the reader picks one: the dock has room for one, and an agent
+// that went on without its answer (a need) is not the one waiting; then THE PICK STAYS PUT: a newer ask arriving leaves it open, and
 // answered it gives way to the one after it, in the order asked, rather than jumping back to the top.
+const parks = ({ source }: PendingAsk): boolean => source === `card` || source === `undrawn`;
 const usePick = (asks: ComputedRef<readonly PendingAsk[]>) => {
     const picked = ref<string | undefined>();
     let pickedAt = 0;
@@ -90,14 +99,17 @@ const usePick = (asks: ComputedRef<readonly PendingAsk[]>) => {
         picked.value = key;
         pickedAt = Math.max(0, asks.value.findIndex((ask) => ask.key === key));
     };
-    return { choose, selected: computed(() => asks.value.find((ask) => ask.key === picked.value) ?? asks.value[0]) };
+    return { choose, selected: computed(() => asks.value.find((ask) => ask.key === picked.value) ?? asks.value.find(parks) ?? asks.value[0]) };
 };
 
-// OPEN WHEN THE TURN IS PARKED, folded to their lines while the agent works on without the answer (a need), unless the
-// reader said otherwise. A card arriving that the reader has not seen opens it again: it is the next step there is.
-const useFold = (asks: ComputedRef<readonly PendingAsk[]>, conversationId: () => string) => {
+// OPEN WHEN THE TURN IS PARKED, folded to its line while the agent works on without the answer (a need) or where the line
+// has the answers on it (askOptions.ts), unless the reader said otherwise. A card arriving that the reader has not seen
+// opens it again: it is the next step there is.
+const useFold = (asks: ComputedRef<readonly PendingAsk[]>, selected: ComputedRef<PendingAsk | undefined>, conversationId: () => string) => {
     const folded = ref<boolean | undefined>(folds.get(conversationId()));
-    const parked = computed(() => asks.value.some((ask) => ask.source === `card` || ask.source === `undrawn`));
+    const parked = computed(
+        () => asks.value.some(parks) && lineOptions(selected.value) === undefined,
+    );
     let seenCards = new Set<string>();
     watch(
         asks,
@@ -115,7 +127,15 @@ const useFold = (asks: ComputedRef<readonly PendingAsk[]>, conversationId: () =>
         folded.value = value;
         folds.set(conversationId(), value);
     };
-    return { open: computed(() => (folded.value === undefined ? parked.value : !folded.value)), setFolded };
+    const unfold = (ask: PendingAsk | undefined): void => {
+        if (lineOptions(ask) === undefined) {
+            setFolded(false);
+            return;
+        }
+        folded.value = undefined;
+        folds.delete(conversationId());
+    };
+    return { open: computed(() => (folded.value === undefined ? parked.value : !folded.value)), setFolded, unfold };
 };
 
 // A gate's card outlives the turn it was asked in, so one answered in another window once that turn is over settles on no
@@ -154,12 +174,13 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
     );
 
     const { choose, selected } = usePick(asks);
-    const { open, setFolded } = useFold(asks, conversationId);
+    const { open, setFolded, unfold } = useFold(asks, selected, conversationId);
     const element = shallowRef<HTMLElement | undefined>();
     const find = (key: string): PendingAsk | undefined => asks.value.find((ask) => ask.key === key);
     const pick = (key: string): void => {
         choose(key);
-        setFolded(false);
+        unfold(find(key));
+        host.raise?.();
     };
     const answer = (key: string): void => {
         const ask = find(key);
@@ -205,6 +226,7 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
 
     const dock: AskDock = {
         asks,
+        seat: computed(() => ({ seat: `ask`, about: asks.value.map(({ key }) => key), count: asks.value.length })),
         selected,
         open,
         canDrive: computed(host.canDrive),

@@ -1142,20 +1142,27 @@ button.chat-arrival-line:focus-visible {
     text-decoration-thickness: 1px;
     text-underline-offset: 2px;
 }
-/* THE DOCK OVER THE COMPOSER (ChatDock): a line each (ChatDockRow), however many components draw them and however deep,
-   each its own soft tile a hair apart, with no stroke anywhere. An outline round the whole read as a box drawn round
-   the footer, and its rules between lines as a table (2026-11-25); tiles keep the lines one group by their spacing
-   alone. Every line carries the gap above it and the column starts that gap up, so no line has to know whether it is
-   the first. With no line in it the dock is not drawn at all. */
-.chat-dock:not(:has(.chat-dock-row)) {
+/* THE DOCK OVER THE COMPOSER (ChatDock): the one line that stands (ChatDockLine), or its icons alone, a soft tile with no
+   stroke. An outline round it read as a box drawn round the footer (2026-11-25). With nothing in it the dock is not drawn
+   at all. */
+.chat-dock:not(:has(.chat-dock-row, .chat-dock-rail)) {
     display: none;
+}
+/* THE LINE IS THE MESSAGE BOX'S OWN TOP: its tile runs on behind the box's rounded corners, so the two read as one thing,
+   the question and the field it is answered in. The box is later in the page and paints over it. `--chat-dock-tuck` is
+   what is hidden, given back as the tile's own padding; the footer's gap (`gap-2`) closes with it. */
+.chat-dock-joined {
+    --chat-dock-tuck: 1.125rem;
+}
+.chat-dock-joined .chat-dock-row {
+    margin-bottom: calc(-0.5rem - var(--chat-dock-tuck));
+    padding-bottom: var(--chat-dock-tuck);
 }
 /* A line arrives: it rises the house distance into its place, on the house pace (motion.css, which stills it). Its
    fill is a step off the footer's ground; while the line is something the agent waits on the reader for, a warm wash
    of the accent instead, so what holds the turn is a colour rather than a border. */
 .chat-dock-row {
     --chat-dock-fill: color-mix(in oklab, var(--color-content) 5%, var(--color-card));
-    margin-top: calc(var(--spacing) * 0.75);
     border-radius: var(--radius-xl);
     background: var(--chat-dock-fill);
     transition:
@@ -1166,8 +1173,11 @@ button.chat-arrival-line:focus-visible {
         translate: 0 var(--motion-rise);
     }
 }
-/* On a page that lists them (AsksView) they were there all along: a hundred rising together are a hundred layers and a
-   restyle of each on every frame of it. One opened there still rises, as it does over the composer. */
+/* On a page that lists them (AsksView) each stands a hair under the last. They were there all along: a hundred rising together are a hundred layers and a restyle of each on
+   every frame of it. One opened there still rises, as it does over the composer. */
+.chat-dock-listed .chat-dock-row {
+    margin-top: calc(var(--spacing) * 0.75);
+}
 .chat-dock-listed .chat-dock-row:not([data-ask-body]) {
     transition: none;
 }
@@ -1178,8 +1188,32 @@ button.chat-arrival-line:focus-visible {
    title's (the line's 8px, then half of what a 26px press stands taller than a 16px line), its fold where the folded
    line's was, so opening one moves nothing but what it opens onto. */
 .chat-dock .chat-card-header {
+    align-items: start;
     padding-top: calc(0.5rem + 0.3125rem);
     padding-right: 0.5rem;
+}
+/* What the turn waits on is read in full there, a name too, which up the transcript is cut to its row. */
+.chat-dock .chat-card-title {
+    white-space: normal;
+}
+/* Its answers stand where a line's presses do (ChatDockRow): from the start on a narrow pane, with the icons at the end. */
+.chat-dock .chat-card-actions {
+    gap: 0.375rem;
+    padding-right: 0.5rem;
+}
+@container (width < 28rem) {
+    .chat-dock .chat-card-actions {
+        justify-content: flex-start;
+    }
+    /* A thumb's presses are wide: from the card's edge and a little tighter, two of them leave the icons their row. */
+    @media (pointer: coarse) {
+        .chat-dock .chat-card-actions {
+            padding-left: var(--chat-card-inset);
+        }
+        .chat-dock .chat-card-actions .p-button {
+            padding-inline: 0.625rem;
+        }
+    }
 }
 /* The composer is stuck to the bottom of the transcript's own scroller (ChatPanel's footer); the box itself takes no pointer, only what stands in it and the ground under that (below). */
 .chat-footer {

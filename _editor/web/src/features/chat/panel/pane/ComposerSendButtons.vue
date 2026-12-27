@@ -23,6 +23,8 @@ defineProps<{
     scheduledKind?: `picked` | `reopen`;
     scheduledWhen?: string;
     scheduledIcon: IconName;
+    /** The press answers the question over the box rather than sending a message. */
+    answers: boolean;
     /** The press's name where it continues a stopped turn at the reopen, rather than sending words. */
     continueName?: string;
 }>();
@@ -63,7 +65,9 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
             :aria-label="
                 continueName ??
                 (!scheduledLabel
-                    ? t(`ui.action.send`)
+                    ? answers
+                        ? t(`chat.composerIntent.hintAnswer`)
+                        : t(`ui.action.send`)
                     : scheduledKind === `picked`
                       ? t(`chat.sendLater.scheduleAria`, { when: scheduledWhen ?? scheduledLabel })
                       : t(`chat.composerIntent.scheduleAria`, { when: scheduledLabel }))
@@ -73,7 +77,7 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
                 <Icon :name="scheduledIcon" class="text-xs" />
                 <span class="max-w-32 truncate text-xs tabular-nums">{{ scheduledLabel }}</span>
             </template>
-            <Icon v-else :name="held ? `clock` : `send`" class="text-sm" />
+            <Icon v-else :name="held ? `clock` : answers ? `reply` : `send`" class="text-sm" />
         </Button>
         <!-- allow(buttons): the caret is the send's own other half, one split press rather than a second step. -->
         <Button

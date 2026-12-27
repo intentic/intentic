@@ -6,7 +6,7 @@ import { t } from "@intentic/ui/i18n";
 import { type SendBlock, sendBlockTitle } from "../../../models/providers/sendAvailability";
 
 // Press precedence: place (agent voice, no turn), edit (rewind), plan (revise), answer (a question or page card, in your
-// own words), later (explicit booking), scheduled (wait for allowance).
+// own words), later (explicit booking), answer again (what the last reply asked, typed under its line), scheduled (wait for allowance).
 // Then idle sends; parked queues behind any other live card (a permission, a hand-off), including one known to the roster
 // before this window draws it.
 // Finally steer sends mid-turn input when supported, otherwise queue waits for the turn to end.
@@ -57,6 +57,8 @@ export interface ComposerSituation {
      * reader's own words, rather than waiting behind it (2026-11-03: a reader who wanted to say "neither" had to pick one).
      */
     readonly pendingAsk?: boolean;
+    /** The words in the box were typed to a question the last reply left open, on the line over it (dockAnswer.ts). */
+    readonly answering?: boolean;
     /** A turn is live. */
     readonly streaming: boolean;
     /** That live turn is parked on a card (plan, question, permission). */
@@ -106,6 +108,8 @@ export interface ComposerWords {
     readonly reopens?: string;
     /** A turn already waits on the limit here: it goes first when the allowance reopens, and the booked message after it. */
     readonly followsWaiting?: boolean;
+    /** What sending does with an answer to the line over the box, over a card's own words; `answer` only. */
+    readonly answers?: string | undefined;
     /** When a message booked for later goes, as its pill says it (a time, or after which agent lands); `later` only. */
     readonly later?: string;
     /**
@@ -130,6 +134,9 @@ export const sendIntentOf = (situation: ComposerSituation): SendIntent => {
     }
     if (situation.later === true) {
         return `later`;
+    }
+    if (situation.answering === true) {
+        return `answer`;
     }
     if (!situation.streaming) {
         if (situation.waitingOnYou) {
@@ -203,7 +210,7 @@ const SEND_HINT: Record<SendIntent, (words: ComposerWords) => TooltipValue> = {
     },
     plan: () => ({ title: t(`chat.composerIntent.hintPlan`), note: t(`chat.composerIntent.hintPlanNote`) }),
     // Says the words go now and settle the card, so nobody expects a pick above to still be taken after.
-    answer: () => ({ title: t(`chat.composerIntent.hintAnswer`), note: t(`chat.composerIntent.hintAnswerNote`) }),
+    answer: (words) => words.answers ?? { title: t(`chat.composerIntent.hintAnswer`), note: t(`chat.composerIntent.hintAnswerNote`) },
     // When it goes, and that it can still be sent sooner, re-timed or taken back from where it waits.
     later: (words) => ({
         title: t(`chat.composerIntent.hintLater`),
@@ -270,8 +277,9 @@ const accountCautionOf = (situation: ComposerSituation): SendBlock | undefined =
     if (situation.voiceAgent || situation.streaming || situation.later === true) {
         return undefined;
     }
-    // A plan or a question on screen takes typed words as its answer, starting no turn; an armed edit outranks both.
-    if (!situation.editing && (situation.pendingPlan || situation.pendingAsk === true)) {
+    // A plan or a question on screen takes typed words as its answer, starting no turn; an armed edit outranks both. What the
+    // last reply asked is answered through the line that asked it, which goes by the account itself (offeredSend.ts).
+    if (!situation.editing && (situation.pendingPlan || situation.pendingAsk === true || situation.answering === true)) {
         return undefined;
     }
     return situation.accountBlock;
