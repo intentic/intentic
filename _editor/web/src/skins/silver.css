@@ -493,9 +493,12 @@
 /* So are the sheets its rows lie on, each row with its own frost as each card has. */
 [data-skin="silver"] .agents-board {
     --sheet-corner: 14px;
+    --sheet-ledge: var(--silver-glint);
+    --sheet-drop: var(--wallpaper-card-drop, 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 22px -14px rgb(0 0 0 / 0.55));
 }
 [data-skin="silver"][data-wallpaper] .agents-board {
-    --sheet-fill: rgb(28 29 31 / 0.72);
+    --sheet-hi: rgb(36 37 39 / 0.76);
+    --sheet-lo: rgb(24 25 27 / 0.7);
     --sheet-frost: var(--silver-frost);
 }
 

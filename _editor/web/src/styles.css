@@ -417,35 +417,72 @@
     background-color: color-mix(in oklab, var(--color-overlay) 55%, transparent);
 }
 /* THE BOARD'S SHEETS: what runs and what is done lies on one a lane, a row each, and a lane's panels of rows are the same
-   paper (`sheet-ground`), so a pane raised off the board is one that asks for the reader (AgentsView `onSheet`).
+   pane (`sheet-ground`). A SHEET IS CUT FROM THE CARDS' OWN STONE: their two stops, the light along their top, their drop.
+   Flat, for a day, it read as a hole in the board beside the cards it stood with (2026-12-27, the owner).
    EACH ROW BRINGS ITS OWN PIECE OF THE SHEET rather than lying on one box under them all: rows close ranks by sliding to
    where the layout already has them, and over one box, shrunk on the first frame, the last of them slid in across the bare
-   picture. So the fill is flat, or its seams would show, and opaque where the look has no frost to put behind it. */
+   picture. So the stone runs from side to side, the one way it meets the row under it without a seam; the light falls on
+   the first row alone, and the drop is cut where one row meets the next. */
 .agents-board {
-    --sheet-fill: color-mix(in oklab, var(--color-canvas) 10%, var(--color-card));
+    --sheet-hi: color-mix(in oklab, var(--color-content) 4%, var(--color-card));
+    --sheet-lo: color-mix(in oklab, var(--color-canvas) 10%, var(--color-card));
+    --sheet-ledge: inset 0 0 #0000;
+    --sheet-drop: var(--wallpaper-card-drop, 0 0 #0000);
+    --sheet-glow: none;
     --sheet-frost: none;
     --sheet-corner: 20px;
 }
+/* By night the first row is lit from above, as deep as it stands. Paper by day is lit evenly. */
+[data-mode="dark"] .agents-board {
+    --sheet-glow: linear-gradient(180deg, color-mix(in oklab, var(--color-content) 3%, transparent), transparent);
+}
 .agents-board :is(.sheet-ground, .sheet-row) {
-    background-color: var(--sheet-fill);
     -webkit-backdrop-filter: var(--sheet-frost);
     backdrop-filter: var(--sheet-frost);
 }
 .agents-board .sheet-ground {
     border-radius: var(--sheet-corner);
+    background: linear-gradient(145deg, var(--sheet-hi), var(--sheet-lo)) border-box;
+    box-shadow: var(--sheet-ledge), var(--sheet-drop);
 }
 /* SPACE ALONE PARTS THE ROWS (2026-12-27, the owner): a hairline under each was the same edge ten times down a column. The gap
    between two rows is some six times the one inside a row, and a ring starts each. */
 .agents-board .sheet-row {
     padding: 0.25rem;
+    background: linear-gradient(90deg, var(--sheet-hi), var(--sheet-lo));
+    isolation: isolate;
+}
+/* A row on its way out is placed by the rule that takes it from the column (AgentsView `.lane-leave-active`). */
+.agents-board .sheet-row:not(.lane-leave-active) {
+    position: relative;
+}
+/* The light and the drop, under the row's words. The drop shades the sheet's sides all the way down, so every row casts it: as
+   if the row ran on past its neighbours (`--row-over`, `--row-under`), then cut where they start, or each row's shade would
+   fade out at its own ends. The first and the last let theirs out. */
+.agents-board .sheet-row::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--row-over, 1.5rem)) 0 calc(-1 * var(--row-under, 1.5rem));
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: var(--row-glow, none) 0 0 / 100% calc(100% - var(--row-under, 1.5rem)) no-repeat;
+    box-shadow: var(--row-ledge, inset 0 0 #0000), var(--sheet-drop);
+    clip-path: inset(var(--row-cut-over, 1.5rem) -3rem var(--row-cut-under, 1.5rem));
 }
 /* The rows still in the column, less those cut for the corner or fading out of it (cutMotion.ts, cardComings.ts): the first
    and last of them wear the sheet's corners. */
 .agents-board .lane-sheet > :nth-child(1 of .sheet-row:not([style*="display: none"], [style*="position: absolute"], .lane-leave-active)) {
+    --row-glow: var(--sheet-glow);
+    --row-ledge: var(--sheet-ledge);
+    --row-over: 0rem;
+    --row-cut-over: -3rem;
     border-start-start-radius: var(--sheet-corner);
     border-start-end-radius: var(--sheet-corner);
 }
 .agents-board .lane-sheet > :nth-last-child(1 of .sheet-row:not([style*="display: none"], [style*="position: absolute"], .lane-leave-active)) {
+    --row-under: 0rem;
+    --row-cut-under: -3rem;
     border-end-start-radius: var(--sheet-corner);
     border-end-end-radius: var(--sheet-corner);
 }

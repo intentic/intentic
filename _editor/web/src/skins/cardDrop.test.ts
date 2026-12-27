@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOM_PX = 8;
-const DROP = /--(?:wallpaper-)?card-drop:([^;]+);/g;
+const DROP = /--(?:wallpaper-card|card|sheet)-drop:([^;]+);/g;
 // The lengths of one shadow, its colour taken out: across, down, blur, spread.
 const lengthsOf = (shadow: string): number[] => (shadow.replace(/rgb\([^)]*\)/, ``).match(/-?[\d.]+/g) ?? []).map(Number);
 const reachOf = (shadow: string): number => {
@@ -17,7 +17,8 @@ const drops = readdirSync(import.meta.dir)
     .filter((file) => file.endsWith(`.css`))
     .flatMap((file) =>
         [...readFileSync(join(import.meta.dir, file), `utf8`).matchAll(DROP)]
-            .map(([, value = ``]) => [file, value.trim()] as const)
+            // A sheet's own drop is what `var(--wallpaper-card-drop, …)` falls back to with no picture behind the board.
+            .map(([, value = ``]) => [file, value.trim().replace(/^var\(--wallpaper-card-drop,\s*(.+)\)$/, `$1`)] as const)
             .filter(([, value]) => !value.startsWith(`var(`)),
     );
 
