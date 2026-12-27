@@ -1158,6 +1158,35 @@ button.chat-arrival-line:focus-visible {
     margin-bottom: calc(-0.5rem - var(--chat-dock-tuck));
     padding-bottom: var(--chat-dock-tuck);
 }
+/* EVERYTHING A LINE STANDS FOR IS THE LINE, GROWN (ChatDockSheet): the same tile, the box's width, joined to it the same way,
+   up over the chat and lifted off it as every overlay is. Its line keeps its place under it, unseen, so the page below and
+   the transcript above stay where they were. */
+.chat-dock {
+    position: relative;
+}
+.chat-dock:has(> .chat-dock-sheet) .chat-dock-row {
+    visibility: hidden;
+}
+.chat-dock-sheet {
+    --chat-dock-fill: color-mix(in oklab, var(--color-content) 5%, var(--color-card));
+    position: absolute;
+    inset: auto 0 0;
+    border: 1px solid var(--ui-edge-line);
+    border-radius: var(--radius-2xl);
+    background: var(--chat-dock-fill);
+    box-shadow: var(--ui-lip), var(--ui-drop-lg);
+    transition:
+        opacity var(--motion-base) var(--ease-smooth),
+        translate var(--motion-base) var(--ease-smooth);
+    @starting-style {
+        opacity: 0;
+        translate: 0 var(--motion-rise);
+    }
+}
+.chat-dock-joined .chat-dock-sheet {
+    bottom: calc(-0.5rem - var(--chat-dock-tuck));
+    padding-bottom: var(--chat-dock-tuck);
+}
 /* A line arrives: it rises the house distance into its place, on the house pace (motion.css, which stills it). Its
    fill is a step off the footer's ground; while the line is something the agent waits on the reader for, a warm wash
    of the accent instead, so what holds the turn is a colour rather than a border. */

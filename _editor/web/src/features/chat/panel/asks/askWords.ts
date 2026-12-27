@@ -27,3 +27,15 @@ export const askKind = (ask: PendingAsk, t: T): string | undefined => {
 
 /** The same word where "Needs you" is said already, by the list the ask is in or by the card it heads: only a word that says more. */
 export const askSort = (ask: PendingAsk, t: T): string | undefined => (ask.source === `need` || ask.kind === `other` ? undefined : askKind(ask, t));
+
+/** Why it is asked, in the agent's own words where it gave any: what a bare name in a list ("GitHub", "NPM_TOKEN") leaves out. */
+export const askWhy = (ask: PendingAsk): string | undefined => {
+    if (ask.source === `need`) {
+        return ask.need.why;
+    }
+    if (ask.source !== `card`) {
+        return undefined;
+    }
+    const { capabilityOffer, paymentOffer, cardOffer, credentialOffer, browserHelp } = ask.message;
+    return (capabilityOffer ?? paymentOffer ?? cardOffer ?? credentialOffer)?.offer.why ?? browserHelp?.message;
+};

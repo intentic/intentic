@@ -161,8 +161,6 @@ it(`draws one ask however many wait, says which it is, and brings up the one pre
     const { lines, element } = await dockOver([QUESTION, RUN, permission(4, `r4`, `Edit a file`)]);
     expect(lines()).toEqual([`Which licence? 1/3 MIT`]);
     const count = element.querySelector<HTMLElement>(`[data-dock-list]`)!;
-    // A panel closes over an anchor with no size, which is every element here.
-    jest.spyOn(count, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 24, 24));
     count.click();
     await nextTick();
     const listed = [...document.querySelectorAll<HTMLElement>(`[data-asks-list] button`)];

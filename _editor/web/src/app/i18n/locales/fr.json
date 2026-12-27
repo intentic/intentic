@@ -6415,7 +6415,9 @@
             "all": "Tout afficher",
             "instead": "Envoyer plutôt comme message",
             "ownWords": "Ou répondez avec vos mots…",
-            "enterAnswers": "Entrée répond · Échap pour un message"
+            "enterAnswers": "Entrée répond · Échap pour un message",
+            "note": "Ajouter une note à vos réponses…",
+            "noteHint": "Envoyer avec vos réponses"
         }
     },
     "common": {

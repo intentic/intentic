@@ -33,8 +33,6 @@ const card = () => {
         /** Opens all of them over the chat, as pressing how many more there are does. */
         list: async (): Promise<{ rows: () => string[]; press: (row: number, text: string) => Promise<void> }> => {
             const count = element.querySelector<HTMLElement>(`[data-dock-list]`)!;
-            // A panel closes over an anchor with no size, which is every element here.
-            jest.spyOn(count, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 24, 24));
             count.click();
             await settled();
             const rows = () => [...document.querySelectorAll<HTMLElement>(`[data-left-running-row]`)];

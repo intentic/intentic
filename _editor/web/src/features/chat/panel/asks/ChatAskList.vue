@@ -1,11 +1,11 @@
-<!-- Which of several asks the dock has up, and the rest of them by name over the chat, each a press that brings it up. -->
+<!-- Which of several asks the dock has up, and all of them opened out of its line, each by name and why it is asked, and a press that brings it up. -->
 <script setup lang="ts">
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { PendingAsk } from "../../../../models/conversations/panel/pendingAsks";
 import ChatDockList from "../dock/ChatDockList.vue";
 import { useAskDock } from "./askDock";
-import { askLabel, askSort, kindWord } from "./askWords";
+import { askLabel, askSort, askWhy, kindWord } from "./askWords";
 
 const t = useT();
 const dock = useAskDock();
@@ -19,7 +19,8 @@ const bring = (ask: PendingAsk, close: () => void): void => {
 
 <template>
     <ChatDockList v-if="asks.length > 1" v-slot="{ close }" :count="`${at}/${asks.length}`" :header="kindWord(`other`, t)">
-        <ul class="-mx-2 flex max-h-[50dvh] flex-col overflow-y-auto" data-asks-list>
+        <!-- A row's glyph stands on the sheet's own inset, its wash 8px round it. -->
+        <ul class="flex max-h-[50dvh] flex-col overflow-y-auto overscroll-contain px-[calc(var(--chat-card-inset)-0.5rem)] pb-2" data-asks-list>
             <li v-for="ask in asks" :key="ask.key">
                 <button
                     type="button"
@@ -30,7 +31,8 @@ const bring = (ask: PendingAsk, close: () => void): void => {
                 >
                     <Icon :name="ask.icon" class="shrink-0 text-xs text-accent" />
                     <span v-if="askSort(ask, t)" class="shrink-0 text-muted">{{ askSort(ask, t) }}</span>
-                    <span class="min-w-0 truncate text-content" v-tooltip.top.overflow="askLabel(ask, t)">{{ askLabel(ask, t) }}</span>
+                    <span class="min-w-0 truncate text-content" :class="askWhy(ask) && `max-w-3/5 shrink-0`" v-tooltip.top.overflow="askLabel(ask, t)">{{ askLabel(ask, t) }}</span>
+                    <span v-if="askWhy(ask)" class="min-w-0 truncate text-subtle" v-tooltip.top.overflow="askWhy(ask)">{{ askWhy(ask) }}</span>
                 </button>
             </li>
         </ul>

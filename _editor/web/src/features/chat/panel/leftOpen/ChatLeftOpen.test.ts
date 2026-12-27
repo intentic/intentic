@@ -26,6 +26,7 @@ jest.doMock("../../../../models/fleet/useAgents", () => ({
 jest.doMock("../../../../models/sandbox/useSandboxSettings", () => ({ useSandboxSettings: () => ({ settings: computed(() => undefined) }) }));
 
 const { default: ChatLeftOpen } = await import("./ChatLeftOpen.vue");
+const { default: ChatDock } = await import("../dock/ChatDock.vue");
 const { provideDock } = await import("../dock/dockSeats");
 const { forgetLeftAnswers, isAnswered, leftAnswer } = await import("./leftAnswers");
 
@@ -63,13 +64,12 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
     let dock!: ReturnType<typeof provideDock>;
     const Host = defineComponent(() => {
         dock = provideDock(() => `c1:${run}`);
-        return () => h(ChatLeftOpen);
+        return () => h(ChatDock, () => h(ChatLeftOpen));
     });
     const element = mount(Host, {}, { provides: [provided(PANE_VIEW, view), provided(CHAT_SURFACE, { imageUrl: () => undefined, draftMessage })], plugins: [counting] });
     const named = (button: HTMLButtonElement): string => (button.textContent?.trim() || button.getAttribute(`aria-label`)) ?? ``;
     const buttons = (within: Element = element) => [...within.querySelectorAll(`button`)];
-    // The list opens over the chat, outside the line.
-    const list = (): Element => [...document.querySelectorAll(`[data-left-open-list]`)].at(-1)!;
+    const list = (): Element => element.querySelector(`[data-left-open-list]`)!;
     const rowOf = (item: LeftOpenItem): Element => [...list().querySelectorAll(`[data-left-open-item]`)].find((row) => row.textContent?.includes(item.text))!;
     const pressIn = async (within: Element, label: string | RegExp): Promise<void> => {
         buttons(within)
@@ -85,14 +85,13 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
         sent: () => say.mock.calls.map(([words]) => words),
         aside: () => setAsideLeftOpen.mock.calls.map(([, , answers]) => [...answers.keys()]),
         answered: () => setAsideLeftOpen.mock.calls.map(([, , answers]) => Object.fromEntries(answers)),
-        words: (): string => element.textContent?.replaceAll(/\s+/gu, ` `).trim() ?? ``,
+        /** What the line says, whatever is open over it. */
+        words: (): string => element.querySelector(`[data-left-open]`)?.textContent?.replaceAll(/\s+/gu, ` `).trim() ?? ``,
         button: (label: string) => buttons().find((button) => named(button) === label),
         press: (label: string | RegExp) => pressIn(element, label),
         /** Opens everything it stands for, as pressing its count does. */
         open: async (): Promise<void> => {
             const count = element.querySelector<HTMLElement>(`[data-dock-list]`)!;
-            // A panel closes over an anchor with no size, which is every element here.
-            jest.spyOn(count, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 24, 24));
             count.click();
             await nextTick();
         },
@@ -106,6 +105,11 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
         say: async (typed: string): Promise<void> => {
             dock.shown.value!.words!.take(typed);
             await nextTick();
+        },
+        /** Half a sentence in the message box, taken for this line's (dockAnswer.ts). */
+        typing: (typed: string): void => {
+            chat.draft.value = typed;
+            dock.typing.value = dock.shown.value!.seat;
         },
     };
 };
@@ -192,7 +196,7 @@ describe(`with something asked`, () => {
         expect(placeholder()).toBe(`Or answer in your own words…`);
         await say(`the work one`);
         expect(words()).toMatch(/^All answered\s*Yes · the work one/u);
-        expect(placeholder()).toBeUndefined();
+        expect(placeholder()).toBe(`Add a note to your answers…`);
         await press(`Send 2 answers`);
         expect([sent(), aside()]).toEqual([[`${DROP.text}\n→ Yes.\n\n${WHICH.text}\n→ the work one`], [[`q1`, `q2`]]]);
         expect([DROP, WHICH].some((item) => isAnswered(leftAnswer(`c1`, item)))).toBe(false);
@@ -241,6 +245,39 @@ describe(`with something asked`, () => {
         expect(button(`Send answer`)?.disabled).toBe(false);
         await press(/^Could also do/u);
         expect(listed()).toContain(PROGRESS.text);
+    });
+
+    // Typed as a message of its own, it took the turn and the answers given so far were lost with the questions.
+    it.each<[string, (line: ReturnType<typeof draw>) => Promise<void>]>([
+        [`with every question answered`, ({ press }) => press(`Yes`)],
+        [
+            `in the open list`,
+            async ({ open, pick }) => {
+                await open();
+                await pick(DROP, `Yes`);
+            },
+        ],
+    ])(`sends a note typed %s after the answers, in the one message`, async (_when, answer) => {
+        const line = draw([DROP, EXCEL]);
+        await answer(line);
+        await line.say(`and keep it short`);
+        expect(line.sent()).toEqual([`${DROP.text}\n→ Yes.\n\nand keep it short`]);
+        expect(line.aside()).toEqual([[`q1`]]);
+    });
+
+    it(`sends a note alone where nothing is answered yet, naming no question`, async () => {
+        const { sent, open, say, placeholder } = draw([DROP, WHICH]);
+        await open();
+        expect(placeholder()).toBe(`Add a note to your answers…`);
+        await say(`not now`);
+        expect(sent()).toEqual([`not now`]);
+    });
+
+    it(`keeps words half typed to the question on the line in its own field as the list opens`, async () => {
+        const { chat, open, typing, fields } = draw([DROP, WHICH]);
+        typing(`only the old one`);
+        await open();
+        expect([chat.draft.value, leftAnswer(`c1`, DROP).words, fields().map(({ value }) => value)]).toEqual([``, `only the old one`, [`only the old one`, ``]]);
     });
 
     it(`takes a pick back when it is pressed again in the list, and asks it again`, async () => {

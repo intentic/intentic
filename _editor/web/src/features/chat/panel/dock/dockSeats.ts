@@ -58,6 +58,8 @@ export interface DockWords {
     readonly placeholder: string;
     /** What sending does, for the send button's hover. */
     readonly hint: string;
+    /** What the words are about, where that is not the line's own label: what they are stays the same while the line under them moves on. */
+    readonly about?: string;
     readonly take: (words: string) => void;
 }
 

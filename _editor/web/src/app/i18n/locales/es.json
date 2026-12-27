@@ -6415,7 +6415,9 @@
             "all": "Mostrar todo",
             "instead": "Enviar como mensaje",
             "ownWords": "O responde con tus palabras…",
-            "enterAnswers": "Intro responde · Esc para un mensaje"
+            "enterAnswers": "Intro responde · Esc para un mensaje",
+            "note": "Añade una nota a tus respuestas…",
+            "noteHint": "Enviar con tus respuestas"
         }
     },
     "common": {

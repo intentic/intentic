@@ -3,11 +3,12 @@
 import type { LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
 import { Button, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
+import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { kindWord } from "../asks/askWords";
 import ChatDockLine from "../dock/ChatDockLine.vue";
 import ChatDockList from "../dock/ChatDockList.vue";
-import type { DockWords } from "../dock/dockSeats";
+import { type DockWords, useDock } from "../dock/dockSeats";
 import { isAnswered, isOffer, leftKind, type LeftPick, picksOf, pickWord } from "./leftAnswers";
 import LeftOpenList from "./LeftOpenList.vue";
 import { useLeftSending } from "./leftSending";
@@ -18,7 +19,7 @@ import { useLeftSending } from "./leftSending";
 // ONE QUESTION AT A TIME, IN FULL (2026-12-27). Five of them drawn as a list took 337px over the composer, more than half
 // of a side pane. Now the line is the first one still to answer; a press or the reader's own words from the message box
 // answers it and brings up the next, and with none left the line says so and sends them together (leftAnswers.ts). One
-// thing alone is answered there and then. The count opens the whole list over the chat (LeftOpenList), to answer in
+// thing alone is answered there and then. The count opens the line out into all of them (LeftOpenList), to answer in
 // another order or take one back.
 //
 // AN OFFER NEVER ASKS. With offers alone the line is quiet and says the first of them; beside a question they are in the
@@ -70,11 +71,31 @@ const give = (pick: LeftPick | undefined, words = ``): void => {
     }
 };
 const listed = ref(false);
-// The message box answers a question, never an offer: nobody has to, and what is typed under one is the next message.
-const words = computed((): DockWords | undefined =>
-    current.value === undefined || !asks.value || isOffer(current.value)
+// THE MESSAGE BOX ANSWERS THE QUESTION ON THE LINE, never an offer: nobody has to, and what is typed under one is the next
+// message. With all of them open, or all answered, it holds a note that goes out after the answers: as a message of its
+// own it took the turn, and every answer given so far was lost with the questions.
+const words = computed((): DockWords | undefined => {
+    if (listed.value || current.value === undefined) {
+        return asks.value || answered.value.length > 0
+            ? { placeholder: t(`chat.dock.note`), hint: t(`chat.dock.noteHint`), about: `note`, take: (typed) => left.sendAll(typed) }
+            : undefined;
+    }
+    return !asks.value || isOffer(current.value)
         ? undefined
-        : { placeholder: t(`chat.dock.ownWords`), hint: t(`chat.composerIntent.hintAnswer`), take: (typed) => give(undefined, typed) },
+        : { placeholder: t(`chat.dock.ownWords`), hint: t(`chat.composerIntent.hintAnswer`), take: (typed) => give(undefined, typed) };
+});
+// Words half typed to the question on the line go into its own field as the list opens over it.
+const dock = useDock();
+const { draft } = usePaneView();
+watch(
+    listed,
+    (now) => {
+        if (now && current.value !== undefined && dock?.typing.value === `asked`) {
+            left.answer(current.value, undefined, draft.value.trim());
+            draft.value = ``;
+        }
+    },
+    { flush: `sync` },
 );
 </script>
 
@@ -102,7 +123,7 @@ const words = computed((): DockWords | undefined =>
         </template>
         <template v-if="only === undefined" #tail>
             <ChatDockList v-slot="{ close }" v-model="listed" :count="counted" :header="asks ? t(`agents.agentStatus.needsYou`) : t(`chat.chatLeftOpen.couldAlso`)">
-                <LeftOpenList :left="left" @over="close" />
+                <LeftOpenList :left="left" @over="close()" />
             </ChatDockList>
         </template>
         <template #actions>

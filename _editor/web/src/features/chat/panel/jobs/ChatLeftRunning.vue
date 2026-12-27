@@ -186,26 +186,33 @@ const preview = (job: AgentJob): void => {
         </template>
         <template v-if="rows.length > 1" #tail>
             <ChatDockList :count="`+${rows.length - 1}`" :header="t(`chat.chatLeftRunning.title`)">
-                <p class="mb-1 text-muted">{{ outlook }}</p>
-                <!-- Name above what happens next, so a narrow panel cuts neither: the deadline and the port are the point of the row.
-                     The glyph stands on the name's line. Centred on the two lines (until 2026-11-24) it sat on neither. The presses
-                     stay centred on the row. -->
-                <div class="flex max-h-[50dvh] flex-col overflow-y-auto">
-                    <div v-for="row in rows" :key="row.key" class="flex min-w-0 items-start gap-2 border-t border-line py-2 first:border-t-0" data-left-running-row>
-                        <span class="flex h-4 w-3.5 shrink-0 items-center justify-center" aria-hidden="true">
-                            <Icon :name="row.icon" :spin="row.spin" class="text-xs" :class="row.warn ? `text-warning` : row.icon === `spinner` ? `text-link` : `text-subtle`" />
-                        </span>
-                        <div class="flex min-w-0 flex-1 flex-col">
-                            <span class="truncate text-content" v-tooltip.top.overflow="row.label">{{ row.label }}</span>
-                            <span :class="row.warn ? `text-warning` : `text-subtle`">{{ row.detail }}</span>
+                <p class="px-(--chat-card-inset) pb-1 text-muted">{{ outlook }}</p>
+                <!-- One line each where there is room, in columns down the list; else the name on a line of its own with its glyphs, and what
+                     happens next under it with the preview. The deadline and the port are the point of the row, so neither is ever cut. -->
+                <div
+                    class="grid max-h-[50dvh] grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 overflow-y-auto overscroll-contain pr-2 pb-2 pl-(--chat-card-inset) @xl:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]"
+                >
+                    <div v-for="row in rows" :key="row.key" class="col-span-full grid grid-cols-subgrid items-center py-1.5" data-left-running-row>
+                        <Icon :name="row.icon" :spin="row.spin" class="text-xs" :class="row.warn ? `text-warning` : row.icon === `spinner` ? `text-link` : `text-subtle`" />
+                        <span class="truncate text-xs text-content" v-tooltip.top.overflow="row.label">{{ row.label }}</span>
+                        <div class="col-span-2 col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-4 @xl:contents">
+                            <span class="@xl:col-start-3 @xl:row-start-1" :class="row.warn ? `text-warning` : `text-subtle`">{{ row.detail }}</span>
+                            <Button
+                                v-if="previewable(row.job)"
+                                size="small"
+                                thumb
+                                tier="quiet"
+                                class="@max-xl:-my-1 @max-xl:-ml-2.5 @max-xl:pointer-coarse:-ml-5 @xl:col-start-4 @xl:row-start-1"
+                                @click="preview(row.job)"
+                                >{{ t(`chat.chatLeftRunning.openInPreview`) }}</Button
+                            >
                         </div>
-                        <div class="flex shrink-0 items-center gap-0.5 self-center">
-                            <Button v-if="previewable(row.job)" size="small" thumb tier="quiet" @click="preview(row.job)">{{ t(`chat.chatLeftRunning.openInPreview`) }}</Button>
+                        <div class="col-start-3 row-start-1 flex items-center justify-end gap-0.5 @xl:col-start-5">
                             <LeftRunningPresses :row="row" :held="!reachable || pressing(row.key)" @stop="stop(row)" />
                         </div>
                     </div>
                 </div>
-                <p v-if="refused !== undefined" role="alert" class="pt-1.5 text-danger">{{ refused }}</p>
+                <p v-if="refused !== undefined" role="alert" class="px-(--chat-card-inset) pb-2 text-danger">{{ refused }}</p>
             </ChatDockList>
         </template>
     </ChatDockLine>

@@ -76,7 +76,7 @@ export const useDockAnswer = ({ view, dock, asks, taken, refocus }: DockAnswerHo
     const line = computed(() => (dock.shown.value?.words === undefined ? undefined : dock.shown.value));
     const standing = computed(() => (free.value && askKey.value === undefined ? line.value?.words : undefined));
     // The question itself, not only the reply it came in: the next one of the same reply is not what the words are about.
-    const lineKey = computed(() => (line.value === undefined ? undefined : `${line.value.about.join(` `)}/${line.value.label}`));
+    const lineKey = computed(() => (line.value === undefined ? undefined : `${line.value.about.join(` `)}/${line.value.words?.about ?? line.value.label}`));
 
     // The question the reader saw as they began: typing itself can bring another up (a stopped turn's line gives way to the
     // first word), and that one was not what they were answering.

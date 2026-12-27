@@ -1,10 +1,11 @@
-<!-- One thing the last reply asked or offered (ChatLeftOpen): its words, the answers one press gives beside them, and a field for the reader's own. -->
+<!-- One thing the last reply asked or offered, a row of the list of them (LeftOpenList): its words, the answers one press gives in the column beside them, and under both a field for the reader's own. -->
 <script setup lang="ts">
 import type { LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
-import { growTextarea, ui } from "@intentic/ui";
+import { growTextarea } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, useTemplateRef } from "vue";
-import { leftAnswer, leftKind, type LeftPick, picksOf, pickWord, setLeftAnswer } from "./leftAnswers";
+import { isAnswered, leftAnswer, leftKind, type LeftPick, picksOf, setLeftAnswer } from "./leftAnswers";
+import LeftOpenPicks from "./LeftOpenPicks.vue";
 
 // A PRESS HERE ONLY CHOOSES, whatever the item is: the line's own press sends them all together. An offer's used to send
 // by itself on the spot, so a reader could take one of a list or all of it and never the two of three they wanted.
@@ -15,33 +16,21 @@ const emit = defineEmits<{ next: [] }>();
 
 const t = useT();
 const answer = computed(() => leftAnswer(props.conversationId, props.item));
+// One that has its answer steps back, so the ones still to answer are what stands out.
+const ink = computed(() => (answer.value.pick === `skip` ? `text-subtle line-through` : isAnswered(answer.value) ? `text-muted` : `text-content`));
 
 // A pick pressed again is taken back.
 const choose = (pick: LeftPick): void =>
     setLeftAnswer(props.conversationId, props.item, { pick: answer.value.pick === pick ? undefined : pick, words: answer.value.words });
 
-// AN OFFER IS ONE LINE, ITS ANSWERS AT THE END; A QUESTION STANDS OVER ITS ANSWERS, beside them only where the pane is wide,
-// and always over them where words are the answer, whose field needs the line. Left to wrap by their own widths, one
-// question had its answers beside it and the next had them under.
-const LAYOUT = {
-    offer: { words: `basis-52 py-1`, field: `basis-full` },
-    asked: { words: `basis-full @md:basis-52 @md:py-1`, field: `min-w-44 flex-1 @md:basis-full` },
-    open: { words: `basis-full`, field: `min-w-44 flex-1` },
-} as const;
-const layout = computed(() => {
-    const kind = leftKind(props.item);
-    return LAYOUT[kind === `offer` || kind === `open` ? kind : `asked`];
-});
-
-// The field stands where words are the answer, and else waits behind the pencil: a box under every row was three empty
+// The field stands where words are the answer, on the tray itself, and else waits behind the pencil: a box under every row was three empty
 // ones over the composer's own. The pencil pressed again puts it away, and what was typed with it, as a pick is taken back.
 const wordsOnly = computed(() => leftKind(props.item) === `open`);
-const written = ref(answer.value.words !== ``);
-const writing = computed(() => wordsOnly.value || written.value);
+const writing = ref(answer.value.words !== ``);
 const field = useTemplateRef<HTMLTextAreaElement>(`field`);
 const toggleWriting = async (): Promise<void> => {
-    written.value = !written.value;
-    if (!written.value) {
+    writing.value = !writing.value;
+    if (!writing.value) {
         setLeftAnswer(props.conversationId, props.item, { pick: answer.value.pick, words: `` });
         return;
     }
@@ -49,6 +38,13 @@ const toggleWriting = async (): Promise<void> => {
     field.value?.focus();
 };
 
+const words = computed(() => ({
+    class: `ui-field-lit field-bare w-full min-w-0 resize-none rounded-md px-2.5 py-1.5 md:text-xs`,
+    rows: 1,
+    value: answer.value.words,
+    placeholder: t(`chat.chatLeftOpen.ownWords`),
+    "aria-label": t(`chat.chatLeftOpen.ownWords`),
+}));
 const WORDS_MAX = 96;
 // Words kept from before (the list unfolded again, a reload) stand in full from the start.
 const vGrown = { mounted: (element: HTMLTextAreaElement): void => growTextarea(element, WORDS_MAX) };
@@ -66,43 +62,19 @@ const enter = (event: KeyboardEvent): void => {
 </script>
 
 <template>
-    <li class="flex min-w-0 flex-wrap items-start gap-x-1.5 gap-y-1" data-left-open-item>
-        <p class="min-w-0 grow text-xs" :class="[layout.words, answer.pick === `skip` ? `text-subtle line-through` : `text-content`]">{{ item.text }}</p>
-        <div class="flex shrink-0 items-center gap-1.5" role="group" :aria-label="item.text">
-            <button
-                v-for="pick in picksOf(item)"
-                :key="pick"
-                type="button"
-                :class="ui.chip({ on: answer.pick === pick })"
-                :aria-pressed="answer.pick === pick"
-                @click="choose(pick)"
-            >
-                {{ pickWord(pick) }}
-            </button>
-            <button
-                v-if="!wordsOnly"
-                type="button"
-                :class="ui.iconButton({ size: `sm`, tone: `subtle`, on: writing })"
-                :aria-expanded="writing"
-                :aria-label="t(`chat.chatLeftOpen.ownWords`)"
-                v-tooltip.top="t(`chat.chatLeftOpen.ownWordsTip`)"
-                @click="toggleWriting"
-            >
-                <Icon name="pencil" class="text-2xs" />
-            </button>
-        </div>
-        <textarea
-            v-if="writing"
-            ref="field"
-            v-grown
-            class="ui-field-box ui-field-sm resize-none"
-            :class="layout.field"
-            rows="1"
-            :value="answer.words"
-            :placeholder="t(`chat.chatLeftOpen.ownWords`)"
-            :aria-label="t(`chat.chatLeftOpen.ownWords`)"
-            @input="typed"
-            @keydown.enter="enter"
-        ></textarea>
+    <li class="grid min-w-0 gap-y-1.5 @sm:col-span-full @sm:grid-cols-subgrid @sm:items-start" data-left-open-item>
+        <p class="min-w-0 text-xs transition-colors" :class="[ink, wordsOnly ? `@sm:col-span-full` : `@sm:py-1.5`]">{{ item.text }}</p>
+        <LeftOpenPicks
+            :picks="picksOf(item)"
+            :picked="answer.pick"
+            :label="item.text"
+            :writing="wordsOnly ? undefined : writing"
+            :class="wordsOnly && `@sm:col-span-full`"
+            @pick="choose"
+            @write="toggleWriting"
+        >
+            <template v-if="wordsOnly" #default><textarea v-grown v-bind="words" @input="typed" @keydown.enter="enter"></textarea></template>
+        </LeftOpenPicks>
+        <textarea v-if="writing && !wordsOnly" ref="field" v-grown v-bind="words" class="rounded-lg bg-content/5 @sm:col-span-full" @input="typed" @keydown.enter="enter"></textarea>
     </li>
 </template>

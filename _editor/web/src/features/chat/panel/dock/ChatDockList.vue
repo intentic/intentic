@@ -1,19 +1,29 @@
-<!-- How many a dock line stands for ("1/5", "+2"), and the press that opens all of them over the chat. -->
+<!-- How many a dock line stands for ("1/5", "+2"), and the press that opens the line out into all of them (ChatDockSheet). -->
 <script setup lang="ts">
-import { ResponsiveOverlay, ui } from "@intentic/ui";
+import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { ref } from "vue";
-
-// OVER THE CHAT, NOT IN IT: the list used to unfold in the dock and pushed the transcript out by its own height. A panel
-// takes nothing from the page and closes on the next press beside it.
+import { inject, nextTick, ref } from "vue";
+import ChatDockSheet from "./ChatDockSheet.vue";
+import { DOCK_BOX } from "./dockBox";
 
 /** `count`: where the line is among them if it goes through them ("1/5"), else how many more there are ("+2"). */
 defineProps<{ count: string; header: string }>();
 
 const t = useT();
+const box = inject(DOCK_BOX, undefined);
 /** Its caller may open it from elsewhere on the line. */
 const open = defineModel<boolean>({ default: false });
 const anchor = ref<HTMLElement>();
+const close = async (): Promise<void> => {
+    open.value = false;
+    await nextTick();
+    // The keyboard's place back on the count, unless a press went on to something else: the count of the line now up, where the press
+    // brought another line in and this one's count went with it.
+    const count = anchor.value ?? box?.value?.querySelector<HTMLElement>(`[data-dock-list]`);
+    if (count && count.ownerDocument.activeElement === count.ownerDocument.body) {
+        count.focus({ preventScroll: true });
+    }
+};
 </script>
 
 <template>
@@ -29,8 +39,7 @@ const anchor = ref<HTMLElement>();
     >
         <span class="tabular-nums">{{ count }}</span>
     </button>
-    <ResponsiveOverlay v-model="open" :anchor="anchor" cross="end" :header="header" titled padded panel-class="w-[26rem] max-w-[calc(100vw-1rem)]">
-        <!-- Its own container, so the rows in it measure the panel rather than the pane under it. -->
-        <div class="@container flex min-h-0 flex-col text-2xs"><slot :close="() => (open = false)" /></div>
-    </ResponsiveOverlay>
+    <Teleport v-if="open" :to="box" :disabled="box === undefined">
+        <ChatDockSheet :header="header" @close="close()"><slot :close="close" /></ChatDockSheet>
+    </Teleport>
 </template>

@@ -54,15 +54,16 @@ export const useLeftSending = (answeredHere: () => void) => {
     // whose answer is only written into the message box, until that is sent.
     const settles = (one: GivenAnswer): boolean => (isOffer(one.item) ? isSkipped(one) : way.value !== `draft`);
 
-    const send = (from: readonly GivenAnswer[]): void => {
-        const message = answersMessage(from);
+    // `note`: the reader's words for all of it, after the answers.
+    const send = (from: readonly GivenAnswer[], note = ``): void => {
+        const message = [answersMessage(from), note].filter(Boolean).join(`\n\n`);
         const sent = from.filter(({ answer }) => isAnswered(answer));
         // Offers alone need little of what the last turn read, so where the chat has grown large the next one starts fresh,
         // as the composer's own switch would have it. An answer is to a question that session asked.
         const fresh = !asks.value && freshOffered(agent.value, Date.now());
         const written = way.value === `draft`;
         setAside(sent.filter(settles));
-        if (message === undefined) {
+        if (message === ``) {
             return;
         }
         if (!written) {
@@ -109,11 +110,11 @@ export const useLeftSending = (answeredHere: () => void) => {
         /** Sends the answer to one item alone, there and then. */
         reply: (item: LeftOpenItem, pick: LeftPick | undefined, words = ``): void => send([{ item, answer: { pick, words } }]),
         skip: (from: readonly LeftOpenItem[]): void => setAside(from.map(skipOf)),
-        sendAll: (): void => {
-            if (takesAll.value) {
+        sendAll: (note = ``): void => {
+            if (note === `` && takesAll.value) {
                 picked(items.value, `do`);
-            } else if (answered.value.length > 0) {
-                send(given.value);
+            } else if (note !== `` || answered.value.length > 0) {
+                send(given.value, note);
             }
         },
     };

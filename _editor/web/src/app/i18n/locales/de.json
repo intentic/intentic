@@ -6415,7 +6415,9 @@
             "all": "Alle zeigen",
             "instead": "Stattdessen als Nachricht senden",
             "ownWords": "Oder in eigenen Worten antworten…",
-            "enterAnswers": "Eingabe antwortet · Esc für eine Nachricht"
+            "enterAnswers": "Eingabe antwortet · Esc für eine Nachricht",
+            "note": "Notiz zu deinen Antworten…",
+            "noteHint": "Mit deinen Antworten senden"
         }
     },
     "common": {

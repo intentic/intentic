@@ -6415,7 +6415,9 @@
             "all": "Show all",
             "instead": "Send as a message instead",
             "ownWords": "Or answer in your own words…",
-            "enterAnswers": "Enter answers · Esc for a message"
+            "enterAnswers": "Enter answers · Esc for a message",
+            "note": "Add a note to your answers…",
+            "noteHint": "Send with your answers"
         }
     },
     "common": {
