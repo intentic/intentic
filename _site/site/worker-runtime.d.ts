@@ -1,4 +1,4 @@
-/* THE TWO CLOUDFLARE-ONLY THINGS `worker.ts` USES, declared rather than depended on. */
+/* THE CLOUDFLARE-ONLY THINGS `worker.ts` USES, declared rather than depended on. */
 
 /**
  * Cloudflare's `cf` object, one type both ways so a Request can be handed to another as its init: on a subrequest,
@@ -11,6 +11,13 @@ interface CloudflareProperties {
     readonly country?: string;
     /** Set when Cloudflare recognises a verified bot ("AI Crawler", "Search Engine Crawler", …); empty or absent otherwise. */
     readonly verifiedBotCategory?: string;
+    /** The client's own `accept-encoding`, which the edge replaces in the headers it hands on. */
+    readonly clientAcceptEncoding?: string;
+}
+
+interface ResponseInit {
+    /** `manual` sends the body as the `content-encoding` it already has, rather than compressing it into that. */
+    encodeBody?: "automatic" | "manual";
 }
 
 interface Request {

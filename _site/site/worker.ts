@@ -1,8 +1,11 @@
 import { INSTALL_SCRIPTS, PLATFORM_WEB_ORIGIN } from "@intentic/constants";
 import { DESKTOP_ROUTES } from "./src/lib/desktop-downloads";
 import { createReleaseResolver } from "./src/lib/release";
-import type { LiveContent, LiveSwitch } from "./src/lib/live";
+import liveJson from "./content/live.json";
+import { type LiveContent, type LiveSwitch, parseLiveContent } from "./src/lib/live";
+import { cacheControlFor } from "./src/lib/worker/cache-policy";
 import { createLiveContentResolver } from "./src/lib/worker/live-resolver";
+import { packedHeaders, packedPage, standsAsBuilt } from "./src/lib/worker/packed-page";
 import { serveReleaseInstaller } from "./src/lib/worker/release-installer";
 import { injectPs1, injectSh, parseVerbRoute, refusalScript, resolveVerbRequest, scriptUrlOf, type VerbRequest } from "./src/lib/worker-verbs";
 import { aiFetchOf, sendAiFetch } from "./src/lib/ai-fetch";
@@ -161,6 +164,8 @@ async function latestReleaseJson(): Promise<Response> {
 }
 
 const liveContent = createLiveContentResolver((input, init) => fetch(input, init));
+// The document this deploy's pages were built with, as LiveNotice.astro read it.
+const builtContent = parseLiveContent(liveJson);
 
 // Switch controls matched by what a control already looks like (`a.btn` to the app host, or a download href).
 const APP_HOST = new URL(PLATFORM_WEB_ORIGIN).host;
@@ -278,13 +283,15 @@ export default {
             return secure;
         }
 
+        const packing = packedPage(request, url, env.ASSETS);
         const response = await route(request, url, env);
 
         // Rewrite only documents; `/demo/` is skipped since it is an app with no notice strip or controls to rewrite.
         // Assets and redirects can return while GitHub is slow or a notice refresh is in flight.
         const isDocument = response.headers.get("content-type")?.includes("text/html") === true;
         const live = isDocument && !url.pathname.startsWith("/demo") ? await liveContent() : undefined;
-        const shaped = live !== undefined ? withLiveContent(response, live) : response;
+        const packed = isDocument && response.status === 200 && standsAsBuilt(live, builtContent) ? await packing : undefined;
+        const shaped = live !== undefined && packed === undefined ? withLiveContent(response, live) : response;
 
         // An AI assistant or crawler reading a page is counted after the response, so the count never delays it.
         const aiFetch = aiFetchOf(request.headers.get("user-agent") ?? "", url.pathname, shaped.status, request.cf?.verifiedBotCategory);
@@ -293,9 +300,16 @@ export default {
         }
 
         // Header sets are immutable on a response that came from fetch(), so this is a copy either way.
-        const headers = new Headers(shaped.headers);
+        const headers = packed === undefined ? new Headers(shaped.headers) : packedHeaders(shaped.headers);
         headers.set("strict-transport-security", HSTS);
-        return new Response(shaped.body, { status: shaped.status, statusText: shaped.statusText, headers });
+        const cacheControl = cacheControlFor(url.pathname, shaped.status);
+        if (cacheControl !== undefined) {
+            headers.set("cache-control", cacheControl);
+        }
+        const { status, statusText } = shaped;
+        return packed === undefined
+            ? new Response(shaped.body, { status, statusText, headers })
+            : new Response(packed, { status, statusText, headers, encodeBody: "manual" });
     },
 };
 

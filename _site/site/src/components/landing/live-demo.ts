@@ -2,11 +2,13 @@
 // rather than sending the visitor to /demo/. The frame stands on a poster, a screenshot of the very view it opens on,
 // and the swap happens only once the app says it has drawn.
 //
-// - Wide screens load it by themselves as soon as the frame is on screen, without waiting for the page's load event or
-//   an idle moment: the hero is the first thing a visitor reaches for, and waiting on those left "Starting…" up for
-//   seconds on a page whose animations never let the browser idle (the owner's, 2026-11-23). The poster stays the LCP
-//   (it is fetched at high priority from the markup). The frame is drawn at the poster's own 1792×1008 and scaled to the
-//   frame, never below MIN_SCALE: past that the frame draws a narrower app instead of smaller type.
+// - Wide screens load it as the visitor reaches for it: a pointer coming onto the window, or a press of its button.
+//   Never by itself. The frame is the whole app, some 4.7 MB and seconds of main-thread work on the page's own thread
+//   (same origin, same process), and starting it with the page froze the page for a visitor who came to read it: 43 on
+//   PageSpeed's desktop run (2026-12-27). The frame is as wide as the page and stands in the first screen, so a pointer
+//   is on it before a hand has decided to press. The poster stays the LCP (it is fetched at high priority from the
+//   markup). The frame is drawn at the poster's own 1792×1008 and scaled to the frame, never below MIN_SCALE: past that
+//   the frame draws a narrower app instead of smaller type.
 // - Phones, and readers who asked for less data, keep the poster until they press it: then the frame loads over the
 //   whole window, where a phone-sized app has the room it needs. A phone-sized frame inside the page would be a scroll trap.
 // - "Full screen" lifts the same element into the top layer (it is a popover) and puts it back, so the app keeps its
@@ -83,8 +85,8 @@ class LiveHero {
         this.#wide.addEventListener(`change`, () => this.#sync());
         new ResizeObserver(() => this.#fit()).observe(stage);
         this.#sync();
-        if (this.#wide.matches && !window.matchMedia(`(prefers-reduced-data: reduce)`).matches) {
-            this.#loadWhenSeen();
+        if (!window.matchMedia(`(prefers-reduced-data: reduce)`).matches) {
+            this.#loadWhenReachedFor();
         }
     }
 
@@ -115,17 +117,20 @@ class LiveHero {
         this.#sync();
     }
 
-    #loadWhenSeen(): void {
-        const seen = new IntersectionObserver(
-            (entries) => {
-                if (entries.some((entry) => entry.isIntersecting)) {
-                    seen.disconnect();
+    // The window, not the whole figure: the caption under it is words, and reading them is not reaching for the app. A
+    // finger is no pointer here: one landing on the poster is a scroll starting, and touch has the button in sight.
+    #loadWhenReachedFor(): void {
+        const reached = new AbortController();
+        this.#parts.start.parentElement?.addEventListener(
+            `pointerover`,
+            (event) => {
+                if (event.pointerType !== `touch` && this.#wide.matches) {
+                    reached.abort();
                     this.#load();
                 }
             },
-            { rootMargin: `200px 0px` },
+            { signal: reached.signal, passive: true },
         );
-        seen.observe(this.#parts.root);
     }
 
     #load(): void {

@@ -2,7 +2,7 @@
 
 The Astro site behind intentic.dev: static pages served by a Cloudflare Worker.
 
-The words come from [site-content](../site-content), the build integrations from [astro-integrations](../astro-integrations), and `/demo/` from [demo](../demo). `/api` is generated from `@intentic/sandbox-openapi`. The Worker adds redirects, install scripts, downloads and a live notice.
+The words come from [site-content](../site-content), the build integrations from [astro-integrations](../astro-integrations), and `/demo/` from [demo](../demo). `/api` is generated from `@intentic/sandbox-openapi`. The Worker adds redirects, install scripts, downloads and a live notice, and sends each page as the build compressed it while no notice is up.
 
 ## Rules
 
@@ -21,6 +21,7 @@ The words come from [site-content](../site-content), the build integrations from
 - [src/layouts/BaseLayout.astro](src/layouts/BaseLayout.astro): the head every page shares.
 - [src/components/Landing.astro](src/components/Landing.astro): the home page.
 - [src/lib/worker-verbs.ts](src/lib/worker-verbs.ts): serving the install links.
+- [src/lib/worker/packed-page.ts](src/lib/worker/packed-page.ts), [cache-policy.ts](src/lib/worker/cache-policy.ts): the compressed pages, and how long a browser keeps a file.
 
 ## Commands
 

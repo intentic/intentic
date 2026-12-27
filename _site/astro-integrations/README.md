@@ -1,6 +1,6 @@
 # astro-integrations
 
-Build steps for intentic.dev: Markdown copies of pages, llms.txt, the docs search index, share cards, page dates and fetched figures.
+Build steps for intentic.dev: Markdown copies of pages, llms.txt, the docs search index, share cards, packed pages, page dates and fetched figures.
 
 It runs in Node during the site build, never in the browser.
 
@@ -20,6 +20,7 @@ It runs in Node during the site build, never in the browser.
 - [src/html-to-markdown.mjs](src/html-to-markdown.mjs): the shared HTML parser.
 - [src/git-lastmod.mjs](src/git-lastmod.mjs): a page's date from git.
 - [src/og-images.mjs](src/og-images.mjs): the share cards.
+- [src/pack-pages.mjs](src/pack-pages.mjs): the pages compressed ahead of time.
 
 ## Commands
 

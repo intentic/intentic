@@ -255,8 +255,9 @@ the table at the top of this file and in the comment that opens `Landing.astro`.
    beside it, its plan waiting on Approve (2026-11-26; with no chat open, half the frame was an empty
    "Start a conversation" pane). It stands on a poster, `hero-home`, captured from the same `hero`
    recording at the frame's own 1280×720, which is the page's LCP and all a reader without JavaScript gets.
-   A wide screen loads the frame once the page is idle and the frame is in view, and swaps it in when the app
-   says it has drawn; it is drawn at 1280×720 and scaled to the frame, never below 0.75, so the app's type
+   A wide screen loads the frame when a pointer comes onto it, or at a press, and swaps it in when the app says it has
+   drawn. Loading it with the page put seconds of the app's own start on the page's thread (43 on PageSpeed's desktop
+   run, 2026-12-27). It is drawn at 1280×720 and scaled to the frame, never below 0.75, so the app's type
    stays readable. Phones, and readers asking for less data, keep the poster until they press it, and get the
    app over the whole window: a phone-sized app inside the page would be a scroll trap. "Full screen" lifts
    the same frame over the page and back without reloading it. The frame is a guest: storage of its own,

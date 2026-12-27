@@ -44,9 +44,6 @@ const demo = content.hero.demo;
 const { chip, pitch } = content.hero;
 // The chip's marks: the systems' own for the two desktop builds (the download page's), a globe for the browser.
 const platformMarks = { windows: desktopPlatforms.windows.icon, linux: desktopPlatforms.linux.icon } as const;
-// Read as one phrase, since the marks between the words say nothing aloud.
-const platformNames = chip.platforms.map((platform) => platform.name);
-const chipName = `${chip.label}, on ${platformNames.slice(0, -1).join(", ")} and ${platformNames.at(-1)}. Every download`;
 
 // FAQPage data stays flat; topic bands belong only to the page layout.
 const faq = faqGroups.flatMap((group) => group.items).map((item) => ({ question: item.question, answer: item.answer.join(" ") }));
@@ -91,12 +88,14 @@ const appSizes = "(min-width: 82rem) 1248px, (min-width: 48rem) calc(100vw - 4re
                 <div class="hero-grid">
                     <div class="hero-copy">
                         {/* What it costs and where it runs, read before the headline is; it opens every download. */}
-                        <a class="hero-chip" href={DESKTOP_DOWNLOADS_PAGE} aria-label={chipName}>
+                        <a class="hero-chip" href={DESKTOP_DOWNLOADS_PAGE}>
                             <span class="hero-chip-label">{chip.label}</span>
+                            <span class="sr-only"> on </span>
                             <span class="hero-chip-platforms">
                                 {
                                     chip.platforms.map((platform, index) => (
                                         <>
+                                            {index > 0 && <span class="sr-only">, </span>}
                                             {index > 0 && <Bullet mark="lozenge" markClass="hero-chip-sep" />}
                                             <span class="hero-chip-platform">
                                                 {platform.mark === "browser" ? (
@@ -148,8 +147,8 @@ const appSizes = "(min-width: 82rem) 1248px, (min-width: 48rem) calc(100vw - 4re
                     </div>
 
                     {/* THE HERO IS THE APP, LIVE (landing/live-demo.ts): the demo runs in the frame and answers clicks. The poster
-                        is a screenshot of the view the frame opens on, so it is the LCP and stands until the app has drawn,
-                        and it is all a phone or a reader saving data gets until they press for the live one. */}
+                        is a screenshot of the view the frame opens on, so it is the LCP and stands until the app has drawn.
+                        The app loads when a pointer comes onto the window, or at a press: never with the page. */}
                     <a class="live-skip sr-only focus:not-sr-only" href="#day">{demo.skipLabel}</a>
                     <figure class="hero-visual live" data-live data-state="poster" data-src={DEMO_PATH}>
                         <div class="hero-stack">
@@ -177,7 +176,7 @@ const appSizes = "(min-width: 82rem) 1248px, (min-width: 48rem) calc(100vw - 4re
                                     />
                                     {/* Popover, so "Full screen" lifts it into the top layer where it stands: an iframe moved in the
                                         document reloads, and the visitor's place in the app would go with it. */}
-                                    <div class="live-stage" popover="manual" data-live-stage aria-label={demo.frameTitle}>
+                                    <div class="live-stage" role="group" popover="manual" data-live-stage aria-label={demo.frameTitle}>
                                         <div class="live-bar">
                                             <span class="live-bar-label">{demo.frameTitle}</span>
                                             <button type="button" class="btn btn-sm" data-live-close>{demo.closeLabel}</button>

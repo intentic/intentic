@@ -114,3 +114,14 @@ export function docsSearchIndex(pages: DocsSearchPage[], htmlFor: (page: DocsSea
 
 /** Write dist/search.json from the documentation pages that were just built. */
 export function docsSearch(options: { pages: DocsSearchPage[] }): AstroIntegration;
+
+export interface PackPagesOptions {
+    /** Folders under the build whose pages are left alone. */
+    skip?: readonly string[];
+}
+
+/** Writes `index.html.br` beside every built page, for the Worker to send as it is. Goes last, after every integration that edits pages. */
+export function packPages(options?: PackPagesOptions): AstroIntegration;
+
+/** What `packPages` runs over the build: packs every page under a folder and says how many. */
+export function packFolder(root: string, options?: PackPagesOptions): Promise<number>;

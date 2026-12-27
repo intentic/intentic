@@ -19,7 +19,7 @@
         }
     },
     "scripts": {
-        "build": "node --check src/index.mjs && node --check src/llms-text.mjs && node --check src/html-to-markdown.mjs && node --check src/docs-search.mjs && node --check src/scorecard.mjs && node --check src/og-images.mjs && node --check src/og-image-url.mjs",
+        "build": "node --check src/index.mjs && node --check src/llms-text.mjs && node --check src/html-to-markdown.mjs && node --check src/docs-search.mjs && node --check src/scorecard.mjs && node --check src/og-images.mjs && node --check src/og-image-url.mjs && node --check src/pack-pages.mjs",
         "typecheck": "bun check -p tsconfig.test.json",
         "test": "suites"
     },

@@ -1,5 +1,5 @@
 import sitemap from "@astrojs/sitemap";
-import { docsSearch, lastModForUrl, llmsText } from "@intentic/astro-integrations";
+import { docsSearch, lastModForUrl, llmsText, packPages } from "@intentic/astro-integrations";
 import { ogImages } from "@intentic/astro-integrations/og-images";
 import { bookHref, bookPlacements } from "@intentic/site-content/book";
 import { compareHref, comparePages } from "@intentic/site-content/compare";
@@ -229,5 +229,8 @@ export default defineConfig({
                 })),
             ),
         }),
+        // Last: the packed copy is of the page as every other integration leaves it. The demo is one document the Worker
+        // serves at many addresses, and never through the packed path.
+        packPages({ skip: ["demo"] }),
     ],
 });

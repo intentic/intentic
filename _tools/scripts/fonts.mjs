@@ -25,6 +25,10 @@ const FAMILIES = {
     spectral: { family: "Spectral", weights: "200;300;400;500;600;700;800", css: "Spectral", ascent: 1.059, descent: 0.463, cap: 0.66 },
     lora: { family: "Lora", weights: "400..700", css: "Lora", ascent: 1.006, descent: 0.274, cap: 0.7 },
     "baloo-2": { family: "Baloo+2", weights: "400..800", css: "Baloo 2", ascent: 1.078, descent: 0.524, cap: 0.613 },
+    // The site prints one word in this face, its own name: these five letters are 2 KB, where the face was 33 KB of every
+    // first visit. `text` asks for the letters alone, and the file answers for nothing else. Its weight is the look's to
+    // say (400 by night, 500 on paper), so the whole axis stays.
+    "baloo-2-wordmark": { family: "Baloo+2", weights: "400..800", text: "ceint", css: "Baloo 2", ascent: 1.078, descent: 0.524, cap: 0.613 },
     "jetbrains-mono": { family: "JetBrains+Mono", weights: "100..800", css: "JetBrains Mono", ascent: 1.02, descent: 0.3, cap: 0.73 },
 };
 
@@ -60,7 +64,7 @@ const TARGETS = [
         css: "_site/site/src/styles/faces.css",
         url: "/fonts",
         // The site sets no code in a webfont — its code blocks take the system mono stack.
-        families: ["public-sans", "lora", "baloo-2"],
+        families: ["public-sans", "lora", "baloo-2-wordmark"],
     },
     {
         label: "app",
@@ -83,8 +87,9 @@ const TARGETS = [
 
 const field = (body, name) => new RegExp(`${name}:\\s*([^;]+);`, "u").exec(body)?.[1]?.trim();
 
+// Google names each block's subset in a comment above it, except a sheet asked for by its letters, which is one block.
 const blocksIn = (css) =>
-    [...css.matchAll(/\/\*\s*([\w-]+)\s*\*\/\s*@font-face\s*\{([^}]*)\}/gu)]
+    [...css.matchAll(/(?:\/\*\s*([\w-]+)\s*\*\/\s*)?@font-face\s*\{([^}]*)\}/gu)]
         .map(([, subset, body]) => ({
             subset: subset ?? "",
             weight: field(body ?? "", "font-weight"),
@@ -114,7 +119,7 @@ const download = async (id, spec, subset, { url, span, range }) => {
         throw new Error(`${id} ${span}: ${body.status} for ${url}`);
     }
     return {
-        file: `${id}-${span.replace(/\s+/gu, "-")}-${subset}.woff2`,
+        file: `${[id, span.replace(/\s+/gu, "-"), subset].filter((part) => part !== "").join("-")}.woff2`,
         css: spec.css,
         metrics: metricsOf(spec),
         weight: span,
@@ -131,14 +136,15 @@ const faceFor = async (id) => {
         return held;
     }
     const spec = FAMILIES[id];
-    const href = `https://fonts.googleapis.com/css2?family=${spec.family}:wght@${spec.weights}&display=swap`;
+    const letters = spec.text === undefined ? "" : `&text=${spec.text}`;
+    const href = `https://fonts.googleapis.com/css2?family=${spec.family}:wght@${spec.weights}&display=swap${letters}`;
     const sheet = await fetch(href, { headers: { "User-Agent": UA } });
     if (!sheet.ok) {
         throw new Error(`${id}: Google answered ${sheet.status} for ${href}`);
     }
     const blocks = blocksIn(await sheet.text());
     const faces = [];
-    for (const subset of SUBSETS) {
+    for (const subset of spec.text === undefined ? SUBSETS : [""]) {
         const group = blocks.filter((block) => block.subset === subset);
         if (group.length === 0) {
             throw new Error(`${id}: no ${subset} subset in ${href}`);

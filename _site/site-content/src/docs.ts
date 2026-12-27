@@ -110,10 +110,10 @@ export const docsBook: Book = {
     sections: [
         // The map is this shelf's own page, as a group's page is its shelf's.
         {
-            label: "Start",
+            label: "Start here",
             entry: "",
             page: {
-                ...page("", "Start", [map.oneLiner]),
+                ...page("", "Start here", [map.oneLiner]),
                 meta: {
                     title: `${map.title} · intentic docs`,
                     description: `${map.oneLiner} Every part on one map: ${groupNames}.`,

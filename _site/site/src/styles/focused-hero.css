@@ -430,14 +430,16 @@ html.live-open {
     }
 }
 
-/* THE ENTRANCE: the headline settles and the frame rises into its place, so the eye ends on the frame. It plays once a session (the inline script in Landing.astro marks `data-hero-seen` before the first paint)
-   and never under reduced motion. The frame only MOVES: the poster in it is the page's LCP, and an element drawn at
-   opacity 0 is not painted for LCP until it shows. Every fill is `backwards`, so nothing holds a transform once it has
-   played: a transformed ancestor would become the containing block of the live stage's fixed position. */
+/* THE ENTRANCE: the headline settles and the frame rises into its place, so the eye ends on the frame. It plays once a
+   session (the inline script in Landing.astro marks `data-hero-seen` before the first paint) and never under reduced
+   motion. Opacity and transform alone, which the compositor runs by itself: a blur on the headline had the page repaint
+   it on every frame while it was still starting up. The frame only MOVES: the poster in it is the page's LCP, and an
+   element drawn at opacity 0 is not painted for LCP until it shows. Every fill is `backwards`, so nothing holds a
+   transform once it has played: a transformed ancestor would become the containing block of the live stage's fixed
+   position. */
 @keyframes hero-settle {
     from {
         opacity: 0;
-        filter: blur(6px);
         transform: translateY(0.45em);
     }
 }

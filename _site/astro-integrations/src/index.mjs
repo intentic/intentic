@@ -7,3 +7,4 @@ export { npmDownloads } from "./npm-downloads.mjs";
 export { scorecard } from "./scorecard.mjs";
 export { default as llmsText } from "./llms-text.mjs";
 export { default as docsSearch, blocksFromPage, docsSearchIndex } from "./docs-search.mjs";
+export { default as packPages, packFolder } from "./pack-pages.mjs";

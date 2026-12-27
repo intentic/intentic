@@ -3,7 +3,7 @@ import type { Scheme } from "./look/look";
 import { SITE_LOOKS } from "./look/worn";
 
 // Shots from scripts/shots, which the nightly retakes, in src/assets/ not public/, so astro:assets emits a hashed, right-sized
-// WebP ladder. One set per look of the site, in the app's own twin of that look, paired by filename.
+// AVIF ladder. One set per look of the site, in the app's own twin of that look, paired by filename.
 const files = import.meta.glob<{ default: ImageMetadata }>("../assets/product/*/*.webp", { eager: true });
 
 export interface ShotCopy {
