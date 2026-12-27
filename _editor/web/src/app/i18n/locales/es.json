@@ -5423,6 +5423,7 @@
             "waitingOnOthers": "A la espera de alguien que ejecute agentes",
             "showInChat": "Mostrar en el chat",
             "fold": "Plegar",
+            "unfold": "Desplegar",
             "show": "Mostrar",
             "showIt": "Mostrar",
             "fetching": "Obteniéndolo…",
