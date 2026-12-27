@@ -653,6 +653,7 @@ SETTINGS = [
     ("keyboard status --json", r'"pl"'),
     ("keyboard set us", r''),
     ("pointer set mouse --speed 10 --json", r'"speed":10'),
+    ("pointer set mouse --acceleration off --json", r'"acceleration":false'),
     ("pointer status --json", r'"speed":10'),
     ("pointer high-visibility on --json", r'"highVisibility":true'),
     ("pointer status --json", r'"highVisibility":true'),

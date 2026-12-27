@@ -29,6 +29,9 @@ pub struct Choice {
     natural_scroll: Option<bool> = .None
     /// -100 to 100, 0 the device's own.
     speed: Option<i8> = .None
+    /// A quick move carries the pointer further than a slow one over the same distance. Off, only the distance counts,
+    /// as on Windows with "Enhance pointer precision" off. A mouse only.
+    acceleration: Option<bool> = .None
 }
 
 fn Choice.is_empty(choice: Choice) -> bool { choice == (Choice {}) }
@@ -39,6 +42,7 @@ fn Choice.with(before: Choice, newer: Choice) -> Choice {
         tap: if newer.tap is .None { before.tap } else { newer.tap },
         natural_scroll: if newer.natural_scroll is .None { before.natural_scroll } else { newer.natural_scroll },
         speed: if newer.speed is .None { before.speed } else { newer.speed },
+        acceleration: if newer.acceleration is .None { before.acceleration } else { newer.acceleration },
     }
 }
 
@@ -50,6 +54,7 @@ fn Choice.settings(choice: Choice) -> Vec<str> {
     if choice.tap is .Some(on) { all.push("tap ${word(on)}") }
     if choice.natural_scroll is .Some(on) { all.push("natural_scroll ${word(on)}") }
     if choice.speed is .Some(n) { all.push("pointer_accel ${std.text.fmt_f64_fixed(n.to_f64() / 100.0, 2)}") }
+    if choice.acceleration is .Some(on) { all.push("accel_profile ${if on { "adaptive" } else { "flat" }}") }
     all
 }
 
@@ -101,6 +106,7 @@ fn chosen(config: str) -> Choices {
                 .Ok(speed) => Choice { speed: .Some(percent(speed)) },
                 .Err(_) => Choice {},
             },
+            "accel_profile" => Choice { acceleration: .Some(words[1] != "flat") },
             _ => Choice {},
         }
         choices = choices.with(of, one)
@@ -159,6 +165,9 @@ fn status_value(inputs: std.json.Value, high_visibility: bool) -> std.json.Value
                 ("naturalScroll", is_on(found, "/natural_scroll")), ("speed", std.json.Value.from_i64(speed.to_i64())),
             ]
             if device is .Touchpad { fields.push(("tap", is_on(found, "/tap"))) }
+            if device is .Mouse {
+                fields.push(("acceleration", ic.json.bool(ic.json.text(found, "/accel_profile") != .Some("flat"))))
+            }
             says = ic.json.object(fields)
         }
         devices.push((called(device), says))
@@ -181,6 +190,7 @@ priv fn show(status: std.json.Value) needs { ic.ui.Screen } {
         let says = ["speed $speed"].to_vec()
         if ic.json.flag(status, "/$name/naturalScroll") == .Some(true) { says.push("natural scrolling") }
         if ic.json.flag(status, "/$name/tap") == .Some(true) { says.push("tap to click") }
+        if ic.json.flag(status, "/$name/acceleration") == .Some(false) { says.push("no acceleration") }
         ic.ui.Screen.done("The $name: ${std.text.join(says, ", ")}.")
     }
 }
@@ -209,16 +219,22 @@ pub fn high_visibility(on: bool, json: bool) needs { ic.Device } fails { ic.Fail
     tell(read_status()?, json)
 }
 
-/// `ic os pointer set touchpad|mouse [--tap on|off] [--natural-scroll on|off] [--speed N] [--json]`: applied to the
-/// running session first, so a refusal is said and nothing is kept, then written over what was chosen before.
+/// `ic os pointer set touchpad|mouse [--tap on|off] [--natural-scroll on|off] [--speed N] [--acceleration on|off]
+/// [--json]`: applied to the running session first, so a refusal is said and nothing is kept, then written over what was
+/// chosen before.
 pub fn set(device: ic.commands.PointerDevice, change: Choice, json: bool) needs { ic.Device } fails { ic.Fail } {
     if json { ic.ui.Screen.human_to_stderr() }
     ic.os.sway.require_screen()?
     if change.is_empty() {
-        fail ic.Fail { said: "Say what to change: --tap on|off, --natural-scroll on|off or --speed -100 to 100." }
+        fail ic.Fail {
+            said: "Say what to change: --tap on|off, --natural-scroll on|off, --speed -100 to 100 or --acceleration on|off."
+        }
     }
     if device is .Mouse && change.tap is .Some(_) {
         fail ic.Fail { said: "A mouse has no tap to click with; only a touchpad does." }
+    }
+    if device is .Touchpad && change.acceleration is .Some(_) {
+        fail ic.Fail { said: "Only a mouse's acceleration can be switched; a touchpad keeps its own." }
     }
     let socket = ic.os.sway.require_socket()?
     if plugged(ic.os.sway.get(socket, "get_inputs")?, device) is .None {

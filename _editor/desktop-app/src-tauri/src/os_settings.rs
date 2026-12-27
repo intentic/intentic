@@ -273,13 +273,14 @@ pub enum PointerDevice {
     Mouse,
 }
 
-/// At least one of the three: a tap that clicks (a touchpad's alone), the page following the fingers, and the speed, -100
-/// to 100, as one word so a slower one is no flag.
+/// At least one of the four: a tap that clicks (a touchpad's alone), the page following the fingers, the speed, -100 to
+/// 100, as one word so a slower one is no flag, and the acceleration (a mouse's alone).
 pub fn pointer_set_args(
     device: PointerDevice,
     tap: Option<bool>,
     natural_scroll: Option<bool>,
     speed: Option<f64>,
+    acceleration: Option<bool>,
 ) -> Result<Vec<String>, String> {
     let on_off = |on: bool| if on { "on" } else { "off" }.to_string();
     let mut args = owned(&[
@@ -307,8 +308,14 @@ pub fn pointer_set_args(
         }
         args.push(format!("--speed={}", rounded as i8));
     }
+    if let Some(accelerated) = acceleration {
+        if device == PointerDevice::Touchpad {
+            return Err("only a mouse's acceleration can be switched".into());
+        }
+        args.extend(["--acceleration".into(), on_off(accelerated)]);
+    }
     if args.len() == 4 {
-        return Err("a pointer change names a tap, a scroll direction, a speed, or several".into());
+        return Err("a pointer change names a tap, a scroll direction, a speed, an acceleration, or several".into());
     }
     args.push("--json".into());
     Ok(args)
@@ -615,6 +622,9 @@ pub struct Touchpad {
 pub struct Mouse {
     pub natural_scroll: bool,
     pub speed: i8,
+    /// Images from before it could be switched omit it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub acceleration: Option<bool>,
 }
 
 /// `ic os pointer status --json`, and what `ic os pointer set --json` says after a change: each null while none is plugged
@@ -1061,17 +1071,18 @@ pub async fn os_pointer_status() -> Result<Option<PointerStatus>, String> {
     off_thread(|image| read(image, &POINTER_STATUS_ARGS, READ_LIMIT, true)).await
 }
 
-/// `ic os pointer set touchpad|mouse [--tap on|off] [--natural-scroll on|off] [--speed=N] --json`: the status after, or
-/// null where ic printed none this app can read.
+/// `ic os pointer set touchpad|mouse [--tap on|off] [--natural-scroll on|off] [--speed=N] [--acceleration on|off]
+/// --json`: the status after, or null where ic printed none this app can read.
 #[tauri::command]
 pub async fn os_pointer_set(
     device: PointerDevice,
     tap: Option<bool>,
     natural_scroll: Option<bool>,
     speed: Option<f64>,
+    acceleration: Option<bool>,
 ) -> Result<Option<PointerStatus>, String> {
     intentic_os()?;
-    let args = pointer_set_args(device, tap, natural_scroll, speed)?;
+    let args = pointer_set_args(device, tap, natural_scroll, speed, acceleration)?;
     off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.answer))).await
 }
 
@@ -1879,6 +1890,7 @@ mod tests {
                     Some(true),
                     Some(false),
                     Some(-34.7),
+                    None,
                 ),
                 &[
                     "os",
@@ -1894,8 +1906,17 @@ mod tests {
                 ],
             ),
             (
-                pointer_set_args(PointerDevice::Mouse, None, None, Some(-0.2)),
-                &["os", "pointer", "set", "mouse", "--speed=0", "--json"],
+                pointer_set_args(PointerDevice::Mouse, None, None, Some(-0.2), Some(false)),
+                &[
+                    "os",
+                    "pointer",
+                    "set",
+                    "mouse",
+                    "--speed=0",
+                    "--acceleration",
+                    "off",
+                    "--json",
+                ],
             ),
             (
                 time_zone_set_args("America/Argentina/Buenos_Aires"),
@@ -2154,10 +2175,15 @@ mod tests {
         assert!(sound_set_args(Some(-1.0), None).is_err());
         assert!(sound_set_args(Some(f64::NAN), None).is_err());
         assert!(sound_set_input_args(None, None).is_err());
-        assert!(pointer_set_args(PointerDevice::Touchpad, None, None, None).is_err());
-        assert!(pointer_set_args(PointerDevice::Mouse, Some(true), None, None).is_err());
-        assert!(pointer_set_args(PointerDevice::Mouse, None, None, Some(101.0)).is_err());
-        assert!(pointer_set_args(PointerDevice::Mouse, None, None, Some(f64::NAN)).is_err());
+        for (device, tap, speed, acceleration) in [
+            (PointerDevice::Touchpad, None, None, None),
+            (PointerDevice::Touchpad, None, None, Some(false)),
+            (PointerDevice::Mouse, Some(true), None, None),
+            (PointerDevice::Mouse, None, Some(101.0), None),
+            (PointerDevice::Mouse, None, Some(f64::NAN), None),
+        ] {
+            assert!(pointer_set_args(device, tap, None, speed, acceleration).is_err());
+        }
         for bad in [
             "",
             "--help",

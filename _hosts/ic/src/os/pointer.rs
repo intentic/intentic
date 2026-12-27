@@ -53,6 +53,9 @@ pub struct Choice {
     pub natural_scroll: Option<bool>,
     /// -100 to 100, 0 the device's own.
     pub speed: Option<i8>,
+    /// A quick move carries the pointer further than a slow one over the same distance. Off, only the distance counts, as
+    /// on Windows with "Enhance pointer precision" off. A mouse only.
+    pub acceleration: Option<bool>,
 }
 
 impl Choice {
@@ -66,6 +69,7 @@ impl Choice {
             tap: newer.tap.or(self.tap),
             natural_scroll: newer.natural_scroll.or(self.natural_scroll),
             speed: newer.speed.or(self.speed),
+            acceleration: newer.acceleration.or(self.acceleration),
         }
     }
 
@@ -78,6 +82,8 @@ impl Choice {
                 .map(|on| format!("natural_scroll {}", switch(on))),
             self.speed
                 .map(|speed| format!("pointer_accel {:.2}", f64::from(speed) / 100.0)),
+            self.acceleration
+                .map(|on| format!("accel_profile {}", if on { "adaptive" } else { "flat" })),
         ]
         .into_iter()
         .flatten()
@@ -123,6 +129,7 @@ pub fn chosen(config: &str) -> Choices {
                     "tap" => choice.tap = Some(*value == "enabled"),
                     "natural_scroll" => choice.natural_scroll = Some(*value == "enabled"),
                     "pointer_accel" => choice.speed = value.parse().ok().map(percent),
+                    "accel_profile" => choice.acceleration = Some(*value != "flat"),
                     _ => {}
                 }
             }
@@ -188,6 +195,7 @@ pub fn status_value(inputs: &Value, high_visibility: bool) -> Value {
         "mouse": plugged(inputs, Device::Mouse).map(|device| json!({
             "naturalScroll": natural(device),
             "speed": speed(device),
+            "acceleration": device["accel_profile"] != "flat",
         })),
     })
 }
@@ -234,6 +242,9 @@ fn show(status: &Value) {
         if read["tap"] == true {
             says.push("tap to click".into());
         }
+        if read["acceleration"] == false {
+            says.push("no acceleration".into());
+        }
         crate::ui::done(&format!("The {}: {}.", device.said(), says.join(", ")));
     }
 }
@@ -271,18 +282,22 @@ pub fn high_visibility(on: bool, json: bool) -> Result<()> {
     status(json)
 }
 
-/// `ic os pointer set touchpad|mouse [--tap on|off] [--natural-scroll on|off] [--speed N] [--json]`: applied to the
-/// running session first, so a refusal is said and nothing is kept, then written over what was chosen before.
+/// `ic os pointer set touchpad|mouse [--tap on|off] [--natural-scroll on|off] [--speed N] [--acceleration on|off]
+/// [--json]`: applied to the running session first, so a refusal is said and nothing is kept, then written over what was
+/// chosen before.
 pub fn set(device: Device, change: Choice, json: bool) -> Result<()> {
     if json {
         crate::ui::send_human_to_stderr();
     }
     sway::require_screen()?;
     if change.is_empty() {
-        bail!("Say what to change: --tap on|off, --natural-scroll on|off or --speed -100 to 100.");
+        bail!("Say what to change: --tap on|off, --natural-scroll on|off, --speed -100 to 100 or --acceleration on|off.");
     }
     if device == Device::Mouse && change.tap.is_some() {
         bail!("A mouse has no tap to click with; only a touchpad does.");
+    }
+    if device == Device::Touchpad && change.acceleration.is_some() {
+        bail!("Only a mouse's acceleration can be switched; a touchpad keeps its own.");
     }
     let socket = sway::require_socket()?;
     let inputs = sway::get(&socket, "get_inputs")?;
@@ -346,6 +361,7 @@ mod tests {
         let mut desktop = inputs();
         desktop.as_array_mut().unwrap().remove(1);
         desktop[1]["libinput"]["accel_speed"] = json!(-0.4);
+        desktop[1]["libinput"]["accel_profile"] = json!("flat");
         assert_eq!(status_value(&desktop, true), statuses[1]);
         // A headless box, a virtual pointer its only one.
         assert_eq!(status_value(&json!([inputs()[0]]), false), statuses[2]);
@@ -361,6 +377,7 @@ mod tests {
             ..Choice::default()
         });
         choices.mouse.natural_scroll = Some(false);
+        choices.mouse.acceleration = Some(false);
         let written = config_for(choices);
         assert_eq!(
             written
@@ -374,6 +391,7 @@ mod tests {
                 "}",
                 "input type:pointer {",
                 "    natural_scroll disabled",
+                "    accel_profile flat",
                 "}"
             ]
         );
@@ -388,7 +406,8 @@ mod tests {
             Choice {
                 tap: Some(true),
                 natural_scroll: Some(true),
-                speed: Some(10)
+                speed: Some(10),
+                ..Choice::default()
             }
         );
     }
@@ -401,7 +420,8 @@ mod tests {
                 Choice {
                     tap: Some(false),
                     natural_scroll: Some(true),
-                    speed: Some(100)
+                    speed: Some(100),
+                    ..Choice::default()
                 }
             ),
             vec![
@@ -419,6 +439,16 @@ mod tests {
                 }
             ),
             vec!["input type:pointer pointer_accel -0.07"]
+        );
+        assert_eq!(
+            live_commands(
+                Device::Mouse,
+                Choice {
+                    acceleration: Some(true),
+                    ..Choice::default()
+                }
+            ),
+            vec!["input type:pointer accel_profile adaptive"]
         );
         assert!(live_commands(Device::Mouse, Choice::default()).is_empty());
     }

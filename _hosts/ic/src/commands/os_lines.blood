@@ -283,7 +283,7 @@ priv fn os_pointer_spec() -> ic.cli.Spec {
         """, [
         ic.cli.command("status", """
             The touchpad and the mouse plugged in, and how each moves:
-            {"touchpad":{"tap","naturalScroll","speed"}|null, "mouse":{"naturalScroll","speed"}|null, "highVisibility"}
+            {"touchpad":{"tap","naturalScroll","speed"}|null, "mouse":{"naturalScroll","speed","acceleration"}|null, "highVisibility"}
             """, [
             ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
         ]),
@@ -300,6 +300,9 @@ priv fn os_pointer_spec() -> ic.cli.Spec {
             ic.cli.option("speed", """
                 How fast the pointer moves, -100 to 100; 0 is the device's own speed
                 """).of(.Signed { lo: -100, hi: 100 }).with_dashes(),
+            ic.cli.option("acceleration", """
+                Whether a quick move of the mouse carries the pointer further than a slow one
+                """).one_of(["on", "off"]),
             ic.cli.flag("json", "Answer with the status after, as one line of JSON"),
         ]),
     ])

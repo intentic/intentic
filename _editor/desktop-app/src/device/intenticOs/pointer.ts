@@ -87,6 +87,11 @@ export const setNaturalScroll = (device: IntenticOsPointerDevice, naturalScroll:
     void send(() => osPointerSet(device, { naturalScroll }));
 };
 
+export const setAcceleration = (acceleration: boolean): void => {
+    show(`mouse`, { acceleration });
+    void send(() => osPointerSet(`mouse`, { acceleration }));
+};
+
 /** The slider moved: sent once it rests. */
 export const setPointerSpeed = (device: IntenticOsPointerDevice, speed: number): void => {
     show(device, { speed });

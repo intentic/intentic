@@ -61,6 +61,9 @@ it(`sends a switch at once, and a speed once its slider rests, a device's apart 
 
     pointer.setNaturalScroll(`mouse`, true);
     expect(calls.at(-1)).toMatchObject({ device: `mouse`, naturalScroll: true });
+    pointer.setAcceleration(false);
+    expect(pointer.pointer.value?.mouse?.acceleration).toBe(false);
+    expect(calls.at(-1)).toMatchObject({ device: `mouse`, naturalScroll: null, speed: null, acceleration: false });
 });
 
 it(`says a change ic refused, and shows what is still true`, async () => {

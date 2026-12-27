@@ -198,7 +198,14 @@ pub fn OsDisplay.read(m: ic.cli.Matches, at: u64) -> OsDisplay fails { Unread } 
 pub enum OsPointer {
     Status { json: bool },
     HighVisibility { on: bool, json: bool },
-    Set { device: PointerDevice, tap: Option<bool>, natural_scroll: Option<bool>, speed: Option<i8>, json: bool },
+    Set {
+        device: PointerDevice
+        tap: Option<bool>
+        natural_scroll: Option<bool>
+        speed: Option<i8>
+        acceleration: Option<bool>
+        json: bool
+    },
 }
 
 pub fn OsPointer.read(m: ic.cli.Matches, at: u64) -> OsPointer fails { Unread } {
@@ -210,6 +217,7 @@ pub fn OsPointer.read(m: ic.cli.Matches, at: u64) -> OsPointer fails { Unread } 
             tap: m.switch("tap"),
             natural_scroll: m.switch("natural_scroll"),
             speed: m.number("speed").map { move n => n.to_i8() },
+            acceleration: m.switch("acceleration"),
             json: m.on("json"),
         },
         word => fail Unread { word: word.clone() }

@@ -4,7 +4,15 @@ import { Picker, Row, RowGroup, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted } from "vue";
 import { layoutOf, layoutOptionsOf, STANDARD, variantOptionsOf } from "../device/intenticOs/keyboardCard";
-import { pointer, pointerError, setHighVisibility, setNaturalScroll, setPointerSpeed, setTapToClick } from "../device/intenticOs/pointer";
+import {
+    pointer,
+    pointerError,
+    setAcceleration,
+    setHighVisibility,
+    setNaturalScroll,
+    setPointerSpeed,
+    setTapToClick,
+} from "../device/intenticOs/pointer";
 import { keyboard, keyboardChanging, keyboardError, keyboardLayouts, loadKeyboardLayouts, setKeyboard } from "../device/intenticOs/settings";
 import SettingFailure from "./SettingFailure.vue";
 
@@ -38,8 +46,10 @@ const pointers = computed(() => {
     const status = pointer.value;
     return ([`touchpad`, `mouse`] as const satisfies readonly IntenticOsPointerDevice[]).flatMap((device) => {
         const set = status?.[device] ?? undefined;
-        // Only a touchpad has a tap to click with.
-        return set === undefined ? [] : [{ device, set, tap: device === `touchpad` ? status?.touchpad?.tap : undefined }];
+        // Only a touchpad has a tap to click with, and only a mouse an acceleration to switch.
+        const tap = device === `touchpad` ? status?.touchpad?.tap : undefined;
+        const acceleration = device === `mouse` ? status?.mouse?.acceleration : undefined;
+        return set === undefined ? [] : [{ device, set, tap, acceleration }];
     });
 });
 const slid = (device: IntenticOsPointerDevice, event: Event): void => {
@@ -105,7 +115,7 @@ const slid = (device: IntenticOsPointerDevice, event: Event): void => {
                 </template>
             </Row>
         </RowGroup>
-        <RowGroup v-for="{ device, set, tap } in pointers" :key="device" :label="t(`desktop.os.pointer.${device}`)" :data-pointer="device">
+        <RowGroup v-for="{ device, set, tap, acceleration } in pointers" :key="device" :label="t(`desktop.os.pointer.${device}`)" :data-pointer="device">
             <Row v-if="tap !== undefined" as="label" :title="t(`desktop.os.pointer.tap`)">
                 <template #control><ToggleSwitch class="ui-switch-sm" :model-value="tap" @update:model-value="setTapToClick" /></template>
             </Row>
@@ -134,6 +144,11 @@ const slid = (device: IntenticOsPointerDevice, event: Event): void => {
                         />
                         <span aria-hidden="true">{{ t(`desktop.os.pointer.fast`) }}</span>
                     </span>
+                </template>
+            </Row>
+            <Row v-if="acceleration !== undefined" as="label" :title="t(`desktop.os.pointer.acceleration`)">
+                <template #control>
+                    <ToggleSwitch class="ui-switch-sm" :model-value="acceleration" @update:model-value="setAcceleration" />
                 </template>
             </Row>
         </RowGroup>

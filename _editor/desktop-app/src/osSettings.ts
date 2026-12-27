@@ -105,6 +105,7 @@ export const osPointerSet = async (device: IntenticOsPointerDevice, change: Inte
         tap: change.tap ?? null,
         naturalScroll: change.naturalScroll ?? null,
         speed: change.speed ?? null,
+        acceleration: change.acceleration ?? null,
     })) ?? null;
 export const osClockStatus = async (): Promise<IntenticOsClockStatus | null> => (await invoke<IntenticOsClockStatus | null>(`os_clock_status`)) ?? null;
 /** Every zone the system knows, some six hundred: read when the section first opens. */

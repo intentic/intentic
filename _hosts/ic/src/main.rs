@@ -469,7 +469,7 @@ enum OsDisplayCommand {
 #[derive(Subcommand)]
 enum OsPointerCommand {
     /// The touchpad and the mouse plugged in, and how each moves: {"touchpad":{"tap","naturalScroll","speed"}|null,
-    /// "mouse":{"naturalScroll","speed"}|null, "highVisibility"}
+    /// "mouse":{"naturalScroll","speed","acceleration"}|null, "highVisibility"}
     Status {
         /// One line of JSON; every human line goes to stderr
         #[arg(long)]
@@ -498,6 +498,9 @@ enum OsPointerCommand {
         /// How fast the pointer moves, -100 to 100; 0 is the device's own speed
         #[arg(long, allow_hyphen_values = true, value_parser = clap::value_parser!(i8).range(-100..=100))]
         speed: Option<i8>,
+        /// Whether a quick move of the mouse carries the pointer further than a slow one
+        #[arg(long, value_enum)]
+        acceleration: Option<Switch>,
         /// Answer with the status after, as one line of JSON
         #[arg(long)]
         json: bool,
@@ -2554,6 +2557,7 @@ fn run_os(command: OsCommand) -> util::Result<()> {
                 tap,
                 natural_scroll,
                 speed,
+                acceleration,
                 json,
             } => os::pointer::set(
                 match device {
@@ -2564,6 +2568,7 @@ fn run_os(command: OsCommand) -> util::Result<()> {
                     tap: tap.map(|switch| switch == Switch::On),
                     natural_scroll: natural_scroll.map(|switch| switch == Switch::On),
                     speed,
+                    acceleration: acceleration.map(|switch| switch == Switch::On),
                 },
                 json,
             ),
@@ -3625,16 +3630,26 @@ mod tests {
                 tap: Some(Switch::On),
                 natural_scroll: Some(Switch::Off),
                 speed: Some(-35),
+                acceleration: None,
                 json: true
             })
         ));
         assert!(matches!(
-            os(&["pointer", "set", "mouse", "--speed", "-35"]),
+            os(&[
+                "pointer",
+                "set",
+                "mouse",
+                "--speed",
+                "-35",
+                "--acceleration",
+                "off"
+            ]),
             OsCommand::Pointer(OsPointerCommand::Set {
                 device: PointerDevice::Mouse,
                 tap: None,
                 natural_scroll: None,
                 speed: Some(-35),
+                acceleration: Some(Switch::Off),
                 json: false
             })
         ));

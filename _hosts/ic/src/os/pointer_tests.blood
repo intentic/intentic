@@ -21,7 +21,7 @@ const KEYBOARD: str =
 test "every status the contract shows is what the mapping makes" {
     provide { std.sys.Host } {
         let golden = ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json")
-        let slow = MOUSE.replace("\"accel_speed\": 0.0", "\"accel_speed\": -0.4")
+        let slow = MOUSE.replace("\"accel_speed\": 0.0", "\"accel_speed\": -0.4").replace("adaptive", "flat")
         let seen = [
             "[$VIRTUAL, $TOUCHPAD, $MOUSE, $KEYBOARD]",
             "[$VIRTUAL, $slow, $KEYBOARD]",
@@ -38,9 +38,9 @@ test "a choice is kept beside the ones before it and read back" {
     assert chosen(config_for(Choices {})) == Choices {}
     let choices = Choices {}
         .with(.Touchpad, Choice { tap: .Some(true), speed: .Some(-35) })
-        .with(.Mouse, Choice { natural_scroll: .Some(false) })
+        .with(.Mouse, Choice { natural_scroll: .Some(false), acceleration: .Some(false) })
     let written = config_for(choices)
-    assert written == "# Written by `ic os pointer set` (System settings, Keyboard and pointer): the touchpad and the mouse.\n# Changed from there; a hand edit is replaced the next time one is set.\ninput type:touchpad {\n    tap enabled\n    pointer_accel -0.35\n}\ninput type:pointer {\n    natural_scroll disabled\n}\n"
+    assert written == "# Written by `ic os pointer set` (System settings, Keyboard and pointer): the touchpad and the mouse.\n# Changed from there; a hand edit is replaced the next time one is set.\ninput type:touchpad {\n    tap enabled\n    pointer_accel -0.35\n}\ninput type:pointer {\n    natural_scroll disabled\n    accel_profile flat\n}\n"
     assert chosen(written) == choices
     assert choices.touchpad.with(Choice { natural_scroll: .Some(true), speed: .Some(10) })
         == Choice { tap: .Some(true), natural_scroll: .Some(true), speed: .Some(10) }
@@ -52,6 +52,7 @@ test "a change is one command each for that kind of device alone" {
         "input type:touchpad pointer_accel 1.00",
     ]
     assert live_commands(.Mouse, Choice { speed: .Some(-7) }) == ["input type:pointer pointer_accel -0.07"]
+    assert live_commands(.Mouse, Choice { acceleration: .Some(true) }) == ["input type:pointer accel_profile adaptive"]
     assert live_commands(.Mouse, Choice {}).is_empty()
 }
 
@@ -87,14 +88,16 @@ test "a change is applied and then kept beside what was chosen before" {
         bounded.Script.on("swaymsg -s /run/sway.sock -r input", bounded.said(r#"[{"success": true}]"#))
         set(.Touchpad, Choice { speed: .Some(25) }, false)?
         set(.Mouse, Choice { natural_scroll: .Some(true) }, false)?
+        set(.Mouse, Choice { acceleration: .Some(false) }, false)?
         set(.Touchpad, Choice { tap: .Some(true) }, true)?
         assert chosen(ic.files.text(FILE).get()?) == Choices {
-            touchpad: Choice { tap: .Some(true), speed: .Some(25) }, mouse: Choice { natural_scroll: .Some(true) },
+            touchpad: Choice { tap: .Some(true), speed: .Some(25) }
+            mouse: Choice { natural_scroll: .Some(true), acceleration: .Some(false) }
         }
         let shown = std.sys.Stdio.Capture.stdout_text()?
         assert shown.contains("The touchpad: speed 25, natural scrolling, tap to click.")
         assert shown.contains("The mouse: speed 0.")
-        assert shown.ends_with("{\"highVisibility\":false,\"mouse\":{\"naturalScroll\":false,\"speed\":0},\"touchpad\":{\"naturalScroll\":true,\"speed\":25,\"tap\":true}}\n")
+        assert shown.ends_with("{\"highVisibility\":false,\"mouse\":{\"acceleration\":true,\"naturalScroll\":false,\"speed\":0},\"touchpad\":{\"naturalScroll\":true,\"speed\":25,\"tap\":true}}\n")
     }
 }
 
@@ -117,8 +120,9 @@ test "what sway refuses is said and not kept" {
         desk("[$MOUSE]")
         bounded.Script.on("swaymsg -s /run/sway.sock -r input", bounded.said(r#"[{"success": false, "error": "no such setting"}]"#))
         let cases: Vec<(ic.commands.PointerDevice, Choice, str)> = [
-            (.Mouse, Choice {}, "Say what to change: --tap on|off, --natural-scroll on|off or --speed -100 to 100."),
+            (.Mouse, Choice {}, "Say what to change: --tap on|off, --natural-scroll on|off, --speed -100 to 100 or --acceleration on|off."),
             (.Mouse, Choice { tap: .Some(true) }, "A mouse has no tap to click with; only a touchpad does."),
+            (.Touchpad, Choice { acceleration: .Some(false) }, "Only a mouse's acceleration can be switched; a touchpad keeps its own."),
             (.Touchpad, Choice { tap: .Some(true) }, "This machine has no touchpad plugged in."),
             (.Mouse, Choice { speed: .Some(1) }, "no such setting"),
         ]

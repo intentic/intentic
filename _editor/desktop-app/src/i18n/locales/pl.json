@@ -678,6 +678,7 @@
             "speed": "Szybkość",
             "slow": "Wolno",
             "fast": "Szybko",
+            "acceleration": "Przyspieszenie wskaźnika",
             "didntChange": "Wskaźnik nie został zmieniony"
         },
         "clock": {

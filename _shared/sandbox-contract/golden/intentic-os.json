@@ -176,8 +176,8 @@
     }
   ],
   "pointerStatus": [
-    { "touchpad": { "tap": true, "naturalScroll": true, "speed": 25 }, "mouse": { "naturalScroll": false, "speed": 0 }, "highVisibility": false },
-    { "touchpad": null, "mouse": { "naturalScroll": false, "speed": -40 }, "highVisibility": true },
+    { "touchpad": { "tap": true, "naturalScroll": true, "speed": 25 }, "mouse": { "naturalScroll": false, "speed": 0, "acceleration": true }, "highVisibility": false },
+    { "touchpad": null, "mouse": { "naturalScroll": false, "speed": -40, "acceleration": false }, "highVisibility": true },
     { "touchpad": null, "mouse": null, "highVisibility": false }
   ],
   "clockStatus": [

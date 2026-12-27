@@ -678,6 +678,7 @@
             "speed": "Velocidad",
             "slow": "Lento",
             "fast": "Rápido",
+            "acceleration": "Aceleración del puntero",
             "didntChange": "El puntero no ha cambiado"
         },
         "clock": {

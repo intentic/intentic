@@ -346,7 +346,7 @@ export const DEVICE_TOOLS = {
     os_keyboard_layouts: { effect: "read", provenance: "control", shows: ["search"] },
     os_keyboard_set: { effect: "write", provenance: "control", shows: ["layout", "variant"] },
     os_pointer_status: { effect: "read", provenance: "control", shows: [] },
-    os_pointer_set: { effect: "write", provenance: "control", shows: ["device", "tap", "naturalScroll", "speed"] },
+    os_pointer_set: { effect: "write", provenance: "control", shows: ["device", "tap", "naturalScroll", "speed", "acceleration"] },
     os_clock_status: { effect: "read", provenance: "control", shows: [] },
     os_time_zone_set: { effect: "write", provenance: "control", shows: ["zone"] },
     os_drives_list: { effect: "read", provenance: "outside", shows: [] },

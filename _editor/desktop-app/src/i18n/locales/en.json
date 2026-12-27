@@ -678,6 +678,7 @@
             "speed": "Speed",
             "slow": "Slow",
             "fast": "Fast",
+            "acceleration": "Pointer acceleration",
             "didntChange": "The pointer didn't change"
         },
         "clock": {

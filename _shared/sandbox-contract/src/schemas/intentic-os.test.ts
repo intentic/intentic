@@ -161,6 +161,7 @@ test("a typed name or a negative number never reads as a flag, and a password ne
     expect(icOsWifiConnectArgs("-guest", true)).toEqual(["os", "network", "wifi", "connect", "--password-stdin", "--", "-guest"]);
     expect(icOsWifiForgetArgs("-guest")).toEqual(["os", "network", "wifi", "forget", "--", "-guest"]);
     expect(icOsPointerSetArgs("mouse", { speed: -40 })).toEqual(["os", "pointer", "set", "mouse", "--speed=-40", "--json"]);
+    expect(icOsPointerSetArgs("mouse", { acceleration: false })).toEqual(["os", "pointer", "set", "mouse", "--acceleration", "off", "--json"]);
     expect(icOsDriveFilesArgs("/dev/sda1", "Zdjęcia 2026/wakacje: Hel")).toEqual(["os", "drives", "files", "/dev/sda1", "--path", "Zdjęcia 2026/wakacje: Hel", "--json"]);
 });
 
@@ -204,6 +205,7 @@ test("a value that would reach ic as a flag, a path out, or nothing to change ne
         () => icOsDriveFilesArgs("/dev/sda1", "a\0b"),
         () => icOsSoundSetInputArgs({}),
         () => icOsPointerSetArgs("mouse", { tap: true }),
+        () => icOsPointerSetArgs("touchpad", { acceleration: false }),
         () => icOsPointerSetArgs("mouse", {}),
         () => icOsPointerSetArgs("mouse", { speed: 140 }),
     ];
