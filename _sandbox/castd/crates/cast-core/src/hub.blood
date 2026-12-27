@@ -293,6 +293,7 @@ pub fn Hub.watch(h: Hub, id: u64, token_exp: u64) {
     h.state.with({ mut s =>
         let .Some(i) = s.find(id) else { return }
         s.clients[i].token_exp = token_exp
+        s.clients[i].begun = true
         s.clients[i].watching = true
         s.greet(i)
         if s.cursor is .Some(json) { s.clients[i].send(.Text { json: json.clone() }) }
@@ -382,12 +383,12 @@ fn State.opens_av1(s: State, now: u64) -> bool {
 }
 
 /// After the stream restarts (a new size, scale or codec): every viewer needs the new geometry and a keyframe, and acks for the old
-/// stream's frames no longer apply.
+/// stream's frames no longer apply. One that joined and is not watching yet is told by [[Hub.watch]], and would hear it twice.
 fn State.restart_clients(mut s: State) {
     s.key_coming = false
     for i in 0..s.clients.len() {
         s.clients[i].restart_video()
-        s.greet(i)
+        if s.clients[i].begun { s.greet(i) }
     }
 }
 

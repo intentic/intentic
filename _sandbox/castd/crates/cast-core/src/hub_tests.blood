@@ -145,6 +145,9 @@ test "the screen follows the box of whoever drives, the pinned one before any" {
         defer b.close_drain({ move m => m.drop() })
         let one: u64 = h.join(.plain(), a)
         let two: u64 = h.join(.plain(), b)
+        h.watch(one, std.u64.MAX)
+        h.watch(two, std.u64.MAX)
+        assert heard(a).len() == 1 && heard(b).len() == 1
         // A screen that keeps its size takes the scale, and says so.
         h.resize(one, cast.viewer.WantSize { width: 100, height: 60, scale: 2.0 })
         assert h.picture().scale == 2.0 && heard(a).len() == 1 && heard(b).len() == 1
@@ -294,4 +297,23 @@ test "a close frame's words are cut between characters" {
     let even: str = "ab"
     for _ in 0..70u64 { even.push("ą") }
     assert close_words(even).len() == 122
+}
+
+test "a picture that opens as a viewer joins is told to it once, and a hidden viewer hears of a new one" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let h: Hub = hub_of(mut p)?
+        defer h.release()
+        let q: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer q.close_drain({ move m => m.drop() })
+        let id: u64 = h.join(.plain(), q)
+        h.state.with({ mut s => s.restart_clients() })
+        assert heard(q).len() == 0
+        h.watch(id, std.u64.MAX)
+        assert heard(q).len() == 1
+        h.show(id, false)
+        h.state.with({ mut s => s.restart_clients() })
+        assert heard(q).len() == 1
+        std.sys.Poll.close(mut p)?
+    }
 }

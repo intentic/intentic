@@ -112,6 +112,8 @@ pub linear struct Client {
     /// Where its messages wait for the task that writes them to it.
     queue: std.sync.Sink<cast.message.Out>
     pub stream: Stream
+    /// Its stream began (`Hub.watch`), so it hears of every new picture from then on, hidden or not.
+    pub begun: bool
     /// Somebody can see its picture; it says when nobody can.
     pub watching: bool
     /// It was told what the picture is, in a codec it takes: nothing of the picture goes to it before.
@@ -163,6 +165,7 @@ fn Client.new(id: u64, who: Joining, queue: std.sync.Channel<cast.message.Out>, 
         who,
         queue: queue.sink(),
         stream: .Wants { late: false },
+        begun: false,
         watching: false,
         greeted: false,
         listening: false,
