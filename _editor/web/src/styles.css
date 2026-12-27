@@ -417,29 +417,29 @@
     background-color: color-mix(in oklab, var(--color-overlay) 55%, transparent);
 }
 /* THE BOARD'S SHEETS: what runs and what is done lies on one a lane, a row each, and a lane's panels of rows are the same
-   (`sheet-ground`). A SHEET IS CARVED INTO THE BOARD (2026-12-27, the owner, over one raised in the cards' stone), FAINTLY: the first cut,
-   some three times this deep, was too strong for them. It is shaded
-   under its top edge and along its walls, with a lit lip at its foot, so the only panes standing up are the ones that ask
-   for the reader (AgentsView `onSheet`). Flat, for a day, it had neither and read as unfinished beside the cards.
+   (`sheet-ground`). A SHEET IS CARVED INTO THE BOARD (2026-12-27, the owner, over one raised in the cards' stone), at
+   a depth they set between two tries: half as deep again was too strong, half as deep too faint. It is shaded under
+   its top edge and along its walls, with a lit lip at its foot, so the only panes standing up are the ones that ask for
+   the reader (AgentsView `onSheet`). Flat, for a day, it had neither and read as unfinished beside the cards.
    EACH ROW BRINGS ITS OWN PIECE OF THE SHEET rather than lying on one box under them all: rows close ranks by sliding to
    where the layout already has them, and over one box, shrunk on the first frame, the last of them slid in across the bare
    picture. So the walls are a gradient from side to side, which meets the row under it without a seam; the top's shade
    falls on the first row alone and the lip is the last one's. */
 .agents-board {
-    --sheet-well: color-mix(in oklab, var(--color-canvas) 98%, rgb(150 108 50));
+    --sheet-well: color-mix(in oklab, var(--color-canvas) 96.5%, rgb(150 108 50));
     --sheet-shade: 92 64 28;
-    --sheet-wall: 0.045;
-    --sheet-top: inset 0 1px 1px rgb(92 64 28 / 0.08), inset 0 12px 16px -12px rgb(92 64 28 / 0.12);
-    --sheet-lip: 0 1px 0 rgb(255 255 255 / 0.6);
+    --sheet-wall: 0.085;
+    --sheet-top: inset 0 1px 1px rgb(92 64 28 / 0.14), inset 0 12px 16px -12px rgb(92 64 28 / 0.23);
+    --sheet-lip: 0 1px 0 rgb(255 255 255 / 0.75);
     --sheet-frost: none;
     --sheet-corner: 20px;
 }
 [data-mode="dark"] .agents-board {
-    --sheet-well: rgb(13 10 8 / 0.36);
+    --sheet-well: rgb(13 10 8 / 0.48);
     --sheet-shade: 0 0 0;
-    --sheet-wall: 0.1;
-    --sheet-top: inset 0 1px 1px rgb(0 0 0 / 0.16), inset 0 12px 16px -12px rgb(0 0 0 / 0.26);
-    --sheet-lip: 0 1px 0 rgb(255 240 210 / 0.06);
+    --sheet-wall: 0.2;
+    --sheet-top: inset 0 1px 1px rgb(0 0 0 / 0.33), inset 0 12px 16px -12px rgb(0 0 0 / 0.48);
+    --sheet-lip: 0 1px 0 rgb(255 240 210 / 0.09);
 }
 .agents-board :is(.sheet-ground, .sheet-row) {
     background:

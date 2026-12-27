@@ -199,8 +199,8 @@
 }
 /* The carved sheets (styles.css) are cut into the night sky, its colours faint through them. */
 [data-skin="sanctum-sunset"][data-mode="dark"] .agents-board {
-    --sheet-well: rgb(10 14 26 / 0.42);
-    --sheet-lip: 0 1px 0 rgb(214 224 255 / 0.07);
+    --sheet-well: rgb(10 14 26 / 0.54);
+    --sheet-lip: 0 1px 0 rgb(214 224 255 / 0.11);
 }
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .board-plate:not(.ground-rows) {
     border-color: transparent;
