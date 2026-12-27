@@ -41,9 +41,10 @@ let
       src = pkgs.fetchurl { inherit (said) url sha256; };
       nativeBuildInputs = with pkgs; [ zstd autoPatchelfHook ];
       buildInputs = engineLibraries;
-      # What Chromium opens by name once it runs: the graphics driver's front, sound, GTK's look, cameras and recording. Its
-      # libraries do that, not its program, so each of them is told where to look (`runtimeDependencies` tells programs only).
-      appendRunpaths = [ (lib.makeLibraryPath (with pkgs; [ libglvnd libpulseaudio pipewire gtk3 systemdLibs ])) ];
+      # What Chromium opens by name once it runs: the graphics driver's front, the video decoder's (`graphics` below), sound,
+      # GTK's look, cameras and recording. Its libraries do that, not its program, so each of them is told where to look
+      # (`runtimeDependencies` tells programs only).
+      appendRunpaths = [ (lib.makeLibraryPath (with pkgs; [ libglvnd libva libpulseaudio pipewire gtk3 systemdLibs ])) ];
       sourceRoot = "engine";
       unpackPhase = "mkdir engine; tar -I 'zstd --long=26' --strip-components=1 -C engine -xf $src";
       # What a program is built against, and nothing runs.
@@ -56,6 +57,10 @@ let
     alsa-lib at-spi2-core cairo cups dbus expat glib libgbm libxkbcommon nspr nss pango stdenv.cc.cc.lib systemdLibs
     libx11 libxcb libxcomposite libxdamage libxext libxfixes libxrandr
   ];
+
+  # The graphics drivers. Mesa decodes video on AMD's chips; on Intel's (2014 and later) that takes Intel's own driver, and
+  # without one the processor decodes it, which costs a laptop its battery. A film under Widevine is always the processor's.
+  graphics = pkgs.symlinkJoin { name = "intentic-os-graphics"; paths = with pkgs; [ mesa intel-media-driver ]; };
 
   fonts = pkgs.makeFontsConf { fontDirectories = with pkgs; [ noto-fonts noto-fonts-color-emoji ]; };
 
@@ -85,7 +90,7 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts pr
       [ -e "$out/bin/$(basename "$f")" ] || ln -s "$f" "$out/bin/$(basename "$f")"
     done
   done
-  ln -s ${pkgs.mesa} $out/gl
+  ln -s ${graphics} $out/gl
   ln -s ${fonts} $out/fonts.conf
   ln -s ${pkgs.alsa-ucm-conf}/share/alsa $out/alsa
   ln -s ${pkgs.xkeyboard_config}/share/X11/xkb $out/xkb

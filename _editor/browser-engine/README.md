@@ -20,6 +20,7 @@ The browser's windows are in a program of their own, `window/`, which the app st
 - Chromium's own payment window needs a tab of Chrome's, so pages are told there is none (`OWN_TILL` in `window/src/main.rs`) and Google Pay opens its own.
 - The browser writes no core dumps: a crashed page is reported only once its dump is written.
 - Checks run as an ordinary user with the page sandbox on, which on Ubuntu takes an AppArmor profile.
+- The graphics chip decodes video where the system has libva and the chip's driver, which Intentic OS brings for Intel and AMD ([desktop.nix](../../_hosts/os/nix/desktop.nix)). Protected video is always the processor's.
 - Protected video plays from the second start on: the engine fetches Google's Widevine itself ([decoder.rs](window/src/decoder.rs)). We never ship it. Sites get its software level, which some limit to a lower resolution.
 
 ## Commands
@@ -33,7 +34,7 @@ The browser's windows are in a program of their own, `window/`, which the app st
 
 ## Not covered yet
 
-Hardware decoding, extensions, find in page, hardware-kept sign-in keys, Windows and macOS.
+Hardware decoding on NVIDIA, extensions, find in page, hardware-kept sign-in keys, Windows and macOS.
 
 ## Key files
 
