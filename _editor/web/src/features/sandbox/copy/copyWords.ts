@@ -38,18 +38,6 @@ const KIND_ICONS: Readonly<Record<CopyItemKind, IconName>> = {
 
 export const itemIcon = (item: Pick<CopyItem, `kind` | `expandable`>): IconName => (item.expandable ? `folder` : KIND_ICONS[item.kind]);
 
-const NAMED = 3;
-
-/** The first few by name and how many more: "Discord, Obsidian, Telegram and 4 more". */
-export const someNames = (items: readonly { readonly label: string }[]): string => {
-    const named = items
-        .slice(0, NAMED)
-        .map((item) => item.label)
-        .join(`, `);
-    const more = items.length - NAMED;
-    return more > 0 ? t(`sandbox.copy.andMore`, { names: named, count: more }) : named;
-};
-
 const facts = ({ bytes, changedAt }: { readonly bytes?: number | undefined; readonly changedAt?: number | undefined }): string =>
     [bytes === undefined || bytes === 0 ? undefined : formatBytes(bytes), changedAt === undefined ? undefined : formatDayMonth(changedAt)]
         .filter((part) => part !== undefined)

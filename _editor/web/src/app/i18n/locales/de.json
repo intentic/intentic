@@ -10946,8 +10946,7 @@
         },
         "sandboxEnvironment": {
             "noEnvironmentChangesYet": "Noch keine Umgebungsänderungen. Wenn der Agent eine Änderung am Overlay des Sandbox-Images vorschlägt, erscheint ihr Diff hier zum Durchsehen und Neubauen.",
-            "readingSandboxsEnvironment": "Die Umgebung dieser Sandbox wird gelesen…",
-            "bringIn": "Apps, Dateien und Einstellungen aus einer anderen Sandbox oder einer Datei übernehmen:"
+            "readingSandboxsEnvironment": "Die Umgebung dieser Sandbox wird gelesen…"
         },
         "sandboxExtensions": {
             "checkNow": "Jetzt prüfen",
@@ -15536,7 +15535,10 @@
             "stoppedNone": "Angehalten. Nichts wurde kopiert.",
             "cameNone": "Nichts wurde kopiert",
             "ownBuildSteps": "Bringt eigene Build-Schritte mit",
-            "buildSteps": "{names} fügt dieser Sandbox auch eigene Build-Schritte hinzu.|{names} fügen dieser Sandbox auch eigene Build-Schritte hinzu."
+            "buildSteps": "{names} fügt dieser Sandbox auch eigene Build-Schritte hinzu.|{names} fügen dieser Sandbox auch eigene Build-Schritte hinzu.",
+            "door": "Apps, Konten, Dateien und Einstellungen aus {names}",
+            "doorFile": "Aus einer Datei oder von einem anderen Assistenten kopieren",
+            "leftToDo": "{count} noch zu erledigen | {count} noch zu erledigen"
         }
     },
     "settings": {
@@ -16613,7 +16615,8 @@
         "hubLayout": {
             "backTo": "Zurück zu {title}",
             "elsewhere": "Neues anderswo",
-            "sections": "Bereiche"
+            "sections": "Bereiche",
+            "trail": "Wo diese Seite ist"
         },
         "hubWork": {
             "running": "{count} laufen"

@@ -17,10 +17,11 @@ import { computed, useId, watch } from "vue";
 import { type RouteLocationRaw, useRoute, useRouter } from "vue-router";
 import { doorTo } from "../navigation/doors";
 import { hubDrills, hubNamedSection, hubSectionParam } from "./hubDrill";
-import { type HubTab, hubRowOf, hubRowSections } from "./hubNav";
+import { type HubTab, hubRowOf, hubRowParts, hubRowSections } from "./hubNav";
 import HubIndex from "./HubIndex.vue";
 import HubRailRow from "./HubRailRow.vue";
 import HubSectionSwitcher from "./HubSectionSwitcher.vue";
+import HubTrail from "./HubTrail.vue";
 import { hubWorkKey, provideHubSection } from "../operations/hubSection";
 import { settingOfHash } from "./hubSearch";
 import HubSearchField from "./HubSearchField.vue";
@@ -133,14 +134,14 @@ const activeRow = computed<HubTab | undefined>(() => hubRowOf(rows.value, active
 const sectionDoor = (slug: string): RouteLocationRaw => doorTo(router.resolve(linkTo(slug)).fullPath);
 const partId = (row: HubTab): string => `hub.${routeName}.${row.slug}`;
 const rowLink = (row: HubTab): RouteLocationRaw => {
-    const sections = hubRowSections(row);
+    const sections = hubRowParts(row);
     const last = sections.length > 1 && row.slug !== activeRow.value?.slug ? recall(partId(row), `place`) : undefined;
     return sectionDoor((sections.find((section) => section.slug === last) ?? sections[0])?.slug ?? row.slug);
 };
 watch(
     [activeRow, activeSlug],
     ([row, slug]) => {
-        if (row !== undefined && hubRowSections(row).length > 1) {
+        if (row !== undefined && hubRowParts(row).length > 1) {
             remember(partId(row), `place`, slug);
         }
     },
@@ -152,28 +153,41 @@ const wide = computed(() => tabs.value.find((tab) => tab.slug === activeSlug.val
 // rest withheld from this reader) draws none, since a single tab switches to nothing.
 const parts = computed<readonly HubTab[]>(() => activeRow.value?.parts ?? []);
 
+// A page opened from inside a section (`pages`), with the section it goes back to: what the index has no row for, so the
+// page is named over its body, after its section (HubTrail.vue), and on a phone at the head of the screen.
+const opened = computed(() => {
+    const row = activeRow.value;
+    const page = row?.pages?.find((each) => each.slug === activeSlug.value);
+    return row === undefined || page === undefined ? undefined : { page, row, to: linkTo(row.slug) };
+});
+
 // A drilled section wears its row's name (a part's own is the tab under it); the hub's moves to the way back.
-const activeLabel = computed(() => activeRow.value?.label);
+const activeLabel = computed(() => opened.value?.page.short ?? opened.value?.page.label ?? activeRow.value?.label);
 const pageTitle = computed(() => (drill.value && !onIndex.value ? (activeLabel.value ?? title) : title));
 const pageDescription = computed(() => (drill.value && !onIndex.value ? undefined : description));
 
-// Back from a section is back to the index: a step back when that is where the reader came from, so history holds no
-// loop, and a replace otherwise (a link from a chat straight into a section), so the index's own way back still leads
-// to wherever they were before.
-const backToIndex = (): void => {
-    if (router.options.history.state[`back`] === router.resolve(indexLink()).fullPath) {
+// Back from a section is back to the index, and from a page opened inside one back to that section: a step back when that
+// is where the reader came from, so history holds no loop, and a replace otherwise (a link from a chat straight into a
+// section), so the index's own way back still leads to wherever they were before.
+const backTo = (link: RouteLocationRaw): void => {
+    if (router.options.history.state[`back`] === router.resolve(link).fullPath) {
         router.back();
         return;
     }
-    void router.replace(indexLink());
+    void router.replace(link);
 };
+const backOut = computed(() =>
+    opened.value === undefined ? { title, link: indexLink() } : { title: opened.value.row.label, link: opened.value.to },
+);
 const shellBack = usePageBack();
 // Inside the Android app its own toolbar and back gesture are the way back (app/environments/nativeApp.ts), and they step
 // back through this page's history, from a section to the index it was opened from.
 const inApp = embedded();
 providePageBack(
     computed(() =>
-        drill.value && !onIndex.value && !inApp ? { label: t(`shell.hubLayout.backTo`, { title }), go: backToIndex } : shellBack.value,
+        drill.value && !onIndex.value && !inApp
+            ? { label: t(`shell.hubLayout.backTo`, { title: backOut.value.title }), go: () => backTo(backOut.value.link) }
+            : shellBack.value,
     ),
 );
 
@@ -248,6 +262,9 @@ watch(
              the body on a desktop, the title row on a phone. Only while a section is open and registered some. -->
         <template v-if="head !== undefined && !onIndex" #actions><component :is="head" /></template>
 
+        <!-- Beside a docked index, at the other end of the same line; folded, under the control that names the section. -->
+        <template v-if="opened" #trail><HubTrail :from="opened.row.label" :to="opened.to" :page="opened.page.label" /></template>
+
         <!-- A desktop pane too narrow for the rail beside the page folds the rail to the row it has picked: the section on
              screen named on one control that opens the whole index, with the search beside it. Until 2026-12-08 it drew
              every section as a pill here, wrapped over three or four lines above the page (HubSectionSwitcher.vue). -->
@@ -260,6 +277,7 @@ watch(
                     <div v-if="search" class="min-w-0 flex-1"><HubSearchField :search="search" :list-id="searchList" /></div>
                 </div>
                 <HubSearchResults v-if="search && searching" :search="search" :list-id="searchList" look="rail" />
+                <HubTrail v-if="opened" :from="opened.row.label" :to="opened.to" :page="opened.page.label" named />
             </div>
         </template>
 

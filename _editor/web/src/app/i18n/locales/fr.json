@@ -10946,8 +10946,7 @@
         },
         "sandboxEnvironment": {
             "noEnvironmentChangesYet": "Pas encore de changements d'environnement. Quand l'agent proposera un changement de la surcouche de l'image du sandbox, son diff apparaîtra ici pour être relu et reconstruit.",
-            "readingSandboxsEnvironment": "Lecture de l'environnement de ce sandbox…",
-            "bringIn": "Pour apporter ici des apps, des fichiers et des réglages d'un autre sandbox ou d'un fichier :"
+            "readingSandboxsEnvironment": "Lecture de l'environnement de ce sandbox…"
         },
         "sandboxExtensions": {
             "checkNow": "Vérifier maintenant",
@@ -15536,7 +15535,10 @@
             "stoppedNone": "Arrêté. Rien n'a été copié.",
             "cameNone": "Rien n'a été copié",
             "ownBuildSteps": "Ajoute ses propres étapes de build",
-            "buildSteps": "{names} ajoute aussi ses propres étapes de build à ce sandbox.|{names} ajoutent aussi leurs propres étapes de build à ce sandbox."
+            "buildSteps": "{names} ajoute aussi ses propres étapes de build à ce sandbox.|{names} ajoutent aussi leurs propres étapes de build à ce sandbox.",
+            "door": "Apps, comptes, fichiers et réglages de {names}",
+            "doorFile": "Copier d'un fichier ou d'un autre assistant",
+            "leftToDo": "{count} reste à faire | {count} restent à faire"
         }
     },
     "settings": {
@@ -16613,7 +16615,8 @@
         "hubLayout": {
             "backTo": "Retour à {title}",
             "elsewhere": "Du nouveau",
-            "sections": "Sections"
+            "sections": "Sections",
+            "trail": "Où se trouve cette page"
         },
         "hubWork": {
             "running": "{count} en cours"

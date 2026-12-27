@@ -9841,8 +9841,7 @@
         },
         "sandboxEnvironment": {
             "noEnvironmentChangesYet": "Nie ma jeszcze zmian w środowisku. Gdy agent zaproponuje zmianę nakładki obrazu sandboxa, jej diff pojawi się tutaj do przejrzenia i przebudowy.",
-            "readingSandboxsEnvironment": "Odczytywanie środowiska tego sandboxa…",
-            "bringIn": "Aplikacje, pliki i ustawienia z innego sandboxa albo z pliku przeniesiesz tutaj:"
+            "readingSandboxsEnvironment": "Odczytywanie środowiska tego sandboxa…"
         },
         "sandboxExtensions": {
             "checkNow": "Sprawdź teraz",
@@ -14565,7 +14564,10 @@
             "stoppedNone": "Zatrzymano. Nic nie zostało skopiowane.",
             "cameNone": "Nic nie zostało skopiowane",
             "ownBuildSteps": "Dodaje własne kroki budowania",
-            "buildSteps": "{names} dodaje też do tego sandboxa własne kroki budowania.|{names} dodają też do tego sandboxa własne kroki budowania.|{names} dodają też do tego sandboxa własne kroki budowania."
+            "buildSteps": "{names} dodaje też do tego sandboxa własne kroki budowania.|{names} dodają też do tego sandboxa własne kroki budowania.|{names} dodają też do tego sandboxa własne kroki budowania.",
+            "door": "Aplikacje, konta, pliki i ustawienia z {names}",
+            "doorFile": "Kopiowanie z pliku albo od innego asystenta",
+            "leftToDo": "{count} do zrobienia | {count} do zrobienia | {count} do zrobienia"
         }
     },
     "settings": {
@@ -15630,7 +15632,8 @@
         "hubLayout": {
             "backTo": "Wróć do {title}",
             "elsewhere": "Są nowości",
-            "sections": "Sekcje"
+            "sections": "Sekcje",
+            "trail": "Gdzie jest ta strona"
         },
         "mobileMenu": {
             "away": " · nieobecny",

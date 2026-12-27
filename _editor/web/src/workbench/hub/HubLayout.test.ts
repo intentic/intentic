@@ -51,7 +51,13 @@ const mountHub = async (
             const badge = { count: 1, tone: `info` as const, ...(running === undefined ? {} : { running }) };
             const items = [
                 { slug: `overview`, label: `Overview`, icon: `info-circle` as const },
-                { slug: `devices`, label: `Devices`, icon: `desktop` as const, badge },
+                {
+                    slug: `devices`,
+                    label: `Devices`,
+                    icon: `desktop` as const,
+                    badge,
+                    pages: [{ slug: `pairing`, label: `Pair a computer`, icon: `link` as const }],
+                },
             ];
             return h(
                 HubLayout,
@@ -128,4 +134,22 @@ it(`attributes a section's own work to the row it was started from`, async () =>
 
     expect(hubWorkRunning(DEVICES)).toBe(`Updating a container`);
     expect(spinners(el)).toHaveLength(1);
+});
+
+// A page opened from inside a section has no row to be found by, so the hub says where it is and leads back.
+it(`names a page opened from a section after it, with the way back, and no row of its own`, async () => {
+    const el = await mountHub(at(`pairing`));
+    await settle();
+    expect(section(el)).toBe(`pairing`);
+    expect(router.currentRoute.value.path).toBe(at(`pairing`));
+
+    const trail = el.querySelector(`[data-hub-trail]`)!;
+    expect(trail.querySelector(`[aria-current="page"]`)?.textContent).toBe(`Pair a computer`);
+    expect(trail.querySelector(`a`)?.getAttribute(`href`)).toBe(at(`devices`));
+    expect(el.querySelector(`a[href="${at(`pairing`)}"]`)).toBeNull();
+});
+
+it(`draws no way back over a section that has a row`, async () => {
+    const el = await mountHub(at(`devices`));
+    expect(el.querySelector(`[data-hub-trail]`)).toBeNull();
 });

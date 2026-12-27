@@ -25,7 +25,8 @@ import {
 } from "../../../models/copies/copyPlan";
 import CopyRow from "./CopyRow.vue";
 import CopyFromExplainer from "./CopyFromExplainer.vue";
-import { groupTitle, someNames } from "./copyWords";
+import { someNames } from "../../../models/copies/copyJobWords";
+import { groupTitle } from "./copyWords";
 import { useCopyFolders } from "./useCopyFolders";
 
 const { plan, choice, asked } = defineProps<{

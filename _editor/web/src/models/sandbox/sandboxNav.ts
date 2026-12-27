@@ -12,6 +12,8 @@ export interface SandboxSection {
     /** The `:tab` route param this section lives under (the sandbox's settings page, `settings/<slug>`). */
     readonly slug: string;
     readonly label: string;
+    /** The name at the head of a phone's screen, for a page whose own is cut off there; absent, the label. */
+    readonly short?: string;
     readonly icon: IconName;
     /** Withheld below maintainer, where the daemon refuses what the section is for. */
     readonly maintainer?: boolean;
@@ -31,6 +33,12 @@ export interface SandboxSection {
     readonly route?: string;
     /** Read across rather than down, as a drawing is: the page is given the wide column (<SplitView>'s `wide`). */
     readonly wide?: boolean;
+    /**
+     * Pages opened from inside this one, for a task somebody comes for now and then: an address and a place in the search
+     * and the palette, no row in the index. The section draws the door, and the hub the way back. Each has its own gating;
+     * where a reader may open the page and not the section, the page stands in the index in its place.
+     */
+    readonly pages?: readonly SandboxSection[];
 }
 
 /**
@@ -65,12 +73,7 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
     {
         key: `box`,
         label: t(`sandbox.sandboxNav.box`),
-        items: [
-            { slug: `overview`, label: t(`sandbox.sandboxNav.overview`), icon: `info-circle` },
-            // Bringing things here from another of the reader's sandboxes, or from a file. No `route`: on a sandbox from
-            // before it the page says so with the way to update, where a missing row would leave its doors opening nothing.
-            { slug: `copy`, label: t(`sandbox.sandboxNav.copy`), icon: `copy`, maintainer: true },
-        ],
+        items: [{ slug: `overview`, label: t(`sandbox.sandboxNav.overview`), icon: `info-circle` }],
     },
     {
         key: `configuration`,
@@ -82,7 +85,16 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
             // Someone given AI accounts of their own connects theirs here, and renames or disconnects only those.
             { slug: `models`, label: t(`shared.models`), icon: `sparkles`, maintainer: true, right: `ownAccounts` },
             { slug: `agent`, label: t(`shared.agent`), icon: `robot`, maintainer: true },
-            { slug: `environment`, label: t(`sandbox.words.environment`), icon: `box` },
+            {
+                slug: `environment`,
+                label: t(`sandbox.words.environment`),
+                icon: `box`,
+                // Bringing things here from another of the reader's sandboxes, or from a file: a task and not a setting, so
+                // its door is a row under what the sandbox has (parts/copies/CopyDoor.vue). For its first hours (2026-12-27) it was
+                // a row under Overview, the second thing anyone read here. No `route`: on a sandbox from before it the page
+                // says so with the way to update, where a missing one would leave its doors opening nothing.
+                pages: [{ slug: `copy`, label: t(`sandbox.copy.title`), short: t(`sandbox.sandboxNav.copy`), icon: `copy`, maintainer: true }],
+            },
             { slug: `secrets`, label: t(`sandbox.sandboxNav.secrets`), icon: `key`, maintainer: true, right: `secrets` },
             // Finding, installing, managing and disabling as one.
             { slug: `extensions`, label: t(`sandbox.sandboxNav.extensions`), icon: `extensions` },
@@ -163,11 +175,20 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
 
 // Functions, not constants, here and below: the rows carry words, and at import time no catalog is registered to read
 // them from.
-// A tabbed row's parts are sections like any other here: addresses, palette destinations, names no extension may take.
+// A tabbed row's parts and a section's pages are sections like any other here: addresses, palette destinations, names no
+// extension may take.
 const builtInSections = (): readonly SandboxSection[] =>
     sandboxSectionGroups()
         .flatMap((group) => group.items)
-        .flatMap((row) => (isTabbedRow(row) ? row.parts : [row]));
+        .flatMap((row) => (isTabbedRow(row) ? row.parts : [row, ...(row.pages ?? [])]));
+
+/** The row each section with none of its own is found under, by slug: a tabbed row's parts, a section's pages. */
+export const sandboxRowLabels = (): ReadonlyMap<string, string> =>
+    new Map(
+        sandboxSectionGroups()
+            .flatMap((group) => group.items)
+            .flatMap((row) => (isTabbedRow(row) ? row.parts : (row.pages ?? [])).map((section) => [section.slug, row.label] as const)),
+    );
 
 // Every built-in slug, derived from the rows themselves so adding a section cannot forget to guard its name. The hub also
 // asks it which sections an organisation's lock may wrap (organisations/OrgHeldSection.vue).

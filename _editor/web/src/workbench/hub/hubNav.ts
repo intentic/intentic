@@ -6,6 +6,8 @@ export interface HubTab {
     /** The `:tab` route param this row selects, and what marks it current. A row with parts is no route: this is its key. */
     readonly slug: string;
     readonly label: string;
+    /** The name at the head of a phone's screen, for a page whose own is cut off there; absent, the label. */
+    readonly short?: string | undefined;
     /** Every row carries one. */
     readonly icon: IconName;
     /** The trailing chip, in the same shape the rail's tiles use, so a count, a glyph and a tone mean the same thing on both surfaces. */
@@ -17,10 +19,18 @@ export interface HubTab {
      * while any is. The row opens the first. Never empty; a row left with nothing to open leaves the index instead.
      */
     readonly parts?: readonly HubTab[] | undefined;
+    /**
+     * Pages opened from inside this row's section: an address each, under this row in the index, with no row and no tab
+     * of their own. The hub draws the way back to the section they were opened from.
+     */
+    readonly pages?: readonly HubTab[] | undefined;
 }
 
-/** The sections a row opens: its parts, or the row itself. */
-export const hubRowSections = (row: HubTab): readonly HubTab[] => row.parts ?? [row];
+/** The sections a row's own press and tabs open: its parts, or the row itself. */
+export const hubRowParts = (row: HubTab): readonly HubTab[] => row.parts ?? [row];
+
+/** Every section drawn under a row: what it opens, and the pages opened from inside that. */
+export const hubRowSections = (row: HubTab): readonly HubTab[] => [...hubRowParts(row), ...(row.pages ?? [])];
 
 /** The row a section is drawn under, if any row holds it. */
 export const hubRowOf = (rows: readonly HubTab[], slug: string): HubTab | undefined =>

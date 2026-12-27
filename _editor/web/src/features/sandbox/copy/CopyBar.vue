@@ -7,7 +7,7 @@ import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { type CopyTally, roomOf } from "../../../models/copies/copyPlan";
-import { someNames } from "./copyWords";
+import { someNames } from "../../../models/copies/copyJobWords";
 
 const { tally, freeBytes, measuring, allowed, starting } = defineProps<{
     tally: CopyTally;

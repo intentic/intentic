@@ -86,6 +86,7 @@ import {
     sectionOpens,
 } from "../../models/sandbox/sandboxNav";
 import { useCapabilities } from "../../models/capabilities/useCapabilities";
+import { useStandingCopy } from "../../models/copies/useStandingCopy";
 import { usePanels } from "../../models/extensions/usePanels";
 import { type ExtensionsOwed, extensionsOwed, NOTHING_OWED } from "../extensions/extensionsOwed";
 import { useExtensionList } from "../extensions/useExtensionList";
@@ -122,7 +123,8 @@ import SectionLink from "../../parts/sandbox/SectionLink.vue";
 // renders a body through ExtensionView rather than its own Page. A section may draw one first-party extension's view as
 // a part of its own (Activity draws the Activity extension's turns), and that view is then no row of its own. A row may
 // stand for several sections (Privacy & safety, Records), which the layout draws as tabs above the one open; each is
-// still a section of its own here, mounted by its slug.
+// still a section of its own here, mounted by its slug, as is a page a section opens (Copy from another sandbox, under
+// Environment), which the layout draws with the way back over it.
 
 const t = useT();
 
@@ -240,11 +242,22 @@ const wantsWaiting = computed(() => wantNeeds.value.filter((need) => need.state 
 
 // What a section started reports itself through the ledger as it runs (hubWork.ts), the environment build the platform
 // runs for a hosted sandbox included.
-const runningIn = (slug: string): string | undefined =>
-    hubWorkRunning(hubWorkKey(HUB, slug), sandbox.activeSandboxId.value) ??
-    (slug === `models` && liveSignIn.value !== undefined
-        ? t(`connect.modelSources.signingInTo`, { provider: providerDisplayLabel(liveSignIn.value.provider) })
-        : undefined);
+// The daemon's own copying goes on with no window open, so it is read rather than reported.
+const copyOpen = computed(() => {
+    const section = sandboxSectionOf(`copy`);
+    return section !== undefined && !isGuest.value && opens(section);
+});
+const { going: copying } = useStandingCopy(copyOpen);
+const runningIn = (slug: string): string | undefined => {
+    const reported = hubWorkRunning(hubWorkKey(HUB, slug), sandbox.activeSandboxId.value);
+    if (reported !== undefined) {
+        return reported;
+    }
+    if (slug === `models` && liveSignIn.value !== undefined) {
+        return t(`connect.modelSources.signingInTo`, { provider: providerDisplayLabel(liveSignIn.value.provider) });
+    }
+    return slug === `copy` && copying.value !== undefined ? t(`sandbox.copy.copyingFrom`, { name: copying.value.from.name }) : undefined;
+};
 
 const activations = computed<readonly ActiveExtension[]>(() =>
     detectActivations(panels.value, capabilities.value).filter(({ extension }) => extension.surface === `sandbox`),
@@ -306,19 +319,27 @@ const sectionOf = (row: SandboxSection): readonly HubTab[] => {
     ];
 };
 
-// One table row: a section, or a tabbed row of the parts this reader may open, which leaves the index with none of
-// them. The index shows nothing of a part but its row, so whatever runs behind a part turns the row's mark; no part
-// carries a count, so a run is all it has to pass up.
+// One table row: a section with the pages opened from inside it, or a tabbed row of the parts this reader may open, which
+// leaves the index with none of them. The index shows nothing of a part or a page but its row, so whatever runs behind one
+// turns the row's mark; none carries a count, so a run is all it has to pass up. A page whose section this reader has not
+// (an organisation that hides Environment still lets files be copied in) stands in its place.
+const runningAmong = (sections: readonly HubTab[]): string | undefined =>
+    sections.find((section) => section.badge?.running !== undefined)?.badge?.running;
 const rowOf = (row: SandboxNavRow): readonly HubTab[] => {
-    if (!isTabbedRow(row)) {
-        return sectionOf(row);
+    if (isTabbedRow(row)) {
+        const parts = row.parts.flatMap(sectionOf);
+        const running = runningAmong(parts);
+        return parts.length === 0
+            ? []
+            : [{ slug: row.key, label: row.label, icon: row.icon, parts, badge: running === undefined ? undefined : { running } }];
     }
-    const parts = row.parts.flatMap(sectionOf);
-    if (parts.length === 0) {
-        return [];
+    const pages = (row.pages ?? []).flatMap(sectionOf);
+    const [section] = sectionOf(row);
+    if (section === undefined || pages.length === 0) {
+        return section === undefined ? pages : [section];
     }
-    const running = parts.find((part) => part.badge?.running !== undefined)?.badge?.running;
-    return [{ slug: row.key, label: row.label, icon: row.icon, parts, badge: running === undefined ? undefined : { running } }];
+    const running = section.badge?.running ?? runningAmong(pages);
+    return [{ ...section, pages, badge: running === undefined ? section.badge : { ...section.badge, running } }];
 };
 
 // The table's own grouping, kept intact, then whatever extensions add.

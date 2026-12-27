@@ -1,4 +1,4 @@
-import { sandboxKeyAllowed, sandboxSections } from "./sandboxNav";
+import { sandboxKeyAllowed, sandboxRowLabels, sandboxSectionGroups, sandboxSections } from "./sandboxNav";
 
 // How the Sandbox hub's index is filed. The reach group leads with the three pages that each set one part of who gets in
 // and what the box reaches, and closes on the map, the read-only drawing of all of it. What this box does with what
@@ -46,4 +46,13 @@ it(`leaves out what an organisation hides`, () => {
     expect(slugs).not.toContain(`guardrails`);
     expect(slugs).not.toContain(`retention`);
     expect(slugs).toContain(`privacy-shield`);
+});
+
+// Copying from another sandbox is a task and not a setting: found by name and by its links, with no row in the index.
+it(`files the copy page under Environment, with no row of its own`, () => {
+    const rows = sandboxSectionGroups().flatMap((group) => group.items);
+    expect(rows.some((row) => `slug` in row && row.slug === `copy`)).toBe(false);
+    expect(sandboxRowLabels().get(`copy`)).toBe(`Environment`);
+    expect(sandboxSections(true).map((section) => section.slug)).toContain(`copy`);
+    expect(sandboxKeyAllowed(`copy`, false)).toBe(false);
 });

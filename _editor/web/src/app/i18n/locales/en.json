@@ -10946,8 +10946,7 @@
         },
         "sandboxEnvironment": {
             "noEnvironmentChangesYet": "No environment changes yet. When the agent proposes a change to the sandbox image's overlay, its diff appears here to review and rebuild.",
-            "readingSandboxsEnvironment": "Reading this sandbox's environment…",
-            "bringIn": "Bringing apps, files and settings here from another sandbox or a file:"
+            "readingSandboxsEnvironment": "Reading this sandbox's environment…"
         },
         "sandboxExtensions": {
             "checkNow": "Check now",
@@ -15536,7 +15535,10 @@
             "stoppedNone": "Stopped. Nothing was copied.",
             "cameNone": "Nothing was copied",
             "ownBuildSteps": "Adds build steps of its own",
-            "buildSteps": "{names} also adds its own build steps to this sandbox.|{names} also add their own build steps to this sandbox."
+            "buildSteps": "{names} also adds its own build steps to this sandbox.|{names} also add their own build steps to this sandbox.",
+            "door": "Apps, accounts, files and settings from {names}",
+            "doorFile": "Copy from a file or another assistant",
+            "leftToDo": "{count} left to do | {count} left to do"
         }
     },
     "settings": {
@@ -16613,7 +16615,8 @@
         "hubLayout": {
             "backTo": "Back to {title}",
             "elsewhere": "News elsewhere",
-            "sections": "Sections"
+            "sections": "Sections",
+            "trail": "Where this page is"
         },
         "hubWork": {
             "running": "{count} running"

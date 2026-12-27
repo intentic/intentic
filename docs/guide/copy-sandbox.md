@@ -4,12 +4,12 @@ Copy apps, accounts, files and tools from one of your sandboxes into another, al
 
 Use it on a new computer, so your apps run there as they do on the old one.
 
-1. Open the sandbox that should get the things. Under **Settings**, pick **Copy from another**.
+1. Open the sandbox that should get the things. Under **Settings ▸ Environment**, press **Copy from another sandbox**.
 2. Pick the sandbox to copy from. One that is asleep wakes up.
 3. Untick what you do not want. Press a group to see what is in it.
 4. Press **Copy**.
 
-The copy goes on with the window closed, and continues by itself after a lost connection. Files go straight from one sandbox to the other, encrypted.
+The copy goes on with the window closed, and continues by itself after a lost connection. Environment shows how far it is. Files go straight from one sandbox to the other, encrypted.
 
 For a single app, open **Apps**. Apps from your other sandboxes are listed there with a button that copies them here.
 

@@ -208,6 +208,9 @@ watch(
                         v-else-if="!headsItself"
                         class="ui-page-header mb-6 flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2"
                     >
+                        <!-- A page with no row in the index says where it is and what it is called, at the row's start: its host
+                             says it in the folded index itself (`#compact`), so it stands here beside a docked one alone. -->
+                        <slot name="trail" />
                         <p v-if="hasDescription" class="min-w-0 max-w-read flex-auto text-sm text-muted">{{ description }}</p>
                         <div v-if="$slots[`actions`]" class="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
                             <slot name="actions" />

@@ -13,7 +13,7 @@ import { useCapabilities } from "../models/capabilities/useCapabilities";
 import { usePanels } from "../models/extensions/usePanels";
 import { useHostedPlan } from "../models/hosted-plan/useHostedPlan";
 import { SANDBOX_CARDS, sandboxPageTerms } from "../models/sandbox/sandboxIndex";
-import { isTabbedRow, sandboxKeyAllowed, sandboxSectionGroups, sandboxSectionLink, sandboxSections } from "../models/sandbox/sandboxNav";
+import { sandboxKeyAllowed, sandboxRowLabels, sandboxSectionLink, sandboxSections } from "../models/sandbox/sandboxNav";
 import { page } from "../lib/routes/links";
 import { detectActivations } from "../workbench/views/registry";
 import type { HubPage, HubReader, HubSource } from "../workbench/hub/hubSearch";
@@ -44,13 +44,9 @@ export function useHubSearchSources(): HubSearchSources {
         if (noSandbox) {
             return undefined;
         }
-        // The row a page sits under, where one row stands for several (Privacy & safety's tabs), so an answer says where
-        // in the index it is as well as what it is.
-        const rowOf = new Map(
-            sandboxSectionGroups()
-                .flatMap((group) => group.items)
-                .flatMap((row) => (isTabbedRow(row) ? row.parts.map((part) => [part.slug, row.label] as const) : [])),
-        );
+        // The row a page sits under, where it has none of its own (Privacy & safety's tabs, the page Environment opens), so
+        // an answer says where in the index it is as well as what it is.
+        const rowOf = sandboxRowLabels();
         const builtIn = sandboxSections(canShip.value, isGuest.value, orgHidden.value, holds).map((section): HubPage => ({
             slug: section.slug,
             label: section.label,

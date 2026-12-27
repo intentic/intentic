@@ -3,10 +3,10 @@
 <script setup lang="ts">
 import type { CopyJob, CopyJobItem } from "@intentic/sandbox-contract/schemas/sandbox-copies";
 import { Button, Meter, RowGroup, RowNote } from "@intentic/ui";
-import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { jobGoing, jobPercent, jobView } from "../../../models/copies/copyJob";
+import { endedLine, jobTitle, travelledLine } from "../../../models/copies/copyJobWords";
 import type { Copies } from "./useCopies";
 import CopyJobRow from "./CopyJobRow.vue";
 
@@ -22,26 +22,13 @@ const t = useT();
 const view = computed(() => jobView(job));
 const going = computed(() => jobGoing(job));
 const percent = computed(() => jobPercent(job));
-const travelled = computed(() =>
-    job.progress.total === undefined || job.progress.total === 0
-        ? undefined
-        : t(`sandbox.copy.travelled`, { done: formatBytes(job.progress.done), total: formatBytes(job.progress.total) }),
-);
+const travelled = computed(() => travelledLine(job));
 
 const canOpen = (item: CopyJobItem): boolean => item.phase === `done` && item.app !== undefined && opens(item.app);
 const acting = (item: CopyJobItem): `retry` | `undo` | undefined =>
     copies.pressing(`retry/${item.id}`) ? `retry` : copies.pressing(`undo/${item.id}`) ? `undo` : undefined;
 
-const title = computed(() =>
-    going.value ? t(`sandbox.copy.copyingFrom`, { name: job.from.name }) : t(`sandbox.copy.copiedFrom`, { name: job.from.name }),
-);
-const ended = computed(() => {
-    const came = view.value.done.length + view.value.left.length;
-    if (job.phase === `cancelled`) {
-        return came === 0 ? t(`sandbox.copy.stoppedNone`) : t(`sandbox.copy.stopped`, { count: came }, came);
-    }
-    return came === 0 ? t(`sandbox.copy.cameNone`) : t(`sandbox.copy.came`, { count: came }, came);
-});
+const title = computed(() => jobTitle(job));
 
 const waitingOpen = ref(false);
 // Few enough to read at a glance are not folded away: a press that only shows two names is one too many.
@@ -92,7 +79,7 @@ const doneShown = computed(() => doneOpen.value || (!going.value && view.value.d
                 </div>
             </div>
         </RowNote>
-        <RowNote v-else :icon="job.phase === `cancelled` ? undefined : `check-circle`" tone="success">{{ ended }}</RowNote>
+        <RowNote v-else :icon="job.phase === `cancelled` ? undefined : `check-circle`" tone="success">{{ endedLine(job) }}</RowNote>
 
         <CopyJobRow v-for="item in view.active" :key="item.id" :item="item" />
         <CopyJobRow

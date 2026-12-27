@@ -5,14 +5,13 @@ import { SandboxLogo, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
-import { rpcQuery } from "../../client/sandbox/rpcQuery";
 import { computerAgents, supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { useSandbox } from "../../client/sandbox/useSandbox";
-import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { here } from "../../lib/routes/links";
 import { copyPage, copySources, usualSource } from "../../models/copies/copyFrom";
-import { currentJob, jobGoing, jobPercent } from "../../models/copies/copyJob";
+import { jobPercent } from "../../models/copies/copyJob";
 import { isNotOffered, stopOffering } from "../../models/copies/notOffered";
+import { useStandingCopy } from "../../models/copies/useStandingCopy";
 import { pinnedSandboxes } from "../../models/home/pinnedSandboxes";
 
 const t = useT();
@@ -24,13 +23,9 @@ const source = computed(() => usualSource(sandboxes.value, activeSandboxId.value
 const possible = computed(
     () => active.value?.tier === `owner` && !computerAgents.value && others.value && supportsRoute(`copies.state`),
 );
-const { query } = useSandboxQuery({ ...rpcQuery(`copies.state`), enabled: possible });
-const job = computed(() => currentJob(query.data.value?.jobs ?? []));
-const going = computed(() => (possible.value && job.value !== undefined && jobGoing(job.value) ? job.value : undefined));
+const { answered, job, going } = useStandingCopy(possible);
 // Not before the read has answered: a line that came and went would be the first thing a new sandbox did.
-const offered = computed(
-    () => possible.value && query.data.value !== undefined && job.value === undefined && !isNotOffered(activeSandboxId.value ?? ``),
-);
+const offered = computed(() => answered.value && job.value === undefined && !isNotOffered(activeSandboxId.value ?? ``));
 </script>
 
 <template>

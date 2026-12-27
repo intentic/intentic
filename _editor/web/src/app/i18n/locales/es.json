@@ -10946,8 +10946,7 @@
         },
         "sandboxEnvironment": {
             "noEnvironmentChangesYet": "Todavía no hay cambios de entorno. Cuando el agente proponga un cambio en la superposición de la imagen del sandbox, su diff aparecerá aquí para revisarlo y reconstruir.",
-            "readingSandboxsEnvironment": "Leyendo el entorno de este sandbox…",
-            "bringIn": "Para traer apps, archivos y ajustes de otro sandbox o de un archivo:"
+            "readingSandboxsEnvironment": "Leyendo el entorno de este sandbox…"
         },
         "sandboxExtensions": {
             "checkNow": "Comprobar ahora",
@@ -15536,7 +15535,10 @@
             "stoppedNone": "Detenido. No se copió nada.",
             "cameNone": "No se copió nada",
             "ownBuildSteps": "Añade sus propios pasos de compilación",
-            "buildSteps": "{names} también añade sus propios pasos de compilación a este sandbox.|{names} también añaden sus propios pasos de compilación a este sandbox."
+            "buildSteps": "{names} también añade sus propios pasos de compilación a este sandbox.|{names} también añaden sus propios pasos de compilación a este sandbox.",
+            "door": "Apps, cuentas, archivos y ajustes de {names}",
+            "doorFile": "Copiar de un archivo u otro asistente",
+            "leftToDo": "Queda {count} por hacer | Quedan {count} por hacer"
         }
     },
     "settings": {
@@ -16613,7 +16615,8 @@
         "hubLayout": {
             "backTo": "Volver a {title}",
             "elsewhere": "Hay novedades",
-            "sections": "Secciones"
+            "sections": "Secciones",
+            "trail": "Dónde está esta página"
         },
         "hubWork": {
             "running": "{count} en marcha"
