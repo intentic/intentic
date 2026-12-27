@@ -5470,12 +5470,12 @@
             "anotherAgent": "un autre agent",
             "autoLand": "Intégration automatique",
             "sendAt": "Envoyer à",
-            "typeHint": "Ou saisissez une heure",
+            "typeHint": "Saisissez une heure, ex. 14:30",
             "typedSet": "Valider l’heure",
+            "today": "Aujourd’hui",
             "tomorrow": "Demain",
-            "waitMinutes": "{minutes} min",
-            "waitHours": "{hours} h",
-            "waitHoursMinutes": "{hours} h {minutes}",
+            "afterReset": "Une minute après la réinitialisation du quota",
+            "allowance": "Quota",
             "caretNote": "Choisir une heure, un jour, ou attendre un autre agent"
         },
         "chatAgentStatus": {

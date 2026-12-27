@@ -1,7 +1,7 @@
 import { nextTick, type Ref } from "vue";
 import type { EditorContext } from "@intentic/sandbox-contract/schemas/agent";
 import { track } from "../../../../app/analytics";
-import { bookingOf, reopenBooking, type SendLater, type TurnBooking } from "../../../../models/conversations/drafts/sendLater";
+import { bookingOf, picksReopen, reopenBooking, type SendLater, type TurnBooking } from "../../../../models/conversations/drafts/sendLater";
 import { planFeedback } from "../../../../models/conversations/session/cardReplies";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
@@ -95,20 +95,20 @@ export const useComposerSpend = (
     };
 
     // When the press's words go: at the time the reader picked (spent by the press, as a workflow badge is by its send), at
-    // the spent account's reopen while the press waits for it, or now (undefined). A press booked for the reopen sets the
-    // limit answer to resend as well, for a reopen the provider named too early (that turn is refused, and goes again at the
-    // next one); a failed write leaves the card's own control saying `wait`.
+    // the spent account's reopen while the press waits for it, or now (undefined). Words booked for the reopen, by the press
+    // or by picking it in the menu, set the limit answer to resend as well, for a reopen the provider named too early (that
+    // turn is refused, and goes again at the next one); a failed write leaves the card's own control saying `wait`.
     const bookingFor = (chat: Conversation, made: PressMade): TurnBooking | undefined => {
-        if (made.picked !== undefined) {
+        const { picked, until } = made;
+        if (until !== undefined || picksReopen(picked)) {
+            // the write is optimistic and rolls back on failure, so the card's control saying `wait` is the report.
+            void host.armLimitResend(chat).catch(() => undefined);
+        }
+        if (picked !== undefined) {
             chat.sendLater.value = undefined;
-            return bookingOf(made.picked);
+            return bookingOf(picked);
         }
-        if (made.until === undefined) {
-            return undefined;
-        }
-        // the write is optimistic and rolls back on failure, so the card's control saying `wait` is the report.
-        void host.armLimitResend(chat).catch(() => undefined);
-        return reopenBooking(made.until);
+        return until === undefined ? undefined : reopenBooking(until);
     };
 
     // The send is the confirmation (TranscriptView.submitEdit): everything the edit destroys goes here, nowhere earlier. A

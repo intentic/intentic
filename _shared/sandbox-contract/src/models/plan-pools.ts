@@ -39,6 +39,7 @@ export {
 } from "./verdict/refusal-verdict.js";
 export { namedPeriod, periodWords, statedPeriod, type WindowPeriod, windowPeriod } from "./verdict/window-period.js";
 export { factsAt, isModelEntitlement, usageAt, usageLapsesAt, windowLive } from "./verdict/current-windows.js";
+export { RESET_GRACE_MS, sendableAt } from "./verdict/reset-grace.js";
 export * from "./allowances/index.js";
 
 // Whether an account can serve a turn, and what one provider's accounts can serve together: the one rule every picker,

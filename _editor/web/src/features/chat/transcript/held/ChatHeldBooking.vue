@@ -8,8 +8,9 @@ import { showById } from "../../../../models/fleet/useAgents-actions";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import ComposerSendLater from "../../composer/later/ComposerSendLater.vue";
 import type { BookedGroup } from "../../../../models/conversations/drafts/bookings";
-import { bookingOf, type SendLater } from "../../../../models/conversations/drafts/sendLater";
+import type { SendLater } from "../../../../models/conversations/drafts/sendLater";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
+import { useLimitResend } from "../../panel/pane/scheduledSend";
 import { useReopenPress } from "./heldPresses";
 import ChatHeldBubble from "./ChatHeldBubble.vue";
 import ChatHeldRouting from "./ChatHeldRouting.vue";
@@ -29,7 +30,7 @@ const props = defineProps<{
 const t = useT();
 const { conversation, resumeQueue, spentReopensAt, unqueue, accounts, servingAccount } = usePaneView();
 const { agentById } = useAgents();
-const availability = useReopenPress(() => true);
+const availability = useReopenPress(() => true, useLimitResend(() => conversation.value).arm);
 
 const until = computed(() => (props.group.booking.kind === `at` ? props.group.booking.at : undefined));
 const after = computed(() => (props.group.booking.kind === `after` ? props.group.booking.conversationId : undefined));
@@ -96,13 +97,10 @@ const changing = ref(false);
 const retimable = computed(() => supportsRoute(`agent.queueSchedule`));
 const retime = (later: SendLater): void => {
     changing.value = false;
-    void conversation.value.turn.reschedule(bookingOf(later), props.group.ids);
+    availability.bookPicked(later, props.group.ids);
 };
 // Never held back by a reading in the way: the press goes past it, as its hover says (heldPresses.ts blockedHint).
-const sendNow = (): void => {
-    changing.value = false;
-    void resumeQueue(props.group.ids);
-};
+const sendNow = (): void => void resumeQueue(props.group.ids);
 // A continuation has no bubble to take back from, so its line carries the press (the words' bubbles carry their own).
 const takeBack = (): void => {
     const [message] = props.group.messages;
@@ -134,9 +132,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
         <ComposerSendLater ref="laterPanel"
             :conversation="conversation"
             :picked="group.booking"
-            :clear-label="t(`chat.chatQueue.sendNow`)"
             @pick="retime($event)"
-            @clear="sendNow()"
         />
     </ResponsiveOverlay>
 </template>

@@ -19,7 +19,7 @@ import { useAccessWall } from "../../../../models/conversations/endings/accessWa
 import { RouterLink } from "vue-router";
 import { modelsHref } from "../../../../lib/routes/modelsPath";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
-import { bookingOf, type SendLater } from "../../../../models/conversations/drafts/sendLater";
+import type { SendLater } from "../../../../models/conversations/drafts/sendLater";
 import ComposerSendLater from "../../composer/later/ComposerSendLater.vue";
 
 /* What the conversation's queue holds, drawn where the reader looks for a message they just sent: at the foot of the transcript, as their own prompts. What a Stop or a refusal held is marked not sent, over the one line that says why and the one press that sends it; a low-memory hold also asks, on that same line, what happens next, as a spent allowance does. Each group of messages booked for later stands under its own line with the time it goes, its own Change and its own Send now (ChatHeldBooking). */
@@ -51,7 +51,7 @@ const heldIds = computed(() => waiting.value.map((message) => message.id));
 // The account these would go on is spent until a reopen still ahead, whatever held them, memory included: sent now they
 // are refused before anything runs, so the solid press books them for the reopen and the press that sends them now steps
 // back to a quiet one (heldPresses.ts, the one decision every surface drawing a held message reads).
-const { reopenAt, label: sendAtLabel, hint: sendAtHint, sendNowHint, bookWords, blockedHint, blockedLine } = useReopenPress(
+const { reopenAt, label: sendAtLabel, hint: sendAtHint, sendNowHint, bookWords, bookPicked, blockedHint, blockedLine } = useReopenPress(
     () => held.value,
     useLimitResend(() => conversation.value).arm,
 );
@@ -63,7 +63,7 @@ const laterOpen = ref(false);
 const retimable = computed(() => supportsRoute(`agent.queueSchedule`));
 const sendLater = (later: SendLater): void => {
     laterOpen.value = false;
-    void conversation.value.turn.reschedule(bookingOf(later), heldIds.value);
+    bookPicked(later, heldIds.value);
 };
 // No account of the provider can serve these (accessWall.ts): sent again they are only refused and held once more, so
 // the press steps back to a quiet one and the card above the composer carries the fix (ChatContinueStrip). The same where

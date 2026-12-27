@@ -1,3 +1,5 @@
+import { RESET_GRACE_MS } from "@intentic/sandbox-contract/models/plan-pools";
+import { formatElapsed } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { formatUntil } from "@intentic/ui/time";
 
@@ -11,7 +13,9 @@ import { formatUntil } from "@intentic/ui/time";
 
 // `turn` on an agent to wait for waits for that agent's turn to end with work to look at, not for its work to land: what a
 // code review or a test pass booked on work still being made goes after (freshSession.ts canScheduleFresh).
-export type SendLater = { readonly kind: `at`; readonly at: number } | { readonly kind: `after`; readonly conversationId: string; readonly turn?: true };
+// `reopen` on an instant says it is the minute after a spent allowance's reopen (resetChoices.ts), so it is booked as the
+// wait it is rather than as an appointment.
+export type SendLater = { readonly kind: `at`; readonly at: number; readonly reopen?: true } | { readonly kind: `after`; readonly conversationId: string; readonly turn?: true };
 
 /**
  * The wire's spelling of a pick: what `agent.run` and `agent.queueSchedule` take beside the words. `sendAtReopen` says the
@@ -24,9 +28,13 @@ export type TurnBooking =
 /** A booking for a spent allowance's reopen at `at` (ms): what every press that waits out an allowance books. */
 export const reopenBooking = (at: number): TurnBooking => ({ sendAt: at, sendAtReopen: true });
 
+/** Whether a pick waits out a spent allowance: whoever books it sets the chat's limit answer to send again too. */
+export const picksReopen = (later: SendLater | undefined): boolean => later?.kind === `at` && later.reopen === true;
+
 export const bookingOf = (later: SendLater): TurnBooking => {
     if (later.kind === `at`) {
-        return { sendAt: later.at };
+        // The sandbox adds the grace after a reopen itself, so the message goes at the instant the pick named.
+        return later.reopen === true ? reopenBooking(later.at - RESET_GRACE_MS) : { sendAt: later.at };
     }
     return later.turn === true ? { sendAfter: later.conversationId, sendAfterTurn: true } : { sendAfter: later.conversationId };
 };
@@ -111,15 +119,16 @@ export interface HourChoice {
     readonly nextDay: boolean;
 }
 
-// How many hours the grid offers: half a day, four to a row. A later day, or a minute that is not on the hour, is the
-// panel's other time (LaterTimePicker), one row below.
+// How many hours stand on one row of the grid, and the fewest it offers: half a day. A minute off the hour is typed over
+// them, an allowance's reset has a row of its own (resetChoices.ts), and a later day is the panel's other view
+// (LaterTimePicker).
+const HOURS_PER_ROW = 6;
 const HOUR_CHOICES = 12;
 
 /**
- * THE SEND MENU'S FIRST CHOICE IS AN HOUR. People schedule against the clock ("at 2, when the limit is back", "at 9,
- * when I am in"), and half a day of whole hours covers nearly every booking in one press, the night ones included. The
- * next whole hour still a minute ahead, then each one after it, on the reader's own clock (summer time moves the
- * instants, never the labels). A date is the advanced case, behind its own row.
+ * The whole hours the send menu offers, one press each, the night ones included: the next one still a minute ahead, then
+ * each one after it, on the reader's own clock (summer time moves the instants, never the labels). Half a day of them,
+ * and on until tomorrow's last row is full, which from an evening reaches the morning the reader is back at.
  */
 export const hourChoices = (now: number): readonly HourChoice[] => {
     const cursor = new Date(now);
@@ -130,23 +139,18 @@ export const hourChoices = (now: number): readonly HourChoice[] => {
     }
     const today = new Date(now).toDateString();
     const hours: HourChoice[] = [];
-    while (hours.length < HOUR_CHOICES) {
-        hours.push({ at: cursor.getTime(), nextDay: cursor.toDateString() !== today });
+    let tomorrows = 0;
+    while (hours.length < HOUR_CHOICES || tomorrows % HOURS_PER_ROW !== 0) {
+        const nextDay = cursor.toDateString() !== today;
+        tomorrows += nextDay ? 1 : 0;
+        hours.push({ at: cursor.getTime(), nextDay });
         cursor.setHours(cursor.getHours() + 1);
     }
     return hours;
 };
 
-/** A wait as the hour grid says it under each hour: "45m", "2h", "2h 15m". */
-export const waitText = (at: number, now: number): string => {
-    const minutes = Math.max(1, Math.round((at - now) / MINUTE));
-    const hours = Math.floor(minutes / 60);
-    const rest = minutes % 60;
-    if (hours === 0) {
-        return t(`chat.sendLater.waitMinutes`, { minutes: rest });
-    }
-    return rest === 0 ? t(`chat.sendLater.waitHours`, { hours }) : t(`chat.sendLater.waitHoursMinutes`, { hours, minutes: rest });
-};
+/** How long until an instant, to the minute, in its two largest units: "45m", "2h 15m", "2d 12h". */
+export const waitText = (at: number, now: number): string => formatElapsed(Math.max(1, Math.round((at - now) / MINUTE)) * 60);
 
 /**
  * A pick as the pill, the hint and the held message say it: the time it goes (the kit's `formatUntil`, "22:00 today",

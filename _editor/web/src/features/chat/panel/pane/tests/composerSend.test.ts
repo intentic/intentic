@@ -255,6 +255,17 @@ describe(`a time or an agent the reader picked`, () => {
         expect([...box(), chat.sendLater.value]).toEqual([``, [], undefined]);
     });
 
+    // Picked in the menu, a spent allowance's reopen is the wait the solid press books, its answer to a reset named too
+    // early included.
+    it(`books a picked reopen as the reopen it is`, () => {
+        const { chat, send, went } = composerOf();
+        const reopens = Math.ceil(Date.now() / 60_000) * 60_000 + HOUR;
+        chat.sendLater.value = { kind: `at`, at: reopens + 60_000, reopen: true };
+        chat.draft.value = `ship it`;
+        send.submit();
+        expect(went()).toEqual({ armLimitResend: [[chat]], schedule: [[`ship it`, { sendAt: reopens, sendAtReopen: true }, [], undefined]] });
+    });
+
     it(`is an ordinary send where this composer cannot book one`, () => {
         const { chat, host, send, went } = composerOf();
         host.laterOffered.value = false;

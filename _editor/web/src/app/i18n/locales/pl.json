@@ -5470,12 +5470,12 @@
             "anotherAgent": "innego agenta",
             "autoLand": "Auto-scalanie",
             "sendAt": "Wyślij o",
-            "typeHint": "Lub wpisz godzinę",
+            "typeHint": "Wpisz godzinę, np. 14:30",
             "typedSet": "Ustaw godzinę",
+            "today": "Dzisiaj",
             "tomorrow": "Jutro",
-            "waitMinutes": "{minutes} min",
-            "waitHours": "{hours} godz.",
-            "waitHoursMinutes": "{hours} godz. {minutes} min",
+            "afterReset": "Minutę po odnowieniu limitu",
+            "allowance": "Limit",
             "caretNote": "Wybierz godzinę, dzień albo poczekaj na innego agenta"
         },
         "chatAgentStatus": {

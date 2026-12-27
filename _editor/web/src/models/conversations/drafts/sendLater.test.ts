@@ -32,12 +32,22 @@ describe(`the quick times`, () => {
     });
 });
 
-// The send menu's first choice is an hour: half a day of whole hours, the night ones too, a later day said once.
+// The send menu's whole hours: half a day of them, the night ones too.
 describe(`the hours`, () => {
     // Closer than the soonest a booking may be, the next hour is "now" with extra steps: the grid starts one later.
     it(`skips an hour less than a minute away`, () => {
         expect(hourChoices(at(FRIDAY, 13, 59) + 30_000)[0]?.at).toBe(at(FRIDAY, 15));
         expect(hourChoices(at(FRIDAY, 13, 58))[0]?.at).toBe(at(FRIDAY, 14));
+    });
+
+    // An evening's twelve hours stopped at 07:00, short of the morning most of them are booked for.
+    it(`fills tomorrow's last row, so an evening reaches the morning`, () => {
+        const span = (now: number) => {
+            const hours = hourChoices(now);
+            return [hours[0]?.at, hours.at(-1)?.at, hours.length];
+        };
+        expect(span(at(FRIDAY, 20, 19))).toEqual([at(FRIDAY, 21), at(3, 11), 15]);
+        expect(span(at(FRIDAY, 8, 30))).toEqual([at(FRIDAY, 9), at(FRIDAY, 20), 12]);
     });
 });
 

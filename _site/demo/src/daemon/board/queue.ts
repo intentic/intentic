@@ -1,3 +1,4 @@
+import { RESET_GRACE_MS } from "@intentic/sandbox-contract/models/plan-pools";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent";
 import { deriveTitle } from "@intentic/sandbox-contract/text/title";
@@ -96,14 +97,16 @@ const reopenOfServing = (serving: Serving | undefined): QueuedMessage[`reopenOf`
 
 // A booking's hold, or nothing when what it would wait for has already come: a time past, or an agent with nothing
 // running and nothing left to land (work-landed.ts, read here off its card).
-const holdOf = (booking: { readonly sendAt?: number | undefined; readonly sendAfter?: string | undefined }): Hold | undefined => {
+const holdOf = (booking: { readonly sendAt?: number | undefined; readonly sendAtReopen?: true | undefined; readonly sendAfter?: string | undefined }): Hold | undefined => {
     if (booking.sendAfter !== undefined) {
         const awaited = roster.agents.find((agent) => agent.id === booking.sendAfter);
         const done =
             awaited === undefined || ((awaited.status === `landed` || awaited.status === `idle`) && (awaited.queue?.items.length ?? 0) === 0);
         return done ? undefined : { after: booking.sendAfter };
     }
-    return booking.sendAt === undefined || booking.sendAt <= Date.now() ? undefined : { until: booking.sendAt };
+    // A reopen is waited out with the grace after it, as the daemon waits it (booking-ask.ts).
+    const at = booking.sendAt === undefined ? undefined : booking.sendAt + (booking.sendAtReopen === true ? RESET_GRACE_MS : 0);
+    return at === undefined || at <= Date.now() ? undefined : { until: at };
 };
 
 // One timer per booked message: the daemon's resume pass, for a page that is open for minutes rather than days.
@@ -245,7 +248,7 @@ const queueContinue = ({ conversationId, sendAt, sendAfter, sendAtReopen, routin
     if (messageId !== undefined && queue.items.some((item) => item.id === messageId)) {
         return queue;
     }
-    const hold = holdOf({ sendAt, sendAfter });
+    const hold = holdOf({ sendAt, sendAtReopen, sendAfter });
     const serves = servingOf(conversationId, routing ?? {});
     const item: QueuedMessage = {
         id: messageId ?? crypto.randomUUID(),
@@ -300,7 +303,7 @@ export const queueDoors = {
         if (queue.items.length === 0 || (ids ?? []).some((id) => !queue.items.some((item) => item.id === id))) {
             return refuse(`Nothing you named waits in that conversation's queue to schedule.`, 404);
         }
-        const hold = holdOf({ sendAt, sendAfter });
+        const hold = holdOf({ sendAt, sendAtReopen, sendAfter });
         if (hold === undefined) {
             letGo(conversationId, ids);
             return queueOf(conversationId);

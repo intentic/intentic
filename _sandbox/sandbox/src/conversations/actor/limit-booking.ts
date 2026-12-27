@@ -1,3 +1,4 @@
+import { RESET_GRACE_MS, sendableAt } from "@intentic/sandbox-contract/models/plan-pools";
 import { breakArmed, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { opt } from "../../opt.js";
 import type { HeldRecord } from "./conversation-state.js";
@@ -18,17 +19,9 @@ import type { HeldRecord } from "./conversation-state.js";
    pass would no longer keep. Keeping those copies and adding the next reconciliation was rejected: the instant and the
    destination are now read, never kept, and the reading is written by the pass alone. */
 
-/**
- * How long after an allowance's reset the sandbox waits before sending into it by itself. A reset is the provider's own
- * clock, and a request sent the instant it names can land before the provider has turned the window over: at
- * 2026-10-26 00:00:00 two Codex turns booked for that reset were refused within three seconds ("try again at 11:59 PM"),
- * and one lost its summary hand-off on that refusal; the same allowance served both a minute or two later. A person's
- * own press still goes the moment they press it.
- */
-export const RESET_GRACE_MS = 60_000;
-
-/** The instant (ms) the sandbox's own sends may go into an allowance that reopens at `reopensAt` (epoch seconds). */
-export const sendableAt = (reopensAt: number): number => reopensAt * 1000 + RESET_GRACE_MS;
+// The grace a booked send waits after a reset is the contract's, which the editor books by too; every reader here takes it
+// from this module with the rest of the rule.
+export { RESET_GRACE_MS, sendableAt };
 
 /**
  * The reopen (epoch seconds) of a hold due at `now` (ms) rather than at any provider's reset: one whose grace runs out

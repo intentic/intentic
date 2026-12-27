@@ -456,11 +456,11 @@ const { fallbackName, canReset, resetting, note: waysNote, sendOnFallback, reset
 // nothing to wait for the press itself is that one, and the menu holds only another account that can take the words.
 const hasWays = computed(() => staged.value && (waits.value || (anyway.value && fallbackName.value !== undefined)));
 
-// THE SEND IS ONE SPLIT BUTTON. The press sends now, as Enter does; the caret beside it is when else: an hour, a day,
+// THE SEND IS ONE SPLIT BUTTON. The press sends now, as Enter does; the caret beside it is when else: a reset, an hour, a day,
 // another agent's land (ComposerSendLater), and around a spent allowance the ways that make room now. A pick in that menu
 // is the send itself, booked for it, so no pill beside the send repeats the time and no second press confirms it. The
 // press shows a time only when the words came back with one (Edit on a booked message, a typed token), and then its
-// press books it again, and the menu's Send now sends it now. The caret stands once there is something to send, as the
+// press books it again; sent now, it goes from the line it then waits on (ChatHeldBooking). The caret stands once there is something to send, as the
 // ways do; on an empty box the press is the strip's (continue now, or at the reopen), and the caret then books that same
 // Continue for later instead (continueLater), so a paused chat can be picked up at a time of the reader's choosing.
 const sendCaret = ref<HTMLElement>();
@@ -1001,7 +1001,7 @@ defineExpose({ listen: toggleVoice });
             />
         </ResponsiveOverlay>
         <!-- The send's caret: when else it goes. Around a spent allowance, first the ways that make room and send at once; then
-             an hour, a day or another agent's land, each of which sends it booked for then (ComposerSendLater). -->
+             a reset, an hour, a day or another agent's land, each of which sends it booked for then (ComposerSendLater). -->
         <ResponsiveOverlay v-model="laterOpen" @update:model-value="!$event && laterPanel?.keepSheetPick()" :anchor="sendCaret" cross="end" :header="t(`chat.sendLater.title`)" panel-class="w-80 p-1">
             <ComposerSendSooner
                 v-if="hasWays"
@@ -1021,7 +1021,6 @@ defineExpose({ listen: toggleVoice });
                 :picked="conversation.sendLater.value"
                 :custom="laterCustom"
                 @pick="sendAt($event)"
-                @clear="sendNow()"
             />
         </ResponsiveOverlay>
         <!-- The settings themselves; their rows hand off to the panels above. -->

@@ -9,7 +9,7 @@ import { usePaneView } from "../../../../models/conversations/panel/useChat-view
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { sendBlockLine, sendBlockOf } from "../../../../models/providers/sendAvailability";
 import { sendAnywayHint } from "../../composer/composerIntent";
-import { reopenBooking, type TurnBooking } from "../../../../models/conversations/drafts/sendLater";
+import { bookingOf, picksReopen, reopenBooking, type SendLater, type TurnBooking } from "../../../../models/conversations/drafts/sendLater";
 
 /* WHAT A MESSAGE THAT DID NOT GO OUT OFFERS, DECIDED ONCE. Every surface that draws one (the held line under its words,
    the bar over the composer, the row under a turn the sandbox kept) asks here, from what stands now rather than from the
@@ -64,6 +64,14 @@ export const useReopenPress = (active: () => boolean, arm?: (chat: Conversation)
         void arm?.(conversation.value).catch(() => undefined);
         void book(reopenBooking(at));
     };
+    // The words waiting under these ids, for a pick from the send-later panel: the reopen picked there is the same promise
+    // as the press above, so it sets the limit answer too.
+    const bookPicked = (later: SendLater, ids: readonly string[]): void => {
+        if (picksReopen(later)) {
+            void arm?.(conversation.value).catch(() => undefined);
+        }
+        void conversation.value.turn.reschedule(bookingOf(later), ids);
+    };
     // The held words, by id, and words nobody has sent yet.
     const bookWords = (ids: readonly string[]): void => booking((at) => conversation.value.turn.reschedule(at, ids));
     const bookNew = (words: string): void =>
@@ -83,5 +91,5 @@ export const useReopenPress = (active: () => boolean, arm?: (chat: Conversation)
                   }
               },
     );
-    return { reopenAt, refusing, label, labelled, hint, sendNowHint, bookWords, bookNew, bookContinue, block, blockedLine, blockedHint };
+    return { reopenAt, refusing, label, labelled, hint, sendNowHint, bookPicked, bookWords, bookNew, bookContinue, block, blockedLine, blockedHint };
 };
