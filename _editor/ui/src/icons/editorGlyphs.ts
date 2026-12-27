@@ -25,4 +25,11 @@ export const EDITOR_GLYPHS = {
     "code-string": { outline: `M3 4v5 M21 4v5 M6 20l6-14 6 14 M8 15h8` },
     "code-variable": { outline: `M5 5l14 14 M19 5 5 19 M2 21h20` },
     "code-parameter": { outline: `M6 5l-4 7 4 7 M18 5l4 7-4 7 M9 6h6 M12 6v12` },
+    // What is drawn on a picture of the screen (desktop-app src/capture): a marker over a line, letters, a counted step, a
+    // part made unreadable. And a page taken from its top to its end.
+    "mark-highlight": { outline: `M9 14 17 3l4 3-8 11H9Z M9 14l-3 4h5 M3 22h18` },
+    "mark-text": { outline: `M5 7V4h14v3 M12 4v16 M9 20h6` },
+    "mark-step": { outline: `M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z M10 9l3-2v10` },
+    "mark-hide": { outline: `M4 4h16v16H4Z`, solid: `M4 4h5v5H4Z M14 4h6v5h-6Z M9 9h5v5H9Z M4 14h5v6H4Z M14 14h6v6h-6Z` },
+    "page-tall": { outline: `M5 2h14v20H5Z M12 7v10 M9 14l3 3 3-3` },
 } satisfies Record<string, Glyph>;

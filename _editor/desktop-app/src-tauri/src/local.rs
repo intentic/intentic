@@ -1665,6 +1665,18 @@ fn no_sandbox_can_answer(app: &AppHandle) -> bool {
 /// A read-only grant of `file` for the workspace's origin alone, for [`HANDOFF_LIFE`], and the workspace opened on
 /// it (`/?handoff=…`). The grant is never a window's: it is not shown, not counted, and gone when it expires.
 fn hand_off(app: &AppHandle, file: &Path) -> Result<(), Trouble> {
+    let handed = handed(app, file)?;
+    // The reader's own "Ask about this", which names the workspace's agent.
+    crate::windows::show_workspace_at(
+        app,
+        crate::windows::present::Press::by(crate::windows::present::Asked::Page),
+        Some(&format!("/?{handed}")),
+    );
+    Ok(())
+}
+
+/// Grants `file` that way, and the query a page of the workspace takes it by.
+pub(crate) fn handed(app: &AppHandle, file: &Path) -> Result<String, Trouble> {
     let port = crate::sidecar::ensure(app)?;
     let files = app.state::<LocalFiles>();
     let now = Instant::now();
@@ -1683,13 +1695,7 @@ fn hand_off(app: &AppHandle, file: &Path) -> Result<(), Trouble> {
     let limit = crate::sidecar::GRANT_WAIT;
     let granted = crate::sidecar::grant(app, &handoff.token, &line, limit)?;
     files.handoffs.lock().unwrap().push(handoff.clone());
-    // The reader's own "Ask about this", which names the workspace's agent.
-    crate::windows::show_workspace_at(
-        app,
-        crate::windows::present::Press::by(crate::windows::present::Asked::Page),
-        Some(&handoff_path(port, &handoff.token, &granted)),
-    );
-    Ok(())
+    Ok(handoff_query(port, &handoff.token, &granted))
 }
 
 /// The origin of the workspace's address, the one page the handoff may be read from.
@@ -1703,16 +1709,16 @@ fn origin_of(app_url: &str) -> String {
     parsed.origin().ascii_serialization()
 }
 
-/// Where the workspace opens to take the handoff (`/?handoff=`, the web's side): base64url, unpadded, of
+/// The query the workspace opens with to take the handoff (`/?handoff=`, the web's side): base64url, unpadded, of
 /// `{ url, token, name }`, where `url` reads the file from the sidecar by its name relative to the grant's root.
-fn handoff_path(port: u16, token: &str, granted: &Granted) -> String {
+fn handoff_query(port: u16, token: &str, granted: &Granted) -> String {
     let relative = granted.file.clone().unwrap_or_else(|| granted.name.clone());
     let mut url = url::Url::parse(&format!("{}/workspace/raw", daemon_url(port)))
         .expect("a loopback url parses");
     url.query_pairs_mut().append_pair("path", &relative);
     let handoff = serde_json::json!({ "url": url.as_str(), "token": token, "name": granted.name });
     format!(
-        "/?handoff={}",
+        "handoff={}",
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(handoff.to_string())
     )
 }
@@ -2410,8 +2416,8 @@ mod tests {
             name: "Q3 & plans.docx".into(),
             file: Some("Q3 & plans.docx".into()),
         };
-        let path = handoff_path(4100, "tok", &granted);
-        let encoded = path.strip_prefix("/?handoff=").unwrap();
+        let query = handoff_query(4100, "tok", &granted);
+        let encoded = query.strip_prefix("handoff=").unwrap();
         assert!(
             encoded
                 .bytes()

@@ -13,6 +13,8 @@ use tauri::{AppHandle, LogicalSize, Manager, Url, Webview, Window};
 pub(crate) mod bounds;
 pub(crate) mod chrome;
 pub(crate) mod close;
+#[cfg(target_os = "linux")]
+pub(crate) mod glass;
 pub(crate) mod hosted;
 pub(crate) mod link_card;
 pub(crate) mod links;

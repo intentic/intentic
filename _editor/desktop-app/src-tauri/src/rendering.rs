@@ -16,16 +16,20 @@
 //! everything but the part that changed last: seen in WebKitGTK 2.54.3 under sway, in a bare GTK window with one web
 //! view as in this app's cards, while the same page composited, on the CPU too, stays whole. So the cards that stand in
 //! a clear window for their own shadow ([`see_through`], windows/close.rs `own_shadow`) are plain windows there.
+//! `WEBKIT_DISABLE_DMABUF_RENDERER`, which Intentic OS's session sets on NVIDIA's own driver, ends compositing too, GPU or
+//! not: seen the same way (2026-12-27).
 //!
 //! NO OPENGL, NO WEBGL (2026-12-22). WebKit draws a page without compositing where no OpenGL starts, but a page that asks for
 //! WebGL there takes its whole process with it ("Could not create default EGL display … Aborting", WebKitGTK 2.54.3): a
 //! terminal of the editor's, or any site that draws a map. So there no page is given WebGL ([`webgl`],
 //! page_process.rs), and each draws the way it does in a browser without it.
 
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr, OsStr};
 use std::sync::OnceLock;
 
 const COMPOSITING: &str = "WEBKIT_DISABLE_COMPOSITING_MODE";
+/// Without the buffers it hands composited frames over in, WebKit composites none.
+const BUFFERS: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 
 /// The kernel drivers of GPUs that render: a render node held by one of these is a GPU Mesa (or NVIDIA's own EGL)
 /// draws with, and nothing is asked. Virtual GPUs (virtio, vmwgfx, qxl, bochs, simpledrm…) render only when the host
@@ -87,8 +91,9 @@ pub fn choose() {
 /// Where Mesa answers nothing, WebKit is told nothing, and is taken not to: it finds no OpenGL either, and a window that is
 /// plain for no reason is better than one that empties itself.
 fn settle(asked: bool, driver: Option<&str>) -> bool {
-    if let Some(said) = std::env::var_os(COMPOSITING) {
-        return said == "0";
+    let said = |name| std::env::var_os(name);
+    if let Some(told) = told(said(BUFFERS).as_deref(), said(COMPOSITING).as_deref()) {
+        return told;
     }
     if !asked {
         return true;
@@ -99,6 +104,14 @@ fn settle(asked: bool, driver: Option<&str>) -> bool {
         std::env::set_var(COMPOSITING, "1");
     }
     composited
+}
+
+/// Whether WebKit composites, where whoever started this told it so: by [`BUFFERS`] and [`COMPOSITING`]. Pure.
+fn told(buffers: Option<&OsStr>, compositing: Option<&OsStr>) -> Option<bool> {
+    if buffers.is_some_and(|said| said != "0") {
+        return Some(false);
+    }
+    compositing.map(|said| said == "0")
 }
 
 /// Whether WebKit composites with the OpenGL driver Mesa named: a GPU's, never one that renders on the CPU, nor none. Pure.
@@ -245,6 +258,19 @@ mod tests {
 
     fn drivers(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| name.to_string()).collect()
+    }
+
+    #[test]
+    fn webkit_without_its_buffers_composites_nothing_whatever_else_it_is_told() {
+        let of = |buffers: Option<&str>, compositing: Option<&str>| {
+            told(buffers.map(OsStr::new), compositing.map(OsStr::new))
+        };
+        assert_eq!(of(None, None), None);
+        assert_eq!(of(Some("1"), None), Some(false), "NVIDIA's own driver");
+        assert_eq!(of(Some("1"), Some("0")), Some(false));
+        assert_eq!(of(Some("0"), None), None);
+        assert_eq!(of(None, Some("0")), Some(true));
+        assert_eq!(of(None, Some("1")), Some(false));
     }
 
     #[test]

@@ -46,6 +46,8 @@ pub mod screen;
 pub mod scripts;
 pub mod send;
 mod session;
+#[cfg(target_os = "linux")]
+pub mod shots;
 mod stage;
 mod stands;
 mod tabs;

@@ -2066,6 +2066,7 @@ dependencies = [
  "javascriptcore-rs",
  "libc",
  "libloading",
+ "png 0.18.1",
  "pq-suite",
  "regex",
  "reqwest",

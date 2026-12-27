@@ -7,6 +7,8 @@ pub mod status;
 #[cfg(target_os = "linux")]
 mod calls;
 #[cfg(target_os = "linux")]
+pub mod capture;
+#[cfg(target_os = "linux")]
 mod places;
 #[cfg(target_os = "linux")]
 mod programs;
@@ -37,13 +39,17 @@ fn shows(label: &str) -> bool {
 }
 
 /// A page that draws the strip has started listening (`intentic://shell?status=hello`): it hears the system's status now,
-/// and swaybar's text bar, which it replaces, is put away (places.rs). Nothing outside kiosk mode.
+/// swaybar's text bar, which it replaces, is put away (places.rs), and the Print Screen key gets its window (capture.rs).
+/// Nothing outside kiosk mode.
 pub fn status_hello(app: &tauri::AppHandle) {
     if !crate::os::kiosk() {
         return;
     }
     #[cfg(target_os = "linux")]
-    places::put_text_bar_away();
+    {
+        places::put_text_bar_away();
+        capture::warm(app);
+    }
     status::push(app);
 }
 

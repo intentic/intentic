@@ -141,7 +141,7 @@ pub(super) fn announced(app: &AppHandle, mode: Mode, look: Option<Look>) {
 }
 
 /// What a card that is up does with a look that came after it painted: its own script paints again (appearance.ts).
-fn wear_script(worn: Worn) -> String {
+pub(super) fn wear_script(worn: Worn) -> String {
     format!("{} window.__INTENTIC_WEAR__?.();", face_init_script(worn))
 }
 

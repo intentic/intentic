@@ -19,6 +19,7 @@ The PC has one sandbox of its own, and the first person who signs in owns it. It
 
 ## What to expect
 
+- **PrtSc** takes [screenshots and recordings](screenshots.md).
 - **Installing erases the disk you pick.** Unplug any other disk you want to keep.
 - With a security chip (TPM 2.0) the PC encrypts its disk and opens it by itself. Save the recovery key it shows. Without a chip the disk is only encrypted if you set a passphrase.
 - An update is fetched daily and starts at the next restart. One whose sandboxes do not come up is left again by itself.

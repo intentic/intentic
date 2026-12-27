@@ -382,6 +382,36 @@ pub fn run() {
             shell::screen::os_screen_status,
             shell::screen::os_screen_allow,
             shell::screen::os_screen_device,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_scene,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_picture,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_drawn,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_leave,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_set,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_choose,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_take,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_marks,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_keep,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_page,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_counts,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_record,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_stop,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_colour,
+            #[cfg(target_os = "linux")]
+            shell::capture::capture_act,
             // Intentic OS: this computer's network, sound, screens, keyboard and drives (os_settings.rs).
             os_settings::os_network_status,
             os_settings::os_wifi_list,

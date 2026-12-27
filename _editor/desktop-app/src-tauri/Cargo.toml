@@ -154,6 +154,8 @@ soup3 = "=0.5.0"
 # The resize borders of the app's frameless window, on the faces' webviews (src/frame.rs), which Tauri attaches only to
 # a window's own content webview. The version webkit2gtk and tao already build against.
 gtk = "=0.18.2"
+# The screen's own pictures, cut and packed (src/shell/capture/frame.rs): the version tauri's icons already build against.
+png = "0.18"
 # The desktop's activation token handed to GTK for the next focus (src/activation.rs) and the browser's windows as a
 # program of their own (src/browser/identity.rs, GDK 3.24.22): GDK's Wayland calls, which the gtk crate does not bind.
 # The version tao already builds.

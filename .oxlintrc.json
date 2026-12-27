@@ -91,6 +91,7 @@
                     "__INTENTIC_PICK__",
                     // What the link card's strip shows on Intentic OS's screen (desktop-app src-tauri/src/windows/link_card.rs).
                     "__INTENTIC_LINK__",
+                    "__INTENTIC_CAPTURE__",
                     // The window is the system bar's panel on Intentic OS's screen (desktop-app src-tauri/src/windows/os_panel.rs).
                     "__INTENTIC_OS_PANEL__",
                     // The window is System settings on Intentic OS's screen (desktop-app src-tauri/src/windows/system_settings.rs).

@@ -1,0 +1,26 @@
+{
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "capture",
+    "description": "The Print Screen key on Intentic OS (shell/capture.rs): the still screen a part is chosen from, one window per monitor, the card of what was taken, and the buttons of a recording. Local content, and only that flow's own commands: what to draw and its picture, the person's choice, and the card's presses. What is taken goes to the clipboard, and to a sandbox, a chat or the downloads at a press.",
+    "platforms": ["linux"],
+    "windows": ["capture-*"],
+    "permissions": [
+        "core:default",
+        "allow-desktop-info",
+        "allow-capture-scene",
+        "allow-capture-picture",
+        "allow-capture-drawn",
+        "allow-capture-leave",
+        "allow-capture-set",
+        "allow-capture-choose",
+        "allow-capture-take",
+        "allow-capture-marks",
+        "allow-capture-keep",
+        "allow-capture-page",
+        "allow-capture-counts",
+        "allow-capture-record",
+        "allow-capture-stop",
+        "allow-capture-colour",
+        "allow-capture-act"
+    ]
+}

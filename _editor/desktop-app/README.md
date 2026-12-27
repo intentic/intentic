@@ -14,6 +14,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - Two or three tabs can stand side by side: they share a `split` (`browser/tabs.rs`), and the address bar is about the one with the keyboard.
 - Opening something never takes the page away to ask what: the + and its keys only ask the strip's page to list it (`Ask::NewTab`), and an act says where it goes (`beside`).
 - On Intentic OS every open thing is a tab: no window floats but the app's cards and a program's own dialogs, which stay over its tab (`shell/programs.rs`). Each monitor has its own strip.
+- The Print Screen key is Intentic OS's alone: sway names the press (`sway.conf`), `shell/capture.rs` takes the screen, `src/capture` draws. Its windows lie on a layer of the compositor's, so nothing under them moves or loses the keyboard.
 - What a page has on the browser's bar (`browser/bar.rs`) it says in words; the browser draws it. A page never draws there.
 - A tab sleeps (`browser/rest.rs`) only if it can come back as it was.
 - A page read as a document (`browser/reading.rs`) runs no code of its site's and sends no cookie.

@@ -78,6 +78,15 @@ pub(super) fn shows(label: &str) -> bool {
     strip.is_none_or(|strip| seen.workspaces.contains(&strip.workspace))
 }
 
+/// Each strip's window: its page, sway's number for it and where it is.
+pub(super) fn strips_now() -> Vec<(String, i64, Rect)> {
+    let seen = seen();
+    let strips = seen.iter().flat_map(|seen| &seen.strips);
+    strips
+        .map(|strip| (strip.label.clone(), strip.window, strip.rect))
+        .collect()
+}
+
 /// The strip of the monitor under a pointer `at` this place of the page of strip `label`.
 pub(super) fn strip_at(label: &str, at: (f64, f64)) -> Option<String> {
     let seen = seen();
@@ -265,6 +274,8 @@ enum Key {
     NewChat,
     /// Super+I.
     Settings,
+    /// Print Screen, with whatever was held (capture.rs).
+    Capture(super::capture::Press),
     Attention,
 }
 
@@ -280,9 +291,12 @@ fn key(event: &Value) -> Option<Key> {
         "tab back" => Some(Key::Back),
         "tab next" => Some(Key::Along(1)),
         "tab previous" => Some(Key::Along(-1)),
-        other => match other.strip_prefix("space ")?.as_bytes() {
-            [digit @ b'0'..=b'9'] => Some(Key::Place(digit - b'0')),
-            _ => None,
+        other => match other.strip_prefix("capture ") {
+            Some(asked) => super::capture::Press::of(asked).map(Key::Capture),
+            None => match other.strip_prefix("space ")?.as_bytes() {
+                [digit @ b'0'..=b'9'] => Some(Key::Place(digit - b'0')),
+                _ => None,
+            },
         },
     }
 }
@@ -309,6 +323,7 @@ fn pressed(app: &AppHandle, key: Key) {
             let _ = ipc::command("fullscreen disable");
             crate::windows::system_settings::requested(app, None);
         }
+        Key::Capture(press) => super::capture::pressed(app, press),
         // What the app draws the system on, in front with the keyboard, whatever had it.
         Key::Attention => match screen::label() {
             Some(label) => to_strip(&label),
@@ -346,7 +361,7 @@ fn platform_of<'a>(slug: &str, local: &'a Value) -> Option<&'a str> {
         .as_str()
 }
 
-fn local_sandboxes() -> Value {
+pub(super) fn local_sandboxes() -> Value {
     let mut command = std::process::Command::new("/usr/bin/ic");
     command.args(["sandbox", "list", "--json"]);
     intentic_bounded::capture(

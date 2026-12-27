@@ -26,7 +26,7 @@ let
     # The machine's own `ic` is the one that counts here, and it is not in this package.
     installPhase = "mkdir -p $out; cp -r usr/* $out/; rm $out/bin/intentic-ic; ln -s /usr/bin/ic $out/bin/intentic-ic";
     preFixup = ''
-      gappsWrapperArgs+=(--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ pkgs.libayatana-appindicator ]})
+      gappsWrapperArgs+=(--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ pkgs.libayatana-appindicator pkgs.gtk-layer-shell ]})
       gappsWrapperArgs+=(--set INTENTIC_BROWSER_ENGINE ${engine})
     '';
   };
@@ -59,8 +59,13 @@ let
 
   fonts = pkgs.makeFontsConf { fontDirectories = with pkgs; [ noto-fonts noto-fonts-color-emoji ]; };
 
+  # The Print Screen key's clipboard and recorder (the app's shell/capture.rs), without what only their packages bring: a
+  # wrapper that finds what kind a file is, which the app says itself, and all that ffmpeg can do beyond H.264 and AAC.
+  clipboard = pkgs.wl-clipboard.overrideAttrs { postInstall = ""; };
+  recorder = pkgs.wf-recorder.override { ffmpeg_8 = pkgs.ffmpeg_8-headless; };
+
   programs = with pkgs; [
-    seatd dbus sway-unwrapped swaybg swaylock swayidle mako grim
+    seatd dbus sway-unwrapped swaybg swaylock swayidle mako grim clipboard recorder
     pipewire wireplumber pulseaudio xdg-desktop-portal xdg-desktop-portal-wlr
     app
   ];
