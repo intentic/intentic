@@ -22,10 +22,11 @@ Reserving the name creates the product and gives you the **product id** the auto
 
 ## Pricing and availability
 
-- **Price**: Free
+- **Pricing model**: Freemium: the app is free, and a hosted sandbox can be paid for inside it. **Free** contradicts the age
+  rating's answer that users can buy digital goods, which Partner Center warns can fail the review
 - **Markets**: all
 - **Discoverability**: Make this product available and discoverable in the Store
-- **Free trial**: none (it is free)
+- **Free trial**: none (asked only for paid and subscription apps)
 
 ## Properties
 
@@ -45,7 +46,7 @@ Reserving the name creates the product and gives you the **product id** the auto
 ## Age rating
 
 Complete the questionnaire: no user-generated content shown to others, no advertising, no data collection that
-identifies a person to other users. It rates as **general audiences** on every board.
+identifies a person to other users. Users **can** buy digital goods (hosted sandboxes). It rates as **general audiences** on every board.
 
 ## Store listing (English, United States — `en-us`)
 
@@ -176,6 +177,9 @@ as the download, with WebView2 inside, because the Store refuses an installer th
 | Silent install | requires a switch: `/S` |
 | Error code documentation | <https://intentic.dev/docs/troubleshooting/#installer-exit-codes> |
 | Custom error codes | `1` cancelled, `2` install failed (NSIS's own) |
+
+By hand, **Save draft** in the package is not enough: press **Save all** on the Packages page and stay until "Package
+uploading..." is gone, or Packages stays unfinished and **Submit** greyed out.
 
 Editing a package by hand is safe but pointless: the next release overwrites the module. Editing the URL to
 anything that is not a versioned release asset is not safe — Microsoft re-certifies a listing whose binary
