@@ -15,6 +15,9 @@ jest.doMock(`../../extensions/useManifestProblems`, () => ({
 
 const opened = jest.fn();
 jest.doMock(`../../../../models/workspace/files/openFileRef`, () => ({ openWorkspaceRef: (path: string) => opened(path) }));
+jest.doMock(`../../../../parts/fleet/FixWithAgent.vue`, () => ({
+    default: { props: [`fix`], render: () => h(`button`, { type: `button`, "data-fix-with-agent": true }, `Fix with agent`) },
+}));
 
 const { default: SandboxManifestCard } = await import("./SandboxManifestCard.vue");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
@@ -72,6 +75,13 @@ it(`sends the guess as a rename, carrying the value across`, async () => {
 
     pressable(el, `Rename it`)?.click();
     expect(repair).toHaveBeenCalledWith({ path: SETTINGS, key: `skils`, to: `skills` });
+});
+
+it(`offers an agent beside an invalid entry`, async () => {
+    const el = mount([{ kind: `invalidEntry`, detail: `Shorts, brief: Too big: expected string to have <=200 characters.` }]);
+    await open(el);
+
+    expect(pressable(el, `Fix with agent`)).toBeInstanceOf(HTMLButtonElement);
 });
 
 it(`says why a repair did not happen, where it was asked for`, async () => {

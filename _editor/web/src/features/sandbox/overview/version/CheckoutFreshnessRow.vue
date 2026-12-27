@@ -63,7 +63,9 @@ const restartTip = computed<Tip | undefined>(() =>
 );
 
 const showCommand = computed(() => !isRebuild.value && (hostId.value === undefined || failed.value !== undefined));
-const hasFooter = computed(() => !isRebuild.value && ((hostId.value !== undefined && restarted.value) || failed.value !== undefined || showCommand.value));
+const hasFooter = computed(
+    () => !isRebuild.value && ((hostId.value !== undefined && restarted.value) || failed.value !== undefined || showCommand.value),
+);
 
 const restartOnDevice = async (): Promise<void> => {
     const id = hostId.value;
@@ -102,13 +104,10 @@ const chipClass = (kind: CheckoutChangeKind): string =>
 
 <template>
     <template v-if="showRow">
-        <Row
-            :icon="isRebuild ? `hammer` : `refresh`"
-            tone="warning"
-            indent
-            :data-checkout-freshness="checkout.state"
-        >
-            <template #title>{{ isRebuild ? t(`sandbox.checkoutFreshness.rebuildHeading`) : t(`sandbox.checkoutFreshness.restartHeading`) }}</template>
+        <Row :icon="isRebuild ? `hammer` : `refresh`" tone="warning" indent wide-control :data-checkout-freshness="checkout.state">
+            <template #title>{{
+                isRebuild ? t(`sandbox.checkoutFreshness.rebuildHeading`) : t(`sandbox.checkoutFreshness.restartHeading`)
+            }}</template>
             <template v-if="!isRebuild && hostId !== undefined" #control>
                 <Button
                     tier="accent"
@@ -121,16 +120,14 @@ const chipClass = (kind: CheckoutChangeKind): string =>
                     <template #icon><Icon name="refresh" /></template>
                 </Button>
             </template>
-            <template v-if="checkout.changes.length > 0 || checkout.head !== undefined" #below>
-                <div class="flex flex-col gap-1.5">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                        <span v-for="kind in checkout.changes" :key="kind" :class="chipClass(kind)">{{ changeLabel(kind) }}</span>
-                        <span v-if="checkout.head !== undefined" class="font-mono text-2xs text-subtle">{{ checkout.head }}</span>
-                    </div>
-                    <p v-if="checkout.missingDeps && checkout.missingDeps.length > 0" class="font-mono text-2xs text-muted">
-                        {{ checkout.missingDeps.join(`, `) }}
-                    </p>
+            <template v-if="checkout.changes.length > 0 || checkout.head !== undefined" #meta>
+                <div class="flex flex-wrap items-center justify-end gap-1.5" data-checkout-changes>
+                    <span v-for="kind in checkout.changes" :key="kind" :class="chipClass(kind)">{{ changeLabel(kind) }}</span>
+                    <span v-if="checkout.head !== undefined" class="font-mono text-2xs text-subtle">{{ checkout.head }}</span>
                 </div>
+            </template>
+            <template v-if="checkout.missingDeps && checkout.missingDeps.length > 0" #below>
+                <p class="font-mono text-2xs text-muted" data-checkout-missing-deps>{{ checkout.missingDeps.join(`, `) }}</p>
             </template>
         </Row>
 

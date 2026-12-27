@@ -5,10 +5,11 @@ import { refuse } from "@intentic/contract-serve";
 import { demoQuiet, deskEdition, freshEdition } from "../../mode";
 import { listeners } from "../board/roster";
 
-// Settings files the sandbox could not fully read (system.manifestProblems), and the one repair a button may make:
-// take a stray top-level key out, or rename it to what it was probably meant to be. The owner hand-edited the settings
-// file and misspelt a key; an old capability entry carries a key no version reads any more. Quiet recordings and the
-// desk carry no warnings; a fresh sandbox has written no settings yet.
+// Settings files the sandbox could not fully read (system.manifestProblems), and the repairs their rows offer:
+// take a stray top-level key out, rename it to what it was probably meant to be, or hand an invalid entry to an agent.
+// The owner hand-edited the settings file and misspelt a key; an old capability entry carries a key no version reads
+// any more; a role's brief runs past the current limit. Quiet recordings and the desk carry no warnings; a fresh
+// sandbox has written no settings yet.
 
 type Report = SandboxHandlerOutput<`system`, `manifestProblems`>[number];
 
@@ -22,6 +23,10 @@ let reports: Report[] =
                       { kind: `unknownKey`, detail: `"autoLnad" is not a setting this version knows, so it is ignored.`, suggestion: `autoLand` },
                       { kind: `unknownKey`, detail: `"editorTheme" is not a setting this version knows, so it is ignored.` },
                   ],
+              },
+              {
+                  path: `${STATE_DIR}/config/roles.json`,
+                  problems: [{ kind: `invalidEntry`, detail: `Shorts, brief: Too big: expected string to have <=200 characters.` }],
               },
               {
                   path: `${STATE_DIR}/config/capabilities.json`,

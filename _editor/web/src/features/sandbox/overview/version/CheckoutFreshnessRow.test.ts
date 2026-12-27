@@ -102,9 +102,22 @@ it(`names image-rebuild causes and missing dependencies even when VersionDrift i
     });
     expect(el.querySelector(`[data-checkout-freshness="rebuild"]`)).not.toBeNull();
     expect(el.textContent).toContain(`Image rebuild needed`);
-    expect(el.textContent).toContain(`Dockerfile`);
-    expect(el.textContent).toContain(`Dependencies`);
-    expect(el.textContent).toContain(`mediaplex 1.0.0, zod 4.6.6 → 4.6.7`);
+    expect(el.querySelector(`[data-checkout-changes]`)?.textContent).toContain(`Dockerfile`);
+    expect(el.querySelector(`[data-checkout-changes]`)?.textContent).toContain(`Dependencies`);
+    expect(el.querySelector(`[data-checkout-changes]`)?.textContent).toContain(`05ed31da`);
+    expect(el.querySelector(`[data-checkout-missing-deps]`)?.textContent).toContain(`mediaplex 1.0.0, zod 4.6.6 → 4.6.7`);
     // No Restart sandbox button when a full image rebuild is required.
     expect([...el.querySelectorAll(`button`)].map((node) => node.textContent?.trim())).not.toContain(`Restart sandbox`);
+});
+
+it(`keeps rebuild causes in the right-side metadata when there are no extra details`, () => {
+    const el = mount({
+        checkout: { state: `rebuild`, changes: [`dockerfile`, `source`], devMounts: true, head: `05ed31da` },
+    });
+
+    const changes = el.querySelector(`[data-checkout-changes]`);
+    expect(changes?.parentElement?.classList.contains(`justify-end`)).toBe(true);
+    expect(changes?.textContent).toContain(`Dockerfile`);
+    expect(changes?.textContent).toContain(`05ed31da`);
+    expect(el.querySelector(`[data-checkout-missing-deps]`)).toBeNull();
 });

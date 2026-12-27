@@ -50,7 +50,7 @@ const freshnessOf = (state: CheckoutState): CheckoutFreshness => {
         return { state: `restart`, changes: [`dist`, `netd`], devMounts: true, head: `05ed31da` };
     }
     if (state === `rebuild`) {
-        return { state: `rebuild`, changes: [`dockerfile`, `dependencies`, `source`], missingDeps: [`mediaplex 1.0.0`, `zod 4.6.6 → 4.6.7`], devMounts: true, head: `05ed31da` };
+        return { state: `rebuild`, changes: [`bins`, `source`], devMounts: true, head: `194e7811` };
     }
     return { state: `current`, changes: [], devMounts: true, head: `05ed31da` };
 };

@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import { useManifestProblems } from "../../extensions/useManifestProblems";
 import { openWorkspaceRef } from "../../../../models/workspace/files/openFileRef";
 import { type ManifestRepairAction, manifestNotices } from "./manifestNotice";
+import FixWithAgent from "../../../../parts/fleet/FixWithAgent.vue";
 import { useOperation } from "../../../../workbench/operations/operations";
 import { useT } from "@intentic/ui/i18n";
 
@@ -79,7 +80,7 @@ const applyRepair = async (path: string, action: ManifestRepairAction): Promise<
                     <div v-for="(line, index) in notice.lines" :key="index" class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                         <p class="text-muted">{{ line.text }}</p>
                         <!-- Actions stack on narrow panels to prevent split-row misclicks. -->
-                        <span v-if="line.repairs.length > 0" class="flex flex-wrap items-center gap-2">
+                        <span v-if="line.repairs.length > 0 || line.agentFix !== undefined" class="flex flex-wrap items-center gap-2">
                             <Button
                                 v-for="action in line.repairs"
                                 :key="action.label"
@@ -90,6 +91,7 @@ const applyRepair = async (path: string, action: ManifestRepairAction): Promise<
                                 :disabled="busy"
                                 @click="void applyRepair(notice.path, action)"
                             />
+                            <FixWithAgent v-if="line.agentFix !== undefined" :fix="line.agentFix" />
                         </span>
                     </div>
                     <!-- Outranks the diagnosis: the one line here that requires action. -->

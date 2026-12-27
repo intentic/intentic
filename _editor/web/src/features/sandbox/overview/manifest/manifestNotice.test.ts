@@ -35,9 +35,20 @@ describe(`keys this build does not know`, () => {
 });
 
 describe(`what the card refuses to do for you`, () => {
-    test(`will not drop an entry somebody wrote`, () => {
-        const [notice] = manifestNotices(report({ kind: `invalidEntry`, detail: `capability 3 has no id` }));
-        expect(notice?.lines[0]?.repairs).toEqual([]);
+    test(`offers an agent instead of dropping an entry somebody wrote`, () => {
+        const path = `${STATE_DIR}/config/roles.json`;
+        const detail = `Shorts, brief: Too big: expected string to have <=200 characters.`;
+        const [notice] = manifestNotices([{ path, problems: [{ kind: `invalidEntry`, detail }] }]);
+        const line = notice?.lines[0];
+        expect(line?.repairs).toEqual([]);
+        expect(line?.agentFix).toMatchObject({
+            title: `Invalid entry in ${path}`,
+            repo: `root`,
+            reason: detail,
+            tree: `own`,
+        });
+        expect(line?.agentFix?.goal).toContain(`Keep every other entry unchanged.`);
+        expect(line?.agentFix?.goal).toContain(`Do not delete the entry or truncate a value just to make validation pass`);
     });
 
     test(`will not offer to repair a file it cannot read`, () => {
