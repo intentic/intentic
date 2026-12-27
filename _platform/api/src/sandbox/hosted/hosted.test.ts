@@ -1155,7 +1155,7 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
         });
         await expect(wake(spent(PAID.id, { ...slot, status: `past_due` }))).rejects.toMatchObject({ code: `PAYMENT_REQUIRED` });
         expect(calls).toEqual([]);
-        expect(await wake(spent(PAID.id, slot))).toEqual({ ok: true });
+        expect(await wake(spent(PAID.id, slot))).toEqual({ ok: true, asleep: true });
     });
 
     // Baseline sandbox row: ordinary creation, tunnel already claimed.
@@ -1546,7 +1546,7 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
             hostedMachine: { findUnique: jest.fn().mockResolvedValue({ wokeAt: null }), update },
         });
         const member = { ...user, id: `u2`, email: `Member@example.com` };
-        expect(await wake(prisma, { user: member })).toEqual({ ok: true });
+        expect(await wake(prisma, { user: member })).toEqual({ ok: true, asleep: true });
         expect(findFirst.mock.calls[0]?.[0]?.where?.OR).toEqual([
             heldBy(member),
             { members: { some: { email: `member@example.com`, acceptedAt: { not: null } } } },
