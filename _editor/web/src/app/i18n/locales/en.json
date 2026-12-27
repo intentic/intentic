@@ -9342,24 +9342,22 @@
         },
         "phoneRows": {
             "phones": "Phones",
-            "manage": "Manage",
             "connected": "connected",
             "paused": "paused",
             "asleep": "asleep",
             "unreachable": "unreachable",
             "neverPaired": "never paired",
-            "battery": "battery {level}%",
-            "batteryCharging": "battery {level}% charging",
-            "finishWaking": "open Connections to finish setting up waking",
-            "answersWhileOpen": "answers only while its app is open",
-            "scanCode": "scan its code from Connections"
+            "battery": "Battery",
+            "charging": "{level}, charging",
+            "pausedThere": "Paused on the phone",
+            "finishWaking": "Finish setting up waking",
+            "answersWhileOpen": "Answers only while its app is open",
+            "scanCode": "Scan its code to connect it"
         },
         "deviceBoardCard": {
             "state": "State",
             "reachedThrough": "Reached through",
-            "yoursHere": "Runs this sandbox",
-            "sandbox": "Sandbox",
-            "here": "Here"
+            "yoursHere": "Runs this sandbox"
         },
         "deviceConcern": {
             "onDevice": "on that device.",
@@ -19150,6 +19148,7 @@
     "phoneRules": {
         "page": {
             "title": "Phones",
+            "connection": "Connection settings",
             "yours": "Your phone",
             "none": "No phone here is yours",
             "saveFailed": "The change was not saved",

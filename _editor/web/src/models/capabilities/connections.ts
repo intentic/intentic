@@ -177,10 +177,13 @@ export const browserGrants = (instance: CapabilitySummary): string => {
     return grants.length === 0 ? t(`capabilities.connections.nothingUntilSwitch`) : grantList(grants);
 };
 
-// How a connected phone names itself and its system: "Google Pixel 8 · Android 16", or for a Wear OS watch "Google
-// Pixel Watch 3 · Wear OS (Android 14)", since a watch's Android release is not the Wear OS version people know it by.
-export const phoneSystem = (facts: Pick<PhoneFacts, `device` | `android` | `form`>): string =>
-    facts.form === `watch` ? `${facts.device} · Wear OS (Android ${facts.android})` : `${facts.device} · Android ${facts.android}`;
+/** A phone's system by the name people know it by: "Android 16", or for a Wear OS watch "Wear OS (Android 14)", since a
+ *  watch's Android release is not the Wear OS version its owner sees. */
+export const phoneRelease = (facts: Pick<PhoneFacts, `android` | `form`>): string =>
+    facts.form === `watch` ? `Wear OS (Android ${facts.android})` : `Android ${facts.android}`;
+
+// How a connected phone names itself and its system: "Google Pixel 8 · Android 16".
+export const phoneSystem = (facts: Pick<PhoneFacts, `device` | `android` | `form`>): string => `${facts.device} · ${phoneRelease(facts)}`;
 
 // What a phone's switches add up to, read off the same effects the tile renders, as the chips its pairing draws.
 export const phoneGrants = (instance: CapabilitySummary): GrantChip[] => {

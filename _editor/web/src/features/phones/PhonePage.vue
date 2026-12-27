@@ -1,7 +1,7 @@
 <!-- One paired phone: whether it holds its rules, what waits for an answer, the rules, what it reports, how far an agent may go, who answers for it, and what it reported. One page for whoever manages it and whoever carries it. -->
 <script setup lang="ts">
 import type { PhoneException, PhoneRule, PhoneRulesState } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { Button, Icon, Notice, Page, PageHeader } from "@intentic/ui";
+import { Button, Icon, Notice, Page, PageHeader, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -14,7 +14,7 @@ import { withoutRule, withRule } from "../../models/phone-rules/ruleDraft";
 import { minutesWords } from "../../models/phone-rules/phoneRuleWords";
 import { usePhoneFacts } from "../../models/phone-rules/usePhoneFacts";
 import { usePhoneSignals, usePhoneWrites } from "../../models/phone-rules/usePhoneRules";
-import { phoneScreenRoute } from "../../models/sandbox/devices/deviceLinks";
+import { capabilityRoute, phoneScreenRoute } from "../../models/sandbox/devices/deviceLinks";
 import { usePhoneScreen } from "../../models/sandbox/devices/remote/usePhoneScreen";
 import PhoneRuleList from "../../parts/phone-rules/PhoneRuleList.vue";
 import ExposedReason from "./ExposedReason.vue";
@@ -70,7 +70,7 @@ const removeRule = (id: string): void => void writes.save((current) => ({ ...cur
             :title="phone.manages ? phone.phone : t(`phoneRules.page.yours`)"
             :description="facts === undefined ? undefined : phoneSystem(facts)"
         >
-            <template v-if="showsScreen || (phone.manages && !cannot && !closing)" #actions>
+            <template v-if="phone.manages" #actions>
                 <Button
                     v-if="showsScreen"
                     :as="RouterLink"
@@ -89,6 +89,16 @@ const removeRule = (id: string): void => void writes.save((current) => ({ ...cur
                     :label="t(`phoneRules.closures.start`)"
                     @click="closing = true"
                 />
+                <!-- What agents and people may use of it, and its pairing, are its card's; the Devices board opens this page. -->
+                <RouterLink
+                    v-tooltip.bottom="t(`phoneRules.page.connection`)"
+                    :to="capabilityRoute(`android`, { edit: phone.phone })"
+                    :class="ui.iconButton({ size: `md` })"
+                    :aria-label="t(`phoneRules.page.connection`)"
+                    data-phone-connection
+                >
+                    <Icon name="sliders-h" class="text-sm" />
+                </RouterLink>
             </template>
         </PageHeader>
 

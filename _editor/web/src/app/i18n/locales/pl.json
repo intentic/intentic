@@ -8392,24 +8392,22 @@
         },
         "phoneRows": {
             "phones": "Telefony",
-            "manage": "Zarządzaj",
             "connected": "połączony",
             "paused": "wstrzymany",
             "asleep": "uśpiony",
             "unreachable": "nieosiągalny",
             "neverPaired": "nigdy nie sparowany",
-            "battery": "bateria {level}%",
-            "batteryCharging": "bateria {level}%, ładuje się",
-            "finishWaking": "otwórz Połączenia, żeby dokończyć konfigurację wybudzania",
-            "answersWhileOpen": "odpowiada tylko wtedy, gdy jego aplikacja jest otwarta",
-            "scanCode": "zeskanuj jego kod w Połączeniach"
+            "battery": "Bateria",
+            "charging": "{level}, ładuje się",
+            "pausedThere": "Wstrzymany na telefonie",
+            "finishWaking": "Dokończ konfigurację wybudzania",
+            "answersWhileOpen": "Odpowiada tylko wtedy, gdy jego aplikacja jest otwarta",
+            "scanCode": "Zeskanuj jego kod, żeby go połączyć"
         },
         "deviceBoardCard": {
             "state": "Stan",
             "reachedThrough": "Dostęp przez",
-            "yoursHere": "Uruchamia ten sandbox",
-            "sandbox": "Sandbox",
-            "here": "Tutaj"
+            "yoursHere": "Uruchamia ten sandbox"
         },
         "deviceConcern": {
             "onDevice": "na tamtym urządzeniu.",
@@ -19150,6 +19148,7 @@
     "phoneRules": {
         "page": {
             "title": "Telefony",
+            "connection": "Ustawienia połączenia",
             "yours": "Twój telefon",
             "none": "Żaden telefon tutaj nie jest Twój",
             "saveFailed": "Zmiana nie została zapisana",

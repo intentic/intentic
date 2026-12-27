@@ -1,40 +1,15 @@
 import type { AudioSource } from "@intentic/sandbox-contract/schemas/audio";
-import { type DeviceSandboxGroup, groupSummary } from "@intentic/ui/device";
+import type { DeviceSandboxGroup } from "@intentic/ui/device";
 import { followsDefault } from "../../../../models/sandbox/audio/hearing";
-import { sideWarnings, stoppedWarnings } from "../../../../models/sandbox/devices/deviceFacts";
+import { stoppedWarnings } from "../../../../models/sandbox/devices/deviceFacts";
 import { type MachineRow, machineVerdict } from "../../../../models/sandbox/devices/deviceRows";
+import { lastSeenAt, opening } from "../board/computerLine";
 import type { Errand, MapLayout } from "../map/machineMap";
 
 // WHAT A PHONE SAYS ABOUT A COMPUTER (2026-12-27). A phone is where somebody away from the desk asks "is it up", "does it
 // want me" and "let me in", and the desktop's answers to everything else (its processor, its memory, its shells, each
 // sandbox's share) made every one of those three harder to find. So a line here is a name, a dot, and words only when
 // they are news. Pure: these pick what is said, the components beside it draw it.
-
-/** The first thing a computer wants, and how many more there are. */
-export interface BoardNews {
-    /** The sandbox it is about; absent for the computer's own, which the row already names. */
-    readonly about: string | undefined;
-    readonly text: string;
-    readonly more: number;
-}
-
-// A warning is written as a sentence for the checklist it also stands in; a row's line has no full stop.
-const asLine = (text: string): string => text.replace(/[.。]$/u, ``);
-// A line that opens a row opens with a capital; one after a sandbox's name goes on from it.
-const opening = (text: string): string => `${text.charAt(0).toLocaleUpperCase()}${asLine(text).slice(1)}`;
-
-export const boardNews = (machine: MachineRow, readAt: number): BoardNews | undefined => {
-    const own = [...new Set(machine.environments.flatMap((side) => sideWarnings(side.device, readAt)))].map((text) => ({ about: undefined, text }));
-    const held = machine.groups.flatMap((group) => groupSummary(group).warnings.map((text) => ({ about: group.title, text })));
-    const [first, ...rest] = [...own, ...held];
-    return first === undefined ? undefined : { about: first.about, text: first.about === undefined ? opening(first.text) : asLine(first.text), more: rest.length };
-};
-
-/** When the last of its sides was heard from; undefined for a computer that never said. */
-export const lastSeenAt = (machine: MachineRow): number | undefined => {
-    const heard = machine.environments.flatMap((side) => (side.device.lastSeen === undefined ? [] : [side.device.lastSeen]));
-    return heard.length === 0 ? undefined : Math.max(...heard);
-};
 
 /** The board as a phone reads it: what answers, the ones that want a hand first, then what does not, last heard first. */
 export const boardShelves = (machines: readonly MachineRow[], readAt: number): { readonly up: readonly MachineRow[]; readonly away: readonly MachineRow[] } => {

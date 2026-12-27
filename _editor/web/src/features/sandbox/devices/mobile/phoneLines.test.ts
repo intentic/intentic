@@ -1,9 +1,10 @@
 import type { AudioSource } from "@intentic/sandbox-contract/schemas/audio";
 import type { Device, DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
-import { machineRows } from "../../../../models/sandbox/devices/deviceRows";
+import { machineRows, machineVerdict } from "../../../../models/sandbox/devices/deviceRows";
 import { listedDevice } from "../../../../testing/listedDevice";
+import { boardNews } from "../board/computerLine";
 import { type Errand, mapLayout } from "../map/machineMap";
-import { boardNews, boardShelves, firstFew, phoneErrands, phoneSandboxes, phoneSound, SANDBOXES_SHOWN } from "./phoneLines";
+import { boardShelves, firstFew, phoneErrands, phoneSandboxes, phoneSound, SANDBOXES_SHOWN } from "./phoneLines";
 
 const NOW = Date.parse(`2026-12-27T12:00:00Z`);
 const HOUR = 60 * 60_000;
@@ -50,6 +51,16 @@ describe(`the board on a phone`, () => {
         const [calm, wants] = machines(computer(`calm`), wanting(`rog`));
         expect(boardNews(wants!, NOW)).toMatchObject({ about: `work`, more: 0 });
         expect(boardNews(calm!, NOW)).toBeUndefined();
+    });
+
+    it(`says which side of a computer went, when that alone turns it amber`, () => {
+        const pc = (key: string, over: Partial<Device>): Device => computer(key, { machineId: `pc`, ...over });
+        const [half] = machines(
+            pc(`rog`, { platform: `windows`, online: false, gap: `offline`, lastSeen: NOW - HOUR }),
+            pc(`rog::wsl:archlinux`, { label: `rog`, hostId: `rog::wsl:archlinux`, facts: { hostname: `rog`, os: `Arch Linux`, arch: `x64`, shell: `zsh`, wsl: { distro: `archlinux` } } as never }),
+        );
+        expect(machineVerdict(half!, NOW).status).toBe(`attention`);
+        expect(boardNews(half!, NOW)).toMatchObject({ about: `Windows`, text: `offline`, more: 0 });
     });
 });
 

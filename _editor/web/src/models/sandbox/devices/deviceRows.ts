@@ -167,15 +167,6 @@ export const machineCapacity = (machine: MachineRow): string | undefined => {
     return engine === undefined ? undefined : engineCapacity(engine);
 };
 
-// The tile's second line, what the machine IS: its OS where it is one environment (a many-sided PC names each of its
-// sides in a chip of its own), then the hardware, then the engine's size. Parts the machine never stated drop out.
-export const machineSpecs = (machine: MachineRow): string[] => {
-    const lone = manySided(machine) ? undefined : machine.environments[0]?.device;
-    return [lone === undefined ? undefined : osLabel(lone), machineHardware(machine), machineCapacity(machine)].filter(
-        (part): part is string => part !== undefined && part !== ``,
-    );
-};
-
 /** The PC's mark: the side that owns the screen, which `machinesOf` puts first. */
 export const machineMark = (machine: MachineRow): OsMark => {
     const lead = machine.environments[0]?.device;
@@ -517,8 +508,8 @@ const FILTER_FLOOR = 3;
 export const showFilter = (machines: readonly MachineRow[]): boolean =>
     machines.length > 2 || machines.reduce((total, machine) => total + machine.groups.length, 0) > FILTER_FLOOR;
 
-// One environment of a many-sided machine, as its own line on the card: what it is, how it is reached, and its
-// own state, since a PC with a live Windows side and a stopped distro has no single word for itself.
+// One environment of a machine as its tile knows it: what it is, how it is reached, its own state, since a PC with a live
+// Windows side and a stopped distro has no single word for itself, and what is wrong with it.
 export interface BoardEnvironment {
     readonly key: string;
     readonly label: string;
@@ -527,22 +518,20 @@ export interface BoardEnvironment {
     readonly state: string;
     readonly tone: StatusVariant;
     readonly lastSeen: string | undefined;
+    readonly warnings: readonly string[];
 }
 
-/** One line of a tile's warnings: the side or sandbox it is about (absent on a lone device's own), then what is wrong,
- *  apart so the tile can set the name in the card's ink and the fault in its quieter one. */
-export interface BoardWarning {
-    readonly about: string | undefined;
+/** What is wrong with one sandbox on a machine, named by it. */
+export interface BoardFault {
+    readonly about: string;
     readonly text: string;
 }
 
 export interface BoardBody {
-    /** The doors this sandbox reaches the machine through, then the build its agent serves; a lone device's only. */
-    readonly doors: readonly string[];
-    /** One line per environment on a many-sided machine; empty on a lone device, whose facts ride the card itself. */
+    /** The machine's sides, the one that owns the screen first; a lone device is its one side. */
     readonly environments: readonly BoardEnvironment[];
-    /** What wants the owner on this machine: its own faults, then each sandbox's, each named by what it is about. */
-    readonly warnings: readonly BoardWarning[];
+    /** What is wrong with the sandboxes on it; its own faults are its sides'. */
+    readonly faults: readonly BoardFault[];
     /** The sandbox serving this page, when this machine runs it. */
     readonly self: { readonly title: string; readonly facts: readonly string[] } | undefined;
     /** The sandboxes the filter matched, so a card found by a sandbox or a port says which; empty while unfiltered. */
@@ -562,28 +551,16 @@ const boardEnvironment = (row: DeviceRow, readAt: number): BoardEnvironment => (
     state: deviceState(row.device, readAt),
     tone: deviceTone(row.device, readAt),
     lastSeen: lastSeenNote(row.device),
+    warnings: sideWarnings(row.device, readAt),
 });
-
-// A many-sided machine's warnings name the side they are about; a lone device's need no name.
-const boardWarnings = (machine: MachineRow, readAt: number): readonly BoardWarning[] =>
-    manySided(machine)
-        ? machine.environments.flatMap((environment) =>
-              sideWarnings(environment.device, readAt).map((text) => ({ about: osLabel(environment.device) ?? environment.device.label, text })),
-          )
-        : sideWarnings(machine.environments[0]?.device ?? { key: ``, label: `` }, readAt).map((text) => ({ about: undefined, text }));
 
 // The tile counts nothing and lists no sandbox: the machine's page does both. It keeps what a glance acts on: the
 // faults (a sandbox's named by it, so an amber dot always says why), the sandbox you are using, and what a filter hit.
 export const boardBody = (machine: MachineRow, needle: string, ownSlug: string | undefined, readAt: number): BoardBody => {
-    const lone = manySided(machine) ? undefined : machine.environments[0];
     const mine = selfGroup(machine, ownSlug);
     return {
-        doors: lone === undefined ? [] : doorsOf(lone),
-        environments: lone === undefined ? machine.environments.map((environment) => boardEnvironment(environment, readAt)) : [],
-        warnings: [
-            ...boardWarnings(machine, readAt),
-            ...machine.groups.flatMap((group) => groupSummary(group).warnings.map((text) => ({ about: group.title, text }))),
-        ],
+        environments: machine.environments.map((environment) => boardEnvironment(environment, readAt)),
+        faults: machine.groups.flatMap((group) => groupSummary(group).warnings.map((text) => ({ about: group.title, text }))),
         self: mine === undefined ? undefined : { title: mine.title, facts: groupSummary(mine).facts },
         matches: needle === `` ? [] : machine.groups.filter((group) => groupMatches(group, needle)).map((group) => group.title),
     };

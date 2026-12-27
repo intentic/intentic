@@ -9342,24 +9342,22 @@
         },
         "phoneRows": {
             "phones": "Teléfonos",
-            "manage": "Gestionar",
             "connected": "conectado",
             "paused": "en pausa",
             "asleep": "dormido",
             "unreachable": "inaccesible",
             "neverPaired": "nunca emparejado",
-            "battery": "batería {level}%",
-            "batteryCharging": "batería {level}% cargando",
-            "finishWaking": "abre Conexiones para terminar de configurar el despertar",
-            "answersWhileOpen": "solo responde mientras su app está abierta",
-            "scanCode": "escanea su código desde Conexiones"
+            "battery": "Batería",
+            "charging": "{level}, cargando",
+            "pausedThere": "En pausa en el teléfono",
+            "finishWaking": "Termina de configurar el despertar",
+            "answersWhileOpen": "Solo responde mientras su app está abierta",
+            "scanCode": "Escanea su código para conectarlo"
         },
         "deviceBoardCard": {
             "state": "Estado",
             "reachedThrough": "Accesible a través de",
-            "yoursHere": "Ejecuta este sandbox",
-            "sandbox": "Sandbox",
-            "here": "Aquí"
+            "yoursHere": "Ejecuta este sandbox"
         },
         "deviceConcern": {
             "onDevice": "en ese dispositivo.",
@@ -19150,6 +19148,7 @@
     "phoneRules": {
         "page": {
             "title": "Teléfonos",
+            "connection": "Ajustes de conexión",
             "yours": "Tu teléfono",
             "none": "Ningún teléfono de aquí es tuyo",
             "saveFailed": "El cambio no se guardó",

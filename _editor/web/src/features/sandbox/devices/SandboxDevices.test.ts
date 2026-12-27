@@ -543,6 +543,19 @@ describe(`the address of the page`, () => {
     });
 });
 
+it(`draws a computer's tile as its name, with what it is made of on the hover`, async () => {
+    // Two, since a board of one opens on its computer.
+    const el = mount([
+        managed({ facts: { os: `Ubuntu`, arch: `x64`, shell: `bash`, home: `/home/ada`, roots: [], engine: { memoryBytes: 20 * 1024 ** 3, cpus: 12 } } }),
+        managed({ key: `away`, label: `away`, hostId: `host-2`, online: false, gap: `offline`, lastSeen: Date.now() - 6 * 60 * 60_000 }),
+    ]);
+    await nextTick();
+    const [up, away] = [...el.querySelectorAll(`[data-device-tile]`)].map(words);
+    expect(up).toMatch(/^rog/u);
+    expect(up).not.toMatch(/GiB|cores|Ubuntu/u);
+    expect(away).toContain(`6h`);
+});
+
 describe(`on a phone`, () => {
     beforeEach(() => (phone.value = true));
     afterEach(() => (phone.value = false));

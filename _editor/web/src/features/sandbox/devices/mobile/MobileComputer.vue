@@ -26,7 +26,7 @@ import { type MachineRow, machineVerdict } from "../../../../models/sandbox/devi
 import type { Errand, MapLayout, MapPart } from "../map/machineMap";
 import type { MapPort } from "../map/useMachinePorts";
 import { firstFew, phoneErrands, phoneSandboxes } from "./phoneLines";
-import StateMark from "./StateMark.vue";
+import StateMark from "../StateMark.vue";
 import TerminalSide from "./TerminalSide.vue";
 import { type ComputerDoor, screenSide, useComputerDoors } from "./useComputerDoors";
 

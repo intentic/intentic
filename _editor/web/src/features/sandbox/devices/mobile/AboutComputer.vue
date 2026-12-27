@@ -28,7 +28,7 @@ import type { MapPart } from "../map/machineMap";
 import type { MapPort } from "../map/useMachinePorts";
 import type { DeviceOps } from "../runners/deviceOps";
 import SyncSwitchMenu from "../sync/SyncSwitchMenu.vue";
-import StateMark from "./StateMark.vue";
+import StateMark from "../StateMark.vue";
 
 const t = useT();
 

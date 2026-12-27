@@ -187,16 +187,26 @@ const everyState = (): PhoneRulesState[] => [
 export const phoneRulesAtStart = (): PhoneRulesState[] =>
     demoTier === `guest` ? [{ ...holding(DEMO_USER.email), manages: false }] : demoMode.id === `full` ? everyState() : [];
 
-const DEVICES: Readonly<Record<string, { readonly device: string; readonly build: `direct` | `play` }>> = {
-    "galaxy-s24": { device: `Samsung Galaxy S24`, build: `direct` },
-    "moto-g84": { device: `Motorola moto g84`, build: `direct` },
-    "fairphone-5": { device: `Fairphone 5`, build: `direct` },
-    "redmi-note": { device: `Xiaomi Redmi Note 13`, build: `direct` },
-    "pixel-8": { device: `Google Pixel 8`, build: `direct` },
-    "xperia-10": { device: `Sony Xperia 10 VI`, build: `direct` },
-    "galaxy-a16": { device: `Samsung Galaxy A16`, build: `direct` },
-    "oneplus-12": { device: `OnePlus 12`, build: `play` },
-    "pixel-9a": { device: `Google Pixel 9a`, build: `direct` },
+// Each phone at a place of its own on the board: full, charging, nearly empty; asleep, paused, and one nothing can
+// wake.
+interface DemoPhone {
+    readonly device: string;
+    readonly build: `direct` | `play`;
+    readonly level: number;
+    readonly charging?: true;
+    readonly paused?: true;
+    readonly wake?: PhoneSummary[`wake`];
+}
+const DEVICES: Readonly<Record<string, DemoPhone>> = {
+    "galaxy-s24": { device: `Samsung Galaxy S24`, build: `direct`, level: 64 },
+    "moto-g84": { device: `Motorola moto g84`, build: `direct`, level: 82, charging: true },
+    "fairphone-5": { device: `Fairphone 5`, build: `direct`, level: 9 },
+    "redmi-note": { device: `Xiaomi Redmi Note 13`, build: `direct`, level: 37, wake: `none` },
+    "pixel-8": { device: `Google Pixel 8`, build: `direct`, level: 100, charging: true },
+    "xperia-10": { device: `Sony Xperia 10 VI`, build: `direct`, level: 91 },
+    "galaxy-a16": { device: `Samsung Galaxy A16`, build: `direct`, level: 48, paused: true },
+    "oneplus-12": { device: `OnePlus 12`, build: `play`, level: 23 },
+    "pixel-9a": { device: `Google Pixel 9a`, build: `direct`, level: 76 },
 };
 
 /** The same phones as the roster lists them, for the Devices board and what a page says of the phone itself. */
@@ -213,7 +223,7 @@ export const ruledPhones = (): PhoneSummary[] =>
             android: `16`,
             sdk: 36,
             build: DEVICES[phone]?.build ?? `direct`,
-            paused: false,
+            paused: DEVICES[phone]?.paused === true,
             access: { accessibility: held?.watching === true, notifications: true, screenCapture: `accessibility` },
             folders: [],
             apps: [
@@ -221,11 +231,11 @@ export const ruledPhones = (): PhoneSummary[] =>
                 { package: `com.google.android.gm`, label: `Gmail`, mode: `read` },
                 { package: WHATSAPP, label: `WhatsApp`, mode: `act` },
             ],
-            battery: { level: 64, charging: false },
+            battery: { level: DEVICES[phone]?.level ?? 64, charging: DEVICES[phone]?.charging === true },
             wake: { fcm: `fcm-demo-${phone}` },
             ...(held === undefined ? {} : { rules: held }),
         },
-        wake: `ready`,
+        wake: DEVICES[phone]?.wake ?? `ready`,
     }));
 
 const day = (at: number): number => start - at * DAY;

@@ -8,13 +8,13 @@ import { waitFor } from "@intentic/testing/bun";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
 import { h, nextTick, shallowRef } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { rpcKey, SANDBOX_MEMBERS } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
 import { PHONE_RULES_API, type PhoneRulesApi } from "../../models/phone-rules/usePhoneRules";
 import { provided } from "../../testing/inSetup";
 import { mounting } from "../../testing/mounting";
-import { RouterLinkStub } from "../../testing/routerLinkStub";
 import PhonePage from "./PhonePage.vue";
 
 const NOW = Date.now();
@@ -56,6 +56,7 @@ const managed = (overrides: Partial<PhoneRulesState> = {}): PhoneRulesState => (
 });
 
 const mounted = mounting();
+const router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] });
 const mount = async (state: PhoneRulesState): Promise<void> => {
     phone.value = state;
     mounted(
@@ -63,7 +64,7 @@ const mount = async (state: PhoneRulesState): Promise<void> => {
         {},
         {
             provides: [provided(PHONE_RULES_API, api)],
-            plugins: [(app) => app.component(`RouterLink`, RouterLinkStub).use(PrimeVue).use(VueQueryPlugin, { queryClient })],
+            plugins: [(app) => app.use(router).use(PrimeVue).use(VueQueryPlugin, { queryClient })],
         },
     );
     await nextTick();
@@ -125,6 +126,7 @@ it(`gives its user nothing to change: no switch, no answer, no early opening, no
     await nextTick();
     expect(document.body.querySelectorAll(`input[role="switch"], [data-phone-exposed]`)).toHaveLength(0);
     expect([`Add rule`, `Give`, `Refuse`, `Show`, `Open now`, `Close apps`].flatMap(buttons)).toEqual([]);
+    expect(document.body.querySelector(`[data-phone-connection]`)).toBeNull();
     // It may ask for time: on the rule and the closure of nobody's request yet, never on the organisation's rule.
     expect(buttons(`Ask for more time`)).toHaveLength(2);
 });
