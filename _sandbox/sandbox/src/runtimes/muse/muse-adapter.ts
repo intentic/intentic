@@ -6,10 +6,11 @@ import type { MuseCredential } from "../../agent/providers/agent-request.js";
 import { routedModel } from "../../agent/providers/harness-credentials.js";
 import type { Services } from "../../composition.js";
 import { endpointModelId } from "../../endpoints/endpoint-translator.js";
-import { endpointConfigOf } from "../../endpoints/local-model.js";
+import { modelEndpoint, type ModelEndpointDeps, modelEndpoints } from "../../endpoints/model-endpoints.js";
 import { opt } from "../../opt.js";
 import type { ServiceabilityDeps } from "../../usage/serviceability/serviceability.js";
 import { unnamedPlacement } from "../../agent/providers/accounts/placement.js";
+import { translatorBase } from "../../agent/providers/routes/model-routes.js";
 import { assertAgentExecutionContext } from "../../workload/agent-execution.js";
 import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { createMuseAgent } from "./muse-agent.js";
@@ -25,7 +26,8 @@ import { ensureMuseCli, MUSE_CLI_MISSING, museCli } from "./muse-cli.js";
 const runMuseAgent = createMuseAgent();
 
 // What the Muse adapter reads: Meta's minted accounts, the endpoint capabilities and their catalogs, and the translator.
-export type MuseAdapterDeps = DoorToolsDeps & ServiceabilityDeps & Pick<Services, "capabilities" | "config" | "endpointModels" | "minted" | "wakeLocalModel">;
+export type MuseAdapterDeps = DoorToolsDeps & ServiceabilityDeps & MuseEndpointDeps & Pick<Services, "minted">;
+type MuseEndpointDeps = ModelEndpointDeps & Pick<Services, "config" | "endpointModels" | "wakeLocalModel"> & Partial<Pick<Services, "parentModels">>;
 
 type MuseCredentialPlan = { readonly ok: true; readonly credential: MuseCredential; readonly model?: string; readonly account?: string } | TurnRefusal;
 
@@ -52,13 +54,13 @@ const metaCredential = async (services: Pick<Services, "minted"> & Serviceabilit
 // OpenAI-protocol endpoint it carries (endpoint-translator.ts), which is the wire Muse's provider talks. An
 // Anthropic-protocol endpoint is not on the translator, and Muse cannot speak Messages.
 const endpointCredential = async (
-    services: Pick<Services, "capabilities" | "config" | "endpointModels" | "wakeLocalModel">,
+    services: MuseEndpointDeps,
     id: string,
     input: RoutedAgentTurn,
 ): Promise<MuseCredentialPlan> => {
-    const capability = await services.capabilities.get(id);
-    const config = capability === undefined ? undefined : endpointConfigOf(capability);
-    if (capability === undefined || config === undefined) {
+    const found = await modelEndpoint(services, id);
+    const config = found?.config;
+    if (found === undefined || config === undefined) {
         return { ok: false, message: `Unknown model endpoint "${id}", add it as an Endpoint capability first.` };
     }
     if (config.protocol !== "openai") {
@@ -70,7 +72,7 @@ const endpointCredential = async (
     if (services.config.translator.url === "") {
         return { ok: false, message: "This sandbox has no model translator, so Muse Code can't reach an endpoint here. Run a sandbox built from the published image." };
     }
-    if (capability.kind === "localmodel") {
+    if (found.managed) {
         await services.wakeLocalModel(id);
     }
     const catalog = await services.endpointModels.models(id, config);
@@ -87,7 +89,7 @@ const endpointCredential = async (
             // The translator's own bearer: the endpoint's key stays in the translator's config, never in Muse's env.
             apiKey: services.config.translator.token,
             endpoint: {
-                baseUrl: `${services.config.translator.url.replace(/\/$/, "")}/v1`,
+                baseUrl: `${(await translatorBase(services)).replace(/\/$/, "")}/v1`,
                 model: endpointModelId(id, model),
                 ...opt("label", row?.label),
                 ...opt("contextLimit", row?.contextWindow),
@@ -131,9 +133,9 @@ const planMuseTurn = doorServed<MuseAdapterDeps, MuseCredential>(async (services
 // then the program itself (it installs on first use, or the rebuild bakes it).
 type MuseReadiness = { readonly ok: true } | { readonly ok: false; readonly detail: string };
 
-const museReadiness = async (services: Pick<Services, "capabilities" | "minted">): Promise<MuseReadiness> => {
-    const [accounts, capabilities] = await Promise.all([services.minted.meta.store.list(), services.capabilities.list()]);
-    const endpoints = capabilities.some((capability) => endpointConfigOf(capability)?.protocol === "openai");
+const museReadiness = async (services: ModelEndpointDeps & Pick<Services, "minted">): Promise<MuseReadiness> => {
+    const [accounts, listed] = await Promise.all([services.minted.meta.store.list(), modelEndpoints(services)]);
+    const endpoints = listed.some(({ config }) => config.protocol === "openai");
     if (accounts.length === 0 && !endpoints) {
         return { ok: false, detail: META_REQUIRED };
     }

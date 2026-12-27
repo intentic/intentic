@@ -8,6 +8,7 @@ import { parentUplink } from "./uplink/parent-uplink.js";
 import { parentWake } from "./ownership/wake.js";
 import { parentFleetCall } from "./fleet/parent-fleet.js";
 import { parentSubagentCall } from "./fleet/parent-subagents.js";
+import { parentSignIns } from "./sign-ins/parent-sign-ins.js";
 import { seedRunnerPresentation } from "./naming/runner-presentation.js";
 import { filePresentationStore } from "../system/presentation/presentation-store.js";
 import { lendDiskAs, runnerSlugOf } from "../system/resources/storage/disk-room/disk-room.js";
@@ -62,6 +63,8 @@ export const startRunnerMode = async (services: Services, env: RunnerModeEnv | u
     // Its turns' fleet reads and writes go there too: the parent holds every conversation's record (runners/fleet/parent-fleet.ts).
     services.runnerParent.current = {
         ...parentCredentialSource(identity, services.logger),
+        // Its accounts, model lists and model requests are the parent's too, for every loop there is.
+        signIns: parentSignIns(identity),
         wake: parentWake(identity, services.logger),
         fleet: parentFleetCall(identity),
         // And the subagents its turns supervise are the parent's: spawned, placed, supervised and landed there.

@@ -5804,7 +5804,7 @@
             "tipWslCard": "Une carte propose une taille WSL plus petite",
             "unfitAreas": "Votre accès se limite à des dossiers qu’un runner ne peut pas isoler",
             "unfitAreasShort": "{machine} ne peut pas isoler ce dossier",
-            "unfitCredentials": "Ce modèle s'authentifie uniquement ici ; un modèle Claude Code peut s'exécuter là-bas",
+            "unfitCredentials": "Ce modèle ne peut pas s'y connecter",
             "unfitCredentialsShort": "Ce modèle fonctionne uniquement ici",
             "unfitPrivacy": "Le bouclier de confidentialité garde les nouvelles sessions sur cette machine",
             "unfitPrivacyShort": "La confidentialité conserve cette session ici",

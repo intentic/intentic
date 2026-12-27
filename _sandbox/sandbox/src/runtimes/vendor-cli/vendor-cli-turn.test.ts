@@ -61,6 +61,8 @@ const harness = (accounts: StoredCliAccount[], replies: AgentEvent[] = [{ kind: 
         }),
     };
     const services = unstubbed<CliTurnDeps>("services", {
+        // No runner, so its own records place a turn naming no account.
+        runnerParent: {},
         tools: [],
         config: testConfig,
         ...testTurnMounts(),

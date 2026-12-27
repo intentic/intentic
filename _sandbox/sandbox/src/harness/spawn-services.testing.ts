@@ -16,7 +16,7 @@ import type { MemoryReading } from "@intentic/constants/memory-room";
 import { budgetOn, ROOMY_READING } from "../agent/run/turn/turn-plan.testing.js";
 import { testProviderCatalogs } from "../agent/providers/providers-slice.testing.js";
 import { privacySliceFake } from "../privacy/privacy-slice.testing.js";
-import type { RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import { RUNNER_CAPABILITIES, type RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { measureHereForTest } from "../runners/fleet-advice.js";
 import { resetChildPlacementForTest } from "../agent/subagents/child-placement-live.js";
 import { type DelegationNarrowing, narrowDelegationForTest } from "../agent/subagents/starting/limits.js";
@@ -41,6 +41,8 @@ export interface FakeRunner {
     readonly online: boolean;
     readonly cpus?: number;
     readonly inFlight?: number;
+    // Runs a build from before runners were lent their sandbox's sign-ins (runners/sign-ins/reach.ts).
+    readonly older?: boolean;
 }
 
 // `conversations` are the actors the spawn's records, cards and runs are held by; a fresh fleet's unless the suite reads
@@ -112,7 +114,12 @@ export const spawnServices = (
                           online: true,
                           // No definitionToml: a hand-started runner never declares one, which placement tests don't
                           // care about.
-                          announced: { version: "0.0.0", image: "ghcr.io/intentic/sandbox:2", channel: "stable" },
+                          announced: {
+                              version: "0.0.0",
+                              image: "ghcr.io/intentic/sandbox:2",
+                              channel: "stable",
+                              capabilities: RUNNER_CAPABILITIES.filter((capability) => found.older !== true || capability !== "lent-sign-ins"),
+                          },
                           facts: { cpus: found.cpus ?? 8, memoryMb: 32_768, freeDiskMb: 100_000, load: 0.1 },
                       };
             },

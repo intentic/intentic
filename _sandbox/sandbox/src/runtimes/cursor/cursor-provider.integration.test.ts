@@ -27,7 +27,7 @@ const cards = parkedCards(actors.conversations);
 
 /* What a Cursor turn is handed to reach out of itself: the turn's remote MCP servers, which cursorMcpServers mounts. */
 
-jest.doMock("./cursor-sdk.js", () => ({ ...cursorSdkOriginal, CURSOR_SDK_MISSING: "missing sdk", cursorSdk: async () => ({ Agent: {} }) }));
+jest.doMock("./cursor-sdk.js", () => ({ ...cursorSdkOriginal, CURSOR_SDK_MISSING: "missing sdk", cursorSdk: async () => ({ Agent: {} }), ensureCursorSdk: async () => ({ Agent: {} }) }));
 
 const browserServers = jest.fn();
 jest.doMock("../../browser/tools/browser-tools.js", () => ({

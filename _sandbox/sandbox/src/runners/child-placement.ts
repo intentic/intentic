@@ -5,7 +5,7 @@ import { suggestionFor } from "./fleet-advice.js";
 /* WHERE A SPAWNED CHILD RUNS, AND WHAT ITS PARENT IS TOLD. A machine the parent names is a promise to whoever asked for
    it: the child runs there, or the spawn is refused before it takes a seat, with the reason and the spawn that would work.
    It used to fall back in silence (the privacy shield, an offline or misspelled runner) or start there and fail late with
-   a sign-in message that was not true (a Codex or Devin child, whose credential never leaves this sandbox), and on
+   a sign-in message that was not true (a Codex or Devin child, whose sign-in no runner was lent before 2026-12-27), and on
    2026-10-28 an orchestrator was left to guess from a container hostname whether its children had run where it said.
 
    A child nobody placed is judged like a new session (fleet-advice.ts): it stays here while this sandbox is calm, which
@@ -22,9 +22,11 @@ export interface ChildPlacementAsk {
     readonly on: string | undefined;
     // The provider's name as people read it ("Codex"), for the sentences below.
     readonly providerLabel: string;
-    // Whether this provider and harness may take its credential to a runner (credentialsTravel).
+    // Whether this sandbox can lend this provider and harness's sign-in to a runner (sign-ins/reach.ts signInLends).
     readonly travels: boolean;
-    // Whether the provider also runs in the Claude Code harness, whose credential does travel.
+    // The runners whose build cannot use that sign-in yet, by id; an update ends it.
+    readonly older?: ReadonlySet<string>;
+    // Whether the provider also runs in the Claude Code harness, whose sign-in reaches every runner.
     readonly claudeCodeLoop: boolean;
     // Whether the privacy shield keeps this provider in this sandbox.
     readonly shieldHolds: boolean;
@@ -102,9 +104,12 @@ const unmet = (ask: ChildPlacementAsk, runner: string, runners: readonly RunnerS
     }
     if (!ask.travels) {
         return ask.claudeCodeLoop
-            ? `${ask.providerLabel} in its own harness cannot run on "${runner}": its sign-in stays in this sandbox. Spawn it with ` +
+            ? `${ask.providerLabel} in this harness cannot run on "${runner}": a program keeps that sign-in in this sandbox. Spawn it with ` +
                   `harness: "claude-code" to run it on "${runner}" through this sandbox's account, or leave \`on\` out and it runs here.`
-            : `${ask.providerLabel} cannot run on "${runner}": its sign-in stays in this sandbox and no harness carries it there. Leave \`on\` out and it runs here.`;
+            : `${ask.providerLabel} cannot run on "${runner}": a program keeps its sign-in in this sandbox. Leave \`on\` out and it runs here.`;
+    }
+    if (ask.older?.has(summary.id) === true) {
+        return `The runner "${runner}" runs an older build that cannot use this sandbox's ${ask.providerLabel} sign-in. ${capitalised(LEAVE_IT_OUT)}, or spawn it there again once that runner is updated (Devices).`;
     }
     return undefined;
 };

@@ -1,3 +1,4 @@
+import { RUNNER_CAPABILITIES } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -167,9 +168,11 @@ test("a runner turn mirrors the branch, runs remotely, and settles its books eve
     expect(emitted).toStrictEqual([]);
 });
 
-// Google's sign-in is the translator's here, which no runner holds: sent to one, the turn was refused there with "Connect
-// your Google sign-in" while seventeen Google accounts stood untouched here (cart-r4pe, 2026-12-27).
-const googleServices = (worktrees: Services["agentWorktrees"], ran: string[]): Services =>
+// Google's sign-in is the translator's here, which a runner reads from this sandbox (runners/sign-ins/). Before one could,
+// the turn was refused there with "Connect your Google sign-in" while seventeen Google accounts stood untouched here
+// (cart-r4pe, 2026-12-27); a runner still on such a build is sent none.
+const OLDER = ["sync-keeps-work"];
+const googleServices = (worktrees: Services["agentWorktrees"], ran: string[], capabilities: readonly string[] = OLDER): Services =>
     placedServices(scripted([{ kind: "done" }]), {
         agentWorktrees: worktrees,
         config: withTranslator,
@@ -180,11 +183,27 @@ const googleServices = (worktrees: Services["agentWorktrees"], ran: string[]): S
             yield { kind: "done" };
         },
         runners: unstubbed<Services["runners"]>("runners", { enrolled: async () => true }),
-        // Nothing may be sent to it.
-        runnerHub: unstubbed<Services["runnerHub"]>("runnerHub", {}),
+        // Asleep now, but known by its last hello: a turn sent to it ends on that, and one that stays here never asks.
+        runnerHub: unstubbed<Services["runnerHub"]>("runnerHub", {
+            client: () => undefined,
+            state: () => ({ online: false, announced: { version: "1", image: "dev", capabilities: [...capabilities] } }),
+        }),
     }).services;
 
-test("a new chat put on a runner its model's sign-in cannot reach runs here, in its own checkout, and says so", async () => {
+test("a new chat put on a runner goes there on any provider this sandbox is signed in to", async () => {
+    const { worktrees } = await checkout("placed-lent");
+    const ran: string[] = [];
+    const s = googleServices(worktrees, ran, RUNNER_CAPABILITIES);
+    const frames = await collect(
+        streamAgent(s, { prompt: "go", conversationId: "placed-lent", agent: "gemini", placement: { kind: "runner", id: "omen" } }, undefined),
+    );
+    expect(ran).toEqual([]);
+    expect(frames.filter((frame) => frame.kind === "agent_notice")).toEqual([]);
+    expect(frames.find((frame) => frame.kind === "error")).toMatchObject({ message: expect.stringContaining('"omen" is offline') });
+    expect(s.agents.entry("placed-lent")?.placement).toMatchObject({ kind: "worktree", runner: "omen" });
+});
+
+test("a new chat put on a runner whose build cannot use its sign-in runs here, in its own checkout, and says so", async () => {
     const { worktrees } = await checkout("placed-google");
     const ran: string[] = [];
     const s = googleServices(worktrees, ran);
@@ -196,7 +215,7 @@ test("a new chat put on a runner its model's sign-in cannot reach runs here, in 
     expect(ran).toEqual(["gemini"]);
     expect(frames.filter((frame) => frame.kind === "error")).toEqual([]);
     expect(frames.filter((frame) => frame.kind === "agent_notice")).toEqual([
-        { kind: "agent_notice", level: "info", text: expect.stringMatching(/Google can't run on the runner "omen"/) },
+        { kind: "agent_notice", level: "info", text: expect.stringMatching(/"omen" runs an older build.*Google sign-in.*runs here instead/) },
     ]);
     const placement = s.agents.entry("placed-google")?.placement;
     expect(placement).toMatchObject({ kind: "worktree", branch: "agent/placed-google" });
@@ -220,7 +239,7 @@ test("a chat already on a runner is told its new model cannot run there and how 
 
     const frames = await collect(streamAgent(s, { prompt: "carry on", conversationId: "placed-switched", agent: "gemini" }, undefined));
 
-    expect(frames).toStrictEqual([{ kind: "error", message: expect.stringMatching(/Google can't run on the runner "omen".*Move here/), own: true }, { kind: "done" }]);
+    expect(frames).toStrictEqual([{ kind: "error", message: expect.stringMatching(/"omen" runs an older build.*Update it.*Move here/), own: true }, { kind: "done" }]);
     expect(ran).toEqual([]);
     expect(s.agents.entry("placed-switched")?.placement).toMatchObject({ runner: "omen" });
 });

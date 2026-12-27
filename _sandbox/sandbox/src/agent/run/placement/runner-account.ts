@@ -14,11 +14,11 @@ import { moveConversation } from "../turn/turn-plan.js";
    it as it is planned (turn-facts.ts accountRouteOf: an account its organisation switched off, one the records call
    spent, a cold cache onto clearly more room, then the reach of the people it works for). A turn placed on a runner is
    planned there, by a daemon that holds none of this sandbox's accounts: it borrows the credential of whichever account
-   the turn names, or the conversation remembers, through the credential door (runner-credentials.routes.ts), which lends
-   a named account as named. So a conversation on a runner whose account was switched off was sent there turn after turn
+   the turn names, or the conversation remembers, through this sandbox's doors (runner-credentials.routes.ts,
+   runners/sign-ins), which lend a named account as named. So a conversation on a runner whose account was switched off was sent there turn after turn
    to be refused, beside another account that could serve it (found by the 2026-09-26 audit of the move off a blocked
    account, fixed 2026-12-17). The route is now taken here, by the same code a local turn plans with, and the runner is
-   sent the account it lands on. Only a loop whose credential travels is sent at all (runner-fit.ts). */
+   sent the account it lands on. */
 
 /** A runner's turn as it goes, on the account its route lands on, or the refusal it is held with. */
 export type RunnerAccountRoute = { readonly ok: true; readonly input: RoutedTurn } | TurnRefusal;

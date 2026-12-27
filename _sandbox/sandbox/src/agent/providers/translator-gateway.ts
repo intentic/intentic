@@ -12,6 +12,7 @@ import { tokenEquals } from "../../auth/token-equals.js";
 import { isUnmeteredAllowanceText } from "../../engines/failure-sentences.js";
 import { readableProviderText } from "../../engines/provider-error-text.js";
 import { REQUEST_REFRAMED, RESPONSE_REFRAMED, forwardHeaders } from "../../http/forward-headers.js";
+import { presentedToken } from "../../http/presented-token.js";
 import { TRANSLATOR_GATEWAY_PATH } from "../../http/translator-gateway-url.js";
 import { defineSlice } from "../../seams/slice.js";
 import type { ProviderRefusalStore } from "../../usage/provider-refusals.js";
@@ -123,6 +124,9 @@ export interface TranslatorGatewayDeps {
     // (placement.ts ownerWaitsOnAll): a request with no candidate is then answered with the provider's ask rather than sent
     // unpinned. Empty, or not given, sends it unpinned.
     readonly awaitingOwner?: ((provider: KeyedProvider, model: string) => Promise<readonly string[]>) | undefined;
+    // Where a provider's requests go instead of this gateway, when the subscriptions are not this daemon's (a runner's:
+    // runners/sign-ins/model-relay.ts); undefined, or not given, is here.
+    readonly elsewhere?: ((provider: KeyedProvider) => Promise<string | undefined>) | undefined;
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly fetch?: typeof fetch;
     readonly now?: () => number;
@@ -147,12 +151,6 @@ export const pinnedCandidates = async (deps: ServiceabilityDeps, provider: Keyed
         ...probes.flatMap((account) => candidate(account, "probe")),
         ...held.flatMap((account) => candidate(account, "held")),
     ];
-};
-
-// The token a request presents, in any of the places the translator itself reads one from.
-const presented = (headers: Headers): string => {
-    const authorization = headers.get("authorization") ?? "";
-    return authorization.startsWith("Bearer ") ? authorization.slice(7) : (headers.get("x-api-key") ?? headers.get("x-goog-api-key") ?? "");
 };
 
 const isJson = (type: string | null): boolean => type !== null && /^application\/([\w.+-]*\+)?json\b/iu.test(type);
@@ -609,7 +607,7 @@ const routeOf =
             return Response.json({ error: "unknown translator gateway session" }, { status: 404 });
         }
         // The bearer as well, as the translator itself would ask it.
-        if (g.translator.token === "" || !tokenEquals(presented(c.req.raw.headers), g.translator.token)) {
+        if (g.translator.token === "" || !tokenEquals(presentedToken(c.req.raw.headers), g.translator.token)) {
             return failure(401, "authentication_error", "This is the model translator's door, and the request did not carry its bearer.");
         }
         const outgoing = await outgoingOf(c, g.translator.url, session, provider);
@@ -629,7 +627,7 @@ export const createTranslatorGateway = (deps: TranslatorGatewayDeps): Translator
     const g: Gateway = { ...deps, send: deps.fetch ?? fetch, clock: deps.now ?? Date.now, attributed: new Map(), throttled: new Map(), benched: new Map(), resting: new Map() };
     return {
         route: routeOf(g),
-        baseUrlFor: async (provider) => `${deps.loopbackBase}${TRANSLATOR_GATEWAY_PATH}/${await deps.sessions.sign(provider)}`,
+        baseUrlFor: async (provider) => (await deps.elsewhere?.(provider)) ?? `${deps.loopbackBase}${TRANSLATOR_GATEWAY_PATH}/${await deps.sessions.sign(provider)}`,
         attributedAt: (provider, model) => g.attributed.get(`${provider}:${model}`),
         throttledAt: (provider, model) => g.throttled.get(`${provider}:${model}`),
         benchedAt: (provider, model) => g.benched.get(`${provider}:${model}`),
@@ -644,6 +642,8 @@ export interface TranslatorGatewaySlice {
 export const translatorGatewaySlice = defineSlice<TranslatorGatewaySlice>({
     build: ({ config, logger, authRoot, whole }: Pick<CompositionCore, "config" | "logger" | "authRoot" | "whole">) => ({
         translatorGateway: createTranslatorGateway({
+            // On a runner the accounts, and so the placing, are the parent's: its loops send to the parent's own gateway.
+            elsewhere: (provider) => whole().parentModels.baseUrlFor(`translator:${provider}`),
             translator: config.translator,
             loopbackBase: `http://127.0.0.1:${String(config.sandbox.port)}`,
             sessions: translatorGatewaySessions(join(authRoot, SESSION_KEY_FILE)),

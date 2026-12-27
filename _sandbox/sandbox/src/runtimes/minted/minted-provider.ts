@@ -51,6 +51,9 @@ const LOGIN_DRIVERS: Record<MintedProvider, MintedLoginDriver> = {
 // store's credentials, not a second instance's.
 export interface MintedProviderSlice {
     readonly store: MintedStore;
+    // The accounts this daemon keeps itself, which `store` is too but on a runner: the ones whose usage it reads, since its
+    // parent reads its own.
+    readonly own: MintedStore;
     readonly login: MintedLoginDriver;
     // The catalog a turn on a given account must use, by estate: a shared cache would serve one estate's rows to the
     // other, and every turn on such a row would be refused by a host that never had that model.
@@ -68,15 +71,21 @@ export interface MintedSlice {
     readonly minted: MintedSlices;
 }
 
-export const createMintedSlice = (input: { readonly authRoot: string; readonly logger: Logger }): MintedSlice => {
+export const createMintedSlice = (input: {
+    readonly authRoot: string;
+    readonly logger: Logger;
+    // A provider's store as this daemon's turns read it: its own, or on a runner its parent's (runners/sign-ins/lent-stores.ts).
+    readonly lent?: (provider: MintedProvider, own: MintedStore) => MintedStore;
+}): MintedSlice => {
     const slices = MINTED_PROVIDERS.map((provider) => {
         const dir = join(input.authRoot, provider);
-        const store = fileMintedStore({
+        const own = fileMintedStore({
             dir,
             provider,
             providerName: providerSpec(provider)?.label ?? provider,
             logger: input.logger,
         });
+        const store = input.lent?.(provider, own) ?? own;
         const variants = mintedVariants(provider) ?? [];
         const catalogs = new Map<string, MintedCatalog>(
             variants.map((variant) => [
@@ -106,6 +115,7 @@ export const createMintedSlice = (input: { readonly authRoot: string; readonly l
         const catalogOf = (variant: string): MintedCatalog => catalogs.get(variant) ?? fallback;
         const slice: MintedProviderSlice = {
             store,
+            own,
             login: LOGIN_DRIVERS[provider],
             catalogOf,
             catalog: {

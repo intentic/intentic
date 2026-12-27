@@ -6,7 +6,7 @@ import { profileEfforts, type ResolvedReasoning, templateArgsToSend } from "@int
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { isLocalModelServer } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import { LOCAL_FIRST_TOKEN_MS } from "../../../agent/run/decide/turn-timeouts.js";
-import { endpointConfigOf, mintsEndpointProvider } from "../../../endpoints/local-model.js";
+import { modelEndpoint, modelEndpoints } from "../../../endpoints/model-endpoints.js";
 import { opt } from "../../../opt.js";
 import { type ModelRoute, resolveRoute, type RouteDeps, routeSlug, routeUrl, type RouteWire } from "../../../agent/providers/routes/model-routes.js";
 import type { OpenCodeConfig } from "../opencode-config.js";
@@ -209,8 +209,7 @@ const entryOf = (route: ModelRoute, models: readonly Model[]): OpenCodeRouteEntr
 const catalogOf = async (services: RouteDeps, route: ModelRoute): Promise<readonly Model[]> => {
     const endpointId = endpointIdOf(route.provider);
     if (endpointId !== undefined) {
-        const capability = await services.capabilities.get(endpointId);
-        const config = capability === undefined ? undefined : endpointConfigOf(capability);
+        const config = (await modelEndpoint(services, endpointId))?.config;
         return config === undefined ? [] : (await services.endpointModels.models(endpointId, config)).models;
     }
     if (route.provider === "zai") {
@@ -227,8 +226,7 @@ const catalogOf = async (services: RouteDeps, route: ModelRoute): Promise<readon
 const candidates = async (services: RouteDeps): Promise<{ readonly provider: AgentProvider; readonly account?: string }[]> => {
     const translator: { provider: AgentProvider }[] = [{ provider: "codex" }, { provider: "kimi" }];
     const zai = (await services.minted.zai.store.credentials()).map((account) => ({ provider: "zai" as const, account: account.id }));
-    const cards = await services.capabilities.list();
-    const endpoints = cards.filter((card) => mintsEndpointProvider(card.kind)).map((card) => ({ provider: endpointProvider(card.id) }));
+    const endpoints = (await modelEndpoints(services)).map(({ id }) => ({ provider: endpointProvider(id) }));
     return [...translator, ...zai, ...endpoints];
 };
 

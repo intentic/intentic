@@ -47,6 +47,8 @@ import { openCodeRouteEntries } from "./runtimes/opencode/hosted/opencode-routes
 import { createOpenCodeAgent, createOpenCodeRunner } from "./runtimes/opencode/opencode-agent.js";
 import { claudeHeadroom, type ClaudeSlice, createClaudeSlice } from "./runtimes/claude/claude-provider.js";
 import { type CodexSlice, createCodexSlice } from "./runtimes/codex/codex-provider.js";
+import type { LentStore, LentStores } from "./runners/sign-ins/lent-stores.js";
+import { lent } from "./runners/sign-ins/parent-sign-ins.js";
 import { createCursorSlice, type CursorSlice } from "./runtimes/cursor/cursor-provider.js";
 import { createDevinSlice, type DevinSlice } from "./runtimes/devin/devin-provider.js";
 import { createGeminiSlice, type GeminiSlice } from "./runtimes/gemini/gemini-provider.js";
@@ -255,11 +257,19 @@ export interface Services
 }
 
 // The provider areas, each built by its own directory, and what they share: the translator, OpenCode, and quota headroom.
+// A store of sign-ins as this daemon's turns read it (runners/sign-ins/lent-stores.ts): its own, or its parent's on a runner.
+const lending =
+    (whole: () => Services) =>
+    <S extends LentStore, T extends LentStores[S]>(name: S, own: T): T =>
+        lent(name, own, () => whole().runnerParent.current?.signIns);
+
 const createProviderAreas = (config: Config, logger: Logger, authRoot: string, whole: () => Services) => {
     // Hoisted: the turn stream and the translator client both read and record into this same file.
     const accountUsage = fileAccountUsageStore(join(config.historyRoot, accountUsageDocument.path));
     const answers = fileAnswerWatch(join(config.historyRoot, providerAnswersDocument.path), logger);
-    const cliProxy = createCliProxyClient({
+    // On a runner every store of sign-ins below answers from its parent, which it enrolls with after this is built.
+    const lend = lending(whole);
+    const cliProxy = lend("translator", createCliProxyClient({
         managementUrl: cliProxyManagementUrl(config),
         managementKey: cliProxyManagementKey(),
         configPath: cliProxyConfigPath(config),
@@ -272,7 +282,7 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
         usageStore: accountUsage,
         answers,
         running: translatorRunning,
-    });
+    }));
     // OpenCode and the Gemini area reference each other; safe since the model read runs lazily, after returning.
     // oxlint-disable-next-line prefer-const -- The config closure reads this binding before assignment.
     let gemini!: GeminiSlice;
@@ -295,17 +305,17 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
                   },
               }),
     });
-    gemini = createGeminiSlice({ config, authRoot, cliProxy, geminiAgent: createOpenCodeAgent(createOpenCodeRunner(openCode), OPENCODE_GEMINI_PROVIDER) });
+    gemini = createGeminiSlice({ config, authRoot, cliProxy, lent: (own) => lend("gemini", own), geminiAgent: createOpenCodeAgent(createOpenCodeRunner(openCode), OPENCODE_GEMINI_PROVIDER) });
     const claude = createClaudeSlice({
         config,
         logger,
         authRoot,
         workspaceRoot: config.workspaceRoot,
     });
-    const cursor = createCursorSlice({ authRoot, logger });
+    const cursor = createCursorSlice({ authRoot, logger, lent: (own) => lend("cursor", own) });
     // The ACP pool serves Grok Build's turns, its model list and its usage, read when first asked as Devin's is.
     const grok = createGrokSlice({ cliProxy, authRoot, logger, acpConnections: () => whole().acpConnections, grokAgent: createOpenCodeAgent(createOpenCodeRunner(openCode)) });
-    const minted = createMintedSlice({ authRoot, logger });
+    const minted = createMintedSlice({ authRoot, logger, lent: (provider, own) => lend(provider, own) });
     // Every way 'what each account has left' can be polled. Where nothing is published (Cursor, Devin), the refusals on file are the whole measurement.
     const headroom = createHeadroomService({
         store: accountUsage,
@@ -321,7 +331,7 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
             ...createCodexSlice({ config, authRoot, translator: cliProxy }),
             ...cursor,
             // The ACP pool serves Devin's turns and its model list; built after these slices, so read when first asked.
-            ...createDevinSlice({ authRoot, logger, acpConnections: () => whole().acpConnections }),
+            ...createDevinSlice({ authRoot, logger, lent: (own) => lend("devin", own), acpConnections: () => whole().acpConnections }),
             ...grok,
             ...gemini,
             ...createKimiSlice({ cliProxy, authRoot, logger, acpConnections: () => whole().acpConnections }),
@@ -335,8 +345,8 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
 const providersSliceOf = (
     shared: ReturnType<typeof createProviderAreas>["shared"],
     deps: Pick<Parameters<typeof createProvidersSlice>[0], "historyRoot" | "conversations" | "whole" | "acpConnections">,
-): ProvidersSlice =>
-    createProvidersSlice({
+): ProvidersSlice => {
+    const slice = createProvidersSlice({
         ...shared,
         ...deps,
         providerModules: PROVIDER_MODULES,
@@ -347,6 +357,8 @@ const providersSliceOf = (
         // A wake needs the finished Services to build a capability context, and the only caller is a turn.
         wakeLocalModel: async (id) => wakeLocalModelServer(capabilityCtx(deps.whole()), id, LOCAL_MODEL_WAKE_MS),
     });
+    return { ...slice, endpointModels: lending(deps.whole)("endpointModels", slice.endpointModels) };
+};
 
 // Reaper keys to the same three facts as everything else: whose work, whether it's live, whether it's ours.
 const createReaper = ({

@@ -5804,7 +5804,7 @@
             "tipWslCard": "Eine Karte schlägt eine kleinere WSL-Größe vor",
             "unfitAreas": "Ihr Zugriff ist auf Ordner begrenzt, die ein Runner nicht abgrenzen kann",
             "unfitAreasShort": "{machine} kann diesen Ordner nicht isolieren",
-            "unfitCredentials": "Dieses Modell meldet sich nur von hier aus an; ein Claude Code-Modell kann dort laufen",
+            "unfitCredentials": "Dieses Modell kann sich dort nicht anmelden",
             "unfitCredentialsShort": "Dieses Modell läuft nur hier",
             "unfitPrivacy": "Der Datenschutzschild hält neue Sitzungen auf dieser Maschine",
             "unfitPrivacyShort": "Datenschutz hält diese Sitzung hier",

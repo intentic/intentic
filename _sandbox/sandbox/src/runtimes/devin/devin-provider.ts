@@ -1,5 +1,6 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { Logger } from "pino";
@@ -15,7 +16,7 @@ import { type DevinAccountDeps, devinAccountDoor } from "./accounts/devin-accoun
 import { type DevinStore, fileDevinStore, liveDevinAccounts, readDevinCredentials, type StoredDevinAccount } from "./accounts/devin-credentials.js";
 import type { ServiceabilityDeps } from "../../usage/serviceability/serviceability.js";
 import { notePlaced, unnamedPlacement } from "../../agent/providers/accounts/placement.js";
-import { DEVIN_CLI_MISSING, devinAgentId, devinCli, devinLaunch } from "./devin-cli.js";
+import { DEVIN_CLI_MISSING, devinAgentId, devinCli, devinLaunch, ensureDevinCli } from "./devin-cli.js";
 import { createDevinCatalog, DEVIN_OWN_PICK, type DevinCatalog } from "./models/devin-catalog.js";
 
 // Everything Devin contributes to the daemon, listed in runtimes/runtime-table.ts. Devin's own CLI is the agent: the
@@ -41,8 +42,11 @@ export const createDevinSlice = (input: {
     readonly authRoot: string;
     readonly logger: Logger;
     readonly acpConnections: () => AcpConnections;
+    // The store as this daemon's turns read it: its own, or on a runner its parent's (runners/sign-ins/lent-stores.ts).
+    readonly lent?: (own: DevinStore) => DevinStore;
 }): DevinSlice => {
-    const devinStore = fileDevinStore(join(input.authRoot, "devin"), input.logger);
+    const own = fileDevinStore(join(input.authRoot, "devin"), input.logger);
+    const devinStore = input.lent?.(own) ?? own;
     const devinSessionsDir = join(input.authRoot, "devin", "sessions");
     return {
         devinStore,
@@ -62,7 +66,7 @@ type DevinReadiness =
 
 // One answer to whether Devin can serve a turn, read by both the turn's refusal and the health probe's tooltip, in the
 // order that names the right fix: no account (connect), every key refused (connect again), no CLI (rebuild).
-const devinReadiness = async (store: DevinStore): Promise<DevinReadiness> => {
+const devinReadiness = async (store: DevinStore, program: () => Promise<string | undefined> = devinCli): Promise<DevinReadiness> => {
     const accounts = await store.credentials();
     if (accounts.length === 0) {
         return { ok: false, code: "subscription-required", detail: "Connect your Devin account in Sandbox ▸ Models to run Devin." };
@@ -70,8 +74,12 @@ const devinReadiness = async (store: DevinStore): Promise<DevinReadiness> => {
     if (!accounts.some((account) => account.refusedAt === undefined)) {
         return { ok: false, detail: "Devin no longer accepts this sandbox's sign-in. Connect your Devin account again in Sandbox ▸ Models." };
     }
-    const binary = await devinCli();
-    return binary === undefined ? { ok: false, detail: DEVIN_CLI_MISSING } : { ok: true, binary };
+    try {
+        const binary = await program();
+        return binary === undefined ? { ok: false, detail: DEVIN_CLI_MISSING } : { ok: true, binary };
+    } catch (error) {
+        return { ok: false, detail: `${DEVIN_CLI_MISSING} (${errorMessage(error)})` };
+    }
 };
 
 // A turn the CLI refused as signed out: the key is dead (revoked, or the account gone), so the row is marked for a new
@@ -79,10 +87,7 @@ const devinReadiness = async (store: DevinStore): Promise<DevinReadiness> => {
 async function* refusedSignIn(store: DevinStore, accountId: string, events: AsyncIterable<AgentEvent>): AsyncGenerator<AgentEvent> {
     for await (const event of events) {
         if (event.kind === "error" && event.code === "acp-auth-required") {
-            const stored = await store.read(accountId);
-            if (stored !== undefined) {
-                await store.write({ ...stored, refusedAt: Date.now() });
-            }
+            await store.refused(accountId);
             yield { kind: "error", message: "Devin no longer accepts this account's sign-in. Connect it again in Sandbox ▸ Models.", own: true };
             continue;
         }
@@ -112,7 +117,9 @@ const devinAccountOf = async (services: DevinPlanDeps, input: RoutedAgentTurn, s
 };
 
 export const planDevinTurn = doorServed<DevinPlanDeps, ContainerCredential>(async (services, input, context) => {
-    const readiness = await devinReadiness(services.devinStore);
+    // The program comes down with the first turn that has an account and no program: Connect installs it beside the accounts
+    // it signs in, and a runner's accounts were signed in at its parent.
+    const readiness = await devinReadiness(services.devinStore, ensureDevinCli);
     if (!readiness.ok) {
         return { ok: false, ...opt("code", readiness.code), message: readiness.detail };
     }

@@ -62,8 +62,8 @@ test("a turn naming its default loop is spelled as one naming none", () => {
     expect(canonicalHarness("cursor", "claude-code")).toBe("native");
 });
 
-// Only Claude Code turns travel to a runner unasked (runner-scheduler.ts credentialsTravel), and a runner built before the
-// enum widened knows just `native` and `claude-code`: every such turn must be spelled in those.
+// A runner on an older build is sent Claude Code turns alone (the daemon's runners/sign-ins/reach.ts), and one built before
+// the enum widened knows just `native` and `claude-code`: every such turn must be spelled in those.
 test("every Claude Code turn is spelled in the two values every runner build knows", () => {
     const strange = PAIRS.filter(({ provider, harness }) => capabilitiesOf(provider, harness).runtime === "claude-code")
         .map(({ provider, harness }) => canonicalHarness(provider, harness))

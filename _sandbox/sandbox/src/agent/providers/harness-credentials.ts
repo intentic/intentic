@@ -261,7 +261,8 @@ export const resolveHarnessCredentials = async (
     services: HarnessCredentialDeps,
     input: { readonly agent: AgentProvider | undefined; readonly account?: string; readonly model?: string },
 ): Promise<HarnessCredentialsResult> => {
-    // A runner resolves via its parent first, falling back to its own accounts if the parent is unreachable.
+    // A runner resolves via its parent first, falling back to an account of its own if the parent is unreachable. One with
+    // none says that, never that no account is connected: the accounts are its parent's.
     const parent = services.runnerParent.current;
     if (parent !== undefined) {
         try {
@@ -272,6 +273,10 @@ export const resolveHarnessCredentials = async (
             });
         } catch (error) {
             services.logger.warn({ err: error }, "runner: the parent's credential door is unreachable — falling back to this runner's own accounts");
+            const { claudeCodeOauthToken, anthropicApiKey } = services.config;
+            if ((input.agent ?? "claude") === "claude" && claudeCodeOauthToken === "" && anthropicApiKey === "" && (await services.claudeStore.list()).length === 0) {
+                return { ok: false, message: "This runner could not reach the sandbox it works for, which holds its Claude accounts. Send again once it is back." };
+            }
         }
     }
     // An endpoint, a minted key or the translator: a route on the Claude Code loop (routes/model-routes.ts).

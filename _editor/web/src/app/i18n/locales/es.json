@@ -5804,7 +5804,7 @@
             "tipWslCard": "Una tarjeta propone un tamaño de WSL menor",
             "unfitAreas": "Tu acceso se limita a carpetas que un runner no puede aislar",
             "unfitAreasShort": "{machine} no puede aislar esta carpeta",
-            "unfitCredentials": "Este modelo solo inicia sesión desde aquí; un modelo de Claude Code sí puede ejecutarse allí",
+            "unfitCredentials": "Este modelo no puede iniciar sesión allí",
             "unfitCredentialsShort": "Este modelo solo funciona aquí",
             "unfitPrivacy": "El escudo de privacidad mantiene las sesiones nuevas en esta máquina",
             "unfitPrivacyShort": "La privacidad mantiene esta sesión aquí",

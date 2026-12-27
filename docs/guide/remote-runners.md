@@ -19,7 +19,8 @@ remote-run -- pnpm test
 ## Good to know
 
 - The first message fixes where a conversation runs. **Move here** brings it back with its work.
-- Only models that run through Claude Code can run on a runner. A new conversation on any other model, such as Gemini, runs in your sandbox instead and says so.
+- Every model you connected runs on a runner, on your sandbox's sign-in. A runner on an older version has to be updated first.
+- Grok on OpenCode, Grok Build, Kimi CLI, Pi and agents you installed yourself are the exceptions: their own program keeps the sign-in. A new conversation on one of them runs in your sandbox instead and says so.
 - Your sandbox keeps the transcript, the cards and the agent's copy of the files. You review and land there.
 - A runner gets none of your stored secrets or connections, only what its model needs.
 - A runner connects out to your sandbox, so it works behind a home router.

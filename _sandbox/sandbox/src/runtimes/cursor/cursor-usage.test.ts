@@ -26,6 +26,7 @@ const deps = (): CursorPlacementDeps => {
         }),
         providerAccounts: async (provider) => (provider === `cursor` ? accounts.map(({ id }): OauthAccount => ({ id, label: id, connectedAt: 0 })) : []),
         logger: pino({ level: `silent` }),
+        runnerParent: {},
     });
 };
 

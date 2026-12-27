@@ -56,6 +56,7 @@ import { runnerFleetRawRoutes } from "./runners/fleet/runner-fleet.routes.js";
 import { runnerSubagentsRawRoutes } from "./runners/fleet/runner-subagents.routes.js";
 import { runnerCredentialRawRoutes } from "./runners/runner-credentials.routes.js";
 import { runnerGitRawRoutes } from "./runners/runner-git.routes.js";
+import { runnerSignInRawRoutes } from "./runners/sign-ins/sign-ins.routes.js";
 import { s2sCallsRawRoutes } from "./s2s/calls/calls.routes.js";
 import { s2sDirectoryRawRoutes } from "./s2s/directory/directory.routes.js";
 import { s2sIdentityRawRoutes } from "./s2s/identity/identity.routes.js";
@@ -126,6 +127,7 @@ export const appRawRoutes = (services: Services) =>
         runnerSubagentsRawRoutes(services),
         runnerCredentialRawRoutes(services),
         runnerGitRawRoutes(services),
+        runnerSignInRawRoutes(services),
         s2sCallsRawRoutes(services),
         s2sDirectoryRawRoutes(services),
         s2sIdentityRawRoutes(services),

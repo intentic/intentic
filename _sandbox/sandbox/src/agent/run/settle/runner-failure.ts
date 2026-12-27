@@ -1,7 +1,7 @@
 import { opt } from "../../../opt.js";
 import type { Services } from "../../../composition.js";
 import { lastLentToRunner } from "../../../runners/ownership/account-holds.js";
-import { credentialsTravel } from "../../../runners/runner-scheduler.js";
+import { signInLends } from "../../../runners/sign-ins/reach.js";
 import type { ErrorFrame } from "../frames/classify-failure.js";
 import { classified, type FailedTurn, unbooked } from "../frames/failed-turn.js";
 
@@ -32,9 +32,9 @@ export const runnerFailure = async (services: Services, runner: string, frame: E
     const { input, provider } = turn;
     const account = frame.account ?? turn.account;
     const lent = account === undefined ? undefined : lastLentToRunner(runner, account);
-    // On a sign-in of the runner's own: a loop whose credential does not travel, or a Claude account this sandbox never
-    // lent it, which it falls back to when the credential door is out of its reach.
-    const itsOwn = !credentialsTravel(provider, input.harness) || (provider === "claude" && account !== undefined && lent === undefined);
+    // On a sign-in of the runner's own: one this sandbox cannot lend, or a Claude account it never lent it, which the
+    // runner falls back to when the credential door is out of its reach.
+    const itsOwn = !signInLends(provider, input.harness) || (provider === "claude" && account !== undefined && lent === undefined);
     if (itsOwn || !failedThere(frame)) {
         return unbooked(frame);
     }

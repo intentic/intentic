@@ -240,6 +240,9 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         // Not a runner, as a sandbox is until runner mode names its parent: its own words start its own turns
         // (runners/ownership/wake.ts), and no turn mirrors a parent's.
         runnerParent: {},
+        // So its sign-ins and model endpoints are its own (runners/sign-ins/).
+        parentModels: { baseUrlFor: async () => undefined, route: async () => new Response(null, { status: 404 }) },
+        parentEndpoints: async () => [],
         // The schema's own defaults, which is what an unwritten settings file reads as.
         sandboxSettings: { ...memorySettingsStore(), ...sandboxSettings },
         // The owner's guardrails as Secure with nothing set: what every gate asked, and every turn was told, before they

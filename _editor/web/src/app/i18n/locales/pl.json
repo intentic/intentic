@@ -5804,7 +5804,7 @@
             "tipWslCard": "Karta proponuje mniejszy rozmiar WSL",
             "unfitAreas": "Twój dostęp jest ograniczony do folderów, których runner nie potrafi odgrodzić",
             "unfitAreasShort": "{machine} nie może odizolować tego folderu",
-            "unfitCredentials": "Ten model loguje się tylko stąd; model Claude Code może działać tam",
+            "unfitCredentials": "Ten model nie może się tam zalogować",
             "unfitCredentialsShort": "Ten model działa tylko tutaj",
             "unfitPrivacy": "Tarcza prywatności zatrzymuje nowe sesje na tej maszynie",
             "unfitPrivacyShort": "Prywatność pozostawia tę sesję tutaj",

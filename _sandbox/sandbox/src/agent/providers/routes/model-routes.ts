@@ -16,7 +16,7 @@ import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import { anthropicSignIn, parseHeaders, unversionedBase, versionedBase } from "../../../endpoints/endpoint-config.js";
 import { endpointModelId } from "../../../endpoints/endpoint-translator.js";
-import { endpointConfigOf } from "../../../endpoints/local-model.js";
+import { type ModelEndpoint, modelEndpoint, type ModelEndpointDeps } from "../../../endpoints/model-endpoints.js";
 import type { TurnAllowance } from "../harness-credentials.js";
 import { fleetCapacityOf, type ServiceabilityDeps } from "../../../usage/serviceability/serviceability.js";
 import { unnamedPlacement } from "../accounts/placement.js";
@@ -81,6 +81,7 @@ export type RouteDeps = Pick<
     Services,
     "capabilities" | "cliProxy" | "config" | "endpointModels" | "minted" | "providerCatalogs" | "translatorGateway" | "wakeLocalModel"
 > &
+    Partial<Pick<Services, "parentEndpoints" | "parentModels">> &
     ServiceabilityDeps;
 
 export interface RouteInput {
@@ -301,27 +302,21 @@ export const TRIAL_ENDED: RouteRefusal & { readonly code: "trial-unavailable" } 
     message: "The free trial has ended. Connect your own AI plan in Sandbox ▸ Models to keep going.",
 };
 
-// Idle-unload may have stopped this server, and the model catalog asks the server itself, so it has to be up before
-// that question is worth asking. A wake that fails changes nothing: the empty catalog then reports it as not serving.
-// Through Services rather than by calling the handler, which would pull agent/providers into the capability graph.
-const wakeIfLocalModel = async (services: Pick<Services, "wakeLocalModel">, kind: string, id: string): Promise<void> => {
-    if (kind !== "localmodel") {
-        return;
-    }
-    await services.wakeLocalModel(id);
-};
+/** Where the translator itself is reached for what it re-serves without a subscription (an endpoint): here, or a runner's parent's. */
+export const translatorBase = async (services: Pick<Services, "config"> & Partial<Pick<Services, "parentModels">>): Promise<string> =>
+    (await services.parentModels?.baseUrlFor("translator")) ?? services.config.translator.url;
 
 // How a loop reaches an endpoint the owner configured: in its own protocol where the loop speaks it, else through the
 // translator's entry for it (endpoint-translator.ts), which re-serves an OpenAI-compatible endpoint on Anthropic
 // Messages and Responses and keeps the owner's key out of the loop's environment.
-const endpointReach = (
-    services: Pick<Services, "config">,
+const endpointReach = async (
+    services: Pick<Services, "config"> & Partial<Pick<Services, "parentModels">>,
     provider: AgentProvider,
     id: string,
     loop: AgentLoop,
     config: EndpointConfig,
     resolved: string,
-): Pick<ModelRoute, "wire" | "via" | "endpoint" | "model"> | RouteRefusal => {
+): Promise<Pick<ModelRoute, "wire" | "via" | "endpoint" | "model"> | RouteRefusal> => {
     const token = config.apiKey ?? "";
     // OpenCode drives either protocol straight at the endpoint, its own key and headers included.
     if (loop === "opencode") {
@@ -356,16 +351,16 @@ const endpointReach = (
     return {
         wire: loop === "claude-code" ? "anthropic-messages" : "openai-responses",
         via: "translator",
-        endpoint: { base: services.config.translator.url, path: loop === "claude-code" ? "" : "/v1", token: services.config.translator.token },
+        endpoint: { base: await translatorBase(services), path: loop === "claude-code" ? "" : "/v1", token: services.config.translator.token },
         model: endpointModelId(id, resolved),
     };
 };
 
 // Nothing published usually means weights are still downloading or loading, not misconfigured.
-const notServing = (id: string, kind: string, config: EndpointConfig): RouteRefusal => ({
+const notServing = ({ id, config, managed }: ModelEndpoint): RouteRefusal => ({
     ok: false,
     message:
-        kind === "localmodel"
+        managed
             ? `${id} isn't serving yet, its model may still be downloading or loading. Check its card on the Connections page.`
             : `${id} has published no models, check the server is running at ${config.baseUrl} and has a model loaded.`,
 });
@@ -374,10 +369,10 @@ const resolveEndpointRoute = async (services: RouteDeps, provider: AgentProvider
     if (id === TRIAL_ENDPOINT_ID) {
         return TRIAL_ENDED;
     }
-    const capability = await services.capabilities.get(id);
-    // A localmodel capability resolves here too, as its loopback endpoint; id is `endpoint/<id>` either way.
-    const config = capability === undefined ? undefined : endpointConfigOf(capability);
-    if (capability === undefined || config === undefined) {
+    // A local model resolves here too, as its loopback endpoint; id is `endpoint/<id>` either way.
+    const found = await modelEndpoint(services, id);
+    const config = found?.config;
+    if (found === undefined || config === undefined) {
         return { ok: false, message: `Unknown model endpoint "${id}", add it as an Endpoint capability first.` };
     }
     // Before the catalog read: no read can make an Anthropic endpoint speak Responses.
@@ -387,13 +382,18 @@ const resolveEndpointRoute = async (services: RouteDeps, provider: AgentProvider
             message: `Codex speaks only OpenAI's Responses API, and ${id} speaks Anthropic's, which nothing here translates for it. Run ${id} on Claude Code or OpenCode instead.`,
         };
     }
-    await wakeIfLocalModel(services, capability.kind, id);
+    // Idle-unload may have stopped this server, and the model catalog asks the server itself, so it has to be up before that
+    // question is worth asking. A wake that fails changes nothing: the empty catalog then reports it as not serving.
+    // Through Services rather than by calling the handler, which would pull agent/providers into the capability graph.
+    if (found.managed) {
+        await services.wakeLocalModel(id);
+    }
     const catalog = await services.endpointModels.models(id, config);
     if (catalog.models.length === 0) {
-        return notServing(id, capability.kind, config);
+        return notServing(found);
     }
     const resolved = routedModel(catalog, pick);
-    const reach = endpointReach(services, provider, id, loop, config, resolved);
+    const reach = await endpointReach(services, provider, id, loop, config, resolved);
     if ("ok" in reach) {
         return reach;
     }
@@ -439,16 +439,15 @@ export type RouteReadiness = { readonly ready: true } | { readonly ready: false;
 
 const readinessOf = (result: RouteRefusal | undefined): RouteReadiness => (result === undefined ? { ready: true } : { ready: false, detail: result.message });
 
-const endpointReadiness = async (services: Pick<Services, "capabilities" | "config">, provider: AgentProvider, id: string, loop: AgentLoop): Promise<RouteReadiness> => {
-    const capability = await services.capabilities.get(id);
-    const config = capability === undefined ? undefined : endpointConfigOf(capability);
+const endpointReadiness = async (services: ModelEndpointDeps & Pick<Services, "config">, provider: AgentProvider, id: string, loop: AgentLoop): Promise<RouteReadiness> => {
+    const config = (await modelEndpoint(services, id))?.config;
     if (config === undefined) {
         return { ready: false, detail: `Unknown model endpoint "${id}", add it as an Endpoint capability first.` };
     }
     if (loop === "codex" && config.protocol === "anthropic") {
         return { ready: false, detail: `Codex speaks only OpenAI's Responses API, and ${id} speaks Anthropic's. Run it on Claude Code or OpenCode instead.` };
     }
-    const reach = endpointReach(services, provider, id, loop, config, "");
+    const reach = await endpointReach(services, provider, id, loop, config, "");
     return "ok" in reach ? readinessOf(reach) : { ready: true };
 };
 
@@ -466,7 +465,7 @@ const mintedReadiness = async (services: Pick<Services, "minted">, provider: Min
 };
 
 export const routeReadiness = async (
-    services: Pick<Services, "capabilities" | "cliProxy" | "config" | "minted">,
+    services: ModelEndpointDeps & Pick<Services, "cliProxy" | "config" | "minted">,
     provider: AgentProvider,
     loop: AgentLoop,
 ): Promise<RouteReadiness> => {

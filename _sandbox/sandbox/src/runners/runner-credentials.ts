@@ -5,6 +5,7 @@ import {
     RunnerCredentialSchema,
     runnerCredentialRefreshUrl,
     runnerCredentialsUrl,
+    runnerModelsUrl,
     runnerTranslatorUrl,
 } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { HarnessCredentialsResult } from "../agent/providers/harness-credentials.js";
@@ -15,6 +16,7 @@ import type { Said, Unsaid } from "../seams/turn-starter.js";
 import type { RunnerIdentity } from "./runner-identity.js";
 import type { ParentSubagentCall } from "./fleet/parent-subagents.js";
 import type { ParentFleetCall } from "./fleet/parent-fleet.js";
+import type { ParentSignIns } from "./sign-ins/parent-sign-ins.js";
 
 // The runner's side of the credential doors: a dispatched turn asks the origin sandbox for its credential per turn over
 // HTTPS, translated back into the same shape local resolution produces. A Claude account's token rotates at the parent:
@@ -29,6 +31,8 @@ export interface ParentCredentials {
     readonly resolve: (input: { readonly agent?: string; readonly account?: string; readonly model?: string }) => Promise<HarnessCredentialsResult>;
     // The parent's Claude accounts this runner's turns spend (agent/providers/claude/claude-relay.ts).
     readonly claude?: BorrowedClaude;
+    // Every other sign-in of the parent's, which this daemon's stores and loops read in place of its own (runners/sign-ins/).
+    readonly signIns?: ParentSignIns;
     // Hands a wake for one of the parent's conversations to the parent (runners/ownership/wake.ts); undefined keeps it here.
     readonly wake?: (said: Said) => Promise<MessageReceipt | Unsaid | undefined>;
     // Asks the parent's fleet a read, or has it do a write, one of its conversations' turns made here (runners/fleet/parent-fleet.ts).
@@ -89,20 +93,22 @@ export const parentCredentialSource = (identity: RunnerIdentity, logger: { warn:
                         ok: true,
                         credentials: {
                             endpoint: {
-                                baseUrl: runnerTranslatorUrl(identity.parentUrl),
+                                // A parent that names no provider is from before the models door.
+                                baseUrl: answer.provider === undefined ? runnerTranslatorUrl(identity.parentUrl) : runnerModelsUrl(identity.parentUrl, `translator:${answer.provider}`),
                                 authToken: identity.token,
                                 model: answer.model,
                                 ...opt("contextWindow", answer.contextWindow),
                             },
                         },
                     };
-                case "endpoint":
-                    return {
-                        ok: true,
-                        credentials: {
-                            endpoint: { baseUrl: answer.baseUrl, authToken: answer.authToken, model: answer.model, ...opt("contextWindow", answer.contextWindow) },
-                        },
-                    };
+                case "endpoint": {
+                    // An endpoint of the parent's owner through the parent, as every other loop here reaches it.
+                    const reach =
+                        answer.source === undefined
+                            ? { baseUrl: answer.baseUrl, authToken: answer.authToken }
+                            : { baseUrl: runnerModelsUrl(identity.parentUrl, answer.source), authToken: identity.token };
+                    return { ok: true, credentials: { endpoint: { ...reach, model: answer.model, ...opt("contextWindow", answer.contextWindow) } } };
+                }
             }
         },
     };

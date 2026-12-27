@@ -39,7 +39,7 @@ import { cutShort, notePlaced as noteTurnPlaced, pickAccount, type PlanAccount, 
    was rejected because a safeguard written twice drifts: the next fix would again reach only some. */
 
 /** What a placement reads: the verdicts, and, where given, what the fan-out planner projects from. */
-export type PlaceDeps = ServiceabilityDeps & Partial<PlannerDeps>;
+export type PlaceDeps = ServiceabilityDeps & Partial<PlannerDeps> & Partial<Pick<Services, "runnerParent">>;
 
 /** What `placementFor` reads beyond a placement: the catalogs a turn naming no model resolves its default from. */
 export type PlacementDeps = PlaceDeps & Pick<Services, "providerCatalogs">;
@@ -153,6 +153,15 @@ export const unnamedPlacement = async <T extends { readonly id: string }>(
         return accounts[0];
     }
     try {
+        // On a runner the accounts are its parent's, and so is all that is known of them.
+        const parent = await services.runnerParent?.current?.signIns?.call({
+            store: "placement",
+            call: "unnamed",
+            args: [provider, accounts.map(({ id }) => id), model ?? null, placing?.conversationId ?? null],
+        });
+        if (parent?.lends === true) {
+            return accounts.find((account) => account.id === parent.value) ?? accounts[0];
+        }
         const rows = (await judgedAccounts(services, provider, modelRef(model))).filter((row) => accounts.some((account) => account.id === row.id));
         const picked = await unnamedAmong(services, provider, rows, model, placing);
         return accounts.find((account) => account.id === picked?.id) ?? accounts[0];

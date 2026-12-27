@@ -303,9 +303,11 @@ describe("placing a child on the fleet", () => {
         ["the machine the caller named over a roomier one", [rig, roomier], { on: "rig" }, "rig"],
         ["this sandbox when every machine is full", [{ ...rig, inFlight: 6 }], {}, undefined],
         ["this sandbox when `here` is asked for", [rig], { on: "here" }, undefined],
-        // Only Claude Code's own credentials travel: a child sent elsewhere without them dies on its first request.
-        ["this sandbox when its runtime signs in from the machine it runs on", [rig], { provider: "codex" }, undefined],
-        ["a runner under the claude-code harness, whose sign-in travels", [rig], { provider: "codex", harness: "claude-code" }, "rig"],
+        // A runner's sign-ins are this sandbox's (runners/sign-ins/reach.ts), whichever loop reads them.
+        ["a runner on its provider's own loop", [rig], { provider: "codex" }, "rig"],
+        ["this sandbox when the only runner's build cannot use its sign-in", [{ ...rig, older: true }], { provider: "codex" }, undefined],
+        ["the runner whose build can, over a roomier one whose cannot", [rig, { ...roomier, older: true }], { provider: "codex" }, "rig"],
+        ["a runner on any build under the claude-code harness", [{ ...rig, older: true }], { provider: "codex", harness: "claude-code" }, "rig"],
     ])("sends it to %s", async (_where, fleet, spec, runner) => {
         const turns: TurnInput[] = [];
         await settled(await spawned(daemon(runtime(turns), {}, spawnServices({}, fleet, actors)), { prompt: "go", ...SONNET, ...spec }));
@@ -320,8 +322,12 @@ describe("placing a child on the fleet", () => {
     });
 
     // 2026-10-28: a Codex and a Devin child named onto a runner failed there asking to "connect" accounts that were connected.
-    it("refuses a machine named for a runtime whose sign-in stays here", async () => {
-        expect(await spawnChild(daemon(runtime(), {}, spawnServices({}, [rig], actors)), parent, { prompt: "go", ...CURSOR, on: "rig" })).toMatchObject({ ok: false });
+    it("refuses a machine named for a sign-in its build cannot use, and takes it on one that can", async () => {
+        const on = (fleet: Parameters<typeof spawnServices>[1]) => spawnChild(daemon(runtime(), {}, spawnServices({}, fleet, actors)), parent, { prompt: "go", ...CURSOR, on: "rig" });
+        expect(await on([{ ...rig, older: true }])).toMatchObject({ ok: false, message: expect.stringContaining("older build") });
+        const child = await on([rig]);
+        expect(child).toMatchObject({ ok: true });
+        await settled(child.ok ? child.id : "");
     });
 });
 

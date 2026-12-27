@@ -19,7 +19,7 @@ import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 
 /* How a Devin turn is planned: which account serves, which model the session is put on, and what a dead key says. */
 
-jest.doMock("./devin-cli.js", () => ({ ...devinCliOriginal, devinCli: async () => "/opt/devin/bin/devin" }));
+jest.doMock("./devin-cli.js", () => ({ ...devinCliOriginal, devinCli: async () => "/opt/devin/bin/devin", ensureDevinCli: async () => "/opt/devin/bin/devin" }));
 const { planDevinTurn } = await import("./devin-provider.js");
 
 const ROOT = "/nowhere/devin-plan";
@@ -58,6 +58,9 @@ const harness = (accounts: StoredDevinAccount[], replies: AgentEvent[] = [{ kind
         devinStore: unstubbed("devinStore", {
             credentials: async () => accounts,
             read: async (id: string) => accounts.find((entry) => entry.id === id),
+            refused: async (id: string) => {
+                written.push(...accounts.filter((entry) => entry.id === id).map((entry) => ({ ...entry, refusedAt: Date.now() })));
+            },
             write: async (stored: StoredDevinAccount) => {
                 written.push(stored);
             },

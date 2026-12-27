@@ -161,8 +161,8 @@ export async function* streamAgent(services: Services, sent: ConversationTurn, s
 
 // The runner a conversation runs on: the first request picks it, where its model can run there (runner-fit.ts), and later
 // turns follow the registry.
-const runnerOf = (existing: PersistedAgent | undefined, input: RoutedTurn): string | undefined =>
-    existing === undefined ? openingRunner(input) : worktreeOf(existing)?.runner;
+const runnerOf = (services: Services, existing: PersistedAgent | undefined, input: RoutedTurn): string | undefined =>
+    existing === undefined ? openingRunner(services, input) : worktreeOf(existing)?.runner;
 
 // A runner is isolated by construction, and so is a conversation that opens here in one's place; otherwise a fresh
 // conversation takes the request's placement and later turns follow the registry. The role no longer chooses: every
@@ -279,8 +279,8 @@ async function* runConversationTurn(
         yield* endedOn({ kind: "error", message: unpairedRunner(asked), own: true });
         return;
     }
-    const runner = runnerOf(existing, input);
-    const unfit = runner === undefined ? undefined : unfitForRunner(input, runner);
+    const runner = runnerOf(services, existing, input);
+    const unfit = runner === undefined ? undefined : unfitForRunner(services, input, runner);
     if (unfit !== undefined) {
         yield* endedOn({ kind: "error", message: unfit, own: true });
         return;
@@ -349,7 +349,7 @@ async function* runConversationTurn(
         input.unattended === true,
     );
     // Said on the first turn alone: the window that sent it names the runner it had picked on every later one too.
-    const openedHere = runner === undefined && (existing?.totals.turns ?? 0) === 0 ? openedHereNotice(input) : undefined;
+    const openedHere = runner === undefined && (existing?.totals.turns ?? 0) === 0 ? openedHereNotice(services, input) : undefined;
     if (openedHere !== undefined) {
         yield openedHere;
     }

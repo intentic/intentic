@@ -13,6 +13,7 @@ export const devinSliceFake = () =>
             clear: async () => {},
             list: async () => [],
             credentials: async () => [],
+            refused: async () => {},
             logger: createLogger(testConfig),
         },
         devinModels: { models: async () => ({ models: [{ id: "default", label: "Devin's default" }], default: "default" }), forget: () => {} },

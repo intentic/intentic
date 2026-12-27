@@ -44,6 +44,8 @@ export interface DevinStore {
     readonly list: () => Promise<OauthAccount[]>;
     // Stored accounts with keys included; only the turn path and catalog call this, list() cannot leak one.
     readonly credentials: () => Promise<StoredDevinAccount[]>;
+    // A turn on this account's key was refused as signed out: the row says so until it is signed in again.
+    readonly refused: (id: string) => Promise<void>;
     readonly logger: Logger;
 }
 
@@ -62,6 +64,12 @@ export const fileDevinStore = (dir: string, logger: Logger): DevinStore => {
         clear: files.remove,
         list: async () => (await files.list()).map(toAccount),
         credentials: files.list,
+        refused: async (id) => {
+            const stored = await files.read(id);
+            if (stored !== undefined) {
+                await files.write({ ...stored, refusedAt: Date.now() });
+            }
+        },
     };
 };
 

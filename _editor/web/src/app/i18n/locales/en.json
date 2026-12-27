@@ -5804,7 +5804,7 @@
             "tipWslCard": "A card proposes a smaller WSL size",
             "unfitAreas": "Your access is limited to folders a runner can't fence off",
             "unfitAreasShort": "{machine} can’t isolate this folder",
-            "unfitCredentials": "This model signs in from here only; a Claude Code model can run there",
+            "unfitCredentials": "This model can't sign in there",
             "unfitCredentialsShort": "This model only runs here",
             "unfitPrivacy": "The privacy shield keeps new sessions on this machine",
             "unfitPrivacyShort": "Privacy keeps this session here",

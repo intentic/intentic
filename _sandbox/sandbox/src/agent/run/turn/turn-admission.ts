@@ -132,7 +132,7 @@ const openingOf = async (services: Services, turn: Turn): Promise<BeginTurn | Un
     if (asked !== undefined && !(await services.runners.enrolled(asked))) {
         return { invalid: unpairedRunner(asked) };
     }
-    return conversationIdentity(routed, turn.conversationId, { isolated: asked !== undefined || routed.isolated === true, runner: openingRunner(routed) });
+    return conversationIdentity(routed, turn.conversationId, { isolated: asked !== undefined || routed.isolated === true, runner: openingRunner(services, routed) });
 };
 
 // Whether the live turn takes words now: not being stopped, and not parked on a card, whose answer comes first.

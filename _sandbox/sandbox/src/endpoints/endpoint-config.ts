@@ -18,6 +18,13 @@ export const versionedBase = (baseUrl: string): string => {
     return VERSIONED_PATH.test(base) ? base : `${base}/v1`;
 };
 
+/** An endpoint's address split where its version path starts, so a relay can stand in for the root and keep the path. */
+export const endpointAddress = (config: Pick<EndpointConfig, "baseUrl">): { readonly root: string; readonly version: string } => {
+    const url = trimmed(config.baseUrl);
+    const version = VERSIONED_PATH.exec(url)?.[0] ?? "";
+    return { root: url.slice(0, url.length - version.length), version };
+};
+
 // API root without it, what ANTHROPIC_BASE_URL wants, since the harness appends /v1/messages itself.
 export const unversionedBase = (baseUrl: string): string => trimmed(baseUrl).replace(VERSION_SUFFIX, "");
 

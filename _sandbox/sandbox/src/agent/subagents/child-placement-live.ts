@@ -14,7 +14,7 @@ import {
 import { ANY_SESSION, fleetMachine, type PendingWork, readHere, readRunners } from "../../runners/fleet-advice.js";
 import { lackingRunners, parentNixPackages } from "../../environment/nix/nix-runner-gap.js";
 import { freshRunnerSummaries } from "../../runners/runner-peer.js";
-import { credentialsTravel } from "../../runners/runner-scheduler.js";
+import { signInLends, unreachedOn } from "../../runners/sign-ins/reach.js";
 import type { ChildSpawnSpec } from "./children.js";
 import { childRouting } from "./child-spec.js";
 import { sizeChild } from "../models/subagent-sizing.js";
@@ -68,10 +68,12 @@ const shieldHoldsHere = async (services: Pick<Services, "privacyShield">, provid
 
 const askOf = async (services: Services, spec: ChildSpawnSpec): Promise<ChildPlacementAsk> => {
     const { provider, harness } = childRouting(spec);
+    const enrolled = await services.runners.list();
     return {
         on: spec.on,
         providerLabel: providerLabel(provider),
-        travels: credentialsTravel(provider, harness),
+        travels: signInLends(provider, harness),
+        older: new Set(enrolled.flatMap(({ id }) => (unreachedOn(services, id, { agent: provider, harness }) === "older" ? [id] : []))),
         claudeCodeLoop: loopsOf(provider).includes("claude-code"),
         shieldHolds: await shieldHoldsHere(services, provider),
     };
@@ -86,8 +88,8 @@ const childFleet = async (services: Services, ask: ChildPlacementAsk, runners: r
     const pending = pendingWork(services, Date.now());
     // Here as the turn door would find it for this child, not by free memory alone (fleet-advice.ts heldForAgents).
     const [here, readings] = await Promise.all([readHere(services, pending, true), readRunners(services, { refresh: false, pending })]);
-    // The shield and the credential were judged above, for the child as a whole.
-    return { here, machines: readings.map((reading) => fleetMachine(reading, ANY_SESSION)) };
+    // The shield and the sign-in were judged above, for the child as a whole; a runner whose build cannot use it is no machine for it.
+    return { here, machines: readings.flatMap((reading) => (ask.older?.has(reading.id) === true ? [] : [fleetMachine(reading, ANY_SESSION)])) };
 };
 
 // The runners known to lack what this sandbox's environment provides, by their facts just refreshed (environment/nix/nix-runner-gap.ts).

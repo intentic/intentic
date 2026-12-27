@@ -2,7 +2,7 @@ import { opt } from "../opt.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { AgentTurn, RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
-import { canonicalHarness } from "@intentic/sandbox-contract/models/agent-catalog";
+import { canonicalHarness, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
     missingRunnerCapabilities,
     type RunnerSync,
@@ -19,6 +19,7 @@ import type { ConversationWorktree,AgentWorktrees } from "../conversations/workt
 import type { Services } from "../composition.js";
 import { discoverRepos, ROOT_REPO } from "../workspace/layout/repo-discovery.js";
 import type { RunnerClient, RunnerHub } from "./runner-peer.js";
+import { unreachedOn } from "./sign-ins/reach.js";
 import { hostAnswering } from "../hosts/host-room.js";
 import { forgetRemoteRequest, forgetRemoteRequestsOf, noteRemoteRequest } from "./runner-requests.js";
 import { collectHeld, payOwedStop, type RelayContext, type RelayEnd, type RelayFrame, relayTurn, type RunnerLetGo, type RunnerLinkLost, stopRemoteTurn } from "./held-turns/runner-relay.js";
@@ -167,6 +168,19 @@ export const outdatedRunner = (services: { readonly runnerHub: Pick<RunnerHub, "
  *  one kind a spawned child cut from its parent's checkout is placed on (agent/run/placement/runner-child-note.ts). */
 export const runnerPinsTurns = (services: { readonly runnerHub: Pick<RunnerHub, "state"> }, runnerId: string): boolean =>
     services.runnerHub.state(runnerId).announced?.capabilities?.includes("pinned-turns") === true;
+
+/** Why a runner's build cannot run this turn on this sandbox's sign-in (sign-ins/reach.ts), asked again once it is there:
+ *  one that had not said hello when the turn began was let through. Undefined when it can. Prefixed like a failed
+ *  preparation, so a spawned child goes on here by itself (children.ts). */
+const unlentRunner = (
+    services: { readonly runnerHub: Pick<RunnerHub, "state"> },
+    runnerId: string,
+    turn: Pick<RoutedAgentTurn, "agent" | "harness">,
+): string | undefined =>
+    unreachedOn(services, runnerId, turn) === undefined
+        ? undefined
+        : `${RUNNER_PREP_FAILED}: the runner "${runnerId}" can't use this sandbox's ${providerLabel(turn.agent)} sign-in on the build it runs, so nothing was sent there. ` +
+          "Update it (Devices, its Update button), or move this conversation here to go on in this sandbox.";
 
 /** Why a runner cannot take a turn of a spawned child that follows its parent's checkout: its build would rebase the
  *  child's branch onto its own main line and hand back the main line's newer commits as the child's work, into the
@@ -348,8 +362,8 @@ const runnerTurnOf = async (
         branch,
         prompt: input.prompt,
         provider: input.agent,
-        // Spelled canonically, so a turn on its provider's default loop reads `native` to the runner. Only Claude
-        // Code turns travel (credentialsTravel), and those spell `native` or `claude-code`, which every runner build knows.
+        // Spelled canonically, so a turn on its provider's default loop reads `native` to the runner. An older build is sent
+        // Claude Code turns alone (sign-ins/reach.ts), and those spell `native` or `claude-code`, which every build knows.
         harness: canonicalHarness(input.agent, input.harness),
         ...opt("model", input.model),
         ...opt("effort", input.effort),
@@ -386,6 +400,7 @@ const noteCards = (runnerId: string, conversationId: string) => (event: AgentEve
 async function* prepareRunner(at: {
     readonly services: DispatchServices;
     readonly runnerId: string;
+    readonly turn: Pick<RoutedAgentTurn, "agent" | "harness">;
     readonly client: RunnerClient;
     readonly context: RelayContext;
     readonly relayed: RelayFrame;
@@ -410,7 +425,7 @@ async function* prepareRunner(at: {
     }
     // Checked here, after what the runner held came home and before the pull that would put this turn's work in its
     // hands: a runner without the guarantees its sync needs is refused, not used (RUNNER_CAPABILITIES).
-    const outdated = outdatedRunner(services, runnerId) ?? (line === undefined ? undefined : unpinningRunner(services, runnerId));
+    const outdated = outdatedRunner(services, runnerId) ?? unlentRunner(services, runnerId, at.turn) ?? (line === undefined ? undefined : unpinningRunner(services, runnerId));
     if (outdated !== undefined) {
         yield { kind: "error", message: outdated };
         return undefined;
@@ -608,7 +623,7 @@ export async function* dispatchRemoteTurn(
         return last;
     };
     try {
-        const at = { services, runnerId, client, context, relayed, applied, worktree, home, sync, line };
+        const at = { services, runnerId, turn: input, client, context, relayed, applied, worktree, home, sync, line };
         const prepared = yield* prepareRunner(at);
         if (prepared === undefined) {
             yield { kind: "done" };

@@ -59,8 +59,11 @@ export type RunnerHello = z.infer<typeof RunnerHelloSchema>;
      the runner runs it to its end, keeps its frames and its tree, and serves them again from any frame (`attachCommand`)
      until the parent says it has the exit (`ackCommand`). A parent re-attaches after a dropped link only to a runner
      that has it; on one without it, a drop still ends the run. 2026-12-13: shinobi-society's runs on omen-runner died
-     with every drop of a link that dropped 55 times in 8 days, and its agents took to running them at home instead. */
-export const RUNNER_CAPABILITIES = ["sync-keeps-work", "pinned-turns", "held-commands"] as const;
+     with every drop of a link that dropped 55 times in 8 days, and its agents took to running them at home instead.
+   - `lent-sign-ins`: every sign-in the parent keeps serves this runner's turns, whichever loop runs them, read through
+     the sign-ins door and the models door below. A runner without it can only run the Claude Code loop, whose credential
+     is asked for turn by turn, so a parent sends it no other. */
+export const RUNNER_CAPABILITIES = ["sync-keeps-work", "pinned-turns", "held-commands", "lent-sign-ins"] as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
 // What a parent needs of a runner before it places a turn there.
 export const RUNNER_REQUIRED_CAPABILITIES: readonly RunnerCapability[] = ["sync-keeps-work"];
@@ -148,6 +151,29 @@ export const runnerCredentialRefreshUrl = (parentUrl: string): string => `${pare
 export const runnerTranslatorPath = "/system/runners/translator";
 export const runnerTranslatorUrl = (parentUrl: string): string => `${parentUrl.replace(/\/$/, "")}${runnerTranslatorPath}`;
 
+/* A RUNNER'S SIGN-INS ARE ITS PARENT'S (2026-12-27). Until now only the Claude Code loop could reach a runner, since its
+   credential was the one thing asked of the parent; every other loop read the runner's own empty stores and was refused
+   there ("Connect your Google sign-in", with seventeen connected at the parent). A runner now reads the parent's stores in
+   place of its own, so each loop plans a turn there by the same code it does at home. Two doors, on the runner's bearer:
+   - POST `runnerSignInsUrl`: one call of one store a runner may make (the daemon's runners/sign-ins/lent-stores.ts lists them).
+   - ALL `runnerModelsUrl`/<source>/…: one model request, forwarded by the parent with the credential it keeps for that source. */
+export const runnerSignInsUrl = (parentUrl: string): string => `${parentUrl.replace(/\/$/, "")}/system/runners/sign-ins`;
+export const RunnerSignInCallSchema = z.object({ store: z.string().min(1), call: z.string().min(1), args: z.array(z.unknown()) });
+export type RunnerSignInCall = z.infer<typeof RunnerSignInCallSchema>;
+// `value` is left out where the store answered undefined.
+export const RunnerSignInAnswerSchema = z.object({ value: z.unknown().optional() });
+export type RunnerSignInAnswer = z.infer<typeof RunnerSignInAnswerSchema>;
+
+// What a model request is for: one provider's subscriptions, placed per account by the parent's translator gateway
+// (`translator:gemini`); the translator as it is, for an endpoint it re-serves (`translator`); or an endpoint the parent's
+// owner configured (`endpoint:<id>`), which may be on the parent's own network, signed in to by its protocol's own header
+// or, as Claude Code does, by one bearer (`bearer-endpoint:<id>`).
+export const ENDPOINT_SOURCE = "endpoint";
+export const BEARER_ENDPOINT_SOURCE = "bearer-endpoint";
+export const runnerModelsPath = "/system/runners/models";
+export const runnerModelsUrl = (parentUrl: string, source: string): string =>
+    `${parentUrl.replace(/\/$/, "")}${runnerModelsPath}/${encodeURIComponent(source)}`;
+
 // The fleet door: a runner's turn reading the parent's conversations (`agents ls|find|show|bundle`), since the parent holds
 // every record and the runner only the turns it ran. `rest` is the fleet read's own path after `/fleet` and its query,
 // and the request names the conversation it is for in RUNNER_FLEET_CONVERSATION_HEADER.
@@ -203,13 +229,14 @@ export type RunnerCredentialRequest = z.infer<typeof RunnerCredentialRequestSche
 // What travels back, by kind:
 // oauth: a native-Claude access token minted for this turn; `account` set for a stored account, absent for the
 // container-env fallback
-// parent-translator: runs against the parent's translator through the proxy, the runner's own token as bearer
+// parent-translator: runs against the parent's translator through the proxy, the runner's own token as bearer; `provider`
+// is whose subscription it spends, for the models door, which places each request on one account
 // endpoint: a foreign endpoint capability the runner dials directly, with its bearer; `contextWindow` on either is its model's
 // A refusal uses the same codes as local resolution, so a remote refusal reads like a local one. `trial` marked the
 // retired free trial (2026-12-21): nobody sends or reads it, but the runner door may not shrink (release-doors.mjs).
 export const RunnerCredentialSchema = z.union([
     z.object({ ok: z.literal(true), kind: z.literal("oauth"), accessToken: z.string(), account: z.string().optional() }),
-    z.object({ ok: z.literal(true), kind: z.literal("parent-translator"), model: z.string(), contextWindow: z.number().optional(), trial: z.boolean().optional() }),
+    z.object({ ok: z.literal(true), kind: z.literal("parent-translator"), model: z.string(), provider: z.string().optional(), contextWindow: z.number().optional(), trial: z.boolean().optional() }),
     z.object({
         ok: z.literal(true),
         kind: z.literal("endpoint"),
@@ -218,6 +245,9 @@ export const RunnerCredentialSchema = z.union([
         model: z.string(),
         contextWindow: z.number().optional(),
         trial: z.boolean().optional(),
+        // (2026-12-27) The source to send its requests to instead (runnerModelsUrl), for an endpoint the parent's owner
+        // configured: one on the parent's own network, or signed in to with headers, is reached only through the parent.
+        source: z.string().optional(),
     }),
     z.object({
         ok: z.literal(false),

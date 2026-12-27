@@ -4,7 +4,6 @@ import { expectTurn, type LiveRun, liveRunOf } from "../../../conversations/acto
 import { holdOf, queueView, waitingOf } from "../../../conversations/actor/conversation-queue.js";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
-import { credentialsTravel } from "../../../runners/runner-scheduler.js";
 import type { TurnStarter } from "../../../seams/turn-starter.js";
 import { cutTurnOnPick } from "../../../conversations/registry/pick/standing-pick.js";
 import { createAdmission } from "./turn-admission.js";
@@ -12,7 +11,6 @@ import { type Admitted, CarriedWords, wordsSaid } from "./unsent/carried-words.j
 import { applyReply, steerComposed } from "./turn-interactions.js";
 import { conversationRun } from "./conversation-run.js";
 import { fireHeldResume, startConversationTurn } from "./turn-resume.js";
-import { withSignedInLoop } from "../decide/signed-in-loop.js";
 import { routeTurn } from "./turn-routing.js";
 import { startTurnRun } from "./turn-runs.js";
 import { turnPulseOf } from "./turn-pulse.js";
@@ -135,8 +133,8 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
         },
         async *stream (turn, signal) {
             const routed = await routeTurn(services(), turn);
-            // A runner's turn whose credential came with it needs no sign-in here; any other runs on one of this machine's.
-            yield* body(credentialsTravel(routed.agent, routed.harness) ? routed : await withSignedInLoop(services(), routed), signal);
+            // A runner's turn: the sandbox that sent it chose its loop by the sign-ins both of them run on (conversation-run.ts).
+            yield* body(routed, signal);
         },
         steer: async (conversationId, steer) => {
             const daemon = services();

@@ -221,6 +221,7 @@ interface Asked {
     readonly child?: () => Promise<DispatchedChild>;
     // A follow-up turn's own: the conversation's session so far.
     readonly sessionId?: string;
+    readonly agent?: string;
     // Runs as each frame arrives, the dispatch held until it settles.
     readonly onFrame?: (frame: AgentEvent) => unknown;
 }
@@ -229,7 +230,7 @@ const dispatched = async (services: DispatchServices, asked: Asked = {}): Promis
     const frames: AgentEvent[] = [];
     for await (const event of dispatchRemoteTurn(
         services,
-        { conversationId: "c1", prompt: "do the thing", agent: "claude", harness: "native", placement: { kind: "runner", id: "rog" }, ...opt("sessionId", asked.sessionId) },
+        { conversationId: "c1", prompt: "do the thing", agent: asked.agent ?? "claude", harness: "native", placement: { kind: "runner", id: "rog" }, ...opt("sessionId", asked.sessionId) },
         "rog",
         worktree,
         asked.signal,
@@ -291,6 +292,18 @@ test("a runner whose build lacks the sync guarantees is refused before its pull"
     expect(work(frames)).toEqual([]);
     expect(errors(frames)[0]).toStartWith(RUNNER_PREP_FAILED);
     expect(frames.at(-1)).toEqual(done);
+});
+
+// Said once it is connected: a turn begun before its hello was let through (sign-ins/reach.ts), and would be refused there
+// as not connected. A child the sandbox placed goes on here by the prefix.
+test("a runner on a build that cannot use the turn's sign-in is sent nothing, and says to update it", async () => {
+    const { services, through } = parent({ said: { version: "1", image: "dev", capabilities: ["sync-keeps-work", "pinned-turns"] } });
+    const [runner] = await through([[delta("never"), done]]);
+    const frames = await dispatched(services, { agent: "gemini" });
+    expect(runner?.calls()).not.toContain("runTurn");
+    expect(errors(frames)[0]).toStartWith(RUNNER_PREP_FAILED);
+    expect(errors(frames)[0]).toContain("Google sign-in");
+    expect(work(await dispatched(services))).toEqual(["never"]);
 });
 
 // The work a runner's pull reports (left over by the last turn, or set aside by an older build and sent home) is said in

@@ -103,6 +103,9 @@ export const openingServices = (card: Capability, mounts: TurnMounts, own: Parti
         turnMounts: mounts,
         agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
         runnerParent: {},
+        // No runner, so the translator it reaches is its own.
+        parentModels: { baseUrlFor: async () => undefined, route: async () => new Response(null, { status: 404 }) },
+        parentEndpoints: async () => [],
         // Each loop's arm resolves the endpoint's route; the translator stands in front of an OpenAI endpoint on Claude Code.
         config: { ...testConfig, translator: { url: "http://127.0.0.1:8788", token: "local" } },
         minted: unstubbed<Services["minted"]>("minted", { zai: unstubbed("zai", { store: unstubbed("store", { credentials: async () => [] }) }) }),

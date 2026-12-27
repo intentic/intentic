@@ -190,6 +190,20 @@ export const loopSignedIn = (provider: AgentProvider, loop: AgentLoop, held: Pro
 export const loopsSignInApart = (provider: AgentProvider): boolean =>
     providerSpec(provider)?.auth.kind === "translator" && (loopDoors(provider).length > 0 || providerTraits(provider)?.ownSignInLoop !== undefined);
 
+/* WHO KEEPS THE SIGN-IN A TURN SPENDS (2026-12-27), which decides whether it serves a turn on another machine. The sandbox
+   keeps nearly every one: an account it stores, a subscription its translator holds, an endpoint's key. It can lend any of
+   those to its runners. A program keeps the rest in a home directory of its own and renews it there: a vendor's CLI (Grok
+   Build, Kimi CLI), OpenCode's xAI login, and an agent the owner installed (Pi included, whose program is no runner's).
+   Its refresh token is spent at each renewal, so two machines holding one copy each sign the other out. */
+export const signInKeptBy = (provider: AgentProvider, harness: AgentHarness): "sandbox" | "program" => {
+    const loop = loopOf(provider, harness);
+    if (endpointIdOf(provider) !== undefined) {
+        return loop === "pi" ? "program" : "sandbox";
+    }
+    const own = providerSpec(provider) === undefined || loopDoor(provider, harness) !== undefined || providerTraits(provider)?.ownSignInLoop === loop;
+    return own ? "program" : "sandbox";
+};
+
 /* A SIGN-IN RUNS ON THE LOOP IT WAS MADE FOR (2026-12-22). Grok was connected through Grok Build and again under Claude
    Code, and every chat on it stayed on OpenCode, its default loop, which held neither: the composer said xAI wasn't
    connected beside a card saying it was, and fresh chats were moved to Claude. So where the loop asked for has no sign-in

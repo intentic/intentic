@@ -58,7 +58,7 @@ const createRunnerCredentialsRoute =
             { runner, agent: body.data.agent ?? DEFAULT_PROVIDER, ok: resolved.ok, ...opt("account", resolved.ok ? resolved.credentials.account : undefined) },
             "runner: credential resolved for a remote turn",
         );
-        const answer = toRunnerCredential(resolved, services.config.translator.url, services.config.claudeCodeOauthToken);
+        const answer = toRunnerCredential(resolved, services.config.translator.url, services.config.claudeCodeOauthToken, agent?.data);
         // What a turn refused there was holding, for the auth re-run to supersede (runners/ownership/account-holds.ts).
         if (answer.ok && answer.kind === "oauth" && answer.account !== undefined) {
             lentToRunner(runner, answer.account, answer.accessToken);

@@ -45,8 +45,10 @@ export const memoryMintedStore = (providerName: string): MintedStore => {
 export const testMintedSlices = (): MintedSlice["minted"] => {
     const area = (providerName: string, models: { id: string; label: string }[]): MintedProviderSlice => {
         const catalog = { models: async () => ({ models, default: models[0]?.id ?? "" }), forget: () => {} };
+        const store = memoryMintedStore(providerName);
         return {
-            store: memoryMintedStore(providerName),
+            store,
+            own: store,
             login: async () => {
                 throw new Error(`${providerName} sign-in is not available in tests: pass a driver`);
             },

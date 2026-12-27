@@ -1,7 +1,7 @@
 import type { RouteMeta } from "../route-meta.js";
 import { fillRoutePath, type RoutePathParams } from "./route-path.js";
 import type { ContractRoute } from "../routes.js";
-import { runnerTranslatorPath } from "../doors/runner-protocol.js";
+import { runnerModelsPath, runnerTranslatorPath } from "../doors/runner-protocol.js";
 import { S2S_RAW_ROUTES } from "./raw-routes-s2s.js";
 
 // Every route the daemon serves outside oRPC (streamed bytes, WebSocket upgrades, doors checking their own credential),
@@ -340,6 +340,13 @@ export const RAW_ROUTES = {
     // runnerSubagentsPath), run here as that conversation's turn running here runs it. A `wait` parks for up to 31 minutes.
     "POST /system/runners/subagents/{tool}": { auth: "door", control: "never", stream: true },
     [`ALL ${runnerTranslatorPath}/*` as const]: { auth: "door", control: "never" },
+    // A runner reading this sandbox's sign-ins in place of its own (runner-protocol.ts runnerSignInsUrl), and sending a model
+    // request through it to the source those sign-ins are for. The second is held open while a model streams its answer.
+    "POST /system/runners/sign-ins": { auth: "door", control: "never" },
+    [`ALL ${runnerModelsPath}/{source}/*` as const]: { auth: "door", control: "never", stream: true },
+    // The runner's own end of that: a loop's model requests, on the signed session its base URL carries and the translator's
+    // bearer, both checked in the handler, sent on to the parent (the daemon's runners/sign-ins/model-relay.ts).
+    "ALL /parent-models/{session}/*": { auth: "door", control: "never", stream: true },
     // The privacy shield's gateway: every shielded runtime's model requests, on the signed session its base URL carries
     // (privacy/gateway/session-token.ts), which names the provider and the only upstream it may forward to. Held open
     // while a model streams its answer.

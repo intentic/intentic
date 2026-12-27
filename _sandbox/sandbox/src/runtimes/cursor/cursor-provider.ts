@@ -15,7 +15,7 @@ import { type CursorCatalog, createCursorCatalog } from "./models/cursor-catalog
 import { type CursorStore, fileCursorStore, liveCursorAccounts, readCursorCredentials } from "./accounts/cursor-credentials.js";
 import { createCursorHookService, type CursorHookService } from "./cursor-hooks.js";
 import { cursorReadiness } from "./cursor-readiness.js";
-import { cursorSdk } from "./cursor-sdk.js";
+import { cursorSdk, ensureCursorSdk } from "./cursor-sdk.js";
 import { CURSOR_MCP_CALL_CEILING_MS } from "./cursor-tools.js";
 import { type CursorAccountDeps, cursorAccountDoor } from "./accounts/cursor-accounts.js";
 import { cursorAccountForTurn } from "./cursor-usage.js";
@@ -40,8 +40,14 @@ export interface CursorSlice {
     readonly cursorAgent: (request: AgentRequest<CursorCredential>, extras?: CursorTurnExtras) => AsyncGenerator<AgentEvent>;
 }
 
-export const createCursorSlice = (input: { readonly authRoot: string; readonly logger: Logger }): CursorSlice => {
-    const cursorStore = fileCursorStore(join(input.authRoot, "cursor"), input.logger);
+export const createCursorSlice = (input: {
+    readonly authRoot: string;
+    readonly logger: Logger;
+    // The store as this daemon's turns read it: its own, or on a runner its parent's (runners/sign-ins/lent-stores.ts).
+    readonly lent?: (own: CursorStore) => CursorStore;
+}): CursorSlice => {
+    const own = fileCursorStore(join(input.authRoot, "cursor"), input.logger);
+    const cursorStore = input.lent?.(own) ?? own;
     const cursorModels = createCursorCatalog(cursorStore, join(input.authRoot, "cursor", "models.json"));
     // Sited beside the credentials, not a temp dir: the socket is the authority to answer a permission card.
     const cursorHooks = createCursorHookService(join(input.authRoot, "cursor"), input.logger);
@@ -72,7 +78,7 @@ const projectHookGate = (services: CursorPlanDeps, input: AgentTurn, context: Tu
 // daemon-wide, unlike Codex's or OpenCode's processes.
 export const planCursorTurn = doorServed<CursorPlanDeps, CursorCredential, AgentTurn>(async (services, input, context) => {
     // One resolver, shared with the health probe: the tooltip and the refusal can't disagree (cursor-readiness.ts).
-    const readiness = await cursorReadiness(services.cursorStore);
+    const readiness = await cursorReadiness(services.cursorStore, () => ensureCursorSdk());
     if (!readiness.ok) {
         return { ok: false, ...opt("code", readiness.code), message: readiness.detail };
     }

@@ -45,10 +45,12 @@ export const createGeminiSlice = (input: {
     // Where each model's thinking scale is read, the translator's management catalog, and which models Google retired;
     // absent offers no effort and every model listed.
     readonly cliProxy?: Pick<CliProxyClient, "models" | "retiredModels">;
-}): GeminiSlice => ({
-    geminiModels: createGeminiCatalog(input.config, join(input.authRoot, "gemini", "models.json"), fetch, input.cliProxy),
-    geminiAgent: input.geminiAgent,
-});
+    // The catalog as this daemon's turns read it: its own translator's, or on a runner its parent's (runners/sign-ins/lent-stores.ts).
+    readonly lent?: (own: GeminiCatalog) => GeminiCatalog;
+}): GeminiSlice => {
+    const own = createGeminiCatalog(input.config, join(input.authRoot, "gemini", "models.json"), fetch, input.cliProxy);
+    return { geminiModels: input.lent?.(own) ?? own, geminiAgent: input.geminiAgent };
+};
 
 // Gemini on the same OpenCode loop Grok runs on, pointed at the translator instead of xAI; OpenCode holds no
 // credential, CLIProxyAPI does, the same as a routed turn. Exists because the Claude Code loop's baked-in identity line

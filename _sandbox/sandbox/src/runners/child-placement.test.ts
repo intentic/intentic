@@ -56,7 +56,8 @@ describe("a child its parent placed", () => {
     // fan-outs after one refusal had offered it as the way through, so no refusal names it.
     it.each<[string, string, string]>([
         ["the privacy shield keeps the provider off it", refusal({ shieldHolds: true }), "Leave `on` out"],
-        ["its sign-in cannot travel, but the Claude Code harness could", refusal({ providerLabel: "Codex", travels: false }), `harness: "claude-code"`],
+        ["its build cannot use this sandbox's sign-in", refusal({ providerLabel: "Google", older: new Set(["omen"]) }), "once that runner is updated"],
+        ["a program keeps its sign-in, but the Claude Code harness could take it", refusal({ providerLabel: "Grok", travels: false }), `harness: "claude-code"`],
         ["the runner is offline", refusal({ on: "laptop" }, [omen, asleep]), "offline"],
         ["no runner answers to the name", refusal({ on: "omne" }, [omen, asleep]), `"omen", "laptop" (offline)`],
         ["its host wants the disk back", refusal({}, [{ ...omen, facts: WANTS_DISK }]), "omen's C: drive is under the 95 GB"],
@@ -67,7 +68,7 @@ describe("a child its parent placed", () => {
     });
 
     it("is not offered the Claude Code harness for a provider that has none there", () => {
-        expect(refusal({ providerLabel: "Devin", travels: false, claudeCodeLoop: false })).not.toContain("claude-code");
+        expect(refusal({ providerLabel: "Pi", travels: false, claudeCodeLoop: false })).not.toContain("claude-code");
     });
 
     // The shinobi-society audit (2026-11-17): `on: "radarsu-omen"`, the device, was refused while its runner sat online.

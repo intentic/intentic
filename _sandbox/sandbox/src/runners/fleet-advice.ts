@@ -23,7 +23,8 @@ import { refreshRunnerFacts } from "./fleet-facts.js";
 import { runnerDraining } from "./fleet/runner-drain.js";
 import { lackingRunners, parentNixPackages } from "../environment/nix/nix-runner-gap.js";
 import { budgetFigures, type HereFacts, hereFacts, onHost } from "./machine-facts.js";
-import { credentialsTravel, runnerSlots } from "./runner-scheduler.js";
+import { runnerSlots } from "./runner-scheduler.js";
+import { signInLends, unreachedOn } from "./sign-ins/reach.js";
 
 // WHICH MACHINE A NEW SESSION SHOULD START ON (settings `offload.sessions`, GET /offload/placement). Every machine, this
 // sandbox and each runner alike, is measured by one ruler (machine-facts.ts) and judged by one rule (`machineLoad`), so
@@ -168,7 +169,7 @@ export interface SessionFit {
     readonly areas: boolean;
     // The privacy shield masks for this provider, and a runner would call it from past the shield.
     readonly shielded: boolean;
-    // The draft's credential reaches a runner (the Claude Code runtime family only).
+    // The draft's sign-in reaches a runner (sign-ins/reach.ts).
     readonly travels: boolean;
 }
 
@@ -461,16 +462,19 @@ export const fleetState = async (deps: FleetAdviceDeps): Promise<FleetAdvice> =>
  * machine. `areas` is the caller's own limit (auth/principal.ts areasOf).
  */
 export const sessionUnfit = async (
-    deps: Pick<Services, "privacyShield">,
+    deps: Pick<Services, "privacyShield" | "runners" | "runnerHub">,
     input: FleetAdviceInput,
     areas: readonly string[] | undefined,
 ): Promise<SessionUnfit | undefined> => {
-    const { agent, harness, conversationId } = withRuntimeDefaults(input);
+    const turn = withRuntimeDefaults(input);
+    const { agent, conversationId } = turn;
+    const enrolled = await deps.runners.list();
     return sessionUnfitOf({
         areas: areas !== undefined,
         // The shield would refuse the session on a runner, as stream-agent.ts does.
         shielded: (await deps.privacyShield.refusal({ provider: agent, conversationId, route: "runner" })) !== undefined,
-        travels: credentialsTravel(agent, harness),
+        // One runner it reaches is enough: a session on another opens here and says why (agent/run/placement/runner-fit.ts).
+        travels: signInLends(turn.agent, turn.harness) && (enrolled.length === 0 || enrolled.some(({ id }) => unreachedOn(deps, id, turn) === undefined)),
     });
 };
 

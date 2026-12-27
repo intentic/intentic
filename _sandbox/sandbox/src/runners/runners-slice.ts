@@ -8,7 +8,10 @@ import { fileCommandPeaks, type PeakRecords } from "../system/resources/queue/co
 import { createRemoteTurns, type RemoteTurns } from "./held-turns/remote-turns.js";
 import { createTreePool, offloadTreeRoom, treesFor, type TreePool } from "./offload/offload-trees.js";
 import { growthBookAt } from "../system/resources/storage/disk-room/job-growth.js";
+import type { ModelEndpoint } from "../endpoints/model-endpoints.js";
 import type { ParentCredentials } from "./runner-credentials.js";
+import { parentEndpoints } from "./sign-ins/parent-endpoints.js";
+import { createModelRelay, type ModelRelay } from "./sign-ins/model-relay.js";
 import { RUNNER_PEER, type RunnerAnnounced, type RunnerClient, type RunnerHub, type RunnerStore } from "./runner-peer.js";
 
 // This sandbox's runners: their door and hub, and the parent a runner-mode daemon reports to.
@@ -19,6 +22,10 @@ export interface RunnersSlice {
     // Set only when this daemon is a runner: the parent sandbox as a credential source, read off /history at boot.
     // Genuinely late, so a holder: runner mode enrolls after the boot gate opens (main.ts), long after composing.
     readonly runnerParent: { current?: ParentCredentials };
+    // When this daemon is a runner, where its loops send the model requests its parent's sign-ins are for, and the parent's
+    // model endpoints as those loops reach them; nothing on any other daemon (sign-ins/).
+    readonly parentModels: ModelRelay;
+    readonly parentEndpoints: () => Promise<readonly ModelEndpoint[]>;
     // When this daemon is a runner, the turns it runs for its parent, held past the socket that dispatched them
     // (remote-turns.ts); empty on any other daemon.
     readonly remoteTurns: RemoteTurns;
@@ -33,16 +40,23 @@ export interface RunnersSlice {
 const offloadRootOf = (historyRoot: string): string => join(historyRoot, "offload");
 
 // Builds the runners slice: the same peer door as a device or a browser, with the parent left for runner mode to fill.
-const createRunnersSlice = ({ historyRoot, logger, peerTools }: PeerDoorDeps): RunnersSlice => ({
-    runners: filePeerStore(historyRoot, RUNNER_PEER.store),
-    runnerHub: createPeerHub<RunnerClient, RunnerAnnounced, RunnerFacts, never>(RUNNER_PEER.hub, logger, peerTools),
-    runnerParent: {},
-    remoteTurns: createRemoteTurns(),
-    commandPeaks: fileCommandPeaks(historyRoot),
-    offloadTrees: createTreePool(offloadRootOf(historyRoot), treesFor(), offloadTreeRoom(offloadRootOf(historyRoot), growthBookAt(historyRoot))),
-});
+const createRunnersSlice = ({ historyRoot, logger, peerTools }: PeerDoorDeps, { config, authRoot }: Pick<CompositionCore, "config" | "authRoot">): RunnersSlice => {
+    const runnerParent: RunnersSlice["runnerParent"] = {};
+    const signIns = () => runnerParent.current?.signIns;
+    const parentModels = createModelRelay({ config, authRoot, parent: signIns });
+    return {
+        runners: filePeerStore(historyRoot, RUNNER_PEER.store),
+        runnerHub: createPeerHub<RunnerClient, RunnerAnnounced, RunnerFacts, never>(RUNNER_PEER.hub, logger, peerTools),
+        runnerParent,
+        parentModels,
+        parentEndpoints: parentEndpoints({ parent: signIns, relay: parentModels, token: config.translator.token }),
+        remoteTurns: createRemoteTurns(),
+        commandPeaks: fileCommandPeaks(historyRoot),
+        offloadTrees: createTreePool(offloadRootOf(historyRoot), treesFor(), offloadTreeRoom(offloadRootOf(historyRoot), growthBookAt(historyRoot))),
+    };
+};
 
 export const runnersSlice = defineSlice<RunnersSlice>({
-    build: ({ config, logger, peerTools }: Pick<CompositionCore, "config" | "logger" | "peerTools">) =>
-        createRunnersSlice({ historyRoot: config.historyRoot, logger, peerTools }),
+    build: ({ config, logger, peerTools, authRoot }: Pick<CompositionCore, "config" | "logger" | "peerTools" | "authRoot">) =>
+        createRunnersSlice({ historyRoot: config.historyRoot, logger, peerTools }, { config, authRoot }),
 });

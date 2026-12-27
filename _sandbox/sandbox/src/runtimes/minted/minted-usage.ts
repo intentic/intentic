@@ -48,7 +48,7 @@ export const mintedHeadroom = ({ minted }: MintedSlice, watch: AnswerWatch, fetc
         const listed = await Promise.all(
             MINTED_PROVIDERS.map(async (provider): Promise<HeadroomTarget[]> => {
                 const { minAgeMs, reader } = USAGE[provider];
-                return (await minted[provider].store.credentials()).flatMap((account) => {
+                return (await minted[provider].own.credentials()).flatMap((account) => {
                     const read = reader(account, { fetchFn, watch });
                     return read === undefined ? [] : [{ key: account.id, provider, read, whole: true, ...opt("minAgeMs", minAgeMs) }];
                 });

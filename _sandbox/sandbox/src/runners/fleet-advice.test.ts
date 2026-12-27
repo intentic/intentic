@@ -287,13 +287,26 @@ describe("the fleet as one reading", () => {
         test("is the machines' read with the draft's own fit applied, first reason first", async () => {
             const fleet = await fleetState(adviceDeps());
             expect(await fleetAdvice(adviceDeps(), { agent: "claude" }, undefined)).toEqual(fleet);
-            const codex = await fleetAdvice(adviceDeps(), { agent: "codex" }, undefined);
-            expect(codex.here).toEqual(fleet.here);
-            expect(codex.machines.map((machine) => machine.unfit)).toEqual(["credentials"]);
-            expect(codex).not.toHaveProperty("suggestion");
+            // A runner's sign-ins are this sandbox's, so any provider's draft goes where Claude's does.
+            expect(await fleetAdvice(adviceDeps(), { agent: "gemini" }, undefined)).toEqual(fleet);
+            const grok = await fleetAdvice(adviceDeps(), { agent: "grok" }, undefined);
+            expect(grok.here).toEqual(fleet.here);
+            expect(grok.machines.map((machine) => machine.unfit)).toEqual(["credentials"]);
+            expect(grok).not.toHaveProperty("suggestion");
             shielded.add("claude");
             expect(await sessionUnfit(adviceDeps(), { agent: "claude" }, undefined)).toBe("privacy");
             expect(await sessionUnfit(adviceDeps(), { agent: "claude" }, ["intentic"])).toBe("areas");
+        });
+
+        test("keeps a draft here only while no runner's build can use its sign-in", async () => {
+            const built = (builds: Record<string, readonly string[]>) => ({
+                ...adviceDeps(true, Object.fromEntries(Object.keys(builds).map((id) => [id, idle()]))),
+                // SAFETY: the fit reads only what each runner's hello announced.
+                runnerHub: unstubbed<FleetReadDeps["runnerHub"]>("runnerHub", { state: (id: string) => ({ online: true, announced: { capabilities: builds[id] } }) as never }),
+            });
+            expect(await sessionUnfit(built({ omen: ["sync-keeps-work"] }), { agent: "gemini" }, undefined)).toBe("credentials");
+            expect(await sessionUnfit(built({ omen: ["sync-keeps-work"] }), { agent: "claude" }, undefined)).toBeUndefined();
+            expect(await sessionUnfit(built({ omen: ["sync-keeps-work"], rog: ["lent-sign-ins"] }), { agent: "gemini" }, undefined)).toBeUndefined();
         });
     });
 
