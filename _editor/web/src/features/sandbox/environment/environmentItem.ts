@@ -20,6 +20,27 @@ const STATES = {
 
 export const stateOf = (item: EnvironmentItem): ItemState | undefined => STATES[item.state];
 
+// Both cards keep the same purpose. The daemon's detail is the whole comment, so show only what follows that purpose;
+// a purpose shortened to a clause still leaves the rest of its sentence to show.
+export const descriptionOf = (item: Pick<EnvironmentItem, `purpose` | `detail`>) => {
+    const whole = item.detail?.trim() ?? ``;
+    const purpose = item.purpose ?? whole.split(`\n\n`)[0] ?? ``;
+    if (whole === `` || whole === purpose) {
+        return { purpose, detail: `` };
+    }
+    const exact = whole.startsWith(purpose);
+    const opening = purpose.replace(/\.$/, ``);
+    if (!exact && (opening === `` || !whole.startsWith(opening))) {
+        return { purpose, detail: whole };
+    }
+    const rest = whole
+        .slice(exact ? purpose.length : opening.length)
+        .trimStart()
+        .replace(/^[,;:—-]\s*/, ``)
+        .trim();
+    return { purpose, detail: exact ? rest : rest.charAt(0).toUpperCase() + rest.slice(1) };
+};
+
 // The one version a chip has room for: its first tool's, which for a block named after its tool is that tool's own.
 export const leadVersion = (item: EnvironmentItem): string | undefined => item.tools[0]?.version;
 

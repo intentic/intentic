@@ -200,7 +200,7 @@ export const nixProfileItems = async (profile: string = nixProfilePath()): Promi
         originLabel: `environment nix${state.generation === undefined ? "" : `, generation ${state.generation}`}`,
         state: "active",
         tools: commands.slice(0, TOOLS_SHOWN).map((name) => ({ name })),
-        purpose: "Packages from nixpkgs in this sandbox's own store: kept across image updates, changed with `environment nix` without a rebuild.",
+        purpose: "Nix packages that persist across image updates.",
         detail:
             packages.length === 0
                 ? "No package is declared in .intentic/config/nix/packages.nix."

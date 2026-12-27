@@ -4,7 +4,7 @@ import type { EnvironmentItem } from "@intentic/sandbox-contract/schemas/environ
 import { BrandMark, Button, Code, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { attribution, stateOf, turnedOffAt } from "./environmentItem";
+import { attribution, descriptionOf, stateOf, turnedOffAt } from "./environmentItem";
 import { environmentVisual } from "./environmentVisual";
 
 const t = useT();
@@ -33,9 +33,9 @@ const state = computed(() => stateOf(item));
 const visual = computed(() => environmentVisual(item));
 const from = computed(() => attribution(item));
 
-// The peek says the one line everyone reads; the opened card the paragraph an agent wrote, which overlaps that line by
-// design rather than continuing past it, so the two are never shown together.
-const paragraphs = computed(() => (full ? (item.detail ?? item.purpose ?? ``) : (item.purpose ?? ``)).split(`\n\n`));
+// A peek gets the purpose in at most two lines. Pressing keeps it verbatim and adds only the explanation that follows.
+const description = computed(() => descriptionOf(item));
+const paragraphs = computed(() => (full ? description.value.detail : ``).split(`\n\n`));
 // Splits at the agent's own paragraph break, not a line count, so "there is more" is a fact about the text.
 const all = ref(false);
 const shown = computed(() => (all.value ? paragraphs.value.join(`\n\n`) : (paragraphs.value[0] ?? ``)));
@@ -56,8 +56,16 @@ const offAt = computed(() => (full && operable && !removable ? turnedOffAt(item)
         </div>
 
         <!-- Rendered as prose, not code: it was written to be read. -->
-        <div v-if="shown !== ``" class="flex flex-col items-start gap-1">
-            <p class="whitespace-pre-line text-xs leading-relaxed text-muted">{{ shown }}</p>
+        <div v-if="description.purpose !== `` || shown !== ``" class="flex flex-col items-start gap-1">
+            <p
+                v-if="description.purpose !== ``"
+                class="whitespace-pre-line break-words text-xs leading-relaxed text-muted"
+                :class="full ? `` : `line-clamp-2`"
+                data-environment-purpose
+            >
+                {{ description.purpose }}
+            </p>
+            <p v-if="shown !== ``" class="whitespace-pre-line text-xs leading-relaxed text-muted" data-environment-detail>{{ shown }}</p>
             <button v-if="more" type="button" :class="ui.textButton({ size: `xs`, tone: `quiet` })" @click="all = !all">
                 {{ all ? t(`ui.action.showLess`) : t(`sandbox.environmentContents.showMore`) }}
                 <Icon :name="all ? `chevron-up` : `chevron-down`" />
@@ -97,7 +105,9 @@ const offAt = computed(() => (full && operable && !removable ? turnedOffAt(item)
             />
             <p v-if="offAt" class="text-2xs text-subtle">
                 {{ t(`sandbox.environmentContents.${offAt.words}`) }}
-                <RouterLink :to="offAt.to" class="font-medium text-link hover:underline">{{ t(`sandbox.environmentContents.${offAt.link}`) }}</RouterLink>
+                <RouterLink :to="offAt.to" class="font-medium text-link hover:underline">{{
+                    t(`sandbox.environmentContents.${offAt.link}`)
+                }}</RouterLink>
             </p>
             <!-- Under what it installs: taking a tool out is read about before it is pressed. -->
             <Button
