@@ -258,26 +258,45 @@ pub fn parse_df_avail(df_output: &str) -> Option<u64> {
     data_line.split_whitespace().nth(3)?.parse().ok()
 }
 
+/// Docker's folder on Linux unless it is told otherwise, for when it is not running to be asked.
+#[cfg(unix)]
+const USUAL_ROOT: &str = "/var/lib/docker";
+
+/// The folder on the disk that Docker on Linux fills, by the DockerRootDir it `reported` ("" while it does not answer)
+/// and what `exists`. Docker Desktop's is a path inside its VM, whose backing file grows on the host's disk: `/`. While
+/// Docker is down or still starting, its usual folder is asked before `/`, which can be a system image with no room by
+/// design, as Intentic OS's is, with Docker's data on a disk of its own.
+#[cfg(unix)]
+pub fn docker_place(reported: &str, exists: impl Fn(&str) -> bool) -> String {
+    let root = if reported.is_empty() {
+        USUAL_ROOT
+    } else {
+        reported
+    };
+    if exists(root) { root } else { "/" }.to_string()
+}
+
 #[cfg(unix)]
 pub fn check_disk() -> Outcome {
-    // Native Linux stores images under DockerRootDir; Docker Desktop's root lives inside its VM, whose
-    // backing file grows on the host disk — so when the reported root is not a local path, measure `/`. Inside WSL
-    // that host disk is the Windows drive, and `/` is the distro's own sparse virtual disk, which reports space the
-    // drive under it does not have (the fleet's 680 GB on a host with 2), so the drive is what is measured there.
-    let root = docker::ask(&["info", "-f", "{{.DockerRootDir}}"], docker::READ_LIMIT)
+    // Where `docker_place` says, except inside WSL when Docker's folder is not there: that host disk is the Windows
+    // drive, and `/` is the distro's own sparse virtual disk, which reports space the drive under it does not have (the
+    // fleet's 680 GB on a host with 2), so the drive is what is measured there.
+    let exists = |path: &str| std::path::Path::new(path).exists();
+    let said = docker::ask(&["info", "-f", "{{.DockerRootDir}}"], docker::READ_LIMIT)
         .said()
-        .map(|dir| dir.trim().to_string())
-        .filter(|dir| std::path::Path::new(dir).exists())
-        .unwrap_or_else(|| {
-            let wsl = crate::sandbox::fix::host::inside_wsl(
-                &std::fs::read_to_string("/proc/version").unwrap_or_default(),
-            );
-            if wsl && std::path::Path::new("/mnt/c").exists() {
-                "/mnt/c".to_string()
-            } else {
-                "/".to_string()
-            }
-        });
+        .unwrap_or_default();
+    let reported = said.trim();
+    let here = !reported.is_empty() && exists(reported);
+    let wsl = || {
+        crate::sandbox::fix::host::inside_wsl(
+            &std::fs::read_to_string("/proc/version").unwrap_or_default(),
+        )
+    };
+    let root = if !here && wsl() && exists("/mnt/c") {
+        "/mnt/c".to_string()
+    } else {
+        docker_place(reported, exists)
+    };
     disk_outcome(free_kib(&root), &root)
 }
 
@@ -468,6 +487,16 @@ mod tests {
         assert!(!just_prepared(None));
         assert!(!just_prepared(Some("")));
         assert!(!just_prepared(Some("true")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn while_docker_is_down_the_disk_of_its_usual_folder_is_measured() {
+        let here = |path: &str| ["/var/lib/docker", "/srv/docker"].contains(&path);
+        assert_eq!(docker_place("", here), "/var/lib/docker");
+        assert_eq!(docker_place("/srv/docker", here), "/srv/docker");
+        assert_eq!(docker_place("/not/here", here), "/");
+        assert_eq!(docker_place("", |_| false), "/");
     }
 
     #[test]

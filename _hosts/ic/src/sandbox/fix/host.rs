@@ -537,15 +537,11 @@ fn free_space(os: Os, engine_up: bool) -> (Option<u64>, String) {
         }
         #[cfg(unix)]
         Os::Linux => {
-            let root = engine_up
-                .then(|| {
-                    docker::ask(&["info", "-f", "{{.DockerRootDir}}"], ENGINE_ASK)
-                        .said()
-                        .map(|dir| dir.trim().to_string())
-                })
+            let said = engine_up
+                .then(|| docker::ask(&["info", "-f", "{{.DockerRootDir}}"], ENGINE_ASK).said())
                 .flatten()
-                .filter(|dir| Path::new(dir).exists())
-                .unwrap_or_else(|| "/".to_string());
+                .unwrap_or_default();
+            let root = crate::checks::docker_place(said.trim(), |path| Path::new(path).exists());
             (
                 crate::checks::free_kib(&root).map(|kib| kib / KIB_PER_GIB),
                 root,

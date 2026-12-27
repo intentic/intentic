@@ -170,16 +170,27 @@ pub fn check_disk() -> Outcome needs { ic.docker.Cli, ic.win.Files, std.sys.Fs }
     if std.os.target() is .Windows { windows_disk() } else { unix_disk() }
 }
 
-/// Native Linux stores images under DockerRootDir; Docker Desktop's root lives inside its VM, whose backing file grows
-/// on the host disk, so when the reported root is not a local path, `/` is measured. Inside WSL that host disk is the
-/// Windows drive, and `/` is the distro's own sparse virtual disk, which reports space the drive under it does not have
-/// (680 GB on a host with 2), so the drive is what is measured there.
+/// Docker's folder on Linux unless it is told otherwise, for when it is not running to be asked.
+const USUAL_ROOT: str = "/var/lib/docker"
+
+/// The folder on the disk that Docker on Linux fills, by the DockerRootDir it `reported` ("" while it does not answer).
+/// Docker Desktop's is a path inside its VM, whose backing file grows on the host's disk: `/`. While Docker is down or
+/// still starting, its usual folder is asked before `/`, which can be a system image with no room by design, as Intentic
+/// OS's is, with Docker's data on a disk of its own.
+pub fn docker_place(reported: str) -> str needs { std.sys.Fs } {
+    let root = if reported.len() == 0 { USUAL_ROOT.clone() } else { reported.clone() }
+    if ic.files.exists(root) { root } else { "/" }
+}
+
+/// Where [[docker_place]] says, except inside WSL when Docker's folder is not there: that host disk is the Windows
+/// drive, and `/` is the distro's own sparse virtual disk, which reports space the drive under it does not have (680 GB
+/// on a host with 2), so the drive is what is measured there.
 priv fn unix_disk() -> Outcome needs { ic.docker.Cli, std.sys.Fs } {
     let said = ic.docker.ask(["info", "-f", "{{.DockerRootDir}}"], ic.docker.READ_LIMIT).said() ?? ""
-    let root = said.trim()
-    if root.len() == 0 || !ic.files.exists(root) {
-        root = if ic.sandbox.connect.inside_wsl() && ic.files.exists("/mnt/c") { "/mnt/c" } else { "/" }
-    }
+    let reported = said.trim()
+    let here = reported.len() > 0 && ic.files.exists(reported)
+    let on_drive = !here && ic.sandbox.connect.inside_wsl() && ic.files.exists("/mnt/c")
+    let root = if on_drive { "/mnt/c" } else { docker_place(reported) }
     disk_outcome(free_kib(root), root)
 }
 

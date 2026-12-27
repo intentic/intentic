@@ -105,6 +105,26 @@ test "the disk docker keeps its images on is what is measured" {
         ic.files.write("/proc/version", "Linux version 6.18.33.2-microsoft-standard-WSL2")?
         bounded.Script.on("df -Pk /mnt/c", bounded.said(df))
         assert check_disk() is .Fail { problem, .. } && problem.starts_with("$short /mnt/c")
+        // Nor is the distro's own disk, which holds Docker's usual folder, taken for it while Docker is down.
+        bounded.Script.on("docker info -f {{.DockerRootDir}}", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        bounded.Script.on("df -Pk /mnt/c", bounded.said(df))
+        assert check_disk() is .Fail { problem, .. } && problem.starts_with("$short /mnt/c")
+    }
+}
+
+test "while docker is down the disk of its usual folder is measured" {
+    if std.os.target() is .Windows { return }
+    let room = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/dm-1 9 9 469893120 4% /data\n"
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        assert docker_place("") == "/"
+        std.sys.Fs.make_dir_all("/var/lib/docker")?
+        std.sys.Fs.make_dir_all("/srv/docker")?
+        assert docker_place("") == "/var/lib/docker"
+        assert docker_place("/srv/docker") == "/srv/docker"
+        assert docker_place("/not/here") == "/"
+        bounded.Script.on("docker info -f {{.DockerRootDir}}", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        bounded.Script.on("df -Pk /var/lib/docker", bounded.said(room))
+        assert check_disk() is .Pass
     }
 }
 

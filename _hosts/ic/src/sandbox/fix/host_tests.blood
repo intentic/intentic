@@ -312,6 +312,18 @@ test "a windows pc is read once and its docker desktop found running" {
     }
 }
 
+test "a docker that is still starting leaves no full disk reported on a system image with no room" {
+    let room = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/dm-1 9 9 469893120 4% /data\n"
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Fs.make_dir_all("/var/lib/docker")?
+        bounded.Script.on("df -Pk /var/lib/docker", bounded.said(room))
+        let (free_gib, disk_place) = free_space(.Linux, false)
+        assert free_gib == .Some(448)
+        assert disk_place == "/var/lib/docker"
+        assert disk(DeviceFacts { free_gib, disk_place, ..base(.Linux) }, NEVER) == ic.sandbox.fix.model.Check.ok(.Disk)
+    }
+}
+
 test "a windows pc without wsl runs no distro and is asked nothing else of it" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         ic.engine.fake.no_wsl()

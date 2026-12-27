@@ -315,11 +315,12 @@ priv fn free_space(os: Os, engine_up: bool) -> (Option<u64>, str) needs { ic.Dev
             (free_under(home), home)
         },
         .Linux => {
-            let root = "/"
-            if engine_up {
-                let said = (ic.docker.ask(["info", "-f", "{{.DockerRootDir}}"], ENGINE_ASK).said() ?? "").trim()
-                if said.len() > 0 && ic.files.exists(said) { root = said }
+            let said = if engine_up {
+                ic.docker.ask(["info", "-f", "{{.DockerRootDir}}"], ENGINE_ASK).said() ?? ""
+            } else {
+                ""
             }
+            let root = ic.checks.docker_place(said.trim())
             (free_under(root), root)
         },
     }
