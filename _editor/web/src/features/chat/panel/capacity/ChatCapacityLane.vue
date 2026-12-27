@@ -3,6 +3,7 @@ import { useReducedMotion } from "@intentic/ui/motion";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { CapacityLane, CapacityRow } from "./chatCapacity";
 import PaceMark from "../../../../parts/providers/PaceMark.vue";
+import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
 import { formatResetSpan, meterFill, meterTint, meterTrack, remainingFigure, usageTone } from "../../../../models/providers/usage/usageStatus";
 
 // One lane of the capacity rail: its axis label, its bar, its figure and its reset, as four cells of the column's grid.
@@ -83,7 +84,19 @@ const reset = computed(() => (props.lane.resetsAt === undefined ? undefined : fo
 <template>
     <!-- The little chart's axis, quieter than the account's name beside it. A limit on some models is named by them, not by
          its length ("Opus", not "wk · Opus"), at the length of a word: its whole name is in the row's sentence. -->
-    <span class="line-clamp-1 max-w-12 text-3xs leading-4 text-subtle transition-opacity motion-reduce:transition-none" :class="{ 'opacity-0': covered }" aria-hidden="true">
+    <!-- Whole families are their vendors' marks: "Gemini" and "Claude and GPT" in words made this column three times as wide
+         as "wk" and "5h" need, on every row, out of the bars' width. -->
+    <span
+        v-if="lane.marks.length > 0"
+        v-tooltip.left="lane.label"
+        class="flex h-4 items-center gap-1 text-2xs text-subtle transition-opacity motion-reduce:transition-none"
+        :class="{ 'opacity-0': covered }"
+        aria-hidden="true"
+        data-lane-marks
+    >
+        <ProviderLogo v-for="mark in lane.marks" :key="mark" :provider="mark" class="shrink-0" />
+    </span>
+    <span v-else class="line-clamp-1 max-w-12 text-3xs leading-4 text-subtle transition-opacity motion-reduce:transition-none" :class="{ 'opacity-0': covered }" aria-hidden="true">
         {{ axis }}
     </span>
     <!-- Drains as turns spend it: the fill is what is left. A spent pool draws no fill and tints its

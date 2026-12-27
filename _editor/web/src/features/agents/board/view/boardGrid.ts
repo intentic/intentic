@@ -74,10 +74,11 @@ export const GRID_INSET = {
     tile: `mx-1.5`,
 } satisfies Record<CardFit, string>;
 
-// What stands in the corner at Finished's foot (cornerFit.ts) is set in from the left to the cards' title edge, so it does
-// not read as one more card of the lane; its right edge stays the cards' own. Under full cards there is no width to give.
+// What stands in the corner at Finished's foot (cornerFit.ts) is set in from the left by a little, so it does not read
+// as one more card of the lane, and its bars have the rest of the width; its right edge stays the cards' own. Under smaller
+// cards there is no width to give.
 export const CORNER_PAD = {
-    full: `pl-11.75`,
+    full: `pl-1.5`,
     compact: ``,
     mini: ``,
     tile: ``,

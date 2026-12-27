@@ -425,6 +425,7 @@ describe(`the allowances behind one account`, () => {
         try {
             claudeAre({ a: { usage: pools(session(58), week(73), week(84, { gates: { models: [`opus`] } }), fable(100)) } });
             expect(rows()[0]?.label).toBeUndefined();
+            expect(lanes().flatMap((lane) => lane.marks)).toEqual([]);
             expect(lanes().map((lane) => [lane.short, lane.scope, lane.percent, lane.depth])).toEqual([
                 [`wk`, undefined, 73, 0],
                 [`wk`, `Fable`, 100, 1],
@@ -458,6 +459,7 @@ describe(`the allowances behind one account`, () => {
             [`5h`, 2],
         ]);
         googles({ usage: pools(week(20, { group: THIRD_PARTY }), session(40, { group: THIRD_PARTY }), { group: GEMINI, utilization: 10 }) });
+        expect(lanes().map((lane) => lane.marks)).toEqual([[`gemini`], [`claude`, `codex`], []]);
         expect(lanes().map((lane) => [lane.id, lane.short, lane.scope, lane.depth, lane.within])).toEqual([
             [`gemini`, `Gemini models`, undefined, 0, undefined],
             [`3p:7d`, `wk`, `Claude and GPT`, 0, undefined],

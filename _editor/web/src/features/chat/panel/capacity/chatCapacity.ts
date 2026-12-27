@@ -42,6 +42,9 @@ export interface CapacityLane {
     readonly short: string;
     // What it's metered for when less than everything ("Opus"); undefined when the pool gates every model or its parent already says it.
     readonly scope: string | undefined;
+    // The vendors' marks that say the scope in a glyph each, where it is whole model families (Google's Gemini, and its
+    // Claude and GPT); empty for everything else, a slice no mark tells apart ("Opus") included.
+    readonly marks: readonly AgentProvider[];
     // The provider's full name for this window, for hover text and spoken sentences.
     readonly label: string;
     readonly percent: number;
@@ -198,6 +201,16 @@ const laneScope = (pool: PlanLimitPool, parent: PlanLimitPool | undefined, perio
     return poolScope(pool);
 };
 
+// The families a provider meters apart by name, each by the mark of the provider here that makes it.
+const FAMILY_MARKS: Readonly<Record<string, AgentProvider>> = { gemini: `gemini`, claude: `claude`, gpt: `codex` };
+const familyMarks = ({ gates }: PlanLimitPool): readonly AgentProvider[] => {
+    if (gates === `all` || gates === `none`) {
+        return [];
+    }
+    const marks = gates.models.flatMap((model) => FAMILY_MARKS[model.toLowerCase()] ?? []);
+    return marks.length === gates.models.length ? marks : [];
+};
+
 const capacityLanes = (row: PlanLimitRow, paced = true): readonly CapacityLane[] => {
     const pools = drawnPools(row.pools);
     const metersAll = pools.some((pool) => pool.gates === `all`);
@@ -221,6 +234,8 @@ const capacityLanes = (row: PlanLimitRow, paced = true): readonly CapacityLane[]
             // Falls back to the pool's own label when the length is unknown; the column truncates it without inventing `wk`.
             short: period?.short ?? pool.label,
             scope: laneScope(pool, parent?.pool, period),
+            // Not on a window inside one that wears them already; one of no stated length has only its family to go by.
+            marks: period === undefined || laneScope(pool, parent?.pool, period) !== undefined ? familyMarks(pool) : [],
             label: pool.label,
             percent: pool.percent,
             resetsAt: pool.resetsAt,
