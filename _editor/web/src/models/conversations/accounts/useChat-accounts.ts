@@ -205,6 +205,10 @@ const readPlanLimits = async (force: boolean): Promise<void> => {
     }
 };
 
+/** Asks for whatever reading has gone old, as a screen does on arrival: free to call on a passing press, since the daemon
+ *  holds every account to its own read budget, and what it reads arrives on the event stream. */
+export const freshenPlanLimits = (): Promise<void> => readPlanLimits(false);
+
 const readConnections = async (force: boolean): Promise<void> => {
     const current = sandboxScopeGuard();
     // Forced: one route re-measures every connection first, past the freshness bound a background sweep is held to.

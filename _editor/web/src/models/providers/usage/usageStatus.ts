@@ -22,7 +22,7 @@ import {
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
-import { formatWhen, timeAgo } from "@intentic/ui/format";
+import { formatElapsed, formatWhen, timeAgo } from "@intentic/ui/format";
 import { sandboxNow } from "../../agent-status/sandboxClock";
 import { t } from "@intentic/ui/i18n";
 import { type AccountFacts, accountFacts, factsOf, freshest, providerFacts, refusalsOf, routedAccountFacts } from "../capacity/doorFacts";
@@ -125,8 +125,16 @@ export const planHeadroom = (usage: AccountUsage | undefined, model?: ModelRef):
 // beyond it ("Oct 20, 11:59"), since a monthly pool's weekday reads as two days away. No ticking relative clock.
 export const formatReset = (epochSeconds: number, now: number = Date.now()): string => formatWhen(epochSeconds * 1000, now);
 
-// How long until an allowance refills, as a column has room for it ("in 1h 28m", "in 3d"); undefined once it is past.
-export const formatResetIn = (epochSeconds: number, now: number = Date.now()): string | undefined => {
+// How long until an allowance refills, as a column of nothing else has room for it ("2h 53m", "1d 7h", "6d"): whole days
+// from two on, and undefined once it is past.
+export const formatResetSpan = (epochSeconds: number, now: number = Date.now()): string | undefined => {
+    const minutes = Math.ceil((epochSeconds * 1000 - now) / 60_000);
+    const days = Math.floor(minutes / 1_440);
+    return minutes <= 0 ? undefined : formatElapsed(days < 2 ? minutes * 60 : days * 86_400);
+};
+
+// The same wait inside a sentence ("in 1h 28m", "in 3d").
+const formatResetIn = (epochSeconds: number, now: number = Date.now()): string | undefined => {
     const minutes = Math.ceil((epochSeconds * 1000 - now) / 60_000);
     if (minutes <= 0) {
         return undefined;
@@ -175,7 +183,7 @@ export const formatAge = (measuredAt: number, now: number = Date.now()): string 
 
 // The age a header may print over a set of readings: the oldest one a re-read can still move. A reading whose re-read
 // keeps failing is left out whatever stopped it (UsageUnread), since its age only grows and would date every fresh
-// reading beside it; the caller names those instead (unreadGroups). One rule for every header, keyed on the fact that
+// reading beside it. One rule for every header, keyed on the fact that
 // the read failed rather than on a list of known reasons, so a provider's next new way to refuse a read cannot pin it.
 // When nothing can move, the oldest there is: every number is stuck, and the header must say how old they are.
 export const oldestMovableReading = (
@@ -546,31 +554,6 @@ export const refusalFor = (provider: AgentProvider, now: number = verdictNow(), 
 /** The newest refusal a provider has on file (scoped to `model` when given): the one a surface with room for a single line names. */
 export const lastRefusalOf = (provider: AgentProvider, model?: ModelRef, now: number = verdictNow()): ProviderRefusal | undefined =>
     newestRefusal(refusalsForModel(refusalsOf(provider), providerFacts(provider), model, sandboxNow(now)));
-
-// Readings that stopped moving, grouped by the provider's reason: four accounts Google wants verified are one sentence,
-// not four. Each group carries its own oldest age, the one its numbers are as old as.
-export interface PlanLimitUnread {
-    readonly reason: string;
-    readonly rows: readonly PlanLimitRow[];
-    // The oldest last-successful read among them, what their numbers are as old as.
-    readonly lastReadAt: number | undefined;
-}
-
-// Most accounts first, like attentionGroups.
-export const unreadGroups = (rows: readonly PlanLimitRow[]): PlanLimitUnread[] => {
-    const byReason = new Map<string, PlanLimitRow[]>();
-    for (const row of rows) {
-        if (row.unread !== undefined) {
-            byReason.set(row.unread.reason, [...(byReason.get(row.unread.reason) ?? []), row]);
-        }
-    }
-    return [...byReason]
-        .map(([reason, grouped]): PlanLimitUnread => {
-            const ages = grouped.flatMap((row) => (row.measuredAt === undefined ? [] : [row.measuredAt]));
-            return { reason, rows: grouped, lastReadAt: ages.length === 0 ? undefined : Math.min(...ages) };
-        })
-        .toSorted((left, right) => right.rows.length - left.rows.length || left.reason.localeCompare(right.reason));
-};
 
 /** What a blocked account is waiting on, by who can fix it: the heading a group of them is named by, in the reader's language. */
 export const accountFixLabel = (fix: AccountFix): string => t(`chat.accountFix.${fix}`);

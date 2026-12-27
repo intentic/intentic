@@ -3789,6 +3789,9 @@
             "spent": "agotado"
         },
         "chatCapacityRail": {
+            "moreRoom": "+{hidden} más con sitio",
+            "rateLimited": "Limitadas",
+            "lastReadAge": "última lectura {age}",
             "accounts": "Cuentas",
             "allowanceLeft": "Uso restante",
             "backAt": "vuelve {when}",
@@ -3796,19 +3799,12 @@
             "fixAdmin": "Pide a un admin",
             "fixVerify": "Verificar",
             "fixWait": "En pausa",
-            "lastRead": "Última lectura",
-            "moreRoom": "+{hidden} más con sitio",
-            "otherProviders": "Otros proveedores",
             "moreAccounts": "{count} cuenta más | {count} cuentas más",
             "withRoom": "con margen",
             "nothingRoomRightNow": "Ahora mismo no hay sitio en ninguno.",
-            "notReRead": "Sin releer",
             "onAgentTab": "En la pestaña Agente",
             "planHeadroom": "Margen del plan",
-            "rateLimited": "Limitadas",
             "reconnectOnAgentTab": "vuelve a conectar en la pestaña Agente",
-            "refused": "Rechazadas",
-            "retry": "Reintento",
             "seatFromAdmin": "pide un puesto a un admin de la organización",
             "unavailable": "No disponible",
             "verifyOnAgentTab": "verifícala en la pestaña Agente",
@@ -3819,13 +3815,10 @@
             "switchesTo": "Cambia a {model}",
             "thisChat": "Este chat",
             "turnsSpread": "los turnos se reparten entre ellas automáticamente",
-            "remeasureOldest": "Volver a medir los límites del plan; la lectura más antigua es de {age}",
-            "cantReReadYet": "Aún no se puede volver a leer {who}; reintenta {when}",
-            "cantReRead": "No se puede volver a leer {who}",
-            "lastReadAge": "última lectura {age}",
             "accountCount": "{count} cuenta | {count} cuentas",
             "showAll": "Mostrar todo",
-            "showLess": "Mostrar menos"
+            "showLess": "Mostrar menos",
+            "heldUntil": "Sin releer hasta {when}"
         },
         "chatChooseModelButton": {
             "chooseModel": "Elige un modelo"
@@ -5141,7 +5134,6 @@
             "byAllowanceLeft": "Por cupo restante",
             "connectedAgo": "conectada {age}",
             "filterSubscriptionAccounts": "Filtrar cuentas de suscripción",
-            "measurePlanLimits": "Medir los límites del plan",
             "measureFailed": "No se pudieron medir los límites del plan.",
             "measuringPlanLimits": "Midiendo los límites del plan",
             "noAccountsMatch": "Ninguna cuenta coincide.",

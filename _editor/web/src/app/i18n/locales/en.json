@@ -3789,6 +3789,9 @@
             "spent": "spent"
         },
         "chatCapacityRail": {
+            "moreRoom": "+{hidden} more with room",
+            "rateLimited": "Rate-limited",
+            "lastReadAge": "last read {age}",
             "accounts": "Accounts",
             "allowanceLeft": "Usage left",
             "backAt": "back {when}",
@@ -3796,19 +3799,12 @@
             "fixAdmin": "Ask an admin",
             "fixVerify": "Verify",
             "fixWait": "Benched",
-            "lastRead": "Last read",
-            "moreRoom": "+{hidden} more with room",
-            "otherProviders": "Other providers",
             "moreAccounts": "{count} more account | {count} more accounts",
             "withRoom": "with room",
             "nothingRoomRightNow": "Nothing has room right now.",
-            "notReRead": "Not re-read",
             "onAgentTab": "On the Agent tab",
             "planHeadroom": "Plan headroom",
-            "rateLimited": "Rate-limited",
             "reconnectOnAgentTab": "reconnect on the Agent tab",
-            "refused": "Refused",
-            "retry": "Retry",
             "seatFromAdmin": "ask an org admin for a seat",
             "unavailable": "Unavailable",
             "verifyOnAgentTab": "verify on the Agent tab",
@@ -3819,13 +3815,10 @@
             "switchesTo": "Switches to {model}",
             "thisChat": "This chat",
             "turnsSpread": "turns are spread across them automatically",
-            "remeasureOldest": "Re-measure plan limits, oldest reading {age}",
-            "cantReReadYet": "Can't re-read {who} yet, retry {when}",
-            "cantReRead": "Can't re-read {who}",
-            "lastReadAge": "last read {age}",
             "accountCount": "{count} account | {count} accounts",
             "showAll": "Show all",
-            "showLess": "Show less"
+            "showLess": "Show less",
+            "heldUntil": "No refresh until {when}"
         },
         "chatChooseModelButton": {
             "chooseModel": "Choose a model"
@@ -5141,7 +5134,6 @@
             "byAllowanceLeft": "By allowance left",
             "connectedAgo": "connected {age}",
             "filterSubscriptionAccounts": "Filter subscription accounts",
-            "measurePlanLimits": "Measure plan limits",
             "measureFailed": "Couldn't measure plan limits.",
             "measuringPlanLimits": "Measuring plan limits",
             "noAccountsMatch": "No accounts match.",

@@ -3,15 +3,16 @@ import { useReducedMotion } from "@intentic/ui/motion";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { CapacityLane, CapacityRow } from "./chatCapacity";
 import PaceMark from "../../../../parts/providers/PaceMark.vue";
-import { formatResetIn, meterFill, meterTint, meterTrack, remainingFigure, usageTone } from "../../../../models/providers/usage/usageStatus";
+import { formatResetSpan, meterFill, meterTint, meterTrack, remainingFigure, usageTone } from "../../../../models/providers/usage/usageStatus";
 
-// One lane of the capacity rail: its axis label, its bar and its figure, as three cells of the parent's grid.
+// One lane of the capacity rail: its axis label, its bar, its figure and its reset, as four cells of the column's grid.
 // A re-read moves it rather than swapping it: the bar, the figure and the tint travel together from the old reading to
 // the new one, so the eye sees which lane changed and by how much. When a lane drops, what was just spent stays behind
 // as a faint trail that then drains away (the "damage trail" games use), so the size of the loss is seen without a
 // delta label the column has no width for. A refill just grows. First paint doesn't animate, since nothing changed.
 // Reduced motion snaps straight to the new reading.
-const props = defineProps<{ lane: CapacityLane; row: CapacityRow }>();
+// `covered`: the row says something over the label and the bar (ChatCapacityRow's refresh); the figures stay read.
+const props = defineProps<{ lane: CapacityLane; row: CapacityRow; covered?: boolean }>();
 
 const reduced = useReducedMotion();
 
@@ -66,30 +67,29 @@ watch(
 const tint = computed(() => meterTint(shown.value));
 const tone = computed(() => usageTone(shown.value));
 const fill = computed(() => meterFill(shown.value));
+const axis = computed(() => {
+    const { short, scope } = props.lane;
+    // Both only where another of the row's limits is on the same models.
+    const alone = props.row.lanes.filter((lane) => lane.scope === scope).length === 1;
+    return scope === undefined ? short : alone ? scope : `${short} ${scope}`;
+});
 const figure = computed(() => remainingFigure(shown.value, props.row.stale));
 
 // Undefined when unmeasured or already past. A spent lane keeps it: when it comes back is the one thing left worth saying
 // about it.
-const reset = computed(() => (props.lane.resetsAt === undefined ? undefined : formatResetIn(props.lane.resetsAt)));
+const reset = computed(() => (props.lane.resetsAt === undefined ? undefined : formatResetSpan(props.lane.resetsAt)));
 </script>
 
 <template>
-    <!-- Below the account name, not beside it at the same size: this is the little chart's axis, not another name.
-         A lane inside another (the session inside the week) hangs off it on an elbow, one step in per level. -->
-    <span class="flex min-w-0 items-center text-3xs text-subtle">
-        <span
-            v-if="lane.depth > 0"
-            class="mr-1 ml-0.5 size-1.5 shrink-0 -translate-y-0.5 rounded-bl-2xs border-b border-l border-line-strong"
-            :style="{ marginLeft: `${0.125 + (lane.depth - 1) * 0.625}rem` }"
-        />
-        <span class="max-w-18 truncate">
-            {{ lane.short }}<span v-if="lane.scope !== undefined">&nbsp;·&nbsp;{{ lane.scope }}</span>
-        </span>
+    <!-- The little chart's axis, quieter than the account's name beside it. A limit on some models is named by them, not by
+         its length ("Opus", not "wk · Opus"), at the length of a word: its whole name is in the row's sentence. -->
+    <span class="line-clamp-1 max-w-12 text-3xs leading-4 text-subtle transition-opacity motion-reduce:transition-none" :class="{ 'opacity-0': covered }" aria-hidden="true">
+        {{ axis }}
     </span>
     <!-- Drains as turns spend it: the fill is what is left. A spent pool draws no fill and tints its
          track instead, since an empty neutral track reads as "no reading". A nested lane draws thinner,
          since the lane holding it is the headline. -->
-    <span class="relative block">
+    <span class="relative block transition-opacity motion-reduce:transition-none" :class="{ 'opacity-0': covered }" aria-hidden="true">
         <span
             class="relative block overflow-hidden rounded-full transition-colors duration-500 motion-reduce:transition-none"
             :class="[meterTrack(shown), lane.depth > 0 ? `h-0.5` : `h-1`]"
@@ -107,11 +107,7 @@ const reset = computed(() => (props.lane.resetsAt === undefined ? undefined : fo
         <!-- Where an even spend would have the fill by now: past it is room to spare, short of it is spending ahead. -->
         <PaceMark :pace="lane.pace" />
     </span>
-    <!-- The figure never truncates; the reset after it does, before it can squeeze the bar (the rail's grid floors it). -->
-    <span class="flex min-w-0 items-baseline justify-end gap-1 whitespace-nowrap text-right">
-        <span class="shrink-0 text-2xs font-medium tabular-nums" :class="tone" :style="tint">
-            {{ figure }}
-        </span>
-        <span v-if="reset" class="min-w-0 truncate text-3xs text-subtle" :title="reset">·&nbsp;{{ reset }}</span>
-    </span>
+    <span class="text-right text-2xs font-medium whitespace-nowrap tabular-nums" :class="tone" :style="tint" aria-hidden="true">{{ figure }}</span>
+    <!-- Drawn empty with nothing to say, since it holds its column. -->
+    <span class="text-right text-3xs leading-4 whitespace-nowrap text-subtle tabular-nums" aria-hidden="true">{{ reset }}</span>
 </template>

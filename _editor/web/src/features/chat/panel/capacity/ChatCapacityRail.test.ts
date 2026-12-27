@@ -1,5 +1,5 @@
-// What the column says and does for its reader: which readings a press could not take, which chat's account is marked,
-// and what a press on a row does to that chat. Which rows there are is chatCapacity.test.ts's.
+// What the column says and does for its reader: which chat's account is marked, and what a press on a row does to that
+// chat. Which rows there are is chatCapacity.test.ts's, and when it reads them again ChatCapacityRefresh.test.ts's.
 import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
 import { PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
@@ -7,11 +7,9 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { defineComponent, h, nextTick, reactive } from "vue";
-import { heldAccounts } from "../../../../models/conversations/accounts/useChat-accounts";
 import { Conversation } from "../../../../models/conversations/session/conversation";
 import { registry } from "../../../../models/fleet/useAgents-registry";
 import { accountsLoaded, providerAccounts, translatorAccounts } from "../../../../models/providers/providerAccounts";
-import { formatReset } from "../../../../models/providers/usage/usageStatus";
 import { mounting } from "../../../../testing/mounting";
 import { runningTurn } from "../../../../testing/runningTurn";
 import ChatCapacityRail from "./ChatCapacityRail.vue";
@@ -39,33 +37,18 @@ beforeEach(() => void (accountsLoaded.value = true));
 afterEach(() => {
     providerAccounts.value = {};
     translatorAccounts.value = { codex: [], grok: [], kimi: [], gemini: [] };
-    heldAccounts.value = [];
     registry.value = [];
 });
 
-// The age beside the refresh control leaves out what no press can move; silence about it made the control read as broken.
-describe(`readings the provider is holding off`, () => {
-    // A park still standing: one that has passed is no longer a reason for anything.
-    const UNTIL = Math.floor(Date.now() / 1000) + 1_800;
-    const saying = (...held: [account: string, resumesAt: number][]): string => {
-        heldAccounts.value = held.map(([account, resumesAt]) => ({ provider: `claude`, account, resumesAt }));
-        return mount(ChatCapacityRail).textContent ?? ``;
-    };
-
-    it(`are named, or counted where this window has no row for one, with the soonest retry, until it passes`, () => {
-        claudeAre({ a: { usage: usage(60, 600) } });
-        expect(saying([`a`, UNTIL])).toContain(`Can't re-read a@example.com yet, retry ${formatReset(UNTIL)}`);
-        expect(saying([`a`, UNTIL], [`gone`, UNTIL + 300])).toContain(`Can't re-read 2 accounts yet, retry ${formatReset(UNTIL)}`);
-        expect(saying([`a`, UNTIL - 3_600])).not.toContain(`Can't re-read`);
-    });
-
-    it(`are not said of an account that lost its seat, which its organisation has to give back`, () => {
-        claudeAre({ a: { seatRefusal: `Disabled by your organization`, usage: usage(72, 600) }, own: { usage: usage(24) } });
-        const said = saying([`a`, UNTIL]);
-        expect(said).toContain(`1 can't serve · no seat`);
-        expect(said).toContain(`ask an org admin for a seat`);
-        expect(said).not.toContain(`Can't re-read`);
-    });
+// A spent provider is left to Usage while any bar is drawn, but for the one the reader's own chat is on.
+it(`draws a line for a provider that is out only where the chat is on it, or where nothing has a bar`, async () => {
+    claudeAre({ a: { usage: usage(100) } });
+    googleIs(20);
+    const drawn = (props: { conversation?: Conversation }) => [...mount(ChatCapacityRail, props).querySelectorAll(`[data-reveal]`)].map((row) => row.lastElementChild?.textContent);
+    expect(drawn({})).toEqual([expect.stringMatching(/^Google · /)]);
+    expect(drawn({ conversation: chatOn(`a`) })).toEqual([expect.stringMatching(/^Google · /), expect.stringMatching(/^Claude Code · Unavailable · This chat · spent/)]);
+    translatorAccounts.value = { codex: [], grok: [], kimi: [], gemini: [] };
+    expect(drawn({})).toEqual([expect.stringMatching(/^Claude Code · Unavailable · spent/)]);
 });
 
 // The pane's own chip steps aside only while the rail draws that very account's figures.

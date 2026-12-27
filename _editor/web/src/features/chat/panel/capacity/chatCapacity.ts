@@ -2,7 +2,6 @@ import { poolPace, type PoolPace } from "../../../../models/providers/capacity/u
 import type { AccountFix } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { byGroup, PLAN_GROUP, sameGates } from "@intentic/sandbox-contract/models/plan-pools";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import type { PlanLimitsHeld } from "@intentic/sandbox-contract/contracts/usage.contract";
 import { t } from "@intentic/ui/i18n";
 import { providerAccounts, translatorAccounts } from "../../../../models/providers/providerAccounts";
 import { providerDisplayLabel } from "../../../../models/providers/providerCatalog";
@@ -25,7 +24,6 @@ import {
     refusalsAmong,
     remainingPercent,
     servesTurn,
-    unreadGroups,
     walkPools,
 } from "../../../../models/providers/usage/usageStatus";
 import { drawnPools, pooledPools, sameAccounts } from "./pooledAllowances";
@@ -74,6 +72,8 @@ export interface CapacityRow {
     // Why there are no lanes; never a pool's name, since drawn lanes already name themselves.
     readonly note: string;
     readonly stale: boolean;
+    // When its figures were last read, said on the press that reads them again; undefined with nothing measured.
+    readonly measuredAt: number | undefined;
     // The account the chat beside the rail is on: the one row of the column that is that reader's own.
     readonly mine: boolean;
     // A turn can start on it now: every row but the chat's own, which is drawn spent or refused too.
@@ -129,16 +129,6 @@ export interface CapacityBlocked {
     readonly names: readonly string[];
 }
 
-/** Readings that stopped moving for one reason: what a re-read could not reach, in the provider's words. */
-export interface CapacityUnread {
-    readonly reason: string;
-    readonly count: number;
-    // Account labels, for the hover the counted line is too narrow to print.
-    readonly labels: readonly string[];
-    // Their oldest last successful read: how old the numbers drawn for them are.
-    readonly lastReadAt: number | undefined;
-}
-
 export interface ChatCapacity {
     // Roomiest provider first.
     readonly providers: readonly CapacityProvider[];
@@ -148,12 +138,6 @@ export interface ChatCapacity {
     // Agent tab. Without this a connected-but-unusable account is invisible: absent from every offer, and silently
     // part of no count.
     readonly blocked: readonly CapacityBlocked[];
-    // Oldest reading a re-read can still move, not the freshest, since it qualifies every bar shown under it.
-    readonly measuredAt: number | undefined;
-    // Readings that cannot move and why, said beside the age they are left out of; never a silent exclusion.
-    readonly unread: readonly CapacityUnread[];
-    // The accounts a provider is holding reads off (heldReadings), judged off the same rows as the rest.
-    readonly held: CapacityHeld | undefined;
 }
 
 // The tightest pool that gates every model, or, if none gates everything, the roomiest scoped pool; undefined when
@@ -272,6 +256,7 @@ const capacityRow = (row: PlanLimitRow, label: string | undefined, mine: boolean
     lanes: needsAPerson(row) ? [] : capacityLanes(row, paced),
     note: rowNote(row),
     stale: row.stale,
+    measuredAt: row.measuredAt,
     mine,
     serves: canServe(row),
 });
@@ -297,7 +282,13 @@ const pooledRow = (group: PlanLimitGroup, ready: readonly PlanLimitRow[]): PlanL
     const counted = movable.length > 0 ? movable : read;
     return counted.length === 0
         ? lead
-        : { ...lead, identity: undefined, pools: pooledPools(counted, new Set(ready.map((row) => row.id))), stale: counted.some((row) => row.stale) };
+        : {
+              ...lead,
+              identity: undefined,
+              pools: pooledPools(counted, new Set(ready.map((row) => row.id))),
+              stale: counted.some((row) => row.stale),
+              measuredAt: oldestMovableReading(counted),
+          };
 };
 
 // Whether the chat is on this row: the account it names, or, on the translator's subscription (which names none), each of
@@ -392,7 +383,7 @@ const reopensAt = (group: PlanLimitGroup, now: number, published?: CapacityProvi
 const roomOf = (entry: CapacityProvider): number => entry.rows[0]?.percent ?? Number.POSITIVE_INFINITY;
 
 // Asked at no instant in particular, it reads the rows every plan surface shares (planRows.ts).
-export const chatCapacity = (held: readonly PlanLimitsHeld[] = [], at?: number, mine?: CapacityMine): ChatCapacity => {
+export const chatCapacity = (mine?: CapacityMine, at?: number): ChatCapacity => {
     const now = at ?? verdictNow();
     const rows = at === undefined ? planRows.value : planLimitRows(providerAccounts.value, translatorAccounts.value, at);
     const groups = planLimitGroups(rows, refusalsAmong(rows), now);
@@ -401,16 +392,6 @@ export const chatCapacity = (held: readonly PlanLimitsHeld[] = [], at?: number, 
         const provider = entry.ready.length === 0 ? undefined : capacityProvider(entry.group, entry.ready, mine);
         return { ...entry, provider, out: provider === undefined || allPublishedSpent(provider) };
     });
-    // An account whose provider is holding reads off has an age nothing can move, so it must not date the fleet: one
-    // stuck credential would otherwise print "11h ago" over thirty accounts read a minute ago. It is not dropped from
-    // the reckoning, it is said separately (heldReadings), which is the only form of it a reader can act on. The daemon
-    // marks a sweep's park on the snapshot (`unread`), but not every park: the limit-reset probe parks on a 429 without
-    // marking it, and the sweep then skips the account, so nothing marks it until the park lifts. The press's answer
-    // also lands ahead of a sweep's mark.
-    const heldNow = new Set(held.flatMap((entry) => (entry.resumesAt * 1000 > now ? [`${entry.provider}:${entry.account}`] : [])));
-    // Held to the rows whose reading this rail rests something on: a credential no turn can run on is named by what it
-    // is missing, never by a figure, so its last reading — of any age — must not date the ones that are drawn.
-    const dated = rows.filter((row) => !needsAPerson(row) && !heldNow.has(row.id));
     return {
         providers: projected
             .flatMap((entry) => (entry.out || entry.provider === undefined ? [] : [entry.provider]))
@@ -437,45 +418,6 @@ export const chatCapacity = (held: readonly PlanLimitsHeld[] = [], at?: number, 
             labels: entry.rows.map((row) => `${row.label} (${row.state.reason})`),
             names: entry.rows.map((row) => row.label),
         })),
-        measuredAt: oldestMovableReading(dated),
-        unread: unreadGroups(dated).map((entry) => ({
-            reason: entry.reason,
-            count: entry.rows.length,
-            labels: entry.rows.map((row) => row.label),
-            lastReadAt: entry.lastReadAt,
-        })),
-        held: heldReadings(held, now, rows),
-    };
-};
-
-/** What a re-measure could not read: the accounts a provider is rate-limiting, named as this column names them. */
-export interface CapacityHeld {
-    readonly count: number;
-    // Soonest instant any of them may be read again, epoch seconds, on the same clock as a pool's reset.
-    readonly resumesAt: number;
-    // Account labels, for the sentence the column is too narrow to print; empty when none of them is drawn here.
-    readonly labels: readonly string[];
-}
-
-// The daemon's answer to a press, as the rail states it. An account it cannot name (a connection this window hasn't
-// read yet) still counts: the count is what says a number could not move, and the label only says which. A park whose
-// instant has passed is dropped rather than restated: the next trigger reads that account, so the claim is over. A
-// blocked credential is dropped too: the rail names it by what it is missing and draws no figure a re-read could move.
-// `rows` are the ones chatCapacity already built, so the rail judges every account once per change, not once per line.
-const heldReadings = (held: readonly PlanLimitsHeld[], now: number, rows: readonly PlanLimitRow[]): CapacityHeld | undefined => {
-    const rowOf = (entry: PlanLimitsHeld): PlanLimitRow | undefined =>
-        rows.find((candidate) => candidate.provider === entry.provider && candidate.account === entry.account);
-    const standing = held.flatMap((entry) => {
-        const row = rowOf(entry);
-        return entry.resumesAt * 1000 > now && (row === undefined || !needsAPerson(row)) ? [{ entry, row }] : [];
-    });
-    if (standing.length === 0) {
-        return undefined;
-    }
-    return {
-        count: standing.length,
-        resumesAt: Math.min(...standing.map(({ entry }) => entry.resumesAt)),
-        labels: standing.flatMap(({ row }) => (row === undefined ? [] : [row.label])),
     };
 };
 

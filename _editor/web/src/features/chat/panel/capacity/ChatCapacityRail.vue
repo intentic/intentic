@@ -1,33 +1,24 @@
 <script setup lang="ts">
 import { useLoaded } from "@intentic/extension-api";
-import { Await, type Tip, type TipRow } from "@intentic/ui";
+import { Await, type Tip, ui } from "@intentic/ui";
 import { useRowReveal } from "@intentic/ui/motion";
 import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
-import type { CapacityMark } from "./capacityMark";
 import { useCapacityFold } from "./capacityFold";
-import ChatCapacityControls from "./ChatCapacityControls.vue";
 import ChatCapacityRow from "./ChatCapacityRow.vue";
-import {
-    type CapacityBlocked,
-    type CapacityLane,
-    type CapacityProvider,
-    type CapacityRow,
-    type CapacityUnread,
-    chatCapacity,
-} from "./chatCapacity";
+import { type CapacityBlocked, type CapacityLane, type CapacityOut, type CapacityProvider, type CapacityRow, chatCapacity } from "./chatCapacity";
 import { accountsLoaded } from "../../../../models/providers/providerAccounts";
 import { formatRunOut } from "../../../../models/providers/capacity/usagePace";
-import { formatAge, formatRemaining, formatReset, meterTint, remainingFigure, usageTone } from "../../../../models/providers/usage/usageStatus";
-import { heldAccounts, refreshConnections } from "../../../../models/conversations/accounts/useChat-accounts";
+import { formatRemaining, formatReset, meterTint, remainingFigure, usageTone } from "../../../../models/providers/usage/usageStatus";
+import { freshenPlanLimits, heldAccounts, refreshConnections } from "../../../../models/conversations/accounts/useChat-accounts";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
+import { onScreen } from "../../../../workbench/window/onScreen";
 import { useT } from "@intentic/ui/i18n";
 import { useRailMark } from "./railCarries";
 import { useRailPicks } from "./railPicks";
 
 // Headroom rail in chat pop-out: displays runnable provider capacity without full Usage tab reconciliation.
 
-// Refreshes on mount: pools are account-wide, shared across apps, so a stale window shows stale numbers.
 const t = useT();
 
 // The chat this rail stands beside (ChatSideRail, or the board's corner beside it, Agents.vue): its account's row is
@@ -37,12 +28,21 @@ const t = useT();
 const { conversation, fold = false } = defineProps<{ conversation?: Conversation | undefined; fold?: boolean }>();
 const { mine, pressOf, pick } = useRailPicks(() => conversation);
 
+// IT KEEPS ITSELF CURRENT, so nothing on it has to be pressed to be believed: pools are account-wide and other apps spend
+// them, so it asks as it arrives, as the window is come back to, as it is opened from its one row, and as an account is
+// picked to spend from (freshenPlanLimits; the daemon reads after every turn by itself). The press that forces it is the
+// chat's own row (ChatCapacityRow). Until 2026-12-27 a refresh button and a warning mark rode its first row, the owner
+// wanting neither: what the mark listed (spent providers, accounts that can't serve or be read) is on Usage and Models.
 onMounted(() => void refreshConnections());
+watch(onScreen, (shown) => {
+    if (shown) {
+        void freshenPlanLimits();
+    }
+});
 
-// Held accounts ride in so the age below counts only what a press could actually move; the line under it says the rest.
 // At the verdict clock (chatCapacity's own when none is given), not a bare Date.now(): read once, that left a pool that
 // reset drawn spent until some reading moved the rail (verdictClock.ts).
-const capacity = computed(() => chatCapacity(heldAccounts.value, undefined, mine.value));
+const capacity = computed(() => chatCapacity(mine.value));
 // Unread isn't empty: until the accounts are read, the rail must not claim the fleet has nothing.
 const reading = useLoaded(() => ({ data: accountsLoaded.value ? capacity.value : undefined, error: undefined, fetching: false, wanted: true }));
 
@@ -66,7 +66,7 @@ onBeforeUnmount(() => {
 
 // FOLDED, IT IS ONE ROW: each provider's figure for its roomiest account, a spent provider at 0%, so
 // "can I start one more" is still answered at a glance while the cards above it have the height. The press opens the
-// whole column in the same place, and it folds again by its own chevron or the next time the cards above need the room.
+// whole column in the same place, and it folds again by a chevron where the row's own stood or the next time the cards above need the room.
 // Nothing moves to another column: Usage left stays where the reader learned it is (2026-11-23).
 const opened = ref(false);
 watch(
@@ -76,6 +76,10 @@ watch(
     },
 );
 const folded = computed(() => fold && !opened.value);
+const open = (): void => {
+    opened.value = true;
+    void freshenPlanLimits();
+};
 interface Glance {
     readonly provider: CapacityProvider["provider"];
     readonly label: string;
@@ -103,32 +107,11 @@ const glanceLabel = computed(() =>
 );
 
 // Whose row is the chat's own is drawn as the plate it stands on, and said in words to the screen reader only: "This chat"
-// at a row's right end took width from the names and, since 2026-12-22, from the controls on the first of them. The
-// heading says it when no row below does: on Auto, or the one unlabeled row a lone account or a pool draws.
-const headingMine = (entry: CapacityProvider): boolean => entry.mine && !entry.rows.some((row) => row.mine && row.label !== undefined);
-
-// THE READINGS REPLACE THEIR SKELETON ROW BY ROW, as the chat's checklist above it opens (ChatRailChecklist.vue,
-// reveal.ts): each provider's heading, then its accounts, down the column, so it resolves in the order it is read
-// instead of popping in whole, and a row a later re-read adds plays in on its own. The rows it was already drawing slide
-// only as the panel's height does, off its foot (capacityFold.ts): until 2026-11-23 a re-read's rows moved from wherever
-// they had been drawn, which in the board's corner, laid out before its lane had a height, flew them in from the column's
-// top-left.
-const column = ref<HTMLElement>();
-const drawnRows = (): string =>
-    [
-        accountsLoaded.value,
-        ...measuredProviders.value.flatMap((entry) => [entry.provider, ...entry.rows.map((row) => `${row.id}:${row.lanes.length}`)]),
-        ...unmeasuredProviders.value.map((entry) => entry.provider),
-        ...capacity.value.out.map((entry) => entry.provider),
-        ...capacity.value.blocked.map((entry) => entry.fix),
-    ].join(`,`);
-// Before the reveal, so a row that has just arrived is measured where it stands, not where it starts from.
-const panel = ref<HTMLElement>();
-const folding = useCapacityFold({ panel, column, rows: drawnRows });
-useRowReveal(column, { key: drawnRows, arrivals: true });
+// at a row's right end took width from the names. The provider's first row says it when no row of its own does: on Auto.
+const autoHere = (entry: CapacityProvider): boolean => entry.mine && !entry.rows.some((row) => row.mine);
 
 // Full row as one sentence (hover + screen reader): every lane in drawn order, reset in parentheses per lane.
-// Provider name omitted — already said by the heading above.
+// Provider name omitted: the row puts it first.
 // A nested lane says which allowance holds it.
 const laneDetail = (lane: CapacityLane, row: CapacityRow): string =>
     `${lane.label} ${formatRemaining(lane.percent, row.stale)}${
@@ -158,72 +141,12 @@ const countDetail = (entry: CapacityProvider): string =>
         ...(entry.pooled ? [t(`chat.chatCapacityRail.turnsSpread`)] : []),
     ].join(` · `);
 
-// Readings a re-read could not reach: the provider holding reads off, or refusing them ("Verify your account to
-// continue"). Worth knowing, since the age above leaves them out and their bars are older than it says, but not worth
-// the column's height: this rail is not where accounts are fixed. So the drawn form is a count on the column's mark
-// beside the age, and every sentence rides the hover and the screen reader.
-const staleNote = computed((): { readonly count: number; readonly detail: string } | undefined => {
-    const { held } = capacity.value;
-    const lines = [
-        ...(held === undefined
-            ? []
-            : [
-                  t(`chat.chatCapacityRail.cantReReadYet`, {
-                      who: held.labels.length === held.count ? held.labels.join(`, `) : plural(held.count),
-                      when: formatReset(held.resumesAt),
-                  }),
-              ]),
-        ...capacity.value.unread.map((entry: CapacityUnread) =>
-            [
-                t(`chat.chatCapacityRail.cantReRead`, {
-                    who: entry.count <= 2 && entry.labels.length === entry.count ? entry.labels.join(`, `) : plural(entry.count),
-                }),
-                entry.reason.replace(/\.$/, ``),
-                ...(entry.lastReadAt === undefined ? [] : [t(`chat.chatCapacityRail.lastReadAge`, { age: formatAge(entry.lastReadAt) })]),
-            ].join(` · `),
-        ),
-    ];
-    const count = (held?.count ?? 0) + capacity.value.unread.reduce((sum, entry) => sum + entry.count, 0);
-    return lines.length === 0 ? undefined : { count, detail: lines.join(`. `) };
-});
-
 const plural = (count: number): string => t(`chat.chatCapacityRail.accountCount`, { count }, count);
 
 // The account badge's hover: accounts with room the column draws no row for, or, on a provider with nothing to measure,
 // every one its one line stands for.
 const moreTip = (count: number): Tip => ({ title: t(`chat.chatCapacityRail.moreAccounts`, { count }, count), note: t(`chat.chatCapacityRail.withRoom`) });
 const roomTip = (count: number): Tip => ({ title: plural(count), note: t(`chat.chatCapacityRail.withRoom`) });
-
-// Who a row of the hover card means: the names while there are few enough to read, else how many.
-const whoOf = (labels: readonly string[], count: number): string | number => (labels.length === count && count <= 2 ? labels.join(`, `) : count);
-
-// The card's rows on them: how many readings are stuck and why, and how old they are; the sentence stays the screen reader's.
-const staleRows = computed((): readonly TipRow[] => {
-    const { held } = capacity.value;
-    const unread = capacity.value.unread;
-    const refused = unread.reduce((sum, entry) => sum + entry.count, 0);
-    const lastReads = unread.flatMap((entry) => (entry.lastReadAt === undefined ? [] : [entry.lastReadAt]));
-    return [
-        ...(held === undefined
-            ? []
-            : [
-                  { label: t(`chat.chatCapacityRail.rateLimited`), value: whoOf(held.labels, held.count) },
-                  { label: t(`chat.chatCapacityRail.retry`), value: formatReset(held.resumesAt) },
-              ]),
-        ...(refused === 0
-            ? []
-            : [
-                  {
-                      label: t(`chat.chatCapacityRail.refused`),
-                      value: whoOf(
-                          unread.flatMap((entry) => entry.labels),
-                          refused,
-                      ),
-                  },
-                  { label: t(`chat.chatCapacityRail.lastRead`), value: lastReads.length === 0 ? `` : formatAge(Math.min(...lastReads)) },
-              ]),
-    ];
-});
 
 // Everything the one-line blocked row leaves out: which accounts, what each provider said, and who can fix it.
 const fixWhere = (entry: CapacityBlocked): string | undefined =>
@@ -251,98 +174,126 @@ const blockedTip = (entry: CapacityBlocked): Tip => {
     const names = entry.names.length <= 3 ? entry.names.join(`, `) : entry.count;
     return { title, tone: `warning`, rows: [{ label: t(`chat.chatCapacityRail.accounts`), value: names }], note };
 };
-// WHAT HAS NO BAR RIDES ONE MARK BESIDE THE AGE: providers with nothing to measure, providers spent outright and
-// credentials that can't serve each took a line of the column under the bars, a line per fact the reader rarely acts on
-// here. Since 2026-11-25 they are one icon with every line on its hover card (and its sentences the screen reader's), so
-// the column is only bars. With no bars at all the providers ARE the column, so they stay drawn, one line each;
-// credentials that can't serve still ride the mark, since this rail is not where they are fixed. The readings a re-read
-// could not reach had a second icon beside it until 2026-12-22: on one provider's row, two of the same "!" read as two
-// faults of that provider.
+// THE COLUMN IS ITS BARS. A provider with nothing to measure, one spent outright and a credential that can't serve are
+// left to Usage and Models while any bar is drawn (the folded row still counts a spent one, at 0%), except the one the
+// chat is on: why its next turn waits is the first thing its reader looks here for. With no bars at all the providers are
+// the column, a line each, and with none of those either, what can't serve is.
 const asideInline = computed(() => measuredProviders.value.length === 0);
-// What the mark's card lists: everything without a bar while bars are drawn, only what can't serve once the providers
-// are the column themselves.
-const markUnmeasured = computed(() => (asideInline.value ? [] : unmeasuredProviders.value));
-const markOut = computed(() => (asideInline.value ? [] : capacity.value.out));
-const hasAside = computed(() => markUnmeasured.value.length > 0 || markOut.value.length > 0 || capacity.value.blocked.length > 0);
-// Nothing at all to draw but credentials that can't serve: then they are the column, not a mark.
+const drawnOut = computed(() => capacity.value.out.filter((entry) => asideInline.value || entry.mine));
 const blockedInline = computed(() => asideInline.value && unmeasuredProviders.value.length === 0 && capacity.value.out.length === 0);
-const thisChat = (label: string, isMine: boolean): string => (isMine ? `${label} · ${t(`chat.chatCapacityRail.thisChat`)}` : label);
-const asideTip = computed((): Tip => {
-    const { blocked } = capacity.value;
-    const out = markOut.value;
-    const fixes = [...new Set(blocked.flatMap((entry) => fixWhere(entry) ?? []))];
-    return {
-        title: out.length > 0 || blocked.length > 0 ? t(`chat.chatCapacityRail.unavailable`) : t(`chat.chatCapacityRail.otherProviders`),
-        tone: out.length > 0 || blocked.length > 0 ? `warning` : undefined,
-        rows: [
-            ...markUnmeasured.value.map((entry) => ({
-                label: thisChat(entry.label, entry.mine),
-                value: [entry.rows[0]?.note, entry.ready > 1 ? plural(entry.ready) : undefined].filter((part) => part !== undefined).join(` · `),
-            })),
-            ...out.map((entry) => ({ label: thisChat(entry.label, entry.mine), value: outNote(entry), tone: `warning` as const })),
-            ...blocked.map((entry) => ({
-                label: t(`chat.chatCapacityRail.cantServe`, { count: entry.count }),
-                value: entry.reason,
-                tone: `warning` as const,
-            })),
-        ],
-        note: fixes.length === 0 ? undefined : fixes.join(` · `),
-    };
-});
-// The card as one sentence for the screen reader, with which accounts can't serve, which the card only counts.
-const asideSpoken = computed(() =>
-    [
-        asideTip.value.title,
-        ...(asideTip.value.rows ?? []).map((row) => `${row.label} · ${row.value}`),
-        ...capacity.value.blocked.map((entry) => entry.labels.join(` · `)),
-        asideTip.value.note,
-    ]
-        .filter((part) => part !== undefined && part !== ``)
-        .join(`. `),
-);
-const mark = computed((): CapacityMark | undefined => {
-    const stale = staleNote.value;
-    const aside = hasAside.value && !blockedInline.value;
-    if (!aside) {
-        return stale === undefined
-            ? undefined
-            : {
-                  tip: { title: t(`chat.chatCapacityRail.notReRead`), tone: `warning`, rows: staleRows.value },
-                  spoken: stale.detail,
-                  warns: true,
-                  count: stale.count,
-              };
-    }
-    if (stale === undefined) {
-        // Warning while anything on the card can't run (spent included: waiting fixes it, so not danger), quiet when it
-        // only lists providers that publish no limits.
-        return { tip: asideTip.value, spoken: asideSpoken.value, warns: asideTip.value.tone === `warning`, count: 0 };
-    }
-    return {
-        tip: {
-            ...asideTip.value,
-            tone: `warning`,
-            rows: [...(asideTip.value.rows ?? []), { label: t(`chat.chatCapacityRail.notReRead`), value: stale.count, tone: `warning` }, ...staleRows.value],
-        },
-        spoken: `${asideSpoken.value}. ${stale.detail}`,
-        warns: true,
-        count: stale.count,
-    };
+
+/** One row of the column, whoever it stands for. */
+interface Line {
+    readonly provider: CapacityProvider["provider"];
+    readonly label: string;
+    readonly row: CapacityRow;
+    readonly lead: boolean;
+    readonly out: boolean;
+    readonly spoken: string;
+    readonly heldUntil: number | undefined;
+    // Accounts with room this row's provider draws no row for.
+    readonly badge: { readonly text: string; readonly tip: Tip } | undefined;
+}
+
+// The provider reads no account it is holding off, whoever presses. A pool's row is many accounts, none of which speaks
+// for the rest.
+const heldUntil = (row: CapacityRow, pooled: boolean): number | undefined =>
+    pooled ? undefined : heldAccounts.value.find((entry) => `${entry.provider}:${entry.account}` === row.id && entry.resumesAt * 1000 > Date.now())?.resumesAt;
+
+const outRow = (entry: CapacityOut): CapacityRow => ({
+    id: `out:${entry.provider}`,
+    account: undefined,
+    label: undefined,
+    identity: undefined,
+    percent: undefined,
+    lanes: [],
+    note: outNote(entry),
+    stale: false,
+    measuredAt: undefined,
+    mine: entry.mine,
+    serves: false,
 });
 
-// THE COLUMN HAS NO HEADING: its bars say what it is, and its controls ride the first row it draws, whoever's that is.
-const lead = computed(
-    () => measuredProviders.value[0] ?? unmeasuredProviders.value[0] ?? capacity.value.out[0] ?? capacity.value.blocked[0],
-);
-const controls = computed(() => ({
-    mark: mark.value,
-    measuredAt: capacity.value.measuredAt,
-    ageless: asideInline.value && lead.value !== undefined,
-    foldable: fold,
-    onFold: () => {
-        opened.value = false;
-    },
-}));
+const lines = computed((): readonly Line[] => [
+    ...measuredProviders.value.flatMap((entry) =>
+        entry.rows.map((row, at): Line => {
+            const lead = at === 0;
+            return {
+                provider: entry.provider,
+                label: entry.label,
+                row,
+                lead,
+                out: false,
+                // How many accounts have room is the screen reader's: drawn, "24/32" beside every name was a column of
+                // fractions the bars already answer (a spent account has no bar).
+                spoken: [
+                    rowDetail(row, entry),
+                    ...(lead && autoHere(entry) ? [t(`chat.chatCapacityRail.thisChat`)] : []),
+                    ...(lead && entry.total > 1 ? [countDetail(entry)] : []),
+                    ...(lead && entry.hidden > 0 ? [t(`chat.chatCapacityRail.moreRoom`, { hidden: entry.hidden })] : []),
+                ].join(` · `),
+                heldUntil: heldUntil(row, entry.pooled),
+                badge: lead && entry.hidden > 0 ? { text: `+${entry.hidden}`, tip: moreTip(entry.hidden) } : undefined,
+            };
+        }),
+    ),
+    // One line stands for every account of a provider with nothing to measure, so its count is how many it has with room.
+    ...(asideInline.value ? unmeasuredProviders.value : []).flatMap((entry) =>
+        entry.rows.slice(0, 1).map(
+            (row): Line => ({
+                provider: entry.provider,
+                label: entry.label,
+                row: { ...row, label: undefined },
+                lead: true,
+                out: false,
+                spoken: [rowDetail(row, entry), ...(entry.ready > 1 ? [`${plural(entry.ready)} ${t(`chat.chatCapacityRail.withRoom`)}`] : [])].join(` · `),
+                heldUntil: undefined,
+                badge: entry.ready > 1 ? { text: String(entry.ready), tip: roomTip(entry.ready) } : undefined,
+            }),
+        ),
+    ),
+    // Warning, not danger: waiting fixes it.
+    ...drawnOut.value.map((entry): Line => {
+        const row = outRow(entry);
+        return {
+            provider: entry.provider,
+            label: entry.label,
+            row,
+            lead: true,
+            out: true,
+            spoken: [t(`chat.chatCapacityRail.unavailable`), ...(entry.mine ? [t(`chat.chatCapacityRail.thisChat`)] : []), row.note].join(` · `),
+            heldUntil: undefined,
+            badge: undefined,
+        };
+    }),
+]);
+// Only the rows a turn can be put on, and the chat's own, take a press: a line that stands for a whole provider picks nothing.
+const pressOn = (line: Line) => (line.row.lanes.length > 0 || line.row.mine ? pressOf(line.provider, line.row) : undefined);
+const pickLine = (line: Line): void => {
+    pick(line.provider, line.row);
+    void freshenPlanLimits();
+};
+
+// THE COLUMNS EVERY ROW STANDS ON: the name, the limit, its bar, what is left and when it refills. A row is a subgrid of
+// them, so the bars and figures of all of them line up whatever a language makes of "2h 53m". The name gives before the
+// bar does, and on a narrow column (the chat's own rail) it is the provider's mark alone.
+const GRID = `grid grid-cols-[auto_auto_minmax(1.5rem,1fr)_auto_auto] gap-x-1.5 @2xs:grid-cols-[fit-content(6.5rem)_auto_minmax(1.75rem,1fr)_auto_auto]`;
+// THE READINGS REPLACE THEIR SKELETON ROW BY ROW, as the chat's checklist above it opens (ChatRailChecklist.vue,
+// reveal.ts): account by account, down the column, so it resolves in the order it is read
+// instead of popping in whole, and a row a later re-read adds plays in on its own. The rows it was already drawing slide
+// only as the panel's height does, off its foot (capacityFold.ts): until 2026-11-23 a re-read's rows moved from wherever
+// they had been drawn, which in the board's corner, laid out before its lane had a height, flew them in from the column's
+// top-left.
+const column = ref<HTMLElement>();
+const drawnRows = (): string =>
+    [accountsLoaded.value, ...lines.value.map((line) => `${line.row.id}:${line.row.lanes.length}`), ...(blockedInline.value ? capacity.value.blocked.map((entry) => entry.fix) : [])].join(`,`);
+// Before the reveal, so a row that has just arrived is measured where it stands, not where it starts from.
+const panel = ref<HTMLElement>();
+const folding = useCapacityFold({ panel, column, rows: drawnRows });
+useRowReveal(column, { key: drawnRows, arrivals: true });
+
+const foldPress = ui.iconButton({ size: `xs` }, `absolute right-1.75 bottom-1.5`);
+
 // The usage column's outline while the accounts are read: the lanes each of two providers' accounts usually carries
 // (a week and its session; one monthly pool).
 const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
@@ -366,7 +317,6 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                             }}</span>
                         </span>
                     </span>
-                    <Icon v-if="staleNote !== undefined" name="exclamation-circle" class="shrink-0 text-[0.6rem] text-warning" />
                     <Icon name="chevron-up" class="shrink-0 text-[0.6rem] text-subtle" />
                 </div>
                 <button
@@ -375,132 +325,66 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                     class="absolute inset-0 rounded-[inherit] transition-colors hover:bg-content/4 motion-reduce:transition-none"
                     :aria-label="glanceLabel"
                     aria-expanded="false"
-                    @click="opened = true"
+                    @click="open"
                 />
             </div>
-            <div v-else class="flex min-h-0 flex-1 flex-col">
+            <!-- The width the rows go by is measured here rather than on their column, which a row fading out has already left (capacityFold.ts). -->
+            <div v-else class="@container flex min-h-0 flex-1 flex-col">
                 <!-- Drawn as the shape that's coming while the accounts are read, not stated in words: two providers, each its
-                     name over the lanes of one account (a label, a bar, the figure and its reset), in the column's own grid. -->
+                     name beside the lanes of one account (a label, a bar, the figure and its reset), in the column's own grid. -->
                 <Await :of="reading" imprint="chat.capacity" :label="t(`sandbox.words.readingConnections`)">
                     <template #fallback>
-                        <div
-                            class="flex min-h-0 flex-1 flex-col gap-4 p-3"
-                            role="status"
-                            aria-busy="true"
-                            :aria-label="t(`sandbox.words.readingConnections`)"
-                        >
-                            <div v-for="(lanes, index) in OUTLINE_LANES" :key="index" class="flex flex-col gap-2.5">
-                                <div class="flex items-center gap-1.5 text-2xs">
-                                    <span class="skeleton block size-3 shrink-0" />
-                                    <span class="flex h-[1lh] items-center"><span class="skeleton block h-2.5 w-20" /></span>
-                                    <ChatCapacityControls v-if="index === 0" v-bind="controls" />
-                                </div>
-                                <div class="grid grid-cols-[auto_minmax(2.5rem,1fr)_minmax(0,auto)] items-center gap-x-2 gap-y-1" aria-hidden="true">
+                        <div class="min-h-0 flex-1 px-3 py-2.5" role="status" aria-busy="true" :aria-label="t(`sandbox.words.readingConnections`)">
+                            <div class="gap-y-1" :class="GRID" aria-hidden="true">
+                                <div v-for="(lanes, index) in OUTLINE_LANES" :key="index" class="col-span-full grid grid-cols-subgrid items-center py-0.5">
+                                    <span class="flex h-4 items-center gap-1.5 self-start" :style="{ gridRow: `1 / span ${lanes.length}` }">
+                                        <span class="skeleton block size-3 shrink-0" />
+                                        <span class="skeleton hidden h-2.5 w-16 @2xs:block" />
+                                    </span>
                                     <template v-for="lane in lanes" :key="lane">
-                                        <span class="flex h-[1lh] items-center text-3xs"><span class="skeleton block h-2 w-5" /></span>
+                                        <span class="flex h-4 items-center"><span class="skeleton block h-2 w-4" /></span>
                                         <span class="skeleton block h-1 rounded-full" />
-                                        <span class="flex h-[1lh] items-center justify-end text-2xs"><span class="skeleton block h-2.5 w-16" /></span>
+                                        <span class="flex h-4 items-center justify-end"><span class="skeleton block h-2.5 w-6" /></span>
+                                        <span class="flex h-4 items-center justify-end"><span class="skeleton block h-2 w-8" /></span>
                                     </template>
                                 </div>
                             </div>
                         </div>
                     </template>
-                    <!-- Gap widens with nesting depth (lane < account < provider); it must grow with lane count or multi-bar accounts read as one long ladder. -->
-                    <div ref="column" class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+                    <!-- `fold`: a strip at the right end for the chevron that folds it again, so it covers no reset. -->
+                    <div ref="column" class="min-h-0 flex-1 overflow-y-auto py-2.5 pl-3" :class="fold ? `pr-8` : `pr-3`">
                         <!-- Only when there is no line at all to say it: a spent provider's own line says it, and when it is back. -->
-                        <div v-if="lead === undefined" class="flex items-center gap-1.5">
-                            <p class="min-w-0 text-2xs text-muted">{{ t(`chat.chatCapacityRail.nothingRoomRightNow`) }}</p>
-                            <ChatCapacityControls v-bind="controls" />
-                        </div>
+                        <p v-if="lines.length === 0 && !blockedInline" class="text-2xs text-muted">{{ t(`chat.chatCapacityRail.nothingRoomRightNow`) }}</p>
 
-                        <!-- One block per provider: the provider is the reader's actual choice here (accounts within it balance automatically). -->
-                        <div class="flex flex-col gap-4">
-                            <div v-for="entry in measuredProviders" :key="entry.provider" class="flex flex-col gap-2.5">
-                                <div class="flex items-center gap-1.5" data-reveal>
-                                    <ProviderLogo :provider="entry.provider" class="shrink-0 text-2xs text-muted" />
-                                    <span class="min-w-0 truncate text-2xs font-medium text-content">{{ entry.label }}</span>
-                                    <span
-                                        v-if="entry.hidden > 0"
-                                        v-tooltip.left="moreTip(entry.hidden)"
-                                        class="flex shrink-0 items-center gap-0.5 text-3xs text-subtle tabular-nums"
-                                        aria-hidden="true"
-                                        data-more-room
-                                    >
-                                        <Icon name="users" class="text-[0.6rem]" />+{{ entry.hidden }}
+                        <div class="gap-y-1" :class="GRID">
+                            <!-- One lane per allowance (the 5-hour session and the week run out separately; one tightest-of-two bar couldn't say which). -->
+                            <ChatCapacityRow
+                                v-for="line in lines"
+                                :key="line.row.id"
+                                :row="line.row"
+                                :provider="line.provider"
+                                :provider-label="line.label"
+                                :lead="line.lead"
+                                :out="line.out"
+                                :spoken="line.spoken"
+                                :press="pressOn(line)"
+                                :held-until="line.heldUntil"
+                                data-reveal
+                                @pick="pickLine(line)"
+                            >
+                                <template v-if="line.badge !== undefined" #badge>
+                                    <span v-tooltip.left="line.badge.tip" class="flex shrink-0 items-center gap-0.5 text-3xs text-subtle tabular-nums" data-more-room>
+                                        <Icon name="users" class="text-[0.6rem]" />{{ line.badge.text }}
                                     </span>
-                                    <span v-if="entry.hidden > 0" class="sr-only">{{ t(`chat.chatCapacityRail.moreRoom`, { hidden: entry.hidden }) }}</span>
-                                    <span v-if="headingMine(entry)" class="sr-only">{{ t(`chat.chatCapacityRail.thisChat`) }}</span>
-                                    <!-- How many accounts have room is the screen reader's: drawn, "24/32" beside every name was a column of
-                                     fractions the bars already answer (a spent account has no bar). -->
-                                    <span v-if="entry.total > 1" class="sr-only">{{ countDetail(entry) }}</span>
-                                    <ChatCapacityControls v-if="entry === lead" v-bind="controls" />
-                                </div>
+                                </template>
+                            </ChatCapacityRow>
 
-                                <!-- One lane per allowance (the 5-hour session and the week run out separately; one tightest-of-two bar couldn't say which). -->
-                                <div class="flex flex-col gap-2.5">
-                                    <ChatCapacityRow
-                                        v-for="row in entry.rows"
-                                        :key="row.id"
-                                        :row="row"
-                                        :provider-label="entry.label"
-                                        :spoken="rowDetail(row, entry)"
-                                        :press="pressOf(entry.provider, row)"
-                                        data-reveal
-                                        @pick="pick(entry.provider, row)"
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- One line each, grouped: providers with nothing to measure, then what cannot run. -->
-                        <!-- Drawn only while no bars stand above them; otherwise they ride the column's mark (asideTip). -->
-                        <div v-if="asideInline" class="flex flex-col gap-1.5">
-                            <!-- One line stands for every account of a provider with nothing to measure, so its count is how many it
-                             has with room, as a quiet badge on that line: until 2026-11-25 a second line said "+N more with room"
-                             under it, N leaving out the rows a capped list would have drawn and this line never does. -->
-                            <div v-for="entry in unmeasuredProviders" :key="entry.provider" data-reveal>
-                                <div class="flex items-center gap-1.5">
-                                    <ProviderLogo :provider="entry.provider" class="shrink-0 text-2xs text-muted" aria-hidden="true" />
-                                    <span class="min-w-0 truncate text-2xs font-medium text-content" aria-hidden="true">{{ entry.label }}</span>
-                                    <span
-                                        v-if="entry.ready > 1"
-                                        v-tooltip.left="roomTip(entry.ready)"
-                                        class="flex shrink-0 items-center gap-0.5 text-3xs text-subtle tabular-nums"
-                                        aria-hidden="true"
-                                        data-more-room
-                                    >
-                                        <Icon name="users" class="text-[0.6rem]" />{{ entry.ready }}
-                                    </span>
-                                    <span class="flex-1" />
-                                    <span class="shrink-0 text-2xs text-subtle" aria-hidden="true">{{ entry.rows[0]?.note }}</span>
-                                    <ChatCapacityControls v-if="entry === lead" v-bind="controls" />
-                                </div>
-                                <span class="sr-only">{{ entry.rows[0] ? rowDetail(entry.rows[0], entry) : entry.label }}</span>
-                                <span v-if="entry.ready > 1" class="sr-only">{{ plural(entry.ready) }} {{ t(`chat.chatCapacityRail.withRoom`) }}</span>
-                            </div>
-
-                            <!-- WHAT CANNOT RUN IS SAID BY TONE, NOT A HEADING: the name dimmed, what holds it in the danger ink (spent) or the
-                             warning ink (a fix someone must make), on the same one line as the rows above. Until 2026-11-23 a rule and an
-                             "Unavailable" heading took two rows of the column for it; the word is still the screen reader's. -->
-                            <span v-if="capacity.out.length > 0 || blockedInline" class="sr-only">{{
-                                t(`chat.chatCapacityRail.unavailable`)
-                            }}</span>
-                            <!-- Warning, not danger, as the mark is: waiting fixes it. -->
-                            <div v-for="entry in capacity.out" :key="`out:${entry.provider}`" class="flex items-center gap-1.5" data-reveal>
-                                <ProviderLogo :provider="entry.provider" class="shrink-0 text-2xs text-subtle" />
-                                <span v-tooltip.left.overflow="entry.label" class="min-w-0 flex-1 truncate text-2xs" :class="entry.mine ? `text-muted` : `text-subtle`">{{
-                                    entry.label
-                                }}</span>
-                                <span v-if="entry.mine" class="sr-only">{{ t(`chat.chatCapacityRail.thisChat`) }}</span>
-                                <span class="shrink-0 text-2xs text-warning">{{ outNote(entry) }}</span>
-                                <ChatCapacityControls v-if="entry === lead" v-bind="controls" />
-                            </div>
                             <!-- Counted, not listed, one line per condition. Which accounts, the provider's own words and the fix ride the
-                             hover: this rail says what can't run, the Agent tab is where it's fixed. -->
+                                 hover: this rail says what can't run, the Agent tab is where it's fixed. -->
                             <div
                                 v-for="entry in blockedInline ? capacity.blocked : []"
                                 :key="`fix:${entry.fix}`"
-                                class="flex items-center gap-1.5"
+                                class="col-span-full flex items-center gap-1.5"
                                 data-reveal
                             >
                                 <div v-tooltip.left="blockedTip(entry)" class="flex min-w-0 flex-1 items-center gap-1.5" aria-hidden="true">
@@ -514,11 +398,22 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                                     >{{ t(`chat.chatCapacityRail.cantServe`, { count: entry.count }) }} · {{ entry.reason }} ·
                                     {{ blockedDetail(entry) }}</span
                                 >
-                                <ChatCapacityControls v-if="entry === lead" v-bind="controls" />
                             </div>
                         </div>
                     </div>
                 </Await>
+                <!-- Where the folded row's own chevron stood, so a second press in the same place folds it again. -->
+                <button
+                    v-if="fold"
+                    v-tooltip.left="t(`chat.chatCapacityRail.showLess`)"
+                    type="button"
+                    :class="foldPress"
+                    :aria-label="t(`chat.chatCapacityRail.showLess`)"
+                    aria-expanded="true"
+                    @click="opened = false"
+                >
+                    <Icon name="chevron-down" class="text-[0.6rem]" />
+                </button>
             </div>
         </Transition>
     </section>

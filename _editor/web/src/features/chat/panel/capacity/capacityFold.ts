@@ -22,6 +22,8 @@ export interface CapacityFoldHost {
 interface RowStood {
     readonly up: number;
     readonly box: DOMRect;
+    // The widths its cells stood at, which are the column's (a row is a subgrid of it) and are lost to a row taken out of it.
+    readonly tracks: string;
 }
 interface PanelStood {
     readonly foot: number;
@@ -43,12 +45,13 @@ const rowsOf = (column: HTMLElement, foot: number): Map<HTMLElement, RowStood> =
             .filter(canAnimate)
             .map((row) => {
                 const box = row.getBoundingClientRect();
-                return [row, { up: foot - box.top, box }];
+                const tracks = row.parentElement === null ? `` : getComputedStyle(row.parentElement).gridTemplateColumns;
+                return [row, { up: foot - box.top, box, tracks }];
             }),
     );
 
 // A row that has left the column, drawn where it stood while it fades. It is Vue's no longer, so nothing else moves it.
-const fadeRow = (row: HTMLElement, { up, box }: RowStood, view: HTMLElement): void => {
+const fadeRow = (row: HTMLElement, { up, box, tracks }: RowStood, view: HTMLElement): void => {
     row.setAttribute(`aria-hidden`, `true`);
     row.inert = true;
     Object.assign(row.style, {
@@ -57,6 +60,7 @@ const fadeRow = (row: HTMLElement, { up, box }: RowStood, view: HTMLElement): vo
         bottom: `${up - box.height}px`,
         left: `${box.left - view.getBoundingClientRect().left}px`,
         width: `${box.width}px`,
+        gridTemplateColumns: tracks,
     });
     view.append(row);
     row.animate([{ opacity: 0 }], { duration: FOLD_MS / 2, easing: `ease-out`, fill: `forwards` });

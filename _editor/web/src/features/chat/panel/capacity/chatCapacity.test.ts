@@ -52,7 +52,7 @@ const claudeAre = (accounts: Readonly<Record<string, Partial<OauthAccount>>>): v
 const googles = (...accounts: Partial<TranslatorAccount>[]): void => {
     translatorAccounts.value = { ...NO_ROUTED, gemini: accounts.map((over, at) => ({ name: `g${at + 1}`, label: `g${at + 1}@gmail.com`, ...over })) };
 };
-const rail = (mine?: CapacityMine) => chatCapacity([], NOW, mine);
+const rail = (mine?: CapacityMine) => chatCapacity(mine, NOW);
 const rows = (mine?: CapacityMine) => rail(mine).providers[0]?.rows ?? [];
 const lanes = () => rows()[0]?.lanes ?? [];
 
@@ -190,37 +190,35 @@ describe(`a credential that needs a person`, () => {
     });
 });
 
-// The oldest reading under the rail's refresh control: one a press cannot move would date the whole fleet, so a
-// re-measure that read thirty accounts a second ago still said "10h ago".
-describe(`how old the rail says its readings are`, () => {
-    const read = (minutesAgo: number, percent = 40, unread?: string): Partial<OauthAccount> => ({
+// The age on the press that reads a row again: a pool's is its oldest a press could move, since one it cannot would date
+// the whole pool, and thirty accounts read a second ago once still said "10h ago".
+describe(`how old a row says its figures are`, () => {
+    const read = (minutesAgo: number, percent = 40, unread?: string) => ({
         usage: {
             ...usage(percent),
             measuredAt: NOW - minutesAgo * MINUTE,
             ...(unread === undefined ? {} : { unread: { since: NOW, reason: unread } }),
         },
     });
-    const age = (...held: NonNullable<Parameters<typeof chatCapacity>[0]>[number][]): number => (NOW - chatCapacity(held, NOW).measuredAt!) / MINUTE;
+    const ages = (): (number | undefined)[] => rows().map((row) => (row.measuredAt === undefined ? undefined : (NOW - row.measuredAt) / MINUTE));
 
-    it(`is the oldest of those a press could move`, () => {
-        claudeAre({ a: read(1), b: read(600) });
-        expect(age()).toBe(600);
-        // Held is what the provider said at the last press; past its instant the next one reads that account again.
-        expect(age({ provider: `claude`, account: `b`, resumesAt: after(600) })).toBe(1);
-        expect(age({ provider: `claude`, account: `b`, resumesAt: after(-1) })).toBe(600);
-        claudeAre({ c: read(2), d: { ...read(600), needsReauth: true } });
-        expect(age()).toBe(2);
-        // Every number stuck is still an age worth printing: a blank would claim nothing was ever read.
-        claudeAre({ e: read(60, 40, `HTTP 500`) });
-        expect(age()).toBe(60);
+    it(`is an account's own, and a pool's oldest that still moves`, () => {
+        claudeAre({ a: read(1, 10), b: read(600, 20) });
+        expect(ages()).toEqual([1, 600]);
+        claudeAre({});
+        googles(read(1), read(7), read(600, 40, `Verify your account to continue.`));
+        expect(ages()).toEqual([7]);
     });
 
-    it(`leaves out the ones whose re-read keeps failing, says which and why, and heads no list with their old figure`, () => {
-        const why = `Verify your account to continue.`;
-        googles(read(1, 25), read(1, 25), read(87, 12, why), read(80, 12, why));
-        expect(age()).toBe(1);
-        expect(rail().unread).toEqual([{ reason: why, count: 2, labels: [`g3@gmail.com`, `g4@gmail.com`], lastReadAt: NOW - 87 * MINUTE }]);
-        expect([rows()[0]?.id, rows()[0]?.percent]).toEqual([`gemini:g1`, 25]);
+    // A blank would claim nothing was ever read.
+    it(`is still an age where every number is stuck`, () => {
+        googles(read(60, 40, `HTTP 500`), read(80, 40, `HTTP 500`));
+        expect(ages()).toEqual([80]);
+    });
+
+    it(`puts one whose re-read keeps failing behind every one that moves, however much its old figure leaves`, () => {
+        claudeAre({ stuck: read(87, 12, `Verify your account to continue.`), a: read(1, 25) });
+        expect(rows().map((row) => row.label)).toEqual([`a`, `stuck`]);
     });
 });
 

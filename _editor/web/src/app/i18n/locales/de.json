@@ -3789,6 +3789,9 @@
             "spent": "aufgebraucht"
         },
         "chatCapacityRail": {
+            "moreRoom": "+{hidden} weitere mit Platz",
+            "rateLimited": "Gedrosselt",
+            "lastReadAge": "zuletzt gelesen {age}",
             "accounts": "Konten",
             "allowanceLeft": "Verbleibende Nutzung",
             "backAt": "wieder da {when}",
@@ -3796,19 +3799,12 @@
             "fixAdmin": "Admin fragen",
             "fixVerify": "Bestätigen",
             "fixWait": "Pausiert",
-            "lastRead": "Zuletzt gelesen",
-            "moreRoom": "+{hidden} weitere mit Platz",
-            "otherProviders": "Weitere Anbieter",
             "moreAccounts": "{count} weiteres Konto | {count} weitere Konten",
             "withRoom": "mit Kapazität",
             "nothingRoomRightNow": "Gerade hat nichts Platz.",
-            "notReRead": "Nicht neu gelesen",
             "onAgentTab": "Im Agenten-Tab",
             "planHeadroom": "Tarif-Spielraum",
-            "rateLimited": "Gedrosselt",
             "reconnectOnAgentTab": "auf dem Agenten-Tab neu verbinden",
-            "refused": "Abgelehnt",
-            "retry": "Erneut",
             "seatFromAdmin": "einen Org-Admin um einen Sitz bitten",
             "unavailable": "Nicht verfügbar",
             "verifyOnAgentTab": "auf dem Agenten-Tab bestätigen",
@@ -3819,13 +3815,10 @@
             "switchesTo": "Wechselt zu {model}",
             "thisChat": "Dieser Chat",
             "turnsSpread": "Züge werden automatisch auf sie verteilt",
-            "remeasureOldest": "Planlimits neu messen, älteste Messung {age}",
-            "cantReReadYet": "{who} kann noch nicht erneut gelesen werden, neuer Versuch {when}",
-            "cantReRead": "{who} kann nicht erneut gelesen werden",
-            "lastReadAge": "zuletzt gelesen {age}",
             "accountCount": "{count} Konto | {count} Konten",
             "showAll": "Alles anzeigen",
-            "showLess": "Weniger anzeigen"
+            "showLess": "Weniger anzeigen",
+            "heldUntil": "Neu gelesen erst {when}"
         },
         "chatChooseModelButton": {
             "chooseModel": "Ein Modell wählen"
@@ -5141,7 +5134,6 @@
             "byAllowanceLeft": "Nach Restkontingent",
             "connectedAgo": "verbunden {age}",
             "filterSubscriptionAccounts": "Abo-Konten filtern",
-            "measurePlanLimits": "Planlimits messen",
             "measureFailed": "Planlimits konnten nicht gemessen werden.",
             "measuringPlanLimits": "Planlimits werden gemessen",
             "noAccountsMatch": "Keine Konten passen.",

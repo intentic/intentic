@@ -3789,6 +3789,9 @@
             "spent": "épuisé"
         },
         "chatCapacityRail": {
+            "moreRoom": "+{hidden} autres avec de la place",
+            "rateLimited": "Limitées",
+            "lastReadAge": "dernière lecture {age}",
             "accounts": "Comptes",
             "allowanceLeft": "Utilisation restante",
             "backAt": "de retour {when}",
@@ -3796,19 +3799,12 @@
             "fixAdmin": "Demander à un admin",
             "fixVerify": "Vérifier",
             "fixWait": "En pause",
-            "lastRead": "Dernière lecture",
-            "moreRoom": "+{hidden} autres avec de la place",
-            "otherProviders": "Autres fournisseurs",
             "moreAccounts": "{count} compte de plus | {count} comptes de plus",
             "withRoom": "avec de la marge",
             "nothingRoomRightNow": "Rien n'a de place en ce moment.",
-            "notReRead": "Non relu",
             "onAgentTab": "Dans l'onglet Agent",
             "planHeadroom": "Marge de l'offre",
-            "rateLimited": "Limitées",
             "reconnectOnAgentTab": "reconnectez-vous dans l'onglet Agent",
-            "refused": "Refusées",
-            "retry": "Nouvel essai",
             "seatFromAdmin": "demandez un siège à un admin de l'organisation",
             "unavailable": "Indisponible",
             "verifyOnAgentTab": "à vérifier dans l'onglet Agent",
@@ -3819,13 +3815,10 @@
             "switchesTo": "Passe à {model}",
             "thisChat": "Ce chat",
             "turnsSpread": "les tours sont répartis automatiquement entre eux",
-            "remeasureOldest": "Remesurer les limites du forfait, plus ancienne lecture {age}",
-            "cantReReadYet": "Impossible de relire {who} pour l'instant, réessayez {when}",
-            "cantReRead": "Impossible de relire {who}",
-            "lastReadAge": "dernière lecture {age}",
             "accountCount": "{count} compte | {count} comptes",
             "showAll": "Tout afficher",
-            "showLess": "Afficher moins"
+            "showLess": "Afficher moins",
+            "heldUntil": "Pas de relecture avant {when}"
         },
         "chatChooseModelButton": {
             "chooseModel": "Choisir un modèle"
@@ -5141,7 +5134,6 @@
             "byAllowanceLeft": "Selon le quota restant",
             "connectedAgo": "connecté il y a {age}",
             "filterSubscriptionAccounts": "Filtrer les comptes d'abonnement",
-            "measurePlanLimits": "Mesurer les limites de l'offre",
             "measureFailed": "Impossible de mesurer les limites de l'offre.",
             "measuringPlanLimits": "Mesure des limites de l'offre",
             "noAccountsMatch": "Aucun compte ne correspond.",
