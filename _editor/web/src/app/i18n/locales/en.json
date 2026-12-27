@@ -5788,6 +5788,7 @@
             "standingCalm": "Has room",
             "standingFull": "Full",
             "startThere": "Start on {machine}",
+            "startsHere": "This session starts here, not on {machine}.",
             "status": "This machine is busy: {why}.",
             "statusHost": "{host} is short of memory: {figures}.",
             "statusPlain": "This machine is busy.",

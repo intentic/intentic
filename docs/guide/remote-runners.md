@@ -19,6 +19,7 @@ remote-run -- pnpm test
 ## Good to know
 
 - The first message fixes where a conversation runs. **Move here** brings it back with its work.
+- Only models that run through Claude Code can run on a runner. A new conversation on any other model, such as Gemini, runs in your sandbox instead and says so.
 - Your sandbox keeps the transcript, the cards and the agent's copy of the files. You review and land there.
 - A runner gets none of your stored secrets or connections, only what its model needs.
 - A runner connects out to your sandbox, so it works behind a home router.

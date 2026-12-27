@@ -79,11 +79,14 @@ export const autoPlacement = (
     return advice.suggestion === undefined ? undefined : { runner: advice.suggestion.runner };
 };
 
-// What the strip above a draft's composer says (ChatFleetSuggestion): that the fleet moved the draft; the machine this
+// What the strip above a draft's composer says (ChatFleetSuggestion): that the draft starts here though it was put on a
+// runner, its model signing in from here only (the daemon opens it here, runner-fit.ts); that the
+// fleet moved the draft; the machine this
 // draft could start on instead; or, with nowhere this draft can go, how this machine stands, with the machine that has
 // room and why this draft cannot start there (`elsewhere`). Nothing while it is placed (the composer's chip names where)
 // or once the person answered that it stays here; a placement taken back is no such answer, so the offer returns.
 export type StripView =
+    | { readonly kind: `stays`; readonly runner: string; readonly unfit: SessionUnfit }
     | { readonly kind: `moved`; readonly runner: string }
     | { readonly kind: `offer`; readonly machine: FleetMachine }
     | { readonly kind: `status`; readonly elsewhere?: { readonly name: string; readonly unfit: SessionUnfit } | undefined };
@@ -109,6 +112,10 @@ const isSessionUnfit = (unfit: FleetUnfit | undefined): unfit is SessionUnfit =>
 export const stripView = ({ advice, fleet, draft, offered, reclaim }: StripFacts): StripView | undefined => {
     if (advice === undefined) {
         return undefined;
+    }
+    // Only the sign-in: a runner the privacy shield or the person's folders forbid refuses the chat, and never opens it here.
+    if (draft.runner !== undefined && advice.machines.find((machine) => machine.runner === draft.runner)?.unfit === `credentials`) {
+        return { kind: `stays`, runner: draft.runner, unfit: `credentials` };
     }
     if (draft.by === `fleet` && draft.runner !== undefined) {
         return { kind: `moved`, runner: draft.runner };

@@ -1,7 +1,6 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { Services } from "../../../composition.js";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
-import { credentialsTravel } from "../../../runners/runner-scheduler.js";
 import type { RoutedTurn } from "../../../seams/turn-starter.js";
 import type { TurnRefusal } from "../../providers/adapter.js";
 import { accountRefusal, routedInput, routeWarnings } from "../decide/turn-decision.js";
@@ -18,8 +17,7 @@ import { moveConversation } from "../turn/turn-plan.js";
    a named account as named. So a conversation on a runner whose account was switched off was sent there turn after turn
    to be refused, beside another account that could serve it (found by the 2026-09-26 audit of the move off a blocked
    account, fixed 2026-12-17). The route is now taken here, by the same code a local turn plans with, and the runner is
-   sent the account it lands on. A loop whose credential does not travel (every runtime but Claude Code's) runs on the
-   runner's own sign-in, which nothing here can judge, and goes as it came. */
+   sent the account it lands on. Only a loop whose credential travels is sent at all (runner-fit.ts). */
 
 /** A runner's turn as it goes, on the account its route lands on, or the refusal it is held with. */
 export type RunnerAccountRoute = { readonly ok: true; readonly input: RoutedTurn } | TurnRefusal;
@@ -30,9 +28,6 @@ export type RunnerAccountRoute = { readonly ok: true; readonly input: RoutedTurn
  * moveConversation), and the turn named for the account it runs on (turn-decision.ts routedInput).
  */
 export const runnerAccountRoute = async (services: Services, input: RoutedTurn): Promise<RunnerAccountRoute> => {
-    if (!credentialsTravel(input.agent, input.harness)) {
-        return { ok: true, input };
-    }
     const route = await accountRouteFor(services, input);
     const refused = accountRefusal(route, input);
     for (const { fields, message } of refused?.warnings ?? routeWarnings(route, input)) {

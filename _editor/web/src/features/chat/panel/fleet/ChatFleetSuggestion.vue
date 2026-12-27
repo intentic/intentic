@@ -17,7 +17,8 @@ import { useFreeMemory } from "./freeMemory";
 // press could free (settings `offload.sessions`). Whether it shows is the machines' one read every draft shares
 // (fleetAdvice.ts), so every draft open at once says the same of this machine; what this draft can do about it is its
 // own. `suggest` offers the machine and leaves the press to the person; `auto` has already placed the draft there and
-// says so, with the press that keeps it here; a draft that cannot start there is told why. Either way it is gone once
+// says so, with the press that keeps it here; a draft that cannot start there is told why, and so is one already put
+// there. Either way it is gone once
 // the chat's first message is sent, since that is when its machine is decided for good. While the computer under this
 // sandbox is what is short of memory the line names it in figures its owner can check (fleetWords.ts), and the owner
 // can free some right here.
@@ -70,6 +71,9 @@ const view = computed(() => {
     if (now === undefined || shown === undefined) {
         return undefined;
     }
+    if (shown.kind === `stays`) {
+        return { kind: shown.kind, text: t(`chat.fleetAdvice.startsHere`, { machine: nameOf(shown.runner) }), why: unfitWords(shown.unfit) };
+    }
     if (shown.kind === `moved`) {
         return { kind: shown.kind, text: movedLine(now.here, nameOf(shown.runner)) };
     }
@@ -121,7 +125,7 @@ const keepHere = (): void => {
         @dismiss="keepHere"
     >
         <span v-tooltip="tip">{{ view.text }}</span>
-        <span v-if="view.kind === `status` && view.why !== undefined" class="mt-0.5 block text-2xs text-muted">{{ view.why }}</span>
+        <span v-if="(view.kind === `status` || view.kind === `stays`) && view.why !== undefined" class="mt-0.5 block text-2xs text-muted">{{ view.why }}</span>
         <span v-if="freedText !== undefined" class="mt-0.5 block text-2xs text-muted">{{ freedText }}</span>
         <template #actions>
             <Button v-if="offerFree" tier="boring" size="small" thumb :loading="freeingNow" :disabled="freeingNow" @click="freeing.press">

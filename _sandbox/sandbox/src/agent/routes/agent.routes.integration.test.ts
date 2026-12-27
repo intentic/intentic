@@ -1,6 +1,7 @@
 import { rm, writeFile } from "node:fs/promises";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { join } from "node:path";
+import { unstubbed } from "@intentic/testing";
 import { waitFor, SETTLES } from "@intentic/testing/bun";
 import { experimentArm } from "@intentic/agent-context/experiments";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -11,6 +12,7 @@ import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/p
 import { offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { createApp } from "../../app.js";
+import type { Services } from "../../composition.js";
 import { RESET_GRACE_MS } from "../../conversations/actor/limit-booking.js";
 import { clientFor, collect, errorCode, proven } from "../../harness/route-client.testing.js";
 import { gitOut, realCheckout } from "../../harness/route-fakes.testing.js";
@@ -51,7 +53,7 @@ const ended = async (client: Client, conversationId: string): Promise<void> => v
 
 // Every turn is held open until its gate is called or it is stopped, and the prompt it was handed kept, in order. The
 // Claude loop takes words mid-turn; `grok` here closes its steering at once, so words said meanwhile wait in the queue.
-const gatedTurns = () => {
+const gatedTurns = (overrides: Parameters<typeof services>[0] = {}) => {
     const gates: (() => void)[] = [];
     const prompts: string[] = [];
     const held = async function* (request: Pick<TurnBase, "spec" | "signal">): AsyncGenerator<AgentEvent> {
@@ -70,6 +72,7 @@ const gatedTurns = () => {
             request.spec.steering?.close();
             yield* held(request);
         },
+        ...overrides,
     });
     const client = clientFor(createApp(daemon));
     const open = (turns: number): Promise<void> => waitFor(() => expect(gates).toHaveLength(turns), SETTLES);
@@ -253,6 +256,22 @@ describe("the conversation's queue", () => {
         expect(await say("conv-new-at", "late", { sendAt: Date.now() - 1 })).toMatchObject({ delivered: "started" });
         await open(2);
         gates[1]?.();
+    });
+
+    // Grok's own sign-in stays in this sandbox (runner-fit.ts): booked onto the runner, the chat would be refused there at a
+    // moment nobody is watching.
+    it("opens a scheduled chat here, not on the runner it was put on, where its model's sign-in cannot follow", async () => {
+        const { client, daemon, gates, open, say } = gatedTurns({ runners: unstubbed<Services["runners"]>("runners", { enrolled: async () => true }) });
+        const at = Date.now() + HOUR;
+        const booked = { agent: "grok", messageId: "m-omen", sendAt: at, placement: { kind: "runner", id: "omen" } } as const;
+        expect(await say("conv-omen-at", "write the migration guide", booked)).toEqual({ delivered: "queued" });
+        expect(await cardOf(client, "conv-omen-at")).toMatchObject({ branch: "agent/conv-omen-at" });
+        expect((await cardOf(client, "conv-omen-at"))?.runner).toBeUndefined();
+
+        await createTurnResumeScheduler(daemon).tick(at);
+        await open(1);
+        gates[0]?.();
+        await ended(client, "conv-omen-at");
     });
 
     // Left, it stood on the board as an idle card named after words nobody could find in it.

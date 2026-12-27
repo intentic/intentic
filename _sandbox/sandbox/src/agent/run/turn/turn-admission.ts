@@ -14,6 +14,7 @@ import { onStandingPick } from "../../../conversations/registry/pick/standing-pi
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import type { Steer, TurnInput, TurnStarter, Unqueued, Unsaid, Unsteered } from "../../../seams/turn-starter.js";
+import { askedRunner, openingRunner } from "../placement/runner-fit.js";
 import { conversationIdentity, unpairedRunner } from "../placement/turn-placement.js";
 import { recordConversationPrompt, recordPrompt } from "../../../sessions/search/transcript-search.js";
 import { checkpointSteeredMessage } from "../../checkpoints/steer-checkpoints.js";
@@ -127,11 +128,11 @@ const onCurrentRouting = (services: Services, turn: Turn): Turn => {
  */
 const openingOf = async (services: Services, turn: Turn): Promise<BeginTurn | Unsaid> => {
     const routed = withRuntimeDefaults(turn);
-    const runner = routed.placement?.kind === "runner" ? routed.placement.id : undefined;
-    if (runner !== undefined && !(await services.runners.enrolled(runner))) {
-        return { invalid: unpairedRunner(runner) };
+    const asked = askedRunner(routed);
+    if (asked !== undefined && !(await services.runners.enrolled(asked))) {
+        return { invalid: unpairedRunner(asked) };
     }
-    return conversationIdentity(routed, turn.conversationId, { isolated: runner !== undefined || routed.isolated === true, runner });
+    return conversationIdentity(routed, turn.conversationId, { isolated: asked !== undefined || routed.isolated === true, runner: openingRunner(routed) });
 };
 
 // Whether the live turn takes words now: not being stopped, and not parked on a card, whose answer comes first.

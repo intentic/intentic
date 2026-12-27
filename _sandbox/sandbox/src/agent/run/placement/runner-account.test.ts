@@ -15,12 +15,12 @@ import { runnerAccountRoute } from "./runner-account.js";
 const SEAT_OFF = { at: 0, reason: "Your organization has disabled Claude Code." };
 const roomy = { measuredAt: Date.now(), groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 20 }]) };
 
-const fleet = (params: { readonly spare: boolean; readonly provider?: "claude" | "cursor" }) => {
+const fleet = (params: { readonly spare: boolean }) => {
     const moves: [string, string][] = [];
     const notes: TranscriptRow[] = [];
     const services = harnessServices({
         agents: unstubbed<Services["agents"]>("agents", {
-            entry: () => conversationAfter(3, { profile: { provider: params.provider ?? "claude", harness: "native", account: "seatless" } }),
+            entry: () => conversationAfter(3, { profile: { provider: "claude", harness: "native", account: "seatless" } }),
             switchAccount: async (id: string, account: string) => {
                 moves.push([id, account]);
                 return undefined;
@@ -67,13 +67,5 @@ test("a person's turn bound for a runner with no other account to take it is tri
     const speaker = { kind: "person", email: "owner@example.com" } as const;
 
     expect(await runnerAccountRoute(services, onRunner({ account: "seatless", speaker }))).toMatchObject({ ok: true, input: { account: "seatless" } });
-    expect(moves).toEqual([]);
-});
-
-test("a turn whose loop runs on the runner's own sign-in goes as it came", async () => {
-    const { services, moves } = fleet({ spare: true, provider: "cursor" });
-    const input = onRunner({ agent: "cursor" });
-
-    expect(await runnerAccountRoute(services, input)).toEqual({ ok: true, input });
     expect(moves).toEqual([]);
 });

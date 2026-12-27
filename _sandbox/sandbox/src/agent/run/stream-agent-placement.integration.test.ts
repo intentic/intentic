@@ -8,7 +8,7 @@ import * as versionLanded from "../../conversations/land/version-landed.js";
 import type { Services } from "../../composition.js";
 import { collect } from "../../harness/route-client.testing.js";
 import { gitOut, MAIN_TREE_OPENING_PREAMBLE, OWN_CHECKOUT_OPENING_PREAMBLE, realCheckout } from "../../harness/route-fakes.testing.js";
-import { recordingTurnStores, services } from "../../harness/route-services.testing.js";
+import { codexConnectedProxy, recordingTurnStores, services, withTranslator } from "../../harness/route-services.testing.js";
 import { beginTurn } from "../../conversations/actor/conversation-actors.testing.js";
 import type { DependencyLandOrigin } from "../../workspace/deps/dependency-origin.js";
 import { depsSliceFake } from "../../workspace/deps/deps-slice.testing.js";
@@ -165,6 +165,64 @@ test("a runner turn mirrors the branch, runs remotely, and settles its books eve
     expect(await gitOut(work, "status", "--porcelain")).toBe("");
     // No chore hears about a runner's turn.
     expect(emitted).toStrictEqual([]);
+});
+
+// Google's sign-in is the translator's here, which no runner holds: sent to one, the turn was refused there with "Connect
+// your Google sign-in" while seventeen Google accounts stood untouched here (cart-r4pe, 2026-12-27).
+const googleServices = (worktrees: Services["agentWorktrees"], ran: string[]): Services =>
+    placedServices(scripted([{ kind: "done" }]), {
+        agentWorktrees: worktrees,
+        config: withTranslator,
+        cliProxy: { ...codexConnectedProxy, accounts: async () => ({ codex: [], gemini: [{ name: "g.json", label: "g" }], grok: [], kimi: [] }) },
+        async *geminiAgent () {
+            ran.push("gemini");
+            yield { kind: "delta", text: "done" };
+            yield { kind: "done" };
+        },
+        runners: unstubbed<Services["runners"]>("runners", { enrolled: async () => true }),
+        // Nothing may be sent to it.
+        runnerHub: unstubbed<Services["runnerHub"]>("runnerHub", {}),
+    }).services;
+
+test("a new chat put on a runner its model's sign-in cannot reach runs here, in its own checkout, and says so", async () => {
+    const { worktrees } = await checkout("placed-google");
+    const ran: string[] = [];
+    const s = googleServices(worktrees, ran);
+
+    const frames = await collect(
+        streamAgent(s, { prompt: "go", conversationId: "placed-google", agent: "gemini", placement: { kind: "runner", id: "omen" } }, undefined),
+    );
+
+    expect(ran).toEqual(["gemini"]);
+    expect(frames.filter((frame) => frame.kind === "error")).toEqual([]);
+    expect(frames.filter((frame) => frame.kind === "agent_notice")).toEqual([
+        { kind: "agent_notice", level: "info", text: expect.stringMatching(/Google can't run on the runner "omen"/) },
+    ]);
+    const placement = s.agents.entry("placed-google")?.placement;
+    expect(placement).toMatchObject({ kind: "worktree", branch: "agent/placed-google" });
+    expect(placement).not.toHaveProperty("runner");
+
+    // Its window still names the runner it was put on: said once, not at every message.
+    const again = await collect(
+        streamAgent(s, { prompt: "go on", conversationId: "placed-google", agent: "gemini", placement: { kind: "runner", id: "omen" } }, undefined),
+    );
+    expect(ran).toEqual(["gemini", "gemini"]);
+    expect(again.filter((frame) => frame.kind === "agent_notice" || frame.kind === "error")).toEqual([]);
+});
+
+test("a chat already on a runner is told its new model cannot run there and how to go on, and stays where its work is", async () => {
+    const { worktrees } = await checkout("placed-switched");
+    const ran: string[] = [];
+    const s = googleServices(worktrees, ran);
+    const held = { conversationId: "placed-switched", isolated: true, runner: "omen", prompt: "first", profile: { agent: "claude", harness: "native" } } as const;
+    await beginTurn(s.conversations, held, 1_000);
+    await s.conversations.send("placed-switched", { kind: "settle" }, 2_000).settled;
+
+    const frames = await collect(streamAgent(s, { prompt: "carry on", conversationId: "placed-switched", agent: "gemini" }, undefined));
+
+    expect(frames).toStrictEqual([{ kind: "error", message: expect.stringMatching(/Google can't run on the runner "omen".*Move here/), own: true }, { kind: "done" }]);
+    expect(ran).toEqual([]);
+    expect(s.agents.entry("placed-switched")?.placement).toMatchObject({ runner: "omen" });
 });
 
 test("a main-tree turn checkpoints before it runs, snapshots after, and raises no land or settled event", async () => {

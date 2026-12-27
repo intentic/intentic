@@ -63,6 +63,7 @@ import { endPulse, pulseFrame } from "./turn/turn-pulse.js";
 import { unbooked } from "../../runners/held-turns/remote-failure.js";
 import { mirrorOpensOnParent } from "./placement/runner-child-note.js";
 import { dispatchAccountRouted } from "./placement/runner-account.js";
+import { askedRunner, openedHereNotice, openingRunner, unfitForRunner } from "./placement/runner-fit.js";
 import { editorContextNote } from "./turn/turn-interactions.js";
 import { withRuntimeHistory } from "../../sessions/vocabulary/runtime-history.js";
 import { handoffStateNote } from "../prompt/handoff-state.js";
@@ -166,21 +167,19 @@ export async function* streamAgent(services: Services, sent: ConversationTurn, s
     }
 }
 
-// The runner a conversation runs on: the first request picks it, and later turns follow the registry.
-const runnerOf = (existing: PersistedAgent | undefined, input: RoutedTurn): string | undefined => {
-    if (existing !== undefined) {
-        return worktreeOf(existing)?.runner;
-    }
-    return input.placement?.kind === "runner" ? input.placement.id : undefined;
-};
+// The runner a conversation runs on: the first request picks it, where its model can run there (runner-fit.ts), and later
+// turns follow the registry.
+const runnerOf = (existing: PersistedAgent | undefined, input: RoutedTurn): string | undefined =>
+    existing === undefined ? openingRunner(input) : worktreeOf(existing)?.runner;
 
-// A runner is isolated by construction; otherwise a fresh conversation takes the request's placement and later turns
-// follow the registry. The role no longer chooses: every caller already asks for isolation now.
+// A runner is isolated by construction, and so is a conversation that opens here in one's place; otherwise a fresh
+// conversation takes the request's placement and later turns follow the registry. The role no longer chooses: every
+// caller already asks for isolation now.
 const isolatedOf = (existing: PersistedAgent | undefined, input: RoutedTurn, runner: string | undefined): boolean => {
     if (runner !== undefined) {
         return true;
     }
-    return existing === undefined ? input.isolated === true : existing.placement.kind === "worktree";
+    return existing === undefined ? input.isolated === true || askedRunner(input) !== undefined : existing.placement.kind === "worktree";
 };
 
 // Where the conversation's turn runs. The runner and the worktree compose their checkout with the same decision; only
@@ -283,9 +282,15 @@ async function* runConversationTurn(
     const { conversationId } = input;
     // Placement belongs to the conversation, and a fresh one naming an unpaired runner is refused before it exists.
     const existing = services.agents.entry(conversationId);
+    const asked = askedRunner(input);
+    if (existing === undefined && asked !== undefined && !(await services.runners.enrolled(asked))) {
+        yield* endedOn({ kind: "error", message: unpairedRunner(asked), own: true });
+        return;
+    }
     const runner = runnerOf(existing, input);
-    if (existing === undefined && runner !== undefined && !(await services.runners.enrolled(runner))) {
-        yield* endedOn({ kind: "error", message: unpairedRunner(runner), own: true });
+    const unfit = runner === undefined ? undefined : unfitForRunner(input, runner);
+    if (unfit !== undefined) {
+        yield* endedOn({ kind: "error", message: unfit, own: true });
         return;
     }
     // A runner calls its provider from its own machine, past this sandbox's privacy shield: while the shield masks, only
@@ -351,6 +356,11 @@ async function* runConversationTurn(
         turnCloser(services, conversationId, steering, signal),
         input.unattended === true,
     );
+    // Said on the first turn alone: the window that sent it names the runner it had picked on every later one too.
+    const openedHere = runner === undefined && (existing?.totals.turns ?? 0) === 0 ? openedHereNotice(input) : undefined;
+    if (openedHere !== undefined) {
+        yield openedHere;
+    }
     // Told first what it switched to since the turn before, `existing` being the record before begin rewrote it.
     yield* withSwitchTold(services, conversationId, existing, input, placed);
 }

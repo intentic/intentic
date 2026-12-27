@@ -5788,6 +5788,7 @@
             "standingCalm": "Disponible",
             "standingFull": "Pleine",
             "startThere": "Démarrer sur {machine}",
+            "startsHere": "Cette session démarre ici, pas sur {machine}.",
             "status": "Cette machine est occupée : {why}.",
             "statusHost": "{host} manque de mémoire : {figures}.",
             "statusPlain": "Cette machine est occupée.",

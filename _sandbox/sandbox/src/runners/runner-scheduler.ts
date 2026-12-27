@@ -14,5 +14,5 @@ export const runnerSlots = (facts: RunnerFacts): number =>
     Math.max(1, Math.min(16, facts.cpus - 2, Math.floor(facts.memoryMb / MEMORY_PER_AGENT_MB)));
 
 // Whether an agent's credential can reach the runner. Only the Claude Code runtime family travels; every other runtime
-// needs its own login already on that machine, which a fresh runner lacks.
+// needs a login on the machine it runs on, which no runner has, so such an agent runs here (agent/run/placement/runner-fit.ts).
 export const credentialsTravel = (provider: AgentProvider, harness: AgentHarness): boolean => capabilitiesOf(provider, harness).runtime === "claude-code";

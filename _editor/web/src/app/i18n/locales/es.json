@@ -5788,6 +5788,7 @@
             "standingCalm": "Tiene margen",
             "standingFull": "Llena",
             "startThere": "Empezar en {machine}",
+            "startsHere": "Esta sesión empieza aquí, no en {machine}.",
             "status": "Esta máquina está ocupada: {why}.",
             "statusHost": "A {host} le falta memoria: {figures}.",
             "statusPlain": "Esta máquina está ocupada.",

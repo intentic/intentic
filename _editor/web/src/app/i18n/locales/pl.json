@@ -5788,6 +5788,7 @@
             "standingCalm": "Ma zapas",
             "standingFull": "Pełna",
             "startThere": "Uruchom na {machine}",
+            "startsHere": "Ta sesja wystartuje tutaj, nie na {machine}.",
             "status": "Ta maszyna jest zajęta: {why}.",
             "statusHost": "Na komputerze {host} brakuje pamięci: {figures}.",
             "statusPlain": "Ta maszyna jest zajęta.",

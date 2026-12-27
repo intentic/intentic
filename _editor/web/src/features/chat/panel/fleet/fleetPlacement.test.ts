@@ -103,6 +103,13 @@ describe(`the strip above a draft`, () => {
         [`says nothing switched off`, { ...OMEN, mode: `off` }, { reclaim: true }, undefined],
         [`is gone once waved away`, OMEN, { draft: { ...UNTOUCHED, dismissed: true } }, undefined],
         [`is gone once the person placed it`, OMEN, { draft: { ...UNTOUCHED, by: `person`, runner: `omen` } }, undefined],
+        // cart-r4pe (2026-12-27): on Gemini, put on omen, and nothing said it could not go there.
+        [
+            `tells one put on a runner its model cannot reach that it starts here`,
+            OMEN,
+            { advice: adviceForSession(OMEN, `credentials`), draft: { ...UNTOUCHED, by: `person`, runner: `omen` } },
+            { kind: `stays`, runner: `omen`, unfit: `credentials` },
+        ],
         [`offers again once the person took that placement back`, OMEN, { draft: { ...UNTOUCHED, by: `person` } }, { kind: `offer`, machine: machine(`omen`) }],
         [`in auto, says nothing of a move the person took back`, AUTO, { draft: { ...UNTOUCHED, by: `person` } }, undefined],
         [`names the move the fleet made`, OMEN, { draft: { ...UNTOUCHED, by: `fleet`, runner: `omen` } }, { kind: `moved`, runner: `omen` }],

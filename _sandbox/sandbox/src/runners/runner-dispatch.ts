@@ -349,8 +349,7 @@ const runnerTurnOf = async (
         prompt: input.prompt,
         provider: input.agent,
         // Spelled canonically, so a turn on its provider's default loop reads `native` to the runner. Only Claude
-        // Code turns travel unasked (credentialsTravel), and those spell `native` or `claude-code`, which every
-        // runner build knows; a newer loop named on a runner placed by hand is refused there as one to update for.
+        // Code turns travel (credentialsTravel), and those spell `native` or `claude-code`, which every runner build knows.
         harness: canonicalHarness(input.agent, input.harness),
         ...opt("model", input.model),
         ...opt("effort", input.effort),
