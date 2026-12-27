@@ -4,10 +4,12 @@ import { button, card, mountPanel, newChat, paneText, pressKey, setBreakPolicy, 
 import { ref } from "vue";
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import type { TurnEnding } from "@intentic/sandbox-contract/events/transcript";
+import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent";
 import { chatStateOf } from "@intentic/sandbox-contract/models/board/chat-situation";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
 import { NO_ATTENTION } from "../../../models/agent-status/agentStatus-lanes";
+import { bookedClock } from "../../../models/conversations/drafts/sendLater";
 import type { PickUp, PressedOn } from "../../../models/conversations/endings/pickUp";
 import { useChat } from "../../../models/conversations/run/useChat";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
@@ -249,10 +251,106 @@ describe(`a stopped turn on an account spent until a named reopen`, () => {
     it(`asks a held limit turn its own question, and lets Enter set its resend`, async () => {
         spentAccount(inSeconds(6 * HOUR));
         const { conversation, went } = await stoppedOn({ ...LIMIT, resetsAt: inSeconds(6 * HOUR) });
-        expect(answers()).toEqual([`Wait for me`, `Send again`]);
+        expect(answers()).toEqual([`Wait for me`, `Send again at reset`]);
         await pressKey(`Enter`);
         expect(setBreakPolicy).toHaveBeenCalledWith(conversation.conversationId, `limit`, `resend`);
-        expect([armed(), went()]).toEqual([`Send again`, []]);
+        expect([armed(), went()]).toEqual([`Send again at reset`, []]);
+    });
+});
+
+// 2026-12-27, hen-duub: the turn went at the reset, said so in three places, and none of them changed it. The composer's
+// time was a dead button, and an hour picked beside it was booked behind the reset, which went first and dropped it.
+describe(`when a held limit turn goes again`, () => {
+    const resetsAt = inSeconds(6 * HOUR);
+    const later = Date.now() + 9 * HOUR;
+    const booked = (until: number, reopenOf?: { agent: `claude` }): ConversationQueue => ({
+        items: [{ id: `c-1`, text: ``, voice: `person`, queuedAt: 1, revision: 1, continues: true, until, ...(reopenOf === undefined ? {} : { reopenOf }) }],
+        revision: 1,
+        paused: `scheduled`,
+        until,
+    });
+    const held = async (queue?: ConversationQueue) => {
+        spentAccount(resetsAt);
+        const { conversation, ...doors } = await stoppedOn({ ...LIMIT, resetsAt }, { limitPolicy: `resend` });
+        conversation.queue.value = queue;
+        await settle();
+        const moved = {
+            reschedule: jest.spyOn(conversation.turn, `reschedule`).mockResolvedValue(true),
+            unqueue: jest.spyOn(conversation.turn.back, `unqueue`).mockResolvedValue(true),
+        };
+        return { conversation, ...doors, ...moved };
+    };
+    const sendAgain = (): HTMLButtonElement => pills().find((pill) => pill.textContent?.includes(`Send again`))!;
+    const composerTime = (): HTMLButtonElement | null => document.querySelector(`button[aria-label^="Change when it sends: "]`);
+    const open = async (door: HTMLButtonElement): Promise<void> => {
+        door.getBoundingClientRect = () => new DOMRect(0, 0, 160, 24);
+        door.click();
+        await settle();
+    };
+    const resetRow = (): HTMLButtonElement | null => document.querySelector(`[data-later-reset]`);
+    const hour = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>(`[role="group"]:not([aria-label="After reset"]) > button.ui-row-select`)!;
+
+    it.each([
+        [`the picked "Send again"`, sendAgain],
+        [`the composer's time`, () => composerTime()!],
+    ])(`is changed from %s: the reset, or an hour after it`, async (_name, door) => {
+        const { scheduleContinue, went } = await held();
+        await open(door());
+        expect(resetRow()?.getAttribute(`aria-pressed`)).toBe(`true`);
+        hour().click();
+        await settle();
+        const [booking] = scheduleContinue.mock.calls[0]!;
+        expect(booking.sendAt).toBeGreaterThan(resetsAt * 1_000);
+        expect([booking.sendAtReopen, went(), resetRow()]).toEqual([undefined, [`scheduleContinue`], null]);
+    });
+
+    it(`stays on the card once given a time, said nowhere else, and is re-timed there`, async () => {
+        const { reschedule, went } = await held(booked(later));
+        expect(answers()).toEqual([`Wait for me`, `Send again at ${bookedClock(later, Date.now())}`]);
+        expect(composerTime()?.textContent?.trim()).toBe(bookedClock(later, Date.now()));
+        expect(paneText()).not.toContain(`Take back`);
+        await pressKey(`Enter`);
+        expect(went()).toEqual([]);
+        await open(sendAgain());
+        hour().click();
+        await settle();
+        expect(reschedule.mock.calls).toEqual([[{ sendAt: expect.any(Number) }, [`c-1`]]]);
+    });
+
+    it.each([
+        [
+            `the reset picked again`,
+            async () => {
+                await open(sendAgain());
+                resetRow()!.click();
+                await settle();
+            },
+        ],
+        [`"Wait for me"`, () => press(`Wait for me`)],
+    ])(`gives the time back on %s`, async (_name, act) => {
+        const { unqueue, went } = await held(booked(later));
+        await act();
+        expect(unqueue.mock.calls.map(([message]) => message.id)).toEqual([`c-1`]);
+        expect(went()).toEqual([]);
+    });
+
+    it(`reads a Continue booked for the reopen as the reset itself`, async () => {
+        await held(booked(resetsAt * 1_000, { agent: `claude` }));
+        expect(answers()).toEqual([`Wait for me`, `Send again at reset`]);
+    });
+
+    // Words of the reader's own waiting too stand at the transcript's foot with their time, the Continue beside them.
+    it(`leaves the time to the transcript's foot while the reader's own words wait too`, async () => {
+        const queue = booked(later);
+        await held({ ...queue, items: [...queue.items, { id: `m-1`, text: `and the docs`, voice: `person`, queuedAt: 2, revision: 1, until: later }] });
+        expect(answers()).toEqual([]);
+        expect(paneText()).toContain(`Take back`);
+    });
+
+    it(`keeps the plain countdown on a sandbox that books no Continue`, async () => {
+        setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => name !== `agent.queueContinue`));
+        await held();
+        expect([composerTime(), sendAgain().getAttribute(`aria-haspopup`)]).toEqual([null, null]);
     });
 });
 
@@ -337,7 +435,7 @@ describe(`a held turn with another account that has room`, () => {
         });
         await press(`Move to second`);
         expect(conversation.selection.account.value).toBe(`acc-2`);
-        expect(answers()).toEqual([`Wait for me`, `Send again`, `Move to second`]);
+        expect(answers()).toEqual([`Wait for me`, `Send again at reset`, `Move to second`]);
         expect(ways()?.disabled).toBe(true);
     });
 
@@ -349,7 +447,7 @@ describe(`a held turn with another account that has room`, () => {
         setDaemonRoutes(routes);
         accountsAt(...used);
         await heldOnFirst();
-        expect([answers(), ways()]).toEqual([[`Wait for me`, `Send again`], null]);
+        expect([answers(), ways()]).toEqual([[`Wait for me`, `Send again at reset`], null]);
         expect(document.querySelector(`[data-outdated]`) !== null).toBe(outdated);
     });
 

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { Icon, ui, useDevice } from "@intentic/ui";
-import { formatClock } from "@intentic/ui/format";
+import { formatClock, formatWeekdayDayMonth } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { formatUntil } from "@intentic/ui/time";
 import { computed, onMounted, ref } from "vue";
 import { type ResetChoice, sameMinute } from "../../../../models/conversations/drafts/resetChoices";
 import { hourChoices, type SendLater, waitText } from "../../../../models/conversations/drafts/sendLater";
-import { dayOf, typedInstant } from "./laterCalendar";
+import { addDays, dayOf, typedInstant } from "./laterCalendar";
 
 /* THE TIMES A MESSAGE CAN GO AT, THE EXACT ONES AND THE ROUND ONES ALIKE. A minute off the hour used to be the small field
    under twelve hours, and the commonest one, the minute an allowance is back, had to be looked up and typed
@@ -19,18 +19,22 @@ const props = defineProps<{
     // The time already picked, marked on its press, or said by the field where no press names it.
     picked?: number | undefined;
     resets: readonly ResetChoice[];
+    // The hours start after this instant: the reset a held turn waits out, an hour before which would only be refused again.
+    from?: number | undefined;
 }>();
 const emit = defineEmits<{ pick: [later: SendLater] }>();
 
 const t = useT();
 
-const days = computed(() => {
-    const hours = hourChoices(props.now);
-    return [
-        { label: t(`chat.sendLater.today`), hours: hours.filter((hour) => !hour.nextDay) },
-        { label: t(`chat.sendLater.tomorrow`), hours: hours.filter((hour) => hour.nextDay) },
-    ].filter((day) => day.hours.length > 0);
-});
+// Past tomorrow only where the hours start after a reset days away, so such a day says its date.
+const dayName = (day: number): string => {
+    const today = dayOf(props.now);
+    if (day === today) {
+        return t(`chat.sendLater.today`);
+    }
+    return day === addDays(today, 1) ? t(`chat.sendLater.tomorrow`) : formatWeekdayDayMonth(day);
+};
+const days = computed(() => [...Map.groupBy(hourChoices(props.now, props.from), dayOf)].map(([day, hours]) => ({ label: dayName(day), hours })));
 
 const isPicked = (at: number): boolean => props.picked !== undefined && sameMinute(props.picked, at);
 // A minute that is a reset's is that reset, typed or pressed as an hour: a reset a second short of 23:00 is not back at it.
@@ -128,7 +132,7 @@ onMounted(() => {
         <div v-for="day in days" :key="day.label" class="grid grid-cols-6 px-1 pt-1.5" role="group" :aria-label="day.label">
             <p class="col-span-6 px-1.5 pt-1 pb-0.5 text-2xs font-medium text-subtle">{{ day.label }}</p>
             <button
-                v-for="{ at } in day.hours"
+                v-for="at in day.hours"
                 :key="at"
                 type="button"
                 class="ui-row-select flex justify-center rounded-lg py-1.5 max-md:py-3"

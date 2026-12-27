@@ -2,6 +2,7 @@ import type { TurnEnding } from "@intentic/sandbox-contract/events/transcript";
 import { chatStateOf } from "@intentic/sandbox-contract/models/board/chat-situation";
 import { failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import type { HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { ChatOffer } from "@intentic/sandbox-contract/schemas/chat-state";
 
 /* WHAT A DEMO CARD'S CHAT SHOWS (AgentSummary.chat), by the contract's one rule over what the fixture says of the card, as
@@ -28,6 +29,11 @@ const rerunOf = ({ next }: AgentSummary): Pick<TurnEnding, "scheduled" | "nextAt
     return next.at > Date.now() ? { scheduled: true, nextAt: Math.ceil(next.at / 1000) } : { scheduled: true };
 };
 
+// A held turn whose session is large enough that how it goes on is worth asking (handoff.ts): the card's Hand-off question.
+const HANDOFFS: Readonly<Record<string, HandoffOffer>> = {
+    cnv_busy_icon: { suggested: `carry`, basis: `size`, carry: { tokens: 118_000 }, summary: { tokens: 9_000, reads: 60_000 } },
+};
+
 const failureEnding = (card: AgentSummary): TurnEnding | undefined => {
     if (card.failureCode === `rate_limit`) {
         const ending: TurnEnding = { reason: `limit`, ...rerunOf(card) };
@@ -35,7 +41,7 @@ const failureEnding = (card: AgentSummary): TurnEnding | undefined => {
             ending.resetsAt = card.limitResetsAt;
         }
         if (card.limitHeld === true) {
-            ending.held = { ran: true };
+            ending.held = HANDOFFS[card.id] === undefined ? { ran: true } : { ran: true, handoff: HANDOFFS[card.id] };
         }
         return ending;
     }

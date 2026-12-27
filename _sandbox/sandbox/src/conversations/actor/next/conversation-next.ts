@@ -2,7 +2,7 @@ import type { AgentNext } from "@intentic/sandbox-contract/schemas/agent-next";
 import { breakArmed, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { opt } from "../../../opt.js";
 import type { Ending, PersistedAgent } from "../../registry/agents-store.js";
-import { afterTurnOf, bookedItemsOf, holdOf, NO_QUEUE, type TurnQueue, waitingOf } from "../conversation-queue.js";
+import { afterTurnOf, bookedItemsOf, continueBooked, holdOf, NO_QUEUE, type TurnQueue, waitingOf } from "../conversation-queue.js";
 import type { ConversationState } from "../conversation-state.js";
 import { limitBooking } from "../limit-booking.js";
 import { retryBooking } from "./retry-booking.js";
@@ -43,8 +43,12 @@ export interface WallAnswers {
 }
 
 // The held turn re-run by a clock, where the conversation's answer to its ending says so: a spent allowance's at its reopen
-// or moved now, an outage's when the provider is asked again, a stopped one's at its next rung.
-const rerunOf = ({ resume: { held } }: ConversationState, answers: WallAnswers): AgentNext | undefined => {
+// or moved now, an outage's when the provider is asked again, a stopped one's at its next rung. None while a person has
+// booked its Continue, which is then its one appointment (conversation-queue.ts continueBooked).
+const rerunOf = ({ resume: { held }, queue }: ConversationState, answers: WallAnswers): AgentNext | undefined => {
+    if (continueBooked(queue)) {
+        return undefined;
+    }
     const booking = limitBooking(held, answers.limit);
     if (booking !== undefined) {
         return { kind: "rerun", at: booking.at, ...opt("onto", booking.moving) };
@@ -59,7 +63,7 @@ const rerunOf = ({ resume: { held } }: ConversationState, answers: WallAnswers):
 const roomOf = (state: ConversationState, ending: Ending | undefined, answers: WallAnswers): AgentNext | undefined => {
     const held = state.resume.held;
     if (held?.reason === "stopped" && held.memoryKill !== undefined) {
-        return held.pressOnly !== true && !held.fired && breakArmed(answers.memoryKill) ? { kind: "room" } : undefined;
+        return held.pressOnly !== true && !held.fired && breakArmed(answers.memoryKill) && !continueBooked(state.queue) ? { kind: "room" } : undefined;
     }
     const holding = (holdOf(state.queue) === "refused" && waitingOf(state.queue).length > 0) || (held?.reason === "door" && !held.fired);
     return holding && roomRefused(ending) && breakArmed(answers.memory) ? { kind: "room" } : undefined;

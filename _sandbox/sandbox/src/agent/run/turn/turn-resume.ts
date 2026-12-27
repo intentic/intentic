@@ -24,7 +24,7 @@ import { refusedBegin } from "../placement/turn-placement.js";
 import { conversationRun } from "./conversation-run.js";
 import { type RunOptions, startTurnRun, type TurnRun } from "./turn-runs.js";
 import type { BeginRefusal } from "../../../conversations/actor/conversation-decide.js";
-import { waitingOf } from "../../../conversations/actor/conversation-queue.js";
+import { continueBooked, waitingOf } from "../../../conversations/actor/conversation-queue.js";
 import { type HeldRecord, windowShut } from "../../../conversations/actor/conversation-state.js";
 import { heldReopen, sendableAt } from "../../../conversations/actor/limit-booking.js";
 import { climbsLadder, heldProvider, outageRetryAt, stopRungAt } from "../../../conversations/actor/next/retry-booking.js";
@@ -492,7 +492,9 @@ const heldBehind = (services: Services, told: WeakSet<HeldRecord>, conversationI
 const runLimitHold = async (services: Services, conversationId: string, held: HeldRecord, now: number, pass: PassNotes): Promise<"waiting" | void> => {
     const verdict = await heldVerdict(services, conversationId, held, now);
     const booking = verdict?.booking;
-    if (verdict === undefined || booking === undefined) {
+    // Read even where a person booked it for a time of their own, since the card states the reopen by the reading; it goes
+    // at that time (releaseBooked), not here.
+    if (verdict === undefined || booking === undefined || personTimed(services, conversationId)) {
         return;
     }
     if (booking.at <= now) {
@@ -516,6 +518,10 @@ const runLimitHold = async (services: Services, conversationId: string, held: He
     }
     pass.due(booking.at);
 };
+
+// Whether a person booked this held turn's Continue: then it goes at the time they chose, and no clock of the pass's sends it.
+const personTimed = (services: Pick<Services, "conversations">, conversationId: string): boolean =>
+    continueBooked(services.conversations.queued(conversationId));
 
 // What one pass carries from hold to hold: the holds already said to wait behind a wall, what it learned of each refused
 // credential's (runAuthHold), and where it reports the instants it knows something falls due, which arm its next run.
@@ -560,7 +566,8 @@ const runRung = async (services: Services, conversationId: string, held: HeldRec
         return;
     }
     const rung = RUNGS[held.reason];
-    if (held.fired || rung === undefined) {
+    // An overflowed session's remedy is the daemon's own and nobody's to time; every other wall's clock gives way.
+    if (held.fired || rung === undefined || (held.reason !== "overflow" && personTimed(services, conversationId))) {
         return;
     }
     const nextAt = rung.nextAt?.(held, now);
@@ -593,7 +600,7 @@ const runRung = async (services: Services, conversationId: string, held: HeldRec
 // The window is the one the hold's verdict last read (limit-booking.ts heldReopen), so it opens when the hold could go.
 const wakesReopened = (services: Services, conversationId: string, held: HeldRecord, now: number, due: DueAt): boolean => {
     const reopensAt = heldReopen(held);
-    if (reopensAt === undefined || !waitingOf(services.conversations.queued(conversationId)).some((item) => item.voice !== "person")) {
+    if (reopensAt === undefined || personTimed(services, conversationId) || !waitingOf(services.conversations.queued(conversationId)).some((item) => item.voice !== "person")) {
         return false;
     }
     if (windowShut(held, now)) {

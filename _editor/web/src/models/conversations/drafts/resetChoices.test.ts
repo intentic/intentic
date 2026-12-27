@@ -19,8 +19,11 @@ const week = (utilization: number, resets: number): Allowance => ({ group: PLAN,
 const opusWeek = (utilization: number, resets: number): Allowance => ({ ...week(utilization, resets), gates: { models: [`Opus`] }, label: `Opus` });
 
 const READY: AccountState = { kind: `ready`, room: 50 };
-const rows = (usage: AccountUsage | undefined, { state = READY, model = `claude-opus-5-5` }: { state?: AccountState; model?: string } = {}) =>
-    resetChoices({ usage, state, model }, NOW).map(({ label, later }) => [label, later.at, later.reopen === true]);
+const rows = (
+    usage: AccountUsage | undefined,
+    { state = READY, model = `claude-opus-5-5`, heldUntil }: { state?: AccountState; model?: string; heldUntil?: number } = {},
+) =>
+    resetChoices({ usage, state, model, heldUntil }, NOW).map(({ label, later }) => [label, later.at, later.reopen === true]);
 
 it.each<[string, AccountUsage | undefined, Parameters<typeof rows>[1], ReturnType<typeof rows>]>([
     [
@@ -52,6 +55,14 @@ it.each<[string, AccountUsage | undefined, Parameters<typeof rows>[1], ReturnTyp
         { state: { kind: `spent`, reopensAt: seconds(at(3, 1)) } },
         [[`Allowance`, at(3, 1, 1), true]],
     ],
+    // A held turn goes at the reset its refusal named, whatever the account has read since.
+    [
+        `the reset a held turn waits for, on an account that reads open again`,
+        reading(week(29, at(5, 9))),
+        { heldUntil: at(2, 22, 17) },
+        [[`Allowance`, at(2, 22, 18), true], [`Weekly`, at(5, 9, 1), false]],
+    ],
+    [`that reset by its own name where the reading has it`, reading(session(100, at(2, 22, 17))), { heldUntil: at(2, 22, 17) }, [[`5-hour session`, at(2, 22, 18), true]]],
     [`nothing for a reset already past`, reading(session(50, at(2, 20, 17))), {}, []],
 ])(`offers %s`, (_what, usage, over, expected) => {
     expect(rows(usage, over)).toEqual(expected);

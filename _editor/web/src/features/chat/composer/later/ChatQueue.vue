@@ -8,6 +8,10 @@ import { computed } from "vue";
 import { attachmentPreview } from "../../drafts/attachmentPreviews";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
+import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
+import { useAgents } from "../../../../models/fleet/useAgents";
+import { appointmentOf } from "../../../../models/conversations/drafts/bookings";
+import { laterLabel } from "../../../../models/conversations/drafts/sendLater";
 import { pickUpWhen, wakesHeldUntil } from "../../../../models/conversations/endings/pickUp";
 import ChatImageThumb from "../../transcript/attachments/ChatImageThumb.vue";
 
@@ -17,7 +21,8 @@ import ChatImageThumb from "../../transcript/attachments/ChatImageThumb.vue";
 // for later, which stands there too, with the time it goes.
 
 const t = useT();
-const { waiting, queuePaused, streaming, awaitingDecision, pickUp, unqueue, resumeQueue } = usePaneView();
+const { waiting, bookedGroups, queuePaused, streaming, awaitingDecision, pickUp, unqueue, resumeQueue } = usePaneView();
+const { agentById } = useAgents();
 const takesBack = computed(() => supportsRoute(`agent.queueRemove`));
 const letsGo = computed(() => supportsRoute(`agent.queueResume`));
 
@@ -26,12 +31,20 @@ const letsGo = computed(() => supportsRoute(`agent.queueResume`));
 // daemon would answer by letting nothing go) were both untrue. The strip above says the limit and offers its Continue.
 // Armed only while the held turn would take what waits (every fact but the instant: hence -Infinity for now).
 const now = useNow(() => wakesHeldUntil(pickUp.value, waiting.value, Number.NEGATIVE_INFINITY) !== undefined);
-const heldUntil = computed(() => wakesHeldUntil(pickUp.value, waiting.value, now.value));
+const appointment = computed(() => appointmentOf(pickUp.value, bookedGroups.value, waiting.value)?.booking);
+const heldUntil = computed(() => wakesHeldUntil(pickUp.value, waiting.value, now.value, appointment.value));
+const titleOf = (id: string): string | undefined => {
+    const agent = agentById(id);
+    return agent === undefined ? undefined : agentDisplayTitle(agent);
+};
 
 // What happens to what waits: a parked turn takes it once answered, a running one ends first.
 const hint = computed(() => {
-    if (heldUntil.value !== undefined) {
-        return t(`chat.chatQueue.goesWithHeldTurn`, { when: pickUpWhen(heldUntil.value, now.value) });
+    if (appointment.value !== undefined) {
+        return t(`chat.chatQueue.goesWithTimedTurn`, { when: laterLabel(appointment.value, now.value, titleOf) });
+    }
+    if (heldUntil.value?.kind === `at`) {
+        return t(`chat.chatQueue.goesWithHeldTurn`, { when: pickUpWhen(heldUntil.value.at, now.value) });
     }
     if (!streaming.value) {
         return t(`chat.chatQueue.goesWhenFree`);

@@ -19,7 +19,7 @@ const WIDTHS = [
 // share a baseline, and each glyph sits on its label's capitals (the pills once stood 2px above the word, 2026-12-17).
 const NEXT = [
     { label: `Wait for me`, value: `wait`, icon: `pause` },
-    { label: `Send again`, value: `send`, icon: `clock` },
+    { label: `Send again`, value: `send`, icon: `clock`, detail: `at reset`, menu: true },
 ] as const;
 const HANDOFF = [
     { label: `Carry everything`, value: `carry`, icon: `history` },

@@ -23,6 +23,8 @@ defineProps<{
     scheduledKind?: `picked` | `reopen`;
     scheduledWhen?: string;
     scheduledIcon: IconName;
+    /** Nothing in the box, and the held turn goes by itself: the press is when, and opens what changes it (heldTurnTime.ts). */
+    retimes: boolean;
     /** The press answers the question over the box rather than sending a message. */
     answers: boolean;
     /** The press's name where it continues a stopped turn at the reopen, rather than sending words. */
@@ -49,7 +51,23 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
     <!-- Send, split: the press sends now (Enter too), the caret picks when else. A time on the press is when it
          goes: a spent allowance's reopen, or a booking the words came back with. Both halves are the kit's accent
          Button, painted by each look (chat.css gives only the shape); Send anyway wears the warning tone. -->
-    <div v-if="sendShown" class="flex shrink-0 items-center" :class="{ 'composer-yields': micShares && !scheduledLabel }">
+    <Button
+        v-if="sendShown && retimes"
+        :ref="holdCaret"
+        tier="boring"
+        class="composer-send composer-scheduled shrink-0"
+        :disabled="held"
+        v-tooltip.top="sendHint"
+        :aria-expanded="laterOpen"
+        aria-haspopup="dialog"
+        :aria-label="t(`chat.sendLater.rescheduleAria`, { when: scheduledWhen ?? scheduledLabel ?? `` })"
+        @click="laterOpen = !laterOpen"
+    >
+        <Icon :name="scheduledIcon" class="text-xs" />
+        <span class="max-w-32 truncate text-xs tabular-nums">{{ scheduledLabel }}</span>
+        <Icon name="chevron-down" class="text-2xs" />
+    </Button>
+    <div v-else-if="sendShown" class="flex shrink-0 items-center" :class="{ 'composer-yields': micShares && !scheduledLabel }">
         <Button
             type="submit"
             tier="accent"

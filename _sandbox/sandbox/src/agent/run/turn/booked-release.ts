@@ -1,6 +1,6 @@
 import type { Services } from "../../../composition.js";
 import type { Booked } from "../../../conversations/actor/conversation-actors.js";
-import { afterTurnOf, type Booking, bookingOfItem } from "../../../conversations/actor/conversation-queue.js";
+import { afterTurnOf, type Booking, bookingOfItem, continueBooked } from "../../../conversations/actor/conversation-queue.js";
 import { carryingOn } from "../../../conversations/actor/conversation-holdings.js";
 import { versionCommitsSettled } from "../../../conversations/land/version-landed.js";
 import { isOver, landingRepos, turnRested, workLanded } from "../../../conversations/land/work-landed.js";
@@ -104,9 +104,10 @@ export const releaseBooked = async (services: Services, now: number, dueAt?: Due
 };
 
 // When a spent allowance's unfired hold goes by itself, by the one rule the pass fires by (limit-booking.ts), over the
-// reading of the records the pass last put on it (held-verdict.ts). Undefined for a hold only a press sends.
-const heldSendAt = async (services: Pick<Services, "agents" | "sandboxSettings">, conversationId: string, held: HeldRecord): Promise<number | undefined> =>
-    held.reason !== "limit" || held.fired ? undefined : limitBooking(held, await breakPolicyFor(services, conversationId, "limit"))?.at;
+// reading of the records the pass last put on it (held-verdict.ts). Undefined for a hold only a press sends, and for one a
+// person booked for a time of their own, which is that booking's to say.
+const heldSendAt = async (services: Pick<Services, "agents" | "conversations" | "sandboxSettings">, conversationId: string, held: HeldRecord): Promise<number | undefined> =>
+    held.reason !== "limit" || held.fired || continueBooked(services.conversations.queued(conversationId)) ? undefined : limitBooking(held, await breakPolicyFor(services, conversationId, "limit"))?.at;
 
 /**
  * The soonest instant the sandbox's own clock sends something a conversation is waiting on (ms), or 0 for none: a

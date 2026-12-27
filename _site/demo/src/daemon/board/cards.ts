@@ -12,7 +12,7 @@ import { withChat } from "../../fixture/chats/chatFacts";
 import { agentAnswer, broadcastRoster, listeners, OWNER, patchAgent, roster, STARTED_AT } from "./roster";
 import { vastArchive, vastMatches } from "../../fixture/vast";
 import { demoMode } from "../../mode";
-import { releaseAfter } from "./queue";
+import { releaseAfter, rerunNext } from "./queue";
 import { sealedFromCaller } from "../seal/sealWorld";
 import { editedTranscript } from "./transcriptEdits";
 
@@ -83,7 +83,12 @@ export const setBreakPolicy = ({ id, ending, policy }: SandboxHandlerInput<`agen
         return agentAnswer(undefined);
     }
     const key = { limit: `limitPolicy`, outage: `outagePolicy`, stopped: `stopPolicy`, memory: `memoryPolicy`, memoryKill: `memoryKillPolicy` }[ending];
-    return agentAnswer(patchAgent(id, { [key]: policy ?? undefined }));
+    const answered = patchAgent(id, { [key]: policy ?? undefined });
+    // The limit's answer is also whether the held turn goes at the reset, unless a Continue is booked in its place.
+    if (ending !== `limit` || answered?.limitHeld !== true || (answered.queue?.items.length ?? 0) > 0) {
+        return agentAnswer(answered);
+    }
+    return agentAnswer(patchAgent(id, { next: rerunNext(answered) }));
 };
 
 // Cut where the real daemon cuts a hold, so the demo never promises longer than a cache could honestly be kept.

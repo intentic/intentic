@@ -61,6 +61,8 @@ const props = defineProps<{
     // A subagent's own record (ChatSubagentPane), not a conversation: nothing was prompted into it that has a record of
     // its own to disclose, and nothing in it can be forked from.
     subagent?: boolean;
+    // The card over the box says the held turn's own time (ChatHeldMessages).
+    appointed?: boolean;
 }>();
 
 const { conversation, messages, streaming, ending, awaitingDecision, sending } = usePaneView();
@@ -403,7 +405,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
         <!-- The live turn before it's written anything, or with rows under its bubble (showTurnStatus); outside the turn sections so it is always the last thing the transcript says. A turn called back before it was sent left the transcript whole, and is told over the box (ChatUnsentNote). -->
         <ChatTurnStatus v-if="showTurnStatus && conversation.turn.back.calledBack.value === undefined" />
         <!-- What the queue holds, where the message the reader just sent would have been: after everything that ran, above the error line a press on it may leave. -->
-        <ChatHeldMessages />
+        <ChatHeldMessages :appointed="appointed" />
         <!-- Words just sent that neither the transcript nor the queue above shows yet: after it, since they join its end. -->
         <ChatSendingMessages />
         <p v-if="error !== undefined" class="min-w-0 text-xs text-danger">{{ error }}</p>

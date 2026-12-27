@@ -25,6 +25,8 @@ export interface ResetFacts {
     readonly state: AccountState | undefined;
     /** The model the message goes to; empty for the provider's own default. */
     readonly model: string;
+    /** The reset (ms) the refusal of a turn held here named: what is waited for, whatever the account has read since. */
+    readonly heldUntil?: number | undefined;
 }
 
 // The pools this message would spend whose reset gives something back: one nobody has touched is as full before its reset
@@ -47,7 +49,8 @@ export const sameMinute = (left: number, right: number): boolean => Math.floor(l
  */
 export const resetChoices = (facts: ResetFacts, now: number): readonly ResetChoice[] => {
     const reopensAt = facts.state === undefined ? undefined : reopensAtOf(facts.state);
-    const reopen = reopensAt === undefined ? undefined : sendableAt(reopensAt);
+    const waited = facts.heldUntil === undefined ? reopensAt : facts.heldUntil / 1_000;
+    const reopen = waited === undefined ? undefined : sendableAt(waited);
     const named = resetsOf(facts).map(({ resetsAt, label }) => ({ at: sendableAt(resetsAt), label }));
     const unnamed =
         reopen === undefined || named.some(({ at }) => sameMinute(at, reopen))

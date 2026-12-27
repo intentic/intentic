@@ -2,6 +2,7 @@ import { reopensAtOf } from "@intentic/sandbox-contract/models/plan-pools";
 import type { ConversationQueue, QueuedMessage, QueuedReopen, QueuePause } from "@intentic/sandbox-contract/schemas/agent";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { sendBlockOf } from "../../providers/sendAvailability";
+import type { PickUp } from "../endings/pickUp";
 import { laterOfQueue, type SendLater } from "./sendLater";
 
 // Which waiting message goes when, read off the daemon's queue. A sandbox from 2026-10 on books each message on its own
@@ -117,6 +118,19 @@ export const bookedGroups = (queue: QueueRead | undefined): readonly BookedGroup
         }
     }
     return groups.map(({ booking, messages, continues }) => ({ booking, messages, ids: messages.map((message) => message.id), continues }));
+};
+
+/**
+ * The Continue somebody booked for a turn a spent allowance holds: the one appointment that turn keeps, in place of the
+ * reset (the daemon's personTimed, turn-resume.ts). The card over the box says it and re-times it, so it counts as
+ * nothing else that waits. None while words of a person's own wait too: those are drawn with their times at the
+ * transcript's foot, and this among them.
+ */
+export const appointmentOf = (pickUp: PickUp | undefined, groups: readonly BookedGroup[], waiting: readonly QueuedMessage[]): BookedGroup | undefined => {
+    const [only] = groups;
+    return pickUp?.reason === `limit` && pickUp.held !== undefined && groups.length === 1 && only?.continues === true && waiting.every((message) => message.voice !== `person`)
+        ? only
+        : undefined;
 };
 
 /**

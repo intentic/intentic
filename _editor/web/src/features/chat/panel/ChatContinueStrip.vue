@@ -20,6 +20,10 @@ import { type ContinueOptions, handoffPicked, memoryKilled, pickUpNext, pickUpSt
 import { pressWayOf } from "../../../models/conversations/endings/pressWay";
 import type { ReopenPress } from "../composer/composerIntent";
 import { handoffLine } from "../../../models/conversations/endings/handoffChoice";
+import { agentDisplayTitle } from "../../../models/agent-status/agentStatus-meta";
+import { bookedClock, laterLabel } from "../../../models/conversations/drafts/sendLater";
+import HeldTurnTimePanel from "./endings/HeldTurnTimePanel.vue";
+import { useHeldTurnTime } from "./endings/heldTurnTime";
 import HandoffQuestion from "./HandoffQuestion.vue";
 import TurnBreakQuestion from "./TurnBreakQuestion.vue";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
@@ -57,12 +61,15 @@ const props = defineProps<{
     spentUntil?: number | undefined;
     /** How the turn goes on at that reopen (composerSend's atReopen): a booked continuation, or the limit answer. */
     atReopen?: ReopenPress | `armed` | undefined;
+    /** Whether this chat's next send may be booked for a time, so a held turn's may too (ChatPane's laterOffered). */
+    times?: boolean;
 }>();
 // The press, and whether it keeps the provider session across an account change (the menu's carrying variant).
 // `continued` is no press: the reset below has continued the turn itself, and the pane only follows it.
 const emit = defineEmits<{ (event: "continue", options?: ContinueOptions): void; (event: "continued"): void }>();
 
-const { conversation, connected, servingState, pickUp, provider, model, account, accounts, servingAccount, selectModel, chooseHandoff, waiting, continueTurn, continueOn, pressed } = usePaneView();
+const paneView = usePaneView();
+const { conversation, connected, servingState, pickUp, provider, model, account, accounts, servingAccount, selectModel, chooseHandoff, waiting, continueTurn, continueOn, pressed } = paneView;
 // A Continue on its way, or held until the sandbox answers.
 const continuing = computed(() => conversation.value.turn.continuing.value || conversation.value.held.standing.value);
 const { reachable } = useSandbox();
@@ -259,14 +266,46 @@ const breakWall = computed((): TurnBreak | undefined => {
 const fallbackName = computed(() => (fallback.value === undefined ? undefined : fallbackLabel(fallback.value)));
 
 // What an answer will actually do, and when, for its pill's hover: the countdown the owner reads on demand, not a line.
-const describeNext = (policy: TurnBreakPolicy): string | undefined =>
-    pickUp.value === undefined ? undefined : pickUpNext(pickUp.value, policy, now.value, provider.value);
+const describeNext = (policy: TurnBreakPolicy): string | undefined => {
+    const own = policy === `resend` ? turnTime.own.value : undefined;
+    if (own !== undefined) {
+        return t(`chat.turnBreak.goesAt`, { when: laterLabel(own, now.value, titleOf) });
+    }
+    return pickUp.value === undefined ? undefined : pickUpNext(pickUp.value, policy, now.value, provider.value);
+};
+
+// When a held turn goes again, on the "Send again" that sends it, and the panel that changes it (heldTurnTime.ts): at the
+// reset the status line above counts down to, or at the time somebody gave it.
+const turnTime = useHeldTurnTime(paneView);
+const titleOf = (id: string): string | undefined => {
+    const agent = agentById(id);
+    return agent === undefined ? undefined : agentDisplayTitle(agent);
+};
+const sendsWhen = computed((): string | undefined => {
+    const own = turnTime.own.value;
+    if (own === undefined) {
+        return turnTime.resetAt.value === undefined ? undefined : t(`chat.turnBreak.atReset`);
+    }
+    return own.kind === `at`
+        ? t(`chat.turnBreak.atTime`, { when: bookedClock(own.at, now.value) })
+        : t(`chat.turnBreak.afterAgent`, { title: titleOf(own.conversationId) ?? t(`chat.sendLater.anotherAgent`) });
+});
+const timeAnchor = ref<HTMLElement>();
+const timeOpen = ref(false);
+const openTime = (pill: HTMLElement): void => {
+    timeAnchor.value = pill;
+    timeOpen.value = !timeOpen.value;
+};
 
 // What only this card can do once an answer is saved.
 const chosen = (next: TurnBreakPolicy): void => {
     const wall = breakWall.value;
     if (wall === undefined) {
         return;
+    }
+    // Waiting for a press leaves no time it goes at by itself.
+    if (next === `wait` && wall === `limit`) {
+        turnTime.forget();
     }
     // The daemon books a move only as a refusal lands, so choosing it afterwards would otherwise just leave the turn
     // waiting for the reset under a pill that says "Move": the answer promises a move at once, so this one moves now,
@@ -517,8 +556,13 @@ const waysRows = computed((): readonly { key: string; icon: IconName; title: str
             :conversation-id="conversation.conversationId"
             :account="fallbackName"
             :describe="describeNext"
+            :standing="turnTime.booked.value === undefined ? undefined : `resend`"
+            :when="breakWall === `limit` ? sendsWhen : undefined"
+            :timed="times === true && turnTime.settable.value"
+            :time-open="timeOpen"
             :disabled="!connected"
             @chosen="chosen"
+            @time="openTime"
         />
         <!-- The second question a spent allowance asks: how the held turn continues once its cache is cold. The sandbox
              suggests a way and preselects it; the pick is the person's, and every way on above uses it. Spaced off the first
@@ -535,6 +579,7 @@ const waysRows = computed((): readonly { key: string; icon: IconName; title: str
         <!-- A sandbox too old to move a conversation: no other account is offered, and this says why and how to update. -->
         <SandboxOutdatedNotice v-if="outdated" :missing="t(`chat.chatContinueStrip.outdatedMissing`)" />
     </ChatDockLine>
+    <HeldTurnTimePanel v-if="shown && turnTime.settable.value" v-model="timeOpen" :anchor="timeAnchor" cross="start" />
     <!-- The models a flagged turn can go on with: picking one switches the conversation to it and sends the turn again. -->
     <ResponsiveOverlay
         v-model="modelsOpen"

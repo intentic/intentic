@@ -1062,7 +1062,7 @@ test("a routed spent allowance is filed against the model it refused, which ever
 
 // Turns that fail with `failure` until the test clears it, each opening the same session; what each was sent is kept.
 const failing = (
-    failure: { readonly code?: "rate_limit" | "context-window-too-small"; readonly message: string },
+    failure: { readonly code?: "rate_limit" | "context-window-too-small"; readonly message: string; readonly resetsAt?: number },
     before: readonly AgentEvent[] = [],
 ) => {
     const world = { failing: true };
@@ -1202,6 +1202,21 @@ describe("a Continue booked for later", () => {
         expect(seen[1]?.prompt).toContain("ship the parser");
         expect(seen[1]?.prompt).not.toMatch(/^Continue$/im);
         await waitFor(async () => expect((await queueOf(client, "conv-at"))?.items).toEqual([]), SETTLES);
+    });
+
+    // A background job's report, waiting behind the limit when the person booked the turn, stood ahead of the Continue in the
+    // queue: at its time the report opened the turn and the held one was dropped with its booking.
+    it("goes ahead of the sandbox's own words that waited before it", async () => {
+        const { client, daemon, seen, world } = failing({ ...SPENT, resetsAt: Math.round((Date.now() + HOUR) / 1000) });
+        await runAgentTurn(client, { prompt: "ship the parser", conversationId: "conv-report" });
+        world.failing = false;
+        expect(await daemon.turns.say({ voice: "sandbox", turn: { prompt: "The build finished.", conversationId: "conv-report" } })).toMatchObject({ delivered: "queued" });
+        const at = Date.now() + 2 * HOUR;
+        expect((await client.agent.queueContinue({ conversationId: "conv-report", sendAt: at, messageId: "c-2" })).items).toHaveLength(2);
+
+        await createTurnResumeScheduler(daemon).tick(at + 1_000);
+        await waitFor(() => expect(seen.length).toBeGreaterThan(1), SETTLES);
+        expect(seen[1]?.prompt).toContain("ship the parser");
     });
 
     it("is dropped when a turn starts before it goes: that turn already carried the conversation on", async () => {

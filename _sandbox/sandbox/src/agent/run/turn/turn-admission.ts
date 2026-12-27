@@ -162,6 +162,14 @@ const personTurn = (services: Services, turn: Turn): Turn => {
     return { ...rest, ...opt("sessionId", sessionFor(services, picked)) };
 };
 
+// What opens the next turn: the first message waiting, but a Continue whose time has come goes ahead of the sandbox's and an
+// agent's words that joined before it. A turn opened on those (a job's report held behind a spent window) would drop the
+// Continue as moot and take the held turn's place; behind it, they are said into the turn it carries on.
+const goesNext = (items: readonly QueuedItem[]): QueuedItem | undefined => {
+    const first = items.find((item) => item.voice === "person");
+    return first?.continues === true ? first : items[0];
+};
+
 // The turn a batch of waiting messages makes: the sandbox's alone on the session it continues; a person's words joined,
 // their files together, on the newest sender's routing, which is the latest pick. Its opening row is the first message's.
 const turnOf = (services: Services, batch: readonly QueuedItem[]): Turn => {
@@ -288,7 +296,7 @@ export const createAdmission = (
     const step = async (conversationId: string, pressed?: true): Promise<ReadonlyMap<string, MessageReceipt> | undefined> => {
         const daemon = services();
         const items = waitingOf(daemon.conversations.queued(conversationId));
-        const [head] = items;
+        const head = daemon.conversations.turnInFlight(conversationId) ? items[0] : goesNext(items);
         const live = liveRunOf(daemon.conversations, conversationId);
         if (head === undefined) {
             return undefined;

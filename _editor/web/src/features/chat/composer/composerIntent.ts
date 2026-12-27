@@ -32,6 +32,8 @@ export interface PickUpSituation {
      * turn, which only its own card re-runs; a sandbox that cannot book), so the bare press does nothing there.
      */
     readonly atReopen?: ReopenPress | `armed` | undefined;
+    /** Somebody gave this turn a time to go at (bookings.ts appointmentOf): an empty Enter neither sends it sooner nor sets the reset again. */
+    readonly timed?: boolean;
 }
 
 /** What a bare press does for a stopped turn on a spent account: book its continuation, or arm the held turn's resend. */
@@ -395,6 +397,7 @@ export const continueBookable = (situation: ComposerSituation): boolean =>
 export const continueOffered = (situation: ComposerSituation): boolean =>
     continueBookable(situation) &&
     situation.pickUp?.ready === true &&
+    situation.pickUp.timed !== true &&
     situation.spentUntil === undefined &&
     situation.accountBlock === undefined &&
     refusalOf(situation) === undefined;
@@ -405,7 +408,7 @@ export const continueOffered = (situation: ComposerSituation): boolean =>
  * to continue, room on the account (continueOffered), an answer already set, or a turn only its own card re-runs.
  */
 export const reopenPressOf = (situation: ComposerSituation): ReopenPress | undefined => {
-    const press = situation.pickUp?.atReopen;
+    const press = situation.pickUp?.timed === true ? undefined : situation.pickUp?.atReopen;
     return continueBookable(situation) && situation.spentUntil !== undefined && (press === `book` || press === `arm`) ? press : undefined;
 };
 

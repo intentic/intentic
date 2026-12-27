@@ -14,6 +14,8 @@ import { claimChildResume } from "../../subagents/fan-out-budget.js";
 import { delegationLimits } from "../../subagents/starting/limits.js";
 import { dropClaim, resetBudgetPlanner } from "../spend/budget-planner.js";
 import { reopenedBy, sendableAt } from "../../../conversations/actor/limit-booking.js";
+import { heldBehindLimit } from "../../../conversations/queue-waits.js";
+import { nextBookedSendAt } from "./booked-release.js";
 import type { HeldOf, HeldTurn } from "./holds/held-turn.js";
 import { heldFleet, PROMPT } from "./holds/held-fleet.testing.js";
 
@@ -317,6 +319,61 @@ describe("a stranded card's lane follows what the pass will do", () => {
         await at.tick(NOW);
         expect([at.agents.get("c1")?.status, lane(at)]).toEqual(["error", "attention"]);
         expect(at.held()).toMatchObject({ reason: "stopped", fired: false });
+    });
+});
+
+/* A TIME A PERSON GAVE THE HELD TURN IS THE ONLY ONE IT GOES AT (2026-12-27). A turn held at a limit until 20:00, under the
+   answer to send it again, was put off to 21:00 from the chat: the pass fired it at 20:00 all the same, and the turn that
+   started dropped the booking as moot. */
+describe("a held turn whose Continue a person booked for later", () => {
+    const REOPEN = NOW / 1000 + 25 * 60;
+    const LATER = NOW + 90 * 60_000;
+    const turn = { conversationId: "c1", prompt: PROMPT, ...CLAUDE };
+    const HOLDS = {
+        limit: { input: turn, reason: "limit", ran: true, reopensAt: REOPEN },
+        stopped: { input: turn, reason: "stopped", ran: true },
+        outage: { input: turn, reason: "outage", ran: true },
+        memoryKill: { input: turn, reason: "stopped", ran: true, memoryKill: { reruns: 0 } },
+    } as const satisfies Record<string, HeldTurn>;
+
+    const bookedLater = async (hold: keyof typeof HOLDS) => {
+        const at = await heldFleet({
+            settings: { turnBreaks: { limit: "resend", stopped: "retry", outage: "retry" }, memoryKillPolicy: "resume" },
+            // Memory has long been free, so only the booking can keep a memory kill back.
+            over: { resources: unstubbed<Services["resources"]>("resources", { roomSince: async () => NOW - 60 * 60_000 }) },
+        });
+        await at.strand(HOLDS[hold], NOW - 120_000);
+        const item = { id: "k-1", voice: "person" as const, queuedAt: NOW, turn: { ...turn, prompt: "" }, continues: true as const };
+        await at.conversations.send("c1", { kind: "queue-scheduled", item, booking: { until: LATER } }, NOW).settled;
+        return at;
+    };
+
+    it.each(Object.keys(HOLDS) as (keyof typeof HOLDS)[])("waits for that time behind a %s, past every clock of the sandbox's own", async (hold) => {
+        const at = await bookedLater(hold);
+        await at.tick(LATER - 60_000);
+        expect([at.started, at.drained, at.held()?.fired]).toEqual([[], [], false]);
+        expect(at.agents.get("c1")?.next).toEqual({ kind: "send", at: LATER, count: 1 });
+        expect(await nextBookedSendAt(at.services)).toBe(LATER);
+        await at.tick(LATER);
+        expect(at.drained).toEqual(["c1"]);
+    });
+
+    it("goes at the reset again once the booking is taken back", async () => {
+        const at = await bookedLater("limit");
+        const [item] = at.conversations.queued("c1").items;
+        at.conversations.send("c1", { kind: "queue-removed", id: "k-1", revision: item!.revision }, NOW);
+        await at.tick(sendableAt(REOPEN));
+        expect(at.started).toHaveLength(1);
+    });
+
+    // A job of the turn's that finishes past the reset reports to its conversation: opening a turn on that report took the
+    // held turn's place, an hour before the time the person chose.
+    it("keeps the sandbox's own words waiting with it, the window open or not", async () => {
+        const at = await bookedLater("limit");
+        at.conversations.send("c1", { kind: "queue-joined", item: { id: "w-1", voice: "sandbox", queuedAt: NOW, turn: { ...turn, prompt: "The build finished" } } }, NOW);
+        expect(heldBehindLimit(at.conversations, "c1", ["sandbox"])).toBe(true);
+        await at.tick(sendableAt(REOPEN) + 60_000);
+        expect(at.drained).toEqual([]);
     });
 });
 

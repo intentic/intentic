@@ -94,6 +94,8 @@ import { useStartFrom } from "../composer/composerStartFrom";
 import ComposerModelPill from "../composer/ComposerModelPill.vue";
 import ComposerMoreMenu from "../composer/ComposerMoreMenu.vue";
 import ComposerSendLater from "../composer/later/ComposerSendLater.vue";
+import HeldTurnTimePanel from "./endings/HeldTurnTimePanel.vue";
+import { useHeldTurnTime } from "./endings/heldTurnTime";
 import ComposerSendSooner from "../composer/later/ComposerSendSooner.vue";
 import { waitTargets } from "../composer/later/waitTargets";
 
@@ -391,6 +393,8 @@ const {
     scheduledKind,
     scheduledIcon,
     scheduledWhen,
+    retimes,
+    appointed,
     continueStrip,
     continueOffer,
     continueName,
@@ -471,6 +475,10 @@ const holdSendCaret = (drawn: Element | ComponentPublicInstance | null): void =>
 // plan notes or a card's answer (composerIntent.ts bookable).
 const laterShown = computed(() => laterOffered.value && bookable.value);
 const caretShown = computed(() => connected.value && sendShown.value && (staged.value ? laterShown.value || hasWays.value : laterShown.value && continueLaterOffered.value));
+// On an empty box over a turn a spent allowance holds, the caret sets when that turn goes (heldTurnTime.ts).
+const heldTurn = useHeldTurnTime(paneView);
+const setsHeldTurn = computed(() => heldTurn.settable.value && laterOffered.value && !staged.value);
+const stripShown = computed(() => continueStrip.value && wayOut.value === undefined && composing.value && !props.strip);
 const { sendAt } = useSendCaret({ conversation: () => props.conversation, open: laterOpen, shown: caretShown, staged, continueLaterOffered, continueLater, submit });
 
 // Hands-free voice: the mic, and what the pause does; below the send, since the pause is the send.
@@ -593,7 +601,7 @@ defineExpose({ listen: toggleVoice });
         <div ref="scroller" data-opens-at-end :class="['chat-scroller flex-1', alone ? 'overflow-visible' : inRoom ? 'overflow-hidden' : 'overflow-x-hidden overflow-y-auto']">
             <div ref="content" class="flex min-w-0 flex-col" :class="inRoom ? 'h-full' : 'min-h-full'">
                 <!-- The scratch pad withholds the turns, so no message component mounts and the scroller shrinks to the composer. -->
-                <ChatPaneTurns v-if="!withheldTurns">
+                <ChatPaneTurns v-if="!withheldTurns" :appointed="appointed && stripShown">
                     <template #empty>
                         <ChatPaneEmpty :unset="modelReading.unset" :provider-name="providerName" :plain="plainWords" @compose="composeStarter" />
                     </template>
@@ -626,11 +634,12 @@ defineExpose({ listen: toggleVoice });
                                     <ChatWayOutStrip v-if="wayOut !== undefined && !subagentOf && !strip && !readOnly" :way-out="wayOut" />
                                     <ChatContinueStrip
                                         v-if="!subagentOf && !strip && !readOnly"
-                                        :visible="continueStrip && wayOut === undefined"
+                                        :visible="stripShown"
                                         :ready="pickUpPressable"
                                         :enter-continues="continueOffer"
                                         :spent-until="spentUntil"
                                         :at-reopen="atReopen"
+                                        :times="laterOffered"
                                         @continue="continueTurn"
                                         @continued="pin()"
                                     />
@@ -890,6 +899,7 @@ defineExpose({ listen: toggleVoice });
                                             :scheduled-kind="scheduledKind"
                                             :scheduled-when="scheduledWhen"
                                             :scheduled-icon="scheduledIcon"
+                                            :retimes="retimes"
                                             :continue-name="continueName"
                                             :answers="intent === `answer`"
                                             @stop="paneView.stop()"
@@ -1000,7 +1010,8 @@ defineExpose({ listen: toggleVoice });
         </ResponsiveOverlay>
         <!-- The send's caret: when else it goes. Around a spent allowance, first the ways that make room and send at once; then
              a reset, an hour, a day or another agent's land, each of which sends it booked for then (ComposerSendLater). -->
-        <ResponsiveOverlay v-model="laterOpen" @update:model-value="!$event && laterPanel?.keepSheetPick()" :anchor="sendCaret" cross="end" :header="t(`chat.sendLater.title`)" panel-class="w-80 p-1">
+        <HeldTurnTimePanel v-if="setsHeldTurn" v-model="laterOpen" :anchor="sendCaret" />
+        <ResponsiveOverlay v-else v-model="laterOpen" @update:model-value="!$event && laterPanel?.keepSheetPick()" :anchor="sendCaret" cross="end" :header="t(`chat.sendLater.title`)" panel-class="w-80 p-1">
             <ComposerSendSooner
                 v-if="hasWays"
                 :can-send="canSend"

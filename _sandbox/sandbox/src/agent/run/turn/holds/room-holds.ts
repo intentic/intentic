@@ -1,5 +1,5 @@
 import type { Services } from "../../../../composition.js";
-import { waitingOf } from "../../../../conversations/actor/conversation-queue.js";
+import { continueBooked, waitingOf } from "../../../../conversations/actor/conversation-queue.js";
 import { roomRefused } from "../../../../conversations/actor/next/conversation-next.js";
 import type { HeldRecord } from "../../../../conversations/actor/conversation-state.js";
 import { breakArmed } from "@intentic/sandbox-contract/schemas/turn-break";
@@ -57,9 +57,10 @@ const roomForIt = async (services: Pick<Services, "resources">, hold: RoomHold):
     hold.held.input.unattended !== true ||
     (await services.resources.admit({ workload: "agentRuntime", attended: false, owner: hold.conversationId, forTurn: true })).verdict === "run";
 
-// Whether a hold may go by itself now: the conversation's answer to its wall is to send it, and no spent allowance holds it too.
+// Whether a hold may go by itself now: the conversation's answer to its wall is to send it, no spent allowance holds it too,
+// and no person booked the killed turn for a time of their own (conversation-queue.ts continueBooked).
 const goesByItself = async (services: Services, hold: RoomHold, now: number): Promise<boolean> =>
-    breakArmed(await breakPolicyFor(services, hold.conversationId, hold.kind === "killed" ? "memoryKill" : "memory")) && !(await waitsOnAllowance(services, hold, now));
+    !(hold.kind === "killed" && continueBooked(services.conversations.queued(hold.conversationId))) && breakArmed(await breakPolicyFor(services, hold.conversationId, hold.kind === "killed" ? "memoryKill" : "memory")) && !(await waitsOnAllowance(services, hold, now));
 
 // Lets one low-memory hold go, once memory has stayed free for ROOM_SETTLE_MS, and only where the conversation's answer to
 // the memory wall (for a turn memory killed, to a memory kill) is to send it then. One a pass, longest waiting first: the next is judged on a reading that counts the

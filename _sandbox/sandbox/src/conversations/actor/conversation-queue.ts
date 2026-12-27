@@ -141,6 +141,14 @@ export const waitingOf = (queue: Pick<TurnQueue, "items">): readonly QueuedItem[
 /** The messages booked for later, each by its own booking. */
 export const bookedItemsOf = (queue: Pick<TurnQueue, "items">): readonly QueuedItem[] => queue.items.filter(isBooked);
 
+/**
+ * Whether a person booked this conversation's Continue for a time (or a land) of their own. That is when its held turn goes,
+ * and every clock the sandbox keeps for that turn gives way: a spent allowance's reset, an outage's or a stop's retries, a
+ * memory kill's release. Until 2026-12-27 those fired beside it, and the turn they started dropped the booking as moot
+ * (`superseded`): a turn a person had put off to 21:00 ran at the reset at 20:00 all the same.
+ */
+export const continueBooked = (queue: Pick<TurnQueue, "items">): boolean => queue.items.some((item) => item.continues === true && isBooked(item));
+
 /** The hold on the unbooked messages, if any: a `scheduled` pause is only the soonest booking, never a hold. */
 export const holdOf = (queue: Pick<TurnQueue, "paused">): QueueHold | undefined =>
     queue.paused === "stopped" || queue.paused === "refused" ? queue.paused : undefined;

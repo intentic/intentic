@@ -17,7 +17,7 @@ type Hold = Pick<QueuedMessage, `until` | `after` | `reopenOf`>;
 type Serving = NonNullable<QueuedMessage[`serves`]>;
 const queueOf = (id: string): ConversationQueue => roster.agents.find((agent) => agent.id === id)?.queue ?? NO_QUEUE;
 // What the bookings carry the card on by, as the daemon derives its `next` from them (conversation-next.ts): the soonest
-// time, else the first land waited for. The demo holds no turn or memory hold a booking would rank behind.
+// time, else the first land waited for.
 const bookedNext = (queue: ConversationQueue): AgentSummary[`next`] => {
     const booked = queue.items.filter((item) => item.until !== undefined || item.after !== undefined);
     const instants = booked.flatMap((item) => (item.until === undefined ? [] : [item.until]));
@@ -27,9 +27,13 @@ const bookedNext = (queue: ConversationQueue): AgentSummary[`next`] => {
     }
     return after === undefined ? undefined : { kind: `land`, after, count: booked.length };
 };
+// A held turn's own appointment at the reset, where its limit answer keeps one: what carries the card on while nothing is
+// booked, a booked Continue taking its place (conversation-next.ts rerunOf).
+export const rerunNext = ({ limitHeld, limitPolicy, limitResetsAt }: AgentSummary): AgentSummary[`next`] =>
+    limitHeld === true && limitPolicy === `resend` && limitResetsAt !== undefined ? { kind: `rerun`, at: limitResetsAt * 1_000 } : undefined;
 const writeQueue = (id: string, queue: ConversationQueue): ConversationQueue => {
     amendAgent(id, ({ queue: _old, next: _was, ...card }) => {
-        const next = bookedNext(queue);
+        const next = bookedNext(queue) ?? rerunNext(card);
         const kept = next === undefined ? card : { ...card, next };
         return queue.items.length === 0 && queue.revision === 0 ? kept : { ...kept, queue };
     });

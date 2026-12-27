@@ -1,5 +1,5 @@
 import { RESET_GRACE_MS } from "@intentic/sandbox-contract/models/plan-pools";
-import { formatElapsed } from "@intentic/ui/format";
+import { formatClock, formatDayMonthTime, formatElapsed, formatWeekdayTime } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { formatUntil } from "@intentic/ui/time";
 
@@ -113,12 +113,6 @@ export const timeChoices = (now: number): readonly TimeChoice[] => {
     return choices;
 };
 
-/** One whole hour on the send-later menu's grid: the instant, and whether it falls on a later day than now's. */
-export interface HourChoice {
-    readonly at: number;
-    readonly nextDay: boolean;
-}
-
 // How many hours stand on one row of the grid, and the fewest it offers: half a day. A minute off the hour is typed over
 // them, an allowance's reset has a row of its own (resetChoices.ts), and a later day is the panel's other view
 // (LaterTimePicker).
@@ -128,25 +122,33 @@ const HOUR_CHOICES = 12;
 /**
  * The whole hours the send menu offers, one press each, the night ones included: the next one still a minute ahead, then
  * each one after it, on the reader's own clock (summer time moves the instants, never the labels). Half a day of them,
- * and on until tomorrow's last row is full, which from an evening reaches the morning the reader is back at.
+ * and on until the last day's last row is full, which from an evening reaches the morning the reader is back at. `from`
+ * starts them later than now: a turn waiting out an allowance has no use for an hour before its reset, which would only
+ * refuse it again.
  */
-export const hourChoices = (now: number): readonly HourChoice[] => {
-    const cursor = new Date(now);
+export const hourChoices = (now: number, from: number = now): readonly number[] => {
+    const cursor = new Date(Math.max(now, from));
     cursor.setMinutes(0, 0, 0);
     cursor.setHours(cursor.getHours() + 1);
     if (!bookable(cursor.getTime(), now)) {
         cursor.setHours(cursor.getHours() + 1);
     }
-    const today = new Date(now).toDateString();
-    const hours: HourChoice[] = [];
-    let tomorrows = 0;
-    while (hours.length < HOUR_CHOICES || tomorrows % HOURS_PER_ROW !== 0) {
-        const nextDay = cursor.toDateString() !== today;
-        tomorrows += nextDay ? 1 : 0;
-        hours.push({ at: cursor.getTime(), nextDay });
+    const hours: number[] = [];
+    let onItsDay = 0;
+    while (bookable(cursor.getTime(), now) && (hours.length < HOUR_CHOICES || onItsDay % HOURS_PER_ROW !== 0)) {
+        onItsDay = cursor.getHours() === 0 ? 1 : onItsDay + 1;
+        hours.push(cursor.getTime());
         cursor.setHours(cursor.getHours() + 1);
     }
     return hours;
+};
+
+/** A booked instant in the few characters a button has: the clock on its own day, the weekday beside it within the week, else the date. */
+export const bookedClock = (at: number, now: number): string => {
+    if (new Date(at).toDateString() === new Date(now).toDateString()) {
+        return formatClock(at);
+    }
+    return at - now < 7 * DAY ? formatWeekdayTime(at) : formatDayMonthTime(at);
 };
 
 /** How long until an instant, to the minute, in its two largest units: "45m", "2h 15m", "2d 12h". */

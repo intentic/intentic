@@ -161,7 +161,14 @@ describe(`wakesHeldUntil`, () => {
     const held = { reason: `limit`, readyAt: NOW + 3_600_000, held: { ran: true } } as const;
 
     it(`holds the sandbox's and an agent's words until a held limit reopens, as the daemon does`, () => {
-        expect(wakesHeldUntil(held, [wake, report], NOW)).toBe(NOW + 3_600_000);
+        expect(wakesHeldUntil(held, [wake, report], NOW)).toEqual({ kind: `at`, at: NOW + 3_600_000 });
+    });
+
+    it(`holds them for the time somebody gave the held turn instead, the reset passed or not`, () => {
+        const booked = { kind: `at`, at: NOW + 7_200_000 } as const;
+        expect(wakesHeldUntil(held, [wake], NOW, booked)).toBe(booked);
+        expect(wakesHeldUntil({ ...held, readyAt: NOW - 1 }, [wake], NOW, booked)).toBe(booked);
+        expect(wakesHeldUntil(held, [wake, typed], NOW, booked)).toBeUndefined();
     });
 
     it(`lets them go the ordinary way once anything a person typed waits with them: that turn is the person's call`, () => {

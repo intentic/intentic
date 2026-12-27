@@ -32,12 +32,20 @@ const props = defineProps<{
     end?: boolean;
     // Among the held line's presses: no "Next", no line after (above).
     inline?: boolean;
+    // The answer in force where it is not the saved one: a turn somebody gave a time to goes again whatever the answer says,
+    // and at that time, so its pill's hover leaves out the brief that names the reset.
+    standing?: TurnBreakPolicy | undefined;
+    // When "Send again" sends, said on that pill, and whether pressing it once picked opens what sets it (`time`, below).
+    when?: string | undefined;
+    timed?: boolean;
+    timeOpen?: boolean;
     // Called once the answer is saved, for what only the asker can do about it (start watching for an outage's retry,
     // move a held turn now). A prop rather than an emit, so the asker's listener still answers when the write lands after
     // this control is gone (a tab switched mid-save): Vue drops an emit from an unmounted component, and the move the
     // pill promised would never happen. Read at the press, so it is the asker of that answer that is told.
     onChosen?: (answer: TurnBreakPolicy) => void;
 }>();
+const emit = defineEmits<{ time: [pill: HTMLElement] }>();
 
 const t = useT();
 const { reachable } = useSandbox();
@@ -50,7 +58,8 @@ const options = computed(() =>
         label: answer.label,
         value: answer.value,
         icon: answer.icon,
-        title: { title: answer.label, note: [answer.brief, props.describe?.(answer.value)].filter((part) => part !== undefined).join(` · `) },
+        ...(answer.value === `resend` ? { detail: props.when, menu: props.timed === true } : {}),
+        title: { title: answer.label, note: [answer.value === props.standing ? undefined : answer.brief, props.describe?.(answer.value)].filter((part) => part !== undefined).join(` · `) },
     })),
 );
 
@@ -69,7 +78,7 @@ watch(
 // Read through the same fold every other surface uses (this conversation's override, else the sandbox-wide answer), so
 // this control, the settings row and the card's menu cannot disagree about what is armed.
 const answer = computed<TurnBreakPolicy>({
-    get: () => pending.value ?? effectivePolicy(props.ending, agentById(props.conversationId), settings.value),
+    get: () => pending.value ?? props.standing ?? effectivePolicy(props.ending, agentById(props.conversationId), settings.value),
     set: (next) => void choose(next),
 });
 const choose = async (next: TurnBreakPolicy): Promise<void> => {
@@ -105,8 +114,10 @@ const choose = async (next: TurnBreakPolicy): Promise<void> => {
             size="xs"
             :wrap="true"
             :aria-label="t(`chat.turnBreak.nextQuestion`)"
+            :menu-open="timeOpen"
             class="shrink-0"
             :class="{ 'pointer-events-none opacity-60': disabled === true || !reachable }"
+            @menu="(_answer, pill) => emit(`time`, pill)"
         />
     </div>
     <span v-if="refused !== undefined" role="alert" class="text-2xs text-danger" :class="inline === true && `w-full text-right`">{{ refused }}</span>

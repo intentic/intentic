@@ -16,6 +16,7 @@ const {
     variant = `pills`,
     stretch = false,
     wrap = false,
+    menuOpen = false,
 } = defineProps<{
     // - badge: chip with a count after the label; hidden at 0/undefined
     // - mark: an icon in that chip instead of a number, for a pending action not sized by count; wins over badge
@@ -24,6 +25,10 @@ const {
     // - icon: glyph before the label, for options with a glyph vocabulary defined elsewhere; never replaces it
     // - hue: identity accent as a dot before the label, for an option that stands for a PERSON rather than a view;
     //   the caller passes the number so the hue stays one rule in the app (identityHue) rather than two
+    // - detail: quiet words after the label that belong to the choice ("Send again · at 21:00"): when it happens, not what it is
+    // - menu: the choice has a detail of its own to change. While it is the picked one it wears a chevron and pressing it
+    //   again asks for that (`menu`, with the pill to anchor to); `menuOpen` says whether what it opened stands. Unpicked it
+    //   is a plain choice, so one press never both picks and opens
     // - disabled: drawn and named but not pickable, for a choice this reader may not make; its title says why. Marked
     //   `aria-disabled` rather than `disabled`, so the hover card that says why still opens on it
     // - readonly: lets a shared preset (`as const`) spread straight into `options` without copying
@@ -37,8 +42,12 @@ const {
         mark?: IconName;
         markSpin?: boolean;
         markTitle?: TooltipValue;
+        detail?: string;
+        menu?: boolean;
         disabled?: boolean;
     }[];
+    // Whether what the picked `menu` option opened stands open, for that pill's `aria-expanded`.
+    menuOpen?: boolean;
     // sm: viewer toggles; xs: cramped rows (e.g. the workspace filter bar).
     size?: `sm` | `xs`;
     // Which one is a question of what the options ARE, not of how the control looks beside its neighbours:
@@ -62,6 +71,7 @@ const {
 }>();
 
 const model = defineModel<T>({ required: true });
+const emit = defineEmits<{ menu: [value: T, pill: HTMLElement] }>();
 const track = ref<HTMLElement>();
 const tabStop = computed(() => Math.max(0, options.findIndex((option) => option.value === model.value)));
 
@@ -131,13 +141,26 @@ const { coarse } = useDevice();
 
 // Accessible name folds the hover hint (and any visible count badge) in, since a phone never sees the tooltip; always
 // prefixed with the visible label, absent when there's no hint.
-const nameOf = (option: { label: string; badge?: number; title?: TooltipValue; markTitle?: TooltipValue; mark?: unknown }): string | undefined => {
+const nameOf = (option: { label: string; detail?: string; badge?: number; title?: TooltipValue; markTitle?: TooltipValue; mark?: unknown }): string | undefined => {
     const hint = tipText(option.mark === undefined ? option.title : (option.markTitle ?? option.title));
     if (hint === undefined) {
         return undefined;
     }
     const count = option.mark === undefined && option.badge !== undefined && option.badge > 0 ? ` (${countBadgeText(option.badge)})` : ``;
-    return `${option.label}${count} · ${hint}`;
+    return `${option.label}${option.detail === undefined ? `` : ` ${option.detail}`}${count} · ${hint}`;
+};
+
+// A press picks; on the picked option that has a menu it asks for it instead.
+const opens = (option: { value: T; menu?: boolean }): boolean => option.menu === true && model.value === option.value;
+const press = (option: { value: T; menu?: boolean; disabled?: boolean }, event: MouseEvent): void => {
+    if (option.disabled === true) {
+        return;
+    }
+    if (opens(option) && event.currentTarget instanceof HTMLElement) {
+        emit(`menu`, option.value, event.currentTarget);
+        return;
+    }
+    model.value = option.value;
 };
 
 // Square-ish at one digit and a lozenge past that, like the rail's; `tabular-nums` so a ticking count doesn't
@@ -319,7 +342,9 @@ const optionClass = (active: boolean): string => (variant === `underline` ? unde
             v-tooltip.bottom="option.markTitle ?? option.title"
             :aria-disabled="option.disabled === true ? `true` : undefined"
             :class="[optionClass(model === option.value), option.disabled === true && `cursor-not-allowed opacity-50`]"
-            @click="option.disabled === true || (model = option.value)"
+            :aria-haspopup="opens(option) ? `dialog` : undefined"
+            :aria-expanded="opens(option) ? menuOpen : undefined"
+            @click="press(option, $event)"
             @keydown="navigate($event, index)"
         ><span :class="ROW"
             ><Icon v-if="option.icon !== undefined" :name="option.icon" class="mr-1.5 text-sm" /><!--
@@ -330,7 +355,8 @@ const optionClass = (active: boolean): string => (variant === `underline` ? unde
                 class="mr-1.5 h-1.5 w-1.5 shrink-0 self-center rounded-full"
                 :style="{ backgroundColor: `hsl(${option.hue} 55% 52%)` }"
             /><!--
-            -->{{ option.label }}<!--
+            -->{{ option.label }}<span v-if="option.detail !== undefined" class="max-w-48 truncate whitespace-pre font-normal text-subtle tabular-nums">{{ ` ${option.detail}` }}</span
+            ><Icon v-if="opens(option)" name="chevron-down" class="ml-1 self-center text-3xs text-subtle" /><!--
             The same plate the rail and the phone tab bar draw a count on (countBadge.ts), minus their ring: those
             overlap the glyph they badge and need separating from it, where this one sits beside a label.
             A mark is the symbol alone on a square plate, heavier than the pack's line (countBadge.ts, plateMark).

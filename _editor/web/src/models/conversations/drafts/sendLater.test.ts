@@ -36,18 +36,25 @@ describe(`the quick times`, () => {
 describe(`the hours`, () => {
     // Closer than the soonest a booking may be, the next hour is "now" with extra steps: the grid starts one later.
     it(`skips an hour less than a minute away`, () => {
-        expect(hourChoices(at(FRIDAY, 13, 59) + 30_000)[0]?.at).toBe(at(FRIDAY, 15));
-        expect(hourChoices(at(FRIDAY, 13, 58))[0]?.at).toBe(at(FRIDAY, 14));
+        expect(hourChoices(at(FRIDAY, 13, 59) + 30_000)[0]).toBe(at(FRIDAY, 15));
+        expect(hourChoices(at(FRIDAY, 13, 58))[0]).toBe(at(FRIDAY, 14));
     });
 
     // An evening's twelve hours stopped at 07:00, short of the morning most of them are booked for.
     it(`fills tomorrow's last row, so an evening reaches the morning`, () => {
         const span = (now: number) => {
             const hours = hourChoices(now);
-            return [hours[0]?.at, hours.at(-1)?.at, hours.length];
+            return [hours[0], hours.at(-1), hours.length];
         };
         expect(span(at(FRIDAY, 20, 19))).toEqual([at(FRIDAY, 21), at(3, 11), 15]);
         expect(span(at(FRIDAY, 8, 30))).toEqual([at(FRIDAY, 9), at(FRIDAY, 20), 12]);
+    });
+
+    // An hour before the reset would only be refused again, and a week's reset stands days ahead.
+    it(`starts after the reset a held turn waits for`, () => {
+        expect(hourChoices(at(FRIDAY, 19, 38), at(FRIDAY, 20)).slice(0, 4)).toEqual([at(FRIDAY, 21), at(FRIDAY, 22), at(FRIDAY, 23), at(3, 0)]);
+        const far = hourChoices(at(FRIDAY, 19), at(5, 14, 20));
+        expect([far[0], far.at(-1), far.length]).toEqual([at(5, 15), at(6, 5), 15]);
     });
 });
 

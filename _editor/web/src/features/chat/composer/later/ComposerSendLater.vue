@@ -23,8 +23,9 @@ import { addDays, dayOf } from "./laterCalendar";
 /* When a message goes, when not now. TIMES FIRST (LaterTimes): the field, each reset of the allowance the message spends,
    and the hours. A day further off is one row below and a view of its own (LaterTimePicker); waiting for another agent's
    work to land is the other row, and a view of its own too, so a long fleet never pushes the times off the panel. The same
-   panel is the send's caret in the composer (a pick there is the send), books a held message (ChatHeldMessages) and
-   re-times a booked one (ChatHeldBooking), so all three read the same choices the same way. A pick is emitted and the host
+   panel is the send's caret in the composer (a pick there is the send), books a held message (ChatHeldMessages), re-times a
+   booked one (ChatHeldBooking) and sets when a held turn goes again (HeldTurnTimePanel), so all four read the same
+   choices the same way. A pick is emitted and the host
    closes the panel; the one press that changes something else (letting the awaited agent land by itself) stays here. It
    never offers to send now (2026-12-27, the owner). */
 
@@ -34,6 +35,8 @@ const props = defineProps<{
     conversation: Conversation;
     // What is picked now, marked in the lists.
     picked?: SendLater | undefined;
+    // The reset (ms) a held turn waits out: always a row, whatever the account's reading says, and the hours start after it (HeldTurnTimePanel).
+    heldUntil?: number | undefined;
     // Open on the picker for a day of the reader's own rather than the times: "Another day or time" in the quick pick.
     custom?: boolean;
 }>();
@@ -44,7 +47,7 @@ const resets = computed(() => {
     const { provider, model, servingAccount, servingState } = props.conversation.selection;
     const id = model.value;
     return resetChoices(
-        { usage: usageStatusFor(provider.value, servingAccount.value?.id, id === `` ? undefined : { id }), state: servingState.value, model: id },
+        { usage: usageStatusFor(provider.value, servingAccount.value?.id, id === `` ? undefined : { id }), state: servingState.value, model: id, heldUntil: props.heldUntil },
         now.value,
     );
 });
@@ -188,7 +191,7 @@ const uncommitted = computed(() => props.conversation.isolated.value && byId(MAN
         </div>
 
         <template v-else>
-            <LaterTimes :now="now" :picked="pickedAt" :resets="resets" @pick="emit(`pick`, $event)" />
+            <LaterTimes :now="now" :picked="pickedAt" :resets="resets" :from="heldUntil" @pick="emit(`pick`, $event)" />
 
             <div class="mx-2.5 my-1 border-t border-line" aria-hidden="true" />
             <!-- A day of its own: the picker, in the panel's place. Says the time while one is picked. -->

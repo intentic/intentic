@@ -915,6 +915,8 @@ export const busyFleet = (now: number): AgentSummary[] => [
         },
     }),
     busyWorking(now, `cnv_busy_access`, `Audit access denial UX patterns`, 138, `Read`, `web/src/features/access/AccessDenied.vue`),
+    // The turn itself held behind the spent allowance (Codex's refusal, accounts.ts demoRefusals) and set to go again at the
+    // reset: the chat whose one appointment is re-timed from its card.
     busyCard(`cnv_busy_icon`, `Add an icon to the shared agent header`, {
         status: `error`,
         failureCode: `rate_limit`,
@@ -922,8 +924,10 @@ export const busyFleet = (now: number): AgentSummary[] => [
         provider: `codex`,
         model: `gpt-5.2-codex`,
         updatedAt: now - minutes(25),
-        limitResetsAt: seconds(now + minutes(47)),
-        next: { kind: `rerun`, at: now + minutes(47) },
+        limitResetsAt: seconds(now + minutes(45)),
+        limitHeld: true,
+        limitPolicy: `resend`,
+        next: { kind: `rerun`, at: now + minutes(45) },
     }),
     busyWorking(now, `cnv_busy_search`, `Research workspace file search performance`, 29, `Bash`, `rg --stats "useSearch" web/src`),
     busyCard(`cnv_busy_mocks`, `Audit mocks and hardcoded values`, {

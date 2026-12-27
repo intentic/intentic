@@ -24,14 +24,17 @@ import ComposerSendLater from "../../composer/later/ComposerSendLater.vue";
 
 /* What the conversation's queue holds, drawn where the reader looks for a message they just sent: at the foot of the transcript, as their own prompts. What a Stop or a refusal held is marked not sent, over the one line that says why and the one press that sends it; a low-memory hold also asks, on that same line, what happens next, as a spent allowance does. Each group of messages booked for later stands under its own line with the time it goes and its own Change (ChatHeldBooking). */
 
-defineProps<{
+const props = defineProps<{
     // The quick bar's composer, with no transcript above it: each message on one line (ChatHeldBubble).
     compact?: boolean;
+    // The held turn's own time is on the card over the box, which re-times it (heldTurnTime.ts), so it has no line here.
+    appointed?: boolean;
 }>();
 
 const t = useT();
 const { conversation, waiting, streaming, resumeQueue, bookedGroups, lastFailure, wayOut } = usePaneView();
 const { held, notice, reason, detail } = useHeldQueue();
+const groups = computed(() => (props.appointed ? bookedGroups.value.filter((group) => !group.continues) : bookedGroups.value));
 
 // Once per refused turn this pane sees happen: fires when `held` turns true with a refusal reason, not for a chat opened
 // on one already held. The card's failure code carries the daemon's error code (agent-domain-refused, etc.); `via` tells
@@ -99,7 +102,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
 <template>
     <!-- Over a composer (the quick bar) it is a card of its own, since whatever page it floats on shows through a bare row. -->
     <div
-        v-if="held || bookedGroups.length > 0"
+        v-if="held || groups.length > 0"
         class="flex flex-col gap-2"
         :class="compact ? `rounded-xl bg-card shadow-sm px-3 py-2` : `items-end pt-1`"
     >
@@ -147,7 +150,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                 <ComposerSendLater ref="laterPanel" :conversation="conversation" @pick="sendLater($event)" />
             </ResponsiveOverlay>
         </div>
-        <div v-for="group in bookedGroups" :key="group.ids.join(` `)" :class="column(compact)">
+        <div v-for="group in groups" :key="group.ids.join(` `)" :class="column(compact)">
             <ChatHeldBooking :group="group" :compact="compact" />
         </div>
     </div>

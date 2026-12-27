@@ -5,6 +5,7 @@ import type { TurnEnding } from "@intentic/sandbox-contract/events/transcript";
 import { type ChatState, offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import { formatClock, formatWeekdayTime } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
+import type { SendLater } from "../drafts/sendLater";
 import { accountName } from "../../providers/accountName";
 import { formatReset, formatWait } from "../../providers/usage/usageStatus";
 
@@ -139,17 +140,25 @@ export const pickUpOfChat = (chat: ChatState, offset = 0): PickUp | undefined =>
 export const pickUpCooling = (pickUp: PickUp, now: number = Date.now()): boolean => pickUp.coolUntil !== undefined && now < pickUp.coolUntil;
 
 /**
- * When the sandbox's own words waiting here can go (ms): the instant a spent allowance reopens, while the daemon holds the
- * turn behind it and nobody typed anything that waits. The client's reading of the daemon's rule (turn-admission.ts,
- * heldBehindLimit): a turn opened before then is refused at the door and would take the held work's place, so a watch's
- * report or an agent's word waits for the window and goes with the held turn. Until then nothing lets them go early, so
- * no press may offer that. Undefined when what waits goes the ordinary way.
+ * What the sandbox's own words waiting here wait for: the turn a spent allowance holds, and so the instant it reopens, or
+ * the time somebody gave that turn instead (`booked`, bookings.ts appointmentOf), while nobody typed anything that waits.
+ * The client's reading of the daemon's rule (queue-waits.ts, heldBehindLimit): a turn opened before then is refused at the
+ * door and would take the held work's place, so a watch's report or an agent's word goes with the held turn. Until then
+ * nothing lets them go early, so no press may offer that. Undefined when what waits goes the ordinary way.
  */
-export const wakesHeldUntil = (pickUp: PickUp | undefined, waiting: readonly QueuedMessage[], now: number = Date.now()): number | undefined => {
-    if (pickUp?.reason !== `limit` || pickUp.held === undefined || pickUp.readyAt === undefined || pickUp.readyAt <= now) {
+export const wakesHeldUntil = (
+    pickUp: PickUp | undefined,
+    waiting: readonly QueuedMessage[],
+    now: number = Date.now(),
+    booked?: SendLater,
+): SendLater | undefined => {
+    if (pickUp?.reason !== `limit` || pickUp.held === undefined || waiting.length === 0 || waiting.some((message) => message.voice === `person`)) {
         return undefined;
     }
-    return waiting.length > 0 && waiting.every((message) => message.voice !== `person`) ? pickUp.readyAt : undefined;
+    if (booked !== undefined) {
+        return booked;
+    }
+    return pickUp.readyAt === undefined || pickUp.readyAt <= now ? undefined : { kind: `at`, at: pickUp.readyAt };
 };
 
 // Past this, a wall-clock time reads better than a countdown nobody can act on; under it, the relative wait wins.

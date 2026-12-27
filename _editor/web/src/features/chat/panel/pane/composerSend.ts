@@ -2,7 +2,6 @@ import { keyCap } from "@intentic/ui/keys";
 import type { EditorContext } from "@intentic/sandbox-contract/schemas/agent";
 import type { IconName, TooltipValue } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
-import { formatClock, formatDayMonthTime, formatWeekdayTime } from "@intentic/ui/format";
 import { t as translate, useT } from "@intentic/ui/i18n";
 import { computed, type Ref } from "vue";
 import {
@@ -31,7 +30,8 @@ import {
 } from "../../composer/composerIntent";
 import type { InputHistory } from "../../drafts/inputHistory";
 import { continueKeyHintOf, continueNameOf } from "./continueKeyHint";
-import { laterLabel, reopenBooking, type SendLater } from "../../../../models/conversations/drafts/sendLater";
+import { appointmentOf } from "../../../../models/conversations/drafts/bookings";
+import { bookedClock, laterLabel, reopenBooking, type SendLater } from "../../../../models/conversations/drafts/sendLater";
 import type { RunThrough } from "../../models/run-settings/useRunThrough";
 import type { ChatRouting } from "../../routing/chatRoute";
 import { type ContinueOptions, type PickUp, pickUpReady, pickUpShort, wakesHeldUntil } from "../../../../models/conversations/endings/pickUp";
@@ -138,20 +138,11 @@ const composerTurn = ({ turnLive, turnStoppable, ending, awaitingDecision, pendi
 const laterPick = (host: Pick<SendHost, "view" | "laterOffered">) =>
     computed(() => (host.laterOffered.value ? host.view.conversation.value.sendLater.value : undefined));
 
-// A booked instant as the send says it: the clock on its own day, the weekday beside it within the week, else the date.
-const WEEK = 7 * 24 * 60 * 60 * 1_000;
-const bookedClock = (at: number, now: number): string => {
-    if (new Date(at).toDateString() === new Date(now).toDateString()) {
-        return formatClock(at);
-    }
-    return at - now < WEEK ? formatWeekdayTime(at) : formatDayMonthTime(at);
-};
-
 type Spending = ReturnType<typeof useComposerSpend>;
 
 // The scheduled press as the row draws it: a time-labelled button for a spent account's reopen or a booked message.
 const scheduledPress = (press: {
-    // The time the reader picked, where this press books it (a send, or an armed edit).
+    // The time the reader picked, where this press books it (a send, or an armed edit), or the one the held turn goes at.
     readonly booked: Readonly<Ref<SendLater | undefined>>;
     // Whether the press waits for the spent account's reopen (composerIntent.ts waitsForReopen).
     readonly waits: Readonly<Ref<boolean>>;
@@ -186,7 +177,9 @@ const scheduledPress = (press: {
         // What the press waits for, as its glyph: a clock for a time, a link for another agent's land.
         scheduledIcon: computed<IconName>(() => (booked.value?.kind === `after` ? `link` : `clock`)),
         // The whole sentence for the press's accessible name: when it goes.
-        scheduledWhen: computed(() => press.words.value.later ?? press.words.value.reopens),
+        scheduledWhen: computed(() =>
+            booked.value === undefined ? press.words.value.reopens : (press.words.value.later ?? laterLabel(booked.value, press.now.value, press.titleOf)),
+        ),
     };
 };
 
@@ -314,6 +307,8 @@ export const useComposerSend = (host: SendHost) => {
     const askMessage = host.dockAnswer?.askMessage ?? pendingAsk;
     const t = useT();
     const later = laterPick(host);
+    // The time somebody gave the turn a spent allowance holds, in the reset's place.
+    const appointment = computed(() => appointmentOf(pickUp.value, view.bookedGroups.value, view.waiting.value));
     // Running only while something counts down to a named instant (an allowance reset, a press's rest after a refusal, a
     // booked time); nothing else here is timed.
     const paneNow = useNow(() => pickUp.value?.readyAt !== undefined || pickUp.value?.coolUntil !== undefined || view.spentReopensAt.value !== undefined || later.value?.kind === `at`);
@@ -332,7 +327,7 @@ export const useComposerSend = (host: SendHost) => {
         if (until === undefined) {
             return own;
         }
-        const waiting = pickUp.value?.reason === `limit` && pickUp.value.held !== undefined;
+        const waiting = pickUp.value?.reason === `limit` && pickUp.value.held !== undefined && appointment.value === undefined;
         return { ...own, reopens: formatReset(Math.round(until / 1_000), paneNow.value), followsWaiting: waiting };
     });
     // A press made here waits for the sandbox (heldPress.ts).
@@ -358,10 +353,18 @@ export const useComposerSend = (host: SendHost) => {
         pickUp:
             pickUp.value === undefined
                 ? undefined
-                : { ready: pickUpReady(pickUp.value, paneNow.value), atReopen: atReopenOf(pickUp.value, host.limitArmed.value) },
+                : {
+                      ready: pickUpReady(pickUp.value, paneNow.value),
+                      atReopen: atReopenOf(pickUp.value, host.limitArmed.value),
+                      timed: appointment.value !== undefined,
+                  },
         // Not the sandbox's own words a spent allowance holds (wakesHeldUntil): they go with the held turn, so they neither
-        // hide the strip that says the limit and offers Continue, nor give a bare press a queue to send that cannot go.
-        queued: queued.value.length - (wakesHeldUntil(pickUp.value, view.waiting.value, paneNow.value) === undefined ? 0 : view.waiting.value.length),
+        // hide the strip that says the limit and offers Continue, nor give a bare press a queue to send that cannot go. Nor the
+        // held turn's own appointment, which that strip says and re-times.
+        queued:
+            queued.value.length -
+            (appointment.value?.ids.length ?? 0) -
+            (wakesHeldUntil(pickUp.value, view.waiting.value, paneNow.value, appointment.value?.booking) === undefined ? 0 : view.waiting.value.length),
         // Everything waiting is booked for later: a bare press then has nothing it may send now.
         queueScheduled: view.waiting.value.length === 0 && view.bookedGroups.value.length > 0,
         waitingToSend: view.conversation.value.turn.outbox.entries.value.length > 0,
@@ -407,6 +410,10 @@ export const useComposerSend = (host: SendHost) => {
         pickUp,
         computed(() => continueBookable(situation.value)),
     );
+    // On an empty box over a held turn that goes by itself, the button is that turn's time, and the way to change it.
+    const appointed = computed(() => (continueVisible(situation.value) ? appointment.value?.booking : undefined));
+    const retimes = computed(() => continueLaterOffered.value && (appointed.value !== undefined || reopenShown.value === `armed`));
+    const scheduled = scheduledPress({ booked: computed(() => booked.value ?? appointed.value), waits, spentUntil, now: paneNow, words, titleOf: host.titleOf });
     // The two things a bare press over a stopped turn does (barePressOf).
     const bareWays = { now: continueTurn, reopen: continueAtReopen };
 
@@ -514,7 +521,10 @@ export const useComposerSend = (host: SendHost) => {
         waits,
         // Whether a time the reader picks may book this press (the send's caret): any press that starts or joins a turn.
         bookable: computed(() => bookable(intent.value)),
-        ...scheduledPress({ booked, waits, spentUntil, now: paneNow, words, titleOf: host.titleOf }),
+        ...scheduled,
+        retimes,
+        // Whether the strip over the box says the held turn's own time, so the transcript's foot does not say it again.
+        appointed: computed(() => appointed.value !== undefined),
         refusal,
         statusBlock: anyway.statusBlock,
         anyway: anyway.on,
@@ -558,7 +568,10 @@ export const useComposerSend = (host: SendHost) => {
             if (refused !== undefined) {
                 return { title: refused, tone: `warning` };
             }
-            // An empty box over a stopped turn: the time-labelled press continues it then, or says it already goes then.
+            if (retimes.value) {
+                return { title: t(`chat.sendLater.reschedule`), rows: [{ label: t(`chat.composerIntent.sendsAt`), value: scheduled.scheduledWhen.value ?? `` }] };
+            }
+            // An empty box over a stopped turn: the time-labelled press continues it then.
             const shown = reopenShown.value;
             const hint = anyway.hint.value ?? (shown === undefined ? sendHintFor(intent.value, words.value) : reopenHintFor(shown, words.value));
             return host.away.value && canSend.value ? whenAnswers(hint, t(`chat.chatPane.goesWhenAnswers`)) : hint;
