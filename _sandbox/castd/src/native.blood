@@ -7,12 +7,12 @@ pub shareable extern service Native {
     priv fn error_text(code: i32, mut out: [u8]) -> i32 = "castd_error_text";
 }
 
-/// What the system says of an error: `No such file or directory (os error 2)`. A refusal for want of permission and one for
-/// want of privilege are one to Blood, and both are worded as the first.
+/// What the system says of an error: `No such file or directory (os error 2)`.
 pub fn worded(kind: std.sys.IoKind) -> str needs { Native } {
     let code: i32 = match kind {
         .NotFound => std.os.ENOENT,
         .Denied => std.os.EACCES,
+        .NotPermitted => std.os.EPERM,
         .Exists => std.os.EEXIST,
         .NotDir => std.os.ENOTDIR,
         .IsDir => std.os.EISDIR,

@@ -56,7 +56,7 @@ pub layer System.Live: System needs { std.os.Libc, std.sys.Clock, std.sys.Net, s
             std.text.from_utf8_lossy(said.view_of())
         } catch {
             std.sys.IoError { kind: .TimedOut, .. } => fail Unheard.Late,
-            std.sys.IoError { kind: .Denied, .. } => fail Unheard.Denied,
+            std.sys.IoError { kind: .Denied | .NotPermitted, .. } => fail Unheard.Denied,
             std.sys.IoError { kind, .. } => fail Unheard.Broken { why: bounded.words(kind) },
             _ => ?,
         }

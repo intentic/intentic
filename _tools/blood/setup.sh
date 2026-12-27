@@ -65,14 +65,17 @@ for arch in x86_64 aarch64; do
   rm -rf "$staged"
 done
 
-# Blood keeps its stores and the packages it fetches in the workspace's .blood. All of it can be made again, and this file
-# says so to whatever keeps or copies a checkout (https://bford.info/cachedir).
-cache="$here/../../.blood"
+# What Blood compiles is kept in the workspace's .blood. All of it can be made again, and this file says so to whatever
+# keeps or copies a checkout (https://bford.info/cachedir).
+cache="$(cd "$here/../.." && pwd)/.blood"
 if [ ! -e "$cache/CACHEDIR.TAG" ]; then
   { mkdir -p "$cache" && echo "Signature: 8a477f597d28d172789f06886806bc55" > "$cache/CACHEDIR.TAG"; } \
     || say "note: $cache cannot be marked as a cache"
 fi
 
+# `blood` is a function because Blood left to itself keeps its store in the home (since 0.0.23), where it outlives its
+# checkout. It takes one inside a checkout by `--db` alone (it refuses one BLOOD_DB names), and `--db` only from the verbs
+# that open a store. CI names a folder in BLOOD_STORES: a checkout there is emptied by the next job.
 # A test may take two minutes, not Blood's 30 s: the slowest here waits 15 s on a machine that does nothing else, and
 # more on one that builds beside it.
 cat <<ENV
@@ -89,4 +92,11 @@ export BLOOD_OPUS="$root/opus-$OPUS_VERSION"
 export BLOOD_AOM="$root/aom-$AOM_VERSION"
 export BLOOD_YUV="$root/libyuv-$YUV_VERSION"
 export BLOOD_TEST_TIMEOUT_MS="\${BLOOD_TEST_TIMEOUT_MS:-120000}"
+blood() {
+  case "\${1:-}" in
+    check | lint | test | build | run | bench | show | map | profile | load | rewrite)
+      command blood --db "\${BLOOD_DB:-\${BLOOD_STORES:-$cache}/main}" "\$@" ;;
+    *) command blood "\$@" ;;
+  esac
+}
 ENV

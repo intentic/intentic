@@ -104,7 +104,7 @@ priv fn Driver.answer(mut d: Driver, request: u32, mut arg: [u8]) -> i32 {
             let from: u32 = at(arg, 0) & 0x7fff_ffff
             let next: Option<u64> = if d.same_knob > 0 { .Some(0) } else { d.knobs.find_index({ one => is_from(one, from) }) }
             let .Some(i) = next else { return 22 }
-            let one: Knob = Knob { ..d.knobs[i] }
+            let one: Knob = d.knobs[i].clone()
             text_into(mut arg, 8, one.name)
             for (place, value) in [(0u64, one.cid), (4, one.kind), (40, one.min.cast_unsigned()), (44, one.max.cast_unsigned()), (48, one.step.cast_unsigned()), (52, one.value.cast_unsigned()), (56, one.flags)] {
                 set_into(mut arg, place, value)

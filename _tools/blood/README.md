@@ -46,6 +46,8 @@ Blood writes LLVM output and leaves compiling and linking to a C driver it reads
 
 - Two builds against one store end each other ("superseded by a newer owner"), so `build.sh` gives each target a store of
   its own under `.blood/`, or under the folder `BLOOD_STORES` names.
+- Blood keeps its store in the home, where it outlives a deleted checkout, unless `--db` says otherwise. `setup.sh` makes `blood`
+  a function that does. `BLOOD_DB` may not name a folder in a checkout.
 - `blood cache prune` ignores `--db` for its object cache: it empties the one in your home, which every checkout shares.
 - Blood refuses a musl build without a sysroot holding `crt1.o` and four other names, then leaves the C library to the
   driver. `setup.sh` makes empty files of those names, and `cc.sh` takes them out of the link again.

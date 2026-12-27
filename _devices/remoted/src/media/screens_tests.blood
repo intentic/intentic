@@ -171,7 +171,7 @@ priv fn fails_alone(mut b: remoted.bench.Bench, tally: std.sync.Shared<std.sync.
     let first: u64 = watch(mut b)?
     note(tally, { mut t => t.is_failing = true })
     soon(mut b, "the screen is over", { b => b.calls[first].is_over })?
-    let (code, words): (u16, str) = b.calls[first].farewell ?? (0u16, "")
+    let (code, words): (u16, str) = b.calls[first].farewell.clone() ?? (0u16, "")
     that(code == SCREEN_FAILED && words.starts_with("the screen stopped: ") && words.contains("the test pulled the monitor out"), "its viewer is told why: $code $words")?
     soon(mut b, "what showed it has ended", { _ => read(tally).stopped == 1 })?
     // The daemon lives on, and the next viewer opens the screen again.

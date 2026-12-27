@@ -150,7 +150,7 @@ test "a folder that cannot be made or handed over is said by its name" {
             (ic.os.kernel.Step.Give, "Could not give $top/screen to intentic: Operation not permitted (os error 1)."),
             (ic.os.kernel.Step.Make, "Could not make $top/screen: Operation not permitted (os error 1)."),
         ] {
-            ic.os.kernel.Script.refuse(step, "$top/screen", ic.os.kernel.NOT_PERMITTED)
+            ic.os.kernel.Script.refuse(step, "$top/screen", std.os.EPERM)
             assert (try prepare_directory(paths, "work")) == .Err(ic.Fail { said: says.clone() })
         }
         assert prepare_directory(paths, "work")? == "$top/screen/work"

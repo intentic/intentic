@@ -54,7 +54,7 @@ test "requests are answered one after another on one connection, each body in fu
         let closed: bool = false
         while !closed {
             assert b.turn()?
-            for event in std.mem.take(mut b.events) {
+            for event in move std.mem.take(mut b.events) {
                 match move event {
                     .Request { stream, request, .. } => {
                         asked.push(request.target.clone())
@@ -120,7 +120,7 @@ test "a proxy passes bodies through in both directions and uses its connection a
             }
             l.wait(mut events, PATIENCE)?
             assert events.len() > 0
-            for event in std.mem.take(mut events) {
+            for event in move std.mem.take(mut events) {
                 match move event {
                     .Accepted { who, stream } => {
                         l.rename(stream, if who == .Origin { .Origin } else { .Front })
@@ -174,7 +174,7 @@ test "an answer that breaks off reaches the client as one, and a client that lea
         let answered: bool = false
         while !answered {
             assert b.turn()?
-            for event in std.mem.take(mut b.events) {
+            for event in move std.mem.take(mut b.events) {
                 if move event is .Request { stream, .. } {
                     let answer: http1.Response = http1.Response.new(200)
                     answer.headers.add("content-length", "100")?
@@ -208,7 +208,7 @@ test "after 101 both ends are plain streams, spliced through a proxy, with what 
         let front: Option<Stream> = .None
         while front is .None {
             assert b.turn()?
-            for event in std.mem.take(mut b.events) {
+            for event in move std.mem.take(mut b.events) {
                 if move event is .Request { stream, request, .. } {
                     assert request.is_upgrade()
                     let answer: http1.Response = http1.Response.new(101)

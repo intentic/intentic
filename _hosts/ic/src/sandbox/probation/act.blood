@@ -150,7 +150,7 @@ priv fn put_back(record: ic.record.ChannelRecord, before: Option<ic.record.Chann
     -> ic.record.ChannelRecord
 {
     let gone_from = if swap.to is .Some(_) { swap.to.clone() } else { record.rolled_back_from.clone() }
-    ic.record.ChannelRecord { swap: .None, rolled_back_from: gone_from, ..(before ?? record.clone()) }
+    ic.record.ChannelRecord { swap: .None, rolled_back_from: gone_from, ..(before.clone() ?? record.clone()) }
 }
 
 /// The record from before the swap; one that cannot be read counts as none.

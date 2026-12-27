@@ -179,9 +179,9 @@ test "whatever is said in whatever pieces comes back" (seed: u64, mut t: std.Tap
     }
 }
 
-test "a code never needs more bits than it may have, and uses all the room it has" (seed: u32, spread: u8) {
+test "a code never needs more bits than it may have, and uses all the room it has" (seed: u64, spread: u8) {
     let counts: Vec<u32> = []
-    let state: u32 = seed | 1
+    let state: u32 = (seed & 0xffff_ffff).to_u32() | 1
     for i in 0..286 {
         state = state ^ (state << 13)
         state = state ^ (state >> 17)

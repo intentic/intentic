@@ -77,11 +77,10 @@ fi
 
 # ---- the base
 export BASE=$work/base
-# Blood keeps what it built beside the package it builds; that belongs in the work folder.
+# Blood keeps what it built in the home of whoever builds; that belongs in the work folder.
+export BLOOD_DB=$work/blood-store
 rm -rf "$work/base-src" && cp -r "$here/base" "$work/base-src" && rm -rf "$work/base-src/.blood"
-[ ! -d "$work/base-store" ] || mv "$work/base-store" "$work/base-src/.blood"
 (cd "$work/base-src" && blood test && blood build base.main --target x86_64-unknown-linux-musl -o "$BASE")
-mv "$work/base-src/.blood" "$work/base-store"
 
 [ -z "${OS_NO_FIRMWARE:-}" ] || OS_FIRMWARE=""
 if [ "${OS_ONLY:-}" = inputs ]; then

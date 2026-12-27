@@ -51,7 +51,7 @@ priv fn echo(trust: Trust, stack: Stack, size: u64) -> u64
         }
         l.wait(mut events, .Some(2_000_000_000))?
         if events.len() == 0 { return received }
-        for event in std.mem.take(mut events) {
+        for event in move std.mem.take(mut events) {
             match move event {
                 .Accepted { stream, .. } => if stack.http { l.serve_any_http(stream, http1.ServerOptions {}, http2.ServerOptions {}) } else { l.pipe(stream, stream, .Shared) },
                 .Request { stream, .. } => {

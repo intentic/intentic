@@ -463,11 +463,11 @@ pub fn on_configured(mut d: remoted.daemon.Daemon) {
 }
 
 /// Does something with a screen's viewers and what they watch.
-priv fn Running.with<R: ?Discard>(mut r: Running, act: |mut cast.media.Viewers, cast.media.Scene| -> R) -> R {
+priv fn Running.with<R: ?Discard + std.Storable>(mut r: Running, act: |mut cast.media.Viewers, cast.media.Scene| -> R) -> R {
     with(r.stage, mut r.viewers, act)
 }
 
-priv fn with<R: ?Discard>(stage: std.sync.Shared<Stage>, mut viewers: cast.media.Viewers, act: |mut cast.media.Viewers, cast.media.Scene| -> R) -> R {
+priv fn with<R: ?Discard + std.Storable>(stage: std.sync.Shared<Stage>, mut viewers: cast.media.Viewers, act: |mut cast.media.Viewers, cast.media.Scene| -> R) -> R {
     std.sync.Shared.with(stage, { s => act(mut viewers, s.scene) })
 }
 

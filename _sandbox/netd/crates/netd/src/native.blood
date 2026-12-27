@@ -44,14 +44,14 @@ pub fn worded(code: i32) -> str needs { Native } {
     "${std.text.from_utf8_lossy(room[..len.to_u64()])} (os error $code)"
 }
 
-/// The same for an error of a Blood service. It does not tell a refusal for want of permission (13) from one for want of
-/// privilege (1), and both are worded as the first.
+/// The same for an error of a Blood service.
 pub fn worded_io(error: std.sys.IoError) -> str needs { Native } { worded(code_of(error)) }
 
 pub fn code_of(error: std.sys.IoError) -> i32 {
     match error.kind {
         .NotFound => std.os.ENOENT,
         .Denied => std.os.EACCES,
+        .NotPermitted => std.os.EPERM,
         .Exists => std.os.EEXIST,
         .NotDir => std.os.ENOTDIR,
         .IsDir => std.os.EISDIR,

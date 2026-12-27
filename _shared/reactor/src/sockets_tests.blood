@@ -28,7 +28,7 @@ test "a WebSocket from the request to the farewell" {
         while closed < 2 {
             l.wait(mut events, PATIENCE)?
             assert events.len() > 0
-            for event in std.mem.take(mut events) {
+            for event in move std.mem.take(mut events) {
                 match move event {
                     .Request { stream, request: asked, .. } => {
                         assert l.accept_websocket(stream, asked, .Some("v1"), ws.Options {})
@@ -69,7 +69,7 @@ test "a request that is no handshake is told so and nothing else" {
         b.say("GET / HTTP/1.1\r\nHost: h\r\n\r\n")
         while b.got.len() == 0 {
             assert b.turn()?
-            for event in std.mem.take(mut b.events) {
+            for event in move std.mem.take(mut b.events) {
                 if move event is .Request { stream, request, .. } { assert !b.l.accept_websocket(stream, request, .None, ws.Options {}) }
             }
         }
@@ -220,7 +220,7 @@ test "HTTP over a stream inside a session, as over a connection of its own" {
         while !over {
             l.wait(mut events, PATIENCE)?
             assert events.len() > 0
-            for event in std.mem.take(mut events) {
+            for event in move std.mem.take(mut events) {
                 match move event {
                     .Accepted { stream, .. } => l.serve_http(stream, http1.ServerOptions {}),
                     .Request { stream, request, .. } => { assert l.reply(stream, http1.Response.new(200), request.target) },

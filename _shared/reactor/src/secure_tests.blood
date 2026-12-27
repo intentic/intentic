@@ -50,7 +50,7 @@ test "HTTP over TLS, with what both ends agreed on, up to a tidy end" {
             if written == body.len() { l.finish(client) }
             l.wait(mut events, PATIENCE)?
             assert events.len() > 0
-            for event in std.mem.take(mut events) {
+            for event in move std.mem.take(mut events) {
                 match move event {
                     .Secured { stream, .. } => {
                         assert l.alpn(stream) == .Some("http/1.1")

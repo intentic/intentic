@@ -84,7 +84,7 @@ priv fn echo_all(two: http2.ServerOptions, options: http2.ClientOptions, sizes: 
                 written[i] += 1
             }
         }
-        for event in t.next()? {
+        for event in move t.next()? {
             match event {
                 .Request { stream, .. } => {
                     assert t.l.respond(stream, http1.Response.new(200))
@@ -130,7 +130,7 @@ priv fn Town.settle(mut t: Town) -> Vec<str> needs { System } fails { Failed } {
     loop {
         t.l.wait(mut t.events, .Some(100_000_000))?
         if t.events.len() == 0 { return told }
-        for event in std.mem.take(mut t.events) {
+        for event in move std.mem.take(mut t.events) {
             match move event {
                 .Request { stream, request, .. } => { let _ = t.l.reply(stream, http1.Response.new(200), request.target) },
                 .Response { who: .Job { index }, response, .. } => told.push("$index says ${response.status}"),
@@ -172,7 +172,7 @@ test "a door for both versions, and a program that need not know which it is" {
         while done < 2 {
             l.wait(mut events, PATIENCE)?
             assert events.len() > 0
-            for event in std.mem.take(mut events) {
+            for event in move std.mem.take(mut events) {
                 match move event {
                     .Accepted { stream, .. } => {
                         l.rename(stream, .Server)
@@ -214,7 +214,7 @@ test "a connection that retires answers all it was asked, and takes nothing new"
         for i in 0u64..3 { let _ = t.ask(i, "GET", "/$i", .Empty) }
         let asked: Vec<Stream> = []
         while asked.len() < 3 {
-            for event in t.next()? { if event is .Request { stream, .. } { asked.push(stream) } }
+            for event in move t.next()? { if event is .Request { stream, .. } { asked.push(stream) } }
         }
         assert t.l.connection_of(asked[1]) == t.server
         // Any of its exchanges stands for the connection.
@@ -258,7 +258,7 @@ test "a client that leaves breaks what it had under way, and a server that leave
             for i in 0u64..2 { let _ = t.ask(i, "POST", "/$i", .Streamed) }
             let asked: Vec<Stream> = []
             while asked.len() < 2 {
-                for event in t.next()? { if event is .Request { stream, .. } { asked.push(stream) } }
+                for event in move t.next()? { if event is .Request { stream, .. } { asked.push(stream) } }
             }
             match leaver {
                 0 => t.l.reset(t.client),
@@ -288,7 +288,7 @@ test "one exchange given up is one exchange" {
         for i in 0u64..5 { streams.push(t.ask(i, "POST", "/$i", .Streamed)) }
         let asked: Vec<Stream> = []
         while asked.len() < 5 {
-            for event in t.next()? { if event is .Request { stream, .. } { asked.push(stream) } }
+            for event in move t.next()? { if event is .Request { stream, .. } { asked.push(stream) } }
         }
         t.l.reset(streams[0])
         t.l.reset(asked[1])
@@ -350,7 +350,7 @@ test "a request taken back before anybody saw it is never told" {
         assert t.l.write(t.client, bytes) == bytes.len()
         let asked: Vec<str> = []
         while asked.len() == 0 {
-            for event in t.next()? {
+            for event in move t.next()? {
                 match move event {
                     .Request { request, .. } => asked.push(request.target.clone()),
                     .Closed { .. } => { assert false },
@@ -446,7 +446,7 @@ test "a tunnel carries bytes both ways once it is granted" {
                 written += t.l.write(granted, body[written..])
                 if written == body.len() { t.l.finish(granted) }
             }
-            for event in t.next()? {
+            for event in move t.next()? {
                 match move event {
                     .Request { stream, request, .. } => if request.target == "far.example:22" {
                         assert t.l.respond(stream, http1.Response.new(200))
@@ -492,7 +492,7 @@ test "HTTP inside a tunnel holds up whoever sends what nobody takes, both ways" 
         while still < 20 {
             t.l.wait(mut t.events, .Some(5_000_000))?
             let before: u64 = up + down
-            for event in std.mem.take(mut t.events) {
+            for event in move std.mem.take(mut t.events) {
                 match move event {
                     .Request { stream, request, .. } => if request.method == "CONNECT" {
                         assert t.l.respond(stream, http1.Response.new(200))
@@ -542,7 +542,7 @@ test "a stream nobody reads holds what it may, and the ones beside it go on" {
                     written[i] += 1
                 }
             }
-            for event in t.next()? {
+            for event in move t.next()? {
                 match move event {
                     .Request { stream, .. } => {
                         assert t.l.respond(stream, http1.Response.new(200))
@@ -579,7 +579,7 @@ test "what is read of many bodies makes room for the next, though none of them n
         for i in 0u64..10 { assert t.l.write(t.ask(i, "POST", "/$i", .Streamed), Vec.filled(20_000, 1u8)) == 20_000 }
         let received: u64 = 0
         while received < 200_000 {
-            for event in t.next()? {
+            for event in move t.next()? {
                 if event is .Readable { who: .Server, stream } {
                     received += t.l.input(stream).len()
                     t.l.skip(stream, t.l.input(stream).len())
@@ -601,7 +601,7 @@ test "whoever waits for room gets it, though those before it in the line have no
         let all: Vec<u8> = []
         let widened: bool = false
         while bytes_of_bodies(all) < 200_000 {
-            for event in t.next()? {
+            for event in move t.next()? {
                 match move event {
                     .Request { stream, .. } => {
                         assert t.l.respond(stream, http1.Response.new(200))
@@ -646,7 +646,7 @@ test "an answer given before the request was read ends both" {
         let told: Vec<str> = []
         while told.len() < 3 {
             let _ = t.l.write(stream, block)
-            for event in t.next()? {
+            for event in move t.next()? {
                 match move event {
                     .Request { stream, .. } => { assert t.l.reply(stream, http1.Response.new(413), b"too much") },
                     .Response { response, .. } => told.push("${response.status}"),
@@ -725,7 +725,7 @@ priv fn quarrel(seed: u64) needs { System, std.test.Asserts } fails { Failed } {
         if asked >= most { for stream in std.mem.take(mut live) { if t.pick(2) == 0 { town.l.close(stream) } else { town.l.reset(stream) } } }
         town.l.wait(mut town.events, .Some(if asked >= most { 20_000_000 } else { 0 }))?
         if town.events.len() == 0 && asked >= most { quiet += 1 }
-        for event in std.mem.take(mut town.events) {
+        for event in move std.mem.take(mut town.events) {
             match move event {
                 .Request { stream, .. } => live.push(stream),
                 .Closed { stream, .. } => { assert stream != town.client && stream != town.server },

@@ -118,7 +118,7 @@ priv fn MediaClient.upgrade(mut c: MediaClient, move request: reactor.http1.Requ
         let now: u64 = std.sys.Clock.now()
         if now >= until { fail .Failed { why: "no answer to the upgrade" } }
         if (try c.l.wait(mut events, .Some(until - now))).err() is .Some(e) { fail .Failed { why: "waiting: ${e.kind}" } }
-        for event in std.mem.take(mut events) {
+        for event in move std.mem.take(mut events) {
             match move event {
                 .Response { response, .. } => {
                     if !reactor.ws.agrees(request, response) { fail .Failed { why: "upgrade: HTTP ${response.status}" } }
