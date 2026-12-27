@@ -44,6 +44,8 @@ class AgentCardTest {
         override fun sheet(card: BoardCard, ownWords: Boolean) = Unit
 
         override fun carryOn(card: BoardCard) = Unit
+
+        override fun sendBooked(card: BoardCard) = Unit
     }
 
     private fun card(id: String, title: String, lane: BoardLane = BoardLane.Active) = BoardCard(
