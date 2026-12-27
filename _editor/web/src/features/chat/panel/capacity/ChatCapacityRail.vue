@@ -25,7 +25,8 @@ const t = useT();
 // marked as the reader's own, and a press on another puts its next turn there (railPicks.ts).
 // `fold`: what it stands under needs the height (the board's Finished lane scrolling past its window, cornerFit.ts), so
 // it is drawn as one row until pressed.
-const { conversation, fold = false } = defineProps<{ conversation?: Conversation | undefined; fold?: boolean }>();
+// `still`: its first rows are simply there, as on the board, which opens as one picture (boardOpening.ts).
+const { conversation, fold = false, still = false } = defineProps<{ conversation?: Conversation | undefined; fold?: boolean; still?: boolean }>();
 const { mine, pressOf, pick } = useRailPicks(() => conversation);
 
 // IT KEEPS ITSELF CURRENT, so nothing on it has to be pressed to be believed: pools are account-wide and other apps spend
@@ -290,7 +291,7 @@ const drawnRows = (): string =>
 // Before the reveal, so a row that has just arrived is measured where it stands, not where it starts from.
 const panel = ref<HTMLElement>();
 const folding = useCapacityFold({ panel, column, rows: drawnRows });
-useRowReveal(column, { key: drawnRows, arrivals: true });
+useRowReveal(column, { key: drawnRows, arrivals: true, opening: !still });
 
 const foldPress = ui.iconButton({ size: `xs` }, `absolute right-1.75 bottom-1.5`);
 

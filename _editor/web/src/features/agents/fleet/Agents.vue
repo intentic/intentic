@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useDevice } from "@intentic/ui";
-import { computed, nextTick } from "vue";
+import { computed, nextTick, provide, ref } from "vue";
 import { useWallpaper } from "../../../skins/useWallpaper";
 import { computerAgents } from "../../../client/sandbox/useDaemonRoutes";
 import ChatCapacityRail from "../../chat/panel/capacity/ChatCapacityRail.vue";
@@ -12,6 +12,8 @@ import { summonChat } from "../../../models/conversations/run/summon";
 import { useChat } from "../../../models/conversations/run/useChat";
 import { focusComposer } from "../../../models/conversations/tabs/useChat-tabs";
 import AgentsView from "../board/AgentsView.vue";
+import BoardCover from "../board/BoardCover.vue";
+import { BOARD_COVER } from "../board/view/boardOpening";
 
 /* The Agents area (/agents): every registered conversation in one lifecycle, with workspace and isolated placement shown
    on the same board, the chat standing on its right (shell/side). Also what a desktop's /chat lands on, what a
@@ -45,6 +47,8 @@ const chat = useChat();
    draws its picture on the board instead (skins/wallpapers.css). */
 const { wallpaper } = useWallpaper();
 const plain = computed(() => wallpaper.value === `none`);
+// The board and what it is put together behind (BoardCover.vue).
+provide(BOARD_COVER, ref(true));
 
 /* THE DESKTOP APP'S SUPER+SPACE (`?shellChat=`, through /chat) opens a blank draft in the chat beside the board. No message
    is sent and no agent starts until the person presses Send. */
@@ -58,21 +62,20 @@ useShellChatLink(() => {
 </script>
 
 <template>
-    <div class="flex h-full min-h-0 flex-col" :class="{ 'ground-card bg-card': plain }">
+    <div class="relative flex h-full min-h-0 flex-col" :class="{ 'ground-card bg-card': plain }">
         <AgentsView class="min-h-0 flex-1" :with-corner="usageHere">
             <template v-if="usageHere" #corner="{ crowded }">
-                <!-- A reveal column of its own, so the board's opening plays its rows from its top, as its own reveal does, rather than
-                     as more of Finished's cards. -->
                 <!-- Frosted glass over the board's picture rather than a slab on it (2026-12-21, the owner), with the pinned prompt's
                      soft lift under it (chat.css), since cards dissolve above it as the answer does under that. `board-plate` is the
                      hook a look answers the glass by (sunset.css). -->
                 <ChatCapacityRail
                     :conversation="chat.active.value"
                     :fold="crowded"
-                    data-reveal-column
+                    still
                     class="board-plate rounded-2xl border border-line bg-card/70 backdrop-blur-xl backdrop-saturate-150 shadow-[0_1px_2px_rgb(var(--ui-shadow-tint)/0.25),0_8px_24px_-10px_rgb(var(--ui-shadow-tint)/0.5)]"
                 />
             </template>
         </AgentsView>
+        <BoardCover :plain="plain" />
     </div>
 </template>

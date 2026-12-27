@@ -9,7 +9,7 @@ import { LANE_ORDER, type LaneGroup } from "./laneGroups";
 // a second (a dev build, 2026-12-22) with the press unanswered, then every one of them scale-faded in at once, two
 // animations a card, and the frames of the fold itself were dropped under them. What the reader sees of it is a
 // screenful. So whenever a lane is handed far more cards than it has drawn (Finished's fold, the archive's door and its
-// next page), the press draws the first few and a spacer the height of the rest, which gives the scrollbar
+// next page, a board opening on a long lane), the press draws the first few and a spacer the height of the rest, which gives the scrollbar
 // its true length from the first frame; the others mount a few at a time once the lane's motion is done, while the page
 // is idle, or at once wherever the spacer itself is in sight. Only drawing is held back: the lane's cards, its counts and
 // its range order (laneGroups.paneOrder) are whole throughout.
@@ -49,7 +49,7 @@ export interface LaneFillHost {
     readonly view: Readonly<Ref<{ readonly archive: boolean }>>;
     // What the board was last asked, empty at rest: a lane answering other words is another list.
     readonly words: Readonly<Ref<string>>;
-    // How many of the cards a query found are in sight at the most, from the top of the lane.
+    // How many cards are in sight at the most, from the top of the lane: of those a query found, or of a board's first.
     readonly room: () => number;
     // At rest every card is drawn, since what stands under the lane is fitted against all of them (cornerFit.ts).
     readonly whole: () => boolean;
@@ -178,12 +178,14 @@ export const useLaneFill = ({ lane: key, board, groups, view, words, room, whole
                 return;
             }
             const fits = roomFor(lane());
+            // A lane with none drawn yet, a board's first, has no card to tell their height by.
+            const inSight = asked === `` && unitsOf(lane()).length > 0 ? fits.inSight : room();
             if (!filling.value) {
                 clock.moving();
             }
             pitch.value = fits.pitch;
             // The first draw is the press's own frame, so it holds what is in sight and nothing more.
-            holdAt(Math.min(now, Math.max(drawn, asked === `` ? fits.inSight : room())));
+            holdAt(Math.min(now, Math.max(drawn, inSight)));
             void nextTick(() => {
                 if (asked === ``) {
                     showNew(drawn);

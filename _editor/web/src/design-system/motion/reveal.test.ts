@@ -2,7 +2,7 @@ import "@intentic/testing/dom";
 import { stubReducedMotion } from "@intentic/ui/testing";
 import { dismissRows, rowsUnder, settleDismissed } from "@intentic/ui/motion";
 
-// The row reveal reads the page's own markup for what to play (`data-reveal`, `data-reveal-column`) and plays it as Web
+// The row reveal reads the page's own markup for what to play (`data-reveal`) and plays it as Web
 // Animations, which the test DOM does not run: each row's `animate` is recorded instead, which is all the reveal hands
 // the browser, the delay being the whole of "row by row".
 
@@ -54,7 +54,7 @@ describe(`dismissRows`, () => {
         const root = build(`<div id="r1" data-reveal></div>`);
         const { played } = recordExits(root);
 
-        await dismissRows(rowsUnder(root)[0] ?? []);
+        await dismissRows(rowsUnder(root));
 
         expect(played).toEqual([]);
     });
@@ -62,7 +62,7 @@ describe(`dismissRows`, () => {
     it(`lets a row that outlived its removal be drawn again`, async () => {
         const root = build(`<div id="r1" data-reveal></div><div id="r2" data-reveal></div>`);
         const { cancelled } = recordExits(root);
-        const rows = rowsUnder(root)[0] ?? [];
+        const rows = rowsUnder(root);
 
         await dismissRows(rows);
         settleDismissed(rows);

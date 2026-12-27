@@ -149,7 +149,7 @@ const clearLane = async (lane: FleetLane): Promise<void> => {
     const section = scroller.value?.querySelector<HTMLElement>(`[data-rail-lane="${lane}"]`) ?? null;
     // The lane's own rows only (a card's tray rides inside its card), and of those the cards this Clear closes: a run's
     // row stays.
-    const rows = section === null ? [] : (rowsUnder(section)[0] ?? []);
+    const rows = section === null ? [] : rowsUnder(section);
     const leaving = rows.filter((row) => ids.has(row.getAttribute(`data-chat-row`) ?? ``));
     // Emptied means nothing of the lane is left to draw, a run the Finished window hides included.
     const emptied = section !== null && leaving.length === rows.length && (lane !== `finished` || doneOpen.value || runFold.value.folded.length === 0);
@@ -241,10 +241,9 @@ useFoldFlip(
             .map((conversation) => conversation.conversationId)
             .join(`,`)}|${subagentOnScreen.value?.id}|${sweeps.value}|${chatFold.value.folded.map(chatId).join(`,`)}|${runFold.value.folded.length}|${doneOpen.value}`,
 );
-// THE LANES OPEN ROW BY ROW, as the board's do (@intentic/ui/motion, reveal.ts): the lane labels are there at once and
-// the cards arrive top to bottom. This rail is one column, so the order is simply down it. Unlike the board, whose
-// cards have an entrance of their own, a card that turns up later plays in the same way (`arrivals`): a chat starting,
-// one moving to Finished, each seen arriving where it now stands.
+// THE LANES OPEN ROW BY ROW (@intentic/ui/motion, reveal.ts): the lane labels are there at once and the cards arrive top to
+// bottom. A card that turns up later plays in the same way (`arrivals`): a chat starting, one moving to Finished, each
+// seen arriving where it now stands.
 useRowReveal(scroller, {
     key: () =>
         occupiedLanes.value

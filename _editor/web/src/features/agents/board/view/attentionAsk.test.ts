@@ -14,7 +14,7 @@ const agent = rowOf<FleetAgent>({ id: `a1` });
 const run = rowOf<WorkflowRun>({ runId: `r1` });
 
 const board = document.createElement(`div`);
-board.innerHTML = `<section data-lane="attention"><div data-reveal data-fold-unit><div id="first-card"></div></div></section>`;
+board.innerHTML = `<section data-lane="attention"><div data-fold-unit><div id="first-card"></div></div></section>`;
 const scrollIntoView = jest.fn();
 // The elements the ring was drawn on: `animate` is called on the row itself.
 const marked: Element[] = [];

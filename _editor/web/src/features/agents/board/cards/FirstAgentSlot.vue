@@ -25,7 +25,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div class="relative flex flex-col gap-2 rounded-xl border border-dashed border-primary-500/50 bg-primary-600/5 p-3.5" data-reveal>
+    <div class="relative flex flex-col gap-2 rounded-xl border border-dashed border-primary-500/50 bg-primary-600/5 p-3.5">
         <p class="text-xs font-semibold text-content">{{ t(`agents.firstAgentSlot.title`) }}</p>
         <!-- On this computer it works in the reader's own folder, not a copy of it (local/agents/). -->
         <p class="text-2xs leading-snug text-muted">{{ computerAgents ? t(`local.agents.board.firstLine`) : t(`agents.firstAgentSlot.line`) }}</p>

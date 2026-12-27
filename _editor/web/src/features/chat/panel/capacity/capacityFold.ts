@@ -41,7 +41,6 @@ const unpin = (view: HTMLElement): void => {
 const rowsOf = (column: HTMLElement, foot: number): Map<HTMLElement, RowStood> =>
     new Map(
         rowsUnder(column)
-            .flat()
             .filter(canAnimate)
             .map((row) => {
                 const box = row.getBoundingClientRect();

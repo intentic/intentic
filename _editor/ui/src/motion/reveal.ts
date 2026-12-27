@@ -1,8 +1,9 @@
-import { onBeforeUnmount, onMounted, type Ref, ref, watch } from "vue";
+import { onBeforeUnmount, onMounted, type Ref, watch } from "vue";
 import { canAnimate } from "./fold.js";
 import { lessMotion } from "./choice.js";
 
-// Reveals rows top-to-bottom, sharing the stagger across lanes; headings and empty-lane notes stay still.
+// Reveals a rail's rows top to bottom; headings and empty-lane notes stay still. For rows that are boxes of their own or
+// words on a surface already standing: rows that are pieces of one sheet come apart in it (the agents board, boardOpening.ts).
 // Delays cap at the eighth row so even long lists finish in under half a second. Skipped when motion is off.
 // Compositor-only translate/opacity animations preserve a card's own transform, hold the first frame during delay
 // (backwards fill), and leave no animation on a row at rest.
@@ -21,23 +22,16 @@ const REVEAL_EASE = `cubic-bezier(0.22, 1, 0.36, 1)`;
 const REVEAL = `row-reveal`;
 
 const ROW = `[data-reveal]`;
-const COLUMN = `[data-reveal-column]`;
 
 /**
- * The rows under `root`, by column. Every `[data-reveal-column]` is a column (a board's lane); with none, the root is
- * the one column (a rail). A row is a `[data-reveal]` whose nearest marked ancestor is its own column, so a row
- * nested in another row (a card's children) travels with its card rather than arriving again on its own.
+ * The rows (`[data-reveal]`) under `root`, in their order. One nested in another (a card's children) travels with its card
+ * rather than arriving again on its own.
  */
-export const rowsUnder = (root: Element): Element[][] => {
-    const columns = [...root.querySelectorAll(COLUMN)];
-    const scopes = columns.length > 0 ? columns : [root];
-    return scopes.map((scope) =>
-        [...scope.querySelectorAll(ROW)].filter((row) => {
-            const owner = row.parentElement?.closest(`${ROW}, ${COLUMN}`) ?? null;
-            return owner === scope || (scope === root && (owner === null || !root.contains(owner)));
-        }),
-    );
-};
+export const rowsUnder = (root: Element): Element[] =>
+    [...root.querySelectorAll(ROW)].filter((row) => {
+        const owner = row.parentElement?.closest(ROW) ?? null;
+        return owner === null || !root.contains(owner);
+    });
 
 const playRow = (row: Element, delay: number): void => {
     if (!canAnimate(row)) {
@@ -53,13 +47,10 @@ const playRow = (row: Element, delay: number): void => {
 };
 const delayOf = (place: number): number => Math.min(place, REVEAL_ROWS - 1) * REVEAL_STEP_MS;
 
-/** Plays rows into place: row `i` of every column starts `i` steps after the first (capped at REVEAL_ROWS). */
-export const revealRows = (columns: readonly (readonly Element[])[]): void => {
-    if (lessMotion()) {
-        return;
-    }
-    for (const column of columns) {
-        column.forEach((row, place) => playRow(row, delayOf(place)));
+/** Plays rows into place: row `i` starts `i` steps after the first (capped at REVEAL_ROWS). */
+export const revealRows = (rows: readonly Element[]): void => {
+    if (!lessMotion()) {
+        rows.forEach((row, place) => playRow(row, delayOf(place)));
     }
 };
 
@@ -73,78 +64,40 @@ export interface RowRevealOptions {
     readonly wait?: number;
     /**
      * Whether a row that arrives after the opening plays in too, on its own (several at once in their order): a new
-     * item on a checklist, a chat starting in a lane, a whole role's lanes swapped in. Off, later rows are the
-     * caller's to animate (the board's lanes have an entrance of their own) or simply appear.
+     * item on a checklist, a chat starting in a lane, a whole role's lanes swapped in. Off, later rows simply appear.
      */
     readonly arrivals?: boolean;
-    /**
-     * Whether rows of the opening are still to be drawn, for a list that draws itself over a few frames. A row that turns up
-     * while it holds starts when it would have, had every row been there from the first; `key` changes as they come.
-     */
-    readonly more?: () => boolean;
-}
-
-export interface RowReveal {
-    /** True once the opening has played (or had nothing to play): from here on a row that arrives is news. */
-    readonly settled: Readonly<Ref<boolean>>;
+    /** Whether the opening plays at all. Off, for a list shown with a whole that arrives as one, its first rows are simply there. */
+    readonly opening?: boolean;
 }
 
 /** Plays the rows under `root` in as the list opens, and (with `arrivals`) each row that arrives later. */
-export const useRowReveal = (root: Readonly<Ref<Element | null | undefined>>, { key, wait = 1500, arrivals = false, more = () => false }: RowRevealOptions): RowReveal => {
+export const useRowReveal = (root: Readonly<Ref<Element | null | undefined>>, { key, wait = 1500, arrivals = false, opening = true }: RowRevealOptions): void => {
     const seen = new WeakSet<Element>();
-    const settled = ref(false);
+    // The opening has played, or had nothing to play: from here on a row that arrives is news.
+    let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // When the first rows of the opening started.
-    let began: number | undefined;
 
-    // The rows of each column that have not been drawn before, keeping their order.
-    const fresh = (): Element[][] => {
-        const at = root.value;
-        if (!at) {
-            return [];
-        }
-        return rowsUnder(at).map((column) => column.filter((row) => !seen.has(row)));
+    // The rows that have not been drawn before, in their order; each is told once.
+    const fresh = (): Element[] => {
+        const rows = root.value ? rowsUnder(root.value).filter((row) => !seen.has(row)) : [];
+        rows.forEach((row) => seen.add(row));
+        return rows;
     };
-
     const settle = (): void => {
         clearTimeout(timer);
-        timer = undefined;
-        for (const column of fresh()) {
-            for (const row of column) {
-                seen.add(row);
-            }
-        }
-        settled.value = true;
+        fresh();
+        settled = true;
     };
-
-    // A row of the opening, at its place among all its column's rows and as long after the first of them as that place is.
-    const playOpening = (at: Element): void => {
-        const now = performance.now();
-        began ??= now;
-        const late = now - began;
-        for (const column of lessMotion() ? [] : rowsUnder(at)) {
-            column.forEach((row, place) => {
-                if (!seen.has(row)) {
-                    playRow(row, Math.max(0, delayOf(place) - late));
-                }
-            });
-        }
-    };
-
     const look = (): void => {
-        const columns = fresh().filter((column) => column.length > 0);
-        if (columns.length === 0) {
+        const rows = fresh();
+        if (rows.length === 0) {
             return;
         }
-        if (settled.value) {
-            if (arrivals) {
-                revealRows(columns);
-            }
-        } else if (root.value) {
-            playOpening(root.value);
+        if (settled ? arrivals : opening) {
+            revealRows(rows);
         }
-        columns.flat().forEach((row) => seen.add(row));
-        if (!settled.value && !more()) {
+        if (!settled) {
             // The next frame, so a row the opening render is still drawing counts as part of it.
             requestAnimationFrame(settle);
         }
@@ -152,14 +105,10 @@ export const useRowReveal = (root: Readonly<Ref<Element | null | undefined>>, { 
 
     onMounted(() => {
         look();
-        if (!settled.value) {
-            timer = setTimeout(settle, wait);
-        }
+        timer = setTimeout(settle, wait);
     });
     watch(key, look, { flush: `post` });
     onBeforeUnmount(() => clearTimeout(timer));
-
-    return { settled };
 };
 
 // ROWS LEAVING, THE REVEAL PLAYED BACK. When a press takes a run of rows away together (the chat rail's Clear), they go

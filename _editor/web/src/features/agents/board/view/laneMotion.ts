@@ -42,7 +42,7 @@ const laneHolding = (lanes: Record<FleetLane, readonly FleetAgent[]>, id: string
 // Which cards stand in which lane, in order: the only thing a render can change that moves a card between places. The
 // board re-renders about once a second per running turn (a clock, a status line), and measuring every card twice around
 // each of those renders forced two full-board layouts for motion that could not exist.
-export const laneOrder = (lanes: Record<FleetLane, readonly FleetAgent[]>): string =>
+const laneOrder = (lanes: Record<FleetLane, readonly FleetAgent[]>): string =>
     LANE_ORDER.map((lane) => lanes[lane].map((agent) => agent.id).join(`,`)).join(`|`);
 
 const laneOfEl = (el: HTMLElement): FleetLane | undefined => el.closest<HTMLElement>(`section[data-lane]`)?.dataset[`lane`] as FleetLane | undefined;

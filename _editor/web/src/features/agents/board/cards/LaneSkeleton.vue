@@ -1,10 +1,8 @@
 <!-- A lane's cards on their way: drawn while the board has not heard this sandbox's roster and remembers none, so a
-     lane says its sessions are coming rather than holding the drafts alone, which read as every other session gone. -->
+     lane says its sessions are coming rather than holding the drafts alone, which read as every other session gone. A
+     roster that answers within a moment finds the board's cover still on, and no placeholder was seen (boardOpening.ts). -->
 <script setup lang="ts">
-import { useLoadingReveal } from "@intentic/ui/loading-reveal";
-import { computed } from "vue";
 import type { FleetLane } from "../../../../models/agent-status/agentStatus-lanes";
-import { useSandbox } from "../../../../client/sandbox/useSandbox";
 
 // `sheet`: the lane's cards will lie on one sheet, so their places do.
 const { lane, dense = false, sheet = false } = defineProps<{ lane: FleetLane; dense?: boolean; sheet?: boolean }>();
@@ -14,18 +12,10 @@ const { lane, dense = false, sheet = false } = defineProps<{ lane: FleetLane; de
 const CARDS = { attention: 1, active: 2, finished: 3 } as const satisfies Record<FleetLane, number>;
 const TITLE_WIDTHS = [`w-3/5`, `w-2/5`, `w-1/2`];
 const LINE_WIDTHS = [`w-24`, `w-16`, `w-20`];
-
-// Mounted only while the board waits, so the wait is this component's life: a roster that answers within a moment
-// draws no placeholder at all, only lanes that stay empty for it.
-const { activeSandboxId } = useSandbox();
-const revealed = useLoadingReveal(
-    computed(() => true),
-    computed(() => activeSandboxId.value ?? ``),
-);
 </script>
 
 <template>
-    <div class="flex flex-col pb-2.5" aria-hidden="true" :class="[revealed ? '' : 'invisible', sheet ? 'lane-sheet ground-rows' : 'gap-4']">
+    <div class="flex flex-col pb-2.5" aria-hidden="true" :class="sheet ? 'lane-sheet ground-rows' : 'gap-4'">
         <!-- AgentCard's own surface and spacing (a raised card, or a row of the lane's sheet), its corner row of ring, title and
              standing, then the model line: the card that lands keeps its place and its lines where these were. -->
         <div v-for="index in CARDS[lane]" :key="index" :class="sheet ? 'sheet-row' : ''">

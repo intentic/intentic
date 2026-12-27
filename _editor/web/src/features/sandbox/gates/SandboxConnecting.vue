@@ -29,6 +29,7 @@ import PlanDialog from "../../settings/hosted-plan/PlanDialog.vue";
 import { nextRung, planLadder, rungOf } from "../../settings/hosted-plan/planLadder";
 import PlanMoveSteps from "../../settings/hosted-plan/PlanMoveSteps.vue";
 import { planMove } from "../../../models/hosted-plan/planMoves";
+import LastLight from "../../../skins/LastLight.vue";
 
 // Shown whenever the active sandbox isn't usable, from the first dial to the end of its boot. Two faces. While it is
 // expected by itself, a scene with one title and one ring (wait/SandboxWait.vue), the same one through every stretch of
@@ -173,6 +174,7 @@ const signIn = async (): Promise<void> => {
     <!-- `data-sandbox-gate`: what a browser check reads to tell a gate from the page it stands in front of (_tools/e2e/compat). -->
     <div class="relative isolate flex h-full w-full flex-col" data-sandbox-gate>
         <div v-if="ground" class="gate-ground absolute inset-0 -z-10 bg-canvas" aria-hidden="true">
+            <LastLight />
             <!-- From no veil at all: the lights go down on the page that was here, then come up with the ring. -->
             <div class="absolute inset-0 bg-canvas transition-opacity duration-700 ease-out starting:opacity-0!" :style="{ opacity: dim }"></div>
         </div>

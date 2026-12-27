@@ -32,7 +32,6 @@ export {
     REVEAL_ROWS,
     REVEAL_STEP_MS,
     revealRows,
-    type RowReveal,
     type RowRevealOptions,
     rowsUnder,
     settleDismissed,

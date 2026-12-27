@@ -1,5 +1,6 @@
 import { canAnimate, lessMotion } from "@intentic/ui/motion";
 import { nextTick, type Ref, watch } from "vue";
+import { fadesOf } from "./cardFade";
 
 // A CARD ARRIVING OR LEAVING IS NEWS, AND A QUERY'S RESULTS ARE NOT. A card new to its lane scale-fades in and one that left
 // it fades where it stood, laid over the cards closing ranks. Under a query every letter takes cards away and brings others,
@@ -15,6 +16,8 @@ const COMING = { duration: 250, easing: `cubic-bezier(0.2, 0, 0, 1)` };
 const AWAY = { opacity: 0, transform: `scale(0.95)` };
 // However it stands, which for a card flying to another lane is unseen already (laneMotion.ts).
 const HERE = {};
+// On a sheet a row fades in and no more: what lies on its piece of the stone is not to come away from it.
+const UNSEEN = { opacity: 0 };
 // Out of the column while it goes (AgentsView), and no card of the lane's any more to who reads them (cornerCut.unitsIn).
 const LEAVING = `lane-leave-active`;
 
@@ -36,7 +39,16 @@ const play = (el: Element, frames: Keyframe[], done: () => void): void => {
 
 /** The hooks a card's transition calls, `quiet` while the lanes answer a query and in the render that ends it. */
 export const cardComings = (quiet: () => boolean): CardComings => ({
-    enter: (el, done) => (quiet() ? done() : play(el, [AWAY, HERE], done)),
+    enter: (el, done) => {
+        const [first, ...rest] = quiet() ? [] : fadesOf(el);
+        if (first === undefined) {
+            done();
+            return;
+        }
+        const from = first === el ? AWAY : UNSEEN;
+        rest.forEach((under) => play(under, [from, HERE], () => {}));
+        play(first, [from, HERE], done);
+    },
     leave: (el, done) => {
         if (quiet()) {
             done();

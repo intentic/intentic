@@ -1,20 +1,13 @@
 // WHERE THE DUSK IS LIT behind a board of cards (BoardLight.vue). The Sunset skin's picture lies there with its light gone
 // down, so a full board is read over something dark and even, and its lit copy comes through in one soft pool, only where
 // the cards leave the horizon open: the more of it is open, there and over the whole board, the stronger. Nothing here is a state of the work.
+import type { Light } from "../../../../skins/lastLight";
 
 export interface Box {
     readonly left: number;
     readonly top: number;
     readonly right: number;
     readonly bottom: number;
-}
-
-export interface Light {
-    // The pool's middle and its reach, in the board's own pixels, and how strong it is, 0 to 1.
-    readonly x: number;
-    readonly y: number;
-    readonly reach: number;
-    readonly strength: number;
 }
 
 const COLUMN = 24;

@@ -32,6 +32,19 @@ it(`fades a card into its lane and out of it, out of the column from the first f
     expect(done).toHaveBeenCalledTimes(2);
 });
 
+// The piece of the sheet a row brings is its background: faded with it, the sheet had a hole where the row was to be.
+it(`fades in what lies on a sheet's row and leaves its piece of the sheet alone`, () => {
+    const row = card();
+    row.el.classList.add(`sheet-row`);
+    const [face, tray] = [card(), card()];
+    row.el.append(face.el, tray.el);
+    const done = jest.fn();
+    cardComings(() => false).enter(row.el, done);
+    expect([row.played.length, face.played, tray.played]).toEqual([0, [[{ opacity: 0 }, {}]], [[{ opacity: 0 }, {}]]]);
+    face.end();
+    expect(done).toHaveBeenCalledTimes(1);
+});
+
 it(`plays nothing for a query's results, however long ago the card was drawn`, () => {
     let answering = false;
     const comings = cardComings(() => answering);

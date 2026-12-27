@@ -4,8 +4,9 @@ import { waitFor } from "@intentic/testing/bun";
 import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
-import { type App, createApp, h, nextTick } from "vue";
+import { type App, createApp, h, nextTick, ref } from "vue";
 import AgentsView from "../features/agents/board/AgentsView.vue";
+import { BOARD_COVER } from "../features/agents/board/view/boardOpening";
 import { closeSubagent } from "../models/conversations/panel/subagentView";
 import { useAgents } from "../models/fleet/useAgents";
 import { queryClient } from "../lib/queryPersistence";
@@ -27,11 +28,13 @@ export const settle = async (): Promise<void> => {
     await nextTick();
 };
 
-/** The real board on the page, its lanes dealt whole. One at a time: it claims global commands that refuse a second claim. */
+/** The real board on the page, whole and with its cover off (boardOpening.ts). One at a time: it claims global commands that refuse a second claim. */
 export const mountBoard = async (props: { withCorner?: boolean } = {}): Promise<HTMLElement> => {
     const el = document.createElement(`div`);
     document.body.appendChild(el);
     app = createApp({ render: () => h(AgentsView, props) });
+    const covered = ref(true);
+    app.provide(BOARD_COVER, covered);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.mixin({
@@ -47,11 +50,14 @@ export const mountBoard = async (props: { withCorner?: boolean } = {}): Promise<
     app.use(PrimeVue);
     app.mount(el);
     await waitFor(() => expect(cardsIn(el).length > 0).toBe(useAgents().fleet.value.length > 0));
+    await waitFor(() => expect(covered.value).toBe(false));
+    // The frame after, from which a card that arrives is news.
+    await new Promise((resolve) => requestAnimationFrame(resolve));
     await dealt(el);
     return el;
 };
 
-/** Cards are drawn over a few frames (boardOpening.ts, laneFill.ts): waits until none is left to draw. */
+/** A long lane is drawn over a few frames (laneFill.ts): waits until none is left to draw. */
 export const dealt = async (board: HTMLElement): Promise<void> => {
     await settle();
     await waitFor(() => expect(board.querySelector(`[data-lane-rest]`)).toBeNull());

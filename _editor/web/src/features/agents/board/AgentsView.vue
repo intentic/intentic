@@ -83,7 +83,7 @@ import { sessionMark } from "../../../models/agent-status/ownership";
 import { isSealed } from "../../../models/agent-status/sealView";
 import { cardKey } from "../../../models/fleet/board/childFold";
 import { barPin, GRID_INSET, GRID_PAD, HEADER_PAD, LANE_GLYPH, LANE_HEAD, LANE_INSET, useBoardGrid, useSteadyColumns } from "./view/boardGrid";
-import { useBoardCards } from "./view/boardOpening";
+import { BOARD_COVER, useBoardCards } from "./view/boardOpening";
 import { cardComings, useAnswering } from "./view/cardComings";
 import { useCornerFit } from "./view/cornerFit";
 import { scrollersIn, useLaneBoxes, usePageFade } from "./view/laneBox";
@@ -91,8 +91,7 @@ import { useCardMenu } from "./view/cardMenu";
 import { useFamilyArchive } from "./view/familyArchive";
 import { useCardFocus, useCardRing } from "./view/cardSelection";
 import { useBoardSearch } from "./view/boardSearch";
-import { useRowReveal } from "@intentic/ui/motion";
-import { laneOrder, useFlickerReport, useLaneMotion } from "./view/laneMotion";
+import { useFlickerReport, useLaneMotion } from "./view/laneMotion";
 import { useT } from "@intentic/ui/i18n";
 import { useSkin } from "../../../skins/useSkin";
 import { useWallpaper } from "../../../skins/useWallpaper";
@@ -150,7 +149,7 @@ const roster = useSubagentRoster();
 // Switched to a sandbox whose roster this browser neither heard nor remembers: the lanes would hold its drafts alone
 // until the stream answers, so they hold placeholders instead. Not while it refuses outright, which no wait answers,
 // nor in the archive, which is its own read.
-const { connection } = useSandbox();
+const { connection, activeSandboxId } = useSandbox();
 const waiting = computed(() => !agents.rosterKnown.value && connection.value.phase !== `blocked` && !view.value.archive);
 const boardEl = ref<HTMLElement | undefined>(undefined);
 const anchored = computed(() => withCorner);
@@ -170,12 +169,15 @@ const restoreFound = (agent: FleetAgent): void => {
 // transcript on screen, one of Active's groups folded. A render that moves any of it is one the lanes' motion measures across.
 const folds = (): string => `${highlightId.value}|${chatStrip.value.panes.join(`,`)}|${subagentShown.value?.id}|${lanes.activeFolded.value}`;
 const { setCardEl, isMovingLane, revealCard, elementOf } = useLaneMotion({ lanes: boardLanes, filtering, drag, folds });
-// The lanes first, then their cards a few to a frame (boardOpening.ts), and of a long lane those in sight first, begun again
-// for every word the board is asked (laneFill.ts).
+// The board is put together under a cover and shown whole (boardOpening.ts, BoardCover.vue); of a long lane the cards in sight
+// are drawn first, begun again for every word the board is asked (laneFill.ts).
 const asked = computed(() => (filtering.value ? `${matchCase.value ? `Aa` : ``}/${needle.value}` : ``));
+const covered = inject(BOARD_COVER, () => ref(true), true);
 const { opening, fills, reveal } = useBoardCards({
     groupsFor: lanes.groupsFor,
     waiting,
+    sandbox: activeSandboxId,
+    covered,
     board: boardEl,
     view,
     words: asked,
@@ -186,7 +188,9 @@ const { opening, fills, reveal } = useBoardCards({
     cut: () => withCorner && !narrow.value && !view.value.all && !view.value.archive,
     reveal: revealCard,
 });
-const comings = cardComings(useAnswering(asked));
+const answering = useAnswering(asked);
+// Nor under the cover, where nobody sees one sandbox's cards make way for another's.
+const comings = cardComings(() => covered.value || answering());
 const focus = useCardFocus({
     ring,
     lanes,
@@ -400,19 +404,6 @@ useFlickerReport(() => ({ layout: `${laneGrid.value} fit=${fit.value} corner=${c
 
 // Being here is what the getting-started board moment asks for: once the reader has seen the board, it stops pointing.
 onMounted(() => markHinted(`board`, `visited`));
-
-// THE BOARD OPENS ROW BY ROW (@intentic/ui/motion, reveal.ts): the lanes and their headings are there at once, and the
-// cards in them arrive in reading order, row one of every lane together, then row two, so the board is seen filling
-// the way it is read and the opening lasts as long as the longest lane, capped, never as long as every card. Stacked
-// on a narrow screen, the lanes are one column read top to bottom, so the whole board is one column here too. Rows are
-// what a lane holds (`data-reveal`): held wakes, runs and agent cards with their trays.
-//
-// A CARD ARRIVING after that scale-fades into its lane (cardComings.ts): a new agent, and never a query's matches.
-// Each card sits in its own <Transition>, which only plays an entrance with `appear`, so `appear` turns on once the
-// opening has played (`boardDrawn`); before then a card is part of the opening, not news.
-const boardRows = (): string =>
-    [laneOrder(boardLanes.value), LANES.value.map((lane) => runsFor(lane.key).map((run) => run.runId)), held.value.map((entry) => entry.id)].join(`#`);
-const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows()}#${opening.key()}`, more: opening.opening });
 </script>
 <!-- `relative` positions what the board holds outside its scroller only (the scroller is its own containing block); the fixed drag ghost and the app's notification lane need no containing block here. -->
 <!-- `overflow-x-clip`: nothing the board holds outside its scroller (the header row, what is positioned against this box)
@@ -510,10 +501,9 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     v-for="lane in drawnLanes"
                     :key="lane.key"
                     :data-lane="lane.key"
-                    :data-reveal-column="narrow ? undefined : ``"
                     :data-drop="lane.key === 'finished' && view.archive ? undefined : lane.key"
                     class="flex min-w-0 flex-col rounded-xl transition-colors"
-                    :class="[!dragging && !narrow ? 'min-h-0' : '', placeOf(lane.key), above(lane.key).every(opening.isWhole) ? '' : 'invisible', laneDropClass(lane.key), cornered && lane.key === 'finished' ? 'sticky self-start' : '']"
+                    :class="[!dragging && !narrow ? 'min-h-0' : '', placeOf(lane.key), laneDropClass(lane.key), cornered && lane.key === 'finished' ? 'sticky self-start' : '']"
                     :style="lane.key === 'finished' ? cornerLane : undefined"
                 >
                     <!-- Finished's header doubles as the archive's window, swapping its label and growing a way back; on a stacked board pinned while it scrolls, unless a wallpaper shows through. -->
@@ -549,7 +539,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                             <FinishedLaneActions
                                 :view="view"
                                 :filtering="filtering"
-                                :tailed="!waiting && opening.isWhole(`finished`) && tailed"
+                                :tailed="!waiting && tailed"
                                 :earlier="earlier"
                                 :archive-size="archiveSize"
                                 :pulsing="pulsing"
@@ -572,7 +562,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         <HeldWakeCard
                             v-for="entry in held"
                             :key="entry.id"
-                            data-reveal
+                            data-fit-unit
                             :entry="entry"
                             :dense="narrow"
                             :fit="fit"
@@ -587,7 +577,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         <WorkflowRunCard
                             v-for="run in runsFor(lane.key)"
                             :key="run.runId"
-                            data-reveal data-fit-unit
+                            data-fit-unit
                             :run="run"
                             :dense="narrow"
                             :fit="fit"
@@ -639,11 +629,11 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                             <LaneCards
                                 v-slot="{ card, card: { agent } }"
                                 :cards="(group.headed ? group.shown : fills[lane.key].drawn(group.shown)).map(cardIn(lane.key, group))"
-                                :appear="boardDrawn && !fills[lane.key].filling.value"
+                                :appear="opening.opened.value && !fills[lane.key].filling.value"
                                 :comings="comings"
                             >
                                 <!-- A card and the children riding under it (ChildRows), one unit to the lane: they arrive, leave, space and slide as one (laneMotion). -->
-                                <div class="flex flex-col" :class="card.sheet ? `sheet-row` : ``" data-fold-unit data-reveal>
+                                <div class="flex flex-col" :class="card.sheet ? `sheet-row` : ``" data-fold-unit>
                                     <!-- Swiped aside on a touch screen, the card files itself (cardSwipe.ts); its ⋯ keeps the same press. -->
                                     <SwipeRow
                                         :action="card.swipe && cardSwipeAction(card.swipe)"

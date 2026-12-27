@@ -102,13 +102,30 @@
         --wallpaper-tray: rgb(0 0 0 / 0.32);
     }
 
-    /* Under a sandbox still waking, too (`.gate-ground`, features/sandbox/gates/SandboxConnecting.vue): the same picture in
-       the same place, so when the gate lifts only the cards come in. */
+    /* KEPT DRAWN for as long as it is worn, in one pixel under the whole app. The browser paints without a large picture it
+       has not drawn before and puts it in once decoded, so the first board of a session opened on the bare ground for some
+       frames; and it drops a picture no element shows, so a board come back to after a while fetched it again. Loading or
+       decoding it from script cures neither. */
+    [data-wallpaper] body::before {
+        content: "";
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        z-index: -1;
+        width: 1px;
+        height: 1px;
+        background: var(--wallpaper-art) center / cover no-repeat fixed, var(--dusk-lit, none) center / cover no-repeat fixed;
+        pointer-events: none;
+    }
+
+    /* Under a sandbox still waking, too (`.gate-ground`, features/sandbox/gates/SandboxConnecting.vue), and on the cover a
+       board is put together behind (`.board-cover`, features/agents/board/BoardCover.vue): the same picture in the same
+       place, so when either lifts only the cards come in. */
     /* The picture's ground stays under the art (and the canvas colour under that), so the frame before the picture
        decodes already reads as it. The picture is pinned to the window (`fixed`), not to the board: sized against the board, opening the bottom pane
        or a side panel rescaled and re-cropped the whole picture. The scrim's two layers stay on the board's own box,
        since they frame its header row and edges. */
-    [data-wallpaper] :is(.agents-board, .gate-ground, .home-room) {
+    [data-wallpaper] :is(.agents-board, .board-cover, .gate-ground, .home-room) {
         background-color: var(--color-canvas);
         background-image:
             var(--wallpaper-scrim), linear-gradient(var(--wallpaper-veil), var(--wallpaper-veil)), var(--wallpaper-art),
