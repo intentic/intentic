@@ -13,16 +13,18 @@ import type { AgentStanding } from "../../../../../models/agent-status/agentStat
 import { advertisedLoops } from "../../../../../models/providers/offeredLoops";
 import { setDaemonRoutes } from "../../../../../client/sandbox/useDaemonRoutes";
 import { noteHarnessAccountsRead } from "../../../../../models/providers/computer/computerHarnesses";
-import { nativeReady, perProvider } from "../../../../../models/providers/providerCatalog";
-import { providerAccounts, translatorAccounts, providerRefusals } from "../../../../../models/providers/providerAccounts";
+import { endpointsLoaded, nativeReady, perProvider } from "../../../../../models/providers/providerCatalog";
+import { accountsLoaded, providerAccounts, translatorAccounts, providerRefusals } from "../../../../../models/providers/providerAccounts";
 import { inputHistoryFor } from "../../../drafts/inputHistory";
-import type { PendingAttachment } from "../../../drafts/useChatAttachments";
+import { type PendingAttachment, stagedFiles } from "../../../drafts/useChatAttachments";
 import { Conversation } from "../../../../../models/conversations/session/conversation";
 import type { OpeningRead } from "../../../../../models/conversations/session/unsent/takeBack";
 import type { ChatMessage } from "../../../../../models/conversations/transcript/transcript";
 import { conversationView } from "../../../../../models/conversations/panel/useChat-view";
 import { inSetup } from "../../../../../testing/inSetup";
 import { runningTurn } from "../../../../../testing/runningTurn";
+import { sandboxIs } from "../../../../../testing/sandboxAnswering";
+import { awayAt } from "../../../../../client/sandbox/wake/sandboxAway";
 import type { SendIntent } from "../../../composer/composerIntent";
 import { useComposerSend } from "../composerSend";
 
@@ -49,7 +51,9 @@ const composerOf = (spentReopensAt?: number) => {
     const chat = new Conversation(`c1`);
     const card = shallowRef<Card>();
     const steers = ref<boolean>();
-    const live = conversationView(computed(() => chat), () => card.value, () => Promise.resolve());
+    // The chat on screen, which the reader may move the pane off.
+    const shown = shallowRef(chat);
+    const live = conversationView(computed(() => shown.value), () => card.value, () => Promise.resolve());
     const view = { ...live, steerable: computed(() => steers.value ?? live.steerable.value) };
     // Every door of the turn a press can go through; what each does is its own suite's.
     const doors = {
@@ -60,18 +64,20 @@ const composerOf = (spentReopensAt?: number) => {
         resume: jest.spyOn(chat.turn, `resume`).mockResolvedValue(undefined),
         reply: jest.spyOn(chat.requests, `reply`).mockResolvedValue(true),
         submitEdit: jest.spyOn(chat.transcript, `submitEdit`).mockResolvedValue(true),
-        armLimitResend: jest.fn(() => Promise.resolve()),
+        armLimitResend: jest.fn((_chat: Conversation) => Promise.resolve()),
     };
     const told = jest.spyOn(chat.selection.teller, `tell`).mockImplementation(() => undefined);
     const host = {
         view,
         voiceAgent: ref(false),
-        staging: { snapshot: () => view.attachments.value.map(({ name, path }) => ({ name, path })) },
         editorContext: { include: ref(true), forSend: () => undefined },
-        runThrough: { clearFailures: jest.fn(), claimSend: jest.fn(() => false) },
-        route: { beforeSend: jest.fn<(text: string, editorContext: boolean) => OpeningRead | undefined>(() => undefined) },
+        runThrough: { armed: computed(() => false), clearFailures: jest.fn(), claimSend: jest.fn(() => false) },
+        route: {
+            beforeSend: jest.fn<(chat: Conversation, text: string, editorContext: boolean) => OpeningRead | undefined>(() => undefined),
+            reads: jest.fn(() => false),
+        },
         history: shallowRef(inputHistoryFor(`sb-send`)),
-        reachable: ref(true),
+        away: computed(() => awayAt(shown.value.box.value)),
         canDrive: ref(true),
         mobile: ref(false),
         words: computed(() => ({ provider: `Claude`, editDropped: 0 })),
@@ -91,12 +97,12 @@ const composerOf = (spentReopensAt?: number) => {
         Object.values(doors).forEach((door) => door.mockClear());
         return Object.fromEntries(calls);
     };
-    const box = (): unknown[] => [chat.draft.value, host.staging.snapshot()];
+    const box = (): unknown[] => [chat.draft.value, stagedFiles(chat.attachments.value)];
     const editing = (): void => {
         chat.transcript.adopt([{ id: 1, role: `user`, text: `original`, rewindIndex: 0 }, { id: 2, role: `assistant`, text: `answer` }]);
         chat.transcript.beginEdit(chat.transcript.messages.value[0]!);
     };
-    return { chat, view, card, steers, host, doors, told, send, went, box, editing };
+    return { chat, shown, view, card, steers, host, doors, told, send, went, box, editing };
 };
 
 afterEach(() => {
@@ -104,6 +110,7 @@ afterEach(() => {
     unmount = undefined;
     inputHistoryFor(`sb-send`).reset();
     advertisedLoops.value = undefined;
+    sandboxIs(`idle`);
     resetSandboxScope();
 });
 
@@ -148,22 +155,23 @@ describe(`a message`, () => {
     });
 
     // A key or the voice pause can reach the composer where no box is drawn.
-    it(`stays in the box where it cannot go: out of reach, a reader who cannot drive, a claimed press, no model`, () => {
+    it(`stays in the box where it cannot go: a reader who cannot drive, a claimed press, no model`, () => {
         const { chat, host, send, went, box } = composerOf();
         chat.draft.value = `ship it`;
         const pressesNothing = (): void => {
             send.submit();
             expect([went(), ...box()]).toEqual([{}, `ship it`, []]);
         };
-        host.reachable.value = false;
-        pressesNothing();
-        host.reachable.value = true;
         host.canDrive.value = false;
         pressesNothing();
         host.canDrive.value = true;
         host.runThrough.claimSend.mockReturnValueOnce(true);
         pressesNothing();
+        // Accounts nobody has read yet are no evidence of a missing one; read and found empty, they are.
         providerAccounts.value = { ...providerAccounts.value, claude: [] };
+        expect(send.canSend.value).toBe(true);
+        accountsLoaded.value = true;
+        endpointsLoaded.value = true;
         expect(send.canSend.value).toBe(false);
         pressesNothing();
         expect(host.nudgeConnect).toHaveBeenCalledTimes(1);
@@ -284,7 +292,7 @@ describe(`a spent account with a reopen ahead`, () => {
         chat.draft.value = `ship it`;
         expect(send.scheduledLabel.value).toBe(`30m`);
         send.submit();
-        expect(went()).toEqual({ armLimitResend: [[]], schedule: [[`ship it`, booking(reopens), [], undefined]] });
+        expect(went()).toEqual({ armLimitResend: [[chat]], schedule: [[`ship it`, booking(reopens), [], undefined]] });
         expect(box()).toEqual([``, []]);
         expect(told).not.toHaveBeenCalled();
 
@@ -309,7 +317,7 @@ describe(`a spent account with a reopen ahead`, () => {
         chat.recordedEnding.value = { reason: `limit`, readyAt: Date.now() + 60_000, held: { ran: true } };
         expect(send.continueKeyHint.value).toBe(`Enter to send again in 30m`);
         send.submit();
-        expect(went()).toEqual({ armLimitResend: [[]] });
+        expect(went()).toEqual({ armLimitResend: [[chat]] });
         host.limitArmed.value = true;
         expect([send.canSend.value, send.continueKeyHint.value]).toEqual([false, undefined]);
     });
@@ -321,7 +329,7 @@ describe(`a spent account with a reopen ahead`, () => {
         const { chat, send, went } = composerOf(reopens);
         chat.recordedEnding.value = { reason: `stopped`, held: { ran: true } };
         send.submit();
-        expect(went()).toEqual({ armLimitResend: [[]], scheduleContinue: [[booking(reopens)]] });
+        expect(went()).toEqual({ armLimitResend: [[chat]], scheduleContinue: [[booking(reopens)]] });
         send.submit({ now: true });
         expect(Object.keys(went())).toEqual([`continueTurn`]);
     });
@@ -335,7 +343,7 @@ describe(`a spent account with a reopen ahead`, () => {
         chat.queue.value = { items: [report], revision: 1 };
         expect(send.continueStrip.value).toBe(true);
         send.submit();
-        expect(went()).toEqual({ armLimitResend: [[]] });
+        expect(went()).toEqual({ armLimitResend: [[chat]] });
 
         chat.queue.value = { items: [report, { id: `m1`, text: `and the docs`, voice: `person`, queuedAt: 2, revision: 1 }], revision: 2 };
         expect(send.continueStrip.value).toBe(false);
@@ -352,7 +360,7 @@ describe(`a spent account with a reopen ahead`, () => {
             send.submit(options);
             return went();
         };
-        expect(press()).toEqual({ armLimitResend: [[]], submitEdit: [[`replacement`, [], undefined, booking(at)]] });
+        expect(press()).toEqual({ armLimitResend: [[chat]], submitEdit: [[`replacement`, [], undefined, booking(at)]] });
         chat.sendLater.value = { kind: `at`, at: at * 1_000 + 60_000 };
         expect(press()).toEqual({ submitEdit: [[`replacement`, [], undefined, { sendAt: at * 1_000 + 60_000 }]] });
         expect(chat.sendLater.value).toBeUndefined();
@@ -580,5 +588,155 @@ describe(`availability through the real selection`, () => {
         chat.draft.value = `replacement`;
         send.submit();
         expect(went()).toEqual({ submitEdit: [[`replacement`, [], undefined, undefined]] });
+    });
+});
+
+// The sandbox does not answer: busy, restarting, asleep. No press is refused for it (2026-12-27).
+describe(`while the sandbox is away`, () => {
+    const answers = async (): Promise<void> => {
+        sandboxIs(`online`);
+        await nextTick();
+    };
+    const QUESTION: ChatMessage = {
+        id: 1,
+        role: `assistant`,
+        text: ``,
+        question: { requestId: `q1`, status: `pending`, questions: [{ question: `Which?`, header: `Pick`, multiSelect: false, options: [{ label: `A`, description: `a` }] }] },
+    };
+    const PLAN: ChatMessage = { id: 1, role: `assistant`, text: ``, plan: { requestId: `p1`, status: `pending`, text: `the plan` } };
+    const raise = (chat: Conversation, card: ChatMessage): void => {
+        chat.transcript.adopt([card]);
+        runningTurn(chat.turn);
+    };
+
+    it(`takes a message at the press, now or for later, with a booking and files that are up`, () => {
+        const { chat, send, went, box } = composerOf();
+        sandboxIs(`away`);
+        chat.draft.value = `ship it`;
+        chat.attachments.value = [CHIP];
+        expect([send.canSend.value, send.sendHint.value]).toEqual([true, expect.objectContaining({ note: `Goes when the sandbox answers` })]);
+        send.submit();
+        expect([went(), ...box()]).toEqual([{ say: [[`ship it`, [SENT_CHIP], undefined]] }, ``, []]);
+
+        const at = Date.now() + 3 * HOUR;
+        chat.sendLater.value = { kind: `at`, at };
+        chat.draft.value = `tag it`;
+        send.submit();
+        expect([Object.keys(went()), ...box(), send.held.value]).toEqual([[`schedule`], ``, [], false]);
+    });
+
+    // Each acts on something only the sandbox has, so the words stay in the box, where a reload keeps them.
+    it.each<[string, (at: ReturnType<typeof composerOf>) => void, Record<string, unknown>]>([
+        [`an answer to the question above`, ({ chat }) => raise(chat, QUESTION), { reply: [[`q1`, { kind: `question`, answers: { "Which?": [`neither`] } }]] }],
+        [`notes on the plan above`, ({ chat }) => raise(chat, PLAN), { reply: [[`p1`, { kind: `plan`, approve: false, feedback: `neither` }]] }],
+        [`an armed edit`, ({ editing }) => editing(), { submitEdit: [[`neither`, [], undefined, undefined]] }],
+        [`an opening message a model reads first`, ({ host }) => void host.route.reads.mockReturnValue(true), { say: [[`neither`, [], undefined]] }],
+    ])(`holds %s with its words in the box, and sends it once the sandbox answers`, async (_name, arrange, sent) => {
+        const at = composerOf();
+        arrange(at);
+        const { chat, host, send, went, box } = at;
+        sandboxIs(`away`);
+        chat.draft.value = `neither`;
+        send.submit();
+        expect([went(), ...box(), send.held.value]).toEqual([{}, `neither`, [], true]);
+        // Pressed again it is still one press.
+        send.submit();
+        await answers();
+        expect([went(), ...box(), send.held.value]).toEqual([sent, ``, [], false]);
+        // The reader may be typing elsewhere by then.
+        expect(host.refocus).not.toHaveBeenCalled();
+    });
+
+    it(`holds a send for a file that cannot go up yet, and drops it when that file fails`, async () => {
+        const { chat, send, went, box } = composerOf();
+        sandboxIs(`away`);
+        const staged = (): PendingAttachment => {
+            chat.draft.value = `see this`;
+            chat.attachments.value = [{ ...CHIP, status: `uploading` }];
+            return chat.attachments.value[0]!;
+        };
+        const file = staged();
+        send.submit();
+        await answers();
+        expect([went(), send.held.value, send.refusal.value]).toEqual([{}, true, undefined]);
+        file.status = `done`;
+        await nextTick();
+        expect(went()).toEqual({ say: [[`see this`, [SENT_CHIP], undefined]] });
+
+        sandboxIs(`away`);
+        const lost = staged();
+        send.submit();
+        lost.status = `failed`;
+        await answers();
+        expect([went(), send.held.value, box()[0]]).toEqual([{}, false, `see this`]);
+    });
+
+    it(`holds a Continue as it was pressed, and says so as a press under way`, async () => {
+        const { chat, send, went } = composerOf();
+        chat.recordedEnding.value = { reason: `stopped`, held: { ran: true } };
+        sandboxIs(`away`);
+        expect(send.pickUpPressable.value).toBe(true);
+        send.submit();
+        expect([went(), send.held.value, send.pickUpPressable.value]).toEqual([{}, true, false]);
+        await answers();
+        expect(went()).toEqual({ continueTurn: [[{}, { pickUp: { reason: `stopped`, held: { ran: true } }, offer: undefined }]] });
+    });
+
+    // The person is no longer looking at what they pressed.
+    it.each<[string, (at: ReturnType<typeof composerOf>) => void]>([
+        [`the words change`, ({ chat }) => void (chat.draft.value = `neither, wait`)],
+        [`a file is added`, ({ chat }) => void (chat.attachments.value = [CHIP])],
+        [`it is cancelled`, ({ send }) => send.dropHeld()],
+    ])(`lets a held press go unmade when %s`, async (_name, change) => {
+        const at = composerOf();
+        raise(at.chat, QUESTION);
+        sandboxIs(`away`);
+        at.chat.draft.value = `neither`;
+        at.send.submit();
+        change(at);
+        expect(at.send.held.value).toBe(false);
+        await answers();
+        expect(at.went()).toEqual({});
+        expect(at.chat.draft.value).toMatch(/^neither/u);
+    });
+
+    it(`sends a held press for the chat it was made in, after the pane moved to another, whose box it leaves alone`, async () => {
+        const { chat, shown, send, went, box } = composerOf();
+        raise(chat, QUESTION);
+        sandboxIs(`away`);
+        chat.draft.value = `neither`;
+        send.submit();
+        shown.value = new Conversation(`c2`);
+        shown.value.draft.value = `something else`;
+        await nextTick();
+        expect(send.held.value).toBe(false);
+        await answers();
+        expect([went(), ...box(), shown.value.draft.value]).toEqual([
+            { reply: [[`q1`, { kind: `question`, answers: { "Which?": [`neither`] } }]] },
+            ``,
+            [],
+            `something else`,
+        ]);
+    });
+
+    it(`keeps the words of an answer whose card was answered elsewhere meanwhile`, async () => {
+        const { chat, send, went, box } = composerOf();
+        raise(chat, QUESTION);
+        sandboxIs(`away`);
+        chat.draft.value = `neither`;
+        send.submit();
+        chat.transcript.adopt([{ id: 1, role: `assistant`, text: `Going with A.` }]);
+        await answers();
+        expect([went(), ...box()]).toEqual([{}, `neither`, []]);
+    });
+
+    // An empty Enter after the send reads as "send it", never as a Continue of the turn those words come after.
+    it(`offers no Continue beside words that wait to go`, () => {
+        const { chat, send } = composerOf();
+        chat.recordedEnding.value = { reason: `stopped`, held: { ran: true } };
+        expect(send.continueStrip.value).toBe(true);
+        chat.turn.outbox.entries.value = [{ messageId: `m1`, text: `ship it`, attachments: [], body: { prompt: `ship it`, isolated: true }, sentAt: 1 }];
+        expect(send.continueStrip.value).toBe(false);
+        chat.turn.outbox.entries.value = [];
     });
 });

@@ -12,6 +12,7 @@ import { reopenBooking, type TurnBooking } from "../conversations/drafts/sendLat
 import { markDraft } from "../conversations/drafts/composerDrafts";
 import { useChat } from "../conversations/run/useChat";
 import { startingMode } from "../conversations/run/turnDefaults";
+import { chipOf } from "../conversations/session/queueCalls";
 import { planFixAttempt } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { type AgentFix, fixBase, fixNudge, fixPrompt } from "../fixes/agentFix";
 import { transcriptShown } from "../conversations/run/useChat-sessions";
@@ -23,6 +24,7 @@ import { ensureProjectRole, projectRoleId } from "../sandbox/roles/projectRole";
 import { useVocabulary } from "../../workbench/views/vocabulary";
 import { otherBoxes, refreshAcross } from "../sandbox/live/fleetAcross";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
+import { aimedFromHere, awayAt, whenAnswering } from "../../client/sandbox/wake/sandboxAway";
 import { agentBlockers, blockersOf, resolvePrompt, userBlockers } from "../conversations/review/conflictResolution";
 import { type AgentStanding, awaitingUser, turnInFlight } from "../agent-status/agentStatus-standing";
 import type { FleetAgent } from "./useAgents-fleet";
@@ -96,7 +98,7 @@ export const startAgent = (
     // wearing the project's own (projectRole.ts), which fences it to the project rather than only starting it
     // there. A named role is the caller's choice and stands.
     const project = opening?.box === undefined ? projectScope.value : undefined;
-    const fitted = actsAs === undefined && project !== undefined ? ensureProjectRole(project) : undefined;
+    const fitted = actsAs === undefined && project !== undefined ? () => ensureProjectRole(project) : undefined;
     conversation.selection.apply({
         kind: `set`,
         picks: { actsAs: actsAs ?? (project === undefined ? undefined : projectRoleId(project)), startIn: project },
@@ -118,13 +120,31 @@ export const startAgent = (
     }
     // The card exists before the first prompt goes, or the daemon would answer an unknown role with an ordinary
     // chat; a daemon that refuses the card leaves the conversation unpinned rather than pinned to nothing.
-    void fitted
-        .catch((error: unknown) => {
+    const open = async (send: () => void): Promise<void> => {
+        await fitted().catch((error: unknown) => {
             // The turn still goes, unfenced: the one trace of why is this line.
             console.warn(`startAgent: project role for ${project} was refused; the conversation runs unfenced`, error);
             conversation.selection.apply({ kind: `set`, picks: { actsAs: undefined } });
-        })
-        .then(() => (prompt === undefined ? undefined : summonTurn(conversation, prompt, opening?.files, openingBooking(conversation), opening?.caret)));
+        });
+        send();
+    };
+    if (prompt === undefined) {
+        const box = aimedFromHere(undefined);
+        // Not once the browser is on another sandbox: the project, and the card for it, are this one's.
+        void whenAnswering(box).then(() => (box() === undefined ? open(() => undefined) : undefined));
+    } else if (awayAt(undefined)) {
+        // Nothing can make the card yet, so the words wait in the new agent's own box, where they are seen and a reload keeps them.
+        conversation.draft.value = prompt;
+        conversation.attachments.value = (opening?.files ?? []).map(chipOf);
+        conversation.held.hold(() => {
+            conversation.draft.value = ``;
+            conversation.attachments.value = [];
+            const booking = openingBooking(conversation);
+            void open(() => void (booking === undefined ? conversation.turn.say(prompt, opening?.files) : conversation.turn.schedule(prompt, booking, opening?.files)));
+        });
+    } else {
+        void open(() => summonTurn(conversation, prompt, opening?.files, openingBooking(conversation), opening?.caret));
+    }
     return conversation.conversationId;
 };
 
@@ -504,7 +524,8 @@ const shownRun = (id: string, at: AgentReach): string | undefined => cardAt(id, 
 // through the strip (TabFacts.ending), so the board and the chat are drawn from one press whichever was pressed. The tab
 // is matched on (id, box), since an id repeats across boxes. Otherwise the daemon is told, under a claim: the press names
 // the run its card shows, so it cannot cancel a turn that started after it; `live` is for a caller setting the
-// conversation aside whichever turn it is on.
+// conversation aside whichever turn it is on. A Stop pressed on a sandbox that is away is asked once it answers, and of that
+// sandbox, whichever one the browser points at by then.
 export const stopAgent = (id: string, at: AgentReach = undefined, options: { readonly live?: true } = {}): Promise<void> => {
     const tab = useChat().conversations.value.find((candidate) => candidate.conversationId === id && candidate.box.value === at);
     if (tab !== undefined && tab.turn.streaming.value && options.live === undefined) {
@@ -512,8 +533,16 @@ export const stopAgent = (id: string, at: AgentReach = undefined, options: { rea
         return Promise.resolve();
     }
     return underClaim(id, at, `stop`, async () => {
-        const run = options.live === undefined ? shownRun(id, at) : undefined;
-        await sandboxRpc.agent.stop(run === undefined ? { conversationId: id, live: true } : { conversationId: id, run }, { context: { at } });
+        if (options.live === true) {
+            await sandboxRpc.agent.stop({ conversationId: id, live: true }, { context: { at } });
+            return;
+        }
+        const run = shownRun(id, at);
+        const box = aimedFromHere(at);
+        if (awayAt(at)) {
+            await whenAnswering(box);
+        }
+        await sandboxRpc.agent.stop(run === undefined ? { conversationId: id, live: true } : { conversationId: id, run }, { context: { at: box() } });
     });
 };
 

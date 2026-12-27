@@ -13,6 +13,7 @@ import type { BranchLink, ForkLink, FreshLink, SessionRef } from "../run/turnReq
 import { startsIsolated } from "../run/turnDefaults";
 import { CardReplies } from "./cardReplies";
 import { ComposerSelection } from "./composerSelection";
+import { HeldPress } from "./heldPress";
 import { TranscriptView } from "./transcriptView";
 import { TurnClient } from "./turnClient";
 import { endingStanding } from "./runPhase";
@@ -20,7 +21,8 @@ import { applyTurnEntry } from "./turnFacts";
 
 // One chat conversation, self-contained so several run at once: what it is (identity, placement, the tab's own facts)
 // and the units that do its work — `transcript` (rows, pages, fork/rewind/edit), `selection` (the next turn's picks),
-// `turn` (sending, streaming, the queue's doors, stop), `requests` (answering a card), `failures` (what a failed turn does).
+// `turn` (sending, streaming, the queue's doors, stop), `requests` (answering a card), `held` (a press waiting for the
+// sandbox), `failures` (what a failed turn does).
 // It is their composition and nothing else: every behaviour is one unit's, reached through it.
 
 // What a conversation is doing right now, surfaced as the tab's status icon.
@@ -162,6 +164,7 @@ export class Conversation {
     readonly turn: TurnClient;
     readonly failures: TurnFailures;
     readonly requests: CardReplies;
+    readonly held: HeldPress;
 
     // Words this window holds and nothing else does (a draft, an attachment, words waiting to send; never the daemon's
     // queue); guards a tab from closing. A watcher keeps it, not a computed, so a keystroke wakes none of the strip, fleet and cards that read it.
@@ -192,6 +195,7 @@ export class Conversation {
         this.selection = new ComposerSelection(this);
         this.failures = new TurnFailures(this);
         this.requests = new CardReplies(this);
+        this.held = new HeldPress(this);
         // Detached: the conversation outlives whichever component made it, and the watchers are reachable only through it.
         effectScope(true).run(() => {
             watch(

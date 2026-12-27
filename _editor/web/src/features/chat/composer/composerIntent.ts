@@ -74,6 +74,8 @@ export interface ComposerSituation {
      * button reads as a time and not as "now"; the held bubble's own Send now does.
      */
     readonly queueScheduled?: boolean;
+    /** Words this window sent that wait for the sandbox to answer (turnOutbox.ts): they are the turn that comes next. */
+    readonly waitingToSend?: boolean;
     /** There is an account to send with. */
     readonly connected: boolean;
     /** The reader picked when the next message goes, a time or another agent's land (sendLater.ts), and may book it. */
@@ -363,6 +365,7 @@ export const continueVisible = (situation: ComposerSituation): boolean =>
     situation.pickUp !== undefined &&
     !situation.staged &&
     situation.queued === 0 &&
+    situation.waitingToSend !== true &&
     !situation.pendingPlan &&
     situation.pendingAsk !== true &&
     situation.connected;

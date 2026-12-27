@@ -10,6 +10,7 @@ import { awaitingUser, turnInFlight, unregistered } from "../../agent-status/age
 import { type ChatCard, chatOf, continueNamed } from "../../agent-status/chatOf";
 import { clockOffset } from "../../agent-status/sandboxClock";
 import { localFace } from "../../../app/environments/local";
+import { awayAt } from "../../../client/sandbox/wake/sandboxAway";
 import { reloadOnHotUpdate } from "../../../app/hotReload";
 import { Conversation } from "../session/conversation";
 import { seedFork } from "../session/forkSeed";
@@ -21,7 +22,7 @@ import { type ContinueOptions, type PickUp, pickUpOfChat, type PressedOn } from 
 import { wayOutOf } from "../endings/wayOut";
 import type { ForkLink } from "../run/turnRequest";
 import { reopensAtOf } from "@intentic/sandbox-contract/models/plan-pools";
-import { providerReadyOn } from "../../providers/access";
+import { maySendOn } from "../../providers/access";
 import { type ChatAttachment, type ChatMessage, continuationFor, newestPermission } from "../transcript/transcript";
 import { newestOf } from "../transcript/transcriptScan";
 import { endingOfTab } from "../tabs/tabFacts";
@@ -31,7 +32,6 @@ import { accountsOf } from "../accounts/useChat-accounts";
 import { track } from "../../../app/analytics";
 import { waitKindOf } from "./pendingAsks";
 import { bookedGroups, holdOfQueue, unbookedOf, withoutMessage } from "../drafts/bookings";
-import type { TurnBooking } from "../drafts/sendLater";
 import { type PromptAuthor, severalPeopleIn } from "../transcript/promptAuthor";
 import { useAuth } from "../../../client/auth/useAuth";
 
@@ -127,8 +127,17 @@ const liveView = (conversation: ComputedRef<Conversation>, cardOf: CardOf | unde
     const pressed = (): PressedOn => ({ pickUp: pickUp.value, offer: continueNamed(card.value) });
     return {
         pickUp,
-        // The presses that go on from it. None sends a message, so none counts as one.
-        continueTurn: (options: ContinueOptions = {}): Promise<void> => conversation.value.turn.continueTurn(options, pressed()),
+        // The presses that go on from it. None sends a message, so none counts as one. A Continue goes on from something only
+        // the sandbox has, so one pressed while it is away is held (heldPress.ts), naming what it was pressed on.
+        continueTurn: (options: ContinueOptions = {}): Promise<void> => {
+            const { box, held, turn } = conversation.value;
+            const from = pressed();
+            if (awayAt(box.value)) {
+                held.hold(() => void turn.continueTurn(options, from));
+                return Promise.resolve();
+            }
+            return turn.continueTurn(options, from);
+        },
         continueOn: (account: string, carry: boolean, handoff?: HandoffMode): Promise<boolean> =>
             conversation.value.turn.continueOn(pressed(), account, carry, handoff),
         // How a spent allowance's held turn continues once sent again: the card's hand-off pick (handoffChoice.ts).
@@ -232,6 +241,13 @@ const modeOf = (conversation: ComputedRef<Conversation>, cardOf: CardOf | undefi
             }
         },
     });
+};
+
+/** The one send path for a person's message, whatever the chat is doing (TurnClient.say). */
+export const sendIn = (chat: Conversation, prompt: string, staged?: readonly ChatAttachment[], editorContext?: EditorContext): Promise<void> => {
+    // Funnel milestone missed by autocapture (Enter-key sends); PostHog derives "first message" from it.
+    track(`message_sent`, { agent: chat.selection.provider.value, queued: chat.turn.streaming.value });
+    return chat.turn.say(prompt, staged, editorContext);
 };
 
 // The signed-in person, as a prompt names its author (promptAuthor.ts); undefined with nobody signed in.
@@ -340,9 +356,8 @@ export const conversationView = (conversation: ComputedRef<Conversation>, cardOf
             conversation.value.selection.apply({ kind: `set`, picks: { actsAs: value } });
         },
     }),
-    // Whether this conversation's selection can send: exactly `providerReadyOn` and nothing else, so the composer and
-    // the picker can never read this differently.
-    connected: computed(() => providerReadyOn(conversation.value.selection.provider.value, conversation.value.selection.harness.value)),
+    // Whether this conversation's selection can send, by the picker's own rule once the accounts are read.
+    connected: computed(() => maySendOn(conversation.value.selection.provider.value, conversation.value.selection.harness.value)),
     // Per-tab composer draft (text + attachments); switching tabs swaps to what was typed there.
     draft: computed<string>({
         get: () => conversation.value.draft.value,
@@ -364,18 +379,10 @@ export const conversationView = (conversation: ComputedRef<Conversation>, cardOf
         const edit = conversation.value.transcript.editing.value;
         return edit === undefined ? undefined : conversation.value.transcript.messages.value.find((message) => message.id === edit.id);
     }),
-    // A `booking` rewinds now and books the replacement for later (a picked time, a spent allowance's reopen).
-    submitEdit: (text: string, staged?: readonly ChatAttachment[], editorContext?: EditorContext, booking?: TurnBooking): Promise<boolean> => {
-        track(`message_edited`, { agent: conversation.value.selection.provider.value });
-        return conversation.value.transcript.submitEdit(text, staged, editorContext, booking);
-    },
     // The one send path regardless of state: an idle chat starts a turn, a running one takes the message mid-turn, and
     // otherwise the daemon queues it for the next.
-    send: (prompt: string, staged?: readonly ChatAttachment[], editorContext?: EditorContext): Promise<void> => {
-        // Funnel milestone missed by autocapture (Enter-key sends); PostHog derives "first message" from it.
-        track(`message_sent`, { agent: conversation.value.selection.provider.value, queued: conversation.value.turn.streaming.value });
-        return conversation.value.turn.say(prompt, staged, editorContext);
-    },
+    send: (prompt: string, staged?: readonly ChatAttachment[], editorContext?: EditorContext): Promise<void> =>
+        sendIn(conversation.value, prompt, staged, editorContext),
     // The queue's door, acting on the message as this window read it, and letting a held queue go. A person's message is
     // edited in the composer: its words are there from the press (TakeBack.unqueue), so the caret goes there with them.
     unqueue: (message: QueuedMessage): Promise<boolean> => {

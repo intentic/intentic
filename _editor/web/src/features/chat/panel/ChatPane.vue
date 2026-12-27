@@ -23,6 +23,7 @@ import { useEditorContextChip } from "../composer/useEditorContextChip";
 import { useRunThrough } from "../models/run-settings/useRunThrough";
 import { isBlocked } from "../../../client/sandbox/connection";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { awayAt } from "../../../client/sandbox/wake/sandboxAway";
 import { usePaneAttach } from "./pane/paneAttach";
 import { usePaneFocus } from "./pane/paneFocus";
 import { usePaneScroll } from "./pane/paneScroll";
@@ -291,7 +292,7 @@ watch(laterOpen, (open) => {
 });
 
 // Files staged for the next turn; bytes go to the conversation's own box and path.
-const staging = useChatAttachments({ attachments, reachable, connected, at: conversationBox });
+const staging = useChatAttachments({ attachments, connected, at: conversationBox });
 const { dragDepth } = staging;
 
 // The chip offering the file the user is looking at, only for a conversation running where that file lives.
@@ -343,12 +344,11 @@ const commands = useComposerCommands({ view: paneView, modelOpen, voiceAgent, hi
 const composerSend = commands.intercept(useComposerSend({
     view: paneView,
     voiceAgent,
-    staging,
     editorContext: { include: includeEditorContext, forSend: editorContextForSend },
     runThrough,
     route: chatRoute,
     history,
-    reachable,
+    away: computed(() => awayAt(props.conversation.box.value)),
     canDrive: computed(() => readOnly.value === undefined),
     mobile,
     words: computed(() => ({
@@ -394,6 +394,8 @@ const {
     stopLabel,
     stopHint,
     submit,
+    held,
+    dropHeld,
     continueTurn,
     approvePlan,
     keepPlanning,
@@ -449,8 +451,8 @@ const hasWays = computed(() => staged.value && (waits.value || (anyway.value && 
 // Continue for later instead (continueLater), so a paused chat can be picked up at a time of the reader's choosing.
 const sendCaret = ref<HTMLElement>();
 // The caret is a kit Button, so its template ref is the component: the menu anchors to (and hands focus back to) its element.
-const holdSendCaret = (held: Element | ComponentPublicInstance | null): void => {
-    const element = held instanceof Element ? held : held?.$el;
+const holdSendCaret = (drawn: Element | ComponentPublicInstance | null): void => {
+    const element = drawn instanceof Element ? drawn : drawn?.$el;
     sendCaret.value = element instanceof HTMLElement ? element : undefined;
 };
 // A booking replaces any press that opens or joins a turn, an armed edit included: never words placed as the agent's,
@@ -531,7 +533,6 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
     lists: { mention: mentionPopover, command: commandPopover },
     // While the agent speaks, the slot says so and how to stop it.
     voice: { ...voice, slotHint: computed(() => talk.hint.value ?? voice.slotHint.value) },
-    reachable,
     mobile,
     grow,
     send: composerSend,
@@ -799,7 +800,7 @@ defineExpose({ listen: toggleVoice });
                                         <button
                                             type="button"
                                             class="composer-ghost h-8 w-8 shrink-0 max-md:h-11 max-md:w-10"
-                                            :disabled="!reachable || !connected"
+                                            :disabled="!connected"
                                             @click="filePicker?.click()"
                                             v-tooltip.top="t(`chat.chatPane.attachFiles`)"
                                             :aria-label="t(`chat.chatPane.attachFiles`)"
@@ -859,12 +860,12 @@ defineExpose({ listen: toggleVoice });
 
                                         <ComposerSendButtons
                                             v-model:later-open="laterOpen"
-                                            :reachable="reachable"
                                             :stop-shown="turnStoppable && !ending"
                                             :stop-hint="stopHint"
                                             :stop-label="stopLabel"
                                             :send-shown="sendShown"
-                                            :send-disabled="!canSend || !reachable"
+                                            :send-disabled="!canSend"
+                                            :held="held"
                                             :send-hint="sendHint"
                                             :caret-shown="caretShown"
                                             :hold-caret="holdSendCaret"
@@ -923,7 +924,15 @@ defineExpose({ listen: toggleVoice });
                                 />
                                 <span class="min-w-0 truncate">{{ voiceSetup.line }}</span>
                             </div>
-                            <p v-if="workflowFailure" class="px-1 text-2xs text-danger">{{ workflowFailure }}</p>
+                            <!-- A press the sandbox has to be there for, waiting for it, its words still in the box (heldPress.ts). -->
+                            <div v-if="held" class="flex items-center gap-2 px-1 text-2xs text-subtle" role="status" data-testid="chat-held-press">
+                                <Icon name="clock" class="text-2xs" />
+                                <span>{{ t(`chat.chatPane.goesWhenAnswers`) }}</span>
+                                <button type="button" class="touch-target cursor-pointer hover:text-content hover:underline" @click="dropHeld()">
+                                    {{ t(`chat.chatMessageView.cancelSend`) }}
+                                </button>
+                            </div>
+                            <p v-else-if="workflowFailure" class="px-1 text-2xs text-danger">{{ workflowFailure }}</p>
                             <p v-else-if="loopFailure" class="px-1 text-2xs text-danger">{{ loopFailure }}</p>
                             <!-- Role capability text appears where the message is written. -->
                             <p v-else-if="roleNotice" class="flex items-center gap-1.5 px-1 text-2xs text-warning">
@@ -982,7 +991,7 @@ defineExpose({ listen: toggleVoice });
                 :waits="waits"
                 :can-send="canSend"
                 :fallback-name="fallbackName"
-                :can-reset="canReset"
+                :can-reset="canReset && reachable"
                 :resetting="resetting"
                 :note="waysNote"
                 @now="sendNow()"

@@ -6,12 +6,13 @@ import { type ComponentPublicInstance, computed } from "vue";
 // The controls depend on whether there is a draft and where it goes. Keep their tooltips and button renders out of the
 // pane's per-keystroke update.
 defineProps<{
-    reachable: boolean;
     stopShown: boolean;
     stopHint: TooltipValue;
     stopLabel: string;
     sendShown: boolean;
     sendDisabled: boolean;
+    /** The press was made and waits for the sandbox (heldPress.ts). */
+    held: boolean;
     sendHint: TooltipValue;
     caretShown: boolean;
     holdCaret: (held: Element | ComponentPublicInstance | null) => void;
@@ -37,7 +38,6 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
         v-if="stopShown"
         tier="boring"
         class="composer-send composer-stop shrink-0"
-        :disabled="!reachable"
         @click="emit('stop')"
         v-tooltip.top="stopHint"
         :aria-label="stopLabel"
@@ -58,7 +58,7 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
                 'composer-split-main': caretShown,
                 'composer-flash': flashLater,
             }"
-            :disabled="sendDisabled"
+            :disabled="sendDisabled || held"
             v-tooltip.top="sendHint"
             :aria-label="
                 continueName ??
@@ -73,7 +73,7 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
                 <Icon :name="scheduledIcon" class="text-xs" />
                 <span class="max-w-32 truncate text-xs tabular-nums">{{ scheduledLabel }}</span>
             </template>
-            <Icon v-else name="send" class="text-sm" />
+            <Icon v-else :name="held ? `clock` : `send`" class="text-sm" />
         </Button>
         <!-- allow(buttons): the caret is the send's own other half, one split press rather than a second step. -->
         <Button
@@ -83,7 +83,6 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
             :tone="anyway ? `warning` : undefined"
             class="composer-send composer-split-caret"
             :class="{ 'composer-scheduled': scheduledLabel }"
-            :disabled="!reachable"
             @click="laterOpen = !laterOpen"
             v-tooltip.top="caretHint"
             :aria-expanded="laterOpen"

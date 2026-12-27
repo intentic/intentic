@@ -16,8 +16,8 @@ import type { TranscriptView } from "./transcriptView";
 // What the outbox needs from the turn client it sends through.
 export interface OutboxHost {
     readonly transcript: Pick<TranscriptView, "holdUnsent" | "unsentBubble" | "sentUnsent" | "dropLocal" | "persist" | "messages">;
-    // One request to the daemon, tried again briefly under the same id; throws when no answer came at all.
-    readonly post: (body: ProcedureInput<`agent.run`>) => Promise<MessageReceipt | SandboxHttpError>;
+    // One request to the daemon, tried again briefly under the same id until `signal` ends the tries; throws when no answer came at all.
+    readonly post: (body: ProcedureInput<`agent.run`>, signal: AbortSignal) => Promise<MessageReceipt | SandboxHttpError>;
     // What the sandbox's answer means for these words, their waiting bubble (if still drawn) now an ordinary sent one.
     readonly answered: (entry: OutboxEntry, receipt: MessageReceipt | SandboxHttpError, bubble: number | undefined) => void;
     // Words handed back to the composer, under the id they went out with.
@@ -43,6 +43,8 @@ export class TurnOutbox {
     readonly entries = shallowRef<readonly OutboxEntry[]>([]);
     // The flush under way, which a second ask joins rather than racing it for the same words.
     private flushing: Promise<void> | undefined;
+    // Ends the tries of the flush under way, when a newer one takes over from it (`afresh`).
+    private tries = new AbortController();
     private timer: ReturnType<typeof setTimeout> | undefined;
     // How long the next unasked try waits: soon after a failure, then backing off, so a long outage costs a request every
     // half minute rather than a steady drip; a reconnect asks at once whatever the ladder says.
@@ -80,21 +82,29 @@ export class TurnOutbox {
 
     /**
      * Sends whatever waits, oldest first, until one finds no answer (then the rest wait with it, tried again on the ladder
-     * or when the sandbox is back) or nothing waits. A second ask while one runs joins it.
+     * or when the sandbox is back) or nothing waits. A second ask while one runs joins it, unless it is made `afresh` (the
+     * sandbox just answered, a person pressed Send now): a try still out on the dead route can hang for its whole deadline,
+     * so that one is given up and the words go again at once, under the same id, which can never deliver them twice.
      */
-    flush(): Promise<void> {
-        if (this.flushing !== undefined) {
+    flush({ afresh = false }: { readonly afresh?: boolean } = {}): Promise<void> {
+        if (this.flushing !== undefined && !afresh) {
             return this.flushing;
         }
         if (this.entries.value.length === 0) {
             return Promise.resolve();
         }
         clearTimeout(this.timer);
+        this.tries.abort();
+        this.tries = new AbortController();
+        const { signal } = this.tries;
         const flushing = (async (): Promise<void> => {
             for (let next = this.entries.value[0]; next !== undefined; next = this.entries.value[0]) {
                 // In order: one that finds no answer holds every later one behind it.
-                if (!(await this.resend(next))) {
-                    this.schedule();
+                if (!(await this.resend(next, signal))) {
+                    // Taken over from: the words are the newer flush's, and so is the next try.
+                    if (!signal.aborted) {
+                        this.schedule();
+                    }
                     return;
                 }
             }
@@ -135,14 +145,17 @@ export class TurnOutbox {
         }
     }
 
-    // One waiting message sent again. False when the sandbox still did not answer; otherwise it is out of the outbox,
-    // whatever the answer, which the turn client acts on.
-    private async resend(entry: OutboxEntry): Promise<boolean> {
+    // One waiting message sent again. False when the sandbox still did not answer, or a newer flush sends it instead;
+    // otherwise it is out of the outbox, whatever the answer, which the turn client acts on.
+    private async resend(entry: OutboxEntry, signal: AbortSignal): Promise<boolean> {
         let receipt: MessageReceipt | SandboxHttpError;
         try {
-            receipt = await this.host.post(entry.body);
+            receipt = await this.host.post(entry.body, signal);
         } catch {
             // no answer is this send's only failure, and the false is it: the words keep waiting.
+            return false;
+        }
+        if (signal.aborted) {
             return false;
         }
         this.entries.value = this.entries.value.filter((waiting) => waiting.messageId !== entry.messageId);

@@ -21,7 +21,7 @@ export const startQueuedAttachments = (
                 continue;
             }
             // Only a drop needs an agent account. A handoff, like the paperclip, needs the sandbox alone.
-            const { attach } = useChatAttachments({ attachments: chat.attachments, at: chat.box, reachable, connected: reachable });
+            const { attach } = useChatAttachments({ attachments: chat.attachments, at: chat.box, connected: reachable });
             for (const entry of queued) {
                 attach(entry.file);
                 entry.taken?.();

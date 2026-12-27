@@ -86,7 +86,9 @@ export interface ChatRouting {
     // What a send waits for, or undefined for send-now. Capped at SEND_WAIT_MS, done once the chat is (or isn't) pointed;
     // dropped, it leaves the chat as it was, its one reading unspent. `editorContext` is the composer's own chip state,
     // which lives there rather than on the conversation.
-    readonly beforeSend: (text: string, editorContext: boolean) => OpeningRead | undefined;
+    readonly beforeSend: (chat: Conversation, text: string, editorContext: boolean) => OpeningRead | undefined;
+    // Whether these words would be read before they go, which needs the sandbox there. Asks nothing.
+    readonly reads: (chat: Conversation, text: string) => boolean;
 }
 
 // Paths the daemon can weigh the work against and match a role on: uploads first, then @-mentions, deduped.
@@ -238,8 +240,12 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
         return { ...(role === undefined ? {} : { role }), carried, model };
     };
 
-    const beforeSend = (text: string, editorContext: boolean): OpeningRead | undefined => {
-        const chat = conversation();
+    const reads = (chat: Conversation, text: string): boolean => {
+        const want = wanted(chat, stateOf(chat), text.trim(), roleOn.value);
+        return want.model || want.role;
+    };
+
+    const beforeSend = (chat: Conversation, text: string, editorContext: boolean): OpeningRead | undefined => {
         const state = stateOf(chat);
         const trimmed = text.trim();
         const want = wanted(chat, state, trimmed, roleOn.value);
@@ -282,5 +288,5 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
         return { done, drop };
     };
 
-    return { byHand, beforeSend };
+    return { byHand, reads, beforeSend };
 };

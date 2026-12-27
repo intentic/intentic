@@ -6,6 +6,8 @@ import type { PickAction } from "../conversations/session/selectionReducer";
 import type { Summons } from "../conversations/run/summon";
 import { type AgentFix, fixBase, fixNudge, fixPrompt } from "../fixes/agentFix";
 import { NO_ATTENTION } from "../agent-status/agentStatus-lanes";
+import { sandboxIs } from "../../testing/sandboxAnswering";
+import { ref } from "vue";
 
 // A tab's selection as this suite reads it back: its picks, and the one write that sets them and records any model worn.
 const pickable = <P extends Record<string, { value: string | undefined }>>(picks: P, worn: unknown[] = []) => ({
@@ -145,6 +147,7 @@ jest.doMock("../../client/session/sandboxSession", () => ({
 }));
 
 const { askAgentToResolve, landAgent, settleAgentClone, startAgent, startFix } = await import("./agentActions");
+const { HeldPress } = await import("../conversations/session/heldPress");
 const { adoptSandboxMode } = await import("../../app/useAudience");
 const { setProjectScope } = await import("../../app/projectScope");
 // The board's own roster, which the errand reads the agent's settings off; written per test, cleared with the tabs.
@@ -200,6 +203,7 @@ afterEach(() => {
     draft.value = { conversationId: `c1`, selection: draftSelection() };
     chat.booked.length = 0;
     setProjectScope(undefined);
+    sandboxIs(`idle`);
     unstubAllGlobals();
 });
 
@@ -380,6 +384,23 @@ describe(`startAgent`, () => {
         await waitFor(() => expect(chat.enqueued).toEqual([`Fix the footer.`]));
         const posted = sent.find((request) => request.method === `POST`);
         expect(await posted?.json()).toMatchObject({ id: `project-web`, workspace: { startIn: `web` }, context: { repos: [`web`] } });
+    });
+
+    // Nothing can make the card while the sandbox is away, so the words wait in the new agent's box rather than go unfenced.
+    it("holds the task in the new agent's box until the sandbox can make the project's role", async () => {
+        const box = { box: ref(undefined), draft: ref(``), attachments: ref([]) };
+        const held = new HeldPress({ ...box, transcript: { editing: ref() } });
+        draft.value = Object.assign({ conversationId: `c1`, selection: draftSelection() }, box, { held });
+        setProjectScope(`web`);
+        stubDaemon({ [`GET /personas`]: { roles: [], connected: [] }, [`POST /personas`]: { ok: true } });
+        sandboxIs(`away`);
+        startAgent(`Fix the footer.`);
+        expect([box.draft.value, held.standing.value, sent, chat.enqueued]).toEqual([`Fix the footer.`, true, [], []]);
+
+        sandboxIs(`online`);
+        await waitFor(() => expect(chat.enqueued).toEqual([`Fix the footer.`]));
+        expect(box.draft.value).toBe(``);
+        expect(sent.some((request) => request.method === `POST`)).toBe(true);
     });
 
     it("keeps the role a press named over the project's own", () => {

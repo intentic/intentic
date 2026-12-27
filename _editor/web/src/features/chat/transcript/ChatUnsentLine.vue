@@ -10,7 +10,7 @@ const t = useT();
 const { conversation } = usePaneView();
 
 const sendNow = (): void => {
-    void conversation.value.turn.outbox.flush();
+    void conversation.value.turn.outbox.flush({ afresh: true });
 };
 const cancel = (): void => {
     if (props.messageId !== undefined) {

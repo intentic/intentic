@@ -314,8 +314,7 @@ const atReopenOf = (pickUp: PickUp, second: boolean): PickUpSituation[`atReopen`
 
 // The strip, read beside the composer for one shown pick-up: every way it leaves a reader stuck, by name.
 const strandedWays = (pickUp: PickUp, state: AccountState | undefined, digits: readonly number[]): readonly string[] => {
-    const [second, editing, streaming, unreachable, continuing] = digits.map((digit) => digit === 1);
-    const reachable = unreachable !== true;
+    const [second, editing, streaming, continuing] = digits.map((digit) => digit === 1);
     const pressing = continuing === true;
     const atReopen = atReopenOf(pickUp, second === true);
     const spentUntil = spentUntilOf(state, NOW);
@@ -341,13 +340,13 @@ const strandedWays = (pickUp: PickUp, state: AccountState | undefined, digits: r
         return [`a strip hidden from an empty, connected box`];
     }
     const refusal = sendRefusal(situation);
-    const way = pressWayOf({ pickUp, state, spentUntil, accessWall: false, reachable, continuing: pressing, now: NOW });
-    const goes = pressGoes(pickUp, reachable, pressing, NOW);
+    const way = pressWayOf({ pickUp, state, spentUntil, accessWall: false, continuing: pressing, now: NOW });
+    const goes = pressGoes(pickUp, pressing, NOW);
     // composerSend's `pressable`: the strip's `ready`, and the gate on the composer's own Continue.
     const pressable = goes && refusal === undefined;
-    const stripGoes = reachable && pressable && !pressing;
+    const stripGoes = pressable && !pressing;
     const bare = bareOf(situation, refusal);
-    const enterGoes = (bare === `now` && pressable) || (bare === `reopen` && reachable);
+    const enterGoes = (bare === `now` && pressable) || bare === `reopen`;
     const told = way.rest !== undefined || refusal !== undefined;
     // Enter's own press at the reopen: on an empty box over no live turn and no armed edit (composerIntent.ts continueBookable).
     const atReopenPress = (atReopen === `book` || atReopen === `arm`) && streaming !== true && editing !== true;
@@ -371,8 +370,8 @@ describe(`the composer beside the strip`, () => {
     test(`leaves no shown strip without a way on or a word on why`, () => {
         const wrong: string[] = [];
         // The ending, its hold, its own reset, its rest, the account's reading, then the second reading of the reopen
-        // press, editing, streaming, unreachable and a press under way.
-        const axes = [REASONS.length, HELDS.length, RESETS.length, COOLS.length, STATES.length, 2, 2, 2, 2, 2];
+        // press, editing, streaming and a press under way.
+        const axes = [REASONS.length, HELDS.length, RESETS.length, COOLS.length, STATES.length, 2, 2, 2, 2];
         eachOf(axes, (digits) => {
             const [reason, held, reset, cool, stateAt] = digits;
             const pickUp = pickUpWith(REASONS[reason ?? 0] ?? `stopped`, HELDS[held ?? 0], RESETS[reset ?? 0], COOLS[cool ?? 0]);

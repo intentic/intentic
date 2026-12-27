@@ -49,7 +49,6 @@ export interface KeysHost {
     // The two lists' own components, whichever one is open.
     readonly lists: { readonly mention: Readonly<Ref<PopoverList | undefined>>; readonly command: Readonly<Ref<PopoverList | undefined>> };
     readonly voice: Pick<ComposerVoice, "live" | "quit" | "slotHint">;
-    readonly reachable: Readonly<Ref<boolean>>;
     readonly mobile: Readonly<Ref<boolean>>;
     readonly grow: () => void;
     // The pane's Send (composerSend.ts): what Enter does on an empty box over a stopped turn (continue now, or at a spent
@@ -178,7 +177,7 @@ export const useComposerKeys = (host: KeysHost) => {
             view.conversation.value.transcript.cancelEdit();
             return true;
         }
-        if (!turnStoppable.value || view.ending.value !== undefined || awaitingDecision.value || waitingOnYou.value || !host.reachable.value) {
+        if (!turnStoppable.value || view.ending.value !== undefined || awaitingDecision.value || waitingOnYou.value) {
             return false;
         }
         view.stop();

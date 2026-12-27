@@ -17,6 +17,7 @@ import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { runningTurn } from "../../../testing/runningTurn";
+import { sandboxIs } from "../../../testing/sandboxAnswering";
 import type { PendingAttachment } from "../../../features/chat/drafts/useChatAttachments";
 import type { ContinueOptions, PickUp, PressedOn } from "../endings/pickUp";
 import { reopenBooking, type SendLater } from "../drafts/sendLater";
@@ -220,6 +221,13 @@ const sayUnheard = async (client: InstanceType<typeof TurnClient>, words: string
     await saying;
 };
 
+// Says words the sandbox is known not to be there for: they wait from the press, no request made.
+const sayAway = async (client: InstanceType<typeof TurnClient>, words: string): Promise<void> => {
+    sandboxIs(`away`);
+    await client.say(words);
+    sandboxIs(`online`);
+};
+
 beforeEach(() => {
     // Nothing runs until a test says so: an attach that answered nothing would be tried again on the clock.
     attach.mockImplementation(async () => {
@@ -237,6 +245,7 @@ beforeEach(() => {
 
 afterEach(() => {
     jest.useRealTimers();
+    sandboxIs(`idle`);
     for (const client of clients.splice(0)) {
         client.outbox.entries.value = [];
     }
@@ -1098,6 +1107,85 @@ describe(`saying something`, () => {
         // Queued at the daemon: its own queue shows them now, so the waiting bubbles go.
         expect(host.transcript.messages.value.filter(({ unsent }) => unsent === true)).toEqual([]);
     });
+});
+
+// Known not to answer, the sandbox is asked nothing: words wait from the press, and a Stop is told to it once it is back.
+describe(`while the sandbox is away`, () => {
+    beforeEach(() => sandboxIs(`away`));
+
+    it(`keeps words waiting from the press, in the order written, and sends them once it answers`, async () => {
+        const { client, host } = clientOf();
+        await client.say(`tidy the docs`, [FILE]);
+        await client.say(`and the changelog`);
+        expect(run).not.toHaveBeenCalled();
+        expect(host.error.value).toBeNull();
+        expect(client.streaming.value).toBe(false);
+        expect(host.transcript.messages.value.map(({ text, unsent }) => ({ text, unsent }))).toEqual([
+            { text: `tidy the docs`, unsent: true },
+            { text: `and the changelog`, unsent: true },
+        ]);
+
+        sandboxIs(`online`);
+        answers({ delivered: `queued` }, { delivered: `queued` });
+        await client.outbox.flush({ afresh: true });
+        expect(run.mock.calls.map(([body]) => body.prompt)).toEqual([`tidy the docs`, `and the changelog`]);
+        expect(client.outbox.entries.value).toEqual([]);
+    });
+
+    it(`keeps a booked message with the time it is booked for`, async () => {
+        const { client } = clientOf();
+        await client.schedule(`tidy the docs`, { sendAt: 9_000 });
+        expect(run).not.toHaveBeenCalled();
+        expect(client.outbox.entries.value.map(({ body }) => body.sendAt)).toEqual([9_000]);
+    });
+
+    it(`draws a Stop at the press, tells the sandbox once it answers, and sends the words typed behind it after`, async () => {
+        const { client } = clientOf();
+        let close: () => void = () => undefined;
+        const closed = new Promise<void>((settle) => (close = settle));
+        sandboxIs(`online`);
+        answers({ delivered: `started`, run: `r1` }, { delivered: `started`, run: `r2` });
+        attach.mockImplementationOnce(async () => unwinding(`r1`, 4_000, `clean the sandbox`, closed));
+        attach.mockImplementation(async () => attached(`r2`, 5_000, `try again`));
+        stop.mockImplementation(async () => ({ stopped: true }));
+        const first = client.send(`clean the sandbox`, SETTINGS);
+        await waitFor(() => expect(client.phase.value.kind).toBe(`running`));
+
+        sandboxIs(`away`);
+        client.stop();
+        expect(client.ending.value).toBe(`stop`);
+        await client.say(`try again`);
+        expect(stop).not.toHaveBeenCalled();
+        // Kept where a reload does not lose it, rather than waiting behind the Stop in this page.
+        expect(client.outbox.entries.value.map(({ text }) => text)).toEqual([`try again`]);
+
+        sandboxIs(`online`);
+        const flushed = client.outbox.flush({ afresh: true });
+        await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+        expect(stop.mock.calls[0]?.[0]).toEqual({ conversationId: `c1`, run: `r1` });
+        expect(run).toHaveBeenCalledTimes(1);
+        close();
+        await first;
+        await flushed;
+        expect(run.mock.calls.map(([body]) => body.prompt)).toEqual([`clean the sandbox`, `try again`]);
+    });
+});
+
+it(`gives up a try hung on a dead route when the sandbox is back, and sends the words once more under their id`, async () => {
+    const { client } = clientOf();
+    await sayAway(client, `tidy the docs`);
+    let answerLate: (receipt: MessageReceipt) => void = () => undefined;
+    run.mockImplementationOnce(() => new Promise((resolve) => (answerLate = resolve)));
+    const hung = client.outbox.flush();
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+
+    answers({ delivered: `queued` });
+    await client.outbox.flush({ afresh: true });
+    expect(client.outbox.entries.value).toEqual([]);
+    answerLate({ delivered: `queued` });
+    await hung;
+    const ids = run.mock.calls.map(([body]) => body.messageId);
+    expect(ids).toEqual([ids[0], ids[0]]);
 });
 
 // A hand pick of an account is this window's until a turn runs on it: the daemon refuses to move a conversation a turn

@@ -123,6 +123,14 @@ export const providerReadyOn = (provider: AgentProvider, harness: AgentHarness):
     return providerReady(provider) && writesText(provider);
 };
 
+/**
+ * Whether a composer on this selection offers its Send. An account list nobody has read yet is no evidence of a missing
+ * account: a page opened while the sandbox was busy greyed Send with "Connect a model" over a chat that had one
+ * (2026-12-27). Until it is read a send goes, and the sandbox, which knows, answers it.
+ */
+export const maySendOn = (provider: AgentProvider, harness: AgentHarness): boolean =>
+    providerReadyOn(provider, harness) || (!accessKnown.value && !providerWithheld(provider));
+
 // The one ladder anything falls down when the provider it wanted cannot run: a connected account first, then a vendor's API
 // key or a model server elsewhere. Shared by the seed a new conversation is born on and the watcher that repoints an open
 // one, so a chat is never born on a provider it would be moved off a beat later: that beat was the "connect a model" state

@@ -83,6 +83,8 @@ export interface RunThrough {
     /** Drops both picks (loop and workflow). */
     readonly clear: () => void;
     readonly clearFailures: () => void;
+    /** Whether a badge is armed for the next message, its design read yet or not. */
+    readonly armed: ComputedRef<boolean>;
     /** Whether the badge took this press; false means the composer's ordinary send paths still apply. */
     readonly claimSend: () => boolean;
 }
@@ -253,6 +255,12 @@ export const useRunThrough = (
             conversation.value.loopId.value = undefined;
         },
         clearFailures: (): void => clearFailures(`workflow`, `loop`, `stop`),
+        armed: computed(
+            () =>
+                composer.connected.value &&
+                (conversation.value.workflowId.value !== undefined ||
+                    (conversation.value.loopId.value !== undefined && composer.staged.value && !looping.value)),
+        ),
         // Intercepts send ahead of the composer's own gates, since the message goes elsewhere (a workflow graph, a
         // loop).
         // A loop needs `composer.staged` as its goal; checked after the workflow since the two are never armed

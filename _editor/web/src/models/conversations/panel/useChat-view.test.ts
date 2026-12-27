@@ -13,6 +13,7 @@ import type { PickUp } from "../endings/pickUp";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { runningTurn } from "../../../testing/runningTurn";
+import { sandboxIs } from "../../../testing/sandboxAnswering";
 
 // A chat's live turn as the board's card says it (ConversationView.turnLive, ending, stop): a turn another window, a
 // wake or the resume pass started is live here before this window attaches to it, and its Stop goes the board's way.
@@ -168,6 +169,23 @@ describe(`the board's Stop, from the chat`, () => {
         view.stop();
 
         await new Promise((settle) => setTimeout(settle, 0));
+        expect(stop.mock.calls.map(([input]) => input)).toEqual([{ conversationId: `c1`, run: `r-elsewhere` }]);
+    });
+
+    // A sandbox that is away is told once it answers, still of the run the card showed at the press.
+    it(`waits for a sandbox that is away, naming the run it was pressed on`, async () => {
+        stop.mockClear();
+        stop.mockResolvedValue({ stopped: true });
+        setAgents([running], 1);
+        sandboxIs(`away`);
+        const stopping = stopAgent(`c1`);
+        await new Promise((settle) => setTimeout(settle, 0));
+        expect(stop).not.toHaveBeenCalled();
+
+        setAgents([{ ...running, run: `r-next`, updatedAt: 3_000 }], 2);
+        sandboxIs(`online`);
+        await stopping;
+        sandboxIs(`idle`);
         expect(stop.mock.calls.map(([input]) => input)).toEqual([{ conversationId: `c1`, run: `r-elsewhere` }]);
     });
 });

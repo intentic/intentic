@@ -2,17 +2,16 @@ import { computed, type Ref } from "vue";
 import type { SendIntent } from "../../composer/composerIntent";
 import type { InputHistory } from "../../drafts/inputHistory";
 import { startAgent } from "../../../../models/fleet/agentActions";
-import type { ChatAttachment } from "../../../../models/conversations/transcript/transcript";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
+import { stagedFiles, uploading } from "../../drafts/useChatAttachments";
 
 // Cmd/Ctrl+Enter: the draft opens a new agent instead of joining this conversation, as if typed into "New agent". The
-// words and staged files leave this box for the new agent's first message, and the caret follows them there.
+// words and staged files leave this box for the new agent's first message, and the caret follows them there. A sandbox that
+// does not answer changes nothing but when: the message waits in the new agent's outbox, as any does (turnOutbox.ts).
 
 export interface FreshAgentHost {
     readonly view: ConversationView;
-    readonly staging: { readonly snapshot: () => ChatAttachment[] };
     readonly history: Readonly<Ref<InputHistory | undefined>>;
-    readonly reachable: Readonly<Ref<boolean>>;
     // What a plain Send means here; only a message of the person's own may leave for another agent.
     readonly intent: Readonly<Ref<SendIntent>>;
     // Why Send refuses (a file still uploading or failed); the same refusal holds for the new agent.
@@ -33,7 +32,6 @@ export const useFreshAgentSend = (host: FreshAgentHost) => {
         return (
             started &&
             chat.box.value === undefined &&
-            host.reachable.value &&
             view.connected.value &&
             draft.value.trim().length > 0 &&
             host.refusal.value === undefined &&
@@ -47,13 +45,23 @@ export const useFreshAgentSend = (host: FreshAgentHost) => {
             if (!offered.value) {
                 return false;
             }
-            const text = draft.value.trim();
-            const files = host.staging.snapshot();
-            // allow(agent-runs): sent from a composer, which says its model
-            startAgent(text, undefined, undefined, files.length > 0 ? { files } : undefined);
-            host.history.value?.record(text);
-            draft.value = ``;
-            attachments.value = [];
+            const chat = view.conversation.value;
+            const go = (opening: { readonly caret?: false } = {}): void => {
+                const text = chat.draft.value.trim();
+                const files = stagedFiles(chat.attachments.value);
+                // allow(agent-runs): sent from a composer, which says its model
+                startAgent(text, undefined, undefined, { ...opening, ...(files.length > 0 ? { files } : {}) });
+                host.history.value?.record(text);
+                chat.draft.value = ``;
+                chat.attachments.value = [];
+            };
+            // Files still going up are this box's to wait for: the new agent's message can only name them once they are there.
+            // By then the reader may be typing elsewhere, so the caret stays with them.
+            if (uploading(attachments.value)) {
+                chat.held.hold(() => go({ caret: false }));
+            } else {
+                go();
+            }
             return true;
         },
     };

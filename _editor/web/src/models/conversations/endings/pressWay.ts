@@ -10,8 +10,8 @@ import { type PickUp, pickUpCooling, pickUpOfChat } from "./pickUp";
    enabled, and typed words sent anyway. The strip, the composer and the card now ask this one function.
 
    The rule. A press always goes, unless it is resting after a refusal where nothing ran (the offer's `restsUntil`,
-   PickUp.coolUntil: pressing again at once is refused the same way), the sandbox does not answer, or a press is already
-   under way. What a reading in the way changes is the press's weight, never whether it goes: a reopen known to be ahead
+   PickUp.coolUntil: pressing again at once is refused the same way), or a press is already under way, one held for a
+   sandbox that does not answer included (heldPress.ts). What a reading in the way changes is the press's weight, never whether it goes: a reopen known to be ahead
    makes trying now a quiet press beside a solid one at the reopen; a reading with no reopen (spent with none published,
    an account blocked) makes it a quiet Try now that names the reading, since readings lag the provider and a refused try
    costs nothing, the rule typed words already follow (composerIntent.ts accountCautionOf, 2026-10-26). Two walls keep
@@ -27,8 +27,7 @@ export interface PressFacts {
     readonly spentUntil: number | undefined;
     /** No account of the provider can serve the conversation (accessWall.ts): its own controls stand for the press. */
     readonly accessWall: boolean;
-    readonly reachable: boolean;
-    /** A press is already under way (TurnClient.continuing). */
+    /** A press is already under way (TurnClient.continuing), or held until the sandbox answers (heldPress.ts). */
     readonly continuing: boolean;
     readonly now: number;
 }
@@ -41,7 +40,7 @@ export interface PressFacts {
 export type PressKind = `continue` | `tryThenAt` | `try` | `flagged` | `wall`;
 
 /** Why the press does not go now; absent while it does. */
-export type PressRest = `cooling` | `unreachable` | `continuing`;
+export type PressRest = `cooling` | `continuing`;
 
 export interface PressWay {
     readonly kind: PressKind;
@@ -51,11 +50,8 @@ export interface PressWay {
     readonly at?: number;
 }
 
-/** Why the press waits, if it does: the sandbox not answering, a press under way, or the rest after a refusal. */
-const pressRest = (facts: Pick<PressFacts, "pickUp" | "reachable" | "continuing" | "now">): PressRest | undefined => {
-    if (!facts.reachable) {
-        return `unreachable`;
-    }
+/** Why the press waits, if it does: a press under way, or the rest after a refusal. */
+const pressRest = (facts: Pick<PressFacts, "pickUp" | "continuing" | "now">): PressRest | undefined => {
     if (facts.continuing) {
         return `continuing`;
     }
@@ -63,8 +59,8 @@ const pressRest = (facts: Pick<PressFacts, "pickUp" | "reachable" | "continuing"
 };
 
 /** Whether the strip's press goes now (pressRest), as the composer reads it for the strip and for its own Continue. */
-export const pressGoes = (pickUp: PickUp | undefined, reachable: boolean, continuing: boolean, now: number): boolean =>
-    pickUp !== undefined && pressRest({ pickUp, reachable, continuing, now }) === undefined;
+export const pressGoes = (pickUp: PickUp | undefined, continuing: boolean, now: number): boolean =>
+    pickUp !== undefined && pressRest({ pickUp, continuing, now }) === undefined;
 
 // An unheld allowance's own reset, still ahead, where nothing read says the account has room: the press would carry the
 // session on into the same wall, which is a try, and is said as one. A held turn re-runs whatever the reset says.
@@ -116,5 +112,5 @@ export const cardPressWay = (agent: AgentStanding, now: number): PressWay | unde
         return undefined;
     }
     const spentUntil = limitClosed(agent, now) && agent.limitResetsAt !== undefined ? agent.limitResetsAt * 1_000 : undefined;
-    return pressWayOf({ pickUp: cardPickUp(agent), state: undefined, spentUntil, accessWall: false, reachable: true, continuing: false, now });
+    return pressWayOf({ pickUp: cardPickUp(agent), state: undefined, spentUntil, accessWall: false, continuing: false, now });
 };

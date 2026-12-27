@@ -6,6 +6,7 @@ import { collectDroppedFiles } from "../../../models/workspace/tree/dropEntries"
 import { forgetMedia, mediaLanded, type MediaKind, rememberMedia } from "./attachmentPreviews";
 import { sandboxRawUpload } from "../../../client/sandbox/sandboxRawUpload";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { aimedFromHere, awayAt, whenAnswering } from "../../../client/sandbox/wake/sandboxAway";
 import type { ChatAttachment } from "../../../models/conversations/transcript/transcript";
 import { uuid } from "../../../lib/uuid";
 
@@ -73,11 +74,16 @@ export const claimDrop = (event: DragEvent): void => {
     claimed.add(event);
 };
 
+/** Staged files as a message carries them: upload metadata only, no thumbnail. A message is re-drawn from the daemon or the
+ * run's frame log, neither carrying an object URL; the thumbnail is filed under the path instead. */
+export const stagedFiles = (attachments: readonly PendingAttachment[]): ChatAttachment[] => attachments.map(({ name, path }): ChatAttachment => ({ name, path }));
+
+/** Whether any staged file's bytes are still going up. */
+export const uploading = (attachments: readonly PendingAttachment[]): boolean => attachments.some(({ status }) => status === `uploading`);
+
 export const useChatAttachments = (composer: {
     /** This pane's conversation's staged files. */
     readonly attachments: Ref<PendingAttachment[]>;
-    /** No daemon, nowhere to put the bytes. */
-    readonly reachable: Ref<boolean>;
     /** No account, no turn to attach them to. */
     readonly connected: Ref<boolean>;
     /** Which sandbox's disk these bytes live on; undefined means the active one. */
@@ -85,12 +91,11 @@ export const useChatAttachments = (composer: {
 }) => {
     // Depth counter (enter/leave fire per descendant) drives the drop ring on this pane, not the whole panel.
     const dragDepth = ref(0);
-    const takesFiles = (): boolean => composer.reachable.value && composer.connected.value;
+    const takesFiles = (): boolean => composer.connected.value;
 
+    // Staged at once whether or not the sandbox answers; the bytes go up as soon as it does.
     const attach = (file: File): void => {
-        if (!composer.reachable.value) {
-            return;
-        }
+        const at = aimedFromHere(composer.at.value);
         const controller = new AbortController();
         const media = stagedMedia(file);
         // reactive() explicitly: entries mutate through this reference (progress ticks), not the array ref's proxy.
@@ -106,14 +111,19 @@ export const useChatAttachments = (composer: {
         const landed =
             media === undefined ? undefined : fileUnderPath(media, entry.path, file.size, { signal: controller.signal, at: composer.at.value });
         composer.attachments.value = [...composer.attachments.value, entry];
-        sandboxRawUpload(`POST /workspace/upload`, file, {
-            query: { path: entry.path },
-            signal: controller.signal,
-            ...(composer.at.value === undefined ? {} : { at: composer.at.value }),
-            onProgress: (loaded) => {
-                entry.progress = file.size > 0 ? loaded / file.size : 1;
-            },
-        }).then(
+        const upload = async (): Promise<unknown> => {
+            controller.signal.throwIfAborted();
+            const box = at();
+            return sandboxRawUpload(`POST /workspace/upload`, file, {
+                query: { path: entry.path },
+                signal: controller.signal,
+                ...(box === undefined ? {} : { at: box }),
+                onProgress: (loaded) => {
+                    entry.progress = file.size > 0 ? loaded / file.size : 1;
+                },
+            });
+        };
+        (awayAt(at()) ? whenAnswering(at).then(upload) : upload()).then(
             () => {
                 entry.status = `done`;
                 landed?.();
@@ -156,7 +166,7 @@ export const useChatAttachments = (composer: {
         // stand-in, so the folder is walked and attached flat instead.
         onPaste: (event: ClipboardEvent): void => {
             const pasted = event.clipboardData;
-            if (pasted === null || pasted.files.length === 0 || !composer.reachable.value) {
+            if (pasted === null || pasted.files.length === 0) {
                 return;
             }
             event.preventDefault();
@@ -187,9 +197,6 @@ export const useChatAttachments = (composer: {
                 }
             });
         },
-        // The staged chips as the message carries them: upload metadata only, no thumbnail. A message is re-drawn from
-        // the
-        // daemon or the run's frame log, neither carrying an object URL; the thumbnail is filed under the path instead.
-        snapshot: (): ChatAttachment[] => composer.attachments.value.map(({ name, path }): ChatAttachment => ({ name, path })),
+        snapshot: (): ChatAttachment[] => stagedFiles(composer.attachments.value),
     };
 };

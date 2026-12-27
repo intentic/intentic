@@ -23,8 +23,8 @@ export interface PaneLeftOpen {
 }
 
 /**
- * The items no message on its way names yet. One answered or asked for while its account is spent waits in the queue, or in
- * the composer, with no turn started to read the closing anew: offered again meanwhile, a second press would say it twice.
+ * The items no message on its way names yet. One answered or asked for while its account is spent, or while the sandbox does
+ * not answer, waits in the queue, the outbox or the composer, with no turn started to read the closing anew: offered again meanwhile, a second press would say it twice.
  * Taken back or typed over, it is offered again.
  */
 const uncarried = (items: readonly LeftOpenItem[], messages: readonly string[]): readonly LeftOpenItem[] =>
@@ -35,7 +35,10 @@ export const useLeftOpen = (): PaneLeftOpen => {
     const { agentById } = useAgents();
     const agent = computed(() => agentById(conversation.value.conversationId));
     const held = computed(() => (streaming.value ? undefined : agent.value?.leftOpen));
-    const onItsWay = computed(() => [draft.value, ...[...queued.value, ...sending.value].map(({ text }) => text)]);
+    const onItsWay = computed(() => [
+        draft.value,
+        ...[...queued.value, ...sending.value, ...conversation.value.turn.outbox.entries.value].map(({ text }) => text),
+    ]);
     // The same list while a key typed leaves it as it was, or the line is drawn again for every one.
     const offered = (of: (left: LeftOpen | undefined) => readonly LeftOpenItem[]) =>
         computed((before?: readonly LeftOpenItem[]) => {

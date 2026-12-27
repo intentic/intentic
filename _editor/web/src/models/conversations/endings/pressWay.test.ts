@@ -76,9 +76,8 @@ const cases = (): readonly PressCase[] => {
                 const facts = { pickUp, state, spentUntil: spentUntilOf(state, NOW), accessWall, now: NOW };
                 all.push(
                     ...[
-                        { reachable: true, continuing: false },
-                        { reachable: false, continuing: false },
-                        { reachable: true, continuing: true },
+                        { continuing: false },
+                        { continuing: true },
                     ].map((live) => ({
                         name: `${name} / ${stateName} / wall=${accessWall} / ${JSON.stringify(live)}`,
                         facts: { ...facts, ...live },
@@ -96,11 +95,11 @@ describe(`the strip's press`, () => {
     const all = cases();
 
     // THE INVARIANT: the strip always offers a press that goes, unless this window rests after a refusal where nothing
-    // ran, the sandbox does not answer, a press is already under way, or the access wall's own controls stand for it.
-    test(`always goes, unless resting, unreachable, already going, or the access wall's own controls stand for it`, () => {
+    // ran, a press is already under way, or the access wall's own controls stand for it.
+    test(`always goes, unless resting, already going, or the access wall's own controls stand for it`, () => {
         const wrong = all.flatMap(({ name, facts }) => {
             const way = pressWayOf(facts);
-            const kept = cooling(facts) || !facts.reachable || facts.continuing;
+            const kept = cooling(facts) || facts.continuing;
             const offered = way.kind === `wall` || way.enabled;
             const problems = [
                 ...(offered || kept ? [] : [`no press goes`]),
@@ -111,7 +110,7 @@ describe(`the strip's press`, () => {
             return problems.map((problem) => `${name}: ${problem}`);
         });
         expect(wrong).toEqual([]);
-        expect(all.length).toBe(REASONS.length * 3 * 3 * 2 * STATES.size * 2 * 3);
+        expect(all.length).toBe(REASONS.length * 3 * 3 * 2 * STATES.size * 2 * 2);
     });
 
     // Which press it is, by what is in the way of the account it runs on.
@@ -134,7 +133,6 @@ describe(`the strip's press`, () => {
             state,
             spentUntil: spentUntilOf(state, NOW),
             accessWall: false,
-            reachable: true,
             continuing: false,
             now: NOW,
         } as const;
@@ -145,7 +143,7 @@ describe(`the strip's press`, () => {
     // the session on into the same wall, a try; once something reads room, a plain Continue.
     test(`tries an unheld allowance before its own reset, and continues once the account reads room`, () => {
         const pickUp: PickUp = { reason: `limit`, readyAt: AHEAD };
-        const facts = { pickUp, spentUntil: undefined, accessWall: false, reachable: true, continuing: false, now: NOW };
+        const facts = { pickUp, spentUntil: undefined, accessWall: false, continuing: false, now: NOW };
         expect(pressWayOf({ ...facts, state: undefined })).toEqual({ kind: `try`, at: AHEAD, enabled: true });
         expect(pressWayOf({ ...facts, state: { kind: `unknown` } })).toEqual({ kind: `try`, at: AHEAD, enabled: true });
         expect(pressWayOf({ ...facts, state: { kind: `ready`, room: 50 } })).toEqual({ kind: `continue`, enabled: true });
@@ -191,7 +189,6 @@ describe(`the board card's press`, () => {
                         state,
                         spentUntil: spentUntilOf(state, NOW),
                         accessWall: false,
-                        reachable: true,
                         continuing: false,
                         now: NOW,
                     });

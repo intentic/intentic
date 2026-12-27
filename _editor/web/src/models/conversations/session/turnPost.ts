@@ -13,7 +13,7 @@ const SEND_RETRY_MS = 500;
 
 // The waits before each resend of a send refused on the way to the daemon (`unheard`), doubling, 15 s in all: room for
 // the edge to see a sandbox's tunnel back after an edge restart or a dropped carrier, and for netd to see its daemon back
-// after a restart. Past that the refusal is shown and the words handed back, as before.
+// after a restart. Past that it is no answer, as a request nothing came back for is: the words wait in the outbox.
 const RESEND_WAITS_MS = [1_000, 2_000, 4_000, 8_000] as const;
 
 // What the path to the daemon answers when the daemon never saw the request.
@@ -32,7 +32,8 @@ const unheard = (answer: MessageReceipt | SandboxHttpError, sandboxId: string | 
     answer.said.error === undefined &&
     lastEdgeVerdict(sandboxId) !== `unknown-sandbox`;
 
-// The one door a conversation's words go through to the sandbox (TurnClient). A fresh session's origin
+// The one door a conversation's words go through to the sandbox (TurnClient); throws where no answer came at all, the
+// refusals written on the way included. A fresh session's origin
 // (Conversation.pendingFreshOf) and a branch start (Conversation.pendingFromBranch) ride the first send the daemon takes,
 // sent now or booked, and that one alone: a refusal keeps them for the retry, an answer spends them.
 export const postTurn = async (
@@ -60,6 +61,9 @@ export const postTurn = async (
         // A Stop during the wait ends the tries as retry's own wait does, with the signal's reason.
         signal.throwIfAborted();
         receipt = await send();
+    }
+    if (unheard(receipt, host.box.value ?? activeSandboxId.value)) {
+        throw receipt;
     }
     if (!(receipt instanceof SandboxHttpError)) {
         host.pendingFreshOf.value = undefined;

@@ -48,9 +48,9 @@ const setOtherInput = (index: number, el: Element | ComponentPublicInstance | nu
 };
 
 const pane = inject(PANE_VIEW, undefined);
-const { activeSandboxId, reachable } = useSandbox();
+const { activeSandboxId } = useSandbox();
 const paneConnected = computed(() => pane?.connected.value === true);
-const canAttach = computed(() => pane !== undefined && reachable.value && paneConnected.value);
+const canAttach = computed(() => pane !== undefined && paneConnected.value);
 const box = computed(() => pane?.conversation.value.box.value);
 
 // Cards can be redrawn or reused. Only a pending question the reader can answer borrows its session's draft.
@@ -77,7 +77,7 @@ const selections = computed(() => answer.value?.selections.value ?? {});
 const otherTexts = computed(() => answer.value?.otherTexts.value ?? {});
 const rows = computed(() => (answer.value?.files ?? []).map((files) => ({
     files,
-    staging: useChatAttachments({ attachments: files, reachable, connected: paneConnected, at: box }),
+    staging: useChatAttachments({ attachments: files, connected: paneConnected, at: box }),
 })));
 const rowFiles = (index: number) => rows.value[index]!;
 const filesOf = (index: number): PendingAttachment[] => rows.value[index]?.files.value ?? [];

@@ -12,6 +12,7 @@ import { computed, ref, shallowRef } from "vue";
 import { uuid } from "../../../lib/uuid";
 import { orRefusal, SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { type ProcedureInput, sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { awayAt, whenAnswering } from "../../../client/sandbox/wake/sandboxAway";
 import { postTurn } from "./turnPost";
 import type { OutboxEntry } from "./sendOutbox";
 import { TurnOutbox, unsentOf } from "./turnOutbox";
@@ -174,7 +175,12 @@ export class TurnClient {
             get transcript() {
                 return host.transcript;
             },
-            post: (body) => this.post(body, new AbortController().signal),
+            // After a Stop still unwinding, which was pressed first: said into the turn it ends, the words would be queued behind it.
+            post: async (body, signal) => {
+                await this.afterEnding();
+                signal.throwIfAborted();
+                return this.post(body, signal);
+            },
             answered: (entry, receipt, bubble) => this.answered(entry, receipt, bubble),
             giveBack: (sent, messageId) => this.words.giveBack(sent, messageId),
         });
@@ -241,17 +247,23 @@ export class TurnClient {
         // Drawn as sending until something else draws them: the wait for an ended turn below, or the send itself.
         const sending = this.sending.begin(trimmed, attachments);
         // Words typed after a Stop are the next turn's, not the ended one's: said into it, the daemon would queue them
-        // behind the stop, which holds its queue.
-        if (this.unwinding) {
+        // behind the stop, which holds its queue. A Stop the sandbox is not there to hear can take as long as it is away,
+        // so the words wait for it in the outbox, which a reload does not lose, rather than here.
+        const behindStop = this.unwinding && this.away;
+        if (this.unwinding && !behindStop) {
             await this.afterEnding();
         }
         // Earlier words still wait to go out: these go behind them, in the order they were written, never ahead.
-        if (this.outbox.entries.value.length > 0) {
+        if (behindStop || this.outbox.entries.value.length > 0) {
             this.sending.end(sending);
             this.nameAfter(trimmed, attachments);
             const sent = { text: trimmed, attachments, startFresh: this.words.takeFresh() };
-            this.outbox.keep(unsentOf(messageRequestBody(this.host, { ...sent, messageId: this.words.idFor(trimmed), editorContext }), sent), undefined);
-            await this.outbox.flush();
+            // The copy a fork's first message asks for is made once, so every one waiting may name it.
+            const forkOf = this.host.pendingForkOf.value;
+            this.outbox.keep(unsentOf(messageRequestBody(this.host, { ...sent, messageId: this.words.idFor(trimmed), editorContext }, { forkOf }), sent), undefined);
+            if (!this.away) {
+                await this.outbox.flush();
+            }
             return;
         }
         if (this.streaming.value) {
@@ -281,7 +293,8 @@ export class TurnClient {
             await this.say(trimmed, attachments, editorContext);
             return;
         }
-        if (this.unwinding) {
+        // Not while the sandbox is away: the booking waits in the outbox, as in `say`.
+        if (this.unwinding && !this.away) {
             await this.afterEnding();
         }
         this.nameAfter(trimmed, attachments);
@@ -403,6 +416,20 @@ export class TurnClient {
         return postTurn(this.host, body, signal);
     }
 
+    // The sandbox is known not to answer: nothing is asked of it that can wait, and what a person sends waits in the outbox.
+    private get away(): boolean {
+        return awayAt(this.host.box.value);
+    }
+
+    // A person's words on their way out. Known not to be answered, they are not tried at all: the refusal is what puts them
+    // in the outbox in the press's own frame, where a try on a dead route would hold them as "sending" for its whole deadline.
+    private async postWords(body: ProcedureInput<`agent.run`>, signal: AbortSignal): Promise<MessageReceipt | SandboxHttpError> {
+        if (this.away) {
+            throw new Error(t(`chat.turnClient.sandboxNoAnswer`));
+        }
+        return this.post(body, signal);
+    }
+
     // Turned away at the door: the daemon refused the words before taking them, says why, and hands them back.
     private turnedAway(refusal: SandboxHttpError, bubble: number | undefined, sent: SentMessage, messageId: string): void {
         if (bubble !== undefined) {
@@ -445,7 +472,7 @@ export class TurnClient {
         let elsewhere: LeftTo | undefined;
         const body = messageRequestBody(this.host, { ...sent, messageId, editorContext }, { opened: { settings, session }, forkOf, errand });
         try {
-            const receipt = await this.post(body, controller.signal);
+            const receipt = await this.postWords(body, controller.signal);
             if (receipt instanceof SandboxHttpError) {
                 this.turnedAway(receipt, userMessageId, sent, messageId);
                 host.selection.neverTaken();
@@ -562,7 +589,7 @@ export class TurnClient {
         const forkOf = booking === undefined ? undefined : host.pendingForkOf.value;
         const body = messageRequestBody(this.host, { ...sent, messageId, editorContext }, { booking, forkOf });
         try {
-            const receipt = await this.post(body, new AbortController().signal);
+            const receipt = await this.postWords(body, new AbortController().signal);
             if (receipt instanceof SandboxHttpError) {
                 this.sending.end(sending);
                 this.turnedAway(receipt, undefined, sent, messageId);
@@ -1061,11 +1088,13 @@ export class TurnClient {
 
     // Asks the daemon to cancel this turn. The request is retained as a barrier: its response means the run has released
     // the conversation lock. A run already over needs nothing here, its stream ends on its own; a message the daemon
-    // has not made a turn of yet is stopped once its ack names the run.
+    // has not made a turn of yet is stopped once its ack names the run. A named run waits for a sandbox that is away: the
+    // turn may well be running there, so failing at once would draw it stopped while it went on.
     private stopRun(target: { readonly run: string } | { readonly messageId: string }): void {
         this.stopOnAck = false;
-        const ask = (named: typeof target) =>
+        const tell = (named: typeof target) =>
             sandboxRpc.agent.stop({ conversationId: this.host.conversationId, ...named }, { context: { at: this.host.box.value } });
+        const ask = (named: typeof target) => (`run` in named && this.away ? whenAnswering(() => this.host.box.value).then(() => tell(named)) : tell(named));
         const stopping = (`run` in target ? this.moves.standing(target.run, (run) => ask({ run })) : ask(target)).then(
             async (answer) => {
                 if (answer.unsent !== undefined) {

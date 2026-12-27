@@ -5,6 +5,7 @@ import { t } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import { type AnsweredPark, cardAnswered } from "./cardAnswered";
 import { sendReply } from "../../../client/sandbox/streams/turnStream";
+import { awayAt, whenAnswering } from "../../../client/sandbox/wake/sandboxAway";
 import { accessReasonOf } from "../../../client/sandbox/access/accessReason";
 import { accessWords } from "../../../client/sandbox/access/accessWords";
 import type { ChatAttachment, ChatMessage } from "../transcript/transcript";
@@ -166,7 +167,8 @@ export class CardReplies {
     }
 
     // Answers the still-pending card `requestId` names; false when there is none to answer, a second press is already
-    // on its way, or the daemon didn't take it (said on the error line, and the card stays answerable).
+    // on its way, or the daemon didn't take it (said on the error line, and the card stays answerable). A sandbox that is
+    // away is waited for, the answer on its way until then, rather than failed at: the turn is parked there all the while.
     async reply(requestId: string, answer: CardAnswer): Promise<boolean> {
         const field = FIELD_OF[answer.kind];
         // More than one where a later turn met a gate's ask still open and drew it again.
@@ -178,6 +180,9 @@ export class CardReplies {
         this.replying.value = new Set(this.replying.value).add(requestId);
         try {
             const body = { ...answer, requestId } as AgentReply;
+            if (awayAt(this.host.box.value)) {
+                await whenAnswering(() => this.host.box.value);
+            }
             const failed = await sendReply(this.host.box.value, body);
             if (failed !== undefined) {
                 // Refused on the reader's access (a viewer, agents off): said as that, never as an expired card or one

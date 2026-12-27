@@ -55,7 +55,6 @@ const keysOf = (card?: () => AgentStanding | undefined) => {
             quit: jest.fn(),
             slotHint: computed(() => spoken.value),
         },
-        reachable: ref(true),
         mobile: ref(false),
         grow: jest.fn(),
         send: {

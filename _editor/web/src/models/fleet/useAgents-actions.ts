@@ -9,6 +9,7 @@ import { useChat } from "../conversations/run/useChat";
 import { agentTabOf, type AgentTabSeed } from "../conversations/panel/useChat-reveal";
 import { summonChat } from "../conversations/run/summon";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
+import { aimedFromHere, awayAt, whenAnswering } from "../../client/sandbox/wake/sandboxAway";
 import { uuid } from "../../lib/uuid";
 import { agentById, type FleetAgent } from "./useAgents-fleet";
 import { optimistic, optimisticMany, underClaim } from "./useAgents-provisional";
@@ -69,9 +70,14 @@ export const setAvoidAccount = (id: string, account: string, avoid: boolean): Pr
 // answered. Drawn without them at once; the daemon's answer brings the card's lane with it.
 export const setAsideLeftOpen = (id: string, held: LeftOpen, answers: ReadonlyMap<string, LeftOpenAnswer>): Promise<void> => {
     const [first, ...rest] = held.items.filter((item) => !answers.has(item.id));
-    return optimistic(id, { leftOpen: first === undefined ? undefined : { ...held, items: [first, ...rest] } }, () =>
-        sandboxRpc.agents.setAsideLeftOpen({ id, items: [...answers.keys()], answers: Object.fromEntries(answers) }),
-    );
+    const box = aimedFromHere(undefined);
+    return optimistic(id, { leftOpen: first === undefined ? undefined : { ...held, items: [first, ...rest] } }, async () => {
+        // Off the card at the press; told to a sandbox that is away once it answers, as the message that goes with it is.
+        if (awayAt(undefined)) {
+            await whenAnswering(box);
+        }
+        return sandboxRpc.agents.setAsideLeftOpen({ id, items: [...answers.keys()], answers: Object.fromEntries(answers) }, { context: { at: box() } });
+    });
 };
 
 // Puts the auto-approve mark on, or takes it off, several conversations in one write (sandbox-contract

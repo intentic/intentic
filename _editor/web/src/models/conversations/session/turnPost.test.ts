@@ -100,17 +100,17 @@ describe(`a send refused before the daemon saw it`, () => {
         expect(run).toHaveBeenCalledTimes(3);
     });
 
-    it(`gives up after 15 s of waiting, keeping the origin and returning the refusal`, async () => {
+    // No answer from the sandbox, so nothing it said: the words wait in the outbox, as for a request nothing came back for.
+    it(`gives up after 15 s of waiting as no answer at all, keeping the origin`, async () => {
         jest.useFakeTimers();
         noteVerdict(BOX, `dropped`);
         run.mockImplementation(() => Promise.reject(edge502()));
         const chat = host(BOX);
-        const sent = postTurn(chat, body(`m1`), new AbortController().signal);
+        const outcome = postTurn(chat, body(`m1`), new AbortController().signal).catch((error: unknown) => error);
         await advanceTimersByTimeAsync(14_999);
         expect(run).toHaveBeenCalledTimes(4);
         await advanceTimersByTimeAsync(1);
-        const receipt = await sent;
-        expect(receipt).toBeInstanceOf(SandboxHttpError);
+        expect(await outcome).toMatchObject({ status: 502 });
         expect(run).toHaveBeenCalledTimes(5);
         expect(chat.pendingFreshOf.value).toEqual(ORIGIN);
     });

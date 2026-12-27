@@ -4,7 +4,6 @@ import type { LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
 import { Button } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useTemplateRef } from "vue";
-import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { freshOffered } from "../../composer/fresh/composerFresh";
@@ -31,7 +30,6 @@ const emit = defineEmits<{ answered: [] }>();
 const t = useT();
 const { conversation } = usePaneView();
 const { setAsideLeftOpen } = useAgents();
-const { reachable } = useSandbox();
 const { agent, held, forYou, couldDo } = useLeftOpen();
 const id = computed(() => conversation.value.conversationId);
 
@@ -87,7 +85,7 @@ const send = (from: readonly GivenAnswer[]): void => {
 };
 const picked = (from: readonly LeftOpenItem[], pick: LeftPick): void => send(from.map((item) => ({ item, answer: { pick, words: `` } })));
 const sendAll = (): void => {
-    if (reachable.value && answered.value.length > 0) {
+    if (answered.value.length > 0) {
         send(given.value);
     }
 };
@@ -132,14 +130,13 @@ const several = computed(() => (asks.value ? t(`agents.agentStatus.needsYou`) : 
 <template>
     <ChatDockRow v-if="only !== undefined" v-bind="icons" :kind="oneKind(only)" :title="only.text" prose role="status" data-left-open>
         <template #actions>
-            <Button size="small" thumb tier="quiet" :disabled="!reachable" @click="skip([only])">{{ t(`chat.chatLeftOpen.skip`) }}</Button>
+            <Button size="small" thumb tier="quiet" @click="skip([only])">{{ t(`chat.chatLeftOpen.skip`) }}</Button>
             <Button
                 v-for="pick in presses"
                 :key="pick"
                 size="small"
                 thumb
                 :tier="asks && isLast(pick) ? `accent` : `boring`"
-                :disabled="!reachable"
                 v-tooltip.top="hint"
                 @click="picked([only], pick)"
             >
@@ -181,12 +178,12 @@ const several = computed(() => (asks.value ? t(`agents.agentStatus.needsYou`) : 
             </template>
         </div>
         <template v-if="open || takesAll || answered.length > 0" #foot>
-            <Button v-if="answered.length === 0" size="small" thumb tier="quiet" :disabled="!reachable" @click="skip(items)">{{ t(`chat.chatLeftOpen.skipAll`) }}</Button>
+            <Button v-if="answered.length === 0" size="small" thumb tier="quiet" @click="skip(items)">{{ t(`chat.chatLeftOpen.skipAll`) }}</Button>
             <Button
                 size="small"
                 thumb
                 :tier="takesAll ? `boring` : `accent`"
-                :disabled="!reachable || (!takesAll && answered.length === 0)"
+                :disabled="!takesAll && answered.length === 0"
                 v-tooltip.top="onlySkips ? undefined : hint"
                 @click="takesAll ? picked(items, `do`) : sendAll()"
             >

@@ -24,6 +24,7 @@ const daemon = {
     unarchive: jest.fn(),
     approve: jest.fn(),
     reject: jest.fn(),
+    setAsideLeftOpen: jest.fn(),
 };
 // A mark on a card no turn has started, answered as the sandbox would: the caller's one mark, the emoji pressed.
 const reactDraft = jest.fn(async ({ emoji, on }: { id: string; emoji: string; on: boolean }) => ({
@@ -40,13 +41,14 @@ jest.doMock("../../client/sandbox/sandboxRpc", () => ({
             // The unsent-words report the fleet sends by itself whenever a composer's words come or go.
             unsent: jest.fn().mockResolvedValue(undefined),
             reactDraft,
+            setAsideLeftOpen: daemon.setAsideLeftOpen,
         },
         automations: { approve: daemon.approve, reject: daemon.reject },
     }),
 }));
 
 import { AgentsListSchema } from "@intentic/sandbox-contract/schemas/agents-list";
-import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import type { AgentSummary, LeftOpen } from "@intentic/sandbox-contract/schemas/agents";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import { nextTick, ref } from "vue";
 import { NO_ATTENTION } from "../agent-status/agentStatus-lanes";
@@ -62,6 +64,7 @@ import { useNotifications } from "../../workbench/notifications/notifications";
 import { receiveFloatingNote } from "../../workbench/window/floating";
 import { queryClient } from "../../lib/queryPersistence";
 import { rpcKey } from "../../lib/queryKeys";
+import { sandboxIs } from "../../testing/sandboxAnswering";
 import { desyncAgents, useAgents } from "./useAgents";
 import {
     canArchive,
@@ -75,7 +78,7 @@ import {
     windowFinished,
     withKeptWords,
 } from "./useAgents-fleet";
-import { agentSeed } from "./useAgents-actions";
+import { agentSeed, setAsideLeftOpen } from "./useAgents-actions";
 import { applyRosterChanges, auditRoster, setAgents } from "./useAgents-registry";
 import { clockOffset, resetSandboxClock } from "../agent-status/sandboxClock";
 import { childAgent, fleetAgent, idsOf } from "../../testing/fleetAgent";
@@ -385,6 +388,24 @@ it("names on a registered card the model its open composer has picked", () => {
 
 // What a person picked for the next turn, as the sandbox holds it (AgentSummary.picked): the login goes with the model it
 // pays for. Two scheduled chats on one account read apart, one of them started on Codex and moved to Claude (2026-12-26).
+// The answers to what a reply left open go with a message: off the card at the press, as the message is on its way, and
+// told to a sandbox that is away once it answers.
+it("takes what was answered off the card at the press, and tells a sandbox that is away once it is back", async () => {
+    const leftOpen: LeftOpen = { at: 0, run: `r1`, items: [{ id: `q1`, kind: `owner`, asks: `yes-no`, text: `Drop the old column?` }] };
+    setAgents([card(`a1`, { leftOpen })], 1);
+    daemon.setAsideLeftOpen.mockResolvedValue(card(`a1`));
+    sandboxIs(`away`);
+    const told = setAsideLeftOpen(`a1`, leftOpen, new Map([[`q1`, { pick: `yes` }]]));
+    await nextTick();
+    expect(useAgents().agentById(`a1`)?.leftOpen).toBeUndefined();
+    expect(daemon.setAsideLeftOpen).not.toHaveBeenCalled();
+
+    sandboxIs(`online`);
+    await told;
+    sandboxIs(`idle`);
+    expect(daemon.setAsideLeftOpen.mock.calls.map(([input]) => input.items)).toEqual([[`q1`]]);
+});
+
 describe("a card with a pick standing", () => {
     const PICKED = { agent: `claude`, harness: `native`, model: `claude-opus-5-5`, effort: `high`, account: `acct-picked` } as const;
     const CODEX = { provider: `codex`, model: `gpt-6-luna`, effort: `low`, account: `acct-codex` } as const;

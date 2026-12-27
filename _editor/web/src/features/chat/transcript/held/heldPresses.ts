@@ -6,6 +6,7 @@ import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { atReopenPhrase, pickUpWhen, type ReopenPhrases } from "../../../../models/conversations/endings/pickUp";
 import { track } from "../../../../app/analytics";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
+import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { sendBlockLine, sendBlockOf } from "../../../../models/providers/sendAvailability";
 import { sendAnywayHint } from "../../composer/composerIntent";
 import { reopenBooking, type TurnBooking } from "../../../../models/conversations/drafts/sendLater";
@@ -23,7 +24,7 @@ import { reopenBooking, type TurnBooking } from "../../../../models/conversation
  * `arm` sets the conversation's limit answer to send again (scheduledSend.ts, useLimitResend), passed by the surfaces
  * that book words, which already read that answer.
  */
-export const useReopenPress = (active: () => boolean, arm?: () => Promise<void>) => {
+export const useReopenPress = (active: () => boolean, arm?: (chat: Conversation) => Promise<void>) => {
     const t = useT();
     const { conversation, spentReopensAt, servingState } = usePaneView();
     const spentAt = computed(() => (spentReopensAt.value === undefined ? undefined : spentReopensAt.value * 1_000));
@@ -60,7 +61,7 @@ export const useReopenPress = (active: () => boolean, arm?: () => Promise<void>)
             return;
         }
         // the write is optimistic and rolls back on failure, so the limit card's control saying `wait` is the report.
-        void arm?.().catch(() => undefined);
+        void arm?.(conversation.value).catch(() => undefined);
         void book(reopenBooking(at));
     };
     // The held words, by id, and words nobody has sent yet.

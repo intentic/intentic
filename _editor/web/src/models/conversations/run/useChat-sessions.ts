@@ -569,15 +569,13 @@ watch(
 // The sandbox reachable again, or tabs opened: each tab not yet caught up does so, and a tab reading the record by cursor
 // does so on every return, since what it missed while away costs only its own rows to read. A tab reading it whole is
 // left to its roster's changes rather than reading every chat whole on each reconnect.
-watch([reachable, conversations], ([isReachable]) => {
+watch([reachable, conversations], ([isReachable], [wasReachable]) => {
     if (!isReachable) {
         return;
     }
-    // Words that waited for the sandbox go now, whatever else each tab does.
+    // Words that waited for the sandbox go now, whatever else each tab does, ahead of a try the outage left hanging.
     for (const conversation of conversations.value) {
-        if (conversation.turn.outbox.entries.value.length > 0) {
-            void conversation.turn.outbox.flush();
-        }
+        void conversation.turn.outbox.flush({ afresh: !wasReachable });
     }
     inFrontFirst((conversation) => {
         const caughtUp = (conversation.transcript.messages.value.length > 0 && !painted.has(conversation)) || hydrating.has(conversation);

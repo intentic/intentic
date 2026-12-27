@@ -16,8 +16,8 @@ import { optimisticUpdate } from "../../lib/optimistic";
 import { apiClient } from "../../lib/useApi";
 import { withConcurrency } from "../../lib/concurrency";
 import { nameSandboxesFrom } from "../../lib/routes/links";
-import { applyConnectionSignal, type ConnectionSignal, type ConnectionState, initialConnection } from "./connection";
-import { daemonReady } from "./useDaemonBoot";
+import { applyConnectionSignal, type ConnectionSignal } from "./connection";
+import { connection, reachable } from "./wake/sandboxAway";
 import { closeAllWakeWindows, closeWakeWindow, openWakeWindow } from "./wake/wakeWindow";
 import { forgetAddress } from "../directory/deviceDirectory";
 import { directMode } from "../directory/directState";
@@ -121,11 +121,8 @@ queryClient.getQueryCache().subscribe((event) => {
 // The list an address names a sandbox among (lib/routes/links.ts): by its name and the tail of its id.
 nameSandboxesFrom(sandboxes);
 
-// Browser-owned connection state machine (see connection.ts); starts idle so a not-yet-ready sandbox never
-// renders as live.
-// the connection machine, which crosses a switch through its own `switched` signal
-const connection = ref<ConnectionState>(initialConnection);
-
+// Browser-owned connection state machine (see connection.ts), which crosses a switch through its own `switched` signal; the
+// state itself is wake/sandboxAway.ts's.
 // Single writer: every transition goes through the pure reducer so the sequencing rules live in one place.
 export const signalConnection = (signal: ConnectionSignal): void => {
     connection.value = applyConnectionSignal(connection.value, signal);
@@ -137,9 +134,6 @@ export const signalConnection = (signal: ConnectionSignal): void => {
         closeAllWakeWindows();
     }
 };
-
-// True only once the stream is live and the daemon reports ready; liveness alone precedes convergence.
-const reachable = computed(() => connection.value.phase === `online` && daemonReady.value);
 
 const active = computed(() => sandboxes.value.find((sandbox) => sandbox.id === activeSandboxId.value));
 // The active sandbox's public URL; undefined until one is bound.

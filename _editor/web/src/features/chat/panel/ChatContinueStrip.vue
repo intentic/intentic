@@ -63,7 +63,8 @@ const props = defineProps<{
 const emit = defineEmits<{ (event: "continue", options?: ContinueOptions): void; (event: "continued"): void }>();
 
 const { conversation, connected, servingState, pickUp, provider, model, account, accounts, servingAccount, selectModel, chooseHandoff, waiting, continueTurn, continueOn, pressed } = usePaneView();
-const continuing = computed(() => conversation.value.turn.continuing.value);
+// A Continue on its way, or held until the sandbox answers.
+const continuing = computed(() => conversation.value.turn.continuing.value || conversation.value.held.standing.value);
 const { reachable } = useSandbox();
 const { mobile } = useDevice();
 const { agentById } = useAgents();
@@ -111,7 +112,7 @@ const connectTo = computed(() => modelsHref({ open: accessWall.value?.provider }
 const retestHint = computed((): Tip => ({ title: t(`chat.accessWall.retestTitle`), note: t(`chat.accessWall.retestNote`) }));
 // Straight to the pane's view, not through the composer's Continue: here the person asks for exactly that attempt.
 const retest = (): void => {
-    if (!continuing.value && reachable.value) {
+    if (!continuing.value) {
         void continueTurn({ retest: true });
     }
 };
@@ -132,7 +133,7 @@ const allowanceWall = computed(() => ending.value === `limit` || (spent.value &&
 
 // The press, by the one rule the composer and the board card read too (pressWay.ts): which press, and whether it goes.
 const pressWay = computed(() => {
-    const facts = { state: servingState.value, spentUntil: props.spentUntil, accessWall: accessWall.value !== undefined, reachable: reachable.value };
+    const facts = { state: servingState.value, spentUntil: props.spentUntil, accessWall: accessWall.value !== undefined };
     return pickUp.value === undefined ? undefined : pressWayOf({ ...facts, pickUp: pickUp.value, continuing: continuing.value, now: now.value });
 });
 
@@ -212,7 +213,7 @@ watch(
 );
 const continueOnModel = (value: string): void => {
     modelsOpen.value = false;
-    if (!reachable.value || continuing.value) {
+    if (continuing.value) {
         return;
     }
     selectModel({ provider: provider.value, value });
@@ -457,7 +458,7 @@ const waysRows = computed((): readonly { key: string; icon: IconName; title: str
             <!-- A person is needed (accessWall.ts): the fix is bright, the retry quiet, so nothing bright here sends into the same refusal.
                  Words waiting in the queue carry their own quiet press beside them (ChatHeldMessages), so it is not drawn twice. -->
             <template v-if="accessWall !== undefined">
-                <Button v-if="waiting.length === 0" size="small" thumb tier="quiet" :disabled="!reachable || continuing" :loading="continuing" v-tooltip.top="retestHint" @click="retest">
+                <Button v-if="waiting.length === 0" size="small" thumb tier="quiet" :disabled="continuing" :loading="continuing" v-tooltip.top="retestHint" @click="retest">
                     {{ accessWall.account === undefined ? t(`chat.accessWall.tryAgain`) : t(`chat.accessWall.tryAccountAgain`, { account: accessWall.account }) }}
                 </Button>
                 <Button v-if="mayConnect" :as="RouterLink" :to="connectTo" size="small" thumb :tier="accessWall.elsewhere ? `boring` : `accent`">
@@ -473,7 +474,7 @@ const waysRows = computed((): readonly { key: string; icon: IconName; title: str
                         v-if="otherModels.length > 0"
                         size="small"
                         tier="boring"
-                        :disabled="!reachable || !ready || continuing"
+                        :disabled="!ready || continuing"
                         :aria-expanded="modelsOpen"
                         v-tooltip.top="otherModelHint"
                         @click="modelsOpen = !modelsOpen"
@@ -481,16 +482,16 @@ const waysRows = computed((): readonly { key: string; icon: IconName; title: str
                         {{ t(`chat.chatContinueStrip.continueOnOther`) }}<Icon name="chevron-down" class="ml-1 text-2xs" />
                     </Button>
                 </span>
-                <Button tier="accent" size="small" thumb :disabled="!reachable || !ready || continuing" :loading="continuing" :aria-label="t(`chat.chatContinueStrip.retryOn`, { model: modelLabel })" v-tooltip.top="retryHint" @click="pressContinue">
+                <Button tier="accent" size="small" thumb :disabled="!ready || continuing" :loading="continuing" :aria-label="t(`chat.chatContinueStrip.retryOn`, { model: modelLabel })" v-tooltip.top="retryHint" @click="pressContinue">
                     {{ t(`chat.chatContinueStrip.retryOn`, { model: modelLabel }) }}
                 </Button>
             </template>
             <!-- Something in the way: the account spent until a named reopen (continuing then is the composer's own press), or a wall with none to wait for (spent with none published, an account blocked, an unheld allowance before its own reset). Trying is a quiet press, and it goes, since readings lag the provider and a refused try costs nothing. -->
-            <Button v-else-if="spent || pressWay?.kind === `try`" size="small" thumb tier="quiet" :disabled="!reachable || !ready || continuing" :loading="continuing" :aria-label="t(`chat.chatContinueStrip.tryNow`)" v-tooltip.top="continueHint" @click="pressContinue">
+            <Button v-else-if="spent || pressWay?.kind === `try`" size="small" thumb tier="quiet" :disabled="!ready || continuing" :loading="continuing" :aria-label="t(`chat.chatContinueStrip.tryNow`)" v-tooltip.top="continueHint" @click="pressContinue">
                 {{ t(`chat.chatContinueStrip.tryNow`) }}
             </Button>
             <!-- The card's one solid press: every other control here decides WHEN, this one does it now. -->
-            <Button tier="accent" v-else size="small" thumb :disabled="!reachable || !ready || continuing" :loading="continuing" :aria-label="t(`ui.action.continue`)" v-tooltip.top="continueHint" @click="pressContinue">
+            <Button tier="accent" v-else size="small" thumb :disabled="!ready || continuing" :loading="continuing" :aria-label="t(`ui.action.continue`)" v-tooltip.top="continueHint" @click="pressContinue">
                 {{ t(`ui.action.continue`) }}
             </Button>
             <span v-if="hasMenu" ref="waysAnchor" class="flex" data-dock-tight>

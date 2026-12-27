@@ -21,8 +21,9 @@ const props = defineProps<{ wayOut: WayOut }>();
 
 const t = useT();
 const { conversation, messages, waiting, forkAt, continueTurn } = usePaneView();
-const continuing = computed(() => conversation.value.turn.continuing.value);
-const { reachable, activeSandboxId } = useSandbox();
+// A press on its way, or held until the sandbox answers.
+const continuing = computed(() => conversation.value.turn.continuing.value || conversation.value.held.standing.value);
+const { activeSandboxId } = useSandbox();
 const { agentById } = useAgents();
 const card = computed(() => agentById(conversation.value.conversationId));
 // No account of the provider can serve this conversation (accessWall.ts): the card over the composer then asks a person
@@ -83,7 +84,7 @@ const startNew = (): void => {
 
 const retryHint = computed((): Tip => ({ title: t(`chat.wayOut.tryTitle`), note: t(`chat.wayOut.tryNote`) }));
 const retry = (): void => {
-    if (continuing.value || !reachable.value) {
+    if (continuing.value) {
         return;
     }
     taken(`retry`, conversation.value.conversationId, card.value?.updatedAt);
@@ -101,7 +102,7 @@ const retry = (): void => {
                     size="small"
                     thumb
                     :tier="tierOf(`retry`)"
-                    :disabled="!reachable || continuing"
+                    :disabled="continuing"
                     :loading="continuing"
                     v-tooltip.top="retryHint"
                     @click="retry"

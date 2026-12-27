@@ -2,6 +2,7 @@ import { bindingWindow, windowPeriod } from "@intentic/sandbox-contract/models/p
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { LimitResetClaim } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { computed, type ComputedRef, type Ref, ref, watch } from "vue";
+import { awayAt, whenAnswering } from "../../../../client/sandbox/wake/sandboxAway";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import { effectivePolicy, sandboxPolicy } from "../../../../models/conversations/endings/turnBreak";
@@ -22,8 +23,8 @@ const REGISTER_WAIT_MS = 10_000;
 
 /** This conversation's limit answer as the composer reads and writes it (useLimitResend). */
 export interface LimitResend {
-    /** Sets the answer to `resend`, unless something already arms it. */
-    readonly arm: () => Promise<void>;
+    /** Sets a chat's answer to `resend`, unless something already arms it. */
+    readonly arm: (chat: Conversation) => Promise<void>;
     /** Whether the answer already sends a held turn again by itself (`resend`, or `move`, which implies it). */
     readonly armed: Readonly<Ref<boolean>>;
 }
@@ -55,8 +56,16 @@ export const useLimitResend = (conversation: () => Conversation): LimitResend =>
                 resolve();
             }
         });
-    const arm = async (): Promise<void> => {
-        const id = conversation().conversationId;
+    const arm = async (chat: Conversation): Promise<void> => {
+        const id = chat.conversationId;
+        const box = chat.box.value;
+        if (awayAt(box)) {
+            await whenAnswering(() => chat.box.value);
+        }
+        // The browser moved to another sandbox while this waited, whose chats are not this one's.
+        if (chat.box.value !== box) {
+            return;
+        }
         await registered(id);
         if (effectivePolicy(`limit`, agentById(id), settings.value) !== `wait`) {
             return;

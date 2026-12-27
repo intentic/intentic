@@ -5,6 +5,7 @@ import { TranscriptFold, userRow } from "@intentic/sandbox-contract/transcript-f
 import { ref } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { sandboxIs } from "../../../testing/sandboxAnswering";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 // Pins the one way a parked turn is answered: every card kind through the same route, addressed by its request id,
@@ -122,6 +123,7 @@ const parkedOn = (...events: AgentEvent[]) => {
 };
 
 afterEach(() => {
+    sandboxIs(`idle`);
     replyRoute.mockReset();
     replyRoute.mockImplementation(async () => ({ ok: true as const }));
 });
@@ -220,6 +222,22 @@ describe(`reply`, () => {
         expect(await Promise.all([allow, deny])).toEqual([true, false]);
         expect(replyRoute).toHaveBeenCalledTimes(1);
         expect(chat.replies.isReplying(`r1`)).toBe(false);
+        expect(chat.cardOf(`permission`, `r1`)).toMatchObject({ status: `allowed` });
+    });
+
+    // Answered at the press, on a sandbox that is not there to hear it: it settles as one on its way does, and is told once.
+    it(`holds an answer given while the sandbox is away, and sends it when it answers`, async () => {
+        const chat = parkedOn({ kind: `permission`, requestId: `r1`, toolName: `Bash` });
+        chat.host.box.value = undefined;
+        sandboxIs(`away`);
+        const allow = chat.replies.reply(`r1`, { kind: `permission`, decision: `once` });
+        await new Promise((settle) => setTimeout(settle, 0));
+        expect([replyRoute.mock.calls.length, chat.replies.isReplying(`r1`)]).toEqual([0, true]);
+        expect(await chat.replies.reply(`r1`, { kind: `permission`, decision: `deny` })).toBe(false);
+
+        sandboxIs(`online`);
+        expect(await allow).toBe(true);
+        expect(replyRoute).toHaveBeenCalledTimes(1);
         expect(chat.cardOf(`permission`, `r1`)).toMatchObject({ status: `allowed` });
     });
 

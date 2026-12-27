@@ -40,6 +40,15 @@ export const appendMessage = (state: TranscriptState, message: Omit<ChatMessage,
     nextId: state.nextId + 1,
 });
 
+const isUnsent = (message: ChatMessage): boolean => message.unsent === true;
+
+// WORDS WAITING TO SEND STAND BELOW EVERYTHING THE SANDBOX WRITES: they are said after it, and go only once it answers. A
+// live turn goes on writing (or is drawn again whole) as soon as the sandbox is back, before they have gone.
+const appendAboveUnsent = (state: TranscriptState, message: Omit<ChatMessage, "id">): TranscriptState => {
+    const end = state.messages.findLastIndex((standing) => !isUnsent(standing)) + 1;
+    return { ...state, messages: state.messages.toSpliced(end, 0, { ...message, id: state.nextId }), nextId: state.nextId + 1 };
+};
+
 // A RECORD REDRAWN KEEPS THE ROWS IT ALREADY DREW. Opening a chat paints the local mirror and then the daemon's record
 // replaces it, and replay after a reconnect or a Retry does the same: with every row a fresh object, every row's markdown
 // was parsed, sanitised and laid out again for words that had not changed — on a phone, seconds of a frozen chat to
@@ -315,16 +324,17 @@ const withoutCards = (messages: readonly ChatMessage[], raised: ReadonlySet<stri
    authority on it, so a transcript that somehow ended up holding the run twice is repaired by the next attach rather
    than carried forward. */
 export const attachRun = (state: TranscriptState, head: AttachHead, drawn?: number): TranscriptState => {
-    const base = baseFor(state.messages, head.run, drawn);
+    const said = state.messages.filter((message) => !isUnsent(message));
+    const base = baseFor(said, head.run, drawn);
     // A prompt drawn for this run's send that no longer knows it is (sentPrompt) goes: the head's own row says it.
     const told = promptIds(head.rows);
     const kept = withoutCards(
-        state.messages.slice(0, base).filter((message) => !told.has(sentPrompt(message) ?? ``)),
+        said.slice(0, base).filter((message) => !told.has(sentPrompt(message) ?? ``)),
         new Set(head.rows.flatMap(cardIds)),
     );
     let nextId = state.nextId;
     const rows = readRows(head.rows).map((row, index): ChatMessage => {
-        const existing = state.messages[base + index];
+        const existing = said[base + index];
         if (existing !== undefined && existing.local !== true) {
             return { ...row, id: existing.id };
         }
@@ -332,14 +342,15 @@ export const attachRun = (state: TranscriptState, head: AttachHead, drawn?: numb
         nextId += 1;
         return { ...row, id };
     });
-    return { messages: [...kept, ...rows], nextId, pending: undefined, attached: { run: head.run, base: kept.length } };
+    const waiting = state.messages.filter(isUnsent);
+    return { messages: [...kept, ...rows, ...waiting], nextId, pending: undefined, attached: { run: head.run, base: kept.length } };
 };
 
 /** Applies one daemon change to the attached run's rows. What it makes of a row is the contract's (patchedRow), the rule
  * the daemon's own fold and record follow; this decides only which row it names, and paces prose for the typewriter. */
 export const applyPatch = (state: TranscriptState, patch: TranscriptPatch, typewriter: boolean): TranscriptState => {
     if (patch.op === `append`) {
-        return appendMessage(state, readRow(patch.row));
+        return appendAboveUnsent(state, readRow(patch.row));
     }
     // The row the patch names: by its id where the sandbox names rows (no counting, so a row this window holds above or
     // within the run cannot shift it), else by its index from where the run's rows start. Searched from the end, where

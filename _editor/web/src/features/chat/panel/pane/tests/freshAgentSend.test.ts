@@ -1,9 +1,9 @@
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
-import { computed, ref, shallowRef } from "vue";
+import { computed, nextTick, reactive, ref, shallowRef } from "vue";
 import { conversationView } from "../../../../../models/conversations/panel/useChat-view";
 import { Conversation } from "../../../../../models/conversations/session/conversation";
-import type { ChatAttachment } from "../../../../../models/conversations/transcript/transcript";
+import type { PendingAttachment } from "../../../drafts/useChatAttachments";
 import { providerAccounts } from "../../../../../models/providers/providerAccounts";
 import type { SendIntent } from "../../../composer/composerIntent";
 import { inputHistoryFor } from "../../../drafts/inputHistory";
@@ -15,14 +15,15 @@ jest.doMock(`../../../../../models/fleet/agentActions`, () => ({ startAgent }));
 const { useFreshAgentSend } = await import(`../freshAgentSend`);
 
 // Claude connected, so the draft has a model to go with.
-const setup = (files: ChatAttachment[] = []) => {
+const setup = (files: PendingAttachment[] = []) => {
     providerAccounts.value = { claude: [{ id: `a1`, label: `Claude`, connectedAt: 1 }] };
     const chat = new Conversation(`c1`);
     chat.registered.value = true;
     chat.draft.value = `  do the other thing  `;
+    chat.attachments.value = files;
     const intent = ref<SendIntent>(`idle`);
     const refusal = ref<string>();
-    const host = { view: conversationView(computed(() => chat)), staging: { snapshot: () => files }, history: shallowRef(inputHistoryFor(`sb-fresh`)), reachable: ref(true), intent, refusal };
+    const host = { view: conversationView(computed(() => chat)), history: shallowRef(inputHistoryFor(`sb-fresh`)), intent, refusal };
     return { chat, host, intent, refusal, fresh: useFreshAgentSend(host) };
 };
 afterEach(() => {
@@ -31,11 +32,23 @@ afterEach(() => {
 });
 
 it(`leaves the box with its files for a new agent's first message`, () => {
-    const files = [{ name: `a.png`, path: `/tmp/a.png` }];
-    const { chat, host, fresh } = setup(files);
+    const file = { name: `a.png`, path: `/tmp/a.png` };
+    const { chat, host, fresh } = setup([{ ...file, id: `u1`, status: `done`, progress: 1 }]);
     expect(fresh.start()).toBe(true);
-    expect(startAgent.mock.calls).toEqual([[`do the other thing`, undefined, undefined, { files }]]);
-    expect([chat.draft.value, host.history.value.recallable]).toEqual([``, true]);
+    expect(startAgent.mock.calls).toEqual([[`do the other thing`, undefined, undefined, { files: [file] }]]);
+    expect([chat.draft.value, chat.attachments.value, host.history.value.recallable]).toEqual([``, [], true]);
+});
+
+// Files stage while the sandbox is away and go up once it is back: a message naming one that is not there yet would open the
+// new agent without it.
+it(`waits in the box for a file still on its way up`, async () => {
+    const file: PendingAttachment = reactive({ id: `u1`, name: `a.png`, path: `/tmp/a.png`, status: `uploading`, progress: 0 });
+    const { chat, fresh } = setup([file]);
+    expect(fresh.start()).toBe(true);
+    expect([startAgent.mock.calls.length, chat.held.standing.value, chat.draft.value]).toEqual([0, true, `  do the other thing  `]);
+    file.status = `done`;
+    await nextTick();
+    expect([startAgent.mock.calls.length, chat.held.standing.value, chat.draft.value]).toEqual([1, false, ``]);
 });
 
 it.each<[string, (at: ReturnType<typeof setup>) => void]>([

@@ -57,7 +57,7 @@ const fresh = (picks: { auto?: boolean; actsAs?: string; modePick?: `plan` } = {
     return {
         chat,
         routing,
-        send: (text = WORK, editorContext = false) => routing.beforeSend(text, editorContext),
+        send: (text = WORK, editorContext = false) => routing.beforeSend(chat, text, editorContext),
         worn: () => {
             const { actsAs, model, effort, account, auto, autoPicked } = chat.selection;
             return {

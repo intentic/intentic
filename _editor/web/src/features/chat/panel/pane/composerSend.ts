@@ -43,32 +43,37 @@ import { anyProviderReady } from "../../../../models/providers/access";
 import { providerWithheld } from "../../../../models/providers/aiReach";
 import { track } from "../../../../app/analytics";
 import { invalidateAgentTranscript } from "../../../../models/conversations/transcript/agentTranscript";
-import type { ChatAttachment } from "../../../../models/conversations/transcript/transcript";
+import type { Conversation } from "../../../../models/conversations/session/conversation";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
+import { uploading } from "../../drafts/useChatAttachments";
 import { useFreshAgentSend } from "./freshAgentSend";
 import { useComposerSpend } from "./composerSpend";
 import { useContinueLater } from "./continueLater";
-import { planAnswers, pressable, useAskAnswer } from "./cardAnswers";
+import { planAnswers, useAskAnswer } from "./cardAnswers";
 import { spentUntilOf } from "../../../../models/conversations/accounts/runServing";
 import { pressGoes } from "../../../../models/conversations/endings/pressWay";
 
 // What one pane's Send means and does. The meaning is composerIntent.ts's ladder read against this composer's state
 // (what it says, whether it may, what Stop and the queue will do); the doing is the press itself, in the precedence
 // the intents are named in: speak as the agent, spend an armed edit, a run-through badge, Continue, then a message.
+//
+// A SANDBOX THAT DOES NOT ANSWER NEVER REFUSES A PRESS (2026-12-27: Send used to grey out with "Sandbox busy / Keep typing",
+// which left the reader to watch for it and press again). A message, booked or not, leaves the box at the press and waits in
+// the outbox (turnOutbox.ts); a press on something only the sandbox has is held with its words in the box (heldPress.ts).
+// Each goes by itself once the sandbox answers.
 
 export interface SendHost {
     readonly view: ConversationView;
     // The Agent pill: armed, the next press places the words as the agent's (no turn) and disarms itself.
     readonly voiceAgent: Ref<boolean>;
-    // The staged chips as a message carries them.
-    readonly staging: { readonly snapshot: () => ChatAttachment[] };
     // The chip offering the file in view: whether this send carries it, and what it carries.
     readonly editorContext: { readonly include: Ref<boolean>; readonly forSend: () => EditorContext | undefined };
-    readonly runThrough: Pick<RunThrough, "clearFailures" | "claimSend">;
-    readonly route: Pick<ChatRouting, "beforeSend">;
+    readonly runThrough: Pick<RunThrough, "armed" | "clearFailures" | "claimSend">;
+    readonly route: Pick<ChatRouting, "beforeSend" | "reads">;
     // The sandbox's recall ring every sent sentence joins.
     readonly history: Readonly<Ref<InputHistory | undefined>>;
-    readonly reachable: Readonly<Ref<boolean>>;
+    // The sandbox this chat lives in is known not to answer (sandboxAway.ts).
+    readonly away: Readonly<Ref<boolean>>;
     // Whether the reader may drive this chat. One who may not has no composer (ChatPane draws a read-only line in its
     // place), and nothing here sends, continues or answers a plan for them.
     readonly canDrive: Readonly<Ref<boolean>>;
@@ -80,10 +85,10 @@ export interface SendHost {
     readonly refocus: () => void;
     // What a press with nothing to send with does instead: points at the account notice's one way on (accountNudge.ts).
     readonly nudgeConnect: () => void;
-    // Sets this conversation's limit answer to resend, unless something already arms it: what sends a scheduled message
+    // Sets a conversation's limit answer to resend, unless something already arms it: what sends a scheduled message
     // again when the reopen it was booked for came too early and was refused. Runs beside the send, never ahead of it (a
     // chat's first message is what registers it), which is safe because the daemon asks the answer afresh at the refusal.
-    readonly armLimitResend: () => Promise<void>;
+    readonly armLimitResend: (chat: Conversation) => Promise<void>;
     // Whether that answer already sends a held turn again by itself: then a bare press on a spent account has nothing
     // left to set, and its button says the turn goes by itself instead.
     readonly limitArmed: Readonly<Ref<boolean>>;
@@ -138,6 +143,8 @@ const bookedClock = (at: number, now: number): string => {
     }
     return at - now < WEEK ? formatWeekdayTime(at) : formatDayMonthTime(at);
 };
+
+type Spending = ReturnType<typeof useComposerSpend>;
 
 // The scheduled press as the row draws it: a time-labelled button for a spent account's reopen or a booked message.
 const scheduledPress = (press: {
@@ -213,24 +220,27 @@ const barePressOf = (offered: boolean, press: ReopenPress | undefined, madeRoom:
 // write leaves the card's own control saying `wait`.
 const reopenContinuation =
     (
-        host: Pick<SendHost, "view" | "reachable" | "armLimitResend" | "pin">,
+        host: Pick<SendHost, "view" | "armLimitResend" | "pin">,
+        whenThere: Spending["whenThere"],
         spentUntil: Readonly<Ref<number | undefined>>,
         press: Readonly<Ref<ReopenPress | undefined>>,
     ) =>
     (): void => {
         const until = spentUntil.value;
         const way = press.value;
-        if (!host.reachable.value || until === undefined || way === undefined) {
+        if (until === undefined || way === undefined) {
             return;
         }
-        // the write is optimistic and rolls back on failure, so the card's control saying `wait` is the report.
-        void host.armLimitResend().catch(() => undefined);
-        if (way === `book`) {
-            const chat = host.view.conversation.value;
-            track(`message_sent`, { agent: chat.selection.provider.value, scheduled: true });
-            // A Continue that waits as one, so nothing joins the chat as the reader's words.
-            void chat.turn.scheduleContinue(reopenBooking(until));
-        }
+        const chat = host.view.conversation.value;
+        whenThere(chat, true, () => {
+            // the write is optimistic and rolls back on failure, so the card's control saying `wait` is the report.
+            void host.armLimitResend(chat).catch(() => undefined);
+            if (way === `book`) {
+                track(`message_sent`, { agent: chat.selection.provider.value, scheduled: true });
+                // A Continue that waits as one, so nothing joins the chat as the reader's words.
+                void chat.turn.scheduleContinue(reopenBooking(until));
+            }
+        });
         host.pin();
     };
 
@@ -260,9 +270,17 @@ const reopenReadings = (on: {
     };
 };
 
+// A press's hover while the sandbox is away: what the press does as ever, and that it does it once the sandbox answers.
+const whenAnswers = (hint: TooltipValue, note: string): TooltipValue => {
+    if (!hint) {
+        return note;
+    }
+    return typeof hint === `string` ? { title: hint, note } : { ...hint, note };
+};
+
 // The Stop press: offered for every live turn, a parked one included, naming what goes with it there.
 // Plain words say Stop: a non-coder has no "turn" to stop, only an assistant that is working.
-const stopPress = (host: Pick<SendHost, "mobile">, words: Readonly<Ref<ComposerWords>>, awaitingDecision: Readonly<Ref<boolean>>) => {
+const stopPress = (host: Pick<SendHost, "mobile" | "away">, words: Readonly<Ref<ComposerWords>>, awaitingDecision: Readonly<Ref<boolean>>) => {
     const t = useT();
     return {
         stopLabel: computed(() =>
@@ -279,14 +297,15 @@ const stopPress = (host: Pick<SendHost, "mobile">, words: Readonly<Ref<ComposerW
                     note: t(`chat.composerIntent.discardsRequest`),
                 };
             }
-            return host.mobile.value ? t(`ui.action.stop`) : { title: t(`ui.action.stop`), keys: keyCap(`escape`) };
+            const hint: TooltipValue = host.mobile.value ? t(`ui.action.stop`) : { title: t(`ui.action.stop`), keys: keyCap(`escape`) };
+            return host.away.value ? whenAnswers(hint, t(`chat.chatPane.stopsWhenAnswers`)) : hint;
         }),
     };
 };
 
 export const useComposerSend = (host: SendHost) => {
     const { view, voiceAgent, history } = host;
-    const { draft, attachments, editing, awaitingDecision, pickUp, queued, connected, staged } = view;
+    const { attachments, editing, awaitingDecision, pickUp, queued, connected, staged } = view;
     const { live, stoppable, parked, planMessage, askMessage } = composerTurn(view);
     const t = useT();
     const later = laterPick(host);
@@ -311,11 +330,15 @@ export const useComposerSend = (host: SendHost) => {
         const waiting = pickUp.value?.reason === `limit` && pickUp.value.held !== undefined;
         return { ...own, reopens: formatReset(Math.round(until / 1_000), paneNow.value), followsWaiting: waiting };
     });
+    // A press made here waits for the sandbox (heldPress.ts).
+    const held = computed(() => view.conversation.value.held.standing.value);
     // One snapshot of the composer for the ladder; the pane supplies only what a mounted chat alone has.
     const situation = computed<ComposerSituation>(() => ({
         staged: staged.value,
         attached: attachments.value.length > 0,
-        uploading: attachments.value.some((entry) => entry.status === `uploading`),
+        // While the sandbox is away nothing can go up, so a press waits for the files with everything else rather than
+        // being refused for them; so does one already held.
+        uploading: uploading(attachments.value) && !host.away.value && !held.value,
         uploadFailed: attachments.value.some((entry) => entry.status === `failed`),
         voiceAgent: voiceAgent.value,
         editing: editing.value !== undefined,
@@ -335,6 +358,7 @@ export const useComposerSend = (host: SendHost) => {
         queued: queued.value.length - (wakesHeldUntil(pickUp.value, view.waiting.value, paneNow.value) === undefined ? 0 : view.waiting.value.length),
         // Everything waiting is booked for later: a bare press then has nothing it may send now.
         queueScheduled: view.waiting.value.length === 0 && view.bookedGroups.value.length > 0,
+        waitingToSend: view.conversation.value.turn.outbox.entries.value.length > 0,
         connected: connected.value,
         spentUntil: spentUntil.value,
         accountBlock: sendBlockOf(view.servingState.value),
@@ -349,7 +373,7 @@ export const useComposerSend = (host: SendHost) => {
     const refusal = computed(() => sendRefusal(situation.value));
     const anyway = anywayReadings(situation, refusal, computed(() => degradedNote(view.conversation.value.selection.provider.value)));
     const continueOffer = computed(() => continueOffered(situation.value));
-    const goes = computed(() => pressGoes(pickUp.value, host.reachable.value, view.conversation.value.turn.continuing.value, paneNow.value));
+    const goes = computed(() => pressGoes(pickUp.value, view.conversation.value.turn.continuing.value || held.value, paneNow.value));
     const reopen = reopenReadings({ situation, intent, continueOffer, spentUntil, now: paneNow, goes });
     const { reopenPress, reopenShown } = reopen;
     // Nothing to send with is a disabled Send that says why (sendHint), never a press that opens something else.
@@ -359,30 +383,30 @@ export const useComposerSend = (host: SendHost) => {
 
     // Continuing says nothing of the person's (a held turn re-runs, or the daemon carries the session on): nothing joins the recall ring.
     const continueTurn = (options?: ContinueOptions): void => {
-        if (!pressable(host) || !reopen.pressable.value) {
+        if (!host.canDrive.value || !reopen.pressable.value) {
             return;
         }
         void view.continueTurn(options);
         host.pin();
     };
 
-    const continueAtReopen = reopenContinuation(host, spentUntil, reopenPress);
+    // How the words in the box are spent, and when (composerSpend.ts).
+    const spending = useComposerSpend(host, { planMessage, booked, waits, spentUntil, anyway: anyway.on });
+    const { whenThere, follow, spend } = spending;
+
+    const continueAtReopen = reopenContinuation(host, whenThere, spentUntil, reopenPress);
     const { continueLaterOffered, continueLater } = useContinueLater(
         host,
+        whenThere,
         pickUp,
         computed(() => continueBookable(situation.value)),
     );
     // The two things a bare press over a stopped turn does (barePressOf).
     const bareWays = { now: continueTurn, reopen: continueAtReopen };
 
-    // How the words in the box are spent, and when (composerSpend.ts).
-    const spending = useComposerSpend(host, { planMessage, booked, waits, spentUntil, anyway: anyway.on });
-    const { settle: settleComposer, sendDraft, spend } = spending;
-
     // Awaited, unlike a send: a refused place has no queue to fall into, so the words stay in the box.
-    const placeDraft = async (): Promise<void> => {
-        const text = draft.value.trim();
-        const chat = view.conversation.value;
+    const placeDraft = async (chat: Conversation, heldBack: boolean): Promise<void> => {
+        const text = chat.draft.value.trim();
         if (!(await chat.transcript.placeAsAgent(text))) {
             return;
         }
@@ -391,36 +415,50 @@ export const useComposerSend = (host: SendHost) => {
         history.value?.record(text);
         // Speaking as the agent is a deliberate act each time.
         voiceAgent.value = false;
-        host.pin();
+        follow(chat);
         // Words typed while it was out stay.
-        if (draft.value.trim() === text) {
-            settleComposer();
+        if (chat.draft.value.trim() === text) {
+            spending.settle(chat, heldBack);
         }
     };
 
-    const { approvePlan, keepPlanning } = planAnswers(host, planMessage, { settle: settleComposer, sendDraft });
+    const { approvePlan, keepPlanning } = planAnswers(host, planMessage, spending.answerPlan);
 
     // The presses that never reach the ordinary send: words placed as the agent's, the card above answered, and an armed
     // edit, which goes as a message does, booked or now: only its rewind, which the press confirms, never waits.
     const intercepts = {
-        place: placeDraft,
-        answer: useAskAnswer(host, askMessage, settleComposer).answer,
+        place: (): void => {
+            const chat = view.conversation.value;
+            whenThere(chat, true, (heldBack) => void placeDraft(chat, heldBack));
+        },
+        answer: useAskAnswer(host, askMessage, spending).answer,
         edit: (now: boolean): void => spend(now, true),
-    } satisfies Record<`place` | `answer` | `edit`, (now: boolean) => Promise<void> | void>;
+    } satisfies Record<`place` | `answer` | `edit`, (now: boolean) => void>;
 
     // Place, edit and answer intercept and always return, since falling through with an empty box would misfire as
     // Continue or an appended send; then the run-through badge, then `canSend` for what's left. `now` skips the
     // scheduling: a caller that just made room itself (a reset claimed, an account switched), or the caret's Send now.
     const submit = (options: { readonly now?: boolean } = {}): void => {
         host.runThrough.clearFailures();
-        if (!pressable(host)) {
+        if (!host.canDrive.value) {
             return;
         }
         const press = intent.value;
         if (press === `place` || press === `answer` || press === `edit`) {
             if (readyToSend.value) {
-                void intercepts[press](options.now === true);
+                intercepts[press](options.now === true);
             }
+            return;
+        }
+        // A run starts from this pane's own badge, so one held goes as the same press made again here; where the pane has
+        // moved to another chat by then, the words stay in their box.
+        if (host.away.value && host.runThrough.armed.value) {
+            const chat = view.conversation.value;
+            chat.held.hold(() => {
+                if (view.conversation.value === chat) {
+                    submit(options);
+                }
+            });
             return;
         }
         if (host.runThrough.claimSend()) {
@@ -483,8 +521,8 @@ export const useComposerSend = (host: SendHost) => {
             return words.value.invite ?? (plain ? t(`chat.composerIntent.plain.placeholderIdle`) : unconnectedPlaceholder());
         }),
         sendHint: computed((): TooltipValue => {
-            if (!host.reachable.value) {
-                return { title: t(`chat.chatPane.sandboxBusy`), tone: `warning`, note: t(`chat.chatPane.keepTyping`) };
+            if (held.value) {
+                return t(`chat.chatPane.goesWhenAnswers`);
             }
             // Why the press is greyed with nothing to send with, as the one fix; the draft waits.
             if (!connected.value) {
@@ -497,12 +535,16 @@ export const useComposerSend = (host: SendHost) => {
             }
             // An empty box over a stopped turn: the time-labelled press continues it then, or says it already goes then.
             const shown = reopenShown.value;
-            return anyway.hint.value ?? (shown === undefined ? sendHintFor(intent.value, words.value) : reopenHintFor(shown, words.value));
+            const hint = anyway.hint.value ?? (shown === undefined ? sendHintFor(intent.value, words.value) : reopenHintFor(shown, words.value));
+            return host.away.value && canSend.value ? whenAnswers(hint, t(`chat.chatPane.goesWhenAnswers`)) : hint;
         }),
         ...stopPress(host, words, awaitingDecision),
         submit,
+        // A press made here waits for the sandbox, its words still in the box, and what lets go of it.
+        held,
+        dropHeld: (): void => view.conversation.value.held.drop(),
         approvePlan,
         keepPlanning,
-        freshAgent: useFreshAgentSend({ view, staging: host.staging, history, reachable: host.reachable, intent, refusal }),
+        freshAgent: useFreshAgentSend({ view, history, intent, refusal }),
     };
 };
