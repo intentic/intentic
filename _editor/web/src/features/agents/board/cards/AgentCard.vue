@@ -34,7 +34,6 @@ import CardResend from "./face/CardResend.vue";
 import CardSendNow from "./face/CardSendNow.vue";
 import CardFacts from "./face/CardFacts.vue";
 import { createFactCuts } from "./face/factCuts";
-import type { LaneUsual } from "../session/laneUsual";
 import CardStackFigures from "./face/CardStackFigures.vue";
 import { hiddenTitleMatch, type IdMatch } from "../idMatch";
 import { changesToRead, parkVerb, retryLand, verbNamesReason, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
@@ -106,8 +105,8 @@ const props = defineProps<{
     // alone, without a card's padding or frame, with the closing row's clock (when it goes, a watch's countdown) at its end.
     // The presses the rest of the card draws are in its menu.
     row?: boolean;
-    // What its lane's header says it runs on, which the card then leaves out (laneUsual.ts); absent off the board and on a panel's rows.
-    usual?: LaneUsual | undefined;
+    // The card right above shows the same model and login, so this one leaves both out (repeatedSetup.ts).
+    repeats?: boolean;
     // One of the rows of its lane's sheet (LaneGroupBlock `sheet`): the full card, facts and presses and all, on the ground
     // the sheet lays under it rather than a pane of its own, so its padding is a row's.
     sheet?: boolean;
@@ -610,7 +609,7 @@ const grab = (event: PointerEvent): void => {
                 <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" class="self-start" />
                 <!-- A LIVE CARD'S TITLE WRAPS, a receipt's clips. -->
                 <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="live ? 2 : 1" :hug="stacked" @open="openCard" @enter="openPage" />
-                <CardStackFigures v-if="stacked" :agent="agent" :receipt="receipt" :usual="usual" />
+                <CardStackFigures v-if="stacked" :agent="agent" :receipt="receipt" />
                 <span class="ml-auto flex min-h-5.5 shrink-0 items-center gap-2.5 self-start">
                     <!-- The card's own presses, where no pointer hovers to raise the bar. -->
                     <CardTouchPresses v-if="touchPresses" :actions="headerActions" :menu="menuFolds" :title="displayTitle" @menu="openMenu" />
@@ -645,7 +644,7 @@ const grab = (event: PointerEvent): void => {
             <!-- Card body, column or row depending on `dense`: column stacks one block per row; row wraps the same blocks along one line. -->
             <!-- Gone when it draws nothing, so a stack's card at rest is its title row alone, with no band of the card's gap under
                  it: every block below draws its content in something other than a bare div, so only empty wrappers are left, and the
-                 facts that draw nothing, on a card whose lane's header says all it had to say (laneUsual.ts).
+                 facts that draw nothing, on a card that repeats the one above and has no more to say.
                  Never on a row (`row`), which is that title row whatever its turn left to say. -->
             <!-- ONE LEFT EDGE: everything under the title starts where it does, past the ring and the gap beside it (`pl-8`), so a
                  lane reads down two lines, its rings and its words. -->
@@ -661,7 +660,7 @@ const grab = (event: PointerEvent): void => {
                 <ParentMark v-if="parent !== undefined" :parent="parent" :sandbox-id="agent.sandboxId" />
 
                 <!-- What it runs on and where (CardFacts): on its own line above whenever a middle block or land presses occupy the footer. -->
-                <CardFacts v-if="!factsInFooter" :agent="agent" :receipt="receipt" :stacked="stacked" :usual="usual" :cuts="factCuts" />
+                <CardFacts v-if="!factsInFooter" :agent="agent" :receipt="receipt" :stacked="stacked" :repeats="repeats" :cuts="factCuts" />
 
                 <!-- Never replaces the live readout below: this says what the loop is working toward, that says what it's doing right now. -->
                 <p v-if="agent.loop !== undefined" class="flex min-w-0 items-baseline gap-1.5 text-2xs" :class="loopLine?.class">
@@ -726,7 +725,7 @@ const grab = (event: PointerEvent): void => {
                         :agent="agent"
                         :receipt="receipt"
                         :stacked="stacked"
-                        :usual="usual"
+                        :repeats="repeats"
                         :cuts="factCuts"
                         :class="watchShares ? 'min-w-0 shrink' : 'min-w-0 flex-1'"
                     />

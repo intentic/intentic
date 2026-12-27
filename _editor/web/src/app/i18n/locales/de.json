@@ -1170,9 +1170,6 @@
             "stopTurnFirst": "Stoppen Sie zuerst den Zug",
             "unwatchNeedsOwnSandbox": "Eine Beobachtung zu beenden, braucht die eigene Sandbox des Agenten"
         },
-        "laneUsual": {
-            "title": "Womit diese laufen, sofern eine Karte nichts anderes sagt"
-        },
         "archiveDoor": {
             "deleted": "{count} archivierter Agent gelöscht | {count} archivierte Agenten gelöscht",
             "deleting": "Die archivierten Agenten werden gelöscht"

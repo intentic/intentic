@@ -1,6 +1,5 @@
 <!-- What an agent runs on and where, the full card's facts line (AgentCard): the sandbox when it is not the reader's own,
      whose it is, the model, the machine, the login, the branch and what it changed, and the geek metrics while opted in.
-     The model and the login only where they are not what its lane's header says for it (laneUsual.ts).
      A slim card (boardGrid.ts `CardFit`) draws none of it: the card's chat says it whole. -->
 <script setup lang="ts">
 import { SandboxLogo } from "@intentic/ui";
@@ -14,12 +13,12 @@ import { shortModelLabel } from "../../../../../models/providers/shortModelLabel
 import ModelMark from "../../../../../parts/providers/ModelMark.vue";
 import { presenceOthers } from "../../../../../workbench/presence/usePresence";
 import SessionMetrics from "../../../metrics/SessionMetrics.vue";
-import { cardSays, cardSetup, type LaneUsual } from "../../session/laneUsual";
+import { soleApiKey } from "../../session/accountChip";
 import OwnerMark from "../../session/OwnerMark.vue";
+import { cardSetup } from "../../session/repeatedSetup";
 import SessionChip from "../../session/SessionChip.vue";
 import StartedFrom from "../../session/StartedFrom.vue";
 import CardDiff from "./CardDiff.vue";
-import CardLogin from "./CardLogin.vue";
 import CutFact from "./CutFact.vue";
 import { type FactCuts, useFactFit } from "./factCuts";
 
@@ -28,13 +27,12 @@ const props = defineProps<{
     // A finished card that asks nothing (AgentCard's `receipt`): its diff flattens to the line's own ink.
     receipt: boolean;
     // The card of an automation's or an extension's runs, titled by it (extensionRuns.stackTitleOf): no branch, whose
-    // name is the automation's again with a stamp, and no model or login, which its setup picked and every run repeats
-    // (its title row names them where they are not the lane's, CardStackFigures); both are figures of the card's peek
-    // (peekFigures.ts). What is news stays: whose it is, another sandbox or
+    // name is the automation's again with a stamp, and no model or login, which its setup picked and every run repeats;
+    // both are figures of the card's peek (peekFigures.ts). What is news stays: whose it is, another sandbox or
     // machine, its diff. The run's own page names the branch.
     stacked?: boolean;
-    // What the header of the card's lane says for it; without one the card says it all itself.
-    usual?: LaneUsual | undefined;
+    // The card right above shows the same model and login, so this one leaves both out (repeatedSetup.ts).
+    repeats?: boolean;
     // What the line has given up, kept to its room from here and read by the clock closing its row too (AgentCardClock).
     cuts: FactCuts;
 }>();
@@ -64,14 +62,11 @@ const box = computed(() =>
 // provider mark.
 // Which login pays for that model, by the same projection, read against the window's account list; said by the peek alone
 // when it is the owner's own (sessionLogin).
-const setup = computed(() => (props.stacked === true ? undefined : cardSetup(props.agent, provenance.value)));
-const says = computed(() => (setup.value === undefined ? undefined : cardSays(setup.value, props.usual)));
-const model = computed(() => (says.value?.model === true ? setup.value?.model.label : undefined));
-const account = computed(() => (says.value?.login === true ? setup.value?.login?.badge : undefined));
-// What differs from the header is the one thing on the line its reader looks for, in the title's ink; never on a receipt,
-// which spends none.
-const NEWS = `text-content`;
-const inkOf = (news: boolean | undefined): string => (news === true && !props.receipt ? NEWS : ``);
+const setup = computed(() => (props.stacked === true || props.repeats === true ? undefined : cardSetup(props.agent, provenance.value)));
+const model = computed(() => setup.value?.model);
+const account = computed(() => setup.value?.account);
+// A lone key's name is among the first things to go; a login, or one key of several, is the last.
+const spareKey = computed(() => account.value?.icon === `key` && soleApiKey());
 
 useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
 </script>
@@ -97,7 +92,7 @@ useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
         <OwnerMark v-if="provenance !== undefined" :mark="provenance" />
         <!-- Pulled back into the line's wider gap when a dot leads it, so the dot sits as close to whose it is as to the model. -->
         <CutFact v-if="model !== undefined" step="model" :cuts="cuts" class="flex shrink-0 items-center">
-            <span class="inline-flex items-center gap-1.5" :class="[provenance === undefined ? `` : `-ml-1.5`, inkOf(says?.modelIsNews)]">
+            <span class="inline-flex items-center gap-1.5" :class="provenance === undefined ? `` : `-ml-1.5`">
                 <span v-if="provenance !== undefined">·</span>
                 <span class="max-w-40 truncate">{{ shortModelLabel(model) }}</span>
             </span>
@@ -111,8 +106,15 @@ useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
             <Icon name="desktop" class="shrink-0 text-2xs" />
             <CutFact step="machine" :cuts="cuts" class="max-w-32 truncate">{{ agent.runner }}</CutFact>
         </span>
-        <!-- Nothing renders if the sandbox can't name the account. -->
-        <CardLogin v-if="account !== undefined" :account="account" :cuts="cuts" :ink="inkOf(says?.loginIsNews)" />
+        <!-- Nothing renders if the sandbox can't name the account. A lone key falls back to its glyph; a login keeps its
+             name to the last and then goes with its glyph, which alone names nobody. -->
+        <span v-if="account !== undefined && spareKey" class="flex shrink-0 items-center gap-1" data-card-login>
+            <Icon :name="account.icon" class="shrink-0 text-2xs" />
+            <CutFact step="key" :cuts="cuts" class="max-w-40 truncate">{{ account.label }}</CutFact>
+        </span>
+        <CutFact v-else-if="account !== undefined" step="login" :cuts="cuts" class="flex shrink-0 items-center gap-1" data-card-login>
+            <Icon :name="account.icon" class="shrink-0 text-2xs" /><span class="max-w-40 truncate">{{ account.label }}</span>
+        </CutFact>
         <!-- Abbreviated on the card, whole in its peek; a label, not a control (copy is on the right-click menu). -->
         <template v-if="agent.branch !== undefined && stacked !== true">
             <CutFact step="branch" :cuts="cuts" class="flex shrink-0 items-center"><SessionChip :branch="agent.branch" /></CutFact>

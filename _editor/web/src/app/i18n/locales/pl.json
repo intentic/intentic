@@ -1170,9 +1170,6 @@
             "stopTurnFirst": "Najpierw zatrzymaj turę",
             "unwatchNeedsOwnSandbox": "Zakończenie obserwacji wymaga własnego sandboxa agenta"
         },
-        "laneUsual": {
-            "title": "Na czym działają, chyba że karta mówi inaczej"
-        },
         "archiveDoor": {
             "deleted": "Usunięto {count} zarchiwizowanego agenta | Usunięto {count} zarchiwizowane agenty | Usunięto {count} zarchiwizowanych agentów",
             "deleting": "Usuwanie zarchiwizowanych agentów"
