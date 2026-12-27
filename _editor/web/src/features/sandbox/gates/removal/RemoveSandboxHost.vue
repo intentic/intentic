@@ -24,8 +24,9 @@ const sandbox = useSandbox();
 // lists them: said until it is dismissed, since the row it would have been said on is gone.
 const stillListed = ref<{ readonly name: string; readonly reason: string }>();
 
-// Drops the account row (a member first leaves the sandbox's own list); with none left, the reader goes to Home's first
-// run, as the shell's gate has it (app/environments/nothingToOpen.ts).
+// Drops the account row (a member first leaves the sandbox's own list), which goes on in the sandbox used before it; with
+// none to go on in, the reader goes to Home: its first run with none left (app/environments/nothingToOpen.ts), else the
+// ones to choose from.
 // Leaving the shell takes the dialog with it: nothing shows the question any more, so a removal that ends now is said
 // where the reader went (removalRun.ts reads whether the dialog is on its sandbox).
 onUnmounted(closeRemoveSandbox);
@@ -39,7 +40,7 @@ const removeRow = async (target: SandboxSummary): Promise<void> => {
     const outcome = await sandbox.remove(target.id);
     // Only once the row is really gone: leaving for the setup on the optimistic drop took the reader off the shell, and
     // the dialog with it, before a refusal could bring the row back and say why.
-    if (sandbox.sandboxes.value.length === 0) {
+    if (sandbox.activeSandboxId.value === undefined) {
         void router.push(NOTHING_TO_OPEN_PATH);
     }
     if (outcome?.grant === `kept`) {

@@ -1,6 +1,7 @@
 import { focusManager } from "@tanstack/vue-query";
 import { computed, type ComputedRef, ref, watch } from "vue";
 import { followClockVisibility } from "@intentic/ui/async";
+import { followUseVisibility } from "../../client/sandbox/recentSandboxes";
 import { followPushVisibility } from "../../lib/pushInvalidation";
 import { attend, attended } from "./attended";
 
@@ -51,6 +52,8 @@ const reading = computed(() => onScreen.value && attended.value);
 // lib may not import the workbench. The kit's readout clocks (useNow) stand still out of sight alone: they ask nobody.
 followPushVisibility(reading);
 followClockVisibility(onScreen);
+// And a sandbox is used where its page is looked at, which the client below may not ask from here either.
+followUseVisibility(onScreen);
 
 // Vue Query's own idea of "seen", which gates every `refetchInterval` (no read while unfocused) and refetches what went
 // stale on the way back: by default the document's visibility alone, which a window the desktop app hid in the tray

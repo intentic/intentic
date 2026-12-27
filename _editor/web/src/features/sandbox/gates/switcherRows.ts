@@ -69,6 +69,25 @@ export const presenceWords = (presence: SandboxPresence | undefined, { working =
     }
 };
 
-/** The same, for a sandbox this window reads itself. */
+// WHAT A SANDBOX'S PLATE SAYS UNDER ITS NAME (components/rail/SandboxPlate.vue): the most pressing thing first, what waits
+// for the reader, then its agents at work, then whether it is awake.
+export const plateStanding = ({
+    needsYou = 0,
+    working = 0,
+    presence,
+    machine,
+}: {
+    needsYou?: number | undefined;
+    working?: number | undefined;
+    presence?: SandboxPresence | undefined;
+    machine?: string | undefined;
+}): string | undefined => {
+    if (needsYou > 0) {
+        return t(`home.otherSandboxes.needing`, { count: needsYou }, needsYou);
+    }
+    return presence === `working` && working > 0 ? t(`shell.os.inbox.working`, { count: working }, working) : presenceWords(presence, { machine });
+};
+
+/** What its dot says, for a sandbox this window reads itself. */
 export const presenceNote = (sandbox: SandboxSummary, reading: PresenceReading | undefined): string | undefined =>
     presenceWords(presenceOf(sandbox, reading), { working: reading?.working, machine: sleepingOn(sandbox) });

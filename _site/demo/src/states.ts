@@ -131,6 +131,12 @@ export const DEMO_STATES = {
         what: `copying from the account's other sandbox: where its plan or its copy stands (any value but too-old adds that sandbox)`,
         at: `daemon/copies/copies.handler.ts`,
     },
+    open: {
+        key: `intentic.demo.open`,
+        values: [`ask`],
+        what: `a browser the account just signed in on, which nothing tells which of its sandboxes to open (/home; pick one and it stays open)`,
+        at: `boot.ts`,
+    },
     ownSandbox: {
         key: `intentic.demo.ownSandbox`,
         values: [`making`, `failed`],

@@ -83,7 +83,7 @@ describe(`an old address arriving`, () => {
         expect(router.currentRoute.value.hash).toBe(`#voice`);
     });
 
-    it(`opens the first sandbox the account lists when none is open`, async () => {
+    it(`opens the sandbox the account's list chooses when none is open`, async () => {
         activeSandboxId.value = undefined;
         list.mockImplementationOnce(async () => {
             activeSandboxId.value = `second`;

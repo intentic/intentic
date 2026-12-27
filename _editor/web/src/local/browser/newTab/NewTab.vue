@@ -10,6 +10,7 @@ import { Button, Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref } from "vue";
 import type { LocalBrowserRoster } from "../../../app/environments/localHost";
+import { plateRowsWidth } from "../../../components/rail/plateRows";
 import { wantsNewTab } from "../../../features/browsers/bookmarks/bookmarkTree";
 import { useBrowsingHistory } from "../../../features/browsers/omnibox/useBrowsingHistory";
 import { useSiteIcon } from "../../../features/browsers/siteInfo/siteIcons";
@@ -45,13 +46,6 @@ const ownThere = computed(() => (own.value?.making === undefined ? own.value : u
 const ownHasApps = computed(() => bands.value.some((band) => band.box === own.value));
 // One that cannot be opened yet has its place above, and keeps its number here: Alt+1–9 counts the whole list.
 const tiles = computed(() => boxes.value.map((box, index) => ({ box, index })).filter(({ box }) => box.making === undefined));
-// Rows as even as they can be, so none is left with one of them: 8 stand as 4 and 4, not as 7 and 1.
-const MOST_IN_A_ROW = 7;
-const TILE_REM = 7.5;
-const width = computed(() => {
-    const rows = Math.ceil(tiles.value.length / MOST_IN_A_ROW);
-    return `${Math.ceil(tiles.value.length / Math.max(rows, 1)) * TILE_REM}rem`;
-});
 </script>
 
 <template>
@@ -67,7 +61,7 @@ const width = computed(() => {
             />
             <section v-if="roster" class="flex flex-col items-center gap-4" :aria-label="t(`shared.sandboxes`)">
                 <template v-if="boxes.length > 0">
-                    <div v-if="tiles.length > 0" class="flex max-w-full flex-wrap justify-center gap-y-3" :style="{ width }">
+                    <div v-if="tiles.length > 0" class="flex max-w-full flex-wrap justify-center gap-y-3" :style="{ width: plateRowsWidth(tiles.length) }">
                         <SandboxTile
                             v-for="{ box, index } in tiles"
                             :key="box.id"

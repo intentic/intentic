@@ -74,6 +74,9 @@ interface DesktopWebview {
     /* THIS BUILD GOES ON MAKING THIS PC'S OWN SANDBOX WHEN A PAGE ASKS (`intentic://window?do=own-again`, the app's
      * own_sandbox.rs; presence/ownSandbox.ts), after that stopped. An older one drops the link. */
     ownSandboxAgain?: boolean;
+    /* A SIGN-IN TAKEN IN THIS PAGE MAY END ON THE NEW TAB IT WAS ASKED FOR ON (2026-12-27, `intentic://window?do=signed-in`,
+     * the app's browser/editor.rs; presence/intenticBrowser.ts). An older one drops the link. */
+    signInEnds?: boolean;
 }
 
 declare global {

@@ -28,6 +28,8 @@ export const ACCOUNT_PREFERENCE_KEYS: readonly string[] = [
     `ui-voice-send`,
     // The sandboxes on the strip of Intentic Browser's window wherever this person signs in (models/home/pinnedSandboxes.ts).
     `ui-pinned-sandboxes`,
+    // The sandboxes this person used last, wherever that was: the one a new sign-in opens (client/sandbox/recentSandboxes.ts).
+    `ui-recent-sandboxes`,
     // The new sandboxes not to be offered another one's things again (models/copies/notOffered.ts).
     `ui-copy-not-offered`,
 ];

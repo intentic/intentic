@@ -1,11 +1,14 @@
+import { sleep } from "@intentic/base/async";
 import type { NoticeModel } from "@intentic/ui";
 import { readonly, ref } from "vue";
 import type { LocationQuery, RouteLocationNormalized, RouteLocationRaw } from "vue-router";
 import { tellSignedInOnThisComputer } from "../../app/environments/desktop";
 import { desktopWorkspace } from "../../app/environments/desktopWorkspace";
+import { endSignIn, endsOnNewTab } from "../../app/environments/presence/intenticBrowser";
 import { useAuth } from "../../client/auth/useAuth";
 import { HOME_PATH } from "../../lib/routes/firstScreens";
 import { returnPath } from "../../lib/routes/signIn";
+import { newTabHasSandboxes } from "./newTabHasSandboxes";
 import { takeBrowserHandoffDestination, useBrowserHandoff } from "./browserHandoff";
 import { readDesktopHandoff, redeemDesktopHandoff } from "./redeemHandoff";
 
@@ -103,11 +106,31 @@ export const dismissSignIn = (): void => {
     }
 };
 
-/** Signed in (by the dialog's emailed code, or the browser's hand-off): on to `destination`. */
+/** A sign-in asked for by itself, and not on the way to something. */
+const onlySignIn = (destination: string): boolean => destination === `/` || destination === HOME_PATH;
+
+// The app takes the page's tab away the moment it hears; a page still here after this long goes on by itself.
+const TAKEN_WITHIN_MS = 3_000;
+
+/**
+ * Signed in (by the dialog's emailed code, or the browser's hand-off): on to `destination`. In a tab of Intentic Browser
+ * that was after nothing else, on to the new tab the sign-in was asked for on, with the person's sandboxes to choose from
+ * (2026-12-27): the page used to go to one of them, so signing in to Intentic OS opened a sandbox nobody had asked for.
+ */
 export const signedIn = async (destination: string): Promise<void> => {
+    const stale = staleAccount();
+    const before = asked.value;
+    if (!stale && onlySignIn(destination) && endsOnNewTab()) {
+        asked.value = { returnTo: destination, reason: before?.reason ?? `asked`, stage: { kind: `arriving` } };
+        if (await newTabHasSandboxes()) {
+            useBrowserHandoff().cancel();
+            endSignIn();
+            await sleep(TAKEN_WITHIN_MS);
+        }
+    }
     asked.value = undefined;
     useBrowserHandoff().cancel();
-    if (staleAccount()) {
+    if (stale) {
         host?.reload(destination);
         return;
     }

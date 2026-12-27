@@ -19,7 +19,7 @@ import { frameOf, routeSandbox, toFloating, toHome, toInside } from "../lib/rout
 // `/sandbox/models`, `/settings/appearance`) and meant "of the sandbox this browser had open last". They are still out
 // there: an installed Android or desktop app hands them over, a daemon's push message, a bookmark, an e-mail, and the
 // editor's own code until every link is made by lib/routes/links.ts. Each lands on its page (the shared table's
-// legacy.ts says which) in the sandbox it names (`?sandbox=`), else the one open, else the first the account lists.
+// legacy.ts says which) in the sandbox it names (`?sandbox=`), else the one open, else the one the person used last.
 //
 // In the frame it was pressed in: from Home's frame an old address of a sandbox's page stays in Home's frame, as a link
 // made there would (links.ts `here`), and from inside a sandbox an account page stays inside it. Arriving cold, a page of
@@ -28,7 +28,7 @@ import { frameOf, routeSandbox, toFloating, toHome, toInside } from "../lib/rout
 // Never drawn: the guard below always sends the navigation on. A record needs a view to hold a guard of its own.
 const NOTHING: FunctionalComponent = () => null;
 
-// The first sandbox the account lists, when none is open: the list's own choice of one (useSandbox `reconcileActive`).
+// The sandbox to open when none is: the list's own choice of one (useSandbox `reconcileActive`), or none, where Home asks.
 const sandboxToOpen = async (): Promise<string | undefined> => {
     const sandboxes = useSandbox();
     // a list the platform could not give leaves nothing to open, and the address lands on Home.

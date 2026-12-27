@@ -374,3 +374,19 @@ test(`every preference that follows the account is one the platform keeps`, asyn
     expect(ACCOUNT_PREFERENCE_KEYS.length).toBeLessThanOrEqual(ACCOUNT_PREFERENCES_MAX);
     expect(ACCOUNT_PREFERENCE_KEYS.filter((key) => !ACCOUNT_PREFERENCE_NAME.test(key))).toEqual([]);
 });
+
+test(`a choice that waits for what the account keeps reads it once it is worn, and is not held up where nobody is signed in`, async () => {
+    const kept = keeping({ "ui-text-size": `large` });
+    const answer = kept.holdReads();
+    const account = ref<{ id: string } | null>(null);
+    accounts.push(account);
+    const { startAccountPreferences, accountPreferencesWorn } = await freshImport<typeof import("./accountPreferences")>("./accountPreferences", import.meta.url);
+    startAccountPreferences(account, kept);
+    await accountPreferencesWorn();
+
+    account.value = { id: `account-1` };
+    const read = accountPreferencesWorn().then(() => textSize.value);
+    await realYield();
+    answer();
+    expect(await read).toBe(`large`);
+});

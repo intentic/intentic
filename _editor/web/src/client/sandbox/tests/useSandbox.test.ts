@@ -23,6 +23,10 @@ jest.doMock("../../../app/environments/desktop", () => ({
 // The leave action, which a member's removal goes through (loaded when one happens): its own suite pins what it does.
 const leaveSandbox = jest.fn();
 jest.doMock("../leaveSandbox", () => ({ leaveSandbox: (...args: unknown[]) => leaveSandbox(...args) }));
+// What this person's account says of them, which nothing here has been told unless a test holds it back.
+let accountSays: Promise<void> = Promise.resolve();
+const preferencesModule = { ...(await import("../../../app/accountPreferences")) };
+jest.doMock("../../../app/accountPreferences", () => ({ ...preferencesModule, accountPreferencesWorn: () => accountSays }));
 const { apiClient } = await import("../../../lib/useApi");
 const listMock = mocked(apiClient.sandbox.list);
 const { queryClient } = await import("../../../lib/queryPersistence");
@@ -30,6 +34,7 @@ const { setDaemonBoot } = await import("../useDaemonBoot");
 const { signalConnection, useSandbox } = await import("../useSandbox");
 const { rememberListed, rememberedAccount } = await import("../../directory/deviceDirectory");
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
+const { recentSandboxes } = await import("../recentSandboxes");
 const { wakePendingFor } = await import("../wake/wakeWindow");
 
 const summary = (id: string): SandboxSummary => sandboxSummary({ id });
@@ -39,6 +44,7 @@ const summary = (id: string): SandboxSummary => sandboxSummary({ id });
 beforeEach(() => {
     queryClient.clear();
     jest.resetAllMocks();
+    accountSays = Promise.resolve();
 });
 
 describe(`sandbox list cache retention`, () => {
@@ -396,4 +402,76 @@ it(`selecting a sleeping hosted sandbox asks the platform to wake it before a fa
     expect(apiClient.sandbox.wake).toHaveBeenCalledWith({ sandboxId: row.id });
     // That ask opens the same waking window a failure's does, so a hosted wake gets the same fast last hop.
     await waitFor(() => expect(wakePendingFor(row.id, Date.now())).toBe(true));
+});
+
+// A browser the person signs in on for the first time, or again: nothing says which sandbox was open.
+describe(`the sandbox a list opens where none is`, () => {
+    const ran = (id: string): SandboxSummary => ({ ...summary(id), lastSeenAt: `2026-12-27T00:00:00.000Z` });
+
+    beforeEach(() => {
+        activeSandboxId.value = undefined;
+        recentSandboxes.value = [];
+    });
+
+    it(`is the one the person used last, not their oldest`, async () => {
+        listMock.mockResolvedValue({ sandboxes: [ran(`oldest`), ran(`work`)] });
+        recentSandboxes.value = [`work`];
+        await useSandbox().refresh();
+        expect(activeSandboxId.value).toBe(`work`);
+    });
+
+    it(`is none of several nobody is known to have used, and stays the one picked then`, async () => {
+        listMock.mockResolvedValue({ sandboxes: [ran(`oldest`), ran(`work`)] });
+        const sandbox = useSandbox();
+        await sandbox.refresh();
+        expect(activeSandboxId.value).toBeUndefined();
+        sandbox.select(`work`);
+        await sandbox.refresh();
+        expect(activeSandboxId.value).toBe(`work`);
+        expect(recentSandboxes.value).toEqual([`work`]);
+    });
+
+    it(`is the only one there is, without asking the account`, async () => {
+        accountSays = new Promise(() => {});
+        listMock.mockResolvedValue({ sandboxes: [ran(`only`)] });
+        await useSandbox().refresh();
+        expect(activeSandboxId.value).toBe(`only`);
+    });
+
+    it(`waits for what the account says of it`, async () => {
+        const said = Promise.withResolvers<void>();
+        accountSays = said.promise;
+        listMock.mockResolvedValue({ sandboxes: [ran(`oldest`), ran(`work`)] });
+        const listed = useSandbox().refresh();
+        await waitFor(() => expect(useSandbox().sandboxes.value).toHaveLength(2));
+        recentSandboxes.value = [`work`];
+        expect(activeSandboxId.value).toBeUndefined();
+        said.resolve();
+        await listed;
+        expect(activeSandboxId.value).toBe(`work`);
+    });
+
+    it(`leaves the one an address named while the account was asked`, async () => {
+        const said = Promise.withResolvers<void>();
+        accountSays = said.promise;
+        listMock.mockResolvedValue({ sandboxes: [ran(`oldest`), ran(`work`), ran(`linked`)] });
+        recentSandboxes.value = [`work`];
+        const listed = useSandbox().refresh();
+        await waitFor(() => expect(useSandbox().sandboxes.value).toHaveLength(3));
+        useSandbox().select(`linked`);
+        said.resolve();
+        await listed;
+        expect(activeSandboxId.value).toBe(`linked`);
+    });
+
+    it(`is the one used before it once the open one is removed`, async () => {
+        listMock.mockResolvedValue({ sandboxes: [ran(`oldest`), ran(`before`), ran(`open`)] });
+        const sandbox = useSandbox();
+        await sandbox.refresh();
+        sandbox.select(`before`);
+        sandbox.select(`open`);
+        mocked(apiClient.sandbox.delete).mockResolvedValue({ ok: true });
+        await sandbox.remove(`open`);
+        expect(activeSandboxId.value).toBe(`before`);
+    });
 });

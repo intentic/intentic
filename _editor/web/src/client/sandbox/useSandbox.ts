@@ -1,6 +1,9 @@
+import { withTimeout } from "@intentic/base/async";
+import { accountPreferencesWorn } from "../../app/accountPreferences";
 import { track } from "../../app/analytics";
 import { sleepOfSandbox } from "./wake/sandboxAnswer";
 import { noteUnreachable } from "./reachability";
+import { noteUsed, sandboxToOpen } from "./recentSandboxes";
 import { pageLeaving } from "@intentic/ui/reload-reason";
 import type { SandboxSummary } from "@intentic/api-contract";
 import { ORPCError } from "@orpc/client";
@@ -148,13 +151,28 @@ const persistActive = (id: string | undefined): void => {
     storeValue(ACTIVE_KEY, id);
 };
 
-// Keeps the active selection if it still exists, else falls back to the first sandbox that has checked in (the first
-// row the switcher offers, models/sandbox/live/roster.ts), and to the first row only when none has: a setup never
-// finished has no daemon, so landing on it would paint a connecting gate that never resolves. Shared by list/refresh.
-const reconcileActive = (live: SandboxSummary[]): SandboxSummary[] => {
-    if (activeSandboxId.value === undefined || !live.some((sandbox) => sandbox.id === activeSandboxId.value)) {
-        persistActive((live.find((sandbox) => sandbox.lastSeenAt !== null) ?? live[0])?.id);
+const openAmong = (live: readonly SandboxSummary[]): boolean => live.some((sandbox) => sandbox.id === activeSandboxId.value);
+
+// How long a first sign-in here waits to hear which sandbox the person used last elsewhere. It is asked for the moment the
+// account is entered, beside the list this waits behind, so the answer is nearly always there already.
+const ACCOUNT_SAYS_MS = 1_500;
+
+// Keeps the active selection if it still exists, else opens the sandbox the person used last on any computer, or their only
+// one (recentSandboxes.ts). With several and none of them known to be it, none is open and Home asks. Shared by
+// list/refresh.
+const reconcileActive = async (live: SandboxSummary[]): Promise<SandboxSummary[]> => {
+    if (openAmong(live)) {
+        return live;
     }
+    if (sandboxToOpen(live, []) === undefined) {
+        // unheard in time, the account may still say it later; what this browser remembers of it is used meanwhile.
+        await withTimeout(accountPreferencesWorn(), ACCOUNT_SAYS_MS).catch(() => undefined);
+        // an address may have named one while this waited.
+        if (openAmong(live)) {
+            return live;
+        }
+    }
+    persistActive(sandboxToOpen(live));
     return live;
 };
 
@@ -165,6 +183,10 @@ const list = async (): Promise<SandboxSummary[]> => {
     const rows = directMode.value ? sandboxes.value : await queryClient.fetchQuery(sandboxListQuery);
     // The sandbox list the shell's gate waits on, as the start's timeline counts it (app/perf/boot.ts; the first only).
     markBoot(`list`);
+    // Asked on every navigation, so the sandbox still open then is the one the person is using.
+    if (activeSandboxId.value !== undefined && openAmong(rows)) {
+        noteUsed(activeSandboxId.value);
+    }
     return reconcileActive(rows);
 };
 
@@ -180,6 +202,7 @@ const refresh = withConcurrency<void, SandboxSummary[]>(
 // follow the new active id.
 const select = (id: string): void => {
     persistActive(id);
+    noteUsed(id);
     // Asleep, hosted or on its own computer (wake/sandboxAnswer.ts): the wake is asked now rather than after the first dial fails.
     const box = sandboxes.value.find((row) => row.id === id);
     if (box !== undefined && sleepOfSandbox(box) !== undefined) {
@@ -405,7 +428,7 @@ const remove = async (id: string): Promise<LeaveOutcome | undefined> => {
         { onRollback: () => removing.delete(id), client: queryClient },
     );
     if (activeSandboxId.value === id) {
-        persistActive(queryClient.getQueryData<SandboxSummary[]>(SANDBOX_LIST_KEY)?.[0]?.id);
+        persistActive(sandboxToOpen(queryClient.getQueryData<SandboxSummary[]>(SANDBOX_LIST_KEY) ?? []));
     }
     await removal;
     removing.delete(id);

@@ -18400,6 +18400,9 @@
             "failed": "Falló",
             "stopped": "Detenido"
         },
+        "pick": {
+            "title": "Abrir un sandbox"
+        },
         "firstRun": {
             "title": "Conoce tu sandbox",
             "line": "Un ordenador privado donde agentes de IA trabajan en tus proyectos.",

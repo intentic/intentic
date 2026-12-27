@@ -1,7 +1,7 @@
 // The desktop app's workspace asks for a sign-in over the view on screen, never instead of it: /login becomes the dialog,
 // the view stays, and the browser's hand-off coming back is taken there. A browser keeps its /login.
 import "@intentic/testing/dom";
-import { freshImport } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync, freshImport } from "@intentic/testing/bun";
 import type { NoticeModel } from "@intentic/ui";
 import { noticeOf } from "@intentic/ui/async";
 import { ref } from "vue";
@@ -11,6 +11,14 @@ let inApp = true;
 jest.doMock(`../../app/environments/desktopWorkspace`, () => ({ desktopWorkspace: () => inApp }));
 const tellSignedInOnThisComputer = jest.fn();
 jest.doMock(`../../app/environments/desktop`, () => ({ tellSignedInOnThisComputer: () => tellSignedInOnThisComputer(), signInThroughBrowser: jest.fn() }));
+// A tab of Intentic Browser, which can be a new tab again (presence/intenticBrowser.ts), and whether that new tab has
+// sandboxes to choose from (newTabHasSandboxes.ts).
+let onNewTab = false;
+const endSignIn = jest.fn();
+jest.doMock(`../../app/environments/presence/intenticBrowser`, () => ({ endsOnNewTab: () => onNewTab, endSignIn: () => endSignIn() }));
+let sandboxesThere: Promise<boolean> = Promise.resolve(true);
+const newTabHasSandboxes = jest.fn(() => sandboxesThere);
+jest.doMock(`./newTabHasSandboxes`, () => ({ newTabHasSandboxes }));
 const user = ref<{ id: string } | null>(null);
 jest.doMock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
 
@@ -57,6 +65,10 @@ beforeEach(() => {
     enter.mockClear();
     reload.mockClear();
     tellSignedInOnThisComputer.mockClear();
+    onNewTab = false;
+    sandboxesThere = Promise.resolve(true);
+    endSignIn.mockClear();
+    newTabHasSandboxes.mockClear();
     sessionStorage.clear();
 });
 
@@ -117,6 +129,59 @@ describe(`a sign-in asked for in the desktop app's workspace`, () => {
         expect(signInAsk.value).toBeUndefined();
         expect(useBrowserHandoff().waiting.value).toBe(false);
         expect(reload).not.toHaveBeenCalled();
+    });
+});
+
+describe(`a sign-in in a tab of Intentic Browser`, () => {
+    beforeEach(() => {
+        onNewTab = true;
+    });
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    it(`ends on the new tab it was asked for on, once that has the sandboxes, and opens none of them`, async () => {
+        const has = Promise.withResolvers<boolean>();
+        sandboxesThere = has.promise;
+        const { askSignIn, signedIn, signInAsk } = await load();
+        askSignIn(`/`, `asked`);
+        void signedIn(`/`);
+        expect(signInAsk.value?.stage).toEqual({ kind: `arriving` });
+        expect(endSignIn).not.toHaveBeenCalled();
+        has.resolve(true);
+        await settled();
+        expect(endSignIn).toHaveBeenCalledTimes(1);
+        // Nothing of the page behind shows while the app takes its tab.
+        expect(signInAsk.value?.stage).toEqual({ kind: `arriving` });
+        expect(enter).not.toHaveBeenCalled();
+    });
+
+    it(`goes on by itself where the app left the page standing`, async () => {
+        jest.useFakeTimers();
+        const { askSignIn, signedIn, signInAsk } = await load();
+        askSignIn(`/home`, `asked`);
+        const done = signedIn(`/home`);
+        await advanceTimersByTimeAsync(3_000);
+        await done;
+        expect(signInAsk.value).toBeUndefined();
+        expect(enter).toHaveBeenCalledWith(`/home`);
+    });
+
+    it(`goes on to Home's first run where the account has no sandbox to choose`, async () => {
+        sandboxesThere = Promise.resolve(false);
+        const { askSignIn, signedIn } = await load();
+        askSignIn(`/`, `asked`);
+        await signedIn(`/`);
+        expect(endSignIn).not.toHaveBeenCalled();
+        expect(enter).toHaveBeenCalledWith(`/`);
+    });
+
+    it(`goes on to what it was asked for on the way to`, async () => {
+        const { askSignIn, signedIn } = await load();
+        askSignIn(`/home?add=sandbox`, `needed`);
+        await signedIn(`/home?add=sandbox`);
+        expect(newTabHasSandboxes).not.toHaveBeenCalled();
+        expect(enter).toHaveBeenCalledWith(`/home?add=sandbox`);
     });
 });
 

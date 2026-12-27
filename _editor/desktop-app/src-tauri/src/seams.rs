@@ -108,6 +108,8 @@ pub trait Browser: Sync {
     fn floats(&self, _app: &AppHandle, _label: &str, _url: &Url) -> bool {
         false
     }
+    /// Page `label` took a sign-in and has nowhere to go with it.
+    fn sign_in_ends(&self, _app: &AppHandle, _label: &str) {}
     /// Whether page `label` took the sign-in it had asked for, at `path`.
     fn signed_in(&self, _app: &AppHandle, _label: &str, _path: &str) -> bool {
         false

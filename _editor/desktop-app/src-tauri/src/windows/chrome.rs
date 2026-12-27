@@ -368,6 +368,8 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         WindowVerb::Stay => {}
         // Answered before this is reached (`handle_link`).
         WindowVerb::OwnAgain => crate::own_sandbox::pressed(app),
+        // The same for a tab of the browser's.
+        WindowVerb::SignedIn => crate::seams::browser().sign_in_ends(app, label),
     }
 }
 

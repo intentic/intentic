@@ -443,6 +443,45 @@ pub fn signed_in(app: &AppHandle, label: &str, path: &str) -> bool {
     true
 }
 
+/// The sign-in page `label` took leads nowhere in particular (2026-12-27): its tab is the new tab it was asked for on again,
+/// which has the person's sandboxes by then. It went on to one of them until then, which the person had not asked for.
+pub fn sign_in_ends(app: &AppHandle, label: &str) {
+    let Some(id) = id_of(label) else {
+        return;
+    };
+    let browser = app.state::<Browser>();
+    let next = browser.id();
+    let host = browser.with_host_of(id, |label, host| {
+        to_new(&mut host.tabs, id, next).then(|| {
+            host.typed.remove(&id);
+            host.stage.closed(id);
+            if host.tab() == Some(next) {
+                host.stage.turned();
+            }
+            label.to_string()
+        })
+    });
+    let Some(host) = host.flatten() else {
+        return;
+    };
+    super::forget(app, id);
+    // One of the pinned sandboxes may have been the page's already, and has a tab of its own now.
+    pinned::all_stand(app, &host);
+    changed(app, &host);
+    focus_front(app, &host);
+}
+
+/// The editor's page in tab `id` gives its place to a new tab, `next`, which no sandbox pins: the other way round than
+/// [`Tabs::open_editor`]. Not one an app of a sandbox's is in. Pure.
+fn to_new(tabs: &mut Tabs, id: u32, next: u32) -> bool {
+    let tab = tabs.get(id);
+    if !tab.is_some_and(|tab| tab.drawn == Some(Drawn::Editor)) {
+        return false;
+    }
+    tabs.pin(id, false);
+    tabs.swap(id, Tab::new(next, ""))
+}
+
 /// Somebody else is signed in, or nobody: every editor's page but the one that said so finds out now rather than at its next
 /// call, which would be refused.
 pub fn account_changed(app: &AppHandle, said_by: Option<&str>) {
@@ -690,6 +729,30 @@ pub fn takes(app: &AppHandle, path: &str) -> bool {
 mod tests {
     use super::*;
     use crate::setup_link::{RosterAccount, RosterEntry};
+
+    #[test]
+    fn a_sign_in_ends_on_the_new_tab_it_was_asked_for_on() {
+        let mut tabs = Tabs::default();
+        tabs.open(Tab::new(1, "https://example.com/"));
+        tabs.open(Tab::new(2, ""));
+        let (id, _) = turn_to(&mut tabs, "https://app.test/", "/login", || 3);
+        assert_eq!(id, 2, "in the new tab's place");
+        assert!(to_new(&mut tabs, id, 4));
+        let strip: Vec<_> = tabs
+            .list()
+            .iter()
+            .map(|tab| (tab.id, tab.url.as_str()))
+            .collect();
+        assert_eq!(strip, vec![(1, "https://example.com/"), (4, "")]);
+        assert_eq!(tabs.active(), Some(4));
+        assert_eq!(tabs.get(4).unwrap().drawn, None);
+        assert!(!to_new(&mut tabs, 1, 5), "a site is nobody's sign-in");
+
+        let (id, _) = turn_to(&mut tabs, "https://app.test/", "/?sandbox=a", || 5);
+        tabs.pin(id, true);
+        assert!(to_new(&mut tabs, id, 6));
+        assert!(tabs.get(6).is_some_and(|tab| !tab.pinned));
+    }
 
     #[test]
     fn a_sandbox_asked_for_again_is_come_back_to_as_it_was_left() {

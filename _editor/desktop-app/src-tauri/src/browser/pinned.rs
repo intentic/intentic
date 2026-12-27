@@ -167,6 +167,13 @@ fn stand(app: &AppHandle, label: &str, sandboxes: &[String]) {
     }
 }
 
+/// The pinned sandboxes each have a tab on the strip of window `label` where that is the screen's.
+pub(super) fn all_stand(app: &AppHandle, label: &str) {
+    if screen::label().as_deref() == Some(label) {
+        stand(app, label, &standing(app));
+    }
+}
+
 /// `sandbox` has a tab there, pinned: `made` where it had none. Whether that is news. Pure.
 fn stand_in(host: &mut Host, sandbox: &str, made: impl FnOnce() -> Tab) -> bool {
     if host.tabs.editor_on(Some(sandbox)).is_none() {

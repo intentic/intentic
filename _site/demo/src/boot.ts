@@ -23,6 +23,7 @@ import { installElementAddresses } from "./world/elements";
 import { withPreviewSites } from "./daemon/workspace/previewSites";
 import { installOwnSandbox } from "./ownSandbox";
 import { showRailHint } from "./railHint";
+import { demoState, endDemoState } from "./states";
 import { deviceTerminalSocket } from "./deviceTerminal";
 
 // Everything that must be true before the real app's entry runs. Transports and credentials must be in place first,
@@ -34,7 +35,14 @@ const ACTIVE_SANDBOX_KEY = `intentic.activeSandboxId`;
 const CHAT_TABS_KEY = `intentic.chatTabs.${DEMO_SANDBOX.id}`;
 
 const seedCredentials = (): void => {
-    localStorage.setItem(ACTIVE_SANDBOX_KEY, DEMO_SANDBOX.id);
+    if (demoState(`open`) === `ask`) {
+        // Of the drawer of whichever account too, where an earlier load of this browser left them.
+        const said = Object.keys(localStorage).filter((key) => key.endsWith(ACTIVE_SANDBOX_KEY) || key.endsWith(`ui-recent-sandboxes`));
+        said.forEach((key) => localStorage.removeItem(key));
+        endDemoState(`open`);
+    } else {
+        localStorage.setItem(ACTIVE_SANDBOX_KEY, DEMO_SANDBOX.id);
+    }
     for (const sandbox of DEMO_SANDBOXES) {
         localStorage.setItem(`intentic.session.${sandbox.id}`, JSON.stringify({ token: `demo-session`, expiresAt: Date.now() + 30 * 24 * 3_600_000, email: DEMO_USER.email }));
         // Declines the local-shortcut offer for every sandbox the rail switches to: no real sandbox here for it to

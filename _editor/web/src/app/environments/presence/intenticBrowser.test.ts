@@ -30,3 +30,16 @@ test("a press there is heard by its word until the page stops listening", async 
     press({ id: `settings` });
     expect(heard).toEqual([`search`]);
 });
+
+test("a sign-in ends on a new tab only in a tab of an app that takes the page's word for it", async () => {
+    const { endsOnNewTab, endSignIn } = await load();
+    const ends = (app: object | undefined): boolean => {
+        page({ __INTENTIC_DESKTOP__: app });
+        return endsOnNewTab();
+    };
+    expect([undefined, DESKTOP_APP, { ...DESKTOP_APP, inBrowser: true }, { ...DESKTOP_APP, signInEnds: true }].map(ends)).toEqual([false, false, false, false]);
+    const links = page({ __INTENTIC_DESKTOP__: { ...DESKTOP_APP, inBrowser: true, signInEnds: true } });
+    expect(endsOnNewTab()).toBe(true);
+    endSignIn();
+    expect(links()).toEqual([`intentic://window?do=signed-in`]);
+});

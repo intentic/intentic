@@ -18400,6 +18400,9 @@
             "failed": "Failed",
             "stopped": "Stopped"
         },
+        "pick": {
+            "title": "Open a sandbox"
+        },
         "firstRun": {
             "title": "Meet your sandbox",
             "line": "A private computer where AI agents work on your projects.",

@@ -88,6 +88,10 @@ impl crate::seams::Browser for Answers {
         editor::floats(app, label, url)
     }
 
+    fn sign_in_ends(&self, app: &AppHandle, label: &str) {
+        editor::sign_in_ends(app, label);
+    }
+
     fn signed_in(&self, app: &AppHandle, label: &str, path: &str) -> bool {
         editor::signed_in(app, label, path)
     }

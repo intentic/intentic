@@ -4,7 +4,7 @@ import { storedValue, storeValue } from "@intentic/ui/storage";
 import { PREFERENCES_OFFERED_KEY } from "./storage/browserStorage";
 import { ACCOUNT_PREFERENCE_KEYS, PHONE_APP_LOOK_KEYS, PHONE_KEYS } from "./accountPreferenceKeys";
 import { ORPCError } from "@orpc/client";
-import { effectScope, type Ref, watch } from "vue";
+import { effectScope, nextTick, type Ref, watch } from "vue";
 import { localFace, sandboxFace } from "./environments/local";
 import { embedded } from "./environments/nativeApp";
 
@@ -21,8 +21,9 @@ import { embedded } from "./environments/nativeApp";
 //
 // Nothing happens without a platform account: signed out, in a desktop window on a folder, in the desktop app's own
 // copy of the editor for when the internet is out, or on a sandbox opened while the platform was down (main.ts hands in
-// no account then). Nothing waits on it either: a read or a patch that fails leaves this device's preferences as they
-// are, and is said once in the console.
+// no account then). Nothing waits on it either, but the choice of a sandbox to open after a sign-in, and that briefly
+// (`accountPreferencesWorn`): a read or a patch that fails leaves this device's preferences as they are, and is said once
+// in the console.
 
 const SYNCED: ReadonlySet<string> = new Set(ACCOUNT_PREFERENCE_KEYS);
 
@@ -161,6 +162,17 @@ const read = (id: string): Promise<void> => {
         wear(values);
         await offer(id, values);
     });
+};
+
+/**
+ * Answers once this window wears what the account keeps, as far as that was asked for by now: for the rare choice that has
+ * to wait for it, the sandbox a first sign-in here opens (client/sandbox/useSandbox.ts). At once where no account is
+ * followed, and never a failure; how long to wait is the caller's to say.
+ */
+export const accountPreferencesWorn = async (): Promise<void> => {
+    // the account just entered is followed by a watcher, which has yet to run.
+    await nextTick();
+    await line;
 };
 
 // A choice made here: held for the account, and sent once whatever was chosen with it has settled.

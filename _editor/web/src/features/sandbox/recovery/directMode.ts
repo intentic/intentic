@@ -3,6 +3,7 @@ import { queryClient } from "../../../lib/queryPersistence";
 import { idTokenClaims } from "../../../client/auth/googleToken";
 import { useAuth } from "../../../client/auth/useAuth";
 import { SANDBOX_LIST_KEY, useSandbox } from "../../../client/sandbox/useSandbox";
+import { recentSandboxes } from "../../../client/sandbox/recentSandboxes";
 import type { RememberedAccount, RememberedSandbox } from "../../../client/directory/deviceDirectory";
 import { directMode } from "../../../client/directory/directState";
 import { platformHealth } from "../../../lib/platform/platformHealth";
@@ -91,16 +92,22 @@ export interface MemoryChoice {
     readonly daemonUrl?: string;
 }
 
-// The remembered sandbox an automatic entry opens: the one an address names, else the one this window had open, else
-// the first still listed that has checked in, else the first.
-export const pickRemembered = (account: RememberedAccount, choice: MemoryChoice): RememberedSandbox | undefined => {
+// The remembered sandbox an automatic entry opens: the one an address names, else the one this window had open, else the
+// one used last of those still listed. A window opened from memory has to stand on one, so where none of that is known it
+// is the first that has checked in, else the first.
+export const pickRemembered = (
+    account: RememberedAccount,
+    choice: MemoryChoice,
+    recent: readonly string[] = recentSandboxes.value,
+): RememberedSandbox | undefined => {
     if (choice.daemonUrl !== undefined) {
         return account.sandboxes.find((entry) => entry.daemonUrl === choice.daemonUrl);
     }
     const open = account.sandboxes.find((entry) => entry.id === choice.activeId);
     const listed = account.sandboxes.filter((entry) => entry.missingSince === undefined);
     const pool = listed.length > 0 ? listed : account.sandboxes;
-    return open ?? pool.find((entry) => entry.lastSeenAt !== null) ?? pool[0];
+    const used = recent.map((id) => pool.find((entry) => entry.id === id)).find((entry) => entry !== undefined);
+    return open ?? used ?? pool.find((entry) => entry.lastSeenAt !== null) ?? pool[0];
 };
 
 // Opens the window as the remembered account when the platform could not be asked; the account it opened as, or

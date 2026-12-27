@@ -14,6 +14,12 @@ export const announceBrowserSandbox = (id: string | undefined): void => {
     }
 };
 
+/** Whether this page's tab goes back to being a new tab when asked; not in an app from before it (2026-12-27). */
+export const endsOnNewTab = (): boolean => inIntenticBrowser() && desktopApp()?.signInEnds === true;
+
+/** The person is signed in, and no page of the editor's was what they were after: their new tab again, sandboxes on it. */
+export const endSignIn = (): void => openDesktopLink(`intentic://window?do=signed-in`);
+
 /** One thing of this page's on the browser's bar. The browser draws it: `icon` is one of the kit's glyphs by its name. */
 export interface BrowserBarItem {
     /** A word, said back as it is pressed. */

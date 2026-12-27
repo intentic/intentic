@@ -28,6 +28,7 @@ jest.doMock(`../../../lib/useApi`, () => ({ apiClient: { sandbox: { list } } }))
 
 const { accountFromProof, enterDirectMode, enterFromMemory, pickRemembered, sandboxAt, summaryOf } = await import(`./directMode`);
 const { useSandbox } = await import(`../../../client/sandbox/useSandbox`);
+const { recentSandboxes } = await import(`../../../client/sandbox/recentSandboxes`);
 const { queryClient } = await import(`../../../lib/queryPersistence`);
 const { platformHealth } = await import(`../../../lib/platform/platformHealth`);
 
@@ -51,6 +52,7 @@ beforeEach(() => {
     enterDirect.mockClear();
     list.mockClear();
     queryClient.clear();
+    recentSandboxes.value = [];
 });
 
 describe(`a remembered sandbox as a list row`, () => {
@@ -101,6 +103,13 @@ describe(`opening from memory without asking`, () => {
         { asked: `an address it does not remember`, hint: { daemonUrl: `https://sandbox-000000000000.sbx.intentic.dev` }, opens: undefined },
     ])(`opens $opens when asked for $asked`, ({ hint, opens }) => {
         expect(pickRemembered(three, hint)?.id).toBe(opens);
+    });
+
+    it(`opens the one used last of those still listed`, () => {
+        const other: RememberedSandbox = { ...fresh, id: `s4`, daemonUrl: `https://sandbox-aaaaaaaaaaaa.sbx.intentic.dev`, lastSeenAt: `2026-10-01T18:00:09.479Z` };
+        const four = { ...three, sandboxes: [...three.sandboxes, other] };
+        expect(pickRemembered(four, {}, [`s1`, `s4`, `s3`])?.id).toBe(`s4`);
+        expect(pickRemembered(four, {}, [`elsewhere`])?.id).toBe(`s3`);
     });
 
     it(`falls back to the first still listed where none has checked in`, () => {

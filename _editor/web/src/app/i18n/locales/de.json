@@ -18400,6 +18400,9 @@
             "failed": "Fehlgeschlagen",
             "stopped": "Gestoppt"
         },
+        "pick": {
+            "title": "Sandbox öffnen"
+        },
         "firstRun": {
             "title": "Lerne deine Sandbox kennen",
             "line": "Ein privater Computer, auf dem KI-Agenten an deinen Projekten arbeiten.",
