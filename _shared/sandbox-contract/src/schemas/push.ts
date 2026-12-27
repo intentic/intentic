@@ -72,6 +72,15 @@ export const PushNotificationSchema = z.object({
         .describe(
             "Arrive without sound or vibration. Used for the replacement that says an ask stopped waiting: it takes the waiting one's place under the same tag, and is news nobody has to act on.",
         ),
+    // (2026-12-27) Optional like `silent`: a service worker or relay from before calls shows its words alone.
+    call: z
+        .object({
+            id: z.uuid().describe("The live call (schemas/s2s-live.ts)."),
+            video: z.boolean(),
+            until: z.number().int().describe("When it stops ringing, in epoch milliseconds: one that arrives later has nothing to ring for."),
+        })
+        .optional()
+        .describe("Somebody is calling, now: ring until it is answered, declined or `until`. The replacement under the same tag, which carries none, says it is over."),
 });
 export type PushNotification = z.infer<typeof PushNotificationSchema>;
 export const PushSentQuerySchema = z.object({

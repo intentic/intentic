@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DropTakeSchema, DropTakenSchema, DropWakeSchema } from "./account-routes.js";
 import { S2sMirrorStatusSchema } from "./s2s-files.js";
+import { LiveLogSchema } from "./s2s-live.js";
 import {
     S2sAddressSchema,
     S2sAttestationSchema,
@@ -244,7 +245,7 @@ export const S2sThreadMessageSchema = z.object({
     thread: S2sRefSchema,
     contact: contactId,
     direction: S2sDirectionSchema,
-    kind: S2sPayloadKindSchema.describe("message, report, contact.request, a task's kind or an attestation's: what the thread shows."),
+    kind: S2sPayloadKindSchema.describe("message, report, contact.request, a task's kind, an attestation's or call: what the thread shows."),
     subject: z.string().max(S2S_SUBJECT_MAX).optional(),
     text: z.string().describe("The words, or for a report or a task the line it is shown by."),
     attachments: z.array(S2sAttachmentMetaSchema),
@@ -253,6 +254,7 @@ export const S2sThreadMessageSchema = z.object({
     task: S2sRefSchema.optional().describe("The task a message's files answer: the asking side's request id (`linked-…`) for a task handed over to that contact."),
     claims: S2sClaimsSchema.optional().describe("An attestation.request's claims: what it asks to be vouched for."),
     attestation: S2sAttestationSchema.optional().describe("An attestation.issued's attestation, whole."),
+    call: LiveLogSchema.optional().describe("A call's line: how it came out."),
     sentAt: z.number().int(),
     receivedAt: z.number().int().optional(),
     read: z.boolean(),
@@ -283,7 +285,7 @@ export const S2sThreadSummarySchema = z.object({
     contactName: z.string(),
     scope: S2sContactScopeSchema,
     subject: z.string().max(S2S_SUBJECT_MAX).optional(),
-    last: z.object({ at: z.number().int(), direction: S2sDirectionSchema, preview: z.string().max(200) }),
+    last: z.object({ at: z.number().int(), direction: S2sDirectionSchema, preview: z.string().max(200), call: LiveLogSchema.optional().describe("It is a call's line, which a reader is told in their own language.") }),
     unread: z.number().int().nonnegative(),
     messages: z.number().int().nonnegative(),
     undelivered: z

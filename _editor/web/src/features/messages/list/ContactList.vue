@@ -11,6 +11,7 @@ import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { draftLine, messageDraft } from "../../../models/messages/messageDrafts";
 import { partnerAvatar, sandboxFace } from "../../../models/messages/sandboxFace";
 import { messagesPath } from "../../../models/sandbox/sandboxNav";
+import { callLogWords } from "../../../models/messages/callLog";
 import { type ChatList, type ChatPartner, findPartners, partnerBadge, takesMessages } from "../../../models/messages/conversations";
 import { plainLine } from "../../../models/messages/rich/messageMarkdown";
 
@@ -95,6 +96,10 @@ const lineOf = (partner: ChatPartner): RowLine => {
     const last = partner.last;
     if (last === undefined) {
         return { text: partner.contact?.address ?? ``, tone: `` };
+    }
+    if (last.call !== undefined) {
+        const { words, lasted, missed } = callLogWords(last.call, last.direction, t);
+        return { text: lasted === undefined ? words : `${words}, ${lasted}`, tone: missed && partner.unread > 0 ? `danger` : `` };
     }
     // Said in one plain line: the words are markdown where they are read (messageMarkdown.ts), and its marks are not words.
     const said = plainLine(last.preview);

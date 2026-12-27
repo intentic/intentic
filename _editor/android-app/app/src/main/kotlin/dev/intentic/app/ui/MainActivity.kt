@@ -30,6 +30,8 @@ import dev.intentic.app.BuildConfig
 import dev.intentic.app.R
 import dev.intentic.app.auth.BrowserSignIn
 import dev.intentic.app.auth.SignInView
+import dev.intentic.app.call.Ring
+import dev.intentic.app.call.Ringing
 import dev.intentic.app.conversation.ConversationActivity
 import dev.intentic.app.conversation.ConversationScreen
 import dev.intentic.app.core.BoardCard
@@ -407,6 +409,8 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
             render(AppState.snapshot)
             return
         }
+        // A call's Answer: it rings no more, and its page takes it.
+        intent?.let(Ring::tagged)?.let { Ringing.stop(this, it) }
         intent?.let(PlaceLink::of)?.let {
             placeLink = it
             render(AppState.snapshot)

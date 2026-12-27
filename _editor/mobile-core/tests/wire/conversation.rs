@@ -176,6 +176,7 @@ fn notifications() {
         push::UNSUBSCRIBE,
         push::CONFIG,
         push::NOTIFICATION,
+        push::DECLINE_CALL,
     ] {
         assert_daemon_route(route);
     }

@@ -168,6 +168,13 @@ export const DEMO_STATES = {
         at: `daemon/alerts/alerts.handler.ts`,
         once: true,
     },
+    rings: {
+        key: ``,
+        values: [`voice`, `video`, `group`, `screen`],
+        what: `a contact calls 1.5 s into the visit: by voice, with a camera, two of them already talking, or one sharing a screen`,
+        at: `daemon/calls/liveCalls.handler.ts`,
+        once: true,
+    },
 } as const satisfies Record<string, DemoState>;
 
 type StateName = keyof typeof DEMO_STATES;

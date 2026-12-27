@@ -61,7 +61,12 @@ const summaryOf = (thread: ThreadRecord, party: Party | undefined, heardAt: numb
         contactName: party?.name ?? thread.contact,
         scope: party?.scope ?? { kind: "sandbox" },
         ...opt("subject", thread.subject),
-        last: { at: last?.receivedAt ?? last?.sentAt ?? thread.createdAt, direction: last?.direction ?? "in", preview: (last?.text ?? "").replace(/\s+/gu, " ").slice(0, PREVIEW) },
+        last: {
+            at: last?.receivedAt ?? last?.sentAt ?? thread.createdAt,
+            direction: last?.direction ?? "in",
+            preview: (last?.text ?? "").replace(/\s+/gu, " ").slice(0, PREVIEW),
+            ...opt("call", last?.call),
+        },
         unread: thread.messages.filter((message) => message.direction === "in" && !message.read).length,
         messages: thread.messages.length,
         undelivered: undeliveredOf(thread.messages, heardAt),

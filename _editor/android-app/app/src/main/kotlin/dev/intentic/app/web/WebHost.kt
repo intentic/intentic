@@ -28,6 +28,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.intentic.app.BuildConfig
 import dev.intentic.app.R
+import dev.intentic.app.call.OnCall
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.OutcomeWebSessionInner
@@ -128,15 +129,44 @@ object WebHost {
     // and its renderer drawing frames the hidden pane threw away. Paused, it still loads and runs its scripts.
     private var showing = false
 
+    // Whether the page is in a call, which goes on with no screen showing it: it is not paused then. Its sound goes both
+    // ways out of sight; its camera the engine itself holds still until the page is looked at again (WebView 91 and 133,
+    // measured 2026-12-27).
+    private var calling = false
+
     /** A screen showed the page, or stopped showing it: the WebView draws only while one does. */
     fun shown(on: Boolean) {
         val page = view ?: return
         if (on == showing) return
         showing = on
-        if (on) page.onResume() else page.onPause()
+        if (!calling) if (on) page.onResume() else page.onPause()
         // A load that failed out of sight is tried again as someone looks.
         if (on && failure != null) main.post(again) else if (!on) main.removeCallbacks(again)
     }
+
+    /** The page is in a call, or no longer ([OnCall]); a video one keeps the phone lit while it is looked at. */
+    internal fun calling(on: Boolean, video: Boolean) {
+        val page = view
+        page?.keepScreenOn = on && video
+        if (on == calling) return
+        calling = on
+        if (!showing) if (on) page?.onResume() else page?.onPause()
+    }
+
+    /** Hang up, pressed outside the page. Answers whether a call there heard it (`nativeCall.ts` `onNativeHangUp`). */
+    internal fun hangUp(answer: (Boolean) -> Unit) =
+        run("!!window.intenticEmbed && !!window.intenticEmbed.hangUp && window.intenticEmbed.hangUp()") { answer(it == "true") }
+
+    /** The page loaded afresh where it is, whatever it was doing. */
+    internal fun again() {
+        load(drawn ?: asked ?: return)
+    }
+
+    /** The route the page is on, or on its way to; null while it has none. */
+    internal val at: String? get() = drawn ?: asked
+
+    /** The app's own context, once there is a page. */
+    internal val app: Context? get() = themed?.applicationContext
 
     /**
      * Makes the WebView ahead of the first web screen and, when someone is signed in, loads the page into it, in the look
@@ -344,6 +374,7 @@ object WebHost {
 
     /** Signed out: the page must not keep the last person, in its cookies or its storage. */
     fun forget() {
+        OnCall.over()
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
         WebStorage.getInstance().deleteAllData()
@@ -395,9 +426,10 @@ object WebHost {
             // `back=app`: this app answers the page's own way back where the page has none left, and wears its head's name
             // on the bar it draws over it; `bar=1` while it draws one. `paste=app`: it pastes for the page ([paste]).
             // `share=app`: it opens the phone's share sheet on a link the page hands it (PageMessage.Share). `settings=`: what
-            // of the phone's it changes when a page asks (PhoneSettings.kt).
+            // of the phone's it changes when a page asks (PhoneSettings.kt). `calls=app`: it keeps the page's calls going
+            // and has a Hang up of its own for them (PageMessage.Call).
             val barred = if (screen?.barred == true) "&bar=1" else ""
-            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet&back=app&paste=app&share=app&settings=${PhoneSettings.offered()}$barred")
+            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet&back=app&paste=app&share=app&calls=app&settings=${PhoneSettings.offered()}$barred")
         }
     }
 
@@ -555,6 +587,8 @@ object WebHost {
         val itself = ready
         ready = false
         loadedAt = SystemClock.elapsedRealtime()
+        // Whatever call the page was in went with it.
+        OnCall.over()
         if (!itself) return
         move.begun()
         (drawn ?: asked)?.let(::coverFor)
@@ -563,6 +597,7 @@ object WebHost {
 
     /** The renderer died: the WebView is let go, and the screen showing it asks for another. */
     internal fun gone() {
+        OnCall.over()
         unfill()
         // Dying under a reader, again and again, is the page's own doing; out of sight it is the phone taking memory back.
         val now = SystemClock.elapsedRealtime()
@@ -610,6 +645,8 @@ object WebHost {
                 // Focus given to the view (as the app comes back to the front) stays where it is on the page. By default it goes to
                 // the page's first link or button, which then stands ringed, or shows itself. (2026-12-26)
                 setNeedInitialFocus(false)
+                // Who is on a call is heard as it connects, answered from a notification too: no press on the page came first.
+                mediaPlaybackRequiresUserGesture = false
             }
             // The page wears the app's look itself; the WebView must not darken it a second time.
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
@@ -617,7 +654,7 @@ object WebHost {
             }
             setBackgroundColor(theme.getColor(R.color.canvas))
             webViewClient = WebClient(origin)
-            webChromeClient = WebChrome()
+            webChromeClient = WebChrome(origin)
             setDownloadListener(Downloads(this))
             // Made ahead of any screen that shows it: paused until one does ([shown]).
             onPause()

@@ -12,7 +12,8 @@ import type { ApnsOutcome } from "./apns.js";
 // - device: the Intentic Device app, WOKEN. It gets nothing but `kind: "wake"`, dials its sandbox and shows nothing.
 // - editor: the native editor app (dev.intentic.app), told `kind: "notify"` with what it needs to fetch the words from
 //   the daemon over its own session (`GET /push/notification?tag=`) and draw the notification itself: the tag, the
-//   in-app path, the sandbox it registered for, and whether the notification asks to stay or to arrive silent.
+//   in-app path, the sandbox it registered for, and whether the notification asks to stay or to arrive silent. Somebody
+//   calling (2026-12-27) adds which call it is, whether it is a video one and when it stops ringing, never who calls.
 // Both apps live in the one Firebase project, so one service account sends to either's tokens.
 // Same verdicts as apns.ts: delivered, dead (the token will never work again, the caller deletes the row), transient.
 
@@ -44,6 +45,12 @@ const WAKE_TTL = "60s";
 // than that is no longer news, and anything still waiting is on the board anyway.
 const NOTIFY_TTL = "21600s";
 
+// What takes a ringing call away again, answered or declined on another device, carries the call's tag and arrives silent.
+// It cannot wait for a dozing phone's next window as a withdrawn ask can, since the phone rings on until it comes; and
+// past the longest a call rings (LIVE_RING_MS, 45 s) there is nothing left for it to stop.
+const CALL_TAG = "call-";
+const HUSH_TTL = "60s";
+
 // The Device app's whole message: wake up, under this tag.
 interface WakeData {
     readonly kind: "wake";
@@ -59,6 +66,9 @@ interface NotifyData {
     sandbox?: string;
     requireInteraction?: "true";
     silent?: "true";
+    call?: string;
+    callVideo?: "true";
+    callUntil?: string;
 }
 
 // The part of an FCM HTTP v1 `Message` this forwarder fills.
@@ -82,12 +92,34 @@ const notifyData = (notification: PushNotification, row: RelayRow, tag: string):
     if (notification.silent === true) {
         data.silent = "true";
     }
+    if (notification.call !== undefined) {
+        data.call = notification.call.id;
+        data.callUntil = String(notification.call.until);
+        if (notification.call.video) {
+            data.callVideo = "true";
+        }
+    }
     return data;
 };
 
-// The FCM message for one row. A notify's priority is HIGH so a dozing phone wakes to show it, except a silent one (a
-// withdrawn ask's replacement), which shows nothing new: Android demotes an app whose high-priority messages draw no
+// Whole seconds until `until`, rounded down so FCM never hands over a call that has stopped ringing; none left is FCM's
+// "now or never".
+const secondsLeft = (until: number): string => `${Math.max(0, Math.floor((until - Date.now()) / 1000))}s`;
+
+// How soon and for how long FCM tries. A notify's priority is HIGH so a dozing phone wakes to show it, except a silent one
+// (a withdrawn ask's replacement), which shows nothing new: Android demotes an app whose high-priority messages draw no
 // notification, and a withdrawal can wait for the phone's next window.
+const urgency = (notification: PushNotification, tag: string): { readonly priority: "HIGH" | "NORMAL"; readonly ttl: string } => {
+    if (notification.call !== undefined) {
+        return { priority: "HIGH", ttl: secondsLeft(notification.call.until) };
+    }
+    if (notification.silent === true) {
+        return tag.startsWith(CALL_TAG) ? { priority: "HIGH", ttl: HUSH_TTL } : { priority: "NORMAL", ttl: NOTIFY_TTL };
+    }
+    return { priority: "HIGH", ttl: NOTIFY_TTL };
+};
+
+// The FCM message for one row.
 const messageFor = (token: string, notification: PushNotification, row: RelayRow): FcmMessage => {
     if (row.app !== "editor") {
         const tag = notification.tag ?? "wake";
@@ -97,7 +129,7 @@ const messageFor = (token: string, notification: PushNotification, row: RelayRow
     return {
         token,
         data: notifyData(notification, row, tag),
-        android: { priority: notification.silent === true ? "NORMAL" : "HIGH", ttl: NOTIFY_TTL, collapse_key: tag },
+        android: { ...urgency(notification, tag), collapse_key: tag },
     };
 };
 

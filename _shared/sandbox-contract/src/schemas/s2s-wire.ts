@@ -35,6 +35,7 @@ import {
     SandboxIdentitySchema,
 } from "./s2s-identity.js";
 import { S2S_FILES_CALLS } from "./s2s-files.js";
+import { LIVE_NAME_MAX, LiveCallIdSchema, S2S_LIVE_CALLS } from "./s2s-live.js";
 
 // SANDBOX-TO-SANDBOX, the wire half: the envelope a message travels in, every kind of
 // payload it can carry, what the inbox door answers, and the call sessions records and operating go through.
@@ -106,6 +107,7 @@ export const S2S_PAYLOAD_KINDS = [
     "files.changed",
     "message.reactions",
     "message.edit",
+    "call",
 ] as const;
 export const S2sPayloadKindSchema = z.enum(S2S_PAYLOAD_KINDS);
 export type S2sPayloadKind = z.infer<typeof S2sPayloadKindSchema>;
@@ -263,6 +265,15 @@ export const S2sMessageEditSchema = z.object({
     ...changeOf,
     text: z.string().max(S2S_MESSAGE_TEXT_MAX).describe("The words the sender's own message carries from now on. Its files stay as they were."),
 });
+// (2026-12-27) A live call (s2s-live.ts) that never rang there, since the receiver's sandbox could not be reached while it
+// was tried: filed as missed once it can be. One that rang leaves its line there by itself, with no envelope.
+export const S2sCallMissedSchema = z.object({
+    kind: z.literal("call"),
+    call: LiveCallIdSchema,
+    by: z.string().min(1).max(LIVE_NAME_MAX).describe("Who called."),
+    video: z.boolean(),
+    at: z.number().int().nonnegative().describe("When, by the sender's clock."),
+});
 // A problem report, the account report's own fields (schemas/issues.ts), handed to the issues extension as before, and the
 // project it is about, which a pass used to carry.
 export const S2sReportPayloadSchema = AccountReportSchema.extend({
@@ -336,6 +347,7 @@ export const S2sPayloadSchema = z.discriminatedUnion("kind", [
     S2sFilesChangedSchema,
     S2sMessageReactionsSchema,
     S2sMessageEditSchema,
+    S2sCallMissedSchema,
 ]);
 export type S2sPayload = z.infer<typeof S2sPayloadSchema>;
 export type S2sPayloadOf<K extends S2sPayloadKind> = Extract<S2sPayload, { readonly kind: K }>;
@@ -402,7 +414,7 @@ export const S2sRefusalSchema = z.object({
 });
 export type S2sRefusal = z.infer<typeof S2sRefusalSchema>;
 
-/* CALLS: records, operating, shared files and who is writing, request and response under a session key; nothing stored or retried. */
+/* CALLS: records, operating, shared files, who is writing and what sets up a live call, request and response under a session key; nothing stored or retried. */
 
 // POST /s2s/session: a fresh key agreement to the callee's key, signed by the caller. Loose for the same reason as the
 // envelope header: the signature covers every field.
@@ -475,6 +487,10 @@ export const S2S_CALL_METHODS = [
     "files.search",
     "files.write",
     "chat.typing",
+    "live.ring",
+    "live.join",
+    "live.say",
+    "live.seats",
 ] as const;
 export const S2sCallMethodSchema = z.enum(S2S_CALL_METHODS);
 export type S2sCallMethod = z.infer<typeof S2sCallMethodSchema>;
@@ -513,6 +529,7 @@ export const S2S_CALLS = {
     // (2026-12-22) Somebody there is writing to this sandbox, or stopped. A call and not an envelope: it is worth something for
     // seconds, so it is never stored, retried or a reason to wake a sleeping sandbox.
     "chat.typing": { grant: "message", input: z.object({ on: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
+    ...S2S_LIVE_CALLS,
 } as const satisfies Record<S2sCallMethod, { readonly grant: "records" | "operate" | "task" | "files" | "message"; readonly input: z.ZodType; readonly output: z.ZodType }>;
 export type S2sCallInput<M extends S2sCallMethod> = z.input<(typeof S2S_CALLS)[M]["input"]>;
 export type S2sCallOutput<M extends S2sCallMethod> = z.output<(typeof S2S_CALLS)[M]["output"]>;

@@ -114,7 +114,8 @@ export interface ThreadsStore {
     readonly file: (where: Where, message: NewMessage, files: readonly StoredFile[], arrived?: Arrived) => Promise<Filed>;
     // Changes one message of a thread; false when either is gone.
     readonly changeMessage: (thread: string, message: string, change: (held: StoredMessage) => StoredMessage) => Promise<boolean>;
-    // Marks every received message read, answering the newest that was not.
+    // Marks every received message read, answering the newest that was not. Never a call's line, which each side files for
+    // itself: a receipt naming one would name nothing over there.
     readonly markRead: (thread: string) => Promise<StoredMessage | undefined>;
     // The contact's thread `wire` names, when there is one.
     readonly byWire: (contact: string, wire: string) => Promise<ThreadRecord | undefined>;
@@ -398,12 +399,9 @@ const threadChanges = (store: S2sDb, reads: ReturnType<typeof threadReads>) => {
 
     const markRead: ThreadsStore["markRead"] = async (thread) =>
         one(async () => {
-            const newest = reads.messageRows("SELECT * FROM message WHERE thread = ? AND direction = 'in' AND read = 0 ORDER BY sent_at, rowid", thread).at(-1);
-            if (newest === undefined) {
-                return undefined;
-            }
-            db.prepare("UPDATE message SET read = 1 WHERE thread = ? AND direction = 'in'").run(thread);
-            return messageOf(newest, await store.sealer());
+            const newest = reads.messageRows("SELECT * FROM message WHERE thread = ? AND direction = 'in' AND read = 0 AND kind != 'call' ORDER BY sent_at, rowid", thread).at(-1);
+            db.prepare("UPDATE message SET read = 1 WHERE thread = ? AND direction = 'in' AND read = 0").run(thread);
+            return newest === undefined ? undefined : messageOf(newest, await store.sealer());
         });
 
     const remove: ThreadsStore["remove"] = async (thread) =>

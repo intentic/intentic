@@ -1117,7 +1117,9 @@ pub fn may(app: &AppHandle, ask: u64, id: u32, origin: String, wants: &[Cow<'sta
     if kind == Kind::Editor {
         let own = hosted::app_origin(&app.state::<AppState>());
         let is_own = Url::parse(&origin).is_ok_and(|origin| origin.origin() == own.origin());
-        const GIVEN: [&str; 3] = ["microphone", "clipboard-read", "local-network"];
+        // Not its "screen": the engine has no picker, and a yes would send the whole of it, whatever is on it. The camera is
+        // for a call, as the system's engines give it.
+        const GIVEN: [&str; 4] = ["microphone", "camera", "clipboard-read", "local-network"];
         return said(
             app,
             is_own && wants.iter().all(|want| GIVEN.contains(&want.as_ref())),

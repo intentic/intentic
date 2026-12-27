@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { type App, createApp, nextTick, ref } from "vue";
+import { type App, createApp, h, nextTick, ref } from "vue";
 import { hold, useNotifications } from "./notifications";
 import NotificationHost from "./NotificationHost.vue";
 
@@ -138,4 +138,16 @@ it(`turns one story's card into its next moment in place`, async () => {
     expect(frame.textContent).toContain(`Restarting onto your new build`);
     expect(frame.textContent).not.toContain(`Image built`);
     expect(frame.querySelector(`.lane-moment`)).not.toBeNull();
+});
+
+// Somebody ringing is answered without looking: their card is under every other, where the last one always is, it is all
+// their own, and it is said to whoever does not see it.
+it(`keeps a call lowest in the lane, and draws nothing round it`, async () => {
+    const stops = [hold(`call`, () => ({ kind: `call`, title: `Ada`, body: { render: () => h(`p`, `Ada is calling`) } })), hold(`asked`, () => ({ kind: `question`, title: `Restart now?` }))];
+    release = (): void => stops.forEach((stop) => stop());
+    const root = await mountHost();
+    const cards = [...root.querySelectorAll(`.pointer-events-auto`)];
+    expect(cards.map((card) => card.textContent?.trim())).toEqual([expect.stringContaining(`Restart now?`), `Ada is calling`]);
+    expect(cards.at(-1)?.closest(`[role="region"]`)?.getAttribute(`aria-label`)).toBe(`Ada`);
+    expect(root.textContent).toContain(`Ada`);
 });

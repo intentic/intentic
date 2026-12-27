@@ -66,6 +66,11 @@ export const OBJECT_GLYPHS = {
     // A phone held upright: the body, and the bar a modern one draws at its bottom edge instead of a button.
     mobile: { outline: `M6 2h12v20H6Z M10 18h4` },
     microphone: { outline: `M8 6a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0Z M4 10v2a8 8 0 0 0 16 0v-2 M12 20v2` },
+    // What is off is struck through and broken where the stroke crosses it, as the crossed-out eye is.
+    "microphone-off": { outline: `M3 3l18 18 M9 4a4 4 0 0 1 7 2v5 M8 9v3a4 4 0 0 0 6 3.5 M4 10v2a8 8 0 0 0 13 6 M20 10v2l-.5 2.5 M12 20v2` },
+    // A handset held up to be spoken into, and the same one laid down.
+    phone: { outline: `M4 3h5l2 5-3 2c1 3 3 5 6 6l2-3 5 2v5l-2 1C10 21 3 14 3 5Z` },
+    "phone-down": { outline: `M2 13c5-7 15-7 20 0v3l-2 1-5-1v-4c-2-1-4-1-6 0v4l-5 1-2-1Z` },
     palette: { outline: `M12 3a9 9 0 1 0 0 18h1c2 0 3-2 1-4s0-4 2-4h2c5 0 3-10-6-10Z`, solid: `M7 7h2v2H7Z M13 6h2v2h-2Z M5 12h2v2H5Z` },
     paperclip: { outline: `M9 14l6.5-6.5a2.5 2.5 0 0 1 3.5 3.5l-8.5 8.5a4.6 4.6 0 0 1-6.5-6.5L14.5 2.5` },
     // A capability: something plugged into the sandbox (a connector, an account, a machine).
@@ -82,6 +87,7 @@ export const OBJECT_GLYPHS = {
     // A cut-cornered toolbox, its clasp the pack's lozenge.
     toolbox: { outline: `M5 9h14l2 2v9H3v-9Z M8 9V6l2-2h4l2 2v3 M3 14h6 M15 14h6`, solid: `m12 11 3 3-3 3-3-3Z` },
     user: { outline: `M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M4 21v-3l4-4h8l4 4v3` },
+    "user-plus": { outline: `M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M2 21v-4l4-3h8l4 3v4 M20 6v6 M17 9h6` },
     users: { outline: `M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M2 21v-4l3-3h8l3 3v4 M17 4a4 4 0 0 1 0 8 M19 15l3 3v3` },
     wrench: { outline: `m14 3-1 5 3 3 5-1a6 6 0 0 1-8 7l-6 5-4-4 6-6a6 6 0 0 1 5-9Z` },
     // App sections that used to borrow an unrelated object from the generic set.
@@ -94,6 +100,7 @@ export const OBJECT_GLYPHS = {
     spreadsheet: { outline: `M3 4h16l2 2v14H3Z M3 14h18 M10 9v11`, solid: `M3 4h16l2 2v4H3Z` },
     presentation: { outline: `M2 4h20 M4 4v12h16V4 M12 16v2 M7 21l5-3 5 3 M8 12l3-3 2 2 3-3` },
     video: { outline: `M2 6h12l2 2v8l-2 2H2Z M16 10l6-3v10l-6-3` },
+    "video-off": { outline: `M3 3l18 18 M9 6h5l2 2v5 M16 16l-2 2H2V6h4 M16 10l6-3v10l-3-1.5` },
     "broadcast-tower": {
         outline: `M5 3a9 9 0 0 0 0 12 M19 3a9 9 0 0 1 0 12 M8 6a5 5 0 0 0 0 6 M16 6a5 5 0 0 1 0 6 M12 9v12 M8 21h8`,
         solid: `M12 6.5l2.5 2.5-2.5 2.5L9.5 9Z`,

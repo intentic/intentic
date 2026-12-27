@@ -7,6 +7,7 @@ import android.net.Uri
 import android.net.http.SslError
 import android.util.Log
 import android.view.View
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -94,8 +95,17 @@ internal class WebClient(private val origin: String) : WebViewClient() {
     }
 }
 
-/** The page's file inputs, answered by the system's picker through the screen showing the page, and what it fills the screen with. */
-internal class WebChrome : WebChromeClient() {
+/**
+ * The page's file inputs, answered by the system's picker through the screen showing the page, its asks for the microphone
+ * and the camera (MediaAccess.kt), and what it fills the screen with.
+ */
+internal class WebChrome(origin: String) : WebChromeClient() {
+    private val media = MediaAccess(origin)
+
+    override fun onPermissionRequest(request: PermissionRequest) = media.ask(request)
+
+    override fun onPermissionRequestCanceled(request: PermissionRequest) = media.forget(request)
+
     override fun onShowFileChooser(view: WebView, chosen: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
         val screen = WebHost.screen
         if (screen == null) {

@@ -37,6 +37,8 @@ export type CallContact = <M extends S2sCallMethod>(row: ContactRow, method: M, 
 
 export interface CallClient {
     readonly call: CallContact;
+    // Opens the contact's session ahead of a call to it, so the call itself is one request.
+    readonly ready: (row: ContactRow) => Promise<void>;
     // Every session forgotten: this sandbox's key changed.
     readonly rotated: () => void;
     // How many sessions this side opened, for a suite to count signatures.
@@ -139,6 +141,10 @@ const HOLD_S = {
     "files.search": 0,
     "files.write": 30,
     "chat.typing": 0,
+    "live.ring": 0,
+    "live.join": 0,
+    "live.say": 0,
+    "live.seats": 0,
 } as const satisfies Record<S2sCallMethod, number>;
 
 // A session opened to the contact, under its s2s/2 key (moved onto it first when it was pinned under s2s/1), its open
@@ -269,6 +275,9 @@ export const createCallClient = (deps: CallClientDeps): CallClient => {
 
     return {
         call,
+        ready: async (row) => {
+            await sessionAt(row);
+        },
         rotated: () => sessions.clear(),
         opened: () => opens,
     };

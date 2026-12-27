@@ -3,6 +3,7 @@ package dev.intentic.app.web
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import dev.intentic.app.call.OnCall
 import dev.intentic.app.conversation.ConversationActivity
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Request
@@ -72,6 +73,11 @@ sealed interface PageMessage {
     /** The places views add to [sandbox], the whole list each time, with what waits in each now. */
     data class Places(val sandbox: String, val sections: List<Section>) : PageMessage
 
+    /** The page is in a call with [name], or it became a video one, or stopped being it (`nativeCall.ts`). */
+    data class Call(val name: String, val video: Boolean) : PageMessage
+
+    data object CallEnded : PageMessage
+
     /** The app's own script reading a `blob:` download back (Downloads.kt), not the page's contract. */
     data class Download(val name: String, val mime: String, val data: String) : PageMessage
 
@@ -99,6 +105,8 @@ sealed interface PageMessage {
                 "setLanguage" -> text("language")?.let(::SetLanguage)
                 "head" -> Head(text("title").orEmpty(), message.flag("own"))
                 "sections" -> text("sandbox")?.let { Places(it, Sections.read(message["sections"].toString())) }
+                "call" -> Call(text("name").orEmpty(), message.flag("video"))
+                "callEnded" -> CallEnded
                 "download" -> text("data")?.let { Download(text("name").orEmpty().ifEmpty { "download" }, text("mime").orEmpty(), it) }
                 else -> null
             }
@@ -178,6 +186,8 @@ internal object Bridge {
             is PageMessage.SetLanguage -> WebHost.screen?.activity?.let { PhoneSettings.language(it, message.language) }
             is PageMessage.Head -> WebHost.headed(message.title, message.own)
             is PageMessage.Places -> Sections.heard(message.sandbox, message.sections)
+            is PageMessage.Call -> WebHost.app?.let { OnCall.began(it, message.name, message.video) }
+            PageMessage.CallEnded -> OnCall.over()
             is PageMessage.Download -> WebHost.screen?.activity?.let { Downloads.save(it, message.name, message.mime, message.data) }
             null -> Log.d("WebHost", "a message this app does not know")
         }

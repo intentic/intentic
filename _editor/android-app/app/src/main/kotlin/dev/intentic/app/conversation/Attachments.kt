@@ -1,7 +1,9 @@
 package dev.intentic.app.conversation
 
+import android.Manifest
 import android.app.Dialog
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.text.format.Formatter
 import android.util.Log
 import android.view.Gravity
@@ -122,8 +125,24 @@ class Attachments(
         }.show()
     }
 
+    // Android refuses the camera's own app to one that names CAMERA in its manifest (calls do) and has not been let use it.
+    // Refused for good, it answers by itself, and only its settings give the camera back.
+    private var refusedOnce = false
+    private val camera = launcher("composer-camera-leave", ActivityResultContracts.RequestPermission()) { let ->
+        if (let) shoot() else if (!refusedOnce && !mayExplain()) {
+            activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
+        }
+    }
+
+    // Android's word that it was refused once and may be asked for again.
+    private fun mayExplain() = activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
+
     // The camera writes into the app's cache through its FileProvider, the one place another app may write for it.
     private fun shoot() {
+        if (activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            refusedOnce = mayExplain()
+            return camera.launch(Manifest.permission.CAMERA)
+        }
         val file = File(shots(), "photo-${System.currentTimeMillis()}.jpg")
         try {
             shot.launch(FileProvider.getUriForFile(activity, "${activity.packageName}.files", file))

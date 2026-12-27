@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { Avatar, ui, useDevice } from "@intentic/ui";
+import { Avatar, Button, ui, useDevice } from "@intentic/ui";
 import { formatDayHeading, formatDayHeadingShort } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, watch } from "vue";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
+import { joinCall, mayCall, readyToCall, startCall, useCalls } from "../../../models/calls/useCalls";
 import type { ChatPartner } from "../../../models/messages/conversations";
 import type { partnerAvatar } from "../../../models/messages/sandboxFace";
 import { tipWithShortcut } from "../../../workbench/commands/useCommands";
@@ -17,9 +19,10 @@ import { tipWithShortcut } from "../../../workbench/commands/useCommands";
 // The middle is the timeline's: the day whose messages are at the top of it, in the place of the heading that has just gone
 // up under the bar and for as long as those messages are there, at the newest one too. Finding words takes the day's place.
 // Neither covers a message; until 2026-12-25 both floated over the first of them, the day only while the reader scrolled.
-// Where the column is narrow the day is written short beside the presses, and the search has the whole bar.
+// Where the column is narrow the day is written short beside the presses, and the search has the whole bar. A phone's bar with
+// somebody to call has no room for the day beside the name, and the name stays.
 
-defineProps<{
+const props = defineProps<{
     partner: ChatPartner;
     face: ReturnType<typeof partnerAvatar>;
     /** The list is not beside it: the way back is drawn here. */
@@ -40,6 +43,24 @@ const t = useT();
 const { mobile } = useDevice();
 // A phone's bar is a row to press with a thumb, as the chat's is there (ChatTabsMobile.vue).
 const press = computed(() => (mobile.value ? `xl` : `md`));
+/* CALLING, where the two may write to each other (models/calls/). One going on with them that this window is not in is joined;
+   while this window is in any, neither is offered. */
+const { served, current, goingOn } = useCalls();
+const callable = computed(() => served.value && current.value === undefined && mayCall(props.partner.contact));
+const going = computed(() => (callable.value ? goingOn.value.get(props.partner.id) : undefined));
+// So that the ring goes out at the press, and not once a way to them is found.
+watch(
+    () => (callable.value ? props.partner.id : undefined),
+    (contact) => contact !== undefined && readyToCall(contact),
+    { immediate: true },
+);
+const join = (): void => {
+    const sandbox = activeSandboxId.value;
+    if (sandbox !== undefined && going.value !== undefined) {
+        void joinCall(sandbox, going.value, false);
+    }
+};
+
 const findTip = computed(() => tipWithShortcut(t(`sandbox.messages.chat.find`), `messages.find`));
 </script>
 
@@ -76,7 +97,7 @@ const findTip = computed(() => tipWithShortcut(t(`sandbox.messages.chat.find`), 
             </div>
             <div v-if="finding" class="min-w-0 flex-1"><slot name="find" /></div>
             <!-- On the column's centre, as the headings are: both sides of it are given the same room. -->
-            <div v-else class="shrink-0">
+            <div v-else-if="!mobile || !callable" class="shrink-0">
                 <Transition enter-active-class="transition-opacity duration-150" leave-active-class="transition-opacity duration-150" enter-from-class="opacity-0" leave-to-class="opacity-0">
                     <p v-if="day !== undefined" class="px-1 text-2xs font-medium text-muted @md:px-2" data-day-at-top>
                         <span class="hidden first-letter:uppercase @md:block">{{ formatDayHeading(day) }}</span>
@@ -85,6 +106,15 @@ const findTip = computed(() => tipWithShortcut(t(`sandbox.messages.chat.find`), 
                 </Transition>
             </div>
             <div class="flex items-center justify-end gap-1" :class="finding ? `@max-md:hidden` : `@md:flex-1`">
+                <Button v-if="going !== undefined" size="small" tier="accent" class="mr-1" :label="t(`calls.join`)" data-call-join @click="join" />
+                <template v-else-if="callable">
+                    <button type="button" :class="ui.iconButton({ size: press })" :aria-label="t(`calls.voiceCall`)" v-tooltip.bottom="t(`calls.voiceCall`)" data-call-voice @click="startCall([partner.id], false)">
+                        <Icon name="phone" />
+                    </button>
+                    <button type="button" :class="ui.iconButton({ size: press })" :aria-label="t(`calls.videoCall`)" v-tooltip.bottom="t(`calls.videoCall`)" data-call-video @click="startCall([partner.id], true)">
+                        <Icon name="video" />
+                    </button>
+                </template>
                 <button
                     v-if="searchable && !finding"
                     type="button"
@@ -96,7 +126,9 @@ const findTip = computed(() => tipWithShortcut(t(`sandbox.messages.chat.find`), 
                 >
                     <Icon name="search" />
                 </button>
+                <!-- On a phone the name is the way to Info where calls take the room. -->
                 <button
+                    v-if="!mobile || (!callable && going === undefined)"
                     type="button"
                     :class="ui.iconButton({ size: press, on: infoOpen })"
                     :aria-label="t(`sandbox.messages.chat.info`)"

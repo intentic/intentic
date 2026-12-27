@@ -28,6 +28,12 @@ test "a notification reads its card, replies and meets an answered ask" {
             let said = jsonx.decode<std.json.Value>(s.fake.expect("/sbx_other/agent", 1).body) ?? .Null
             assert mobile.wire.text_in(said, "conversationId") == .Some("cnv_ready")
             assert mobile.wire.text_in(said, "prompt") == .Some("Ship it after lunch")
+            // Decline on a call that rings, and on one the daemon no longer has: over either way.
+            s.fake.on("POST", "/sbx_other/s2s/live-calls/call_1/decline", json(r#"{"ok":true}"#))
+            s.fake.on("POST", "/sbx_other/s2s/live-calls/call_2/decline", refusal(404, r#"{"code":"NOT_FOUND","message":"no such call"}"#))
+            assert s.call(.DeclineCall { sandbox: "sbx_other", call: "call_1" }) == .Done
+            assert s.fake.count("/sbx_other/s2s/live-calls/call_1/decline") == 1
+            assert s.call(.DeclineCall { sandbox: "sbx_other", call: "call_2" }) == .Done
             // An ask answered elsewhere first: the daemon's NOT_FOUND reaches the app as the code it reads.
             let late = s.call(.Answer { answer: .Permission { request_id: "req_answered", decision: .Once, feedback: .None }, sandbox: .Some("sbx_other") })
             assert late is .Failed { code, .. } && code == .Some("NOT_FOUND")

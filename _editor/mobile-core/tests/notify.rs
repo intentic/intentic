@@ -1,6 +1,6 @@
 //! What a notification reads and does in a sandbox that is not open (redesign area 7), against a fake platform and a
 //! fake daemon: one agent's card read fresh (ready to land), an agent the daemon no longer has, a Reply said to an agent
-//! as a message, and an answer to an ask already answered elsewhere, which the daemon refuses as `NOT_FOUND`. One test
+//! as a message, a ringing call declined, and an answer to an ask already answered elsewhere, which the daemon refuses as `NOT_FOUND`. One test
 //! per binary: the core is one per process.
 
 use base64::Engine;
@@ -123,6 +123,20 @@ async fn a_notification_reads_its_card_replies_and_meets_an_answered_ask() {
         .mount(&server)
         .await;
     Mock::given(method("POST"))
+        .and(path("/s2s/live-calls/call_1/decline"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/s2s/live-calls/call_2/decline"))
+        .respond_with(
+            ResponseTemplate::new(404)
+                .set_body_json(json!({"code": "NOT_FOUND", "message": "no such call"})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
         .and(path("/agent/reply"))
         .respond_with(ResponseTemplate::new(404).set_body_json(
             json!({"code": "NOT_FOUND", "message": "no pending permission for that request"}),
@@ -185,6 +199,15 @@ async fn a_notification_reads_its_card_replies_and_meets_an_answered_ask() {
             queued: false
         }
     );
+
+    // Decline on a call that rings, and on one the daemon no longer has: over either way.
+    for call in ["call_1", "call_2"] {
+        let declined = core.call(Request::DeclineCall {
+            sandbox: OTHER.into(),
+            call: call.into(),
+        });
+        assert_eq!(reply(&events, declined), Outcome::Done, "{call}");
+    }
 
     // An ask answered elsewhere first: the daemon's NOT_FOUND reaches the app as the code it reads.
     let late = core.call(Request::Answer {

@@ -1,6 +1,6 @@
 //! What a notification reads and says with nothing open (redesign area 7): one agent's card, fresh from its daemon,
-//! so the notification can offer what the card would; and a Reply that answers no card, said to the agent as a
-//! message. Both reach any sandbox the way an answer does ([`Client::on_daemon`]), from a core a notification just
+//! so the notification can offer what the card would; a Reply that answers no card, said to the agent as a message; and
+//! Decline on a live call that rings. Each reaches any sandbox the way an answer does ([`Client::on_daemon`]), from a core a notification just
 //! started too.
 
 use super::Client;
@@ -8,8 +8,9 @@ use super::daemon::Way;
 use crate::bridge::Outcome;
 use crate::net::HttpError;
 use crate::session::SessionError;
-use crate::wire::act::{MessageReceipt, SEND, SendMessage};
+use crate::wire::act::{Accepted, MessageReceipt, SEND, SendMessage};
 use crate::wire::agents::{AGENT, AgentSummary};
+use crate::wire::push::DECLINE_CALL;
 
 impl Client {
     /// `agent`'s card in `sandbox` (`Request::NotifyCard`): the one card, or none when the daemon has no such agent or
@@ -54,5 +55,24 @@ impl Client {
             agent,
             queued: false,
         })
+    }
+
+    /// Turns the live call `call` ringing in `sandbox` away (`Request::DeclineCall`). One the daemon no longer has was
+    /// answered, or given up, first.
+    pub(super) async fn decline_call(
+        &self,
+        sandbox: String,
+        call: String,
+    ) -> Result<Outcome, SessionError> {
+        let path = DECLINE_CALL.path_with(&[("id", &call)]);
+        let told: Result<Accepted, SessionError> = self
+            .post(&sandbox, Way::Any, &path, &serde_json::json!({}))
+            .await;
+        match told {
+            Ok(_) | Err(SessionError::Http(HttpError::Status { status: 404, .. })) => {
+                Ok(Outcome::Done)
+            }
+            Err(error) => Err(error),
+        }
     }
 }

@@ -42,5 +42,5 @@ it(`never lets a page evaluate strings`, () => {
 
 // `microphone=()` had every Chromium refuse getUserMedia before any prompt, so "Talk hands-free" failed on every press.
 it(`lets the page itself record, and nothing else`, () => {
-    expect(valueOf(`Permissions-Policy`).split(/,\s*/)).toEqual(expect.arrayContaining([`microphone=(self)`, `camera=()`, `geolocation=()`]));
+    expect(valueOf(`Permissions-Policy`).split(/,\s*/)).toEqual(expect.arrayContaining([`microphone=(self)`, `camera=(self)`, `display-capture=(self)`, `geolocation=()`]));
 });

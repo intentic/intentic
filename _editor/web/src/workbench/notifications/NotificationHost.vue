@@ -95,6 +95,9 @@ const widthOf = (entry: Notification): string => {
     if (entry.kind === `receipt`) {
         return `w-full sm:w-auto sm:max-w-[22rem]`;
     }
+    if (entry.kind === `call`) {
+        return `w-full sm:w-auto`;
+    }
     if (entry.wide !== true) {
         return `w-full sm:w-[22rem]`;
     }
@@ -135,8 +138,10 @@ const cards = computed(() => {
 // A question interrupts (`alert`); a condition is announced politely (`status`); a receipt gets no role since the
 // live region below already reads it, avoiding a double announcement. An alert is a named region, since its clock ticks
 // inside it, and its title interrupts once from the region at the foot.
-const ROLE: Partial<Record<Notification[`kind`], string>> = { question: `alert`, condition: `status`, alert: `region` };
-const alerting = computed(() => notifications.value.find((entry) => entry.kind === `alert`)?.title);
+const ROLE: Partial<Record<Notification[`kind`], string>> = { question: `alert`, condition: `status`, alert: `region`, call: `region` };
+// The two whose body is the whole card.
+const drawsItself = (entry: Notification): boolean => entry.kind === `alert` || entry.kind === `call`;
+const alerting = computed(() => notifications.value.findLast(drawsItself)?.title);
 
 const swipe = useSwipeAway();
 // What a finger pushing the card away comes to: gone, for whatever can go. A held condition stays until it is over.
@@ -174,11 +179,11 @@ const press = (entry: Notification, action: NotificationAction): void | Promise<
                 class="pointer-events-auto max-w-full"
                 :class="[
                     widthOf(entry),
-                    entry.kind === `alert` ? `ui-anchored-surface rounded-xl` : `rounded-lg border border-line-strong bg-card p-3 shadow-lg max-md:p-3.5`,
+                    drawsItself(entry) ? `ui-anchored-surface rounded-xl` : `rounded-lg border border-line-strong bg-card p-3 shadow-lg max-md:p-3.5`,
                     dismissing(entry) !== undefined && `touch-pan-y`,
                 ]"
                 :role="ROLE[entry.kind]"
-                :aria-label="entry.kind === `alert` ? entry.title : undefined"
+                :aria-label="drawsItself(entry) ? entry.title : undefined"
                 @mouseenter="entry.kind === `receipt` && (hoveredId = entry.id)"
                 @mouseleave="entry.kind === `receipt` && hoveredId === entry.id && (hoveredId = undefined)"
                 @pointerdown="swipe.down($event, dismissing(entry))"
@@ -188,7 +193,7 @@ const press = (entry: Notification, action: NotificationAction): void | Promise<
             >
                 <!-- Two columns, not an icon beside a stack: the glyph is a grid item in the title's row (`self-center`).
                      Keyed by the entry, so a story's next moment draws its words afresh in the frame the last one stood in. -->
-                <component :is="entry.body" v-if="entry.kind === `alert`" />
+                <component :is="entry.body" v-if="drawsItself(entry)" />
                 <div v-else :key="entry.id" class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2" :class="later && `lane-moment`">
                     <Icon
                         :name="entry.icon ?? GLYPH[entry.tone]"

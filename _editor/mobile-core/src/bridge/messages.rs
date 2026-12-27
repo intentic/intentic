@@ -410,6 +410,12 @@ pub enum Request {
         agent: String,
         text: String,
     },
+    /// Decline, pressed on a live call ringing this phone: turns `call` away in `sandbox` for everyone there, so it stops
+    /// ringing on their every device. Answered with [`Outcome::Done`], also when the call was over already.
+    DeclineCall {
+        sandbox: String,
+        call: String,
+    },
     // Redesign area 3b (shell): the board's moon.
     /// Says the owner is leaving the open sandbox (`leaving`), or is still there after all, as the web board's moon does
     /// (`BoardAway.vue`): `whenAway` read fresh and written back with `leftAt` set to now or taken out. Answered with

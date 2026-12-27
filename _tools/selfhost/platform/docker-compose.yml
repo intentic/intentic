@@ -87,6 +87,12 @@ services:
             # for a non-US project.
             POSTHOG_KEY: ${POSTHOG_KEY:-}
             POSTHOG_API_HOST: ${POSTHOG_API_HOST:-}
+            # The relay (TURN) live calls fall back to: a Cloudflare Realtime TURN key, or your own server's addresses and
+            # the secret it shares (coturn's use-auth-secret). Blank, and calls go straight between browsers or not at all.
+            CALLS_TURN_KEY_ID: ${CALLS_TURN_KEY_ID:-}
+            CALLS_TURN_KEY_SECRET: ${CALLS_TURN_KEY_SECRET:-}
+            CALLS_TURN_URLS: ${CALLS_TURN_URLS:-}
+            CALLS_TURN_SECRET: ${CALLS_TURN_SECRET:-}
             # The admin surface's writes (suspend/retry/stop/erase). Leave off until the panel is a pinned
             # install — see the platform-admin extension's README.
             ADMIN_MUTATIONS: ${ADMIN_MUTATIONS:-}

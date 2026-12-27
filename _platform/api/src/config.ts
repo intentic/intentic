@@ -346,6 +346,19 @@ export const configSchema = z.object({
             accountMaxBytes: z.coerce.number().int().positive().default(SHARE_ACCOUNT_MAX_BYTES),
         })
         .prefault({}),
+    // (2026-12-27) The relay (TURN) live calls between two people's browsers fall back to where no network between them lets
+    // one straight through (calls/relay-passes.ts). Either a Cloudflare Realtime TURN key, or a TURN server's addresses and
+    // the secret it shares (coturn's `use-auth-secret`), which wins when both are set. All empty: calls go straight or not
+    // at all.
+    calls: z
+        .object({
+            turnKeyId: z.string().default(``),
+            turnKeySecret: z.string().default(``).meta({ secret: true }),
+            // Comma-separated: `turn:turn.example.com:3478?transport=udp,turns:turn.example.com:443?transport=tcp`.
+            turnUrls: z.string().default(``),
+            turnSecret: z.string().default(``).meta({ secret: true }),
+        })
+        .prefault({}),
     // The agent wallet's signer (wallet/). The platform holds no key material: a custody provider does, and the wallet is
     // off until the chosen provider's credentials are all set (wallet-custody.ts walletEnabled).
     wallet: z

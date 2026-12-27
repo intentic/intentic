@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- The app declares push notifications for production signing; debug signing supplies its own environment. -->
+<!-- The app declares push notifications for production signing; debug signing supplies its own environment. A call's
+     notification is time-sensitive (_platform/api/src/push-relay/apns.ts), which comes through a Focus only for an app that
+     declares it. -->
 <plist version="1.0">
 <dict>
     <key>aps-environment</key>
     <string>production</string>
+    <key>com.apple.developer.usernotifications.time-sensitive</key>
+    <true/>
 </dict>
 </plist>

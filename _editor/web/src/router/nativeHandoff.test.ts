@@ -15,6 +15,7 @@ import { useSkin } from "../skins/useSkin";
 // the first read of the flag on, so the tab says so before the module is loaded; every case stands up its own router.
 sessionStorage.setItem(`intentic.embed`, `native`);
 const { nativePageBar, useOwnBar } = await import(`../app/environments/nativeBar`);
+const { onNativeHangUp } = await import(`../app/environments/nativeCall`);
 const { installNativeApp, nativeRoutedPath, nativeScreen, withoutEmbedQuery } = await import(`./nativeHandoff`);
 
 const view = { render: () => null };
@@ -160,7 +161,7 @@ describe(`the app's address keys`, () => {
         expect(
             withoutEmbedQuery({
                 path: `/settings`,
-                query: { embed: `native`, look: `dark`, phone: `pair`, newagent: `sheet`, back: `app`, bar: `1`, tab: `x` },
+                query: { embed: `native`, look: `dark`, phone: `pair`, newagent: `sheet`, back: `app`, bar: `1`, calls: `app`, tab: `x` },
                 hash: `#voice`,
             }),
         ).toEqual({
@@ -499,4 +500,16 @@ describe(`a daemon session the app hands over`, () => {
         expect(embed.adoptSession(``, session)).toBe(false);
         expect(adopted).toEqual([]);
     });
+});
+
+// Pressed on the notification the app shows while a call is on: the app ends its own half when the page holds none.
+it(`hangs up the call the page holds, and says when it holds none`, () => {
+    const { embed } = stage();
+    expect(embed.hangUp()).toBe(false);
+    const hangUp = jest.fn();
+    const letGo = onNativeHangUp(hangUp);
+    expect(embed.hangUp()).toBe(true);
+    expect(hangUp).toHaveBeenCalledTimes(1);
+    letGo();
+    expect(embed.hangUp()).toBe(false);
 });

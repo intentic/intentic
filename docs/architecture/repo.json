@@ -913,11 +913,12 @@
             "id": "other-sandboxes",
             "group": "connections",
             "name": "Other sandboxes",
-            "oneLiner": "Messages, files and tasks between sandboxes.",
+            "oneLiner": "Messages, calls, files and tasks between sandboxes.",
             "tasks": [
                 "one-assistant",
                 "between-sandboxes",
                 "copy-sandbox",
+                "calls",
                 "fleet"
             ],
             "links": [
@@ -937,7 +938,9 @@
                 "_sandbox/sandbox/src/sandboxes",
                 "_sandbox/sandbox/src/account-routing",
                 "_editor/web/src/features/messages",
-                "_editor/web/src/models/messages"
+                "_editor/web/src/models/messages",
+                "_editor/web/src/features/calls",
+                "_editor/web/src/models/calls"
             ],
             "facts": [
                 "The sandbox that receives a message decides what yours may do there.",

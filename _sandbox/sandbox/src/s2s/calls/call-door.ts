@@ -23,7 +23,7 @@ import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import { type CallSessions, callSessions, type HeldSession } from "./call-sessions.js";
 
-/* THE CALLS DOOR, the callee's half: records, operating, files and who is writing between contacts, as
+/* THE CALLS DOOR, the callee's half: records, operating, files, who is writing and what sets up a live call between contacts, as
  * request and response under a session key, nothing stored or retried.
  * - A SESSION (`open`): the request is sealed to a key of this sandbox's; its contact is found by its key, its signature
  *   checked, and a contact whose key or address changed followed, as an envelope's is (the one admission's parts,
@@ -271,10 +271,13 @@ const allowedFor = async (deps: CallDoorDeps, row: ContactRow, method: S2sCallMe
     return { row, person };
 };
 
+// Said every few seconds while somebody writes, or many a second while two browsers find each other, and they read and
+// change nothing that is kept here: no line of their own.
+const UNLOGGED: ReadonlySet<S2sCallMethod> = new Set(["chat.typing", "live.say", "live.seats"]);
+
 // A call its contact may make: said in the log, then run.
 const answered = async (deps: CallDoorDeps, handlers: CallHandlers, call: ParsedCall, who: CallCaller, signal: AbortSignal): Promise<S2sCallAnswer> => {
-    // Said every few seconds while somebody writes, and it reads and changes nothing here: no line of its own.
-    if (call.method !== "chat.typing") {
+    if (!UNLOGGED.has(call.method)) {
         const { row, person } = who;
         deps.logger.info({ contact: row.id, name: nameOf(row), address: row.address, ...opt("person", person?.email), method: call.method, ...opt("read", summaryOf(call)) }, "contact: call");
     }

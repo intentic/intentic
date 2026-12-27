@@ -3,7 +3,7 @@ import type { Component } from "vue";
 import { computed, ref, shallowReactive } from "vue";
 import { t } from "@intentic/ui/i18n";
 
-// Every floating message the app raises, in one store, for one lane (shell/NotificationHost.vue). Four kinds,
+// Every floating message the app raises, in one store, for one lane (shell/NotificationHost.vue). Five kinds,
 // and the kind is the whole of the difference:
 //
 // 1. `receipt`: happened and is over. Retires itself, at most one action back.
@@ -11,8 +11,9 @@ import { t } from "@intentic/ui/i18n";
 // 3. `question`: the user owes an answer. Only answering or dismissing retires it.
 // 4. `alert`: worth a hand only for the next few minutes, and gone by itself once its clock runs out (shell/alerts/).
 //    Its body draws the whole card; the lane gives it the frame and the corner.
+// 5. `call`: somebody rings, or the call this window is in, put away (features/calls/). Its body draws the whole card too.
 
-export type NotificationKind = "receipt" | "condition" | "question" | "alert";
+export type NotificationKind = "receipt" | "condition" | "question" | "alert" | "call";
 
 // Picks the glyph and card colour only; the box is otherwise identical for every tone. `done`/`problem` are the
 // receipt's pair (worked / didn't).
@@ -94,8 +95,9 @@ export const forgetQueuedReceipts = (): void => {
 const RECEIPT_ID = `receipt`;
 
 // Lane order: the receipt (frequent) rides on top, a question (fixed) stands under it, and an alert takes the corner, so
-// the one card with a clock never moves for another arriving or leaving.
-const TIER: Record<NotificationKind, number> = { receipt: 0, condition: 1, question: 2, alert: 3 };
+// the one card with a clock never moves for another arriving or leaving. A call goes under even that: it is pressed
+// without looking, and somebody is waiting at the other end.
+const TIER: Record<NotificationKind, number> = { receipt: 0, condition: 1, question: 2, alert: 3, call: 4 };
 
 const held = computed<readonly Notification[]>(() =>
     [...sources]

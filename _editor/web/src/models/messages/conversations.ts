@@ -1,4 +1,4 @@
-import type { S2sContact, S2sContactTask, S2sThread, S2sThreadMessage, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
+import type { LiveLog, S2sContact, S2sContactTask, S2sThread, S2sThreadMessage, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
 import { noticeTone } from "./messagesView";
 
 // THE MESSAGES PAGE AS A MESSENGER: one conversation per contact, the way
@@ -108,6 +108,8 @@ export type TimelineEntry =
           /** For one sent: the contact has read it, or a later one. */
           readonly read: boolean;
       }
+    /** A call the two had, or one nobody took. */
+    | { readonly kind: `call`; readonly key: string; readonly at: number; readonly direction: S2sThreadMessage[`direction`]; readonly log: LiveLog }
     | { readonly kind: `task`; readonly key: string; readonly task: S2sContactTask };
 
 /** When a message happened, for the order it is read in: when it arrived here, or, for one sent, when it was sent. */
@@ -144,7 +146,7 @@ const opensRun = (previous: S2sThreadMessage | undefined, message: S2sThreadMess
  * the day changes, a topic line where another thread takes over (its subject, or none after one with), a line where what
  * the reader had not seen begins (`unreadFrom`, a message's id; none over the timeline's first, which has nothing to
  * stand apart from), and each message with where it stands in its run (its side, sender, kind or thread changed, or ten
- * minutes passed), what it answers, and, for one sent, whether the contact read it.
+ * minutes passed), what it answers, and, for one sent, whether the contact read it. A call is a line of its own.
  */
 export const timelineOf = (threads: readonly S2sThread[], tasks: readonly S2sContactTask[], unreadFrom?: string): TimelineEntry[] => {
     const subjects = new Map(threads.map((thread) => [thread.thread.id, thread.thread.subject]));
@@ -185,6 +187,12 @@ export const timelineOf = (threads: readonly S2sThread[], tasks: readonly S2sCon
             }
             thread = message.thread;
             previous = undefined;
+        }
+        if (message.call !== undefined) {
+            previous = undefined;
+            entries.push({ kind: `call`, key: message.id, at: message.sentAt, direction: message.direction, log: message.call });
+            above = message.id;
+            continue;
         }
         entries.push({
             kind: `message`,

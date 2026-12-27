@@ -9,6 +9,9 @@ import android.os.SystemClock
 import android.util.Log
 import dev.intentic.app.auth.GoogleRefresh
 import dev.intentic.app.auth.PasskeyOrigin
+import dev.intentic.app.call.CallService
+import dev.intentic.app.call.RingActivity
+import dev.intentic.app.call.Ringing
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Config
 import dev.intentic.app.core.Core
@@ -73,6 +76,8 @@ class IntenticApp : Application() {
             CoreStart.started()
             // Made before the first notification, so Android's settings for the app have the kinds to choose between.
             Shade.channels(this)
+            Ringing.channel(this)
+            CallService.channel(this)
             Handler(Looper.getMainLooper()).post(::tell)
             Log.i(TAG, "secret unwrapped in ${unwrapped - began} ms, core loaded and started in ${SystemClock.elapsedRealtime() - unwrapped} ms")
         } catch (error: GeneralSecurityException) {
@@ -87,10 +92,12 @@ class IntenticApp : Application() {
     /**
      * Whether a person is looking at the app, which the core passes on: out of sight it closes the sandbox's /events
      * stream, which would otherwise count them present and hold back their notifications. Counted over every activity,
-     * so moving from the board to a conversation is not a moment out of sight.
+     * so moving from the board to a conversation is not a moment out of sight. A call ringing over the lock screen is not
+     * the app being looked at.
      */
     private inner class Visibility : ActivityLifecycleCallbacks {
         override fun onActivityStarted(activity: Activity) {
+            if (activity is RingActivity) return
             shown++
             // The first screen on: the app was opened, which is when a phone on demand connects (its own screen says so).
             if (shown == 1) IntenticDevice.opened(activity)
@@ -98,6 +105,7 @@ class IntenticApp : Application() {
         }
 
         override fun onActivityStopped(activity: Activity) {
+            if (activity is RingActivity) return
             shown--
             tell()
         }
@@ -142,6 +150,7 @@ class IntenticApp : Application() {
             if (before is SessionState.SignedIn && now !is SessionState.SignedIn) {
                 WebHost.forget()
                 Shade(this).clear()
+                Ringing.stopAll(this)
             }
             before = now
         }

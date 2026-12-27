@@ -41,6 +41,8 @@ const PoppablePanels = defineAsyncComponent(() => loadChunk(() => import(`./wind
 // Listening for the agent's name (chat/wake), in a desktop-sized main window on a sandbox, and on a phone while it shows
 // Home, whose one text area listens (features/home/room/HomeEar.vue): the same chunk rule elsewhere on a phone.
 const WakeListener = defineAsyncComponent(() => loadChunk(() => import(`../features/chat/wake/WakeListener.vue`)));
+// Calls that ring, and the one this window is in (features/calls/). In a main window: each floating one would ring too.
+const CallHost = defineAsyncComponent(() => loadChunk(() => import(`../features/calls/CallHost.vue`)));
 const route = useRoute();
 const listensForWake = computed(
     () => fullWindow && (!mobile.value || route.name === `home`) && floatingWindowPanel.value === undefined && localFace() === undefined,
@@ -111,4 +113,5 @@ onUnmounted(() => liveness.stop());
     <!-- Not in a computer's screen's own window, which draws none of the three (ScreenWindow.vue). -->
     <PoppablePanels v-if="windowRole !== `screen` && (!mobile || floatingWindowPanel !== undefined)" />
     <WakeListener v-if="listensForWake" />
+    <CallHost v-if="fullWindow && floatingWindowPanel === undefined" />
 </template>

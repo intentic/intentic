@@ -7,6 +7,22 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- A call in the web screens (call/, web/MediaAccess.kt): the microphone and the camera, asked for as the page first
+         wants them; the sound sent to the ear, the loudspeaker or a headset; the call going on with the phone dark
+         (STORE-LISTING.md says what Play is told of both service types); and a call that rings over the lock screen, which
+         Android 14 and up lets only an app made for calls do unasked. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- A device without them has the whole app but calls: the permissions alone would hide it from them in Play. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
     <!-- Backed up: the core's store (drafts, the cached board) restores onto a new phone. The key that seals its
          sessions is wrapped by this phone's Keystore and kept in noBackupFilesDir, so a restored store reads as
          signed out rather than failing.
@@ -111,6 +127,26 @@
         <receiver
             android:name=".push.AnswerReceiver"
             android:exported="false" />
+        <!-- A call's notifications (call/): the ring's own screen, in a task of its own so it leads back to the lock screen
+             and never into the app; its Decline; the service a call goes on under; and the way back to the app as it was. -->
+        <activity
+            android:name=".call.RingActivity"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <receiver
+            android:name=".call.DeclineReceiver"
+            android:exported="false" />
+        <service
+            android:name=".call.CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera" />
+        <activity
+            android:name=".call.ReturnActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.NoDisplay" />
         <!-- The :device library (this phone as a sandbox's tool, device/IntenticPhone.kt) brings its services, receivers and
              screens in its own manifest. What its dependencies would start with every process is kept from running here:
              AppCompat's EmojiCompat, which fetches a font from Play services after each start, and OkHttp's, which sets up

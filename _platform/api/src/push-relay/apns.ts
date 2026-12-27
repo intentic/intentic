@@ -25,6 +25,10 @@ const JWT_LIFETIME_MS = 50 * 60_000;
 // Must never hold a daemon's fan-out longer than the daemon's own relay timeout (10s), or the answer is wasted.
 const REQUEST_TIMEOUT_MS = 8_000;
 
+// How long APNs keeps trying, matching the web-push transport's TTL: a stale attention notification is worse delivered late
+// than dropped.
+const EXPIRES_AFTER_S = 600;
+
 // Reasons Apple gives for a token that will never work again; everything else is our problem or a passing one.
 const DEAD_REASONS = new Set(["BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"]);
 
@@ -63,7 +67,13 @@ export const createApnsForwarder = (config: Config): ApnsForwarder => {
     };
 
     // One HTTP/2 session per send; notifications are rare and Apple closes idle sessions itself anyway.
-    const post = (jwt: string, token: string, body: string, collapseId: string | undefined): Promise<{ status: number; reason: string }> =>
+    const post = (
+        jwt: string,
+        token: string,
+        body: string,
+        expiration: number,
+        collapseId: string | undefined,
+    ): Promise<{ status: number; reason: string }> =>
         new Promise((resolve, reject) => {
             const session = connect(url);
             session.on("error", reject);
@@ -74,9 +84,7 @@ export const createApnsForwarder = (config: Config): ApnsForwarder => {
                 "apns-topic": bundleId,
                 "apns-push-type": "alert",
                 "apns-priority": "10",
-                // Matches the web-push transport's TTL: a stale attention notification is worse delivered late than
-                // dropped.
-                "apns-expiration": String(Math.floor(Date.now() / 1000) + 600),
+                "apns-expiration": String(expiration),
             };
             if (collapseId !== undefined) {
                 headers["apns-collapse-id"] = collapseId;
@@ -113,12 +121,17 @@ export const createApnsForwarder = (config: Config): ApnsForwarder => {
                 // A silent one replaces an ask that stopped waiting under its collapse id; nobody has to act on it, so
                 // it makes no sound (JSON drops the undefined key).
                 sound: notification.silent === true ? undefined : "default",
+                // Somebody calling breaks through a Focus and the scheduled summary, as Apple allows what needs an answer
+                // now (the app's time-sensitive entitlement, _editor/ios-app/native/App.entitlements).
+                ...(notification.call === undefined ? {} : { "interruption-level": "time-sensitive" }),
                 ...(notification.tag === undefined ? {} : { "thread-id": notification.tag }),
             },
             ...(notification.url === undefined ? {} : { url: notification.url }),
         });
+        // A call is worth nothing once it has stopped ringing.
+        const expiration = Math.floor((notification.call?.until ?? Date.now() + EXPIRES_AFTER_S * 1000) / 1000);
         try {
-            const { status, reason } = await post(providerToken(), token, body, notification.tag);
+            const { status, reason } = await post(providerToken(), token, body, expiration, notification.tag);
             if (status === 200) {
                 return { verdict: "delivered" };
             }

@@ -109,7 +109,8 @@ const TASK_KINDS: ReadonlySet<S2sPayloadKind> = new Set(["task.request", "task.m
 const ATTESTATION_KINDS: ReadonlySet<S2sPayloadKind> = new Set(["attestation.request", "attestation.issued"]);
 
 // What changes a message already sent (its reactions, its words): under the message's own grant and floor (2026-12-22).
-const CHANGE_KINDS: ReadonlySet<S2sPayloadKind> = new Set(["message.reactions", "message.edit"]);
+// Word of a call nobody could ring there is under it too (2026-12-27): whoever may write may ring.
+const CHANGE_KINDS: ReadonlySet<S2sPayloadKind> = new Set(["message.reactions", "message.edit", "call"]);
 
 // The grant a kind or a call method needs; a kind absent here needs none beyond the contact being accepted.
 const grantOf = (kind: S2sPayloadKind | S2sCallMethod): ((grants: S2sGrants) => boolean) | undefined => {

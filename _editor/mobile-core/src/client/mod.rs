@@ -775,6 +775,12 @@ impl Client {
                     .await
                     .unwrap_or_else(failed);
             }
+            Request::DeclineCall { sandbox, call } => {
+                return self
+                    .decline_call(sandbox, call)
+                    .await
+                    .unwrap_or_else(failed);
+            }
             // Area 4 (conversation chrome): chrome.rs.
             Request::AnswerLeft {
                 agent,

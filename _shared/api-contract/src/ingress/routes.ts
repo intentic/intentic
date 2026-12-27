@@ -58,6 +58,7 @@ import {
     WalletStatusBodySchema,
     WalletSignerStatusSchema,
 } from "./wallet-schemas.js";
+import { CallRelayBodySchema, CallRelaySchema } from "./call-relay-schemas.js";
 import {
     WalletCardIdBodySchema,
     WalletCardIssueBodySchema,
@@ -448,6 +449,17 @@ export const PLATFORM_INGRESS = {
         answer: "json",
         input: DirectorySearchBodySchema,
         output: DirectorySearchAnswerSchema,
+    },
+    // (2026-12-27) A relay for live calls between two people's browsers (call-relay-schemas.ts). A platform from before it
+    // answers 404, one with no relay set up an empty list: calls then go straight or not at all.
+    callRelay: {
+        method: "POST",
+        path: "/calls/relay",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: CallRelayBodySchema,
+        output: CallRelaySchema,
     },
     // (2026-12-14) The same card from a sandbox whose home is another platform, listed here on its owner's pin
     // (directory-schemas.ts ListedWithdrawBodySchema): no connect token, the identity document and the signature the

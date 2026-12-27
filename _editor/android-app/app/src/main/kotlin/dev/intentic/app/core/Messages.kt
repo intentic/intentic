@@ -2072,6 +2072,13 @@ data class RequestNotifyMessageInner (
 	val text: String
 )
 
+/// Generated type representing the anonymous struct variant `DeclineCall` of the `Request` Rust enum
+@Serializable
+data class RequestDeclineCallInner (
+	val sandbox: String,
+	val call: String
+)
+
 /// Generated type representing the anonymous struct variant `Leave` of the `Request` Rust enum
 @Serializable
 data class RequestLeaveInner (
@@ -2398,6 +2405,11 @@ sealed class Request {
 	@Serializable
 	@SerialName("NotifyMessage")
 	data class NotifyMessage(val content: RequestNotifyMessageInner): Request()
+	/// Decline, pressed on a live call ringing this phone: turns `call` away in `sandbox` for everyone there, so it stops
+	/// ringing on their every device. Answered with [`Outcome::Done`], also when the call was over already.
+	@Serializable
+	@SerialName("DeclineCall")
+	data class DeclineCall(val content: RequestDeclineCallInner): Request()
 	/// Says the owner is leaving the open sandbox (`leaving`), or is still there after all, as the web board's moon does
 	/// (`BoardAway.vue`): `whenAway` read fresh and written back with `leftAt` set to now or taken out. Answered with
 	/// [`Outcome::Done`]; [`BarCounts::when_away`] says it again at once.

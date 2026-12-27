@@ -105,6 +105,14 @@ fn notify_message(core: Core, sandbox: str, agent: str, text: str, errand: mobil
     .Sent { agent: agent.clone(), queued: false }
 }
 
+/// Turns the live call `call` ringing in `sandbox` away. One the daemon no longer has was answered, or given up, first.
+fn decline_call(core: Core, sandbox: str, call: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let path = mobile.wire.DECLINE_CALL.path_with([("id", call.clone())])
+    if (try asked<mobile.wire.Accepted>(core, sandbox, .Any, post(path, "{}"), errand)) is .Err(why) {
+        if !is_status(why, 404) { fail why }
+    }
+}
+
 /// The credentials the shared WebView signs in with: the platform cookie, and a daemon session for `sandbox` (the open one when absent),
 /// minted if none is held.
 fn web_session(core: Core, sandbox: Option<str>, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {

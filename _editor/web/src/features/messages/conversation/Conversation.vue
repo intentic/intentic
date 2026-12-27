@@ -24,6 +24,7 @@ import { formatChord, isApplePlatform } from "../../../workbench/commands/keybin
 import { onScreen } from "../../../workbench/window/onScreen";
 import { backTo } from "../../../lib/routes/backTo";
 import ContactInfo from "../contacts/ContactInfo.vue";
+import CallLogLine from "./CallLogLine.vue";
 import ChatComposer from "./ChatComposer.vue";
 import ChatMessage from "./ChatMessage.vue";
 import ConversationBar from "./ConversationBar.vue";
@@ -278,6 +279,7 @@ const sent = (): void => {
                                     {{ t(`sandbox.messages.chat.unread`) }}
                                 </p>
                                 <TaskCard v-else-if="entry.kind === `task`" :task="entry.task" :manages="canShip" class="mt-5 @md:ml-10" />
+                                <CallLogLine v-else-if="entry.kind === `call`" :entry="entry" :partner="partner" class="mt-5" />
                                 <ChatMessage
                                     v-else
                                     :message="entry.message"

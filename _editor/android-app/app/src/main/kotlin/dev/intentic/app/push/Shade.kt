@@ -313,7 +313,7 @@ class Shade(private val context: Context) {
         private const val EXTRA_GOING = "dev.intentic.app.notify.going"
 
         /** The launcher icon's orange, which the mock's shade shows the app's notifications in. */
-        private const val BRAND = 0xFFC25600.toInt()
+        internal const val BRAND = 0xFFC25600.toInt()
 
         private const val GROUP = "sandbox:"
 

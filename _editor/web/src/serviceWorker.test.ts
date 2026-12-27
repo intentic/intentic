@@ -79,6 +79,8 @@ const boot = ({
     const caches = new FakeCaches();
     const listeners = new Map<string, (event: unknown) => void>();
     const fetched: string[] = [];
+    const shown: Record<string, unknown>[] = [];
+    const opened: string[] = [];
     const scope = {
         caches,
         fetch: async (target: string | AskedFor): Promise<Response> => {
@@ -98,7 +100,8 @@ const boot = ({
         setTimeout: (callback: () => void) => void (impatient && queueMicrotask(callback)),
         location: new URL(`${ORIGIN}/sw.js`),
         skipWaiting: async () => undefined,
-        clients: { claim: async () => undefined },
+        clients: { claim: async () => undefined, matchAll: async () => [], openWindow: async (url: string) => void opened.push(url) },
+        registration: { showNotification: async (title: string, options: object) => void shown.push({ title, ...options }) },
         addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
     };
     // The worker's global is `self`: the realm's global object, here the scope itself.
@@ -125,6 +128,8 @@ const boot = ({
     return {
         caches,
         fetched,
+        shown,
+        opened,
         dispatch,
         ask: (asked: AskedFor) => dispatch(`fetch`, { request: asked }),
         /** What the page gets for `asked`, once everything the answer set going is done. */
@@ -304,5 +309,35 @@ describe(`what the worker keeps ahead`, () => {
         expect(await worker.kept(PRECACHE, `/assets/SandboxOverview-o1.js`)).toBe(`overview`);
         await worker.dispatch(`message`, WARM).settled();
         expect(worker.fetched).toEqual([`/assets/SandboxOverview-o1.js`, `/assets/SettingsProfile-s1.js`, `/assets/SettingsProfile-s1.js`]);
+    });
+});
+
+describe(`somebody calling`, () => {
+    const push = async (worker: ReturnType<typeof boot>, payload: object): Promise<Record<string, unknown> | undefined> => {
+        await worker.dispatch(`push`, { data: { json: () => payload } }).settled();
+        return worker.shown.at(-1);
+    };
+    const press = async (worker: ReturnType<typeof boot>, action: string, url: string): Promise<string | undefined> => {
+        await worker.dispatch(`notificationclick`, { action, notification: { close: () => undefined, data: { url } } }).settled();
+        return worker.opened.at(-1);
+    };
+    const call = (until: number) => ({ title: `Ada`, body: `Voice call from ops`, url: `/messages/ops?call=c1`, tag: `call-c1`, requireInteraction: true, call: { id: `c1`, video: false, until } });
+
+    it(`rings while it can still be answered, and is answered from the notification`, async () => {
+        const worker = boot({ manifest: null });
+        const told = await push(worker, call(Date.now() + 30_000));
+        expect(told).toMatchObject({ title: `Ada`, tag: `call-c1`, requireInteraction: true, silent: false, actions: [{ action: `answer`, title: `Answer` }] });
+        expect(told?.[`vibrate`]).not.toHaveLength(0);
+        expect(await press(worker, `answer`, `/messages/ops?call=c1`)).toBe(`${ORIGIN}/messages/ops?call=c1&answer=1`);
+        // Pressed anywhere else it opens the conversation, where it rings on.
+        expect(await press(worker, ``, `/messages/ops?call=c1`)).toBe(`${ORIGIN}/messages/ops?call=c1`);
+    });
+
+    it(`is a quiet word once it stopped ringing before it arrived, or was taken back`, async () => {
+        const worker = boot({ manifest: null });
+        const late = await push(worker, call(Date.now() - 1_000));
+        expect(late).toMatchObject({ silent: true, requireInteraction: false });
+        expect(late).not.toHaveProperty(`actions`);
+        expect(await push(worker, { title: `Ada`, body: `Missed voice call`, tag: `call-c1`, silent: true })).toMatchObject({ silent: true, body: `Missed voice call` });
     });
 });

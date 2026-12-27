@@ -235,6 +235,9 @@ self.addEventListener("fetch", (event) => {
     }
 });
 
+// Two short, one long, three times over: what a phone in a pocket is told a call by.
+const RING = Array.from({ length: 3 }, () => [220, 120, 220, 120, 700, 900]).flat();
+
 self.addEventListener("push", (event) => {
     // A push with no readable payload still means SOMETHING happened; showing a bare notice beats silence.
     // (Some browsers also deliver a payloadless wake-up to verify the subscription.)
@@ -245,6 +248,9 @@ self.addEventListener("push", (event) => {
         payload = {};
     }
     const title = payload.title || "intentic";
+    // Somebody is calling (daemon s2s/live/live-push.ts): it buzzes as a ring does and is answered from here. One that
+    // took too long to arrive is only word that they did; the daemon replaces either under the same tag once it stops.
+    const rings = Number(payload.call?.until) > Date.now();
     event.waitUntil(
         self.registration.showNotification(title, {
             body: payload.body || "",
@@ -254,9 +260,10 @@ self.addEventListener("push", (event) => {
             // per waiting card or need, so two waiting at once both stay on screen; one per conversation for a
             // finished turn.
             tag: payload.tag,
-            requireInteraction: payload.requireInteraction === true,
+            requireInteraction: payload.requireInteraction === true && (payload.call === undefined || rings),
             // The replacement for an ask that stopped waiting (push.ts `withdraw`) takes its place without a buzz.
-            silent: payload.silent === true,
+            silent: payload.silent === true || (payload.call !== undefined && !rings),
+            ...(rings ? { vibrate: RING, actions: [{ action: "answer", title: "Answer" }] } : {}),
             // Read back by the click handler; `data` is the only channel from here to there.
             data: { url: payload.url || "/" },
         }),
@@ -293,6 +300,10 @@ self.addEventListener("notificationclick", (event) => {
     // need's `&need=`). Anything off this origin is not ours to open, as for the native shell's taps.
     const asked = new URL(event.notification.data?.url || "/", self.location.origin);
     const target = asked.origin === self.location.origin ? asked : new URL("/", self.location.origin);
+    if (event.action === "answer") {
+        // Read by the window it opens (features/calls/CallHost.vue), which has the microphone to answer with.
+        target.searchParams.set("answer", "1");
+    }
     event.waitUntil(
         (async () => {
             const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

@@ -113,6 +113,6 @@ test "notifications" {
         let _ = samples.checked<SentNotification>("PushSentNotificationSchema")?
         let _ = samples.checked<std.json.Value>("PushSentQuerySchema")?
         samples.finish()?
-        samples.contract.daemon_routes([SUBSCRIBE, UNSUBSCRIBE, CONFIG, NOTIFICATION])?
+        samples.contract.daemon_routes([SUBSCRIBE, UNSUBSCRIBE, CONFIG, NOTIFICATION, DECLINE_CALL])?
     }
 }

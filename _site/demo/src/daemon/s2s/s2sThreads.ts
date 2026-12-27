@@ -1,4 +1,5 @@
 import type {
+    LiveLog,
     S2sAttestation,
     S2sMessageSend,
     S2sOutbox,
@@ -147,6 +148,8 @@ const seed = (): Held[] => [
                     theirs: { emojis: [`🎉`], at: Date.now() - 69 * MINUTE },
                 },
             }),
+            message(`t-logos`, `ada-laptop`, `in`, 98 * MINUTE, `Missed video call`, { kind: `call`, call: { outcome: `missed`, video: true, by: `Ada Lin` } }),
+            message(`t-logos`, `ada-laptop`, `out`, 95 * MINUTE, `Voice call, 12 min`, { kind: `call`, call: { outcome: `answered`, video: false, seconds: 734 } }),
             message(`t-logos`, `ada-laptop`, `in`, 73 * MINUTE, `Tell me if the total should stay past payment.`, { as: DEMO_USER.email }),
         ],
     },
@@ -190,11 +193,22 @@ const summaryOf = ({ summary, messages }: Held): S2sThreadSummary => {
     const last = messages.at(-1);
     return {
         ...summary,
-        last: { at: last?.receivedAt ?? last?.sentAt ?? 0, direction: last?.direction ?? `in`, preview: (last?.text ?? ``).replace(/\s+/gu, ` `).slice(0, 200) },
+        last: { at: last?.receivedAt ?? last?.sentAt ?? 0, direction: last?.direction ?? `in`, preview: (last?.text ?? ``).replace(/\s+/gu, ` `).slice(0, 200), ...(last?.call === undefined ? {} : { call: last.call }) },
         unread: messages.filter((each) => each.direction === `in` && !each.read).length,
         messages: messages.length,
         undelivered: messages.filter((each) => each.delivery?.state === `undelivered`).length,
     };
+};
+
+/** The line a call leaves in its contact's conversation, in the thread that moved last. */
+export const fileCall = (contactId: string, direction: `in` | `out`, log: LiveLog): void => {
+    const contact = contactOf(SHOP, contactId);
+    const thread = `t-${crypto.randomUUID().slice(0, 8)}`;
+    const fresh: Held = { summary: { id: thread, contact: contact.id, contactName: contact.name, scope: contact.scope }, messages: [] };
+    const held = [...threads.values()].filter((each) => each.summary.contact === contact.id).toSorted((a, b) => summaryOf(b).last.at - summaryOf(a).last.at)[0] ?? fresh;
+    held.messages.push(message(held.summary.id, contact.id, direction, (log.seconds ?? 0) * 1_000, `Call`, { kind: `call`, call: log, read: log.outcome !== `missed` }));
+    threads.set(held.summary.id, held);
+    pushDomains(`messages`);
 };
 
 const heldOf = (id: string): Held => threads.get(id) ?? refuse(`No thread here is called ${id}.`, 404);

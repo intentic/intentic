@@ -22,6 +22,6 @@ node scripts/icons.mjs                                    # logo from the lotus 
 ## Key files
 
 - [capacitor.config.js](capacitor.config.js): app id, hosted address, webview settings.
-- [scripts/prepare-native.mjs](scripts/prepare-native.mjs): push wiring for a new Xcode project.
-- [native/App.entitlements](native/App.entitlements): production push entitlement.
+- [scripts/prepare-native.mjs](scripts/prepare-native.mjs): push wiring and what a call needs, for a new Xcode project.
+- [native/App.entitlements](native/App.entitlements): production push and time-sensitive notifications.
 - [www/index.html](www/index.html): the offline page.

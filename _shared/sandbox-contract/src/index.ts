@@ -48,6 +48,7 @@ import { identityContract } from "./contracts/identity.contract.js";
 import { logsContract } from "./contracts/logs.contract.js";
 import { loopsContract } from "./contracts/loops.contract.js";
 import { membersContract } from "./contracts/members.contract.js";
+import { liveCallsContract } from "./contracts/live-calls.contract.js";
 import { messagesContract } from "./contracts/messages.contract.js";
 import { nativeAppsContract } from "./contracts/native-apps.contract.js";
 import { needsContract } from "./contracts/needs.contract.js";
@@ -142,6 +143,7 @@ export const sandboxContract: {
     logs: typeof logsContract;
     loops: typeof loopsContract;
     members: typeof membersContract;
+    liveCalls: typeof liveCallsContract;
     messages: typeof messagesContract;
     nativeApps: typeof nativeAppsContract;
     needs: typeof needsContract;
@@ -230,6 +232,7 @@ export const sandboxContract: {
     logs: logsContract,
     loops: loopsContract,
     members: membersContract,
+    liveCalls: liveCallsContract,
     messages: messagesContract,
     nativeApps: nativeAppsContract,
     needs: needsContract,

@@ -178,6 +178,10 @@ intentic address the traffic passes through our relay, which decrypts it to rout
 Dictation uses Android's own speech recognizer, so the app sends the words and never the sound. The form can be exported
 and imported as CSV.
 
+A call between two people (2026-12-27) carries the microphone and the camera over WebRTC straight to the other person's
+device, and the app records none of it. Where the two cannot reach each other a relay passes it on, sealed with keys only
+the two devices hold, and Play leaves end-to-end encrypted data out of this form. So nothing is added to it for calls.
+
 Passwords filled or saved through autofill are sealed on the phone for the person's own computer. Nobody between them
 can read them, and Play leaves end-to-end encrypted data out of this form.
 
@@ -200,6 +204,42 @@ Keeps the phone connected to the user's own AI agent after the user pairs the tw
 ```
 Lets the user's own AI agent look at the screen when the user agrees to it. The agent asks, a notification says so, and Android's own screen sharing dialog asks the user to approve each session. The user can stop sharing at any time. The service must run while the screen is shared, because Android requires it for MediaProjection.
 ```
+
+**Microphone** (`CallService`, 2026-12-27, not declared yet)
+
+```
+Voice and video calls between people who work together in the app. The user starts a call or answers one. The service runs only while the call is on, so the other person still hears the user when the screen turns off or another app is opened. A notification with a Hang up button shows the whole time. If the system deferred or stopped it, the call would go silent in the middle of a conversation.
+```
+
+**Camera** (`CallService`, 2026-12-27, not declared yet)
+
+```
+The camera in the same video calls. The user turns it on by starting or answering a video call. The service keeps the camera with the call while the user looks at another app for a moment, so the picture goes on when they come back instead of the call losing its video. A notification with a Hang up button shows the whole time, and the camera is let go when the call ends.
+```
+
+Each of the two needs a video: a call begun, the screen turned off or another app opened, the sound still going both ways,
+and Hang up pressed on the notification.
+
+### Full-screen intent
+
+Android 14 and up gives `USE_FULL_SCREEN_INTENT` at install only to apps Play has accepted as an alarm or for calls, by a
+declaration under App content. Not declared yet (2026-12-27).
+
+| Question | Answer |
+| --- | --- |
+| Core functionality | Receiving calls |
+| Given at install | Yes |
+
+```
+Someone the user works with calls them in the app. The incoming call shows over the whole screen while the phone is locked or its screen is off, with Answer and Decline, and goes when the call stops ringing. Nothing else in the app uses a full-screen intent.
+```
+
+Without it a call still rings, as a notification with the same two buttons, and does not light a dark screen.
+
+### Permissions a call asks for
+
+`RECORD_AUDIO` and `CAMERA` are asked for as the first call wants them, never at launch. Since the app names `CAMERA`, taking
+a photo to attach asks for it too.
 
 ## Before production review
 
@@ -235,3 +275,5 @@ Lets the user's own AI agent look at the screen when the user agrees to it. The 
      the listing, and asks for 72 hours before an app is sent for review.
    - Not known: whether Play drops the closed test for a converted account. Its page names personal accounts only. Look at
      the Dashboard's production section once the account is converted.
+6. **Calls** (2026-12-27). Before the first bundle that has them: the microphone and camera service types with their videos,
+   and the full-screen intent, all written out under App content.

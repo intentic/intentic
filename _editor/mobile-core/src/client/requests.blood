@@ -65,6 +65,7 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .Notification { sandbox, tag } => return notification(core, sandbox, tag, errand)?
         .NotifyCard { sandbox, agent } => return notify_card(core, sandbox, agent, errand)?
         .NotifyMessage { sandbox, agent, text } => return notify_message(core, sandbox, agent, text, errand)?
+        .DeclineCall { sandbox, call } => decline_call(core, sandbox, call, errand)?
         .WebSession { sandbox } => return web_session(core, sandbox, errand)?
         .PasskeyOptions { sandbox, register } => return passkey_options(core, sandbox, register, errand)?
         .PasskeyResponse { sandbox, register, json } => passkey_response(core, sandbox, register, json, errand)?

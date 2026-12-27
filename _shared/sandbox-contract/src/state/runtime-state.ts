@@ -109,6 +109,10 @@ const RUNTIME_DOMAINS = [
     // from the threads, which reading again every few seconds of somebody's typing would be for nothing.
     { domain: "typing", invalidates: [["s2s-typing"]] },
 
+    // A call began to ring here, was answered, declined or ended, or somebody joined or left one (s2s/live/): held in memory
+    // like who is writing. A window in the call itself is streamed it (liveCalls.watch) and waits for no read.
+    { domain: "live-calls", invalidates: [["s2s-live-calls"]] },
+
     // Somebody's composer draft was written, cleared or sent. The frame names no conversation and carries no words, since
     // every member hears it: each window reads back its own caller's drafts (agents.drafts). The key is the editor's draft
     // store's, which reads them back itself rather than through a cached query (models/conversations/drafts/).

@@ -97,6 +97,14 @@ describe(`sending`, () => {
         expect(forwarders.ios.send).toHaveBeenCalledTimes(1);
     });
 
+    // Dropped by the schema, a call would reach the phone as a notification that does not ring.
+    it(`hands on that somebody is calling, and until when`, async () => {
+        const { forwarders, register, send } = world();
+        const ringing = { id: `2f1c8a52-6f0e-4b0e-9a57-0d6d5f3f8a11`, video: true, until: 1_800_000_045_000 };
+        await send(await register({ platform: `ios`, token: `tok-1` }), { call: ringing });
+        expect(forwarders.ios.send.mock.calls[0]?.[1]).toEqual({ ...notification, call: ringing });
+    });
+
     // The daemon forgets a channel only on the relay's own marker (sandbox-contract RELAY_CHANNEL_GONE), never on a
     // status a proxy in front of a platform that is down could answer too.
     it(`marks an unknown device gone`, async () => {

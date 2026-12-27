@@ -51,6 +51,7 @@ import { createIdentityRoutes } from "./s2s/identity/identity.routes.js";
 import { createDirectoryRoutes } from "./s2s/directory/directory.routes.js";
 import { createContactsRoutes } from "./s2s/contacts/contacts.routes.js";
 import { contactTasksOf } from "./links/contacts/contact-tasks.routes.js";
+import { createLiveRoutes, liveDepsOf } from "./s2s/live/live.routes.js";
 import { createMessagesRoutes, messagesDepsOf } from "./s2s/messages/messages.routes.js";
 import { createAccountRoutes } from "./account-routing/account-send.routes.js";
 import { createEnginesRoutes } from "./engines/engines.routes.js";
@@ -260,6 +261,7 @@ const otherSandboxesRoutes = (services: Services) => {
         identity: createIdentityRoutes(services),
         directory: createDirectoryRoutes(services, askers),
         contacts: createContactsRoutes(services, askers, contactTasksOf(services)),
+        liveCalls: createLiveRoutes(services, liveDepsOf(services)),
         messages: createMessagesRoutes(services, messagesDepsOf(services)),
         account: createAccountRoutes(services),
     };

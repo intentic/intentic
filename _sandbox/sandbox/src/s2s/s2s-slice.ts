@@ -7,6 +7,8 @@ import { nodeTxtResolver } from "./identity/identity-domains.js";
 import { h2Pool } from "./h2-pool.js";
 import { ingressDirectory, listedAtOf } from "./directory/directory-platform.js";
 import { createS2s, type S2s } from "./s2s-service.js";
+import { livePushes } from "./live/live-push.js";
+import { createLiveRelay, platformRelay } from "./live/live-relay.js";
 import { messageWakeOf } from "./messages/message-wake.js";
 import { fileMirrorStore } from "./files/mirror-store.js";
 import { type ContactMirrors, createContactMirrors } from "./files/mirrors.js";
@@ -77,6 +79,11 @@ export const s2sSlice = defineSlice<S2sSlice>({
                     contactMirrors.reconcile();
                 },
                 typingChanged: () => publishRuntimeChange("typing"),
+                live: {
+                    changed: () => publishRuntimeChange("live-calls"),
+                    relay: createLiveRelay(platformRelay(config), Date.now),
+                    push: livePushes(() => whole().pushSender),
+                },
                 warm: kept.warm,
                 wake: messageWakeOf(whole),
                 mirrorOf: contactMirrors.status,

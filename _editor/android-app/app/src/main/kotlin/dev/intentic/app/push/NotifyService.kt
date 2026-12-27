@@ -5,6 +5,8 @@ import android.util.Log
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dev.intentic.app.R
+import dev.intentic.app.call.Ring
+import dev.intentic.app.call.Ringing
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
@@ -33,6 +35,9 @@ import java.util.concurrent.TimeUnit
  * read comes, so the read never holds it back. An ask the read no longer finds was answered elsewhere: the notification
  * goes. The daemon's withdrawal of what waited (the same tag, silent) takes its notification away. News of a
  * conversation is not shown while that conversation is the one on screen ([InFront]).
+ *
+ * One with a call in it (`call`, `callVideo?`, `callUntil`) is somebody calling now: it rings ([Ringing]) before a word of
+ * it is fetched.
  */
 class NotifyService : FirebaseMessagingService() {
     override fun onNewToken(token: String) = PushSupport.tokenIs(token)
@@ -47,8 +52,15 @@ class NotifyService : FirebaseMessagingService() {
         if (data["kind"] != "notify") {
             return
         }
+        val ring = Ring.of(data)
+        if (ring != null) {
+            ring(ring, message.sentTime)
+            return
+        }
         val began = SystemClock.elapsedRealtime()
         val tag = data["tag"] ?: "intentic"
+        // The daemon's word that a call rings no more comes under the call's own tag, to say it was missed or to say nothing.
+        if (tag.startsWith(Ring.CALL)) Ringing.stop(this, tag)
         val sandbox = data["sandbox"].orEmpty()
         val shade = Shade(this)
         val sent = Notice(
@@ -112,6 +124,31 @@ class NotifyService : FirebaseMessagingService() {
         Log.i(TAG, "${notice.tag.substringBefore('-')} drawn in ${SystemClock.elapsedRealtime() - began} ms")
     }
 
+    /**
+     * Somebody calls: it rings at once, and says who as soon as the sandbox has. The worker waits for that only a moment,
+     * as the message that ends the ring comes after this one on it.
+     */
+    private fun ring(ring: Ring, sent: Long) {
+        if (notTheirs(AppState.snapshot, ring.sandbox)) return
+        val left = ring.left(System.currentTimeMillis(), sent)
+        if (left == 0L) return
+        Ringing.begin(this, ring, left)
+        val words = Waiting<Outcome>()
+        CoreStart.then {
+            Calls.send(Request.Notification(RequestNotificationInner(sandbox = ring.sandbox, tag = ring.tag))) { outcome ->
+                val said = (outcome as? Outcome.Notification)?.content
+                when {
+                    said == null -> if (notTheirs(AppState.snapshot, ring.sandbox)) Ringing.stop(this, ring.tag)
+                    // Answered elsewhere already: the message that says so is on its way.
+                    said.silent -> Ringing.stop(this, ring.tag)
+                    else -> said.title?.let { Ringing.told(this, ring, Ringing.Said(it, said.body?.ifEmpty { null } ?: getString(Ringing.INCOMING))) }
+                }
+                words.put(outcome)
+            }
+        }
+        words.take(NAME_MS)
+    }
+
     private fun offer(notice: Notice, read: Pair<List<AskCard>?, BoardCard?>): Offer =
         Offers.of(notice, asks = read.first, card = read.second, canLand = Shade.canLand(notice.sandbox))
 
@@ -145,6 +182,7 @@ class NotifyService : FirebaseMessagingService() {
         private const val TAG = "IntenticNotify"
         private const val WORDS_MS = 8_000L
         private const val GRACE_MS = 250L
+        private const val NAME_MS = 3_000L
 
         /** Everything within the window Android gives a message (ten seconds): words, then the buttons. */
         private const val READ_MS = 9_000L

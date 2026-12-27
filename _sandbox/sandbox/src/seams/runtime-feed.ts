@@ -61,6 +61,8 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     messages: 100,
     // Somebody at a contact began writing or stopped: seen at once, a flurry of the two folded.
     typing: 100,
+    // Somebody waits for the first ring, and for it to stop once a colleague answered; what moves about it in between folds.
+    "live-calls": 100,
     // An export's start and its end, minutes apart.
     bundles: 250,
     // One verdict per tested model; a background sweep of a long list lands one every few seconds.

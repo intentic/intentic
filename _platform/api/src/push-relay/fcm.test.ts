@@ -114,6 +114,42 @@ it(`sends a silent replacement at normal priority, and leaves out what the row a
     });
 });
 
+// Somebody is calling (2026-12-27): the phone rings from the message alone, before it has fetched who it is, and FCM never
+// hands it over once it has stopped ringing. What takes it away again is as urgent, though it draws nothing.
+it(`rings an editor app for as long as the call rings, and hushes it as fast, never saying who calls`, async () => {
+    jest.setSystemTime(1_800_000_000_000);
+    try {
+        const { calls, fetcher } = google({ status: 200 });
+        const fcm = createFcmForwarder(config(), fetcher);
+        const id = `2f1c8a52-6f0e-4b0e-9a57-0d6d5f3f8a11`;
+        const tag = `call-${id}`;
+        const url = `/s/sbx-1/messages/ada?call=${id}`;
+        const ring = { title: `Ada Lovelace`, body: `Incoming video call`, url, tag, requireInteraction: true };
+        const until = 1_800_000_044_900;
+        await fcm.send(`fcm-e`, { ...ring, call: { id, video: true, until } }, editor);
+        await fcm.send(`fcm-e`, { ...ring, call: { id, video: false, until: 1_799_999_999_000 } }, editor);
+        await fcm.send(`fcm-e`, { title: `Ada Lovelace`, body: `Answered`, url, tag, silent: true }, editor);
+        await fcm.send(`fcm-e`, { title: `Ada Lovelace`, body: `Missed call`, url, tag }, editor);
+        const [video, late, hush, missed] = calls.filter((entry) => entry.url.includes(`messages:send`)).map((entry) => JSON.parse(entry.body).message);
+        expect(video).toEqual({
+            token: `fcm-e`,
+            data: { kind: `notify`, tag, url, sandbox: `sbx-1`, requireInteraction: `true`, call: id, callVideo: `true`, callUntil: String(until) },
+            android: { priority: `HIGH`, ttl: `44s`, collapse_key: tag },
+        });
+        expect(late).toMatchObject({ android: { priority: `HIGH`, ttl: `0s` } });
+        expect(late.data).not.toHaveProperty(`callVideo`);
+        expect(hush).toEqual({
+            token: `fcm-e`,
+            data: { kind: `notify`, tag, url, sandbox: `sbx-1`, silent: `true` },
+            android: { priority: `HIGH`, ttl: `60s`, collapse_key: tag },
+        });
+        expect(missed).toMatchObject({ data: { kind: `notify`, tag }, android: { priority: `HIGH`, ttl: `21600s` } });
+        expect(calls.map((entry) => entry.body).join(``)).not.toContain(`Lovelace`);
+    } finally {
+        jest.setSystemTime();
+    }
+});
+
 it(`mints one access token for many sends, asked for together or later`, async () => {
     const exchange = Promise.withResolvers<void>();
     const { calls, fetcher } = google({ status: 200 }, async () => {

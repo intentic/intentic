@@ -28,6 +28,7 @@ import { createContactsRoutes } from "./contacts/contacts.routes.js";
 import type { S2sHeard } from "./heard.js";
 import { createIdentityRoutes, s2sIdentityRawRoutes } from "./identity/identity.routes.js";
 import { createS2sIdentity, type S2sIdentity } from "./identity/s2s-identity.js";
+import { createLiveRoutes } from "./live/live.routes.js";
 import { createMessagesRoutes, messageDoorsOf, type MessagesRouteDeps } from "./messages/messages.routes.js";
 import { sendAsk } from "./messages/send-guard.js";
 import type { MessageWake } from "./messages/message-wake.js";
@@ -243,6 +244,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
     serveProcedures(app, {
         identity: createIdentityRoutes(services),
         contacts: createContactsRoutes(services, askers, unstubbed<ContactTasks>("contact tasks", {})),
+        liveCalls: createLiveRoutes(services, { askers }),
         messages: createMessagesRoutes(services, {
             askers,
             guard: {

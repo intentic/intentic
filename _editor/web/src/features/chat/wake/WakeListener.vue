@@ -9,6 +9,7 @@ import { here, page, toHome } from "../../../lib/routes/links";
 import { onScreen } from "../../../workbench/window/onScreen";
 import { startAgent } from "../../../models/fleet/agentActions";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
+import { inCall } from "../../../models/calls/inCall";
 import { handsFreeOn } from "../composer/voice/useComposerVoice";
 import { sendsOnPause } from "../../../models/voice/voiceSend";
 import { summonChat, summonTurn } from "../../../models/conversations/run/summon";
@@ -60,6 +61,8 @@ watch(
     { immediate: true },
 );
 watch(handsFreeOn, (on) => listener.rest(`hands-free`, on), { immediate: true });
+// And through a call, where whoever is on the other end may say the name too.
+watch(inCall, (on) => listener.rest(`call`, on), { immediate: true });
 
 // Another microphone picked (Settings ▸ Voice, here or in another window): listening moves to it.
 watch(chosenMic, () => listener.reopen());

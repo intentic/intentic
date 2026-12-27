@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { keyedLock } from "@intentic/base/async";
 import { type AddressIo, type RandomBytes, resolveAddress } from "@intentic/sandbox-contract/s2s";
-import type { S2sContact, S2sEnvelope, S2sInboxAccepted, S2sMirrorStatus, S2sRefusal } from "@intentic/sandbox-contract/schemas/s2s";
+import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
+import { S2S_WAKE_QUERY, type S2sContact, type S2sEnvelope, type S2sInboxAccepted, type S2sMirrorStatus, type S2sRefusal } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
 import type { Caller } from "../auth/auth.js";
 import { opt } from "../opt.js";
@@ -20,8 +21,11 @@ import { type ContactRow, type ContactsStore, fileContactsStore, s2sContactsDocu
 import { fileWakeSecrets, s2sSecretsDocument, type WakeSecrets } from "./contacts/s2s-secrets.js";
 import type { S2sHeard, S2sHearing } from "./heard.js";
 import type { S2sIdentity } from "./identity/s2s-identity.js";
+import { createLiveCalls, type LiveCalls, type LiveDeps } from "./live/live-calls.js";
+import { createLiveLog } from "./live/live-log.js";
+import { createLiveRelay, type LiveRelay } from "./live/live-relay.js";
 import { changeSettled } from "./messages/change-message.js";
-import { createS2sKinds, type S2sKinds } from "./messages/kinds.js";
+import { createS2sKinds, fromContact, type S2sKinds } from "./messages/kinds.js";
 import { registerMessageKinds } from "./messages/message-kinds.js";
 import type { MessageWake } from "./messages/message-wake.js";
 import { createS2sOutbox, type S2sFetch, type S2sOutbox } from "./messages/outbox.js";
@@ -65,6 +69,13 @@ export interface S2sDeps {
     readonly changed?: () => void;
     // Told when a contact began or stopped writing to this sandbox (messages/typing.ts), which moves nothing stored.
     readonly typingChanged?: () => void;
+    // Live calls (live/): told when one here moved, the relay the platform lends the people in one, and the devices of those
+    // it rings for. Absent, nothing outside this process hears of a call and it goes straight or not at all.
+    readonly live?: {
+        readonly changed: () => void;
+        readonly relay: LiveRelay;
+        readonly push: Pick<LiveDeps, "rings" | "quiet">;
+    };
     // Opens the connection to a host's URL ahead of a request (h2-pool.ts), so the first message a person writes after
     // opening a conversation pays no handshake either.
     readonly warm?: (url: string) => void;
@@ -98,6 +109,8 @@ export interface S2s {
     readonly calls: S2sCalls;
     // Who is writing, both ways (messages/typing.ts).
     readonly typing: Typing;
+    // Voice and video between people here and at its contacts (live/live-calls.ts), and how their browsers find each other.
+    readonly live: { readonly calls: LiveCalls; readonly relay: LiveRelay };
     // What a person does to a contact (contacts/contacts.ts, contacts/contact-pairing.ts take it).
     readonly core: ContactsCore;
     // One envelope at POST /s2s/inbox, admitted, stored and answered.
@@ -126,6 +139,9 @@ export interface S2sCalls {
     readonly client: CallClient;
 }
 
+// How long a knock on a sleeping sandbox may take: its machine starts before anything answers.
+const WAKE_MS = 30_000;
+
 // The kinds a person sends that their thread lists, each with its delivery.
 const THREADED_KINDS: ReadonlySet<string> = new Set(["message", "attestation.request", "attestation.issued"]);
 
@@ -149,6 +165,38 @@ const threadsOver = (store: S2sDb, deps: Omit<MessageLooksDeps, "threads">) => {
     const stored = sqliteThreadsStore(store);
     const looks = createMessageLooks({ ...deps, threads: stored });
     return { looks, threads: announcedThreads(lookedThreads(stored, looks), deps.changed) };
+};
+
+// The calls people here are in: rung over the calls client, answered at its door, and each leaving its line in the threads.
+const liveOver = (
+    deps: S2sDeps,
+    { contacts, secrets, threads, outbox, calls, kinds }: { readonly contacts: ContactsStore; readonly secrets: WakeSecrets; readonly threads: ThreadsStore; readonly outbox: S2sOutbox; readonly calls: S2sCalls; readonly kinds: S2sKinds },
+): S2s["live"] => {
+    const log = createLiveLog({ threads, outbox, now: deps.now, logger: deps.logger });
+    const live = createLiveCalls({
+        call: calls.client.call,
+        contacts,
+        name: async () => (await deps.identity().document()).name,
+        now: deps.now,
+        logger: deps.logger,
+        changed: deps.live?.changed ?? (() => undefined),
+        // The edge starts a sleeping sandbox for whatever comes to its inbox under its wake secret; an empty letter is refused
+        // there once it is up, and by then it can be rung.
+        wake: async (row) => {
+            const secret = await secrets.theirs(row.id);
+            if (secret !== undefined && deps.hostProblem(row.document.host) === undefined) {
+                const knock = `${deps.urlOf(row.document.host)}${rawRouteUrl("POST /s2s/inbox")}?${S2S_WAKE_QUERY}=${encodeURIComponent(secret)}`;
+                // whether it woke is what the next ring finds out.
+                await deps.fetch(knock, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", redirect: "error", signal: AbortSignal.timeout(WAKE_MS) }).catch(() => undefined);
+            }
+        },
+        rings: deps.live?.push.rings ?? (() => undefined),
+        quiet: deps.live?.push.quiet ?? (() => undefined),
+        ended: log.ended,
+    });
+    calls.door.serve(live.handlers);
+    kinds.register("call", fromContact("calls", log.received));
+    return { calls: live, relay: deps.live?.relay ?? createLiveRelay(async () => undefined, deps.now) };
 };
 
 export const createS2s = (deps: S2sDeps): S2s => {
@@ -198,6 +246,7 @@ export const createS2s = (deps: S2sDeps): S2s => {
     registerContactKinds(core, kinds, heard);
     registerMessageKinds({ threads, heard, roster: deps.roster, wake: deps.wake }, kinds);
     registerAttestationKinds(threads, kinds, deps.identity);
+    const live = liveOver(deps, { contacts, secrets, threads, outbox, calls, kinds });
     // A sent message's delivery, or an attestation's asked for or sent, as its thread shows it.
     outbox.onSettled(async (entry, settled) => {
         const thread = THREADED_KINDS.has(entry.payload.kind) && entry.thread !== undefined ? await threads.byWire(entry.contact, entry.thread) : undefined;
@@ -220,6 +269,7 @@ export const createS2s = (deps: S2sDeps): S2s => {
         seen,
         calls,
         typing,
+        live,
         core,
         receive: receiverOf({ admission, kinds, seen, contacts, typing, logger: deps.logger, changed }),
         read: async (thread) => {

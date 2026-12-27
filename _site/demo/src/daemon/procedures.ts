@@ -66,6 +66,7 @@ import {
     speechDoors,
 } from "./machine/machine.handler";
 import { copiesDoors } from "./copies/copies.handler";
+import { liveCallsDoors } from "./calls/liveCalls.handler";
 import { contactsDoors, directoryDoors, identityDoors, messagesDoors } from "./s2s/s2s.handler";
 import { membersDoors } from "./account/members.handler";
 import { controlTokensDoors, passkeysDoors, signInDoors } from "./account/signIn.handler";
@@ -180,5 +181,7 @@ export const procedures = {
     directory: directoryDoors,
     contacts: contactsDoors,
     messages: messagesDoors,
+    // Voice and video with a contact, whose end of it is in this page too (calls/liveCalls.handler.ts).
+    liveCalls: liveCallsDoors,
     account: accountDoors,
 } satisfies FixtureRouter;

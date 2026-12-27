@@ -25,6 +25,8 @@ class BridgeTest {
             PageMessage.of("""{"kind":"share","url":"https://port-a.example.dev/","title":"shop"}"""),
         )
         assertEquals(PageMessage.Notifications, PageMessage.of("""{"kind":"notifications"}"""))
+        assertEquals(PageMessage.Call("Anna", video = true), PageMessage.of("""{"kind":"call","name":"Anna","video":true}"""))
+        assertEquals(PageMessage.CallEnded, PageMessage.of("""{"kind":"callEnded"}"""))
         assertEquals(PageMessage.SetLanguage("pl"), PageMessage.of("""{"kind":"setLanguage","language":"pl"}"""))
         assertEquals(PageMessage.Head("Models", false), PageMessage.of("""{"kind":"head","title":"Models","own":false}"""))
         assertEquals(PageMessage.Head("", true), PageMessage.of("""{"kind":"head","title":"","own":true}"""))

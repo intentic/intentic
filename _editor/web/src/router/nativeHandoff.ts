@@ -8,6 +8,7 @@ import {
     ASK_QUERY,
     BACK_QUERY,
     BAR_QUERY,
+    CALLS_QUERY,
     EMBED_QUERY,
     embedded,
     LOOK_QUERY,
@@ -24,6 +25,7 @@ import {
 } from "../app/environments/nativeApp";
 import { PHONE_KEYS } from "../app/accountPreferenceKeys";
 import { installNativeBar, setNativeBar } from "../app/environments/nativeBar";
+import { nativeHungUp } from "../app/environments/nativeCall";
 import { returnPath } from "../lib/routes/signIn";
 import { tellWhenDrawn } from "../lib/windows/nativeDrawn";
 import { legacyPathOf, legacySandbox, page, type PageLink, parseAppPath, topPath } from "@intentic/sandbox-contract/app-routes";
@@ -41,8 +43,8 @@ import { linkedConversation } from "./conversationLink";
 //   keeps to the same rule: with no step of the page's left it is the app's to answer (the `back` message), since what
 //   lies under the entry the app opened is whatever this page showed before, in another tab or over another conversation;
 // - the app shows another route in the warm page with `intenticEmbed.open(path)`, hands over the look it wears with
-//   `setLook`, says whether its own bar stands over the page with `setBar` (nativeBar.ts), and hands over a daemon session
-//   it already holds with `adoptSession`.
+//   `setLook`, says whether its own bar stands over the page with `setBar` (nativeBar.ts), hands over a daemon session
+//   it already holds with `adoptSession`, and passes on Hang up from its call's notification with `hangUp` (nativeCall.ts).
 //
 // The app is told every address in the form addresses had before frames (legacy.ts `legacyPathOf`), its sandbox named
 // as `?sandbox=`: every installed app parses `/agents/<id>` to open a conversation natively and reads `?sandbox=` to hand
@@ -131,6 +133,7 @@ export const withoutEmbedQuery = (to: Pick<RouteLocationNormalized, `path` | `qu
         [PASTE_QUERY]: _paste,
         [SHARE_QUERY]: _share,
         [SETTINGS_QUERY]: _settings,
+        [CALLS_QUERY]: _calls,
         ...query
     } = to.query;
     return { path: to.path, query, hash: to.hash, replace: true };
@@ -148,6 +151,8 @@ export interface IntenticEmbed {
     setBar(up: boolean): void;
     /** Keeps a daemon session the app already holds for a sandbox, so this page needs no sign-in of its own there. */
     adoptSession(sandboxId: string, session: DaemonSession): boolean;
+    /** Hangs up the live call this page holds; false when it holds none. */
+    hangUp(): boolean;
 }
 
 declare global {
@@ -307,5 +312,6 @@ export const installNativeApp = (router: Router, host: NativeAppHost): void => {
             host.adoptSession(sandboxId, parsed);
             return true;
         },
+        hangUp: nativeHungUp,
     };
 };

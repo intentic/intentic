@@ -440,7 +440,8 @@ fn build_workspace(app: &AppHandle, url: Url) -> Option<Webview> {
     watch_leaving(&face, &origin);
     // A big drop on the explorer, copied into a sandbox on this computer by the app (drop_copy.rs).
     crate::drop_copy::watch(&face, &origin);
-    // The microphone for the wake word, granted to the workspace's own page and to nothing else (microphone.rs).
+    // The microphone for the wake word, and with the camera and the screen for a call, granted to the workspace's own page
+    // and to nothing else (microphone.rs).
     crate::microphone::allow(&face, &origin);
     // Out of sight until `swap_in`, so the OS's own light still lands before this face is on screen.
     settle_face_background(&face, app.state::<AppState>().ui_mode());

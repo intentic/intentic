@@ -9,6 +9,9 @@
     "exports": {
         "./main": "./src/main.ts",
         "./builtins": "./src/extension-host/builtins.ts",
+        "./call-link": "./src/models/calls/callLink.ts",
+        "./call-media": "./src/models/calls/ownMedia.ts",
+        "./call-session": "./src/models/calls/callSession.ts",
         "./chat-tabs": "./src/models/conversations/tabs/tabSnapshot.ts"
     },
     "scripts": {

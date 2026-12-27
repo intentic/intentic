@@ -235,6 +235,8 @@ export const S2S_ME = family(`s2s-me`);
 export const S2S_OUTBOX = family(`s2s-outbox`);
 export const S2S_TASKS = family(`s2s-tasks`);
 export const S2S_TYPING = family(`s2s-typing`);
+// Calls ringing or going on (GET /s2s/live-calls), under a push of their own (runtime-state.ts `live-calls`).
+export const S2S_LIVE_CALLS = family(`s2s-live-calls`);
 export const S2S_ATTESTATIONS = family(`s2s-attestations`);
 export const S2S_LISTING = family(`s2s-listing`);
 export const S2S_LISTED_ON = family(`s2s-listing`, `platforms`);

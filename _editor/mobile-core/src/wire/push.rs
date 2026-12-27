@@ -15,6 +15,9 @@ pub const CONFIG: Endpoint = Endpoint::get("/push/config");
 /// words come from here, over the person's own session, and only to someone the notification was sent to. One 404
 /// for every miss: never sent to them, forgotten (a day, 200 tags, a restart), or a daemon older than the route.
 pub const NOTIFICATION: Endpoint = Endpoint::get("/push/notification");
+/// Turns the live call `{id}` a notification rings for away, for everyone there: `{}` in, `act::Accepted` out. 404 once
+/// the call is over.
+pub const DECLINE_CALL: Endpoint = Endpoint::post("/s2s/live-calls/{id}/decline");
 
 /// A device the daemon can notify (`PushChannelSchema`). Browsers subscribe with `webpush`, which the app never sends.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

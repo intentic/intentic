@@ -151,6 +151,15 @@ describe(`timelineOf`, () => {
         expect(entries.map((entry) => (entry.kind === `message` ? [entry.kind, entry.opens] : [entry.kind]))).toEqual([[`day`], [`message`, true], [`task`], [`message`, true]]);
     });
 
+    it(`draws a call as a line of its own, breaking the run around it`, () => {
+        const missed = { outcome: `missed`, video: true, by: `Ada` } as const;
+        const entries = timelineOf([thread(`a`, [message(`a`, `in`, 1_000), message(`a`, `in`, 2_000, { kind: `call`, call: missed, read: false }), message(`a`, `in`, 3_000)])], []);
+        expect(entries.map((entry) => entry.kind)).toEqual([`day`, `message`, `call`, `message`]);
+        expect(entries[2]).toMatchObject({ at: 2_000, direction: `in`, log: missed });
+        expect(entries[1]).toMatchObject({ closes: true });
+        expect(entries[3]).toMatchObject({ opens: true });
+    });
+
     it(`opens a new run on another side, another sender, or ten minutes later, and closes the one before`, () => {
         const agent = { kind: `conversation`, id: `brave-otter` } as const;
         const entries = timelineOf(

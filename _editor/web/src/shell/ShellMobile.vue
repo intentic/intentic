@@ -20,6 +20,7 @@ import { useTerminalPresses } from "../features/terminal/touch/useTerminalPresse
 import { useKeybindings } from "../workbench/commands/useKeybindings";
 import { embedded } from "../app/environments/nativeApp";
 import { nativeBarUp, nativePageBar } from "../app/environments/nativeBar";
+import { callSeat } from "../models/calls/callSeat";
 
 // Mobile chrome: one screen at a time. The first is the board (/agents) of the sandbox open last, with the rail down its
 // left (MobileRail.vue) holding every other place (lib/routes/firstScreens.ts `rootLanding`). Home (/home), the list
@@ -105,6 +106,7 @@ useEdgeBack({
             : (back.value?.go ?? (isPage(route, `agent`) || isPage(route, `agentPage`) ? () => router.push(here(pages.agents())) : undefined)),
     route: () => route.fullPath,
 });
+const callLine = callSeat;
 useFootReveal({ surface: page, bar, available: () => onBoard.value && !inApp && sandboxBar.value, open: barOpen });
 // The getting-started checklist, started with the shell so every mark in every feature has an answer to read
 // (features/tour/tourState.ts), whichever screen a first run opens on.
@@ -133,6 +135,8 @@ useKeybindings();
                 </span>
             </div>
             <div ref="page" class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
+                <!-- A call put away, as its one line (features/calls/CallHost.vue); nothing while there is none. -->
+                <div ref="callLine" class="shrink-0" />
                 <div class="relative flex min-h-0 min-w-0 flex-1">
                     <!-- Outside the gate, as the desktop's rail is: a sandbox that stopped answering still has a way to another. -->
                     <MobileRail v-if="onBoard && !inApp" :bar-open="sandboxBar ? barOpen : undefined" @toggle-bar="barOpen = !barOpen" />

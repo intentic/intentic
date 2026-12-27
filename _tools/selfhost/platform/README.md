@@ -11,7 +11,8 @@ It runs sign-in and the sandbox list. Sandboxes run elsewhere.
 3. Email sign-in codes: set `EMAIL_API_KEY` and `EMAIL_FROM` (Resend).
 4. Make the edge key: `openssl genpkey -algorithm ed25519 -out ingress-key.pem`, then `openssl pkey -in ingress-key.pem -pubout`. Put the private half in `INGRESS_SIGNING_KEY` and the public half in `INGRESS_PUBLIC_KEY`, each on one line with `\n` escapes in double quotes. Set `INGRESS_ZONE` and `INGRESS_URL`.
 5. Create a Cloudflare tunnel, put its token in `PLATFORM_TUNNEL_TOKEN`, and add hostnames: `app.<zone>` to `http://web:80`, `api.<zone>` to `http://api:6480`, `ingress.<INGRESS_ZONE>` and `*.<INGRESS_ZONE>` to `http://ingress:8080`.
-6. `docker compose up -d`. To undo an upgrade, see [restoring a backup](../../../_platform/api/README.md#restoring-from-a-pre-migration-backup).
+6. Calls (optional): some networks need a relay to let a call through. Set `CALLS_TURN_KEY_ID` and `CALLS_TURN_KEY_SECRET` (Cloudflare Realtime TURN), or `CALLS_TURN_URLS` and `CALLS_TURN_SECRET` for a coturn of yours with `use-auth-secret`.
+7. `docker compose up -d`. To undo an upgrade, see [restoring a backup](../../../_platform/api/README.md#restoring-from-a-pre-migration-backup).
 
 ## Rules
 
