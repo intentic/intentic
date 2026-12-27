@@ -27,7 +27,7 @@ pub use supply::renew;
 
 use super::drops::{self, Onto};
 use super::pages::Step;
-use super::{editor, pages, scripts, Browser};
+use super::{editor, logins, pages, scripts, Browser};
 use intentic_browser_wire::{About, Order, Profile, Reply, Word};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -447,7 +447,22 @@ fn asked(app: &AppHandle, ask: u64, about: About, bytes: Vec<u8>) {
             wants,
         } => page::may(app, ask, page, origin, &wants),
         About::Download { page, url, name } => page::downloads(app, ask, page, &url, &name),
-        // Nobody is asked for a name and a password yet: the site says itself that it wants them.
-        About::Login { .. } => answer(app, ask, Reply::default()),
+        About::Login {
+            page, host, proxy, ..
+        } => {
+            let to = app.clone();
+            let answer = move |given: Option<logins::Given>| {
+                let yes = given.is_some();
+                let (text, password) = given.map(|given| (given.name, given.password)).unzip();
+                let reply = Reply {
+                    yes,
+                    text,
+                    password,
+                    ..Reply::default()
+                };
+                send(&to, Order::Answer { ask, reply });
+            };
+            logins::asked(app, page, &host, proxy, Box::new(answer));
+        }
     }
 }

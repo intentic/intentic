@@ -605,7 +605,7 @@ wrap_request_handler! {
         fn auth_credentials(
             &self,
             browser: Option<&mut Browser>,
-            _origin_url: Option<&CefString>,
+            origin_url: Option<&CefString>,
             is_proxy: i32,
             host: Option<&CefString>,
             port: i32,
@@ -618,7 +618,7 @@ wrap_request_handler! {
             };
             let about = About::Login {
                 page,
-                host: format!("{}:{port}", lent(host)),
+                host: if is_proxy == 1 { format!("{}:{port}", lent(host)) } else { lent(origin_url) },
                 realm: lent(realm),
                 proxy: is_proxy == 1,
             };
@@ -908,11 +908,12 @@ wrap_focus_handler! {
         // A page that comes to another address asks for the keyboard, and has it from the one before it: never from one
         // that stands beside it, where the person may be writing.
         fn on_set_focus(&self, browser: Option<&mut Browser>, source: FocusSource) -> i32 {
-            let page = browser.and_then(|browser| who(browser.identifier()));
-            let Some(Who::Page(page)) = page else {
-                return 0;
-            };
-            i32::from(source == FocusSource::NAVIGATION && windows::is_typed_beside(page))
+            i32::from(match browser.and_then(|browser| who(browser.identifier())) {
+                Some(Who::Page(page)) => source == FocusSource::NAVIGATION && windows::is_typed_beside(page),
+                // One closed that still fetches something is seen nowhere, and what is typed there would be lost.
+                Some(Who::Gone) => true,
+                _ => false,
+            })
         }
 
         fn on_got_focus(&self, browser: Option<&mut Browser>) {

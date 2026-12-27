@@ -1,7 +1,7 @@
 //! Whose cookies and storage a page has: one folder each, and none for a private window's.
 
 use crate::assets;
-use crate::ui::{on_ui, text};
+use crate::ui::on_ui;
 use crate::wire::Profile;
 use cef::*;
 use serde_json::json;
@@ -130,15 +130,13 @@ fn prefer(context: &RequestContext, name: &str, value: &serde_json::Value) {
 /// A page that asks for a file is given one of the person's downloads, most often: the folder it is picked from is theirs
 /// until they have picked one from another.
 fn begin_in_downloads(context: &RequestContext) {
-    const NAME: &str = "selectfile.last_directory";
-    let picked = context
-        .preference(Some(&CefString::from(NAME)))
-        .map(|value| text(&value.string()));
+    const GROUP: &str = "selectfile";
+    // What the engine says of it without being asked to leave its own default out is that default, their documents.
+    let picked = context.all_preferences(0);
+    let is_picked = picked.is_some_and(|picked| picked.has_key(Some(&CefString::from(GROUP))) == 1);
     let downloads = std::env::home_dir().map(|home| home.join("Downloads"));
-    if let Some(folder) = downloads.filter(|folder| folder.is_dir())
-        && picked.is_none_or(|picked| picked.is_empty())
-    {
-        prefer(context, NAME, &json!(folder));
+    if let Some(folder) = downloads.filter(|folder| folder.is_dir() && !is_picked) {
+        prefer(context, &format!("{GROUP}.last_directory"), &json!(folder));
     }
 }
 

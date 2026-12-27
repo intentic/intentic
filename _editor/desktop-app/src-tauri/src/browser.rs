@@ -29,6 +29,7 @@ mod history;
 mod icons;
 pub mod identity;
 mod keys;
+mod logins;
 pub mod looks;
 mod menu;
 mod moving;
@@ -200,6 +201,8 @@ pub struct Browser {
     /// What each site may use of this computer (permissions.rs), and what pages ask for now.
     permissions: Mutex<Permissions>,
     asks: Mutex<Asks>,
+    /// Names and passwords sites ask for (logins.rs). Taken after the hosts, never before.
+    logins: Mutex<logins::Logins>,
     extensions: Mutex<extensions::Extensions>,
     #[cfg(windows)]
     panel: Mutex<extensions::popup::Panel>,
@@ -254,6 +257,7 @@ impl Browser {
             downloads: Mutex::new(downloads::Downloads::load(folder.join("downloads.json"))),
             permissions: Mutex::new(Permissions::load(folder.join("permissions.json"))),
             asks: Mutex::default(),
+            logins: Mutex::default(),
             extensions: Mutex::new(extensions::Extensions::load(folder.join("extensions"))),
             #[cfg(windows)]
             panel: Mutex::default(),
@@ -329,6 +333,10 @@ impl Browser {
         self.asks.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn logins(&self) -> MutexGuard<'_, logins::Logins> {
+        self.logins.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn extensions(&self) -> MutexGuard<'_, extensions::Extensions> {
         self.extensions
             .lock()
@@ -365,6 +373,8 @@ pub struct State {
     blocker: blocker::Shown,
     /// What the page in front asks to use, until it is answered.
     asking: Option<Asking>,
+    /// The site it is from, or the way to it, wants a name and a password.
+    login: Option<logins::Login>,
     /// This window is a monitor's of Intentic OS, whose bar its strip is.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     screen: bool,
@@ -418,6 +428,9 @@ fn state_of(app: &AppHandle, label: &str) -> State {
     });
     drop(hosts);
     let asking = state.active.and_then(|tab| browser.asks().of(tab).cloned());
+    let login = state
+        .active
+        .and_then(|tab| browser.logins().of(tab).cloned());
     let front = state.tabs.iter().find(|tab| Some(tab.id) == state.active);
     // As `Host::site`.
     let site = front.filter(|tab| tab.is_site());
@@ -429,6 +442,7 @@ fn state_of(app: &AppHandle, label: &str) -> State {
     let ground = site.and_then(|tab| looks::ground(app, &tab.url, state.private));
     State {
         asking,
+        login,
         blocker,
         ground,
         ..state
@@ -624,6 +638,7 @@ fn view_of(app: &AppHandle, id: u32) -> Option<View> {
 /// Tab `id` is gone, and all that was held for it.
 fn forget(app: &AppHandle, id: u32) {
     permissions::moved(app, id, None);
+    logins::moved(app, id, None);
     looks::page_gone(app, id);
     blocker::page_gone(app, id);
     documents::gone(app, id);
@@ -828,6 +843,7 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
     }
     if let Some(page) = stands {
         permissions::moved(app, id, Some(&page));
+        logins::moved(app, id, Some(&page));
     }
     if moved_on {
         // One that moved without loading has its script in it already. Asked once this is over: where the app itself sent the
@@ -2220,6 +2236,18 @@ pub async fn browser_permit(
 pub async fn browser_answer(webview: View, id: u32, reply: Reply) -> Result<(), String> {
     refused(&webview)?;
     permissions::reply(webview.app_handle(), webview.label(), id, reply)
+}
+
+/// The name and the password a site asked for (`State::login`); neither, and it says itself what it does without.
+#[tauri::command]
+pub async fn browser_log_in(
+    webview: View,
+    id: u32,
+    given: Option<logins::Given>,
+) -> Result<(), String> {
+    refused(&webview)?;
+    logins::answered(webview.app_handle(), webview.label(), id, given.as_ref());
+    Ok(())
 }
 
 /// Everything the site in front keeps here, its sign-in with it, and what it was allowed; then its page again.

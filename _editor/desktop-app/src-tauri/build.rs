@@ -51,6 +51,7 @@ const COMMANDS: &[&str] = &[
     "browser_permissions",
     "browser_permit",
     "browser_answer",
+    "browser_log_in",
     "browser_clear_site",
     "browser_extensions",
     "browser_extension_offer",

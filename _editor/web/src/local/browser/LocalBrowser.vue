@@ -47,6 +47,7 @@ import { extensionAt, type StoreExtension } from "./extensionStores";
 import { provideLocalBrowsing } from "./localBrowsing";
 import { addressShown, fileIconOf, pageOf, pressedOf, programIconOf, sandboxPressed } from "./localTabs";
 import PageAsking from "./PageAsking.vue";
+import PageLogin from "./PageLogin.vue";
 import PageBar from "./PageBar.vue";
 import BrowserStage from "./split/BrowserStage.vue";
 import { useTabCarry } from "./split/useTabCarry";
@@ -548,6 +549,7 @@ onBeforeUnmount(() => {
         </div>
         <BookmarksBar v-if="bookmarksBarShown" @open="go" />
         <PageAsking v-if="state?.asking" :host="host" :asking="state.asking" />
+        <PageLogin v-if="state?.login" :key="state.login.id" :host="host" :login="state.login" />
         <ExtensionOffer v-if="offered" :host="host" :extension="offered" :asked="asked !== undefined" @done="offerDone" />
 
         <BrowserStage

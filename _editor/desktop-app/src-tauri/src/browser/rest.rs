@@ -13,7 +13,9 @@
 use super::permissions::{any_allowed, Permission};
 use super::tabs::Tab;
 use super::view::{self, View};
-use super::{address, blocker, changed, focus_page, looks, pages, permissions, Browser, Host};
+use super::{
+    address, blocker, changed, focus_page, logins, looks, pages, permissions, Browser, Host,
+};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -258,6 +260,7 @@ pub(super) fn step_past(app: &AppHandle, id: u32, forward: bool) {
             let kept = said.map(|answer| answer.kept);
             if let Some((label, is_in_front)) = turn(&handle, id, forward, kept) {
                 permissions::moved(&handle, id, None);
+                logins::moved(&handle, id, None);
                 let_go(&handle, id);
                 changed(&handle, &label);
                 // The keyboard was in the page that went.

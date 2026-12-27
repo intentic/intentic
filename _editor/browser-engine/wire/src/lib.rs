@@ -335,6 +335,7 @@ pub enum About {
     /// A name and a password for a site that asks for them itself.
     Login {
         page: u32,
+        /// The site's address, or the proxy's host and port.
         host: String,
         realm: String,
         proxy: bool,

@@ -521,6 +521,7 @@ export type {
     LocalBrowserExtensionReach,
     LocalBrowserExtensionStore,
     LocalBrowserHost,
+    LocalBrowserLogin,
     LocalBrowserListed,
     LocalBrowserSandboxApp,
     LocalBrowserLook,

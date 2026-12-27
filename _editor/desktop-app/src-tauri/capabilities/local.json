@@ -31,6 +31,7 @@
         "allow-browser-permissions",
         "allow-browser-permit",
         "allow-browser-answer",
+        "allow-browser-log-in",
         "allow-browser-clear-site",
         "allow-browser-extensions",
         "allow-browser-extension-offer",

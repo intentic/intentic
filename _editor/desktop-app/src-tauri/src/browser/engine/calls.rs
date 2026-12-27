@@ -104,6 +104,7 @@ commands! {
     own::browser_permissions()
     own::browser_permit(permission, setting)
     own::browser_answer(id, reply)
+    own::browser_log_in(id, given)
     own::browser_clear_site()
     own::browser_extensions()
     own::browser_extension_offer(store, id)

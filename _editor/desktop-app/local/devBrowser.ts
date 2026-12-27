@@ -9,6 +9,7 @@ import type {
     LocalBrowserBeside,
     LocalBrowserCut,
     LocalBrowserExtension,
+    LocalBrowserLogin,
     LocalBrowserPlace,
     LocalBrowserRoster,
     LocalBrowserSandboxApp,
@@ -40,6 +41,7 @@ let bookmarks: unknown = [];
 let isDefault = false;
 let isPrivate = false;
 let asking: LocalBrowserAsking | null = null;
+let login: LocalBrowserLogin | null = null;
 let extensions: LocalBrowserExtension[] = [];
 const offered = (id: string): LocalBrowserExtension => ({
     id,
@@ -238,6 +240,7 @@ const said = (): LocalBrowserState => ({
     dark,
     blocker,
     asking,
+    login,
 });
 
 const TROUBLES: readonly LocalBrowserTrouble[] = [`gone`, `denied`, `locked`, `tooLarge`, `failed`];
@@ -317,6 +320,8 @@ const arrive = (id: number, url: string, step = false): void => {
         });
         // One at `meet.` asks for what a call does.
         asking = new URL(url).host.startsWith(`meet.`) ? { id: next++, site: new URL(url).origin, permissions: [`camera`, `microphone`] } : null;
+        // One at `login.` wants a name and a password itself.
+        login = new URL(url).host.startsWith(`login.`) ? { id: next++, site: new URL(url).origin, proxy: false, open: url.startsWith(`http:`), again: false } : null;
         tell();
     }, 600);
 };
@@ -696,6 +701,7 @@ type Given = {
     readonly private: boolean;
     readonly id: string;
     readonly reply: `allow` | `once` | `block`;
+    readonly given: { readonly password: string } | null;
     readonly permission: string;
     readonly setting: `allow` | `block` | null;
     readonly answer: string;
@@ -739,6 +745,11 @@ const siteVerbs = (given: Given): Verbs => ({
     browser_answer: () => {
         asking?.permissions.forEach((permission) => given.reply !== `once` && permitted.set(permission, given.reply));
         asking = null;
+        tell();
+    },
+    // `secret` is the one that does.
+    browser_log_in: () => {
+        login = login === null || given.given === null || given.given.password === `secret` ? null : { ...login, id: next++, again: true };
         tell();
     },
     browser_permissions: () =>

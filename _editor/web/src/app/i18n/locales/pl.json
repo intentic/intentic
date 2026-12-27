@@ -18128,6 +18128,13 @@
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Tym razem",
+            "login": {
+                "wants": "{site} prosi o nazwę i hasło",
+                "name": "Nazwa",
+                "password": "Hasło",
+                "wrong": "Błędna nazwa lub hasło",
+                "open": "Bez szyfrowania"
+            },
             "extensions": "Rozszerzenia",
             "passwords": "Hasła",
             "importPasswords": "Importuj hasła",

@@ -129,6 +129,18 @@ export interface LocalBrowserAsking {
     readonly permissions: readonly BrowserPermission[];
 }
 
+/** A name and a password that what is on the way to the page in front wants (the app's browser/logins.rs). */
+export interface LocalBrowserLogin {
+    readonly id: number;
+    /** A site by its origin, or a proxy by its host. */
+    readonly site: string;
+    readonly proxy: boolean;
+    /** What is typed is not encrypted on its way there. */
+    readonly open: boolean;
+    /** The last ones given did not do. */
+    readonly again: boolean;
+}
+
 /** A sandbox this browser is paired with (its browser/sandboxes.rs): its agents ask to work here, and a tab goes to it. */
 export interface LocalBrowserSandbox {
     /** Its address, which names it in what is asked of the app. */
@@ -260,6 +272,7 @@ export interface LocalBrowserState {
     readonly dark?: LocalBrowserDark;
     readonly blocker?: LocalBrowserBlocker;
     readonly asking?: LocalBrowserAsking | null;
+    readonly login?: LocalBrowserLogin | null;
     /** This window is Intentic OS's screen, and its strip the bar of it: it is neither closed nor moved (its browser/screen.rs). */
     readonly screen?: boolean;
     /** The other strips a tab can go to. */
@@ -516,6 +529,8 @@ export interface LocalBrowserHost {
     newWindow(options?: { readonly private: boolean }): Promise<void>;
     /** The reader's answer to `asking`; `once` lasts until the tab leaves the site. */
     answer(id: number, reply: `allow` | `once` | `block`): Promise<void>;
+    /** The name and the password `login` wants; with neither, the site says itself what it does without them. */
+    logIn(id: number, given?: { readonly name: string; readonly password: string }): Promise<void>;
     /** When light sites are shown in the dark, for every one nothing was said of. */
     dark(when: LocalBrowserDark): Promise<void>;
     /** Shows the site in front in the dark, or as it was made; with neither, the other of what it is. */

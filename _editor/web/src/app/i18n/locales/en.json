@@ -7400,6 +7400,13 @@
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "This time",
+            "login": {
+                "wants": "{site} asks for a name and a password",
+                "name": "Name",
+                "password": "Password",
+                "wrong": "Wrong name or password",
+                "open": "Not encrypted"
+            },
             "extensions": "Extensions",
             "passwords": "Passwords",
             "importPasswords": "Import passwords",

@@ -25,11 +25,14 @@ const isRoot = process.getuid?.() === 0;
 
 const home = mkdtempSync(join(tmpdir(), "browser-windows-"));
 mkdirSync(join(home, "run"), { mode: 0o700 });
-mkdirSync(join(home, "saved"));
+for (const folder of ["saved", "Downloads"]) {
+    mkdirSync(join(home, folder));
+}
 if (isRoot) {
     chownSync(home, NOBODY, NOBODY);
     chownSync(join(home, "run"), NOBODY, NOBODY);
     chownSync(join(home, "saved"), NOBODY, NOBODY);
+    chownSync(join(home, "Downloads"), NOBODY, NOBODY);
 }
 const log = join(home, "log");
 const started: ChildProcess[] = [];
@@ -77,6 +80,8 @@ interface Word {
     readonly state?: string;
     readonly received?: number;
     readonly total?: number;
+    readonly host?: string;
+    readonly proxy?: boolean;
     readonly bytes: Buffer;
 }
 
@@ -165,7 +170,7 @@ class App {
             this.send({ do: "answer", ask: word.ask, text: join(home, "saved", word.name ?? "") });
         } else if (word.about === "request") {
             this.send({ do: "answer", ask: word.ask, yes: true, headers: [["Sec-GPC", "1"]] });
-        } else if (word.say === "ask") {
+        } else if (word.say === "ask" && word.about !== "login") {
             this.send({ do: "answer", ask: word.ask, yes: true });
         }
         this.words.push(word);
@@ -410,6 +415,12 @@ const site = createServer((request, response) => {
         void held.get(name)?.then(() => response.end(whole.slice(100_000)));
         return;
     }
+    if (request.url === "/locked") {
+        const isLetIn = request.headers.authorization === `Basic ${Buffer.from("admin:right").toString("base64")}`;
+        response.writeHead(isLetIn ? 200 : 401, { "content-type": "text/html", ...(isLetIn ? {} : { "www-authenticate": 'Basic realm="router"' }) });
+        response.end(`<!doctype html><title>${isLetIn ? "in" : "out"}</title>`);
+        return;
+    }
     if (request.url === "/file") {
         response.setHeader("content-type", "application/octet-stream");
         response.setHeader("content-disposition", 'attachment; filename="report.bin"');
@@ -420,7 +431,8 @@ const site = createServer((request, response) => {
     const ground = request.url?.startsWith("/beside") ? "#88aaff" : "#ffcc88";
     response.end(`<!doctype html><title>page</title><body style="margin:0;background:${ground}"><script>
 let drawn = 0; (function draw() { drawn++; requestAnimationFrame(draw); })();
-let pressed = 0; addEventListener("click", () => pressed++);</script>`);
+let pressed = 0; addEventListener("click", () => pressed++);
+let typed = 0; addEventListener("keydown", () => typed++);</script>`);
 });
 
 let failures = 0;
@@ -595,6 +607,30 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await app.run(8, "void window.open('/tab')");
         return (await app.until("the tab", ({ say }) => say === "opens")).url === `${at}/tab`;
     });
+    const asked = async (after = 0): Promise<Word> =>
+        await app.until("it to be asked", ({ about, page, ask }) => about === "login" && page === 12 && (ask ?? 0) > after);
+    let refused = 0;
+    await check("a site that wants a name and a password is asked about by its address, and says itself what it does without", async () => {
+        app.send({ do: "page", window: WINDOW, page: 12, profile: "web", ground: 0xffffffff });
+        app.send({ do: "go", page: 12, url: `${at}/locked` });
+        const { ask = 0, host, proxy } = await asked();
+        refused = ask;
+        app.send({ do: "answer", ask, yes: false });
+        await app.until("its page", ({ say, page, loading }) => say === "loading" && page === 12 && loading === false);
+        return new URL(host ?? "").origin === new URL(at).origin && proxy === false && (await app.run(12, "document.title")) === "out";
+    });
+    await check("and is asked about until they do", async () => {
+        app.send({ do: "go", page: 12, url: `${at}/locked` });
+        const wrong = (await asked(refused)).ask;
+        app.send({ do: "answer", ask: wrong, yes: true, text: "admin", password: "wrong" });
+        app.send({ do: "answer", ask: (await asked(wrong)).ask, yes: true, text: "admin", password: "right" });
+        for (let tries = 0; tries < 50 && (await app.run(12, "document.title")) !== "in"; tries += 1) {
+            await pause(100);
+        }
+        const isIn = (await app.run(12, "document.title")) === "in";
+        app.send({ do: "closePage", page: 12 });
+        return isIn;
+    });
     const keeps = async (name: string, begin: string): Promise<boolean> => {
         await app.run(8, begin);
         const file = join(home, "saved", name);
@@ -636,6 +672,25 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await app.until("its page to be gone", ({ say, page }) => say === "pageGone" && page === 10);
         return readFileSync(file, "utf8").length === 200_000;
     });
+    if (screen === "x11") {
+        await check("and leaves the keyboard to the page that comes in front", async () => {
+            await app.open(14, `${at}/one`);
+            app.lay(14, true);
+            await pause(500);
+            await press(100, 300);
+            const { file, goOn } = await slowly(14, "typed.bin");
+            app.lay(8, true);
+            app.send({ do: "keysTo", page: 8 });
+            app.send({ do: "closePage", page: 14 });
+            await pause(1000);
+            spawnSync("xdotool", ["key", "a"], { env: { ...process.env, ...env } });
+            await pause(400);
+            const typed = await app.run(8, "typed");
+            goOn();
+            await app.until("the rest of it", ({ say, path, state }) => say === "fetched" && path === file && state === "done");
+            return typed === 1;
+        });
+    }
     await check("and can still be stopped", async () => {
         await app.open(11, `${at}/one`);
         const { file, goOn } = await slowly(11, "left.bin");
@@ -645,6 +700,7 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await app.until("it to be stopped", ({ say, path, state }) => say === "fetched" && path === file && state === "stopped");
         await app.until("its page to be gone", ({ say, page }) => say === "pageGone" && page === 11);
         goOn();
+        await pause(500);
         return readdirSync(join(home, "saved")).every((name) => !name.startsWith("left"));
     });
     await check("a page that closes itself takes no window along", async () => {
@@ -795,6 +851,10 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
             throw new Error(String(code));
         }
         return !readFileSync(log, "utf8").includes("ends without a page");
+    });
+    await check("a page's request for a file begins in the person's downloads", async () => {
+        const kept = JSON.parse(readFileSync(join(home, "profile/web/Preferences"), "utf8")) as { selectfile?: { last_directory?: string } };
+        return kept.selectfile?.last_directory === join(home, "Downloads");
     });
     await check("one started meanwhile waits for it, and comes up", async () => {
         await again.until("the engine", ({ say }) => say === "up");
