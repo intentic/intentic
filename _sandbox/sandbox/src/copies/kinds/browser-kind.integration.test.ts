@@ -100,8 +100,8 @@ test("an identity goes with its accounts, passkeys, limits and the machine its s
 
     expect(placed.next).toBe(undefined);
     expect(await tokenOf(to, "me")).toBe("signed in");
-    expect(await readdir(sessionDir(to.root, "me"))).toEqual(["Default", "Local State"]);
-    expect(await readdir(join(sessionDir(to.root, "me"), "Default"))).toEqual(["Local Storage", "Service Worker"]);
+    expect((await readdir(sessionDir(to.root, "me"))).toSorted()).toEqual(["Default", "Local State"]);
+    expect((await readdir(join(sessionDir(to.root, "me"), "Default"))).toSorted()).toEqual(["Local Storage", "Service Worker"]);
     expect(await read(passkeyPath(to.root, "me"))).toBe("keys");
     expect(await to.services.capabilities.get("reddit-shop")).toEqual(REDDIT);
     expect((await to.services.secretHostGuards.list())[0]).toMatchObject({ subject: "reddit-shop", hosts: ["www.reddit.com"] });

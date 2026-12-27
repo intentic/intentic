@@ -86,7 +86,8 @@ const privateFilesIn = async (folder: string, stays: ReadonlySet<string>): Promi
         }
     };
     await enter("");
-    return found;
+    // A disk lists a folder in any order, and the first few are named to a person.
+    return found.toSorted();
 };
 
 const NAMED_MAX = 4;

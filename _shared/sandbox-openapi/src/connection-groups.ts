@@ -148,6 +148,14 @@ export const CONNECTION_GROUPS: readonly SpecGroup[] = [
             "Messages travel sandbox to sandbox, signed and encrypted, with no server between that can read them. One that could not be delivered yet waits in the outbox and is retried. Files arrive inside a message and reach the workspace only when somebody copies them in.",
     },
     {
+        name: "liveCalls",
+        shelf: "connections",
+        label: "Calls",
+        summary: "Voice and video calls with a contact, from the first ring to hanging up",
+        description:
+            "A person calls one or more contacts and gets a seat in the call while they ring; whoever is rung answers or turns it away, for every window here at once. The sound and picture never pass through these routes: they only carry the signals that connect the browsers in a call to each other. A seat follows the call on a stream and is given up when that stream stays closed. A call is kept in memory and leaves only its line in the conversation. These routes are a person's alone, never a machine credential's.",
+    },
+    {
         name: "account",
         shelf: "connections",
         label: "Projects on the account",
