@@ -653,7 +653,7 @@
     padding-block: 0;
 }
 /* With no line left to stand on, the sandbox's logo goes with it. */
-.chat-pane-room .composer-frame:has([data-wake]) textarea:placeholder-shown ~ [data-composer-sandbox] {
+.chat-pane-room .composer-frame:has([data-wake]) textarea[name="draft"]:placeholder-shown ~ [data-composer-sandbox] {
     display: none;
 }
 .chat-pane-room .chat-dock {
