@@ -704,7 +704,7 @@ defineExpose({ listen: toggleVoice });
                                         v-model="draft"
                                         name="draft"
                                         :placeholder="composerPlaceholder"
-                                        class="field-bare field-sizing-content relative block w-full resize-none overflow-y-auto pr-11 pb-3 pl-4 leading-relaxed md:text-xs"
+                                        class="peer field-bare field-sizing-content relative block w-full resize-none overflow-y-auto px-4 pb-3 placeholder-shown:pr-11 leading-relaxed md:text-xs"
                                         :class="chipRow ? `pt-1` : `pt-3`"
                                         :style="{ maxHeight: `${composerCap}px` }"
                                         @input="onInput"
