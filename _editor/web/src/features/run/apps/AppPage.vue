@@ -12,7 +12,8 @@ import { computed, ref } from "vue";
 import AppMark from "./AppMark.vue";
 import AppPlaceRow from "./AppPlaceRow.vue";
 import { OS_GLYPHS, osName } from "./appWords";
-import { checkedFit, downloadSize, placeRows, recommendedPlace, rowAsks } from "./nativeApps";
+import { listingSetUp, WINDOWS_APPS_LISTING } from "../../../workbench/views/listedViews";
+import { checkedFit, downloadSize, lacksWindows, placeRows, recommendedPlace, rowAsks } from "./nativeApps";
 
 const t = useT();
 
@@ -96,6 +97,7 @@ const checkedOn = computed(() => {
                     :row="row"
                     :listing="listing"
                     :recommended="row.place.place === recommended"
+                    :windows="lacksWindows(state, row.place.place) ? listingSetUp(WINDOWS_APPS_LISTING) : undefined"
                 />
             </RowGroup>
 

@@ -29,6 +29,8 @@ const CATALOG: readonly CatalogApp[] = [
     listing("racer", "Racer", "racer", { desktop: ["racer"], gpu: true }),
     listing("notes", "Notes", "notes"),
     listing("chatty", "Chatty", undefined),
+    // Its maker's own package, by a name the vendor table has.
+    listing("discord", "Discord", undefined, { desktop: ["discord"], vendor: "discord", args: ["--small"], keeps: [".config/discord"] }),
 ];
 
 const entry = (id: string, name: string): ReadApp => ({
@@ -56,7 +58,8 @@ const fakeSystem = (extra: Partial<LinuxAppsSystem> = {}) => {
         calls.push(said);
         const name = args.at(-1) ?? "";
         if (args[0] === "install" && !args.includes("--print-uris") && !args.includes("--download-only")) {
-            installed.set(name.endsWith(".deb") ? "fromfile" : name, name);
+            const vendor = /intentic-(.+)\.deb$/.exec(name)?.[1];
+            installed.set(vendor ?? (name.endsWith(".deb") ? "fromfile" : name), name);
         }
         if (args[0] === "remove") {
             for (const each of args.slice(2)) {
@@ -68,7 +71,15 @@ const fakeSystem = (extra: Partial<LinuxAppsSystem> = {}) => {
     };
     const system: LinuxAppsSystem = {
         apt,
-        command: () => ({ done: Promise.resolve({ code: 0, output: "" }), stop: () => undefined }),
+        command: () => ({ done: Promise.resolve({ code: 0, output: "https://maker.example/current.deb\n" }), stop: () => undefined }),
+        download: async (url, dest, { onProgress }) => {
+            calls.push(`download ${url} ${dest}`);
+            onProgress(5, 10);
+        },
+        arch: "amd64",
+        keepFolders: async (folders) => {
+            calls.push(...folders.map((folder) => `keep ${folder}`));
+        },
         publish: () => {
             published += 1;
         },
@@ -127,7 +138,7 @@ describe("createLinuxApps", () => {
     test("a fit for each Debian package says what a run here showed, and a GPU app waits for a GPU", async () => {
         const state = await apps(fakeSystem()).state(SANDBOX);
         const fits = new Map(state.fits.map((fit) => [fit.listing, fit]));
-        expect([...fits.keys()]).toEqual(["gimp", "vlc", "racer", "notes"]);
+        expect([...fits.keys()]).toEqual(["gimp", "vlc", "racer", "notes", "discord"]);
         expect(fits.get("gimp")).toMatchObject({ verdict: "works" });
         expect(fits.get("vlc")).toMatchObject({ verdict: "blocked" });
         expect(fits.get("racer")).toMatchObject({ verdict: "blocked", lift: { kind: "capability", what: "gpu" } });
@@ -165,6 +176,33 @@ describe("createLinuxApps", () => {
         expect([...fake.declared]).toEqual(["notes"]);
         const notes = (await source.state(SANDBOX)).installed.find((app) => app.key === "debian:notes");
         expect(notes).toMatchObject({ listing: "notes", name: "Notes", removable: true, version: "1.0" });
+    });
+
+    test("installs a maker's own package where Debian has none, and starts it as the catalog says", async () => {
+        const fake = fakeSystem();
+        const source = apps(fake);
+        const job = await source.install(installInput("discord"));
+        await source.idle();
+        expect((await source.state(SANDBOX)).jobs.find((each) => each.id === job.id)).toMatchObject({ phase: "done", key: "debian:discord" });
+        expect(fake.calls).toEqual([
+            "download https://maker.example/current.deb /tmp/intentic-discord.deb",
+            "update",
+            "install -y -qq --no-install-recommends --print-uris /tmp/intentic-discord.deb",
+            "install -y --no-install-recommends --download-only /tmp/intentic-discord.deb",
+            "install -y --no-install-recommends /tmp/intentic-discord.deb",
+        ]);
+        expect([...fake.declared]).toEqual(["discord"]);
+        await source.open({ key: "debian:discord" });
+        expect(fake.calls.at(-1)).toBe("keep .config/discord");
+        expect(fake.opened[0]?.argv).toEqual(["/usr/bin/discord", "--small"]);
+    });
+
+    test("says a maker's package is not built for an ARM sandbox, and refuses it there", async () => {
+        const source = apps(fakeSystem({ arch: "arm64" }));
+        expect((await source.state(SANDBOX)).fits.find((fit) => fit.listing === "discord")).toMatchObject({ verdict: "blocked" });
+        expect(await refusal(source.install(installInput("discord")))).toStartWith("refused:");
+        expect((await source.install(installInput("notes"))).phase).toBe("queued");
+        await source.idle();
     });
 
     test("only declares a package that is installed already, and says so when declaring fails", async () => {

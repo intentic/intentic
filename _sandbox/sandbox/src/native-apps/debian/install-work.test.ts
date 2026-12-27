@@ -22,6 +22,7 @@ const context = (script: (args: string) => Answer) => {
             return { code: 0, output: answer.output ?? "" };
         },
         command: async () => ({ code: 0, output: "" }),
+        download: async () => undefined,
         hold: async (work) => work(),
     };
     return { value, calls, moves };
@@ -33,7 +34,7 @@ describe("fetchPackage", () => {
         const { value, moves } = context((args) =>
             args.includes("--print-uris") ? { output: printed } : args.includes("--download-only") ? { statuses: [{ kind: "download", percent: 50, words: "" }] } : {},
         );
-        expect(await fetchPackage(value, { target: "gimp", name: "GIMP" })).toEqual({ bytes: 1000, files: 2 });
+        expect(await fetchPackage(value, { targets: ["gimp"], name: "GIMP" })).toEqual({ bytes: 1000, files: 2 });
         expect(moves).toContainEqual({ phase: "download", detail: undefined, progress: { done: 0, total: 1000 } });
         expect(moves).toContainEqual({ progress: { done: 500, total: 1000 } });
     });

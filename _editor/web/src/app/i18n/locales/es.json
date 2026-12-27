@@ -18533,6 +18533,7 @@
             "starting": "{count} iniciándose | {count} iniciándose"
         },
         "apps": {
+            "addWindows": "Añadir aplicaciones de Windows",
             "answerIt": "Responder",
             "answerPrompt": "El instalador de {name} en {place} espera una respuesta en {window}. {step}\n\nRespóndela para que la instalación termine, mantén las opciones por defecto salvo que alguna parezca incorrecta, y dime qué elegiste.",
             "askAgentFix": "Pedir a un agente que lo arregle",

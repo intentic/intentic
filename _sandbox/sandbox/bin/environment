@@ -34,8 +34,12 @@ const USAGE = `environment — put a tool the task needs into the sandbox image
                           an app by its Debian package name (\`apt-cache search <words>\` finds it): apt installs it
                           into this container now, and the daemon files its step for the image at once, the same
                           proposal \`propose\` makes, so a rebuild or recreate keeps it. Answers at once (exit 3
-                          while the owner has not approved it yet) unless --wait. Flathub apps are not offered:
-                          they cannot run inside a sandbox container without --privileged.
+                          while the owner has not approved it yet) unless --wait. An app Debian does not carry but
+                          its maker packages installs the same way, from the maker: discord, slack-desktop, zoom,
+                          signal-desktop, element-desktop, spotify-client, obsidian, joplin, code, codium,
+                          onlyoffice-desktopeditors, dbeaver-ce, bitwarden, xnview.
+                          Flathub apps are not offered: they cannot run inside a sandbox container without
+                          --privileged.
   environment remove <package> [--why "…"] [--wait <seconds>]
                           uninstalls an app \`install\` added, now, and takes its step back out: a proposal nobody
                           approved is withdrawn on the spot; an approved one is taken out on a card (or by the

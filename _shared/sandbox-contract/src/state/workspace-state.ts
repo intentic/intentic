@@ -523,6 +523,14 @@ const STATE_FILES = [
         portability: "derived",
         note: "Log the agent's browser back into any site it needs, profiles do not travel.",
     },
+    // What the sandbox's own Linux apps keep of their user, sign-ins included, so a rebuild signs nobody out of Discord.
+    {
+        path: ".intentic/local/apps/",
+        invalidates: [],
+        why: "Settings and sign-ins of the Linux apps installed here, linked from the home folder: apps rewrite them constantly. Descent-ignored by the watcher outright.",
+        portability: "derived",
+        note: "Sign in to the sandbox's own apps again, their settings do not travel.",
+    },
     {
         path: ".intentic/local/extensions/",
         invalidates: [],
@@ -697,6 +705,8 @@ export const LOCKED_STATE_ENTRIES: ReadonlySet<string> = new Set([
     "secrets/converting",
     "records/sessions",
     "local/browser",
+    // The sandbox's own apps, signed in the same way.
+    "local/apps",
     // The provider CLI's own home, undeclared in the table above and so without a group; stays at the state dir root.
     // The two-segment match below still reaches it since a bare name joins to itself. Locked: it holds a live session
     // for whatever the agent is signed into.

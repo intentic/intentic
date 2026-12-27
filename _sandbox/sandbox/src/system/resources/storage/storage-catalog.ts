@@ -186,6 +186,8 @@ const PATH_RULES: readonly StoragePathRule[] = [
     // The copies of the pictures a conversation's tools showed (agent/tools/shown-pictures.ts), one item per conversation.
     { root: "workspace", prefix: SHOWN_DIR, category: "browserCaptures", depth: 1 },
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/browser/")), category: "browserProfiles", depth: 1 },
+    // The sandbox's own apps' settings and sign-ins, linked from the home folder: cleaning one would sign its owner out.
+    { root: "workspace", prefix: folder(stateRelPath(".intentic/local/apps/")), category: "state", depth: 0, protected: true },
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/cache/")), category: "toolCaches", depth: 1 },
     ...DAEMON_CACHE_RULES,
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/cache/", "models")), category: "modelWeights", depth: 1 },

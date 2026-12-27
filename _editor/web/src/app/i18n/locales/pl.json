@@ -18533,6 +18533,7 @@
             "starting": "{count} uruchamia się | {count} uruchamiają się | {count} uruchamia się"
         },
         "apps": {
+            "addWindows": "Dodaj aplikacje Windows",
             "answerIt": "Odpowiedz",
             "answerPrompt": "Instalator {name} na {place} czeka na odpowiedź w {window}. {step}\n\nOdpowiedz, żeby instalacja się zakończyła, zostaw ustawienia domyślne, chyba że któreś wygląda źle, i powiedz mi, co wybrałeś.",
             "askAgentFix": "Poproś agenta o naprawę",

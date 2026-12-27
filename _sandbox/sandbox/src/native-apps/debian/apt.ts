@@ -25,6 +25,9 @@ export type AptRunner = (args: readonly string[], onStatus: (status: AptStatus) 
 // Any other program a job runs (an AppImage unpacking itself), watched the same way.
 export type CommandRunner = (command: string, args: readonly string[], cwd: string) => AptRun;
 
+// One file fetched whole, its bytes counted as they come (`total` 0 where the server does not say), stopped by the signal.
+export type Downloader = (url: string, dest: string, options: { readonly signal: AbortSignal; readonly onProgress: (done: number, total: number) => void }) => Promise<void>;
+
 const STOP_GRACE_MS = 5_000;
 
 const watched = (child: ChildProcess, onLine?: (line: string) => void): AptRun => {

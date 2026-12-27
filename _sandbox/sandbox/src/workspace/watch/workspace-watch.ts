@@ -28,6 +28,7 @@ const DAEMON_STATE_PATHS = [
     stateRelPath(".intentic/local/tmp/"),
     stateRelPath(".intentic/local/trash/"),
     stateRelPath(".intentic/local/.pnpm-store/"),
+    stateRelPath(".intentic/local/apps/"),
 ];
 const isDaemonStatePath = (relPath: string): boolean => {
     const segments = relPath.split(/[\\/]/);

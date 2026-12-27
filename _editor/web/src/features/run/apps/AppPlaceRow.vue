@@ -21,9 +21,11 @@ import { APP_PRESSES, APPS_STATE, pressKey } from "./useNativeApps";
 
 const t = useT();
 
-const { row, listing, recommended } = defineProps<{
+const { row, listing, recommended, windows } = defineProps<{
     row: PlaceRow;
     listing: AppListing;
+    /** Where Windows builds are added to this place, when it could run them and nothing here offers any. */
+    windows: string | undefined;
     /** This place's Install, or its Open once installed, is the page's one accent. */
     recommended: boolean;
 }>();
@@ -169,6 +171,7 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
                 :loading="presses.pending(pressKey.install(fit))"
                 @click="presses.install(fit, listing.name)"
             />
+            <RouterLink v-else-if="fit === undefined && windows !== undefined && listing.builds.includes(`windows`)" :to="windows" :class="ui.textButton()">{{ t(`run.apps.addWindows`) }}</RouterLink>
         </template>
 
         <template v-if="limits !== undefined || (fit?.facts.length ?? 0) > 0 || going || waiting || failed || installed?.problem !== undefined || (blocked && fit?.lift !== undefined && block === undefined)" #below>

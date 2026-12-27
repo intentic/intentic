@@ -1,5 +1,5 @@
 import type { AppFit, AppJob, AppListing, AppPlaceInfo, AppsState, InstalledApp } from "@intentic/sandbox-contract/schemas/native-apps";
-import { dockOf, opensFor, placeRows, recommendedPlace, rowAsks, tileAnswer } from "./nativeApps";
+import { dockOf, lacksWindows, opensFor, placeRows, recommendedPlace, rowAsks, tileAnswer } from "./nativeApps";
 
 // The Apps view's programs with a window, read from one GET /apps answer: docks, Get apps' tiles and an app's page.
 
@@ -67,6 +67,13 @@ const state = (over: Partial<AppsState> = {}): AppsState => ({
     jobs: [],
     sources: [],
     ...over,
+});
+
+it(`offers Windows builds to the sandbox alone, and only until something here has them`, () => {
+    const source = (id: string) => ({ source: id, label: id, files: [] });
+    expect(lacksWindows(state({ sources: [source(`debian`)] }), `sandbox`)).toBe(true);
+    expect(lacksWindows(state({ sources: [source(`debian`)] }), `device:pc`)).toBe(false);
+    expect(lacksWindows(state({ sources: [source(`debian`), source(`intentic.windows-apps`)] }), `sandbox`)).toBe(false);
 });
 
 describe(`a lane's dock`, () => {

@@ -4,16 +4,18 @@
      answer is one quiet line; the rest of the catalog stands. -->
 <script setup lang="ts">
 import type { AppCategory, AppPlaceInfo, AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
-import { type AgentRunChoice, Button, EmptyState, Icon, SearchBar, Section, SegmentedControl, useDevice } from "@intentic/ui";
+import { type AgentRunChoice, Button, EmptyState, Icon, SearchBar, Section, SegmentedControl, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, ref } from "vue";
+import { RouterLink } from "vue-router";
+import { listingSetUp, WINDOWS_APPS_LISTING } from "../../../workbench/views/listedViews";
 import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
 import CatalogSkeleton from "../../../components/catalog/CatalogSkeleton.vue";
 import StartAgentButton from "../../../parts/fleet/StartAgentButton.vue";
 import AppTile from "./AppTile.vue";
 import { APPS_ROUTE } from "./appsRoute";
 import { blockWords, OS_GLYPHS } from "./appWords";
-import { acceptedFiles, shelvesOf, tileAnswer } from "./nativeApps";
+import { acceptedFiles, lacksWindows, shelvesOf, tileAnswer } from "./nativeApps";
 import { APP_PRESSES, pressKey } from "./useNativeApps";
 
 const t = useT();
@@ -96,6 +98,7 @@ const picked = (event: Event): void => {
                 <span class="text-xs text-muted">{{ t(`run.apps.for`) }}</span>
                 <SegmentedControl v-model="forPlace" wrap :options="placeOptions" :aria-label="t(`run.apps.forLabel`)" />
             </span>
+            <RouterLink v-if="state !== undefined && lacksWindows(state, place?.place)" :to="listingSetUp(WINDOWS_APPS_LISTING)" :class="ui.textButton({ size: `xs` })">{{ t(`run.apps.addWindows`) }}</RouterLink>
         </div>
 
         <p v-for="source in failed" :key="source.source" class="flex items-baseline gap-1.5 text-xs text-muted">

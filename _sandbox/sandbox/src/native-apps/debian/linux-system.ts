@@ -1,4 +1,4 @@
-import type { AptRunner, CommandRunner } from "./apt.js";
+import type { AptRunner, CommandRunner, Downloader } from "./apt.js";
 import type { CatalogApp } from "./linux-catalog.js";
 import type { Dock } from "./dock.js";
 import type { AppImagePlaces, ReadApp } from "./installed.js";
@@ -16,6 +16,9 @@ import type { PackageFacts, ProcessInfo } from "./system.js";
 export interface LinuxAppsSystem {
     readonly apt: AptRunner;
     readonly command: CommandRunner;
+    readonly download: Downloader;
+    // This sandbox's processor as Debian names it (`amd64`, `arm64`).
+    readonly arch: string;
     readonly publish: () => void;
     // The desktop entries a launcher shows, with icons, from the system's data directories and this source's own.
     readonly entries: () => Promise<readonly ReadApp[]>;
@@ -33,6 +36,8 @@ export interface LinuxAppsSystem {
     readonly openOnDesktop: (argv: readonly string[], options: OpenOptions) => Promise<DesktopOpened>;
     // Starts an installed app's entry on the owner's screen (screen-apps.ts launchScreenApp); refuses as AppRefusal.
     readonly openOnScreen: (entryId: string, options: ScreenOpenOptions) => Promise<ScreenLaunched>;
+    // Links the folders an app keeps its user in to where a rebuild keeps them, before it starts (homes.ts).
+    readonly keepFolders: (folders: readonly string[]) => Promise<void>;
     // What a quit reads and does here (quit.ts).
     readonly quit: QuitPlace;
     // The log the last desktop open of this app wrote, for a Fix press.

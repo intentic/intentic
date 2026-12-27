@@ -1,3 +1,5 @@
+import { errorMessage } from "@intentic/base/errors";
+import { debPath, installTargets, repositorySteps, urlSteps } from "../../../bin/vendor-packages.mjs";
 import { type AptDownload, aptFailure, autoRemovable, downloadOf } from "./apt-status.js";
 import { JobFailure, type JobContext } from "./jobs.js";
 
@@ -12,23 +14,42 @@ import { JobFailure, type JobContext } from "./jobs.js";
 
 /** What an install is of: a package by name, or a .deb file's absolute path. */
 export interface InstallTarget {
-    // What apt-get install is given.
-    readonly target: string;
+    // What apt-get install is given: the package or the .deb, and what a maker's own needs beside it.
+    readonly targets: readonly string[];
     // Shown while it installs: "Installing GIMP".
     readonly name: string;
 }
+
+/** A maker's own package made ready for apt (bin/vendor-packages.mjs): its .deb fetched, or its repository added. Answers
+ *  what apt-get install is given. */
+export const fetchVendor = async (context: JobContext, packageName: string, name: string): Promise<readonly string[]> => {
+    context.move({ phase: "download", detail: `Finding ${name}`, progress: undefined });
+    const url = urlSteps(packageName);
+    const steps = url.length > 0 ? [...url, `echo "$url"`] : repositorySteps(packageName);
+    const ran = await context.command("sh", ["-c", steps.join(" && ")], "/");
+    if (ran.code !== 0) {
+        throw new JobFailure(`${name}'s maker did not answer with its package (exit ${ran.code}).`, ran.output);
+    }
+    if (url.length > 0) {
+        await context.download(ran.output.trim().split("\n").at(-1) ?? "", debPath(packageName)).catch((error: unknown) => {
+            context.check();
+            throw new JobFailure(`Downloading ${name} failed: ${errorMessage(error)}`);
+        });
+    }
+    return installTargets(packageName);
+};
 
 const failed = (what: string, ran: { readonly code: number; readonly output: string }): JobFailure =>
     new JobFailure(`${what} failed (apt-get exit ${ran.code}): ${aptFailure(ran.output, "apt said nothing more")}`, ran.output);
 
 /** The package lists read fresh, then the download counted and fetched. Answers what was fetched. */
-export const fetchPackage = async (context: JobContext, { target }: InstallTarget): Promise<AptDownload> => {
+export const fetchPackage = async (context: JobContext, { targets }: InstallTarget): Promise<AptDownload> => {
     context.move({ phase: "download", detail: "Reading the package lists", progress: undefined });
     const updated = await context.apt(["update"]);
     if (updated.code !== 0) {
         throw failed("Reading the package lists", updated);
     }
-    const planned = await context.apt(["install", "-y", "-qq", "--no-install-recommends", "--print-uris", target]);
+    const planned = await context.apt(["install", "-y", "-qq", "--no-install-recommends", "--print-uris", ...targets]);
     if (planned.code !== 0) {
         throw failed("Working out what to download", planned);
     }
@@ -38,7 +59,7 @@ export const fetchPackage = async (context: JobContext, { target }: InstallTarge
     }
     const total = download.bytes;
     context.move({ phase: "download", detail: undefined, progress: { done: 0, total } });
-    const fetched = await context.apt(["install", "-y", "--no-install-recommends", "--download-only", target], (status) => {
+    const fetched = await context.apt(["install", "-y", "--no-install-recommends", "--download-only", ...targets], (status) => {
         if (status.kind === "download") {
             context.move({ progress: { done: Math.round((total * status.percent) / 100), total } });
         }
@@ -50,10 +71,10 @@ export const fetchPackage = async (context: JobContext, { target }: InstallTarge
 };
 
 /** dpkg at work: a cancel waits for it (a package half set up is worse than one to remove after). */
-export const installPackage = async (context: JobContext, { target, name }: InstallTarget): Promise<void> => {
+export const installPackage = async (context: JobContext, { targets, name }: InstallTarget): Promise<void> => {
     context.move({ phase: "install", progress: undefined, detail: `Installing ${name}` });
     const installed = await context.hold(() =>
-        context.apt(["install", "-y", "--no-install-recommends", target], (status) => {
+        context.apt(["install", "-y", "--no-install-recommends", ...targets], (status) => {
             if (status.kind === "install" && status.words !== "") {
                 context.move({ detail: status.words.slice(0, 120) });
             }

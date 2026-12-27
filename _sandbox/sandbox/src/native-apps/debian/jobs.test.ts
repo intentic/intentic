@@ -57,6 +57,7 @@ const setUp = (now?: () => number, told: (job: AppJob) => void = () => undefined
     const jobs: AppJobs = createJobs({
         apt: fake.apt,
         command: noCommand,
+        download: async () => undefined,
         publish: () => {
             published += 1;
         },

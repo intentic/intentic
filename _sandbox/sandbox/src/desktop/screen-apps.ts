@@ -271,6 +271,8 @@ const lastWords = (log: string): string =>
 export interface ScreenOpenOptions {
     /** A web page for a drivable browser to open. */
     readonly url?: string;
+    /** The command to start, from the entry's own: what the catalog adds to it. */
+    readonly command?: (argv: readonly string[]) => readonly string[];
     /** Told when an app that started ends, with whether it ended in failure. */
     readonly exited?: (group: number, failed: boolean) => void;
 }
@@ -330,7 +332,7 @@ const X11_PROGRAMS = ["xwayland-satellite", "Xwayland"] as const;
  * Chromium already running on that profile takes it as a new tab while the process started for it ends at once with 0,
  * which is the clean hand-over above. Any other app is refused one.
  */
-export const launchScreenApp = async (place: ScreenAppsPlace, id: string, { url, exited }: ScreenOpenOptions = {}): Promise<ScreenLaunched> => {
+export const launchScreenApp = async (place: ScreenAppsPlace, id: string, { url, command = (argv) => argv, exited }: ScreenOpenOptions = {}): Promise<ScreenLaunched> => {
     const drawing = await screenDrawing(place.socket);
     if (!drawing.drawing) {
         throw new ScreenAppRefusal("cannotDraw", drawing.reason ?? "");
@@ -346,7 +348,7 @@ export const launchScreenApp = async (place: ScreenAppsPlace, id: string, { url,
     if (url !== undefined && !ScreenUrlSchema.safeParse(url).success) {
         throw new ScreenAppRefusal("notBrowser", "Only an http or https link opens in this sandbox's browser.");
     }
-    const args = url === undefined ? [...app.argv] : [...app.argv, url];
+    const args = url === undefined ? [...command(app.argv)] : [...command(app.argv), url];
     let started = await startOnScreen(place, id, args);
     const failed = (): boolean => started.ended !== undefined && started.ended !== 0;
     if (failed() && WANTS_X11.test(await started.said()) && (await installedPrograms(X11_PROGRAMS, place.path)).size === X11_PROGRAMS.length) {

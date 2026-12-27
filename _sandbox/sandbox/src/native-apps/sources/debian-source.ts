@@ -1,5 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { undefinedIfMissing } from "@intentic/base/errors";
+import { download } from "@intentic/base/download";
 import type { Services } from "../../composition.js";
 import { onDesktopWindows } from "../../desktop/agent-desktop.js";
 import { sandboxScreenApps } from "../../desktop/screen-apps-place.js";
@@ -10,9 +12,11 @@ import { approveDraft, proposeDraft } from "../../environment/environment.js";
 import { gpuHere } from "../../hosts/gpu/gpu-state.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { holdWork } from "../../seams/restart/work-holds.js";
+import { statePath } from "../../state-paths.js";
 import { resolveRealWithin } from "../../workspace/files/workspace-files-paths.js";
 import { runApt, runCommand } from "../debian/apt.js";
 import { APPIMAGE_PLACES } from "../debian/appimage.js";
+import { keepFolders } from "../debian/homes.js";
 import { createLinuxApps, type LinuxApps } from "../debian/linux-apps.js";
 import type { LinuxAppsSystem } from "../debian/linux-system.js";
 import { openOnDesktop, readOpenLog } from "../debian/open.js";
@@ -23,6 +27,9 @@ import { AppRefusal } from "../source.js";
 // The `debian` source over this sandbox itself (native-apps/debian/linux-apps.ts holds its logic): apt and dpkg as
 // they are, the desktop the agent's desktop tools drive, the owner's screen through screen-apps.ts, and the
 // environment's own declaration of an app (environment/apps/apps.ts, as `environment install` files it).
+
+// Debian's names for the processors a sandbox runs on.
+const DEBIAN_ARCH: Readonly<Record<string, string>> = { x64: "amd64", arm64: "arm64" };
 
 const SCREEN_REFUSAL = { cannotDraw: "refused", unknown: "unknown", notBrowser: "invalid", failed: "failed" } as const;
 
@@ -68,6 +75,8 @@ const debianSystem = (services: Services): LinuxAppsSystem => {
     return {
         apt: runApt,
         command: runCommand,
+        download,
+        arch: DEBIAN_ARCH[process.arch] ?? process.arch,
         publish: () => {
             publishRuntimeChange("apps");
         },
@@ -97,6 +106,7 @@ const debianSystem = (services: Services): LinuxAppsSystem => {
                 throw error;
             }
         },
+        keepFolders: (folders) => keepFolders({ home: homedir(), kept: statePath(services.workspace.root, ".intentic/local/apps/") }, folders),
         openLog: readOpenLog,
         declarations: {
             declared: () => declaredAppNames(services),

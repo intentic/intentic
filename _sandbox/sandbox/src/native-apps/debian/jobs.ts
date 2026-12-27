@@ -4,7 +4,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { createJobQueue, type JobEnding, type JobSteps } from "@intentic/base/job-queue";
 import { opt } from "../../opt.js";
 import { AppRefusal } from "../source.js";
-import type { AptRun, AptRunner, CommandRunner } from "./apt.js";
+import type { AptRun, AptRunner, CommandRunner, Downloader } from "./apt.js";
 import type { AptStatus } from "./apt-status.js";
 
 /* THE LINUX APPS SOURCE'S INSTALLS AND REMOVALS, AS JOBS (2026-12-21), one at a time and cancelled as the shared queue
@@ -43,6 +43,8 @@ export interface JobContext {
     readonly apt: (args: readonly string[], onStatus?: (status: AptStatus) => void) => Promise<{ readonly code: number; readonly output: string }>;
     // Any other program, stopped by a cancel the same way.
     readonly command: (command: string, args: readonly string[], cwd: string) => Promise<{ readonly code: number; readonly output: string }>;
+    // A file fetched to `dest`, its bytes the job's progress; stopped by a cancel.
+    readonly download: (url: string, dest: string) => Promise<void>;
     // A stretch a cancel waits out instead of stopping (dpkg at work); the cancel is acted on after it.
     readonly hold: <T>(work: () => Promise<T>) => Promise<T>;
     // Throws if the job was cancelled: called between steps.
@@ -82,6 +84,7 @@ export interface AppJobs {
 export interface JobsDeps {
     readonly apt: AptRunner;
     readonly command: CommandRunner;
+    readonly download: Downloader;
     readonly publish: () => void;
     // Counts a job as work under way until its release, so an automatic restart cannot cut dpkg halfway.
     readonly hold: (label: string) => () => void;
@@ -167,6 +170,15 @@ const contextOf = (book: Book, running: Running, steps: JobSteps): JobContext =>
         check,
         apt: (args, onStatus = () => undefined) => watch(`apt-get ${args.join(" ")}`, () => book.deps.apt(args, onStatus)),
         command: (command, args, cwd) => watch(`${command} ${args.join(" ")}`, () => book.deps.command(command, args, cwd)),
+        download: async (url, dest) => {
+            check();
+            logTo(running, `download ${url}`);
+            await book.deps.download(url, dest, {
+                signal: steps.signal,
+                onProgress: (done, total) => book.stamp(running, { progress: { done, ...opt("total", total > 0 ? total : undefined) } }),
+            });
+            check();
+        },
         hold: async (work) => {
             const release = steps.hold();
             try {

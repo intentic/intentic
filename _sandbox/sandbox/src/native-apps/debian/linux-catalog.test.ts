@@ -1,13 +1,18 @@
 import { AppFitSchema, AppListingSchema } from "@intentic/sandbox-contract/schemas/native-apps";
+import { vendorOf } from "../../../bin/vendor-packages.mjs";
 import { SANDBOX_CHECKS } from "./checked.js";
-import { LINUX_CATALOG, listingOf } from "./linux-catalog.js";
+import { commandOf, LINUX_CATALOG, listingOf, packageHere } from "./linux-catalog.js";
 
 // One bad row here fails the whole Apps view's answer, so every row is read as the contract reads it.
 test("every listing and every sandbox check is one the contract accepts, each id once", () => {
     const ids = LINUX_CATALOG.map((app) => app.id);
     expect(new Set(ids).size).toBe(ids.length);
     const refused = LINUX_CATALOG.flatMap((app) => {
-        const installable = app.builds.includes("linux") && (app.packages.debian ?? app.packages.flatpak) !== undefined;
+        const vendor = app.sandbox?.vendor;
+        const installable =
+            app.builds.includes("linux") &&
+            (app.packages.debian ?? app.packages.flatpak) !== undefined &&
+            (vendor === undefined || (vendorOf(vendor) !== undefined && app.packages.debian === undefined));
         return installable && AppListingSchema.safeParse(listingOf(app)).success ? [] : [app.id];
     });
     expect(refused).toEqual([]);
@@ -16,4 +21,17 @@ test("every listing and every sandbox check is one the contract accepts, each id
         return ids.includes(id) && AppFitSchema.safeParse(fit).success ? [] : [id];
     });
     expect(refusedChecks).toEqual([]);
+});
+
+// Discord's entry ends its command with `--`, after which an argument is a link to open.
+test("Discord installs here from its maker, and the catalog's arguments come before its entry's own", () => {
+    const discord = LINUX_CATALOG.find((app) => app.id === "discord")!;
+    expect(packageHere(discord)).toBe("discord");
+    expect(commandOf(["/usr/bin/discord", "--url", "--"], discord)).toEqual(["/usr/bin/discord", "--disable-dev-shm-usage", "--url", "--"]);
+    expect(commandOf(["/usr/bin/xterm"], undefined)).toEqual(["/usr/bin/xterm"]);
+});
+
+test("an app that refuses to run as root is started as an ordinary user", () => {
+    const slack = LINUX_CATALOG.find((app) => app.id === "slack")!;
+    expect(commandOf(["/usr/bin/slack", "-s"], slack)).toEqual(["unshare", "--user", "--map-user=1000", "--map-group=1000", "--", "/usr/bin/slack", "--disable-dev-shm-usage", "-s"]);
 });

@@ -1,4 +1,6 @@
 import type { AppFixStarted, AppJob, AppKeyInput, AppOpen, AppOpened, AppStopKey, AppStopped } from "@intentic/sandbox-contract/schemas/native-apps";
+import { rm } from "node:fs/promises";
+import { vendorFiles, vendorOf } from "../../../bin/vendor-packages.mjs";
 import { opt } from "../../opt.js";
 import { quit } from "../quit.js";
 import { appFailure, AppRefusal, type FixStarter } from "../source.js";
@@ -6,6 +8,7 @@ import { removeAppImage } from "./appimage.js";
 import { jobFixPrompt, openFixPrompt } from "./fix.js";
 import type { HeldApp } from "./installed.js";
 import { removePackages } from "./install-work.js";
+import { commandOf, packageHere } from "./linux-catalog.js";
 import type { LinuxAppsCore } from "./linux-system.js";
 
 /* THE PRESSES ON AN INSTALLED APP (2026-12-21): open it (in a window on the owner's screen, or on the sandbox desktop,
@@ -18,7 +21,7 @@ import type { LinuxAppsCore } from "./linux-system.js";
    press, and is remembered as one that does. */
 
 const openOnDesktop = async (core: LinuxAppsCore, held: HeldApp, key: string): Promise<AppOpened> => {
-    const opened = await core.system.openOnDesktop(held.entry.argv, {
+    const opened = await core.system.openOnDesktop(commandOf(held.entry.argv, held.listing), {
         name: held.app.name,
         gpu: held.listing?.sandbox?.gpu === true,
         exited: () => core.dock.exited(key, opened.group),
@@ -34,6 +37,7 @@ const SCREEN_TRIAL_MS = 15_000;
 const openOnScreen = async (core: LinuxAppsCore, held: HeldApp, key: string): Promise<AppOpened> => {
     const at = Date.now();
     const { group } = await core.system.openOnScreen(held.entry.id, {
+        command: (argv) => commandOf(argv, held.listing),
         exited: (group, failed) => {
             if (failed && Date.now() - at < SCREEN_TRIAL_MS) {
                 core.dock.desktopOnly.add(key);
@@ -79,6 +83,9 @@ const openWhere = async (core: LinuxAppsCore, held: HeldApp, { key, where }: App
 export const open = async (core: LinuxAppsCore, input: AppOpen): Promise<AppOpened> => {
     const held = await core.dock.held(input.key);
     try {
+        if (!held.app.running) {
+            await core.system.keepFolders(held.listing?.sandbox?.keeps ?? []);
+        }
         const opened = await openWhere(core, held, input);
         core.dock.problems.delete(input.key);
         return opened;
@@ -104,7 +111,7 @@ export const remove = async (core: LinuxAppsCore, input: AppKeyInput): Promise<A
         throw new AppRefusal("refused", `${held.app.name} came with this sandbox's image: it is not removed from here.`);
     }
     const declared = await core.system.declarations.declared();
-    const named = [held.owner, held.listing?.packages.debian].filter((name) => name !== undefined);
+    const named = [held.owner, held.listing && packageHere(held.listing)].filter((name) => name !== undefined);
     const packages = [...(await core.system.packages(named)).keys()];
     return core.jobs.start({
         op: "remove",
@@ -115,6 +122,9 @@ export const remove = async (core: LinuxAppsCore, input: AppKeyInput): Promise<A
         work: (context) =>
             context.hold(async () => {
                 await removePackages(context, packages, held.app.name);
+                for (const file of named.flatMap(vendorFiles)) {
+                    await rm(file, { force: true });
+                }
                 for (const name of named.filter((each) => declared.has(each))) {
                     context.move({ detail: "Taking it out of this sandbox's environment" });
                     await core.system.declarations.undeclare(name);
@@ -138,9 +148,10 @@ export const fixJob = async (core: LinuxAppsCore, id: string, start: FixStarter)
     if (job.phase !== "failed") {
         throw new AppRefusal("refused", `${job.name}'s ${installing ? "install" : "removal"} did not fail.`);
     }
-    const name = core.catalog.find((entry) => entry.id === job.listing)?.packages.debian;
+    const listing = core.catalog.find((entry) => entry.id === job.listing);
+    const name = listing && packageHere(listing);
     const fromFile = installing ? "installed from a file the owner uploaded" : `the app ${job.key ?? job.name}`;
-    const what = name === undefined ? `It was ${fromFile}.` : `It is the Debian package ${name}, installed the way \`environment install ${name}\` installs it.`;
+    const what = name === undefined ? `It was ${fromFile}.` : `It is the ${vendorOf(name) === undefined ? "Debian package" : "maker's own package"} ${name}, installed the way \`environment install ${name}\` installs it.`;
     const prompt = jobFixPrompt(job, what, core.jobs.logOf(job.id) ?? "");
     return start(appFailure(`${job.source}/${job.op}/${job.listing ?? job.key ?? job.name}`, `Fix the ${job.name} ${job.op}`, prompt));
 };

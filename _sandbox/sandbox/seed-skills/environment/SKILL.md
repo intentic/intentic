@@ -77,8 +77,12 @@ out on a card of their own (or by the guardrails), and it uninstalls nothing the
 `environment install` put it there.
 
 Flathub apps (`org.gnome.…` refs) are not offered: Flatpak installs them in a sandbox container, but bubblewrap
-cannot start them there without `--privileged`. Install the Debian package of the same app instead, and if Debian
-has none, say so rather than reaching for Flatpak, a snap or an AppImage.
+cannot start them there without `--privileged`. Install the Debian package of the same app instead. For an app Debian
+does not carry but its maker packages (Discord is `discord`, Slack `slack-desktop`, VS Code `code`; the help lists them
+all), `environment install` fetches the maker's own package. The Apps view starts each with what it needs here; from a
+shell, Electron apps want `--disable-dev-shm-usage`, and Slack, Element and ONLYOFFICE refuse root, so put
+`unshare --user --map-user=1000 --map-group=1000 --` before them. If there is neither package, say so rather than
+reaching for Flatpak, a snap or an AppImage.
 
 ## CLIs and toolchains from nixpkgs: `environment nix`
 

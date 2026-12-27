@@ -1,12 +1,14 @@
 // `environment install | remove | list`: an app by its Debian package name, installed into the running container at
 // once and declared in the sandbox's image through the same proposal `environment propose` files, so a rebuild or a
-// recreate brings it back. The steps are the daemon's to write (src/environment/apps/apps.ts); this side runs apt, which
+// recreate brings it back. An app Debian does not carry but its maker packages for it (Discord, Slack) installs by its
+// package's name the same way, from its maker (vendor-packages.mjs). The steps are the daemon's to write (src/environment/apps/apps.ts); this side runs apt, which
 // only a shell in the container can, and reads the environment's files for `list`.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { die, raise } from "./needs-cli.mjs";
+import { debPath, fetchSteps, installTargets, VENDOR_ARCH, vendorFiles, vendorOf } from "./vendor-packages.mjs";
 
 const COMMAND = "environment";
 
@@ -93,6 +95,19 @@ const aptOrDie = async (args, consequence) => {
     }
 };
 
+// A maker's own package made ready for apt: its .deb fetched, or its repository added.
+const fetchVendor = (name) => {
+    const { arch } = process;
+    if (arch !== "x64") {
+        return die(COMMAND, `${name} comes from its maker, who builds it for ${VENDOR_ARCH} only, and this sandbox runs on ${arch}; nothing was installed or declared`);
+    }
+    process.stderr.write(`Fetching ${name} from its maker\n`);
+    const fetched = spawnSync("sh", ["-c", fetchSteps(name).join(" && ")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    if (fetched.status !== 0) {
+        return die(COMMAND, `${name}'s maker did not answer with its package (exit ${fetched.status}); nothing was installed or declared:\n${fetched.stderr.trim().slice(-1000)}`);
+    }
+};
+
 // Every app `environment install` declared: approved into the custom section, or a draft still waiting. `config` is the
 // main tree's config folder, where the daemon keeps both (bin/environment finds it).
 export const declaredApps = (config) => {
@@ -136,8 +151,15 @@ export const install = async (name, flags) => {
         process.exit(0);
     }
     if (state === "absent") {
+        const vendor = vendorOf(pkg) !== undefined;
+        if (vendor) {
+            fetchVendor(pkg);
+        }
         await aptOrDie(["update"], "nothing was installed or declared");
-        await aptOrDie(["install", "-y", "--no-install-recommends", pkg], "nothing was installed or declared");
+        await aptOrDie(["install", "-y", "--no-install-recommends", ...(vendor ? installTargets(pkg) : [pkg])], "nothing was installed or declared");
+        if (vendor) {
+            rmSync(debPath(pkg), { force: true });
+        }
     }
     await raise(COMMAND, { kind: "environment", tool: pkg, app: "apt" }, asked(flags), (answer) =>
         answer.state === "refused"
@@ -157,6 +179,9 @@ export const remove = async (name, flags, config) => {
     }
     if (state !== "absent") {
         await aptOrDie(["remove", "-y", pkg], "it is still installed, and still declared");
+        for (const file of vendorFiles(pkg)) {
+            rmSync(file, { force: true });
+        }
     }
     await raise(COMMAND, { kind: "environment", tool: pkg, app: "apt", remove: true }, asked(flags), () => `${pkg} is uninstalled from this container now.`);
 };

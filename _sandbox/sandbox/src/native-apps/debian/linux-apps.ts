@@ -1,7 +1,7 @@
 import type { AppFixInput, AppFixStarted, AppInstallFile, AppJob, AppPlaceInfo, AppSourceAnswer, AppStopKey, AppStopped } from "@intentic/sandbox-contract/schemas/native-apps";
 import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { AppSource, FixStarter } from "../source.js";
-import { type CatalogApp, LINUX_CATALOG, listingOf } from "./linux-catalog.js";
+import { type CatalogApp, LINUX_CATALOG, listingOf, packageHere } from "./linux-catalog.js";
 import { createDock } from "./dock.js";
 import { fitFor } from "./fits.js";
 import { install, installFile } from "./installs.js";
@@ -11,7 +11,8 @@ import { fixJob, fixOpen, open, remove, stop } from "./presses.js";
 import { createSizes } from "./sizes.js";
 
 /* THE SANDBOX'S OWN LINUX APPS (2026-12-21), the `debian` source of the Apps view (native-apps.ts): the curated Linux
-   catalog (linux-catalog.ts), how each listing would run here (a Debian package, checked or not on this sandbox's desktop),
+   catalog (linux-catalog.ts), how each listing would run here (a Debian package or its maker's own, checked or not on this
+   sandbox's desktop),
    every app with a window installed here (installed.ts), and the presses: install with apt as a job (jobs.ts), from a
    .deb or an AppImage the owner uploaded, open on the owner's screen or the sandbox desktop, quit, remove, and hand a
    failure to an agent. An app installed by name is declared in the sandbox's environment as `environment install` declares
@@ -33,7 +34,7 @@ const ACTIVE: ReadonlySet<AppJob["phase"]> = new Set(["queued", "download", "set
 
 export const createLinuxApps = (system: LinuxAppsSystem, catalog: readonly CatalogApp[] = LINUX_CATALOG): LinuxApps => {
     const sizes = createSizes(system, catalog, () => jobs.list().some((job) => ACTIVE.has(job.phase)));
-    const jobs = createJobs({ apt: system.apt, command: system.command, publish: system.publish, hold: system.hold, ended: () => sizes.forget() });
+    const jobs = createJobs({ apt: system.apt, command: system.command, download: system.download, publish: system.publish, hold: system.hold, ended: () => sizes.forget() });
     const core: LinuxAppsCore = { system, catalog, jobs, dock: createDock(system, catalog) };
 
     return {
@@ -46,13 +47,13 @@ export const createLinuxApps = (system: LinuxAppsSystem, catalog: readonly Catal
             core.dock.watch();
             sizes.sweep();
             const here = places.some((place) => place.place === SANDBOX_PLACE);
-            const gpuHere = system.gpu();
+            const machine = { gpu: system.gpu(), arch: system.arch };
             return {
                 listings: catalog.map(listingOf),
                 fits: here
                     ? catalog.flatMap((listing) => {
-                          const name = listing.packages.debian;
-                          return name === undefined ? [] : [fitFor(listing, gpuHere, sizes.of(name))];
+                          const name = packageHere(listing);
+                          return name === undefined ? [] : [fitFor(listing, machine, sizes.of(name))];
                       })
                     : [],
                 installed: here ? (await core.dock.read()).map((app) => app.app) : [],

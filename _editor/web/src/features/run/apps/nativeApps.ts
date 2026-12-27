@@ -14,6 +14,7 @@ import {
     type InstalledApp,
     SANDBOX_PLACE,
 } from "@intentic/sandbox-contract/schemas/native-apps";
+import { WINDOWS_APPS_LISTING } from "../../../workbench/views/listedViews";
 import { SANDBOX } from "../runRows";
 
 /* THE APPS VIEW'S PROGRAMS WITH A WINDOW, read: one GET /apps answer (AppsState) made into what each part of the view
@@ -151,6 +152,11 @@ export const shelvesOf = (listings: readonly AppListing[], query: string): Shelf
         .map((category): Shelf => ({ category, listings: found.filter((listing) => listing.category === category) }))
         .filter((shelf) => shelf.listings.length > 0);
 };
+
+// Whether a place could run Windows builds and nothing here offers them: this sandbox, before the Windows apps extension
+// is added to it (its source is the extension's own id).
+export const lacksWindows = (state: AppsState, place: AppPlace | undefined): boolean =>
+    place === SANDBOX_PLACE && !state.sources.some((source) => source.source === WINDOWS_APPS_LISTING);
 
 // The file types "Install from a file…" takes: every kind some source installs.
 export const acceptedFiles = (state: AppsState | undefined): readonly string[] => [...new Set((state?.sources ?? []).flatMap((source) => source.files))].toSorted();

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { AppManager } from "@intentic/sandbox-contract/schemas/environment";
 import type { Services } from "../../composition.js";
+import { debPath, fetchSteps, installTargets, vendorOf } from "../../../bin/vendor-packages.mjs";
 import { draftFileName, draftFiles, draftTool, stepFor } from "../auto-drafts.js";
 import { draftsDir, removeFromEnvironment } from "../environment.js";
 import { customPath } from "../overlay.js";
@@ -10,7 +11,9 @@ import { splitBlocks } from "../overlay-blocks.js";
 // running container itself, then asks with `app` instead of steps, and the daemon writes the steps here and files them
 // through the same draft, card, approval and rebuild an `environment propose` takes. Being asked for by name is the
 // recurrence the auto-drafter otherwise waits for, so the ledger marks it explicit (runtime-installs.ts `declare`) and
-// the drafter leaves it alone. Debian packages only: AppManagerSchema says why Flathub is not offered.
+// the drafter leaves it alone. Debian packages only: AppManagerSchema says why Flathub is not offered. An app Debian does
+// not carry but its maker packages for it (Discord, Slack) installs by its package's name all the same, from the maker:
+// bin/vendor-packages.mjs says where each one is.
 
 // First line of every block this writes: which manager installs which package. `intentic:` keeps it off the card's
 // prose (overlay-blocks.ts isDirective); bin/environment reads the same line for `environment list` and `remove`.
@@ -25,12 +28,30 @@ export const appProblem = (manager: AppManager, name: string): string | undefine
         ? undefined
         : `"${name}" is not a Debian package name: lowercase letters, digits, "+", "-" and "." only`;
 
+// A vendor's package in the image: fetched from its maker, or its maker's repository added, then installed with apt under
+// the same cache mounts. Each rebuild takes the maker's current release, as a fresh install would.
+const vendorStep = (name: string): string => {
+    const targets = installTargets(name);
+    const steps = [
+        "set -eu",
+        ...fetchSteps(name),
+        "apt-get update",
+        `apt-get install -y --no-install-recommends ${targets.join(" ")}`,
+        ...(targets.includes(debPath(name)) ? [`rm -f ${debPath(name)}`] : []),
+    ];
+    return (
+        `RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \\\n` +
+        `    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \\\n` +
+        `    ${steps.join(" \\\n    && ")}`
+    );
+};
+
 // The block an app is declared with: its marker, one line saying why it is there, and the very apt step the
 // auto-drafter writes, both cache mounts included, so the rebuilt image installs it exactly as the CLI just did.
 export const appSteps = (manager: AppManager, name: string): string =>
     `${APP_MARKER} ${manager} ${name}\n` +
     `# ${name}, installed by name with \`environment install ${name}\` and declared here so every rebuild brings it back.\n` +
-    `${stepFor({ kind: manager, tool: name })}\n`;
+    `${vendorOf(name) === undefined ? stepFor({ kind: manager, tool: name }) : vendorStep(name)}\n`;
 
 // The app a block declares, read off its first line; undefined for a block anything else wrote.
 export const appOf = (body: string): { readonly manager: AppManager; readonly name: string } | undefined => {

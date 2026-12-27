@@ -3,7 +3,7 @@ import type { AppMark, AppOpens, InstalledApp } from "@intentic/sandbox-contract
 import { APP_KEY_PATTERN, SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { DesktopEntry } from "@intentic/desktop-automation/desktop-entries";
 import { opt } from "../../opt.js";
-import type { CatalogApp } from "./linux-catalog.js";
+import { type CatalogApp, packageHere } from "./linux-catalog.js";
 import type { PackageFacts, ProcessInfo } from "./system.js";
 
 /* THE SANDBOX'S DOCK (2026-12-21): every app with a window installed here, read from the desktop entries a launcher
@@ -138,7 +138,7 @@ const heldOf = (inputs: InstalledInputs, { entry, file, text, icon }: ReadApp, m
         ...opt("version", facts?.version),
         ...opt("sizeBytes", facts?.sizeBytes),
         ...opt("problem", inputs.problems.get(key)),
-        removable: removableOf(inputs, owner, appImage, matched?.listing.packages.debian),
+        removable: removableOf(inputs, owner, appImage, matched && packageHere(matched.listing)),
         stoppable: true,
     };
     return { app, entry, file, owner, listing: matched?.listing, appImage };

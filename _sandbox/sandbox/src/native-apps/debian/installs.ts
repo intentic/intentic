@@ -1,17 +1,19 @@
+import { rm } from "node:fs/promises";
 import { extname } from "node:path";
 import type { AppInstall, AppInstallFile, AppJob } from "@intentic/sandbox-contract/schemas/native-apps";
 import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import { errorMessage } from "@intentic/base/errors";
+import { debPath, vendorOf } from "../../../bin/vendor-packages.mjs";
 import { AppRefusal } from "../source.js";
 import { installAppImage } from "./appimage.js";
-import type { CatalogApp } from "./linux-catalog.js";
+import { type CatalogApp, packageHere } from "./linux-catalog.js";
 import { SANDBOX_CHECKS } from "./checked.js";
-import { GPU_NOTE } from "./fits.js";
-import { fetchPackage, installPackage, removePackages } from "./install-work.js";
+import { archProblem, GPU_NOTE } from "./fits.js";
+import { fetchPackage, fetchVendor, installPackage, removePackages } from "./install-work.js";
 import { type JobContext, SOURCE } from "./jobs.js";
 import type { LinuxAppsCore } from "./linux-system.js";
 
-/* THE INSTALL PRESSES (2026-12-21): a catalog listing by its Debian package, or a .deb or an AppImage the owner put
+/* THE INSTALL PRESSES (2026-12-21): a catalog listing by its Debian package or its maker's own, or a .deb or an AppImage the owner put
    in the workspace. A package installed by name is declared in the environment once apt is done, as `environment
    install` declares one; one from a file is not, since a rebuild has no file to install it from. */
 
@@ -49,9 +51,17 @@ const aptJob = (core: LinuxAppsCore, fields: AptInstall): AppJob => {
         work: async (context) => {
             hadIt = (await core.system.packages([fields.packageName])).has(fields.packageName);
             if (!hadIt || !fields.declare) {
-                await fetchPackage(context, { target: fields.target, name: fields.name });
-                touched = true;
-                await installPackage(context, { target: fields.target, name: fields.name });
+                const vendor = fields.declare && vendorOf(fields.packageName) !== undefined;
+                const targets = vendor ? await fetchVendor(context, fields.packageName, fields.name) : [fields.target];
+                try {
+                    await fetchPackage(context, { targets, name: fields.name });
+                    touched = true;
+                    await installPackage(context, { targets, name: fields.name });
+                } finally {
+                    if (vendor) {
+                        await rm(debPath(fields.packageName), { force: true });
+                    }
+                }
             }
             context.check();
             const detail = await declared(core, fields, context);
@@ -71,7 +81,7 @@ const sandboxOnly = (place: string): void => {
     }
 };
 
-// The listing's Debian package, or refused with why it does not install here.
+// The listing's package, Debian's or its maker's, or refused with why it does not install here.
 const packageOf = (core: LinuxAppsCore, input: AppInstall): { readonly listing: CatalogApp; readonly name: string } => {
     sandboxOnly(input.place);
     if (input.build !== "linux") {
@@ -81,9 +91,13 @@ const packageOf = (core: LinuxAppsCore, input: AppInstall): { readonly listing: 
     if (listing === undefined) {
         throw new AppRefusal("unknown", `The Linux catalog has no app called "${input.listing}".`);
     }
-    const name = listing.packages.debian;
+    const name = packageHere(listing);
     if (name === undefined) {
-        throw new AppRefusal("invalid", `${listing.name} has no Debian package to install in this sandbox.`);
+        throw new AppRefusal("invalid", `${listing.name} has no Debian package to install in this sandbox, from Debian or from its maker.`);
+    }
+    const wrongArch = archProblem(listing, core.system.arch);
+    if (wrongArch !== undefined) {
+        throw new AppRefusal("refused", wrongArch);
     }
     if (listing.sandbox?.gpu === true && !core.system.gpu()) {
         throw new AppRefusal("refused", GPU_NOTE);
@@ -95,7 +109,7 @@ const packageOf = (core: LinuxAppsCore, input: AppInstall): { readonly listing: 
     return { listing, name };
 };
 
-/** Installs a listing's Debian package; a second press while it is under way answers the same job. */
+/** Installs a listing's package; a second press while it is under way answers the same job. */
 export const install = async (core: LinuxAppsCore, input: AppInstall): Promise<AppJob> => {
     const { listing, name } = packageOf(core, input);
     const under = core.jobs
@@ -117,7 +131,7 @@ export const installFile = async (core: LinuxAppsCore, input: AppInstallFile): P
         if (packageName === undefined) {
             throw new AppRefusal("invalid", `${input.path} is not a Debian package.`);
         }
-        const listing = core.catalog.find((entry) => entry.packages.debian === packageName || entry.sandbox?.desktop?.includes(packageName) === true);
+        const listing = core.catalog.find((entry) => packageHere(entry) === packageName || entry.sandbox?.desktop?.includes(packageName) === true);
         return aptJob(core, { name: listing?.name ?? packageName, listing, target: file, packageName, declare: false });
     }
     if (type === ".appimage") {
