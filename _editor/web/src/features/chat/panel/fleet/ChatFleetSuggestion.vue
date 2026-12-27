@@ -86,7 +86,7 @@ const view = computed(() => {
         return { kind: shown.kind, text: movedLine(now.here, nameOf(shown.runner)) };
     }
     if (shown.kind === `offer`) {
-        return { kind: shown.kind, machine: shown.machine, text: suggestLine(now.here, shown.machine.name) };
+        return { kind: shown.kind, machine: shown.machine, text: suggestLine(now.here) };
     }
     // Another machine has room but not for this draft: one short line says what keeps the draft here.
     const { elsewhere } = shown;

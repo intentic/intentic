@@ -1,6 +1,6 @@
 import type { MemoryReclaimResult } from "@intentic/sandbox-contract/schemas/metrics";
 import type { MachineHost, MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
-import { noRoomForThisLine, offersReclaim, reclaimWords, statusLine, staysLine } from "./fleetWords";
+import { movedLine, noRoomForThisLine, offersReclaim, reclaimWords, statusLine, staysLine, suggestLine } from "./fleetWords";
 
 const MB = 1024;
 // The reading that started this (2026-11-26): 31.4 GiB, Windows at 4.2 GB available, its 3.1 GB line kept back, the VM
@@ -32,9 +32,9 @@ const load = (over: Partial<MachineLoad> = {}): MachineLoad => ({
 
 // Whose memory is short decides whose figure is named: one the reader can check, never a figure of the other side's.
 it.each<[string, Partial<MachineLoad>, string[]]>([
-    [`the computer is`, { host: HOST }, [`rog is short of memory`, `4.2 GB available`, `16.6 GB (3.5 GB of it unused)`]],
-    [`the VM's stranded part rounds to nothing`, { host: { ...HOST, vmUnusedMb: 40 } }, [`WSL holds 16.6 GB.`]],
-    [`the agent read nothing of the VM`, { host: { ...HOST, vmMb: undefined, vmUnusedMb: undefined } }, [`Windows has 4.2 GB available.`]],
+    [`the computer is`, { host: HOST }, [`rog low on memory · 4.2 GB free`]],
+    [`the VM's stranded part stays in the hover`, { host: { ...HOST, vmUnusedMb: 40 } }, [`rog low on memory · 4.2 GB free`]],
+    [`the agent read nothing of the VM`, { host: { ...HOST, vmMb: undefined, vmUnusedMb: undefined } }, [`rog low on memory · 4.2 GB free`]],
     [`something else is shorter`, { host: HOST, strain: [`agents`, `memory`], agents: 8 }, [`8 agents running and Windows has only 4.2 GB`]],
     [`the sandbox's own budget is`, { host: { ...HOST, availableMb: 20 * MB, binding: false } }, [`this sandbox has only 1.1 GB`]],
     [`the host says nothing of its memory`, {}, [`only 1.1 GB of memory free`]],
@@ -47,6 +47,11 @@ it.each<[string, Partial<MachineLoad>, string[]]>([
     for (const part of said) {
         expect(statusLine(load(over))).toContain(part);
     }
+});
+
+it(`keeps the offer and automatic move to one short line`, () => {
+    expect(suggestLine(load({ host: HOST }))).toBe(`rog low on memory · 4.2 GB free`);
+    expect(movedLine(load({ host: HOST }), `omen`)).toBe(`Starting on omen · rog low on memory · 4.2 GB free`);
 });
 
 it.each([

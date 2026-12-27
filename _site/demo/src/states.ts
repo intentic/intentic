@@ -45,8 +45,8 @@ export const DEMO_STATES = {
     models: { key: `intentic.demo.models`, values: [`none`], what: `nothing connected that a chat could run on`, at: `mode.ts` },
     fleet: {
         key: `intentic.demo.fleet`,
-        values: [`blocked`],
-        what: `a busy computer, memory to reclaim, and another machine this model cannot use`,
+        values: [`blocked`, `offer`],
+        what: `a busy computer and memory to reclaim; offer also has another machine this model can use`,
         at: `daemon/machine/offload.handler.ts`,
     },
     attention: {

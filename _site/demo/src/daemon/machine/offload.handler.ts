@@ -23,7 +23,7 @@ const BUSY: FleetAdvice = {
     mode: `suggest`,
     here: {
         standing: `busy`,
-        strain: [`cpu`, `memory`],
+        strain: [`memory`, `cpu`],
         cpus: 16,
         load: 1.4,
         memoryFreeMb: 4_096,
@@ -64,7 +64,7 @@ const BUSY: FleetAdvice = {
     reclaim: true,
 };
 
-const fleet = (): FleetAdvice => (demoState(`fleet`) === `blocked` ? BUSY : FLEET);
+const fleet = (): FleetAdvice => (demoState(`fleet`) === undefined ? FLEET : BUSY);
 
 // The kinds a fresh sandbox sorts heavy work into, so "Where heavy work runs" draws its rows; nothing ever ran on a
 // runner in a recording, and sending a command to one needs a machine this demo does not have.

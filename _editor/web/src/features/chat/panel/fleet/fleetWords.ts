@@ -23,27 +23,10 @@ const gbOfBytes = (bytes: number): string => gb(bytes / MB);
 
 const memoryFree = (load: MachineLoad): string | undefined => (load.memoryFreeMb === undefined ? undefined : mb(load.memoryFreeMb));
 
-/* WHICH MEMORY IS SHORT, IN FIGURES THE OWNER CAN CHECK (2026-11-26). The free figure is the tighter of this sandbox's own
-   budget and the room its computer has above the line it keeps for itself, so on rog "only 1.9 GB of memory free" was
-   Windows' Available less a 3.1 GB line, while the sandbox had 10.5 GB and the WSL VM held 16.6 GB. Where the computer
-   says what it has (MachineHostSchema), the line names it: Windows' own Available as Task Manager shows it, and the VM's
-   share and its unused part where read; where the sandbox's own budget is what is short, it says "this sandbox". A host
-   that says nothing (a Linux host, an agent older than the reading) keeps the sentence it always had. */
-
-// Unused memory below this is rounding, not a finding: "(0 B of it unused)" would say nothing.
-const UNUSED_WORTH_MB = 100;
-
-// What Windows has and what WSL holds of it, as much as the reading says.
-const hostFigures = (host: MachineHost): string => {
-    const available = gb(host.availableMb);
-    if (host.vmMb === undefined) {
-        return t(`chat.fleetAdvice.hostFigures`, { available });
-    }
-    const vm = gb(host.vmMb);
-    return host.vmUnusedMb === undefined || host.vmUnusedMb < UNUSED_WORTH_MB
-        ? t(`chat.fleetAdvice.hostFiguresVm`, { available, vm })
-        : t(`chat.fleetAdvice.hostFiguresVmUnused`, { available, vm, unused: gb(host.vmUnusedMb) });
-};
+/* WHICH MEMORY IS SHORT, IN ONE GLANCE (2026-12-27). The strip names the computer and Windows' own Available, as Task
+   Manager shows it; the WSL, reserve and sandbox figures belong in its hover, not in a paragraph over the composer.
+   Where the sandbox's own budget is what is short, the line says "this sandbox". A host that says nothing (a Linux host,
+   an agent older than the reading) keeps the sentence it always had. */
 
 // The computer under this machine, when it is the strongest reason the machine is not calm: memory leads the strains and
 // the computer's room is what that memory came to.
@@ -119,19 +102,18 @@ const UNFIT = {
 // Why a new session could not start on a runner now, said where the runner is listed.
 export const unfitWords = (unfit: FleetUnfit): string => UNFIT[unfit]();
 
-// What the strip says of this machine while it is not calm, the same sentence above every draft: led by the computer
-// under it when that is what is short; one line, so a second strain is left to the generic sentence.
+// What the strip says of this machine while it is not calm, the same line above every draft: led by the computer under it
+// when that is what is short. Its destination button already says where this draft can go; do not repeat that in prose.
 export const statusLine = (here: MachineLoad): string => {
     const host = shortHost(here);
     if (host !== undefined) {
-        return t(`chat.fleetAdvice.statusHost`, { host: host.name, figures: hostFigures(host) });
+        return t(`chat.fleetAdvice.statusHost`, { host: host.name, available: gb(host.availableMb) });
     }
     const why = strainWords(here);
     return why === undefined ? t(`chat.fleetAdvice.statusPlain`) : t(`chat.fleetAdvice.status`, { why });
 };
 
-// The strip's sentence while this machine is busy and another has room for this draft, before anything moved.
-export const suggestLine = (here: MachineLoad, machine: string): string => `${statusLine(here)} ${t(`chat.fleetAdvice.roomForThis`, { machine })}`;
+export const suggestLine = (here: MachineLoad): string => statusLine(here);
 
 const SESSION_UNFIT_SHORT = {
     credentials: () => t(`chat.fleetAdvice.unfitCredentialsShort`),
@@ -151,7 +133,7 @@ export const staysLine = (machine: string, unfit: SessionUnfit): string =>
 export const movedLine = (here: MachineLoad, machine: string): string => {
     const host = shortHost(here);
     if (host !== undefined) {
-        return t(`chat.fleetAdvice.movedHost`, { host: host.name, figures: hostFigures(host), machine });
+        return t(`chat.fleetAdvice.movedHost`, { host: host.name, available: gb(host.availableMb), machine });
     }
     const why = strainWords(here);
     return why === undefined ? t(`chat.fleetAdvice.movedPlain`, { machine }) : t(`chat.fleetAdvice.moved`, { machine, why });
