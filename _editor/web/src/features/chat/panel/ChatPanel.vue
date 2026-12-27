@@ -375,7 +375,7 @@ watch(
             <ChatTabs v-else @select="setActive" @close="closeTabs" @open="openConversation" />
         </template>
 
-        <div class="relative flex min-h-0 min-w-0 flex-1 flex-col pt-(--window-band)">
+        <div class="chat-body relative flex min-h-0 min-w-0 flex-1 flex-col pt-(--window-band)">
             <!-- The run bar: drawn wherever a run drives the panes, not only where its diagram can show: docked, following a run
                  moved the panes silently, with no name for the cause and no way to stop it. -->
             <div v-if="trackedRun && !bar" class="flex shrink-0 items-center gap-2 border-b border-line px-2 py-1">
