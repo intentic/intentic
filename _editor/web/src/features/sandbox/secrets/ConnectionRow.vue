@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { basePx, type IconName, InlineRename, Row, toneFill } from "@intentic/ui";
+import { basePx, type IconName, InfoHint, InlineRename, Row, toneFill } from "@intentic/ui";
 import UsageMeter from "../../chat/session/UsageMeter.vue";
 import type { PlanHeadroom } from "../../../models/providers/usage/usageStatus";
 import { useT } from "@intentic/ui/i18n";
@@ -30,7 +30,8 @@ const {
     note?: string;
     // Whether `note` is a live wait, which earns it a spinner: the one moving thing in the row.
     noteBusy?: boolean;
-    // The half-sentence under the title: why it needs attention, or what it is waiting on.
+    // The half-sentence under the title: why it needs attention, or what it is waiting on. One line on a phone too; what does
+    // not fit there is drawn in `#why`, a card that opens on it.
     description?: string;
     tone?: `default` | `warning`;
     // Where a new name goes. Passing nothing is what makes a row unrenamable: only the sandbox's own credentials
@@ -46,6 +47,9 @@ const {
     // stand out; the status line stays legible, since it is what says why the row is dimmed.
     exhausted?: boolean;
 }>();
+
+// A pointer crosses the line on its way to the row's buttons: the card is for one that rests on it (Row.vue `#hint`).
+const WHY_REST_MS = 250;
 
 const DOT_TONE: Record<string, string> = {
     connected: `bg-success`,
@@ -99,7 +103,20 @@ const DOT_TONE: Record<string, string> = {
         </template>
         <!-- Starts where the name's text does (past the rename box's border and padding), so the two lines read as one block. -->
         <template v-if="description" #description>
+            <!-- The dotted line says the words answer, as a row's name does for its hint. A span inside a paragraph, so the card's
+                 trigger is set a line high rather than at its own padding. -->
+            <InfoHint v-if="$slots[`why`]" :label="description" :delay="WHY_REST_MS" wide class="max-w-full align-top *:min-w-0">
+                <template #trigger>
+                    <span
+                        class="min-w-0 truncate px-[calc(0.25rem+1px)] underline decoration-current/50 decoration-dotted underline-offset-2"
+                        :class="tone === `warning` ? `text-warning` : exhausted ? `text-subtle` : ``"
+                        >{{ description }}</span
+                    >
+                </template>
+                <slot name="why" />
+            </InfoHint>
             <span
+                v-else
                 class="truncate-hover block min-h-[1lh] px-[calc(0.25rem+1px)]"
                 :class="tone === `warning` ? `text-warning` : exhausted ? `text-subtle` : ``"
                 v-tooltip.overflow="description"

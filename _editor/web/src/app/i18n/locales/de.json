@@ -8815,39 +8815,70 @@
             "yours": "Eigene",
             "roles": "Rollen"
         },
+        "accountStatus": {
+            "servesAgain": "Übernimmt wieder Züge",
+            "signInAs": "Als {label} anmelden",
+            "connectAgain": "Erneut verbinden",
+            "since": "seit {when}",
+            "said": "Angegebener Grund",
+            "verify": {
+                "line": "Pausiert bis zur Google-Bestätigung",
+                "title": "Google möchte vom Kontoinhaber hören",
+                "you": "Sie",
+                "owner": "Der Inhaber",
+                "phone": "Telefonprüfung, falls verlangt",
+                "then": "Danach",
+                "comeBack": "Hierher zurückkehren"
+            },
+            "off": {
+                "line": "Aus durch Admin oder Tarif",
+                "title": "Neu verbinden hilft hier nicht",
+                "fixes": "Was hilft",
+                "admin": "Admin der Organisation",
+                "plan": "Ein Tarif, der es enthält"
+            },
+            "resting": {
+                "line": "Vorerst pausiert",
+                "lineUntil": "Pausiert bis {when}",
+                "title": "Es kommt von selbst zurück",
+                "lifts": "{provider} hebt es auf"
+            },
+            "setup": {
+                "line": "Google-Setup abschließen",
+                "title": "Die Einrichtung bei Google fehlt noch"
+            },
+            "signIn": {
+                "line": "Anmeldung ungültig",
+                "title": "Eine neue Anmeldung bringt es zurück"
+            }
+        },
         "aiAccountSection": {
             "account": "{managedLabel}-Konto",
             "addAnotherAccount": "Ein weiteres Konto hinzufügen",
-            "allowanceUsedUp": "Kontingent aufgebraucht.",
-            "allowanceUsedUpReopens": "Kontingent aufgebraucht, wieder frei {when}.",
-            "poolUsedUp": "{pool}-Kontingent aufgebraucht.",
-            "poolUsedUpReopens": "{pool}-Kontingent aufgebraucht, wieder frei {when}.",
+            "allowanceUsedUp": "Kontingent aufgebraucht",
+            "allowanceUsedUpReopens": "Aufgebraucht bis {when}",
+            "poolUsedUp": "{pool} aufgebraucht",
+            "poolUsedUpReopens": "{pool} aufgebraucht bis {when}",
             "cachedShare": "{tokens} aus dem Cache ({pct}%)",
             "chatgptSubscription": "ChatGPT-Abo",
             "connectedAgo": "verbunden {ago}",
             "connectionsUnavailable": "Verbindungen nicht verfügbar",
             "couldntReachAiAccounts": "Ihre KI-Konten waren nicht erreichbar.",
             "couldntListProviders": "Diese Sandbox konnte die Modelle, die sie ausführen kann, nicht auflisten.",
-            "geminiFinishSetup": "{reason}. Trennen Sie es, öffnen Sie antigravity.google.com mit diesem Konto, um die Einrichtung bei Google abzuschließen, und verbinden Sie es dann erneut.",
             "googleAccount": "Google-Konto",
             "kimiCodeSubscription": "Kimi-Code-Abo",
             "noTurnsYet": "Noch keine Züge auf diesem Konto.",
             "outdatedMissing": "Bis zur Aktualisierung können diese Konten nicht anzeigen, ob sie einen Zug übernehmen können: eine verlorene Anmeldung oder Lizenz oder ein aufgebrauchtes oder gesperrtes Kontingent erscheint als unbekannt.",
-            "restingFor": "Pausiert: {reason}.",
-            "restingUntil": "Pausiert bis {when}: {reason}.",
             "sandboxOfflineAccountsCant": "Ihre Sandbox ist offline: ihre Konten lassen sich von hier aus nicht lesen oder ändern.",
             "showMoreAccounts": "{collapsedCount} weitere Konten zeigen",
             "signedOutReconnectTo": "Abgemeldet, verbinden Sie neu, um es weiter zu nutzen.",
             "turnsInOut": "{count} Zug · {input} rein / {output} raus | {count} Züge · {input} rein / {output} raus",
             "underClaudeCode": "Grok unter Claude Code",
             "verify": "Bestätigen",
-            "verifyThisAccount": "Google verlangt, dass der Inhaber dieses Konto bestätigt, bevor es wieder Züge übernimmt: Drücken Sie „Bestätigen“, melden Sie sich als {label} an und schließen Sie die Schritte von Google ab (eventuell wird ein Telefon verlangt). Es kommt zurück in die Rotation, sobald Google es bestätigt; das wird geprüft, wenn Sie hierher zurückkehren.",
             "viaClaudeCode": "über Claude Code",
             "viaLoop": "über {loop}",
             "loopSignIn": "{loop}-Anmeldung",
             "accountViaLoop": "{managedLabel}-Konto über {loop}",
-            "offByAdmin": "Aus: Organisation oder Tarif haben {provider} abgeschaltet",
-            "offByAdminSince": "Aus: Organisation oder Tarif haben {provider} abgeschaltet · seit {when}",
             "connectedByYou": "Von dir verbunden",
             "connectedBy": "Verbunden von {email}"
         },

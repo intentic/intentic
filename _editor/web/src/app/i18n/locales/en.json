@@ -8815,39 +8815,70 @@
             "yours": "Yours",
             "roles": "Roles"
         },
+        "accountStatus": {
+            "servesAgain": "Takes turns again",
+            "signInAs": "Sign in as {label}",
+            "connectAgain": "Connect it again",
+            "since": "since {when}",
+            "said": "Reason given",
+            "verify": {
+                "line": "Paused until verified with Google",
+                "title": "Google wants to hear from this account's owner",
+                "you": "You",
+                "owner": "Its owner",
+                "phone": "Phone check, if asked",
+                "then": "Then",
+                "comeBack": "Come back here"
+            },
+            "off": {
+                "line": "Off by its admin or plan",
+                "title": "Reconnecting won't bring it back",
+                "fixes": "What does",
+                "admin": "Its organization's admin",
+                "plan": "A plan that includes it"
+            },
+            "resting": {
+                "line": "Resting for now",
+                "lineUntil": "Resting until {when}",
+                "title": "It comes back by itself",
+                "lifts": "{provider} lifts it"
+            },
+            "setup": {
+                "line": "Finish Google's setup",
+                "title": "This account never finished Google's setup"
+            },
+            "signIn": {
+                "line": "Sign-in stopped working",
+                "title": "A new sign-in brings it back"
+            }
+        },
         "aiAccountSection": {
             "account": "{managedLabel} account",
             "addAnotherAccount": "Add another account",
-            "allowanceUsedUp": "Allowance used up.",
-            "allowanceUsedUpReopens": "Allowance used up, reopens {when}.",
-            "poolUsedUp": "{pool} allowance used up.",
-            "poolUsedUpReopens": "{pool} allowance used up, reopens {when}.",
+            "allowanceUsedUp": "Allowance used up",
+            "allowanceUsedUpReopens": "Used up until {when}",
+            "poolUsedUp": "{pool} used up",
+            "poolUsedUpReopens": "{pool} used up until {when}",
             "cachedShare": "{tokens} cached ({pct}%)",
             "chatgptSubscription": "ChatGPT subscription",
             "connectedAgo": "connected {ago}",
             "connectionsUnavailable": "Connections unavailable",
             "couldntReachAiAccounts": "Couldn't reach your AI accounts.",
             "couldntListProviders": "This sandbox couldn't list the models it can run.",
-            "geminiFinishSetup": "{reason}. Disconnect it, open antigravity.google.com with that account to finish Google's setup, then connect it again.",
             "googleAccount": "Google account",
             "kimiCodeSubscription": "Kimi Code subscription",
             "noTurnsYet": "No turns on this account yet.",
             "outdatedMissing": "Until it updates, these accounts can't say whether they can take a turn: a lost sign-in or seat, or a spent or benched pool, shows as unknown.",
-            "restingFor": "Resting: {reason}.",
-            "restingUntil": "Resting until {when}: {reason}.",
             "sandboxOfflineAccountsCant": "Your sandbox is offline: its accounts can't be read or changed from here.",
             "showMoreAccounts": "Show {collapsedCount} more accounts",
             "signedOutReconnectTo": "Signed out, reconnect to keep using it.",
             "turnsInOut": "{count} turn · {input} in / {output} out | {count} turns · {input} in / {output} out",
             "underClaudeCode": "Grok under Claude Code",
             "verify": "Verify",
-            "verifyThisAccount": "Google wants its owner to confirm this account before it takes turns again: press Verify, sign in as {label} and finish Google's steps (it may ask for a phone). It rejoins the rotation once Google confirms it, checked when you come back here.",
             "viaClaudeCode": "via Claude Code",
             "viaLoop": "via {loop}",
             "loopSignIn": "{loop} sign-in",
             "accountViaLoop": "{managedLabel} account via {loop}",
-            "offByAdmin": "Off: its organization or plan turned off {provider}",
-            "offByAdminSince": "Off: its organization or plan turned off {provider} · since {when}",
             "connectedByYou": "Connected by you",
             "connectedBy": "Connected by {email}"
         },

@@ -7844,39 +7844,70 @@
             "yours": "Twoje",
             "roles": "Role"
         },
+        "accountStatus": {
+            "servesAgain": "Znów przyjmuje tury",
+            "signInAs": "Zaloguj się jako {label}",
+            "connectAgain": "Połącz ponownie",
+            "since": "od {when}",
+            "said": "Podany powód",
+            "verify": {
+                "line": "Wstrzymane do weryfikacji w Google",
+                "title": "Google czeka na właściciela konta",
+                "you": "Ty",
+                "owner": "Właściciel konta",
+                "phone": "Kontrola telefonem, jeśli poprosi",
+                "then": "Potem",
+                "comeBack": "Wróć tutaj"
+            },
+            "off": {
+                "line": "Wyłączone: admin lub plan",
+                "title": "Ponowne połączenie nie pomoże",
+                "fixes": "Co pomoże",
+                "admin": "Admin organizacji",
+                "plan": "Plan, który je obejmuje"
+            },
+            "resting": {
+                "line": "Na razie wstrzymane",
+                "lineUntil": "Wstrzymane do {when}",
+                "title": "Wróci samo",
+                "lifts": "{provider} je wznowi"
+            },
+            "setup": {
+                "line": "Dokończ konfigurację Google",
+                "title": "To konto nie ma dokończonej konfiguracji"
+            },
+            "signIn": {
+                "line": "Logowanie przestało działać",
+                "title": "Nowe logowanie je przywróci"
+            }
+        },
         "aiAccountSection": {
             "account": "Konto {managedLabel}",
             "addAnotherAccount": "Dodaj kolejne konto",
-            "allowanceUsedUp": "Limit wyczerpany.",
-            "allowanceUsedUpReopens": "Limit wyczerpany, odnawia się {when}.",
-            "poolUsedUp": "Limit {pool} wyczerpany.",
-            "poolUsedUpReopens": "Limit {pool} wyczerpany, odnawia się {when}.",
+            "allowanceUsedUp": "Limit wyczerpany",
+            "allowanceUsedUpReopens": "Wyczerpany do {when}",
+            "poolUsedUp": "{pool}: limit wyczerpany",
+            "poolUsedUpReopens": "{pool}: wyczerpany do {when}",
             "cachedShare": "{tokens} z cache ({pct}%)",
             "chatgptSubscription": "Subskrypcja ChatGPT",
             "connectedAgo": "połączone {ago}",
             "connectionsUnavailable": "Połączenia niedostępne",
             "couldntReachAiAccounts": "Nie udało się sięgnąć do Twoich kont AI.",
             "couldntListProviders": "Ten sandbox nie zdołał podać listy modeli, które może uruchomić.",
-            "geminiFinishSetup": "{reason}. Odłącz je, otwórz antigravity.google.com na tym koncie, żeby dokończyć konfigurację Google, a potem połącz je ponownie.",
             "googleAccount": "Konto Google",
             "kimiCodeSubscription": "Subskrypcja Kimi Code",
             "noTurnsYet": "To konto nie ma jeszcze żadnych tur.",
             "outdatedMissing": "Do czasu aktualizacji te konta nie pokażą, czy mogą przyjąć turę: utracone logowanie lub miejsce albo wyczerpana lub wstrzymana pula wyglądają jak nieznane.",
-            "restingFor": "Wstrzymane: {reason}.",
-            "restingUntil": "Wstrzymane do {when}: {reason}.",
             "sandboxOfflineAccountsCant": "Twój sandbox jest offline: jego kont nie da się stąd odczytać ani zmienić.",
             "showMoreAccounts": "Pokaż więcej kont ({collapsedCount})",
             "signedOutReconnectTo": "Wylogowane, połącz ponownie, żeby dalej z niego korzystać.",
             "turnsInOut": "{count} tura · {input} wejścia / {output} wyjścia | {count} tury · {input} wejścia / {output} wyjścia | {count} tur · {input} wejścia / {output} wyjścia",
             "underClaudeCode": "Grok w Claude Code",
             "verify": "Zweryfikuj",
-            "verifyThisAccount": "Google chce, żeby właściciel potwierdził to konto, zanim znów przyjmie tury: naciśnij Zweryfikuj, zaloguj się jako {label} i dokończ kroki Google (może poprosić o telefon). Konto wróci do rotacji, gdy Google je potwierdzi; sprawdzamy to, gdy tu wrócisz.",
             "viaClaudeCode": "przez Claude Code",
             "viaLoop": "przez {loop}",
             "loopSignIn": "logowanie do {loop}",
             "accountViaLoop": "konto {managedLabel} przez {loop}",
-            "offByAdmin": "Wyłączone: organizacja lub plan wyłączyły {provider}",
-            "offByAdminSince": "Wyłączone: organizacja lub plan wyłączyły {provider} · od {when}",
             "connectedByYou": "Podłączone przez Ciebie",
             "connectedBy": "Podłączone przez {email}"
         },

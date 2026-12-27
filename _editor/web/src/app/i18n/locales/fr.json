@@ -8815,39 +8815,70 @@
             "yours": "Les vôtres",
             "roles": "Rôles"
         },
+        "accountStatus": {
+            "servesAgain": "Reprend des tours",
+            "signInAs": "Se connecter en tant que {label}",
+            "connectAgain": "Le reconnecter",
+            "since": "depuis {when}",
+            "said": "Motif indiqué",
+            "verify": {
+                "line": "En pause jusqu'à vérification Google",
+                "title": "Google attend le titulaire du compte",
+                "you": "Vous",
+                "owner": "Son titulaire",
+                "phone": "Contrôle par téléphone, si demandé",
+                "then": "Ensuite",
+                "comeBack": "Revenez ici"
+            },
+            "off": {
+                "line": "Coupé par admin ou forfait",
+                "title": "Le reconnecter n'y change rien",
+                "fixes": "Ce qui le rétablit",
+                "admin": "L'admin de son organisation",
+                "plan": "Un forfait qui l'inclut"
+            },
+            "resting": {
+                "line": "En pause pour l'instant",
+                "lineUntil": "En pause jusqu'à {when}",
+                "title": "Il revient tout seul",
+                "lifts": "{provider} le rétablit"
+            },
+            "setup": {
+                "line": "Terminez l'accès Google",
+                "title": "La configuration de Google n'est pas terminée"
+            },
+            "signIn": {
+                "line": "La connexion ne marche plus",
+                "title": "Une nouvelle connexion le rétablit"
+            }
+        },
         "aiAccountSection": {
             "account": "Compte {managedLabel}",
             "addAnotherAccount": "Ajouter un autre compte",
-            "allowanceUsedUp": "Quota épuisé.",
-            "allowanceUsedUpReopens": "Quota épuisé, rouvre {when}.",
-            "poolUsedUp": "Quota {pool} épuisé.",
-            "poolUsedUpReopens": "Quota {pool} épuisé, rouvre {when}.",
+            "allowanceUsedUp": "Quota épuisé",
+            "allowanceUsedUpReopens": "Épuisé jusqu'à {when}",
+            "poolUsedUp": "{pool} : quota épuisé",
+            "poolUsedUpReopens": "{pool} : épuisé jusqu'à {when}",
             "cachedShare": "{tokens} en cache ({pct} %)",
             "chatgptSubscription": "Abonnement ChatGPT",
             "connectedAgo": "connecté {ago}",
             "connectionsUnavailable": "Connexions indisponibles",
             "couldntReachAiAccounts": "Impossible de joindre vos comptes d'IA.",
             "couldntListProviders": "Ce sandbox n'a pas pu lister les modèles qu'il peut exécuter.",
-            "geminiFinishSetup": "{reason}. Déconnectez-le, ouvrez antigravity.google.com avec ce compte pour terminer la configuration de Google, puis reconnectez-le.",
             "googleAccount": "Compte Google",
             "kimiCodeSubscription": "Abonnement Kimi Code",
             "noTurnsYet": "Aucun tour sur ce compte pour l'instant.",
             "outdatedMissing": "Tant qu'il n'est pas mis à jour, ces comptes ne peuvent pas dire s'ils peuvent prendre un tour : une connexion ou un siège perdu, ou un quota épuisé ou suspendu, apparaît comme inconnu.",
-            "restingFor": "En pause : {reason}.",
-            "restingUntil": "En pause jusqu'à {when} : {reason}.",
             "sandboxOfflineAccountsCant": "Votre sandbox est hors ligne : ses comptes ne peuvent être ni lus ni modifiés d'ici.",
             "showMoreAccounts": "Afficher {collapsedCount} comptes de plus",
             "signedOutReconnectTo": "Déconnecté, reconnectez-vous pour continuer à l'utiliser.",
             "turnsInOut": "{count} tour · {input} en entrée / {output} en sortie | {count} tours · {input} en entrée / {output} en sortie",
             "underClaudeCode": "Grok sous Claude Code",
             "verify": "Vérifier",
-            "verifyThisAccount": "Google demande à son titulaire de confirmer ce compte avant qu'il ne reprenne des tours : appuyez sur Vérifier, connectez-vous en tant que {label} et terminez les étapes de Google (un téléphone peut être demandé). Il revient dans la rotation dès que Google le confirme ; la vérification a lieu à votre retour ici.",
             "viaClaudeCode": "via Claude Code",
             "viaLoop": "via {loop}",
             "loopSignIn": "connexion {loop}",
             "accountViaLoop": "compte {managedLabel} via {loop}",
-            "offByAdmin": "Désactivé : son organisation ou son forfait a coupé {provider}",
-            "offByAdminSince": "Désactivé : son organisation ou son forfait a coupé {provider} · depuis {when}",
             "connectedByYou": "Connecté par vous",
             "connectedBy": "Connecté par {email}"
         },

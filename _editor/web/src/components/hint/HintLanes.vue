@@ -1,5 +1,6 @@
 <!-- A setting's hover card where the setting comes to one thing leading to another: a lane per case, each a run of boxes read
-     left to right (or the things it covers, side by side). A setting that draws as something else (a level, a line said aloud) has a card of its own. -->
+     left to right (or the things it covers, side by side). The slot is for what the drawing is about (the words that led to
+     it), under the figure. A setting that draws as something else (a level, a line said aloud) has a card of its own. -->
 <script setup lang="ts">
 import { Icon } from "@intentic/ui";
 import { ARROW, BOX, BOX_FADED, BOX_GOOD, FIGURE, LANE } from "../explainerAtoms";
@@ -27,5 +28,6 @@ const TONES = { good: BOX_GOOD, faded: BOX_FADED } as const;
                 </div>
             </div>
         </figure>
+        <slot />
     </HintCard>
 </template>

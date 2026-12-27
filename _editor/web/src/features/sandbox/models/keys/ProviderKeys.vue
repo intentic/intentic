@@ -11,6 +11,8 @@ import { useCapabilities } from "../../../../models/capabilities/useCapabilities
 import { refreshConnections } from "../../../../models/conversations/accounts/useChat-accounts";
 import { keysBeside } from "../../../../models/providers/providerCatalog";
 import ConnectionRow from "../../secrets/ConnectionRow.vue";
+import { fitsLine } from "../status/accountStatus";
+import ProviderSaid from "../status/ProviderSaid.vue";
 import ApiKeyOption from "./ApiKeyOption.vue";
 import FoundKeyRows from "./FoundKeyRows.vue";
 import { isProviderTile } from "../providerGrid";
@@ -96,6 +98,9 @@ const renameKey = (capability: string) => async (typed: string): Promise<void> =
         :rename="mayRename ? renameKey(row.capability) : undefined"
         :rename-from="row.name"
     >
+        <template v-if="row.description !== undefined && !fitsLine(row.description)" #why>
+            <ProviderSaid :provider="provider" :words="row.description" />
+        </template>
         <template #control>
             <Button
                 v-if="mayRemove"

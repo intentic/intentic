@@ -71,8 +71,8 @@ export const identityNote = (
     return ambiguous.has(account.label) ? t(`sandbox.aiAccountSection.connectedAgo`, { ago: timeAgo(account.connectedAt, { now, days: true }) }) : undefined;
 };
 
-// Why a dimmed row is dimmed: a spent allowance and when it reopens, or a bench that lifts by itself and when.
-export const waitingLine = (state: AccountState): string | undefined => {
+// Why a dimmed row is dimmed: a spent allowance, and when it reopens.
+export const spentLine = (state: AccountState): string | undefined => {
     if (state.kind === `spent`) {
         // A pool one model meters apart is named, so a spent slice never reads as the whole account spent.
         const { pool, reopensAt } = state;
@@ -84,13 +84,6 @@ export const waitingLine = (state: AccountState): string | undefined => {
         return reopensAt === undefined
             ? t(`sandbox.aiAccountSection.allowanceUsedUp`)
             : t(`sandbox.aiAccountSection.allowanceUsedUpReopens`, { when: formatReset(reopensAt) });
-    }
-    if (state.kind === `blocked` && state.fix === `wait`) {
-        // The sentence's own stop is the template's to put, so a provider's full stop never doubles it.
-        const reason = state.reason.replace(/[.!\s]+$/, ``);
-        return state.until === undefined
-            ? t(`sandbox.aiAccountSection.restingFor`, { reason })
-            : t(`sandbox.aiAccountSection.restingUntil`, { reason, when: formatReset(state.until) });
     }
     return undefined;
 };

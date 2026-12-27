@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { providerHas, providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
+import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
@@ -42,7 +42,8 @@ import ConnectLanded from "./ConnectLanded.vue";
 import ConnectPreflight from "./ConnectPreflight.vue";
 import HeightGlide from "./HeightGlide.vue";
 import type { LandedCard } from "./providerGrid";
-import { accountOffLine } from "./accountOff";
+import { type AccountStatus, accountStatus } from "./status/accountStatus";
+import AccountWhyCard from "./status/AccountWhyCard.vue";
 import { useAccountVerification } from "./useAccountVerification";
 import {
     type AccountReader,
@@ -53,7 +54,6 @@ import {
     mayChangeAccount,
     rowNote,
     usageLine,
-    waitingLine,
 } from "./accountRows";
 
 // ONE PROVIDER, opened from its tile in Sandbox ▸ Models' grid: everything about it in one card. Its accounts (who each
@@ -228,27 +228,6 @@ const rowsOf = <T,>(accounts: readonly T[], factsOf: (account: T) => AccountFact
     return [...attention, ...active, ...spent];
 };
 
-// The status line under the name, one judgement for both mechanisms: what waiting will fix, or what a person has to do
-// before it serves again. A Google account with no project needs Google's own onboarding, so that one names the door. An
-// account its organization or plan turned off says so first, and since when (accountOff.ts).
-const stateLine = (state: AccountState, account: { readonly id: string; readonly label: string }, signedOut: boolean): string | undefined => {
-    if (state.kind !== `blocked` || state.fix === `wait`) {
-        return waitingLine(state);
-    }
-    if (state.fix === `verify`) {
-        return t(`sandbox.aiAccountSection.verifyThisAccount`, { label: account.label });
-    }
-    if (state.fix === `admin`) {
-        return accountOffLine(provider, providerLabel(provider), account.id, state.reason);
-    }
-    if (signedOut) {
-        return t(`sandbox.aiAccountSection.signedOutReconnectTo`);
-    }
-    return providerHas(provider, `needsProject`) && state.fix === `reconnect`
-        ? t(`sandbox.aiAccountSection.geminiFinishSetup`, { reason: state.reason })
-        : state.reason;
-};
-
 // The row's dot by who can fix it: the person here (`reauth`), or somebody this sandbox cannot reach (`blocked`).
 const connectionState = (state: AccountState): `connected` | `reauth` | `blocked` =>
     state.kind !== `blocked` || state.fix === `wait` ? `connected` : state.fix === `admin` ? `blocked` : `reauth`;
@@ -261,7 +240,8 @@ interface AccountView {
     readonly key: string;
     readonly title: string;
     readonly note: string | undefined;
-    readonly description: string | undefined;
+    // Its status in one line, and the card behind it (status/accountStatus.ts).
+    readonly status: AccountStatus | undefined;
     readonly state: AccountState;
     readonly headroom: AccountHeadroom | undefined;
     readonly exhausted: boolean;
@@ -299,6 +279,7 @@ const nativeView = ({ account, headroom, exhausted, state }: AccountRow<OauthAcc
     const connector = connectorNote(account.connectedBy, reader.value.email);
     const target = accountTarget(provider, account.id);
     const onHub = target === undefined ? undefined : hub.rowOf(target);
+    const presses = nativePresses(account, state);
     const note = [
         reader.value.full ? undefined : connector,
         loopNote(account),
@@ -310,13 +291,20 @@ const nativeView = ({ account, headroom, exhausted, state }: AccountRow<OauthAcc
         key: account.id,
         title: account.label,
         note: rowNote(note),
-        description: stateLine(state, account, account.needsReauth === true && account.detail === undefined),
+        status: accountStatus({
+            provider,
+            name: providerLabel(provider),
+            state,
+            account,
+            signedOut: account.needsReauth === true && account.detail === undefined,
+            presses: { verify: presses.verify !== undefined, reconnect: presses.reconnect },
+        }),
         state,
         headroom,
         exhausted,
         // Per-account spend, in the meter's card rather than on the row; withheld entirely until usage has loaded.
         activity: needsReconnect(state) || !usageLoaded.value ? undefined : usageLine(accountUsage.value[account.id]),
-        ...nativePresses(account, state),
+        ...presses,
         variant: doorOf(account)?.door,
         busy: account.id,
         save: target === undefined || onHub === undefined || onHub.saveTo.length === 0 ? undefined : { target, machines: onHub.saveTo },
@@ -334,7 +322,14 @@ const routedViews = computed<readonly AccountView[]>(() =>
         key: `${provider}:${account.name}`,
         title: account.label,
         note: hasNative.value ? t(`sandbox.aiAccountSection.viaClaudeCode`) : undefined,
-        description: stateLine(state, { id: account.name, label: account.label }, false),
+        status: accountStatus({
+            provider,
+            name: providerLabel(provider),
+            state,
+            account: { id: account.name, label: account.label },
+            signedOut: false,
+            presses: { verify: routedChanges.value && verifyUrl(state) !== undefined, reconnect: false },
+        }),
         state,
         headroom,
         exhausted,
@@ -485,12 +480,13 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
             :tone="row.state.kind === `blocked` && row.state.fix !== `wait` ? `warning` : `default`"
             :note="row.note"
             :note-busy="row.noteBusy"
-            :description="row.description"
+            :description="row.status?.line"
             :activity="row.activity"
             :rename="row.rename"
             :headroom="row.headroom"
             :exhausted="row.exhausted"
         >
+            <template v-if="row.status?.why" #why><AccountWhyCard :provider="provider" :why="row.status.why" /></template>
             <template #control>
                 <!-- The fix is the account owner's, on the provider's page: the one action this row wants. -->
                 <Button
