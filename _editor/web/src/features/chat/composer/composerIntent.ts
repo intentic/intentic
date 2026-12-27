@@ -191,7 +191,7 @@ const PLACEHOLDER: Record<SendIntent, (words: ComposerWords) => string> = {
     queue: (words) => (words.plain === true ? t(`chat.composerIntent.plain.placeholderQueue`) : t(`chat.composerIntent.placeholderQueue`)),
 };
 
-// The Send button's hover: a label, or a small card where the press has a fact or a consequence worth a glance.
+// The Send button's hover: nothing for an ordinary send, a label, or a small card where the press has a fact or a consequence worth a glance.
 const SEND_HINT: Record<SendIntent, (words: ComposerWords) => TooltipValue> = {
     place: (words) => ({ title: t(`chat.composerIntent.hintPlace`, { provider: words.provider }), note: t(`chat.composerIntent.noReply`) }),
     // Names the cost, a count only where more than the edited prompt itself goes. A booked edit (a picked time, or a spent
@@ -227,7 +227,7 @@ const SEND_HINT: Record<SendIntent, (words: ComposerWords) => TooltipValue> = {
     idle: (words) =>
         words.heldGoesToo === true
             ? { title: t(`chat.composerIntent.hintIdle`), note: t(`chat.composerIntent.hintIdleScheduled`) }
-            : t(`chat.composerIntent.hintIdle`),
+            : undefined,
     // Says whether Send reaches the running turn or waits, so identical buttons don't mean different things.
     parked: () => ({ title: t(`chat.composerIntent.queue`), note: t(`chat.composerIntent.hintParked`) }),
     steer: (words) => (words.plain === true ? t(`chat.composerIntent.plain.hintSteer`) : t(`chat.composerIntent.hintSteer`)),

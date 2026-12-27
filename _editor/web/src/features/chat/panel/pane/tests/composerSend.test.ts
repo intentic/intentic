@@ -388,7 +388,7 @@ it.each([
     send.submit();
     expect(went()).toEqual({});
     chat.draft.value = `and the docs`;
-    expect(send.sendHint.value).toEqual(goesToo ? { title: `Send`, note: `What is scheduled in this chat goes now too.` } : `Send`);
+    expect(send.sendHint.value).toEqual(goesToo ? { title: `Send`, note: `What is scheduled in this chat goes now too.` } : undefined);
 });
 
 it(`continues a stopped turn when nothing is typed, leaving the recall ring alone`, () => {
@@ -549,7 +549,7 @@ describe(`availability through the real selection`, () => {
             chat.selection.apply({ kind: `selectModel`, pick: { provider: `codex`, value: `gpt-5.5` } });
             chat.draft.value = `explain this repo`;
             expect(send.canSend.value).toBe(true);
-            expect(send.sendHint.value).toBe(`Send`);
+            expect(send.sendHint.value).toBeUndefined();
             send.submit();
             expect(went()).toEqual({ say: [[`explain this repo`, [], undefined]] });
 
@@ -618,7 +618,7 @@ describe(`while the sandbox is away`, () => {
         sandboxIs(`away`);
         chat.draft.value = `ship it`;
         chat.attachments.value = [CHIP];
-        expect([send.canSend.value, send.sendHint.value]).toEqual([true, expect.objectContaining({ note: `Goes when the sandbox answers` })]);
+        expect([send.canSend.value, send.sendHint.value]).toEqual([true, `Goes when the sandbox answers`]);
         send.submit();
         expect([went(), ...box()]).toEqual([{ say: [[`ship it`, [SENT_CHIP], undefined]] }, ``, []]);
 

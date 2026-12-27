@@ -73,18 +73,15 @@ watch([provider, model], () => {
 });
 onBeforeUnmount(() => clearTimeout(hiding));
 
-// Down to its logo, cut short by its width cap, or shortened (shortModelLabel), the pill names its model in full under the
-// pointer, as any glyph press names itself: which model answers is otherwise one press away. Read when the pointer
-// arrives, since the name hides or cuts by the composer's width, not by a prop.
+// Down to its logo or cut short by its width cap, the pill names its model in full under the pointer, as any glyph
+// press names itself. Read when the pointer arrives, since the name hides or cuts by the composer's width, not by a prop.
 const nameEl = ref<HTMLElement>();
 const nameCut = ref(false);
 const measureName = (): void => {
     const name = nameEl.value;
     nameCut.value = name !== undefined && (name.getClientRects().length === 0 || name.scrollWidth > name.clientWidth);
 };
-const nameHint = computed(() =>
-    !reading.value.unset && (nameCut.value || shortModelLabel(modelLabelText.value) !== modelLabelText.value) ? { title: modelLabelText.value } : undefined,
-);
+const nameHint = computed(() => (!reading.value.unset && nameCut.value ? { title: modelLabelText.value } : undefined));
 
 // The button itself: see the note above on why the anchor has to be this element and not a stand-in.
 const el = ref<HTMLButtonElement>();
