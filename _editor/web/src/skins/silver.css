@@ -495,8 +495,8 @@
     --sheet-corner: 14px;
 }
 [data-skin="silver"][data-mode="dark"] .agents-board {
-    --sheet-well: rgb(10 10 12 / 0.56);
-    --sheet-lip: 0 1px 0 rgb(255 255 255 / 0.11);
+    --sheet-well: rgb(10 10 12 / 0.34);
+    --sheet-lip: 0 1px 0 rgb(255 255 255 / 0.06);
 }
 [data-skin="silver"][data-wallpaper] .agents-board {
     --sheet-frost: var(--silver-frost);
