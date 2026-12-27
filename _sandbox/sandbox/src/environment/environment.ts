@@ -419,7 +419,7 @@ export const removeFromEnvironment = async (services: Services, block: string): 
 
 // A block's name as its draft file names it, which is how drafts, approvals and settled records are matched: a block
 // approved before approvals were named by their file keeps its raw spelling ("ImageMagick").
-const fileNamed = (name: string): string => {
+export const fileNamed = (name: string): string => {
     const file = draftFileName(name);
     return file === undefined ? name : draftTool(file);
 };

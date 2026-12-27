@@ -18,6 +18,14 @@ test "one that says nothing of it, or cannot be read, has somebody asked" {
     }
 }
 
+test "whoever signs in first gets a sandbox, unless the stick says no or brings an organisation's" {
+    assert gives_own_sandbox("enroll.json", "{\"sandbox\":\"https://x\",\"key\":\"isk_x\"}")
+    assert gives_own_sandbox("", "{\"wifi\":{\"ssid\":\"Home\"}}")
+    assert !gives_own_sandbox("", "{\"ownSandbox\":false}")
+    assert !gives_own_sandbox("enroll.json", "{\"sandbox\":\"https://x\",\"key\":\"isk_x\",\"ownSandbox\":false}")
+    assert !gives_own_sandbox("organisation.json", "{\"platform\":\"https://api\",\"key\":\"iok_x\"}")
+}
+
 test "without anybody there only the machine's one disk is erased, and never one with this system on it" {
     assert only_disk([disk("/dev/nvme0n1", ["Basic data partition"])]) == .Some("/dev/nvme0n1")
     assert only_disk([disk("/dev/nvme0n1", []), disk("/dev/nvme1n1", [])]) is .None

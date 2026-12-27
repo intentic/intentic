@@ -2,6 +2,7 @@ import { AUTH_STATE_FILES } from "@intentic/sandbox-contract/state/auth-state";
 import { stateFileFor } from "@intentic/sandbox-contract/state/state-portability";
 import { stateDocuments } from "../bootstrap/state-registry.js";
 import { BROKER_KEY_FILE } from "../capabilities/broker/broker-slice.js";
+import { COPIES_KEY_FILE } from "../copies/copies-slice.js";
 import { SSH_KEYS_DIR } from "../capabilities/ssh-key-store.js";
 import { ORG_POLICY_FILE } from "../org/org-policy.js";
 import { RELEASED_VALUES_FILE } from "../secrets/device/keyring-stores.js";
@@ -43,7 +44,7 @@ const builtPaths = async (): Promise<Built[]> => {
     for (const spec of stateDocuments().filter((candidate) => candidate.root === "auth")) {
         found.push({ path: spec.directory ? `${spec.path}/` : spec.path, source: "bootstrap/state-registry.ts", file: !spec.directory });
     }
-    for (const name of [BROKER_KEY_FILE, ORG_POLICY_FILE, RELEASED_VALUES_FILE]) {
+    for (const name of [BROKER_KEY_FILE, COPIES_KEY_FILE, ORG_POLICY_FILE, RELEASED_VALUES_FILE]) {
         found.push({ path: name, source: "a named constant", file: true });
     }
     found.push({ path: `${SSH_KEYS_DIR}/`, source: "capabilities/ssh-key-store.ts", file: false });

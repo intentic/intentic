@@ -286,6 +286,35 @@ enum OsCommand {
     /// The encrypted disk's recovery key, which opens it without this machine
     #[command(subcommand)]
     Recovery(OsRecoveryCommand),
+    /// The sandbox this machine came with, which the first person to sign in at it owns. The desktop app calls these;
+    /// to have none, "ownSandbox": false in /etc/intentic/os.json, or on the install stick
+    #[command(subcommand)]
+    OwnSandbox(OsOwnSandboxCommand),
+}
+
+#[derive(Subcommand)]
+enum OsOwnSandboxCommand {
+    /// Whether one is still to come, and whose it is:
+    /// {"wanted","computer":{"request","name"},"of":{"account","sandbox","slug","settled"}}
+    Status {
+        /// One line of JSON; every human line goes to stderr
+        #[arg(long)]
+        json: bool,
+    },
+    /// Give it to this person, before its container is made: its windows act as the owner's own apps and it runs on this
+    /// machine's own kernel
+    Claim {
+        /// The sandbox
+        slug: String,
+        /// Its id at the platform
+        #[arg(long)]
+        sandbox: String,
+        /// Who signed in, told apart from anybody else
+        #[arg(long)]
+        account: String,
+    },
+    /// Say that it was set up or removed: this machine sets up no other
+    Settle,
 }
 
 #[derive(Subcommand)]
@@ -2545,6 +2574,20 @@ fn run_os(command: OsCommand) -> util::Result<()> {
         },
         OsCommand::Recovery(OsRecoveryCommand::Show { json }) => os::recovery::show(json),
         OsCommand::Trust { slug, off } => os::policy::trust(&slug, !off),
+        #[cfg(target_os = "linux")]
+        OsCommand::OwnSandbox(command) => match command {
+            OsOwnSandboxCommand::Status { json } => os::own_sandbox::status(json),
+            OsOwnSandboxCommand::Claim {
+                slug,
+                sandbox,
+                account,
+            } => os::own_sandbox::claim(&slug, &sandbox, &account),
+            OsOwnSandboxCommand::Settle => os::own_sandbox::settle(),
+        },
+        #[cfg(not(target_os = "linux"))]
+        OsCommand::OwnSandbox(_) => Err(util::Fail(
+            "A machine's own sandbox requires Intentic OS on Linux.".to_string(),
+        )),
     }
 }
 
@@ -3606,6 +3649,19 @@ mod tests {
             os(&["recovery", "show", "--json"]),
             OsCommand::Recovery(OsRecoveryCommand::Show { json: true })
         ));
+        assert!(matches!(
+            os(&["own-sandbox", "status", "--json"]),
+            OsCommand::OwnSandbox(OsOwnSandboxCommand::Status { json: true })
+        ));
+        assert!(matches!(
+            os(&["own-sandbox", "claim", "box", "--sandbox", "s1", "--account", "ann"]),
+            OsCommand::OwnSandbox(OsOwnSandboxCommand::Claim { slug, sandbox, account })
+                if slug == "box" && sandbox == "s1" && account == "ann"
+        ));
+        assert!(matches!(
+            os(&["own-sandbox", "settle"]),
+            OsCommand::OwnSandbox(OsOwnSandboxCommand::Settle)
+        ));
         for refused in [
             // A password on the command line is not a flag ic has.
             &[
@@ -3617,6 +3673,7 @@ mod tests {
                 "--password",
                 "hunter2",
             ][..],
+            &["os", "own-sandbox", "claim", "box"],
             &["os", "network", "wifi", "connect"],
             &["os", "network", "wifi"],
             &["os", "sound", "set", "--volume", "101"],

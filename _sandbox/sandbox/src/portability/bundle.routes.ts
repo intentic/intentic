@@ -1,10 +1,10 @@
 import { bundlesContract } from "@intentic/sandbox-contract/contracts/bundles.contract";
 import { implement, ORPCError } from "@orpc/server";
-import { ensureMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { ExportBusyError, isReadyExport, listExports, openExport, removeExport, startExport } from "./exports.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
+import { ensureTakingOut } from "./taking-out.js";
 
 // Environment bundle: this sandbox's two volumes packed for a move, and the restore that unpacks one. The arbitrary-size
 // streams on both ends are raw Hono; owner-only, since export reads every credential and restore overwrites the workspace. An export is an artifact, not a response: it lands in a directory and survives the tab that asked for it.
@@ -13,13 +13,13 @@ export const createBundlesRoutes = (services: Services) => {
     const i = implement(bundlesContract).$context<OrpcContext>();
     return {
         list: i.list.handler(async ({ context }) => {
-            await ensureMaintainer(services, context.headers);
+            await ensureTakingOut(services, context.headers);
             return { exports: await listExports(services.config.historyRoot) };
         }),
         // `?secrets=1` changes the bytes, not the framing; the bundle records what it was made with and the restore report
         // explains the cost. Default off, so the safe bundle is the one you can hand to somebody else.
         start: i.start.handler(async ({ input, context }) => {
-            await ensureMaintainer(services, context.headers);
+            await ensureTakingOut(services, context.headers);
             try {
                 return { name: await startExport(services, { secrets: input.query.secrets === "1", now: Date.now() }) };
             } catch (error) {
@@ -30,7 +30,7 @@ export const createBundlesRoutes = (services: Services) => {
             }
         }),
         remove: i.remove.handler(async ({ input, context }) => {
-            await ensureMaintainer(services, context.headers);
+            await ensureTakingOut(services, context.headers);
             if (!(await removeExport(services.config.historyRoot, input.query.name))) {
                 throw new ORPCError("NOT_FOUND", { message: "no such export" });
             }
@@ -40,7 +40,7 @@ export const createBundlesRoutes = (services: Services) => {
         // workspace media). Namespaced `bundle:` so it can't be replayed against another kind of ticket. Carries who minted
         // it, so signing out everywhere or removing that person drops it too (media-tickets.ts).
         ticket: i.ticket.handler(async ({ input: { query }, context }) => {
-            await ensureMaintainer(services, context.headers);
+            await ensureTakingOut(services, context.headers);
             if (!(await isReadyExport(services.config.historyRoot, query.name))) {
                 throw new ORPCError("NOT_FOUND", { message: "no such export" });
             }

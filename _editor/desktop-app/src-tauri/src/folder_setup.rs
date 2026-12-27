@@ -524,7 +524,7 @@ const PAUSED: &str = "paused";
 pub const OPENING: &str = "opening";
 /// The phase from which the sandbox answers end to end (ic's `verifying` passed), so its workspace's page can be put
 /// up while this computer is connected to it and the folder's copy goes in.
-const WARM_FROM: &str = "connecting-machine";
+pub(crate) const WARM_FROM: &str = "connecting-machine";
 
 /// Whether a folder whose copy is in still waits for the workspace's page: only while that page was put up for its
 /// sandbox, has not said it shows it, and [`crate::windows::warmth::WARM_FOR`] has not passed since the sandbox was made. Pure.

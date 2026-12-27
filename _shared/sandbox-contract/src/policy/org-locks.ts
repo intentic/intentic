@@ -1,5 +1,6 @@
 import type { NeedKind } from "../schemas/needs.js";
 import { ORG_SECTIONS, orgAdministers, type OrgPolicy, type OrgSection, orgSectionMode } from "../schemas/organisation.js";
+import type { CopyItemKind } from "../schemas/sandbox-copies.js";
 
 // WHICH DAEMON ROUTES AN ORGANISATION'S LOCK COVERS, and the refusal the daemon's middleware hands a request to one of
 // them. Named route by route rather than by contract group: a group mixes the
@@ -216,6 +217,27 @@ export const ORG_NEED_SECTIONS: Readonly<Partial<Record<NeedKind, OrgSection>>> 
 export const orgNeedRefusal = (policy: OrgPolicy | undefined, kind: NeedKind): OrgLockRefusal | undefined => {
     const section = ORG_NEED_SECTIONS[kind];
     return section === undefined ? undefined : orgSectionRefusal(policy, section);
+};
+
+// What copying an item from another sandbox changes here, by its kind (schemas/sandbox-copies.ts). A kind not named is
+// content (files, repositories, conversations), which no section holds. Copying is one route for every kind, so it is
+// held here item by item rather than in ORG_SECTION_ROUTES, and the organisation's admins pass as they do there.
+export const ORG_COPY_SECTIONS: Readonly<Partial<Record<CopyItemKind, OrgSection>>> = {
+    app: "environment",
+    environment: "environment",
+    "ai-account": "models",
+    connection: "secrets",
+    secret: "secrets",
+    instructions: "agent",
+    settings: "agent",
+    skill: "agent",
+    role: "personas",
+    extension: "extensions",
+};
+
+export const orgCopyRefusal = (policy: OrgPolicy | undefined, kind: CopyItemKind, email: string | undefined): OrgLockRefusal | undefined => {
+    const section = ORG_COPY_SECTIONS[kind];
+    return section === undefined || orgAdministers(policy, email) ? undefined : orgSectionRefusal(policy, section);
 };
 
 // A write refused because it would undo an organisation's pinned settings (schemas/organisation.ts `preset`): the

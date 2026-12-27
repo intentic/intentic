@@ -23,6 +23,8 @@ export const repoGitDir = (historyRoot: string, name: string): string => join(hi
 
 // Secret/junk patterns every scope excludes; uncheckpointed, appended after the carve-outs, so they always win.
 const COMMON_PRIVATE_FILES = new Set([".secrets.json", "claude.json"]);
+/** Whether a file of this name holds keys by its name alone, wherever it lies: what no snapshot takes. */
+export const isPrivateFileName = (name: string): boolean => (name.startsWith(".env") && name !== ".env.example") || COMMON_PRIVATE_FILES.has(name);
 // Written without the trailing slash: a directory-only rule does not match a SYMLINK of that name, and an agent's
 // worktree mirrors these dirs in as symlinks. It also matches rootPathIsExcluded below, which has always gone by name.
 export const COMMON_EXCLUDES = [".env*", "!.env.example", ...COMMON_PRIVATE_FILES, ...IGNORED_DIRS];
@@ -46,9 +48,7 @@ export const rootPathIsExcluded = (path: string, repoIds: readonly string[]): bo
     if (segments[0] === STATE_DIR && !isVersionedStatePath(path)) {
         return true;
     }
-    return segments.some(
-        (segment) => IGNORED_DIRS.has(segment) || (segment.startsWith(".env") && segment !== ".env.example") || COMMON_PRIVATE_FILES.has(segment),
-    );
+    return segments.some((segment) => IGNORED_DIRS.has(segment) || isPrivateFileName(segment));
 };
 // Root scope also excludes every discovered repo dir, /.intentic/ (daemon-internal state), /refs/ (reference shelf) and
 // /public/conversations/ (the pages Share published before 1.470.0, share-links/share-old-pages.ts, beside the page

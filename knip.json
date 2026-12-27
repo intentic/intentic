@@ -156,6 +156,8 @@
                 "src/runtimes/cursor/cursor-agent-runtime.ts",
                 "{src,bench}/**/*.test.{ts,mts,mjs}",
                 "src/fences/*.ts",
+                // Started by path, as a process of its own, by the copy tier (_tools/e2e/copies/copies-boot.ts).
+                "src/copies/two-daemons.testing.ts",
                 // Generators run by hand, and hooks Claude Code runs by path.
                 "claude-policy/plugins/*/hooks/*.mjs",
                 "bin/*.mjs",
@@ -388,6 +390,7 @@
                 "accessibility/*.mts",
                 "local-face/*.ts",
                 "compat/compat-boot.ts",
+                "copies/copies-boot.ts",
                 "window-sync/fixture.js",
                 // The window-sync page is served by its own vite config from _editor/web, which no import reaches.
                 "window-sync/vite.config.ts",

@@ -188,8 +188,16 @@ test "drives and recovery parse as their callers spell them" {
             ),
             ("drives eject /dev/sdb1", .Drives(.Eject { device: "/dev/sdb1" })),
             ("recovery show --json", .Recovery(.Show { json: true })),
+            ("own-sandbox status --json", .OwnSandbox(.Status { json: true })),
+            (
+                "own-sandbox claim box --sandbox s1 --account ann",
+                .OwnSandbox(.Claim { slug: "box", sandbox: "s1", account: "ann" }),
+            ),
+            ("own-sandbox settle", .OwnSandbox(.Settle)),
         ]) == ""
         assert accepted([
+            "os own-sandbox claim box",
+            "os own-sandbox claim box --sandbox s1",
             "os drives import /dev/sda1",
             "os drives import /dev/sda1 --to work --from",
             "os drives files",

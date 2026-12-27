@@ -369,10 +369,10 @@ def test_programs():
         vm.ended()
 
 
-def stick_with(folder, *files):
+def stick_with(folder, *files, image="one"):
     """A stick with key files on it, the way anybody puts them there."""
     stick = folder / "stick.img"
-    shutil.copyfile(images / "one" / "disk.img", stick)
+    shutil.copyfile(images / image / "disk.img", stick)
     subprocess.run([str(pathlib.Path(__file__).parent.parent / "image" / "stick.sh"), str(stick), *map(str, files)], check=True)
     return stick
 
@@ -413,6 +413,7 @@ def test_enroll():
         assert refused[:2] == taken[:2] == ("/system/hosts/enroll", KEY) and taken[2]["machineId"], door.asked
         # Who it is comes from the computer, so the next install is the same one.
         assert taken[2]["machineId"] == vm.run("cat /var/home/intentic/.intentic/machine/machine-id") and len(taken[2]["machineId"]) == 64, taken
+        assert vm.os("computer")["Computer"]["id"] == taken[2]["machineId"]
         # The agent belongs to the owner's programs from here on, not to the service that brought it.
         vm.until("ps -o user,args | grep -q '^intentic .*[i]ntentic-machine run'", 40)
         vm.os("restart")
@@ -460,6 +461,7 @@ def test_organisation():
         assert [said["code"] for path, _, said in door.asked if path == "/setup/claim"] == [CODE] * 2, door.asked
         shows(vm, "Joined")
         shows(vm, "already has a sandbox", 60)
+        assert json.loads(vm.run("cat /var/lib/intentic-os/etc/os.json"))["ownSandbox"] is False, "somebody could claim one of their own"
         assert "Number:" not in screen(vm), screen(vm)
         sandbox = vm.run("docker ps --format '{{.Names}}' | grep '^intentic-sandbox-'")
         vm.os("off")
@@ -475,6 +477,26 @@ def test_organisation():
         vm.ended(60)
     stick.unlink()
     disk.unlink()
+
+
+def test_choices():
+    """A desktop's stick with choices and no key: installed with nobody there, and nobody who signs in is given a sandbox."""
+    folder = work / "choices"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    choices = folder / "intentic-install.json"
+    choices.write_text(json.dumps({"unattended": True, "ownSandbox": False}))
+    stick = stick_with(folder, choices, image="desktop")
+    disk = blank(folder / "disk.img", 24)
+    with VM(folder, [("~stick", stick, "usb"), ("main", disk, "nvme")]) as vm:
+        vm.ready()
+        shows(vm, "Take the stick out", 300)
+        vm.until("test -e /var/lib/intentic-os/own-sandbox.json", 30)
+        assert json.loads(vm.run(owner("ic os own-sandbox status --json"))) == {"wanted": False, "computer": None, "of": None}
+        assert not vm.run("ls -d /var/lib/os/stick* 2> /dev/null || true"), "the choices are kept"
+        vm.os("off")
+        vm.ended()
+    stick.unlink()
 
 
 def test_cut():
@@ -624,6 +646,9 @@ def test_desktop():
         vm.type("ERASE\n")
         shows(vm, "Write it down now", 60)
         note("desktop, install to a usable machine", time.time() - began)
+        # Promised before the copy is done: the app asks as it starts, and fetches the sandbox's image from then on.
+        vm.until("test -e /var/lib/intentic-os/own-sandbox.json", 5)
+        assert vm.run("test -e /run/os/installing && echo copying"), "promised only once the copy was done"
         shows(vm, "Take the stick out", 300)
         note("desktop, install to a stick that can come out", time.time() - began)
         assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
@@ -675,6 +700,9 @@ def test_desktop():
                 if not re.search(has, said):
                     wrong.append(f"ic os {words}: {said[:400]}")
             assert not wrong, "\n".join(wrong)
+            # A sandbox is still to come, for whoever signs in first.
+            own = json.loads(asked("own-sandbox status --json"))
+            assert own["wanted"] and own["of"] is None and re.fullmatch("[0-9a-f-]{36}", own["computer"]["request"]) and own["computer"]["name"], own
             # Locked with a PIN, a wrong one keeps it shut.
             vm.run(owner("echo 4711 | XDG_RUNTIME_DIR=/run/user/1000 ic os lock set-pin"))
             vm.run(f"{sway} exec /usr/lib/os/desktop/screen-lock")

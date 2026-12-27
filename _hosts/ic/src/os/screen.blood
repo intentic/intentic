@@ -382,7 +382,7 @@ fn Session.look_once(
         .Some(.Found { seen, inspected }) => {
             let whole = s.square(mut hub, mut link, wanted(seen, inspected, grants))
             let live = [one.slug.clone() for one in s.served]
-            let rows = rows(seen, grants, ic.os.devices.grants(s.paths), { slug =>
+            let rows = rows(seen, grants, ic.os.devices.grants(s.paths), .None, { slug =>
                 live.contains(slug) && stands(s.paths, slug)
             })
             record(s.paths, body(.None, rows))?

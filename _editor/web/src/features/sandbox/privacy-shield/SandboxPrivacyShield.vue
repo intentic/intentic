@@ -3,7 +3,7 @@ import { RowGroup } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import SandboxAnalytics from "../analytics/SandboxAnalytics.vue";
 import { activityPart } from "../activity/activityParts";
-import SectionLink from "../SectionLink.vue";
+import SectionLink from "../../../parts/sandbox/SectionLink.vue";
 import AgentPrivacyShield from "./AgentPrivacyShield.vue";
 import { here, page } from "../../../lib/routes/links";
 import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";

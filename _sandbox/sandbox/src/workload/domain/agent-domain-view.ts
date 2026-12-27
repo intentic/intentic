@@ -629,7 +629,8 @@ export const prepareAgentDomainView = async (options: AgentDomainViewOptions): P
     for (const value of [plan.root, plan.worktree, historyRoot]) { await directory(value); }
     const mounts = parseSameHostMounts(await readFile("/proc/self/mountinfo", "utf8"));
     const aliases = async (source: string, descendants: boolean): Promise<ViewAlias[]> => Promise.all(sameHostAliases(source, mounts, descendants).map(async (alias) => ({ ...alias, kind: await kindOf(alias.target) })));
-    const historyAliases = await aliases(historyRoot, true);
+    // Not the apps' folders mounted from it over the daemon's own HOME (app-state/homes/place-homes.ts): HOME is masked whole.
+    const historyAliases = (await aliases(historyRoot, true)).filter((alias) => !PRIVATE_ROOTS.some((root) => under(alias.target, root)));
     const mainAliases = (await aliases(plan.root, false)).map((alias) => alias.target).filter((alias) => alias !== plan.root);
     const worktreeAliases = (await aliases(plan.worktree, false)).map((alias) => alias.target);
     const auth = await realpath(options.authRoot);

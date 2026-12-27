@@ -9,6 +9,7 @@ import { HISTORY_STATE_FILES } from "../store/evolution/history-state.js";
 import { WORKSPACE_STATE_FILES } from "@intentic/sandbox-contract/state/workspace-state";
 import { createIgnoreScope, type IgnoreScope } from "@intentic/workspace-ignore";
 import { pack, type Pack } from "tar-stream";
+import { appHomesDir, leftOutOfBundle } from "../app-state/homes/home-folders.js";
 import type { Services } from "../composition.js";
 import type { SandboxPresentation } from "../system/platform-client.js";
 import { s2sDbPath, snapshotS2sOpened } from "../s2s/store/s2s-db.js";
@@ -88,6 +89,8 @@ const packTree = async (
     decide: {
         readonly carry: (relPath: string) => boolean;
         readonly enter: (relPath: string) => boolean;
+        // Below this folder no ignore rule applies: what it holds is an app's, not a project's build output.
+        readonly whole?: (relPath: string) => boolean;
         readonly packing: (name: string) => Promise<void>;
     },
     scope?: IgnoreScope,
@@ -119,7 +122,7 @@ const packTree = async (
                 continue;
             }
             if (isDir) {
-                const child = ignore === undefined ? undefined : await ignore.descend(absPath, relPath);
+                const child = ignore === undefined || decide.whole?.(relPath) === true ? undefined : await ignore.descend(absPath, relPath);
                 wrote = (await walk(absPath, relPath, child)) || wrote;
                 continue;
             }
@@ -293,8 +296,13 @@ export const packBundle = (services: Services, options: { readonly secrets: bool
                 services.config.historyRoot,
                 "history/",
                 {
-                    carry: (relPath) => !relPath.startsWith(database) && !relPath.startsWith(messages) && carries(historyPortability(relPath), options.secrets),
-                    enter: (relPath) => historyMayContain(relPath, options.secrets),
+                    carry: (relPath) =>
+                        !relPath.startsWith(database) &&
+                        !relPath.startsWith(messages) &&
+                        carries(historyPortability(relPath), options.secrets) &&
+                        !leftOutOfBundle(relPath, false),
+                    enter: (relPath) => historyMayContain(relPath, options.secrets) && !leftOutOfBundle(relPath, true),
+                    whole: (relPath) => relPath === basename(appHomesDir(services.config.historyRoot)),
                     packing,
                 },
                 await createIgnoreScope().descend(services.config.historyRoot, ""),

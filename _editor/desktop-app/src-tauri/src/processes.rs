@@ -456,6 +456,7 @@ fn tell_workspace(app: &AppHandle) {
 fn broadcast(app: &AppHandle) {
     tell_workspace(app);
     let _ = app.emit(EVENT, list(app));
+    crate::own_sandbox::moved(app);
 }
 
 /* A WORKSPACE PAGE LOADED AFTER THE LAST CHANGE (a reload, a face built since) hears the list as it comes up: from its

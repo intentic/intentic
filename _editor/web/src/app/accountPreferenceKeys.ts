@@ -28,6 +28,8 @@ export const ACCOUNT_PREFERENCE_KEYS: readonly string[] = [
     `ui-voice-send`,
     // The sandboxes on the strip of Intentic Browser's window wherever this person signs in (models/home/pinnedSandboxes.ts).
     `ui-pinned-sandboxes`,
+    // The new sandboxes not to be offered another one's things again (models/copies/notOffered.ts).
+    `ui-copy-not-offered`,
 ];
 // Left out on purpose. `ui-audience`: the words are the sandbox's mode's (client/sandbox/audienceSync.ts).
 // `ui-profile`: which link brought this browser, a fact about the browser.

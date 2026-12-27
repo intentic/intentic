@@ -2,7 +2,9 @@ import { DEVICE_FEATURE_LIVE_APPLY, deviceSupports } from "@intentic/sandbox-con
 import { liveApplyOf } from "../environment/live/live-apply.js";
 import { knownRebuildWaiter } from "../environment/rebuild-waiter.js";
 import type { Services } from "../composition.js";
+import type { RebuildWhenIdle } from "../hosts/idle/rebuild-when-idle.js";
 import { hostRunningSelf } from "../hosts/self-host.js";
+import { onRuntimeChange } from "../seams/runtime-feed.js";
 import { HOSTED_MACHINE, hostedSelfChangeable } from "../system/updates/hosted-self-change.js";
 import { stagedUpdate } from "../system/updates/staged-update.js";
 
@@ -72,4 +74,43 @@ export const rebuildUnasked = async (services: Services, hash: string | undefine
     }
     services.logger.info({ host, hash }, "environment: the guardrails approved a tool; the rebuild waits for a quiet moment");
     return hosted ? HOSTED_IDLE_REBUILD : IDLE_REBUILD;
+};
+
+// Past this the build is left to finish by itself: the Environment card goes on saying where it is.
+const LIVE_WAIT_MS = 30 * 60_000;
+
+// Every move of the wait is told on the feed. `until` ends only the waiting: the device is already at it.
+const throughWithIt = async (waiter: RebuildWhenIdle, until: AbortSignal): Promise<void> => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const look = (): void => {
+        if (until.aborted || waiter.state()?.phase !== "rebuilding") {
+            resolve();
+        }
+    };
+    const unhear = onRuntimeChange((domains) => (domains.includes("environment") ? look() : undefined));
+    until.addEventListener("abort", look);
+    look();
+    await promise;
+    unhear();
+    until.removeEventListener("abort", look);
+};
+
+/**
+ * Puts the approved overlay `hash` into the running container for an owner who just asked for what is in it, where that
+ * takes no restart, and resolves once the device is through with it, however it ended. Does nothing where only a rebuild
+ * can: whether one is still needed is overlay.ts `overlayWaiting`'s to say afterwards.
+ */
+export const applyWithoutRestart = async (services: Services, hash: string, signal: AbortSignal): Promise<void> => {
+    const waiter = knownRebuildWaiter(services);
+    const host = waiter === undefined || hostedSelfChangeable(services.config) ? undefined : await hostRunningSelf(services);
+    if (
+        waiter === undefined ||
+        host === undefined ||
+        !(await appliesLive(services, host)) ||
+        (await waiter.ask({ host, hash, live: true })) === "unnamed"
+    ) {
+        return;
+    }
+    services.logger.info({ host, hash }, "environment: the owner's copy brought tools; they are applied to the running sandbox without a restart");
+    await throughWithIt(waiter, AbortSignal.any([signal, AbortSignal.timeout(LIVE_WAIT_MS)]));
 };

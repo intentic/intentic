@@ -1,6 +1,7 @@
 import { computed, type ComputedRef } from "vue";
 import type { SandboxSummary } from "@intentic/api-contract";
 import type { ViewBadge } from "@intentic/extension-api";
+import { useOwnSandbox } from "../../app/environments/presence/ownSandbox";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { unfinishedSandboxes } from "../../models/sandbox/live/roster";
 import { newSandbox } from "../home/newSandbox/newSandbox";
@@ -23,8 +24,13 @@ export const useSandboxErrands = (): SandboxErrands => {
     const { needs, notes, badge } = useSandboxAttention();
     // Not the one Home is making right now: its row is unfinished only until its run ends, and its own tile carries it
     // (features/home/newSandbox/), so the ring counting it as an errand of the reader's said "needs you" of a run going fine.
+    // Nor the one this PC came with, which the app makes and goes on with itself: a second setup would cut its run off.
     const making = computed(() => newSandbox.value?.here.add.created.value?.id);
-    const unfinished = computed(() => unfinishedSandboxes(sandbox.sandboxes.value).filter((row) => row.id !== making.value));
+    const own = useOwnSandbox();
+    const coming = computed(() => (own.value?.making === undefined ? undefined : own.value.id));
+    const unfinished = computed(() =>
+        unfinishedSandboxes(sandbox.sandboxes.value).filter((row) => row.id !== making.value && row.id !== coming.value),
+    );
     const any = computed(() => needs.value.length > 0 || notes.value.length > 0 || unfinished.value.length > 0);
     return { needs, notes, unfinished, badge, any };
 };

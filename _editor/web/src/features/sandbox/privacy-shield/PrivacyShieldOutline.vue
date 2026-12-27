@@ -6,7 +6,7 @@ import { Row, RowGroup } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
 import { activityPart } from "../activity/activityParts";
-import SectionLink from "../SectionLink.vue";
+import SectionLink from "../../../parts/sandbox/SectionLink.vue";
 import PrivacyShieldRowOutline from "./PrivacyShieldRowOutline.vue";
 
 const t = useT();

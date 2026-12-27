@@ -71,6 +71,9 @@ const markerPath = (root: string, id: string): string => statePath(root, ".inten
 // accounts.
 export const passkeyPath = (root: string, owner: string): string => statePath(root, ".intentic/local/browser/", `${owner}.passkeys.json`);
 
+// The machine a profile brought from another sandbox shows its sites (fingerprint.ts); absent for one made here.
+export const devicePath = (root: string, owner: string): string => statePath(root, ".intentic/local/browser/", `${owner}.device.json`);
+
 // Every copy store/json-file.ts set aside of a passkey store this build could not read (`.corrupt`, `.corrupt.<ms>`);
 // private keys too, so each goes where the store goes. Suffixes, so a rename can carry each to the new owner.
 const setAsidePasskeySuffixes = async (root: string, owner: string): Promise<string[]> => {
@@ -95,16 +98,17 @@ export const clearSession = async (root: string, id: string): Promise<void> => {
     await rm(sessionDir(root, id), { recursive: true, force: true });
     await rm(markerPath(root, id), { force: true });
     await rm(passkeyPath(root, id), { force: true });
+    await rm(devicePath(root, id), { force: true });
     for (const suffix of await setAsidePasskeySuffixes(root, id)) {
         await rm(`${passkeyPath(root, id)}${suffix}`, { force: true });
     }
     publishRuntimeChange("capabilities");
 };
 
-// Renames a profile owner's whole session (dir, marker, passkeys) rather than removing it, carrying every cookie to the
+// Renames a profile owner's whole session (dir, marker, passkeys, device) rather than removing it, carrying every cookie to the
 // new name. A part that isn't there is skipped; one that won't move throws, or the rename would strand the login.
 export const moveSession = async (root: string, from: string, to: string): Promise<void> => {
-    for (const path of [sessionDir, markerPath, passkeyPath]) {
+    for (const path of [sessionDir, markerPath, passkeyPath, devicePath]) {
         await rename(path(root, from), path(root, to)).catch(undefinedIfMissing);
     }
     for (const suffix of await setAsidePasskeySuffixes(root, from)) {

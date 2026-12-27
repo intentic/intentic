@@ -1,16 +1,19 @@
 <!-- ONE APP'S PAGE, in Get apps' place: its mark, what it is and who makes it, the builds that exist with the version
-     and size of the one asked about; then "Where it can run", a row for every place (AppPlaceRow) with the way it would
+     and size of the one asked about; where another sandbox of the reader's has it, one row to copy that one, sign-in and all;
+     then "Where it can run", a row for every place (AppPlaceRow) with the way it would
      run there and the one press it takes; then what a run in a sandbox showed, with its date and pictures. The page's one
      accent is a strip's press where one waits on the reader, else Install on the place Get apps was answering for, else on
      the first that can take it. -->
 <script setup lang="ts">
 import type { AppFit, AppListing, AppPlace, AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
-import { EmptyState, Icon, RowGroup, Section, SkeletonRows } from "@intentic/ui";
+import { Button, EmptyState, Icon, Row, RowGroup, SandboxLogo, Section, SkeletonRows } from "@intentic/ui";
 import { formatBytes, formatDate } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
+import { RouterLink } from "vue-router";
 import AppMark from "./AppMark.vue";
 import AppPlaceRow from "./AppPlaceRow.vue";
+import { copyAppLink, useAppsElsewhere } from "./appsElsewhere";
 import { OS_GLYPHS, osName } from "./appWords";
 import { listingSetUp, WINDOWS_APPS_LISTING } from "../../../workbench/views/listedViews";
 import { checkedFit, downloadSize, lacksWindows, placeRows, recommendedPlace, rowAsks } from "./nativeApps";
@@ -27,6 +30,11 @@ const { state, listing, wanted } = defineProps<{
 }>();
 
 const rows = computed(() => (state === undefined || listing === undefined ? [] : placeRows(state, listing.id)));
+
+const elsewhere = useAppsElsewhere(computed(() => state));
+const there = computed(() =>
+    listing === undefined ? undefined : elsewhere.value.find(({ app }) => app.listing === listing.id || app.name.toLocaleLowerCase() === listing.name.toLocaleLowerCase()),
+);
 
 // The way each place's row shows, once the reader picked one other than the source's.
 const picks = ref<Record<AppPlace, string | undefined>>({});
@@ -88,6 +96,15 @@ const checkedOn = computed(() => {
                     </p>
                 </div>
             </div>
+
+            <RowGroup v-if="there">
+                <Row :title="t(`run.apps.inSandboxSignedIn`, { name: there.from.name })" data-app-elsewhere>
+                    <template #lead><SandboxLogo :image="there.from.image ?? null" :name="there.from.name" :size="20" /></template>
+                    <template #control>
+                        <Button :as="RouterLink" :to="copyAppLink(there)" tier="boring" size="small" :label="t(`run.apps.copyHere`)" />
+                    </template>
+                </Row>
+            </RowGroup>
 
             <RowGroup :label="t(`run.apps.whereItCanRun`)">
                 <AppPlaceRow

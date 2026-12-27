@@ -25,8 +25,8 @@ export interface Dock {
     readonly read: () => Promise<HeldApp[]>;
     // The installed app by its key, or refused as gone.
     readonly held: (key: string) => Promise<HeldApp>;
-    // The key of the app an install made: the entry its listing names, else one its package put down.
-    readonly keyAfter: (listing: CatalogApp | undefined, packageName: string) => Promise<string | undefined>;
+    // The app an install made: the entry its listing names, else one its package put down.
+    readonly madeBy: (listing: CatalogApp | undefined, packageName: string) => Promise<HeldApp | undefined>;
     // Starts the `running` watch, once.
     readonly watch: () => void;
     // Each app's last failed open, by key.
@@ -82,10 +82,11 @@ export const createDock = (system: LinuxAppsSystem, catalog: readonly CatalogApp
     const read = async (): Promise<HeldApp[]> => {
         const apps = await system.entries();
         const owners = await system.owners(apps.map((app) => app.file));
-        const [packages, declared, sinceBirth, processes, drawing] = await Promise.all([
+        const [packages, declared, sinceBirth, kept, processes, drawing] = await Promise.all([
             system.packages([...owners.values()]),
             system.declarations.declared(),
             system.sinceBirth(),
+            system.kept.list(),
             system.processes(),
             system.drawing(),
         ]);
@@ -98,6 +99,7 @@ export const createDock = (system: LinuxAppsSystem, catalog: readonly CatalogApp
             packages,
             declared,
             sinceBirth,
+            kept,
             appImages: system.appImages,
             opens: (key) => opensOn(drawing, key),
             problems,
@@ -130,10 +132,10 @@ export const createDock = (system: LinuxAppsSystem, catalog: readonly CatalogApp
             }
             return app;
         },
-        keyAfter: async (listing, packageName) => {
+        madeBy: async (listing, packageName) => {
             const held = await read();
             const byListing = listing === undefined ? undefined : held.find((app) => app.app.listing === listing.id);
-            return (byListing ?? held.find((app) => app.owner === packageName))?.app.key;
+            return byListing ?? held.find((app) => app.owner === packageName);
         },
         watch: () => {
             if (!watching) {

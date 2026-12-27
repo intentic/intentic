@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::PoisonError;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -95,9 +95,12 @@ static PREFETCH_LOOP: AtomicBool = AtomicBool::new(false);
 static PREFETCH_ANYWAY: AtomicBool = AtomicBool::new(false);
 /// A setup started, and the download it stopped is to read as stepped aside rather than failed.
 static PREFETCH_YIELDING: AtomicBool = AtomicBool::new(false);
-/// This run of the app's one automatic retry after a failed download has been spent.
-static PREFETCH_RETRIED: AtomicBool = AtomicBool::new(false);
-/// The download may start: someone is signed in, or the reader pressed "Set up this PC" ([`prefetch_wanted`]).
+/// How often the download failed in this run of the app.
+static PREFETCH_FAILED: AtomicU32 = AtomicU32::new(0);
+/// It is fetched for the sandbox this computer came with, whoever will sign in ([`fetch_ahead`]).
+static PREFETCH_AHEAD: AtomicBool = AtomicBool::new(false);
+/// The download may start: someone is signed in, the reader pressed "Set up this PC" ([`prefetch_wanted`]), or this
+/// computer has a sandbox of its own to come ([`fetch_ahead`]).
 static PREFETCH_WANTED: AtomicBool = AtomicBool::new(false);
 /// The download has not started because nobody has signed in yet: out of the office editor's way (sidecar.rs).
 static PREFETCH_AWAITS_ACCOUNT: AtomicBool = AtomicBool::new(false);
@@ -1342,6 +1345,125 @@ fn ensure_prefetch_loop(app: &AppHandle) {
  * exists to overlap. An install that is signed in starts it at launch as before, which is what refreshes the image
  * after a release. */
 
+/// An Intentic OS just installed has a sandbox to come (own_sandbox.rs), so its image is fetched before anybody signed in.
+/// Nobody has asked for it and nobody is told that it stopped: it goes on trying ([`retry_after`]), and the pages the
+/// person is waiting for come first ([`Pages`]).
+pub fn fetch_ahead(app: &AppHandle) {
+    PREFETCH_AHEAD.store(true, Ordering::SeqCst);
+    PREFETCH_WANTED.store(true, Ordering::SeqCst);
+    lock_store(|store| {
+        // Asked for as the engine was still starting.
+        if store.prefetch.skipped.as_deref() == Some(DOCKER_PULLS) {
+            store.prefetch.skipped = None;
+            store.prefetch.state = "idle".into();
+        }
+    });
+    crate::changes::said();
+    ensure_prefetch_loop(app);
+}
+
+/// Runs the image's program once and throws it away. A sandbox's start is mostly reading that program for the first time:
+/// half of it on a virtual machine (57 s after a start, 28 s from memory; 2026-12-27), and nobody waits for it now. The
+/// engine does it, whose share of the processor and the disk comes after the screen's.
+fn read_ahead() {
+    if installing() || !image_in_docker() {
+        return;
+    }
+    let image = crate::commands::setup_image();
+    let once = [
+        "run",
+        "--rm",
+        "--pull",
+        "never",
+        "--network",
+        "none",
+        "--entrypoint",
+        "intentic",
+        &image,
+        "--version",
+    ];
+    if let Err(error) = scripts::docker_output(&once, Duration::from_secs(3 * 60)) {
+        eprintln!("intentic: the sandbox image could not be read ahead: {error}");
+    }
+}
+
+/// The pages of the browser's that are loading while the image is fetched ahead: the sign-in's, mostly. One that takes
+/// longer than a moment has the network to itself until it is there.
+#[derive(Default)]
+struct Pages {
+    loading: Vec<(u32, Instant)>,
+    /// One such page is there since a moment ago, and the next often follows it.
+    quiet_until: Option<Instant>,
+}
+
+/// How long a page may load before the download stands aside, and how long it does for one at most: a page may load
+/// forever.
+const PAGE_WAITED_FOR: Duration = Duration::from_secs(1);
+const PAGE_GIVEN_UP: Duration = Duration::from_secs(30);
+const PAGE_QUIET: Duration = Duration::from_secs(3);
+
+static PAGES: Mutex<Pages> = Mutex::new(Pages {
+    loading: Vec::new(),
+    quiet_until: None,
+});
+
+impl Pages {
+    fn told(&mut self, id: u32, loading: bool, now: Instant) {
+        let had = self.loading.iter().position(|(held, _)| *held == id);
+        match (had, loading) {
+            (None, true) => self.loading.push((id, now)),
+            (Some(at), false) => {
+                let (_, since) = self.loading.swap_remove(at);
+                if now.duration_since(since) >= PAGE_WAITED_FOR {
+                    self.quiet_until = Some(now + PAGE_QUIET);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the download stands aside at `now`, and how long until the clock alone changes that.
+    fn at(&self, now: Instant) -> (bool, Option<Duration>) {
+        let loads = self.loading.iter().map(|(_, since)| *since);
+        let turns = loads
+            .clone()
+            .flat_map(|at| [at + PAGE_WAITED_FOR, at + PAGE_GIVEN_UP]);
+        let next = turns.chain(self.quiet_until).filter(|at| *at > now).min();
+        let is_waited_for = |since: Instant| {
+            let age = now.duration_since(since);
+            (PAGE_WAITED_FOR..PAGE_GIVEN_UP).contains(&age)
+        };
+        let is_quiet = self.quiet_until.is_some_and(|until| now < until);
+        let aside = is_quiet || loads.into_iter().any(is_waited_for);
+        (aside, next.map(|at| at.duration_since(now)))
+    }
+}
+
+/// Page `id` of the browser's began to load, or is there.
+pub fn page_loads(id: u32, loading: bool) {
+    if !PREFETCH_AHEAD.load(Ordering::SeqCst) {
+        return;
+    }
+    let mut pages = PAGES.lock().unwrap_or_else(PoisonError::into_inner);
+    pages.told(id, loading, Instant::now());
+    drop(pages);
+    crate::changes::said();
+}
+
+/// Whether a page has the network to itself now, and when to look again.
+fn pages_first() -> (bool, Option<Duration>) {
+    if !PREFETCH_AHEAD.load(Ordering::SeqCst) {
+        return (false, None);
+    }
+    let pages = PAGES.lock().unwrap_or_else(PoisonError::into_inner);
+    pages.at(Instant::now())
+}
+
+/// Whether the download is to stand aside now: for a setup, or for a page.
+fn stands_aside() -> bool {
+    installing() || pages_first().0
+}
+
 /// Whether the download may start now. Once it may, it may for the rest of this run: a sign-out mid-download leaves it
 /// to finish.
 fn prefetch_wanted(app: &AppHandle) -> bool {
@@ -1365,7 +1487,7 @@ fn run_prefetch_loop(app: &AppHandle) {
     loop {
         // Taken before the look, so a change said while the loop decides wakes the rest below at once.
         let seen = crate::changes::seen();
-        let installing = installing();
+        let installing = stands_aside();
         let wanted = prefetch_wanted(app);
         let next = lock_store(|store| {
             let failed = store.prefetch.state == "failed";
@@ -1383,11 +1505,14 @@ fn run_prefetch_loop(app: &AppHandle) {
             })
         });
         if next != Next::AwaitAccount && PREFETCH_AWAITS_ACCOUNT.swap(false, Ordering::SeqCst) {
-            eprintln!("intentic: someone signed in, the sandbox image download starts");
+            eprintln!("intentic: the sandbox image download starts, for an account or this computer's own");
         }
         match next {
             Next::Stop => {
                 crate::sidecar::try_office_after_prefetch(app);
+                if PREFETCH_AHEAD.load(Ordering::SeqCst) {
+                    std::thread::spawn(read_ahead);
+                }
                 return;
             }
             Next::Wait => rest_until_changed(seen),
@@ -1417,10 +1542,9 @@ fn rest_until_changed(seen: u64) {
             .retry_at
             .filter(|_| store.prefetch.state == "failed")
     });
-    crate::changes::wait_past(
-        seen,
-        clock_due(now_ms(), INSTALL_ANNOUNCED_MS.load(Ordering::SeqCst), due),
-    );
+    let clock = clock_due(now_ms(), INSTALL_ANNOUNCED_MS.load(Ordering::SeqCst), due);
+    let limit = [clock, pages_first().1].into_iter().flatten().min();
+    crate::changes::wait_past(seen, limit);
 }
 
 /// How long until the clock alone changes what the loop decides: an install's announcement lapsing
@@ -1461,7 +1585,7 @@ fn wait_out_metered() {
             state == "metered"
                 && !PREFETCH_ANYWAY.load(Ordering::SeqCst)
                 && !PREFETCH_PAUSED.load(Ordering::SeqCst)
-                && !installing()
+                && !stands_aside()
         },
         METERED_RECHECK,
     );
@@ -1541,11 +1665,11 @@ impl YieldWatch {
             if watching.load(Ordering::SeqCst) {
                 return;
             }
-            if installing() {
+            if stands_aside() {
                 PREFETCH_YIELDING.store(true, Ordering::SeqCst);
                 stop_prefetch_runs();
             }
-            crate::changes::wait_past(seen, None);
+            crate::changes::wait_past(seen, pages_first().1);
         });
         YieldWatch(ended)
     }
@@ -1559,7 +1683,7 @@ impl Drop for YieldWatch {
 }
 
 fn run_prefetch_once(app: &AppHandle) {
-    let installing = installing();
+    let installing = stands_aside();
     // A try going on is PREFETCH_ACTIVE, not the state: a `running` with nothing active is one to start, never to wait on.
     let should_run = lock_store(|store| {
         if installing
@@ -1652,7 +1776,7 @@ fn prefetch_was_stopped(app: &AppHandle) -> bool {
         });
         return true;
     }
-    if PREFETCH_YIELDING.swap(false, Ordering::SeqCst) || installing() {
+    if PREFETCH_YIELDING.swap(false, Ordering::SeqCst) || stands_aside() {
         lock_store(|store| {
             store.prefetch.state = "yielded".into();
             store.prefetch.retry_at = None;
@@ -1663,11 +1787,19 @@ fn prefetch_was_stopped(app: &AppHandle) -> bool {
     false
 }
 
-/// A try failed: the page says so and why. The first failure of this run of the app tries again by itself after
-/// [`PREFETCH_RETRY_DELAY`]; the next one gives up until the reader asks again.
+/// How long after its failure, the first being 0, the download tries again by itself. The first does, after
+/// [`PREFETCH_RETRY_DELAY`], and the next gives up until the reader asks again; one that nobody will ask for (`ahead`) goes
+/// on, twice as long each time, ten minutes at most. Pure.
+fn retry_after(failure: u32, ahead: bool) -> Option<Duration> {
+    let delay = PREFETCH_RETRY_DELAY * (1 << failure.min(5));
+    (ahead || failure == 0).then(|| delay.min(Duration::from_secs(10 * 60)))
+}
+
+/// A try failed: the page says so and why.
 fn fail_prefetch(app: &AppHandle, failure: PrefetchFailure) {
-    let retry_at = (!PREFETCH_RETRIED.swap(true, Ordering::SeqCst))
-        .then(|| now_secs() + PREFETCH_RETRY_DELAY.as_secs());
+    let failed = PREFETCH_FAILED.fetch_add(1, Ordering::SeqCst);
+    let retry_at = retry_after(failed, PREFETCH_AHEAD.load(Ordering::SeqCst))
+        .map(|delay| now_secs() + delay.as_secs());
     lock_store(|store| {
         store.prefetch.state = "failed".into();
         store.prefetch.failure = Some(failure);
@@ -1696,11 +1828,14 @@ struct Said {
     total: u64,
 }
 
+/// Docker is installed here and was not up to be asked: the setup's own pull is.
+const DOCKER_PULLS: &str = "dockerPulls";
+
 /// Why an image phase that succeeded fetched nothing, as [`Prefetch::skipped`] names it; None when it fetched the
 /// image. Pure.
 fn nothing_fetched(said: &Said) -> Option<&'static str> {
     match said.state.as_deref() {
-        Some("skipped") => Some("dockerPulls"),
+        Some("skipped") => Some(DOCKER_PULLS),
         Some("elsewhere") => Some("elsewhere"),
         // `ic image prefetch` answers an image Docker already has with a ready that fetched nothing.
         Some("ready") if said.total == 0 => Some("imageInDocker"),
@@ -2138,6 +2273,43 @@ mod tests {
             setup_json(&store.setup),
             json!({ "state": "waiting", "for": "restart" })
         );
+    }
+
+    #[test]
+    fn an_image_nobody_asked_for_goes_on_trying_and_any_other_tries_once_more() {
+        let waits = |ahead: bool| -> Vec<Option<u64>> {
+            let each = (0..7).map(|failure| retry_after(failure, ahead));
+            each.map(|delay| delay.map(|delay| delay.as_secs()))
+                .collect()
+        };
+        assert_eq!(waits(false)[..2], [Some(30), None]);
+        let ahead = [30, 60, 120, 240, 480, 600, 600];
+        assert_eq!(waits(true), ahead.map(Some));
+        assert_eq!(retry_after(u32::MAX, true), Some(Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn a_page_that_takes_longer_than_a_moment_has_the_network_to_itself() {
+        let start = Instant::now();
+        let after = |ms: u64| start + Duration::from_millis(ms);
+        let mut pages = Pages::default();
+        assert_eq!(pages.at(start), (false, None));
+        pages.told(1, true, start);
+        pages.told(1, true, after(500));
+        let ms = Duration::from_millis;
+        assert_eq!(pages.at(after(400)), (false, Some(ms(600))));
+        assert_eq!(pages.at(after(1_000)), (true, Some(ms(29_000))));
+        // It is there, and the page it leads to follows.
+        pages.told(1, false, after(4_000));
+        assert_eq!(pages.at(after(5_000)), (true, Some(ms(2_000))));
+        assert_eq!(pages.at(after(7_000)), (false, None));
+        // One that is there at once stops nothing.
+        pages.told(2, true, after(10_000));
+        pages.told(2, false, after(10_300));
+        assert_eq!(pages.at(after(10_300)), (false, None));
+        // One that never comes does not keep it for ever.
+        pages.told(3, true, after(20_000));
+        assert_eq!(pages.at(after(50_000)), (false, None));
     }
 
     #[test]

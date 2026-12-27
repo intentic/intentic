@@ -50,7 +50,7 @@ pub(super) fn all(app: &AppHandle) -> Apps {
 
 /// The editor's word on what `sandbox` has (windows/links.rs): kept while it is pinned, and every strip told.
 pub(crate) fn heard(app: &AppHandle, sandbox: &str, told: Vec<Installed>) {
-    if !is_sandbox_id(sandbox) || !super::pinned::ids(app).iter().any(|id| id == sandbox) {
+    if !is_sandbox_id(sandbox) || !super::pinned::standing(app).iter().any(|id| id == sandbox) {
         return;
     }
     let is_news = change(app, |held| {

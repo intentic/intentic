@@ -208,13 +208,21 @@ pub fn set_allowed(slug: str, leave: Leave) needs { ic.Device } fails { ic.Fail 
         if there.is_empty() { fail ic.Fail { said: "There is no sandbox called $slug on this computer." } }
         running = there[0].running
     }
+    say(told(slug, keep(paths, slug, leave)?, leave, running))
+}
+
+/// Writes it down and answers what held before. A sandbox that is not made yet is given its leave this way, so its first
+/// window has it ([[ic.os.own_sandbox]]).
+pub fn keep(paths: ic.os.Paths, slug: str, leave: Leave) -> Grants
+    needs { std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
     let before = Grants {}
     ic.os.changing(grants_file(paths), { =>
         before = grants(paths)
         let after = granted(before, slug, leave)
         if after == before { .None } else { .Some(grants_text(after)) }
     })?
-    say(told(slug, before, leave, running))
+    before
 }
 
 /// A verdict, and what else the owner should know of it.

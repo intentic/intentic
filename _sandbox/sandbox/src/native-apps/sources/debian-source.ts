@@ -1,5 +1,5 @@
 import { readdir, stat } from "node:fs/promises";
-import { homedir } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { download } from "@intentic/base/download";
 import type { Services } from "../../composition.js";
@@ -12,15 +12,14 @@ import { approveDraft, proposeDraft } from "../../environment/environment.js";
 import { gpuHere } from "../../hosts/gpu/gpu-state.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { holdWork } from "../../seams/restart/work-holds.js";
-import { statePath } from "../../state-paths.js";
 import { resolveRealWithin } from "../../workspace/files/workspace-files-paths.js";
 import { runApt, runCommand } from "../debian/apt.js";
 import { APPIMAGE_PLACES } from "../debian/appimage.js";
-import { keepFolders } from "../debian/homes.js";
+import { createKeptInstalls } from "../debian/kept-installs.js";
 import { createLinuxApps, type LinuxApps } from "../debian/linux-apps.js";
 import type { LinuxAppsSystem } from "../debian/linux-system.js";
 import { openOnDesktop, readOpenLog } from "../debian/open.js";
-import { debField, installedPackages, packageOwners, packagesSinceBirth, processTable, resolveProgram } from "../debian/system.js";
+import { debField, installedPackages, newerVersion, packageOwners, packagesSinceBirth, processTable, resolveProgram } from "../debian/system.js";
 import { desktopQuit } from "../desktop-quit.js";
 import { AppRefusal } from "../source.js";
 
@@ -88,6 +87,7 @@ const debianSystem = (services: Services): LinuxAppsSystem => {
         owners: packageOwners,
         packages: installedPackages,
         debField,
+        newer: newerVersion,
         sinceBirth: packagesSinceBirth,
         processes: () => processTable(),
         resolveProgram: (command) => resolveProgram(command),
@@ -106,7 +106,6 @@ const debianSystem = (services: Services): LinuxAppsSystem => {
                 throw error;
             }
         },
-        keepFolders: (folders) => keepFolders({ home: homedir(), kept: statePath(services.workspace.root, ".intentic/local/apps/") }, folders),
         openLog: readOpenLog,
         declarations: {
             declared: () => declaredAppNames(services),
@@ -120,6 +119,7 @@ const debianSystem = (services: Services): LinuxAppsSystem => {
                 clearDriftCache();
             },
         },
+        kept: createKeptInstalls(services.config.historyRoot),
         hold: (label) => holdWork("Apps", label),
         workspaceFile: async (path) => {
             const found = await resolveRealWithin(services.workspace.root, path);
@@ -131,5 +131,19 @@ const debianSystem = (services: Services): LinuxAppsSystem => {
     };
 };
 
-/** The `debian` source: this sandbox's own Linux apps, installed with apt and declared in its environment. */
-export const createDebianSource = (services: Services): LinuxApps => createLinuxApps(debianSystem(services));
+const sources = new WeakMap<Services, LinuxApps>();
+
+/** The `debian` source: this sandbox's own Linux apps, installed with apt and declared in its environment. One for the
+ *  daemon, so what the Apps view presses and what a copy installs wait in the same line. */
+export const debianSourceOf = (services: Services): LinuxApps => {
+    const made = sources.get(services) ?? createLinuxApps(debianSystem(services));
+    sources.set(services, made);
+    return made;
+};
+
+/** Puts back, behind everything else a start does, the apps installed from a file that this container lacks. */
+export const restoreFileApps = (services: Services): Promise<void> =>
+    debianSourceOf(services).restore({
+        say: (problem) => services.logger.warn({ problem }, "apps: an app installed from a file is not back in this container"),
+        wait: (ms) => delay(ms, undefined, { ref: false }),
+    });

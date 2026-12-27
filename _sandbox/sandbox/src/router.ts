@@ -37,6 +37,7 @@ import { createMembersRoutes } from "./auth/members/members.routes.js";
 import { createEnvironmentRoutes } from "./environment/environment.routes.js";
 import { createBundlesRoutes } from "./portability/bundle.routes.js";
 import { createDefinitionRoutes } from "./definition/definition.routes.js";
+import { createCopiesRoutes } from "./copies/copies.routes.js";
 import { createArrivalsRoutes } from "./portability/arrival.routes.js";
 import { createSpeechRoutes } from "./speech/speech.routes.js";
 import { createControlTokensRoutes } from "./auth/tokens/control-tokens.routes.js";
@@ -265,13 +266,15 @@ const otherSandboxesRoutes = (services: Services) => {
 };
 
 // What this sandbox is made of, and carrying it elsewhere: which version of each agent engine runs here (engines/), the
-// image it is built from, its definition, and the bundles that leave and arrive (portability/).
+// image it is built from, its definition, the bundles that leave and arrive (portability/), and what is copied from another
+// of the owner's sandboxes (copies/).
 const compositionRoutes = (services: Services) => ({
     engines: createEnginesRoutes(services),
     environment: createEnvironmentRoutes(services),
     bundles: createBundlesRoutes(services),
     definition: createDefinitionRoutes(services),
     arrivals: createArrivalsRoutes(services),
+    copies: createCopiesRoutes(services),
 });
 
 // The computers, browsers, phones and runners paired with this sandbox (peers/), desktop sync to them, and what each phone

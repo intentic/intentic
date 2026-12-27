@@ -3,7 +3,8 @@
      (2026-12-21) A new sandbox used to open on a free trial of ours, with connecting a plan a grey line under it. Of the 15
      cloud newcomers who used the trial in its last four weeks, 8 never got a finished answer from it, and none of the four
      people who came back a day later was relying on it. The trial is gone, and this stands where it was offered.
-     Four presses and the way to the rest, never the whole list: the plans most people arrive with, one of them free. -->
+     Four presses and the way to the rest, never the whole list: the plans most people arrive with, one of them free. Under
+     them, for a reader with another sandbox, the way to have its plans and all else here (parts/copies/CopyOffer.vue). -->
 <script setup lang="ts">
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { Button } from "@intentic/ui";
@@ -11,6 +12,8 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, inject, onBeforeUnmount, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { modelsHref } from "../../../../lib/routes/modelsPath";
+import { startersOnBoard } from "../../../../models/starters/starters";
+import CopyOffer from "../../../../parts/copies/CopyOffer.vue";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
 import { useOrgPolicy } from "../../../../client/sandbox/access/useOrgPolicy";
 import { registerMark } from "../../../tour/tourMarks";
@@ -60,5 +63,6 @@ onBeforeUnmount(() => {
             </Button>
         </div>
         <RouterLink :to="modelsHref()" class="touch-target text-xs text-link hover:underline" data-first-plan-other>{{ t(`chat.firstPlans.other`) }}</RouterLink>
+        <CopyOffer v-if="!startersOnBoard" />
     </div>
 </template>

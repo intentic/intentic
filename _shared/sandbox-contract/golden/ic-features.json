@@ -11,6 +11,7 @@
     "sandbox-move-pq",
     "sandbox-move-warm",
     "live-apply",
+    "live-apply-packages",
     "backup-drive",
     "restore-create",
     "backup-delete",

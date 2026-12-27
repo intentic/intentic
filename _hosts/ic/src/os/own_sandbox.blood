@@ -1,0 +1,148 @@
+/// THE MACHINE'S OWN SANDBOX. An installed Intentic OS brings one sandbox: the first person to sign in at the machine owns
+/// it. The desktop app makes it, through the platform and `ic sandbox connect` like any other; what is the machine's to
+/// know is here: that one is still to come, whose it is once somebody has it, and that there was one.
+///
+/// `own-sandbox.json` says it. An install writes `{"due":true}` (the base's `stick.blood`), [[claim]] puts whose it is in
+/// its place, and [[settle]] that this is over: it runs, or the person removed it. A machine without that file has had
+/// its own, or never was due one, and gets none. So a second person is not given one, a removed one does not come back,
+/// and what a power cut left half made is the same person's to finish.
+///
+/// Nobody gets one where the policy says `ownSandbox: false`, in the image's file or the owner's, where the install stick
+/// puts it.
+namespace ic.os.own_sandbox
+
+/// What the file says.
+@derive(Eq, Show)
+pub enum Standing {
+    /// One is still to come, for whoever signs in first.
+    Due,
+    /// Somebody has it. `settled` once nothing of it is left to do.
+    Of { account: str, sandbox: str, slug: str, settled: bool },
+    /// This machine gets none.
+    Over,
+}
+
+/// A file nobody can read is over with: a machine is rather left without one than given a second.
+fn standing(paths: ic.os.Paths) -> Standing needs { std.sys.Fs } {
+    let held = ic.os.read_json(paths.own_sandbox()) ?? .Null
+    if ic.json.flag(held, "/due") == .Some(true) { return .Due }
+    let .Some(account) = ic.json.text(held, "/account") else { return .Over }
+    let .Some(sandbox) = ic.json.text(held, "/sandbox") else { return .Over }
+    let .Some(slug) = ic.json.text(held, "/slug") else { return .Over }
+    .Of { account, sandbox, slug, settled: ic.json.flag(held, "/settled") ?? false }
+}
+
+/// The file for one that somebody has.
+fn text_of(account: str, sandbox: str, slug: str, settled: bool) -> str {
+    let body = ic.json.object([
+        ("account", ic.json.str(account)),
+        ("sandbox", ic.json.str(sandbox)),
+        ("slug", ic.json.str(slug)),
+        ("settled", ic.json.bool(settled)),
+    ])
+    "${jsonx.encode(body)}\n"
+}
+
+/// How long the base may take to say which computer this is.
+const LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// The platform's `requestId` for the sandbox of the computer `id`: the same after every install, so the same person gets
+/// the same sandbox back. A UUID, version 8.
+fn request_of(id: str) -> str needs { awslc.Native } {
+    let hex = ic.util.sha256_hex(std.bytes.of_str("intentic-os own sandbox $id"))
+    "${hex[0..8]}-${hex[8..12]}-8${hex[13..16]}-a${hex[17..20]}-${hex[20..32]}"
+}
+
+/// `{"wanted", "computer", "of"}`. `wanted` while one is still to be made; `computer`, only then, is what it is asked for
+/// and named by; `of` is whose it is.
+fn body(standing: Standing, allowed: bool, computer: Option<(str, str)>) -> std.json.Value {
+    ic.json.object([
+        ("wanted", ic.json.bool(allowed && open(standing))),
+        ("computer", match computer {
+            .Some(this) => ic.json.object([("request", ic.json.str(this.0)), ("name", ic.json.str(this.1))]),
+            .None => .Null,
+        }),
+        ("of", match standing {
+            .Of { account, sandbox, slug, settled } => ic.json.object([
+                ("account", ic.json.str(account)),
+                ("sandbox", ic.json.str(sandbox)),
+                ("slug", ic.json.str(slug)),
+                ("settled", ic.json.bool(settled)),
+            ]),
+            _ => .Null,
+        }),
+    ])
+}
+
+/// Whether anything is left to do.
+fn open(standing: Standing) -> bool {
+    match standing { .Due => true, .Of { settled, .. } => !settled, .Over => false }
+}
+
+/// `ic os own-sandbox status --json`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let standing = standing(ic.os.Paths.here())
+    let allowed = ic.os.policy.current()?.own_sandbox
+    if json {
+        return ic.os.emit_json(body(standing, allowed, if allowed && open(standing) { .Some(computer()?) } else { .None }))
+    }
+    ic.ui.Screen.done(match standing {
+        .Of { slug, settled: true, .. } => "This machine's own sandbox is $slug.",
+        .Of { slug, .. } if allowed => "This machine's own sandbox, $slug, is being set up.",
+        .Due if allowed => "The first person to sign in on this machine gets a sandbox on it.",
+        _ => "This machine sets up no sandbox of its own.",
+    })
+}
+
+/// What its sandbox is asked for by, and what it is called to begin with.
+fn computer() -> (str, str) needs { ic.os.base.System, std.sys.Env, awslc.Native } fails { ic.Fail } {
+    let said = ic.os.base.ask(.Computer, LIMIT)?
+    let id = ic.json.text(said, "/Computer/id") ?? ""
+    if id.len() != 64 { fail ic.Fail { said: "the system did not say which computer this is" } }
+    let model = ic.json.text(said, "/Computer/model") ?? ""
+    (request_of(id), if model.len() == 0 { "PC" } else { model })
+}
+
+/// `ic os own-sandbox claim <slug> --sandbox <id> --account <who>`: it is this person's from here on. The platform has its
+/// row and no container is made yet, so its first windows are already the owner's own apps, on this machine's kernel, which
+/// windows need. What the owner changes of that later stands: claiming it again changes nothing.
+pub fn claim(slug: str, sandbox: str, account: str) needs { ic.Device } fails { ic.Fail } {
+    if std.os.target() is .Linux && ic.os.screen.from_an_agent() {
+        fail ic.Fail { said: "This machine's own sandbox is for whoever signs in at it." }
+    }
+    if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: "${std.text.fmt_quoted(slug)} is not a sandbox slug." } }
+    let paths = ic.os.Paths.here()
+    let standing = standing(paths)
+    if standing is .Of { account: whose, sandbox: which, .. } && whose == account && which == sandbox { return }
+    if !(standing is .Due && ic.os.policy.current()?.own_sandbox) {
+        fail ic.Fail { said: "This machine sets up no sandbox of its own any more." }
+    }
+    // Trust first: a power cut in between leaves it to be claimed again, and not a sandbox without its trust.
+    ic.os.policy.keep_trust(slug, true)?
+    let _before = ic.os.screen.keep(paths, slug, .Trusted)?
+    ic.os.changing(paths.own_sandbox(), { => .Some(text_of(account, sandbox, slug, false)) })?
+    ic.ui.Screen.done("$slug is this machine's own sandbox.")
+}
+
+/// The machine's own, made or not.
+pub fn slug_of(paths: ic.os.Paths) -> Option<str> needs { std.sys.Fs } {
+    if standing(paths) is .Of { slug, .. } { .Some(slug) } else { .None }
+}
+
+/// Whether `slug` is this machine's own and was not made yet, for all anybody can tell.
+pub fn is_unfinished(slug: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    if !(std.os.target() is .Linux) { return false }
+    match standing(ic.os.Paths.here()) { .Of { slug: own, settled, .. } => own == slug && !settled, _ => false }
+}
+
+/// `ic os own-sandbox settle`: nothing of it is left to do here.
+pub fn settle() needs { ic.Device } fails { ic.Fail } {
+    let paths = ic.os.Paths.here()
+    ic.os.changing(paths.own_sandbox(), { =>
+        match standing(paths) {
+            .Of { account, sandbox, slug, settled: false } => .Some(text_of(account, sandbox, slug, true)),
+            _ => .None,
+        }
+    })?
+}

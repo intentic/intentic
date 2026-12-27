@@ -3247,16 +3247,16 @@
           "what": ": the local editor's entry."
         }
       ],
-      "behind": 5,
+      "behind": 6,
       "component": "desktop-app",
       "dir": "_editor/desktop-app",
       "files": 223,
       "hasTests": true,
-      "loc": 25551,
+      "loc": 25559,
       "name": "@intentic/desktop-app",
       "oneLiner": "The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, shows the hosted workspace in the same window, runs sandboxes on that computer, and…",
       "readmeRev": "57de92248286fa41f3ae4dba0ea566c6db9cdbe1",
-      "reason": "5 commits have touched this package since its README was written",
+      "reason": "6 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798318226000
     },
@@ -3317,15 +3317,15 @@
           "what": ": what a local window may call."
         }
       ],
-      "behind": 31,
+      "behind": 32,
       "component": "desktop-app",
       "dir": "_editor/desktop-app/src-tauri",
-      "files": 179,
+      "files": 180,
       "hasTests": true,
-      "loc": 100871,
+      "loc": 102330,
       "oneLiner": "The Rust crate behind the desktop app, owning its windows, tray, intentic:// links, script runs and self-update.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "31 commits have touched this package since its README was written",
+      "reason": "32 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3507,16 +3507,16 @@
           "what": ": the few files the start is built into."
         }
       ],
-      "behind": 85,
+      "behind": 88,
       "component": "editor",
       "dir": "_editor/web",
-      "files": 5167,
+      "files": 5204,
       "hasTests": true,
-      "loc": 599684,
+      "loc": 603267,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
       "readmeRev": "e198dcadabb12c59826fe1d3a377a19be2e8a38f",
-      "reason": "85 commits have touched this package since its README was written",
+      "reason": "88 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798263563000
     },
@@ -4603,15 +4603,15 @@
           "what": ": which side of a computer keeps a sandbox."
         }
       ],
-      "behind": 11,
+      "behind": 13,
       "component": "sandbox-runner",
       "dir": "_hosts/ic",
-      "files": 894,
+      "files": 897,
       "hasTests": true,
-      "loc": 248333,
+      "loc": 249231,
       "oneLiner": "The command-line tool on a computer that starts, updates, repairs and removes that computer's sandboxes.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "11 commits have touched this package since its README was written",
+      "reason": "13 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798122965000
     },
@@ -4753,24 +4753,24 @@
       "dir": "_hosts/os",
       "files": 11,
       "hasTests": true,
-      "loc": 3091,
+      "loc": 3120,
       "name": "@intentic/os",
       "oneLiner": "An operating system for running sandboxes: one Linux kernel, one static program in Blood, and the container engine.",
-      "readmeRev": "6751cafcbae296ab893af01d2199541defcb15b3",
+      "readmeRev": "0f1335965a54781d7effd2cd70ac4fd459b94d1a",
       "stale": false,
-      "updatedAt": 1798333906000
+      "updatedAt": 1798352612000
     },
     {
       "anchors": [],
-      "behind": 7,
+      "behind": 8,
       "component": "os",
       "dir": "_hosts/os/base",
-      "files": 64,
+      "files": 66,
       "hasTests": true,
-      "loc": 6907,
+      "loc": 7036,
       "oneLiner": "The one program of Intentic OS between the Linux kernel and the container engine: init, installer, updater, and the os command.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "7 commits have touched this package since its README was written",
+      "reason": "8 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798122965000
     },
@@ -4863,9 +4863,9 @@
       "behind": 4,
       "component": "account",
       "dir": "_platform/prisma",
-      "files": 100,
+      "files": 165,
       "hasTests": false,
-      "loc": 2669,
+      "loc": 111523,
       "name": "@intentic/prisma",
       "oneLiner": "The platform's Postgres schema, its migration history and the generated client, shared as @intentic/prisma.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
@@ -5637,9 +5637,9 @@
       "hasTests": true,
       "loc": 1735,
       "oneLiner": "Everything a browser sees of a sandbox's netd and of the edge in front of it, outside the daemon's oRPC contract: the terminal socket, the browser view and media sockets, the vitals, the…",
-      "readmeRev": "17d5a158392c4d55b9443a4a925f9ed2ce655bfd",
+      "readmeRev": "efb475b7c539238b61ac5dbeb4cdbf010d666003",
       "stale": false,
-      "updatedAt": 1798348234000
+      "updatedAt": 1798349277000
     },
     {
       "anchors": [
@@ -5908,18 +5908,17 @@
           "what": ": every environment variable it reads."
         }
       ],
-      "behind": 153,
+      "behind": 0,
       "component": "daemon",
       "dir": "_sandbox/sandbox",
-      "files": 5114,
+      "files": 5228,
       "hasTests": true,
-      "loc": 744365,
+      "loc": 759629,
       "name": "@intentic/sandbox",
       "oneLiner": "The Node daemon at the center of every sandbox: it runs coding agents in git worktrees, serves the workspace to the editor, and lands their work.",
-      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "153 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1798056570000
+      "readmeRev": "92bfc6081b9701b5b90cd2726ab3926bcbd0ec32",
+      "stale": false,
+      "updatedAt": 1798352604000
     },
     {
       "anchors": [
@@ -6697,16 +6696,16 @@
           "what": ": the committed fingerprint."
         }
       ],
-      "behind": 70,
+      "behind": 76,
       "component": "contracts",
       "dir": "_shared/sandbox-contract",
-      "files": 822,
+      "files": 825,
       "hasTests": true,
-      "loc": 108088,
+      "loc": 108630,
       "name": "@intentic/sandbox-contract",
       "oneLiner": "The wire contract between the editor and the sandbox daemon: every route, its data shapes and who may call it.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "70 commits have touched this package since its README was written",
+      "reason": "76 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798122965000
     },
@@ -6733,16 +6732,16 @@
           "what": ": coverage, grouping and determinism, checked by walking the contract."
         }
       ],
-      "behind": 5,
+      "behind": 6,
       "component": "contracts",
       "dir": "_shared/sandbox-openapi",
       "files": 8,
       "hasTests": true,
-      "loc": 1073,
+      "loc": 1081,
       "name": "@intentic/sandbox-openapi",
       "oneLiner": "Generates the sandbox daemon's wire contract as one OpenAPI 3.1 document, which the site renders as its API reference and serves as openapi.json.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "5 commits have touched this package since its README was written",
+      "reason": "6 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -6947,16 +6946,16 @@
           "what": ": the sample data."
         }
       ],
-      "behind": 11,
+      "behind": 14,
       "component": "website",
       "dir": "_site/demo",
-      "files": 309,
+      "files": 313,
       "hasTests": false,
-      "loc": 47050,
+      "loc": 47662,
       "name": "@intentic/demo",
       "oneLiner": "The demo at intentic.dev/demo/: the real editor, with the platform and sandboxes faked in your browser.",
       "readmeRev": "bc0991850614ed1643c9aec9a9b8739af9a86d52",
-      "reason": "11 commits have touched this package since its README was written",
+      "reason": "14 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798315430000
     },
@@ -7298,14 +7297,14 @@
       "behind": 0,
       "component": "build-test",
       "dir": "_tools/e2e",
-      "files": 30,
+      "files": 35,
       "hasTests": true,
-      "loc": 4224,
+      "loc": 4385,
       "name": "@intentic/e2e",
       "oneLiner": "Playwright tests that drive the real web app in Chromium, plus the promo video.",
-      "readmeRev": "8c4a62004d3d9b4e23df2f9563f1f5f847385bd8",
+      "readmeRev": "92bfc6081b9701b5b90cd2726ab3926bcbd0ec32",
       "stale": false,
-      "updatedAt": 1798334129000
+      "updatedAt": 1798352604000
     },
     {
       "anchors": [
@@ -7588,7 +7587,7 @@
       "updatedAt": 1792927378000
     }
   ],
-  "generatedAt": 1798349235785,
+  "generatedAt": 1798352629463,
   "guides": [
     {
       "id": "autonomous-employees",
@@ -7634,6 +7633,11 @@
       "id": "chat",
       "oneLiner": "The sandbox decides what each conversation is doing and which buttons work, so every screen shows the same.",
       "title": "How a conversation works"
+    },
+    {
+      "id": "copy-sandbox",
+      "oneLiner": "Copy apps, accounts, files and tools from one of your sandboxes into another, all at once or one thing at a time.",
+      "title": "Make one sandbox like another"
     },
     {
       "id": "data-protection",

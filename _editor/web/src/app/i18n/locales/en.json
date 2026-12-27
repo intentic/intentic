@@ -3704,7 +3704,8 @@
             "note": "The PC connects to this sandbox by itself after every install.",
             "saved": "Copy it onto the stick, beside its EFI folder.",
             "savedReplaced": "Copy it onto the stick, beside its EFI folder. Earlier key files stop working.",
-            "couldNotSave": "Could not save the key file"
+            "couldNotSave": "Could not save the key file",
+            "without": "Without a sandbox of its own"
         }
     },
     "chat": {
@@ -7372,7 +7373,15 @@
                 "signedOut": "Sign in to open your sandboxes",
                 "none": "No sandboxes yet",
                 "pin": "Pin {name}",
-                "unpin": "Unpin {name}"
+                "unpin": "Unpin {name}",
+                "onThisPc": "On this PC",
+                "making": "Making this PC's sandbox",
+                "makingFailed": "This PC's sandbox couldn't be made",
+                "copyFrom": "Copy from {name}",
+                "getApp": "Get an app",
+                "copyHere": "Copy {app} to this PC",
+                "openThere": "Open {app} in {name}",
+                "openElsewhere": "Open {app} elsewhere"
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "This time",
@@ -9935,7 +9944,7 @@
             "tryBuildAgain": "Try the build again"
         },
         "importCard": {
-            "import": "Import"
+            "import": "From a file or another assistant"
         },
         "manifestNotice": {
             "didYouMean": "\"{key}\" — did you mean \"{suggestion}\"?",
@@ -10897,7 +10906,8 @@
         },
         "sandboxEnvironment": {
             "noEnvironmentChangesYet": "No environment changes yet. When the agent proposes a change to the sandbox image's overlay, its diff appears here to review and rebuild.",
-            "readingSandboxsEnvironment": "Reading this sandbox's environment…"
+            "readingSandboxsEnvironment": "Reading this sandbox's environment…",
+            "bringIn": "Bringing apps, files and settings here from another sandbox or a file:"
         },
         "sandboxExtensions": {
             "checkNow": "Check now",
@@ -11031,7 +11041,8 @@
             "oversight": "Oversight",
             "activity": "Activity",
             "records": "Records",
-            "messages": "Messages"
+            "messages": "Messages",
+            "copy": "Copy from another"
         },
         "sandboxOutdatedNotice": {
             "manual": "Installed it yourself? Reinstall it, or run this on the device that runs it:",
@@ -13724,7 +13735,8 @@
                 "guardrails": "approve, permission, dangerous commands, ask before, safety",
                 "retention": "delete old chats, history, keep, how long, cleanup, retention, archive",
                 "activity": "history, log, logs, what happened, turns, events, records",
-                "audit": "audit trail, who changed what, sign-ins, logins, security log"
+                "audit": "audit trail, who changed what, sign-ins, logins, security log",
+                "copy": "copy, clone, transfer, bring over, same as, another sandbox, import, move in, new computer"
             },
             "overviewName": "name, rename, logo, icon, picture, title",
             "overviewResources": "memory, ram, cpu, cores, resize, more power, machine size",
@@ -13743,7 +13755,6 @@
             "accessApiTokens": "api key, access token, cli, automation, scripts, mcp, ci",
             "accessSignedInBrowsers": "sessions, sign out, log out, devices, revoke",
             "environmentExport": "move out, backup, download, migrate, bundle, leave",
-            "environmentImport": "move in, restore, migrate, bring over, upload, bundle",
             "environmentStateCopy": "copy conversations, transcripts, local copy, .intentic folder, keep on my computer",
             "rolesNewChats": "routing, auto assign, default role, identity",
             "messagesCard": "profile, avatar, face, address, about me",
@@ -13766,7 +13777,9 @@
             "guardrailsMoney": "payments, spending, wallet, cap, limit, buy, charge",
             "overviewPosture": "guardrails comfort secure careful ask first approvals",
             "overviewReach": "connections accounts computers servers tools reach connected",
-            "guardrailsExceptions": "exceptions set apart overrides held allowed standing yes"
+            "guardrailsExceptions": "exceptions set apart overrides held allowed standing yes",
+            "copyFrom": "copy apps, copy files, sign-ins, logins, from my other sandbox, clone, look alike",
+            "copyFile": "move in, restore, migrate, bring over, upload, bundle, sandbox.toml, Hermes, OpenClaw"
         },
         "agentTools": {
             "simple": "Simple",
@@ -15369,6 +15382,121 @@
                 "with": "GPU",
                 "without": "No GPU"
             }
+        },
+        "copy": {
+            "title": "Copy from another sandbox",
+            "from": "Copy from",
+            "another": "Another one",
+            "look": "See what it has",
+            "wakeAndLook": "Wake it and look",
+            "lookAgain": "Look again",
+            "waking": "Waking it up. This can take a minute.",
+            "reading": "Looking at what it has…",
+            "readingWhat": "Looking at what {name} has",
+            "noOther": "No other sandbox of yours to copy from",
+            "tooOldHere": "This sandbox runs an older version that cannot copy from another one.",
+            "updateIt": "Update it",
+            "tooOldThere": "{name} runs an older version that cannot be copied from.",
+            "updateThere": "Update {name}",
+            "noAnswer": "{name} does not answer. If it is on a computer of yours, check that the computer is on.",
+            "couldntRead": "Couldn't read what {name} has",
+            "askedMissing": "{name} does not have what you came for. Here is what it has.",
+            "whatToCopy": "What to copy",
+            "find": "Find by name",
+            "noneFound": "Nothing called “{query}”",
+            "tickAll": "Tick everything",
+            "tickNone": "Untick all",
+            "groups": {
+                "apps": "Apps",
+                "accounts": "Accounts and sign-ins",
+                "files": "Files and repositories",
+                "agents": "How agents work",
+                "tools": "Tools",
+                "conversations": "Conversations"
+            },
+            "andMore": "{names} and {count} more",
+            "ofCount": "{picked} of {count}",
+            "differentHere": "{count} different here | {count} different here",
+            "differentTitle": "Different here. Ticking one replaces what is here.",
+            "cantCome": "{count} cannot be copied | {count} cannot be copied",
+            "staysBehind": "Is a sign-in, so it stays behind",
+            "arrivesSignedOut": "Arrives signed out",
+            "signInHere": "You sign in here once more",
+            "openFolder": "What is in {name}",
+            "folderFailed": "Couldn't look inside.",
+            "alreadyHere": "{count} is here already | {count} are here already",
+            "alike": "Everything {name} has is here",
+            "alikeButThese": "Everything {name} has is here, except what cannot be copied",
+            "withSignIns": "Sign-ins and keys too",
+            "signInsOn": "Anyone you let into this sandbox can use them",
+            "signInsOff": "Apps arrive signed out",
+            "signInsHeld": "The other sandbox keeps them",
+            "noRoom": "{size} more than there is room for",
+            "leaveOut": "Leave out {name}, {size}",
+            "things": "{count} thing, {size} | {count} things, {size}",
+            "atLeast": "{size} so far",
+            "measuring": "Counting the sizes",
+            "replacing": "{count} replaces what is here. You can undo that. | {count} replace what is here. You can undo that.",
+            "roomLeft": "{size} free here",
+            "copyThings": "Copy {count} thing | Copy {count} things",
+            "copyOne": "Copy {name}",
+            "starting": "Starting the copy",
+            "couldntStart": "Couldn't start the copy",
+            "couldntRetry": "Couldn't try it again",
+            "couldntUndo": "Couldn't undo it",
+            "couldntStop": "Couldn't stop it",
+            "couldntWake": "Couldn't wake the other sandbox",
+            "couldntPutAway": "Couldn't put it away",
+            "copyingFrom": "Copying from {name}",
+            "copiedFrom": "Copied from {name}",
+            "ofThings": "{settled} of {count} thing | {settled} of {count} things",
+            "travelled": "{done} of {total}",
+            "goesOn": "It goes on with this window closed.",
+            "paused": "{name} does not answer. The copy goes on by itself once it does.",
+            "wake": "Wake it",
+            "stop": "Stop",
+            "stopped": "Stopped. {count} thing is here. | Stopped. {count} things are here.",
+            "came": "{count} thing is here | {count} things are here",
+            "doneSoFar": "{count} here so far | {count} here so far",
+            "nothingLeftToDo": "{count} with nothing left to do | {count} with nothing left to do",
+            "waiting": "{count} waiting | {count} waiting",
+            "retryAll": "Try all again",
+            "putAway": "Done",
+            "settingUp": "Setting it up",
+            "notCopied": "Not copied",
+            "undone": "Undone, as it was before",
+            "undo": "Undo",
+            "open": "Open",
+            "openAndSignIn": "Open and sign in",
+            "signIn": "Sign in",
+            "signInLine": "Here, but allows one place at a time. Sign in to use it here.",
+            "rebuild": "Rebuild",
+            "rebuildLine": "Ready to use after a rebuild",
+            "turnOn": "Turn on",
+            "turnOnLine": "Arrived switched off",
+            "addCredential": "Add key",
+            "addCredentialLine": "Came without its key",
+            "offer": "{name} may copy from here until {until}",
+            "offerWithSignIns": "{name} may copy from here, sign-ins too, until {until}",
+            "offerCopying": "{name} is copying from here",
+            "explain": {
+                "label": "What copying does",
+                "title": "Once, not kept the same",
+                "now": "When you copy",
+                "later": "Changed afterwards",
+                "apart": "A later change in one stays in that one. Copy again whenever you want it here too."
+            },
+            "showRest": "Everything else {name} has",
+            "hereAndThere": "Here: {here}. There: {there}.",
+            "newerHere": "The one here is newer: {here}. There: {there}.",
+            "makeAlike": "Make this sandbox like {name}",
+            "offerGoing": "Copying from {name}, {percent}%",
+            "signInsOffStays": "Apps arrive signed out, {count} thing stays behind | Apps arrive signed out, {count} things stay behind",
+            "copyNothing": "Copy",
+            "stoppedNone": "Stopped. Nothing was copied.",
+            "cameNone": "Nothing was copied",
+            "ownBuildSteps": "Adds build steps of its own",
+            "buildSteps": "{names} also adds its own build steps to this sandbox.|{names} also add their own build steps to this sandbox."
         }
     },
     "settings": {
@@ -18263,7 +18391,11 @@
                     "title": "You keep what you like",
                     "kept": "Kept"
                 }
-            }
+            },
+            "making": "Making this PC's sandbox",
+            "makingLine": "It opens here once it is ready.",
+            "makingFailed": "This PC's sandbox couldn't be made",
+            "makeAgainThere": "Open a new tab to try again."
         },
         "view": {
             "back": "Back to chat",
@@ -18654,7 +18786,12 @@
             "sourceFailed": "{source} didn't answer: {problem}",
             "stillOpen": "Still open. It may be asking about unsaved work.",
             "whereItCanRun": "Where it can run",
-            "withIssues": "Runs, with limits"
+            "withIssues": "Runs, with limits",
+            "elsewhere": "In your other sandboxes, with their sign-ins",
+            "elsewhereAll": "Show all {count}",
+            "inSandbox": "In {name}",
+            "inSandboxSignedIn": "In {name}, with its sign-in and settings",
+            "copyHere": "Copy it here"
         }
     },
     "shareLinks": {

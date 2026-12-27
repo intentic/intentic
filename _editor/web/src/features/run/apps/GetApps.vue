@@ -1,9 +1,10 @@
-<!-- GET APPS, in the lanes' place: every program a source offers, on shelves by kind, each tile answering for one place
+<!-- GET APPS, in the lanes' place: what the reader already has in another sandbox of theirs, to be copied with its sign-in
+     (AppsElsewhere.vue), then every program a source offers, on shelves by kind, each tile answering for one place
      (the sandbox or a computer, picked under "For") how it would run there or why it cannot. A search that finds nothing
      offers what is left: an agent to find and install it, or an installer from this computer. A source that could not
      answer is one quiet line; the rest of the catalog stands. -->
 <script setup lang="ts">
-import type { AppCategory, AppPlaceInfo, AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
+import { type AppCategory, type AppPlaceInfo, type AppsState, SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import { type AgentRunChoice, Button, EmptyState, Icon, SearchBar, Section, SegmentedControl, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, ref } from "vue";
@@ -12,10 +13,12 @@ import { listingSetUp, WINDOWS_APPS_LISTING } from "../../../workbench/views/lis
 import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
 import CatalogSkeleton from "../../../components/catalog/CatalogSkeleton.vue";
 import StartAgentButton from "../../../parts/fleet/StartAgentButton.vue";
+import AppsElsewhere from "./AppsElsewhere.vue";
+import { useAppsElsewhere } from "./appsElsewhere";
 import AppTile from "./AppTile.vue";
 import { APPS_ROUTE } from "./appsRoute";
 import { blockWords, OS_GLYPHS } from "./appWords";
-import { acceptedFiles, lacksWindows, shelvesOf, tileAnswer } from "./nativeApps";
+import { acceptedFiles, lacksWindows, matcher, shelvesOf, tileAnswer } from "./nativeApps";
 import { APP_PRESSES, pressKey } from "./useNativeApps";
 
 const t = useT();
@@ -32,7 +35,13 @@ const presses = inject(APP_PRESSES)!;
 
 const search = computed({ get: () => apps.search.value, set: (words: string) => (apps.search.value = words) });
 const shelves = computed(() => (state === undefined ? [] : shelvesOf(state.listings, search.value)));
-const nothingFound = computed(() => state !== undefined && shelves.value.length === 0 && search.value.trim() !== ``);
+const there = useAppsElsewhere(computed(() => state));
+// A copy goes into the sandbox, so not while the tiles answer for a computer.
+const elsewhere = computed(() => {
+    const says = matcher(search.value);
+    return place?.place === SANDBOX_PLACE ? there.value.filter(({ app, from }) => says(app.name, from.name)) : [];
+});
+const nothingFound = computed(() => state !== undefined && shelves.value.length === 0 && elsewhere.value.length === 0 && search.value.trim() !== ``);
 const failed = computed(() => (state?.sources ?? []).filter((source) => source.problem !== undefined));
 
 // Each shelf's name, by its own literal key.
@@ -107,6 +116,7 @@ const picked = (event: Event): void => {
         </p>
 
         <CatalogSkeleton v-if="state === undefined" />
+        <AppsElsewhere v-if="elsewhere.length > 0" :apps="elsewhere" :searching="search.trim() !== ``" />
 
         <Section v-for="shelf in shelves" :key="shelf.category" :label="shelfName(shelf.category)">
             <CatalogGrid>

@@ -26,6 +26,7 @@ import {
     S2sCallSealedSchema,
     S2sContactBootstrapAnswerSchema,
     S2sContactBootstrapRequestSchema,
+    S2sCopySessionOpenSchema,
     S2sDirectoryCardSchema,
     S2sEnvelopeSchema,
     S2sInboxAcceptedSchema,
@@ -75,6 +76,8 @@ export const RAW_JSON_ROUTES = {
     "POST /s2s/inbox": { input: S2sEnvelopeSchema, output: S2sInboxAcceptedSchema },
     "POST /s2s/session": { input: S2sSessionOpenSchema, output: S2sSessionAnswerSchema },
     "POST /s2s/call/{method}": { input: S2sCallSealedSchema, output: S2sCallSealedSchema },
+    // Copying from another sandbox (schemas/s2s-copy.ts): its asks answer a sealed stream.
+    "POST /s2s/copy/session": { input: S2sCopySessionOpenSchema, output: S2sSessionAnswerSchema },
     "POST /account/contact-bootstrap": { input: S2sContactBootstrapRequestSchema, output: S2sContactBootstrapAnswerSchema },
     "POST /diagnostics": { input: DiagnosticsAskSchema, output: DiagnosticsAnswerSchema },
     "GET /fleet/{handle}/bundle": { output: ConversationBundleSchema },

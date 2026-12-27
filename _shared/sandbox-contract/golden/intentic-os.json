@@ -263,7 +263,7 @@
           "gpuMemory": [{ "region": "drm/0000:03:00.0/vram", "max": 7516192768, "used": 1073741824 }]
         },
         { "slug": "lab", "allowed": false, "trusted": false, "controllers": false, "kvm": true, "socket": false, "gpuMemory": null },
-        { "slug": "held", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": false, "gpuMemory": null }
+        { "slug": "held", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": false, "own": true, "gpuMemory": null }
       ],
       "gpuMemory": {
         "available": true,

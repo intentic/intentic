@@ -32,7 +32,7 @@ const newTab = (roster: Partial<LocalBrowserRoster>) => {
         [...place.querySelectorAll<HTMLElement>(`button`)]
             .find((one) => one.ariaLabel === words || one.textContent?.includes(words) === true)
             ?.click();
-    return { went, pinned, press };
+    return { place, went, pinned, press };
 };
 
 it(`opens the sandbox pressed, and pins one without opening it`, () => {
@@ -70,4 +70,49 @@ it(`is the way to a first sandbox for a person with none, and to sign in for nob
     const nobody = newTab({ signedIn: false });
     nobody.press(`Sign in`);
     expect(nobody.went).toEqual([`/login`]);
+});
+
+/* ---- The sandbox an Intentic OS PC came with ---------------------------------------------------------------------- */
+
+const program = (key: string, name: string, more = {}) => ({ key: `debian:${key}`, name, mark: { color: `#5c5543` }, ...more });
+const MARTA = { id: `marta`, name: `Marta`, pinned: true, apps: [program(`discord`, `Discord`), program(`gimp`, `GIMP`)] };
+const OWN = { id: `own1`, name: `Office PC`, own: true, here: true };
+
+it(`says how far this PC's sandbox is, and offers nothing of it that cannot be done yet`, () => {
+    const tab = newTab({ sandboxes: [MARTA, { ...OWN, making: { share: 0.4 } }] });
+    expect(tab.place.querySelector(`[role="meter"]`)?.getAttribute(`aria-valuenow`)).toBe(`40`);
+    // Neither its tile, which opens nothing, nor a way to bring Marta's apps into it.
+    expect(tab.place.textContent).not.toContain(`Office PC`);
+    expect(tab.place.querySelector(`[aria-label="Copy Discord to this PC"]`)).toBeNull();
+});
+
+it(`asks nothing of a person whose only sandbox is the one being made`, () => {
+    const tab = newTab({ sandboxes: [{ ...OWN, id: `own`, making: {} }] });
+    expect(tab.place.querySelectorAll(`button`)).toHaveLength(0);
+});
+
+it(`says why it stopped, and opens it to go on`, () => {
+    const tab = newTab({ sandboxes: [MARTA, { ...OWN, making: { failed: `The disk is full.` } }] });
+    expect(tab.place.textContent).toContain(`The disk is full.`);
+    tab.press(`Try again`);
+    expect(tab.went).toEqual([`/?sandbox=own1`]);
+});
+
+it(`offers a PC with no apps yet what the person has elsewhere, or a new one`, () => {
+    const tab = newTab({ sandboxes: [{ id: `shop`, name: `Shop` }, MARTA, OWN] });
+    tab.press(`Copy from Marta`);
+    tab.press(`Get an app`);
+    tab.press(`Copy Discord to this PC`);
+    expect(tab.went).toEqual([`/s/own1/settings/copy?from=marta`, `/s/own1/ext/run?get=apps`, `/s/own1/settings/copy?from=marta&pick=app%3ADiscord`]);
+    // It stands on this PC's strip by itself, so there is nothing to pin.
+    expect(tab.place.querySelector(`[aria-label="Pin Office PC"]`)).toBeNull();
+});
+
+it(`offers an app that is here once, from here, with the other one a press away`, () => {
+    // Another source's key, the same program.
+    const tab = newTab({ sandboxes: [MARTA, { ...OWN, apps: [{ ...program(`x`, `discord`), key: `flatpak:com.discordapp.Discord` }] }] });
+    expect([...tab.place.querySelectorAll(`.tab-app`)].map((app) => app.lastElementChild?.textContent)).toEqual([`discord`, `GIMP`]);
+    tab.press(`Open discord in Marta`);
+    tab.press(`Copy GIMP to this PC`);
+    expect(tab.went).toEqual([`/s/marta/floating/app?app=debian%3Adiscord&name=Discord`, `/s/own1/settings/copy?from=marta&pick=app%3AGIMP`]);
 });

@@ -77,6 +77,10 @@ export const debField = async (file: string, field: string): Promise<string | un
     return code === 0 && value !== "" ? value : undefined;
 };
 
+/** Whether one Debian version is newer than another, as dpkg orders them. */
+export const newerVersion = async (one: string, other: string): Promise<boolean> =>
+    (await ran("dpkg", ["--compare-versions", one, "gt", other])).code === 0;
+
 /** Packages installed since this container started and not removed after: what the base image did not bring. */
 export const packagesSinceBirth = async (): Promise<ReadonlySet<string>> => {
     const born = await containerBornAtMs();
@@ -124,7 +128,8 @@ export const processTable = async (procRoot = "/proc"): Promise<readonly Process
 
 // What runs other programs. An entry that starts through one is known by the program it hands it, never by the runner:
 // every Python script in the sandbox would read as that app running, and quitting it would end them all.
-const RUNNERS = /^(?:env|nohup|setsid|sudo|pkexec|(?:ba|da|z)?sh|python[\d.]*|perl|ruby|node|bun|java|gjs|mono|wine\d*|flatpak|xvfb-run|gpu-run|on-screen)$/;
+const RUNNERS =
+    /^(?:env|nohup|setsid|sudo|pkexec|(?:ba|da|z)?sh|python[\d.]*|perl|ruby|node|bun|java|gjs|mono|wine\d*|flatpak|xvfb-run|gpu-run|on-screen)$/;
 
 /** The program a desktop entry's command is known by: its own, or the one its runner is handed, or undefined when only
  *  the runner is named (`java -jar app.jar`, `sh -c "…"`), which is then known by the group it was started in. Pure. */
@@ -133,8 +138,9 @@ export const knownProgram = (argv: readonly string[]): string | undefined => {
     while (rest[0] !== undefined && RUNNERS.test(basename(rest[0]))) {
         const runner = basename(rest[0]);
         rest = rest.slice(1);
-        while (runner === "env" && rest[0]?.includes("=") === true) {
-            rest = rest.slice(1);
+        if (runner === "env") {
+            const program = rest.findIndex((word) => !word.includes("="));
+            rest = program === -1 ? [] : rest.slice(program);
         }
         if (rest[0]?.startsWith("-") === true) {
             return undefined;
@@ -145,7 +151,14 @@ export const knownProgram = (argv: readonly string[]): string | undefined => {
 
 /** A command as a path: itself when absolute, else the first executable of that name on PATH, links resolved. */
 export const resolveProgram = async (command: string, path: string = process.env["PATH"] ?? ""): Promise<string | undefined> => {
-    const candidates = isAbsolute(command) ? [command] : command.includes("/") ? [] : path.split(":").filter(isAbsolute).map((dir) => join(dir, command));
+    const candidates = isAbsolute(command)
+        ? [command]
+        : command.includes("/")
+          ? []
+          : path
+                .split(":")
+                .filter(isAbsolute)
+                .map((dir) => join(dir, command));
     for (const candidate of candidates) {
         const found = await access(candidate, constants.X_OK).then(
             () => true,

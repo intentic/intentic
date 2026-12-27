@@ -1,5 +1,6 @@
 import type { DisposableStore } from "@intentic/base/lifecycle";
 import type { Logger } from "pino";
+import type { AppHomes } from "../app-state/homes/app-homes.js";
 import type { Services } from "../composition.js";
 import type { Config } from "../env.config.js";
 import type { ContainerRole } from "../system/boot/container-owner.js";
@@ -23,4 +24,7 @@ export interface BootPhase {
     // (2026-11-11) This copy is on standby: another host runs the sandbox (system/standby/standby.ts). Read once at boot; set
     // only on the container's own daemon. Nothing that starts work on its own starts while it is.
     readonly standby?: StandbyRecord;
+    // The home folders apps keep their settings and sign-ins in, in place on the history volume; only the container's own
+    // daemon puts them there (app-state/homes/app-homes.ts).
+    readonly appHomes?: AppHomes;
 }

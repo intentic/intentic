@@ -1,1 +1,1 @@
-{ "isolation": "auto", "pairOnLan": false, "updates": "stage" }
+{ "isolation": "auto", "pairOnLan": false, "updates": "stage", "ownSandbox": true }

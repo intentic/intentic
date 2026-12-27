@@ -9,6 +9,8 @@ import type { StickOptions } from "./installStick";
 defineProps<{
     /** Offers one key for many PCs; an organisation's always is one. */
     severalOffered?: boolean;
+    /** The PC comes with a sandbox for whoever signs in first, which can be left out; an organisation's has the organisation's. */
+    ownOffered?: boolean;
     saving: boolean;
     /** One line: what the file does, and once it is saved, where it goes. */
     note: string;
@@ -18,6 +20,7 @@ const emit = defineEmits<{ save: [options: StickOptions] }>();
 const t = useT();
 const several = ref(false);
 const unattended = ref(false);
+const without = ref(false);
 const ssid = ref(``);
 const password = ref(``);
 // The network that went into the file: the form stands on after it, holding nothing left to lose. One typed since is asked
@@ -34,6 +37,7 @@ const save = (): void => {
         several: several.value,
         extras: {
             ...(unattended.value ? { unattended: true } : {}),
+            ...(without.value ? { ownSandbox: false } : {}),
             // A network's name may begin or end with a space, so it is taken as typed.
             ...(ssid.value.trim() === `` ? {} : { wifi: { ssid: ssid.value, password: password.value } }),
         },
@@ -51,6 +55,10 @@ const save = (): void => {
         <label class="flex items-center gap-2">
             <Checkbox v-model="unattended" binary size="small" />
             {{ t(`capabilities.installStick.unattended`) }}
+        </label>
+        <label v-if="ownOffered" class="flex items-center gap-2">
+            <Checkbox v-model="without" binary size="small" />
+            {{ t(`capabilities.installStick.without`) }}
         </label>
         <div class="flex w-full flex-wrap items-center gap-2">
             <input

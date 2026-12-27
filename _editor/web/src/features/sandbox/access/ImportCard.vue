@@ -17,7 +17,7 @@ const maintainersOnly = computed(() => accessWords({ kind: `tier`, floor: `maint
 </script>
 
 <template>
-    <RowGroup data-setting="environment-import" :label="t(`sandbox.importCard.import`)">
+    <RowGroup data-setting="copy-file" :label="t(`sandbox.importCard.import`)">
         <ArrivalPanel v-if="canOperate" />
         <RowNote v-else icon="lock">{{ maintainersOnly }}</RowNote>
     </RowGroup>

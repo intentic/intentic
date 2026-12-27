@@ -47,6 +47,9 @@ export const browsingHistoryDocument = defineDocument({
 // A profile key as a file id: what jsonDir takes is narrower than an account id, so anything else is spelled out.
 const fileIdOf = (profile: string): string => `p-${profile.replaceAll(/[^a-zA-Z0-9_-]/g, "_")}`.slice(0, 60);
 
+/** One profile's file: what a copy of the profile brings along (copies/kinds/browser-kind.ts). */
+export const browsingPath = (root: string, profile: string): string => join(root, browsingHistoryDocument.path, `${fileIdOf(profile)}.json`);
+
 const SAVE_DELAY_MS = 2000;
 
 // What went wrong, for the daemon's log: which profile, and the error in words.

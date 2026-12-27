@@ -157,6 +157,10 @@ const PATH_RULES: readonly StoragePathRule[] = [
     { root: "history", prefix: "preview-pass.key", category: "state", depth: 0, protected: true },
     { root: "history", prefix: "identity/", category: "state", depth: 0, protected: true },
     { root: "history", prefix: "ssh-hosts/", category: "state", depth: 0, protected: true },
+    // The files apps were installed from, an item each, kept to install them again after an update.
+    { root: "history", prefix: "app-installs/", category: "state", depth: 1, protected: true },
+    // Each app's settings, data and sign-ins, an item each (app-state/homes/home-folders.ts).
+    { root: "history", prefix: "app-homes/", category: "state", depth: 2, protected: true },
     { root: "history", prefix: "local-cert/", category: "state", depth: 0, protected: true },
     { root: "history", prefix: "translator/", category: "state", depth: 0, protected: true },
     { root: "history", prefix: "remote-keys/", category: "state", depth: 0, protected: true },
@@ -186,7 +190,7 @@ const PATH_RULES: readonly StoragePathRule[] = [
     // The copies of the pictures a conversation's tools showed (agent/tools/shown-pictures.ts), one item per conversation.
     { root: "workspace", prefix: SHOWN_DIR, category: "browserCaptures", depth: 1 },
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/browser/")), category: "browserProfiles", depth: 1 },
-    // The sandbox's own apps' settings and sign-ins, linked from the home folder: cleaning one would sign its owner out.
+    // Some of its own apps' settings and sign-ins, on their way to `app-homes/`: cleaning one would sign its owner out.
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/apps/")), category: "state", depth: 0, protected: true },
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/cache/")), category: "toolCaches", depth: 1 },
     ...DAEMON_CACHE_RULES,

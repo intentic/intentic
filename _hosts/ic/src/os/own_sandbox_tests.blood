@@ -1,0 +1,94 @@
+namespace ic.os.own_sandbox
+
+const COMPUTER: str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+/// A desktop just installed, on a computer called `model`.
+fn installed(model: str) needs { ic.os.base.Replies, std.sys.Env, std.sys.Env.TestControl, std.sys.Fs } {
+    std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+    let paths = ic.os.Paths.here()
+    ic.fake.file(paths.release(), r#"{"edition":"desktop"}"#)
+    ic.fake.file(paths.own_sandbox(), r#"{ "due": true }"#)
+    ic.os.base.scripted([(.Computer, .Computer { id: COMPUTER, model: model.clone() })])
+}
+
+/// What `status --json` answers now.
+fn answered() -> std.json.Value needs { ic.Device } fails { ic.Fail } {
+    let paths = ic.os.Paths.here()
+    let (policy, _) = ic.os.policy.read(paths)
+    let standing = standing(paths)
+    let wanted = policy.own_sandbox && open(standing)
+    body(standing, policy.own_sandbox, if wanted { .Some(computer()?) } else { .None })
+}
+
+test "a computer asks for the same sandbox after every install and no other computer does" {
+    provide { ic.fake.Device } {
+        assert request_of(COMPUTER) == "1a528153-c0dd-8ee8-ae14-b442661d3117"
+        assert request_of("b") != request_of(COMPUTER)
+    }
+}
+
+test "the first to sign in has it, trusted before it is made, and nobody after" {
+    if !(std.os.target() is .Linux) { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        installed("ThinkPad T14s")
+        let paths = ic.os.Paths.here()
+        let due = answered()?
+        assert ic.json.flag(due, "/wanted") == .Some(true) && ic.fake.part(due, "/of") == .Null
+        assert ic.json.text(due, "/computer/name") == .Some("ThinkPad T14s")
+        assert ic.json.text(due, "/computer/request") == .Some(request_of(COMPUTER))
+        claim("box", "s1", "ann")?
+        assert ic.os.policy.trusted(paths) == ["box"]
+        assert ic.os.screen.grants(paths).trusted.contains("box")
+        // Hers to finish, after a power cut too, and what she changed meanwhile stands.
+        ic.os.policy.keep_trust("box", false)?
+        claim("box", "s1", "ann")?
+        assert ic.os.policy.trusted(paths).is_empty()
+        assert ic.json.flag(answered()?, "/wanted") == .Some(true)
+        assert (try claim("other", "s2", "bob")).err().get()?.said == "This machine sets up no sandbox of its own any more."
+        assert (try claim("other", "s2", "ann")) is .Err(_)
+        assert !ic.os.screen.grants(paths).trusted.contains("other")
+        assert is_unfinished("box") && !is_unfinished("other")
+        settle()?
+        settle()?
+        assert !is_unfinished("box")
+        assert answered()? == ic.fake.json(r#"{"wanted":false,"computer":null,"of":{"account":"ann","sandbox":"s1","slug":"box","settled":true}}"#)
+        assert (try claim("other", "s2", "bob")) is .Err(_)
+    }
+}
+
+test "a computer without a name is a pc" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        installed("")
+        assert computer()?.1 == "PC"
+    }
+}
+
+test "none is made where the owner or the install stick said so, or nothing was promised" {
+    if !(std.os.target() is .Linux) { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        installed("PC")
+        let paths = ic.os.Paths.here()
+        ic.fake.file(paths.policy_owner(), r#"{ "ownSandbox": false }"#)
+        assert ic.json.flag(answered()?, "/wanted") == .Some(false)
+        assert (try claim("box", "s1", "ann")) is .Err(_)
+        ic.fake.file(paths.policy_owner(), "{}")
+        assert ic.json.flag(answered()?, "/wanted") == .Some(true)
+        // A file that says neither, or does not read: this one had its own, for all anybody can tell.
+        for held in ["{}", "nonsense", r#"{"account":"ann"}"#] {
+            ic.fake.file(paths.own_sandbox(), held)
+            assert ic.json.flag(answered()?, "/wanted") == .Some(false)
+        }
+        settle()?
+        assert standing(paths) is .Over
+    }
+}
+
+test "an agent claims none" {
+    if !(std.os.target() is .Linux) { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        installed("PC")
+        std.sys.Env.Test.set("INTENTIC_AGENT_COMMAND", "1")
+        assert (try claim("box", "s1", "ann")).err().get()?.said == "This machine's own sandbox is for whoever signs in at it."
+        assert standing(ic.os.Paths.here()) is .Due
+    }
+}

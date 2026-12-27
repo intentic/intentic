@@ -39,6 +39,7 @@ mod offline;
 mod onboarding;
 mod os;
 mod os_settings;
+mod own_sandbox;
 mod page_process;
 #[cfg(target_os = "linux")]
 mod page_sandbox;
@@ -543,6 +544,8 @@ pub fn run() {
             // Each folder's own sandbox, made on its press by a thread of its own rather than any window
             // (folder_setup.rs): a setup the last quit cut short is picked up here.
             onboarding::begin(app.handle());
+            // The sandbox an Intentic OS came with: its image before anybody signed in (own_sandbox.rs).
+            own_sandbox::begin(app.handle());
             // The machine agent, put in place on a computer that has none, so a first folder's sync does not wait on
             // its download (agent_install.rs).
             agent_install::begin(app.handle());

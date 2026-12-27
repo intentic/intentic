@@ -3704,7 +3704,8 @@
             "note": "Der PC verbindet sich nach jeder Installation von selbst mit dieser Sandbox.",
             "saved": "Auf den Stick kopieren, neben den Ordner EFI.",
             "savedReplaced": "Auf den Stick kopieren, neben den Ordner EFI. Frühere Schlüsseldateien gelten nicht mehr.",
-            "couldNotSave": "Die Schlüsseldatei konnte nicht gespeichert werden"
+            "couldNotSave": "Die Schlüsseldatei konnte nicht gespeichert werden",
+            "without": "Ohne eigene Sandbox"
         }
     },
     "chat": {
@@ -7372,7 +7373,15 @@
                 "signedOut": "Zum Öffnen deiner Sandboxes anmelden",
                 "none": "Noch keine Sandboxes",
                 "pin": "{name} anheften",
-                "unpin": "{name} lösen"
+                "unpin": "{name} lösen",
+                "onThisPc": "Auf diesem PC",
+                "making": "Die Sandbox dieses PCs entsteht",
+                "makingFailed": "Die Sandbox dieses PCs ließ sich nicht erstellen",
+                "copyFrom": "Aus {name} kopieren",
+                "getApp": "App holen",
+                "copyHere": "{app} auf diesen PC kopieren",
+                "openThere": "{app} in {name} öffnen",
+                "openElsewhere": "{app} woanders öffnen"
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Dieses Mal",
@@ -9935,7 +9944,7 @@
             "tryBuildAgain": "Den Build erneut versuchen"
         },
         "importCard": {
-            "import": "Importieren"
+            "import": "Aus einer Datei oder von einem anderen Assistenten"
         },
         "manifestNotice": {
             "didYouMean": "„{key}“ — meinten Sie „{suggestion}“?",
@@ -10897,7 +10906,8 @@
         },
         "sandboxEnvironment": {
             "noEnvironmentChangesYet": "Noch keine Umgebungsänderungen. Wenn der Agent eine Änderung am Overlay des Sandbox-Images vorschlägt, erscheint ihr Diff hier zum Durchsehen und Neubauen.",
-            "readingSandboxsEnvironment": "Die Umgebung dieser Sandbox wird gelesen…"
+            "readingSandboxsEnvironment": "Die Umgebung dieser Sandbox wird gelesen…",
+            "bringIn": "Apps, Dateien und Einstellungen aus einer anderen Sandbox oder einer Datei übernehmen:"
         },
         "sandboxExtensions": {
             "checkNow": "Jetzt prüfen",
@@ -11031,7 +11041,8 @@
             "oversight": "Aufsicht",
             "activity": "Aktivität",
             "records": "Aufzeichnungen",
-            "messages": "Nachrichten"
+            "messages": "Nachrichten",
+            "copy": "Aus einer anderen kopieren"
         },
         "sandboxOutdatedNotice": {
             "manual": "Selbst installiert? Installiere sie neu oder führe dies auf dem Gerät aus, auf dem sie läuft:",
@@ -13724,7 +13735,8 @@
                 "guardrails": "genehmigen, Berechtigung, gefährliche Befehle, vorher fragen, Sicherheit",
                 "retention": "alte Chats löschen, Verlauf, aufbewahren, wie lange, aufräumen, Retention, archivieren",
                 "activity": "Verlauf, Protokoll, Logs, was passiert ist, Ereignisse, Aufzeichnungen",
-                "audit": "Prüfprotokoll, wer was geändert hat, Anmeldungen, Logins, Sicherheitsprotokoll"
+                "audit": "Prüfprotokoll, wer was geändert hat, Anmeldungen, Logins, Sicherheitsprotokoll",
+                "copy": "kopieren, klonen, übertragen, übernehmen, umziehen, gleich machen, andere Sandbox, importieren, neuer Computer"
             },
             "overviewName": "Name, umbenennen, Logo, Symbol, Bild, Titel",
             "overviewResources": "Arbeitsspeicher, RAM, CPU, Kerne, Größe ändern, mehr Leistung, Maschinengröße",
@@ -13743,7 +13755,6 @@
             "accessApiTokens": "API-Schlüssel, Zugriffstoken, CLI, Automatisierung, Skripte, MCP, CI",
             "accessSignedInBrowsers": "Sitzungen, abmelden, ausloggen, Geräte, widerrufen",
             "environmentExport": "umziehen, Sicherung, Backup, herunterladen, migrieren, Paket",
-            "environmentImport": "einziehen, wiederherstellen, migrieren, übernehmen, hochladen, Paket",
             "environmentStateCopy": "Unterhaltungen kopieren, Verläufe, lokale Kopie, .intentic-Ordner, auf meinem Computer",
             "rolesNewChats": "Zuordnung, automatisch zuweisen, Standardrolle, Identität",
             "messagesCard": "Profil, Avatar, Gesicht, Adresse, über mich",
@@ -13766,7 +13777,9 @@
             "guardrailsMoney": "Zahlungen, Ausgaben, Wallet, Obergrenze, Limit, kaufen",
             "overviewPosture": "Leitplanken Komfort sicher vorsichtig zuerst fragen Freigaben",
             "overviewReach": "Verbindungen Konten Computer Server Werkzeuge Reichweite verbunden",
-            "guardrailsExceptions": "Ausnahmen abweichend festgehalten erlaubt dauerhafte Zusage"
+            "guardrailsExceptions": "Ausnahmen abweichend festgehalten erlaubt dauerhafte Zusage",
+            "copyFrom": "Apps kopieren, Dateien kopieren, Anmeldungen, Logins, aus meiner anderen Sandbox, klonen, gleich aussehen",
+            "copyFile": "einziehen, wiederherstellen, migrieren, übernehmen, hochladen, Bundle, sandbox.toml, Hermes, OpenClaw"
         },
         "agentTools": {
             "simple": "Einfach",
@@ -15369,6 +15382,121 @@
                 "with": "GPU",
                 "without": "Keine GPU"
             }
+        },
+        "copy": {
+            "title": "Aus einer anderen Sandbox kopieren",
+            "from": "Kopieren aus",
+            "another": "Eine andere",
+            "look": "Nachsehen, was sie hat",
+            "wakeAndLook": "Wecken und nachsehen",
+            "lookAgain": "Neu nachsehen",
+            "waking": "Sie wird geweckt. Das kann eine Minute dauern.",
+            "reading": "Es wird nachgesehen, was sie hat…",
+            "readingWhat": "Nachsehen, was {name} hat",
+            "noOther": "Keine andere Sandbox, aus der du kopieren könntest",
+            "tooOldHere": "Auf dieser Sandbox läuft eine ältere Version, die noch nicht aus einer anderen kopieren kann.",
+            "updateIt": "Aktualisieren",
+            "tooOldThere": "Auf {name} läuft eine ältere Version, aus der noch nicht kopiert werden kann.",
+            "updateThere": "{name} aktualisieren",
+            "noAnswer": "{name} antwortet nicht. Läuft sie auf einem deiner Computer, prüfe, ob er eingeschaltet ist.",
+            "couldntRead": "Was {name} hat, ließ sich nicht lesen",
+            "askedMissing": "Was du holen wolltest, hat {name} nicht. Das hier ist da.",
+            "whatToCopy": "Was kopiert wird",
+            "find": "Nach Namen suchen",
+            "noneFound": "Nichts namens „{query}“",
+            "tickAll": "Alles auswählen",
+            "tickNone": "Nichts auswählen",
+            "groups": {
+                "apps": "Apps",
+                "accounts": "Konten und Anmeldungen",
+                "files": "Dateien und Repositorys",
+                "agents": "Wie Agenten arbeiten",
+                "tools": "Werkzeuge",
+                "conversations": "Unterhaltungen"
+            },
+            "andMore": "{names} und {count} weitere",
+            "ofCount": "{picked} von {count}",
+            "differentHere": "{count} hier anders | {count} hier anders",
+            "differentTitle": "Hier anders. Was du auswählst, ersetzt, was hier ist.",
+            "cantCome": "{count} lässt sich nicht kopieren | {count} lassen sich nicht kopieren",
+            "staysBehind": "Ist eine Anmeldung und bleibt deshalb dort",
+            "arrivesSignedOut": "Kommt abgemeldet an",
+            "signInHere": "Hier einmal neu anmelden",
+            "openFolder": "Inhalt von {name}",
+            "folderFailed": "Der Inhalt ließ sich nicht lesen.",
+            "alreadyHere": "{count} ist schon hier | {count} sind schon hier",
+            "alike": "Alles, was {name} hat, ist auch hier",
+            "alikeButThese": "Alles, was {name} hat, ist auch hier, außer dem, was sich nicht kopieren lässt",
+            "withSignIns": "Auch Anmeldungen und Schlüssel",
+            "signInsOn": "Wer Zugang zu dieser Sandbox bekommt, kann sie benutzen",
+            "signInsOff": "Apps kommen abgemeldet an",
+            "signInsHeld": "Die andere Sandbox behält sie",
+            "noRoom": "{size} mehr, als hier Platz ist",
+            "leaveOut": "{name} weglassen, {size}",
+            "things": "{count} Eintrag, {size} | {count} Einträge, {size}",
+            "atLeast": "bisher {size}",
+            "measuring": "Größen werden ermittelt",
+            "replacing": "{count} ersetzt, was hier ist. Das lässt sich zurücknehmen. | {count} ersetzen, was hier ist. Das lässt sich zurücknehmen.",
+            "roomLeft": "{size} hier frei",
+            "copyThings": "{count} Eintrag kopieren | {count} Einträge kopieren",
+            "copyOne": "{name} kopieren",
+            "starting": "Kopieren beginnt",
+            "couldntStart": "Das Kopieren ließ sich nicht starten",
+            "couldntRetry": "Der neue Versuch ließ sich nicht starten",
+            "couldntUndo": "Das ließ sich nicht zurücknehmen",
+            "couldntStop": "Das ließ sich nicht anhalten",
+            "couldntWake": "Die andere Sandbox ließ sich nicht wecken",
+            "couldntPutAway": "Das ließ sich nicht schließen",
+            "copyingFrom": "Wird aus {name} kopiert",
+            "copiedFrom": "Aus {name} kopiert",
+            "ofThings": "{settled} von {count} Eintrag | {settled} von {count} Einträgen",
+            "travelled": "{done} von {total}",
+            "goesOn": "Läuft weiter, auch wenn dieses Fenster zu ist.",
+            "paused": "{name} antwortet nicht. Sobald sie wieder da ist, geht es von selbst weiter.",
+            "wake": "Wecken",
+            "stop": "Anhalten",
+            "stopped": "Angehalten. {count} Eintrag ist hier. | Angehalten. {count} Einträge sind hier.",
+            "came": "{count} Eintrag ist hier | {count} Einträge sind hier",
+            "doneSoFar": "{count} schon hier | {count} schon hier",
+            "nothingLeftToDo": "{count} fertig, nichts mehr zu tun | {count} fertig, nichts mehr zu tun",
+            "waiting": "{count} wartet | {count} warten",
+            "retryAll": "Alle neu versuchen",
+            "putAway": "Fertig",
+            "settingUp": "Wird eingerichtet",
+            "notCopied": "Nicht kopiert",
+            "undone": "Zurückgenommen, alles wie vorher",
+            "undo": "Zurücknehmen",
+            "open": "Öffnen",
+            "openAndSignIn": "Öffnen und anmelden",
+            "signIn": "Anmelden",
+            "signInLine": "Ist da, erlaubt aber nur einen Ort zugleich. Zum Benutzen hier anmelden.",
+            "rebuild": "Neu bauen",
+            "rebuildLine": "Nach einem Neubau bereit",
+            "turnOn": "Einschalten",
+            "turnOnLine": "Ist ausgeschaltet angekommen",
+            "addCredential": "Schlüssel hinzufügen",
+            "addCredentialLine": "Kam ohne seinen Schlüssel",
+            "offer": "{name} darf bis {until} von hier kopieren",
+            "offerWithSignIns": "{name} darf bis {until} von hier kopieren, auch Anmeldungen",
+            "offerCopying": "{name} kopiert gerade von hier",
+            "explain": {
+                "label": "Was beim Kopieren geschieht",
+                "title": "Einmal, kein Abgleich",
+                "now": "Beim Kopieren",
+                "later": "Später geändert",
+                "apart": "Was sich danach in einer ändert, bleibt in ihr. Willst du es auch hier haben, kopiere noch einmal."
+            },
+            "showRest": "Alles andere, was {name} hat",
+            "hereAndThere": "Hier: {here}. Dort: {there}.",
+            "newerHere": "Hier ist es neuer: {here}. Dort: {there}.",
+            "makeAlike": "Diese Sandbox wie {name} einrichten",
+            "offerGoing": "Wird aus {name} kopiert, {percent} %",
+            "signInsOffStays": "Apps kommen abgemeldet an, {count} Eintrag bleibt dort | Apps kommen abgemeldet an, {count} Einträge bleiben dort",
+            "copyNothing": "Kopieren",
+            "stoppedNone": "Angehalten. Nichts wurde kopiert.",
+            "cameNone": "Nichts wurde kopiert",
+            "ownBuildSteps": "Bringt eigene Build-Schritte mit",
+            "buildSteps": "{names} fügt dieser Sandbox auch eigene Build-Schritte hinzu.|{names} fügen dieser Sandbox auch eigene Build-Schritte hinzu."
         }
     },
     "settings": {
@@ -18263,7 +18391,11 @@
                     "title": "Du behältst, was dir gefällt",
                     "kept": "Übernommen"
                 }
-            }
+            },
+            "making": "Die Sandbox dieses PCs entsteht",
+            "makingLine": "Sie öffnet sich hier, sobald sie bereit ist.",
+            "makingFailed": "Die Sandbox dieses PCs ließ sich nicht erstellen",
+            "makeAgainThere": "Öffne einen neuen Tab, um es noch einmal zu versuchen."
         },
         "view": {
             "back": "Zurück zum Chat",
@@ -18654,7 +18786,12 @@
             "sourceFailed": "{source} hat nicht geantwortet: {problem}",
             "stillOpen": "Noch offen. Vielleicht fragt sie nach nicht Gespeichertem.",
             "whereItCanRun": "Wo es laufen kann",
-            "withIssues": "Läuft, mit Einschränkungen"
+            "withIssues": "Läuft, mit Einschränkungen",
+            "elsewhere": "In deinen anderen Sandboxes, samt Anmeldung",
+            "elsewhereAll": "Alle {count} zeigen",
+            "inSandbox": "In {name}",
+            "inSandboxSignedIn": "In {name}, mit Anmeldung und Einstellungen",
+            "copyHere": "Hierher kopieren"
         }
     },
     "shareLinks": {

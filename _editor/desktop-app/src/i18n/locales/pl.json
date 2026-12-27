@@ -574,6 +574,7 @@
             "controllersHint": "Podłączone tu gamepady i joysticki, od jego następnej aktualizacji",
             "machines": "Maszyny wirtualne",
             "machinesHint": "Z pełną prędkością, od jego następnej aktualizacji",
+            "own": "Należy do tego komputera",
             "off": "Wyłączone",
             "didntChange": "Nic się nie zmieniło"
         },

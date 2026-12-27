@@ -7,7 +7,8 @@ import { useT } from "@intentic/ui/i18n";
 import { onBeforeUnmount } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";
-import { useStarters } from "../../../../models/starters/starters";
+import { startersOnBoard, useStarters } from "../../../../models/starters/starters";
+import CopyOffer from "../../../../parts/copies/CopyOffer.vue";
 import { registerMark } from "../../../tour/tourMarks";
 
 const t = useT();
@@ -29,5 +30,6 @@ onBeforeUnmount(mark.release);
             </button>
         </div>
         <RouterLink :to="here(page.workspace())" class="touch-target text-xs text-link hover:underline">{{ t(`chat.firstTasks.bringProject`) }}</RouterLink>
+        <CopyOffer v-if="!startersOnBoard" />
     </div>
 </template>

@@ -48,6 +48,9 @@ pub fn Paths.health(paths: Paths) -> str { paths.at("/run/intentic-os/health.jso
 /// Left once first-boot pairing succeeded; nothing asks for a code again while it is there.
 pub fn Paths.paired(paths: Paths) -> str { paths.at("/var/lib/intentic-os/paired") }
 
+/// What the machine keeps of the sandbox it came with ([[ic.os.own_sandbox]]).
+pub fn Paths.own_sandbox(paths: Paths) -> str { paths.at("/var/lib/intentic-os/own-sandbox.json") }
+
 /// The kernel's power supplies, one folder each: a battery, its charger, a wireless mouse's.
 pub fn Paths.power_supplies(paths: Paths) -> str { paths.at("/sys/class/power_supply") }
 

@@ -158,13 +158,18 @@ priv fn connect(args: Args, platform_url: str, code: Option<str>)
             },
         }
     }
-    match existing(exists, args.replace, args.yes, { => agrees(slug) }) {
+    // What a power cut left of this machine's own is nobody's work yet, and its person is owed it: it is made again.
+    let half_made = exists && ic.os.own_sandbox.is_unfinished(slug)
+    match existing(exists, args.replace || half_made, args.yes, { => agrees(slug) }) {
         .New => set_up(setup, .None)?,
         .Refuse => fail ic.Fail { said: refusal(slug) },
         .Replace => {
             let held = ic.sandbox.lock.hold_for_person(slug)?
             defer held.release()
-            set_up(setup, .Some(read_replaced(slug)?))?
+            let old = read_replaced(slug)?
+            // The device is connected last, so that one's may never have been.
+            if half_made { old.env = without(old.env, "HOST_PAIR_TOKEN") }
+            set_up(setup, .Some(old))?
         },
     }
 }

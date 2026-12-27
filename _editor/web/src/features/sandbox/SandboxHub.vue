@@ -26,6 +26,7 @@ import MapOutline from "./map/MapOutline.vue";
 import RolesOutline from "./roles/RolesOutline.vue";
 import MessagesOutline from "./messages/MessagesOutline.vue";
 import ModelsOutline from "./models/ModelsOutline.vue";
+import CopyOutline from "./copy/CopyOutline.vue";
 
 // Each section's code is a chunk of its own, fetched when the section is first drawn, so a reload of one page does not
 // pay for all of them (workbench/hub/lazySection.ts); the rest are warmed at idle once the open one has drawn. Module
@@ -42,6 +43,7 @@ const SandboxMap = lazySection(`SandboxMap`, () => import("./map/SandboxMap.vue"
 const SandboxRoles = lazySection(`SandboxRoles`, () => import("./roles/SandboxRoles.vue"), RolesOutline);
 const SandboxMessages = lazySection(`SandboxMessages`, () => import("./messages/SandboxMessages.vue"), MessagesOutline);
 const SandboxModels = lazySection(`SandboxModels`, () => import("./models/SandboxModels.vue"), ModelsOutline);
+const SandboxCopy = lazySection(`SandboxCopy`, () => import("./copy/SandboxCopy.vue"), CopyOutline);
 // The jobs under an extension's power to start agent runs, with the Jobs page's own setup panel: Agent settings sit above
 // the Extensions and Access sections in the feature graph, so the hub hands it down (models/jobs/agentRunJobs.ts).
 const AgentRunJobs = defineAsyncComponent(() => loadChunk(() => import("./agent-settings/jobs/AgentRunJobs.vue")));
@@ -50,6 +52,7 @@ const AgentRunJobs = defineAsyncComponent(() => loadChunk(() => import("./agent-
 // Usage, Data protection and Agent warm their own parts once drawn.
 const SECTIONS = new Map<string, Component>([
     [`overview`, SandboxOverview],
+    [`copy`, SandboxCopy],
     [`secrets`, SandboxSecrets],
     [`privacy-shield`, SandboxPrivacyShield],
     [`guardrails`, SandboxGuardrails],
@@ -111,7 +114,7 @@ import OrgHeldSection from "../organisations/OrgHeldSection.vue";
 import { useOrgPolicy } from "../../client/sandbox/access/useOrgPolicy";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../lib/routes/links";
-import SectionLink from "./SectionLink.vue";
+import SectionLink from "../../parts/sandbox/SectionLink.vue";
 
 // One home for the active sandbox, reached from the rail's chip; the selected section lives in the URL, and only it
 // mounts (composables are module singletons, so remounting is cheap). Index is the hub's own sections (sandboxNav.ts,
@@ -356,6 +359,7 @@ useSectionWarmup(() => groups.value.flatMap((group) => group.items.flatMap(hubRo
             <!-- An organisation's lock draws the section read-only; every personal sandbox passes straight through. -->
             <OrgHeldSection v-else-if="builtIn.has(slug)" :slug="slug">
                 <SandboxOverview v-if="slug === `overview`" />
+                <SandboxCopy v-else-if="slug === `copy`" />
                 <SandboxUsage v-else-if="slug === `usage`" />
                 <SandboxSecrets v-else-if="slug === `secrets`" />
                 <SandboxDataProtection v-else-if="slug === `data-protection`" />

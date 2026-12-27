@@ -65,6 +65,8 @@ impl PageIn {
 /// and says when that rail is on screen (shown.rs `mirrored`): a build from before drops the link, so none is sent.
 /// pinnedApps says this build offers the apps of the person's pinned sandboxes on a new tab (`intentic://apps`,
 /// browser/pinned_apps.rs): a build from before drops the link.
+/// ownSandboxAgain says this build goes on with this computer's own sandbox when a page asks it to
+/// (`intentic://window?do=own-again`, own_sandbox.rs `pressed`): a build from before drops the link.
 /// inBrowser is true only for a page in Intentic Browser's windows (browser/editor.rs), where a new tab lists the sandboxes
 /// and each is a tab: the page draws no list of its own and says which one it is on (`intentic://window?do=at`).
 /// pageBar says the browser's bar is over that page and has what it asks for on it (`intentic://window?do=bar`,
@@ -80,7 +82,7 @@ pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: 
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osSettings: true, presence: true, pinnedApps: true, inBrowser: {in_browser}, pageBar: {in_browser}, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osSettings: true, presence: true, pinnedApps: true, ownSandboxAgain: true, inBrowser: {in_browser}, pageBar: {in_browser}, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         !in_browser,

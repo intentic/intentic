@@ -1,16 +1,22 @@
 /// What an install stick may say about the computer it installs, in files beside `EFI`: which sandbox it belongs to, which
-/// organisation, the Wi-Fi to use, and that nobody has to be asked. /usr/lib/os/enroll does what they say once there is data.
+/// organisation, the Wi-Fi to use, that nobody has to be asked, and that it is to have no sandbox of its own.
+/// /usr/lib/os/enroll does what they say once there is data.
 namespace base
 
-/// The names the files have on the stick, and the ones they are kept by.
-const STICK_FILES: [(str, str); 2] = [("intentic-enroll.json", "enroll.json"), ("intentic-organisation.json", "organisation.json")]
+/// The names the files have on the stick, and the ones they are kept by. The last has no key, only choices, so there is
+/// nothing of it to keep once they are made.
+const STICK_FILES: [(str, str); 3] = [("intentic-enroll.json", "enroll.json"), ("intentic-organisation.json", ORGANISATION), ("intentic-install.json", "")]
+const ORGANISATION: str = "organisation.json"
 /// Where the machine keeps them until each is done, whole or not at all.
 pub const FROM_STICK: str = "/var/lib/os/stick"
+/// The owner's settings for `ic`, which has its defaults beside it in the root.
+const OWNERS_CHOICES: str = "/var/lib/intentic-os/etc/os.json"
 
 /// What this program reads of such a file. The rest is for whoever it is handed to.
 @derive(std.Json) pub struct StickFile {
     pub unattended: bool = false
     pub wifi: Option<StickWifi> = .None
+    pub ownSandbox: bool = true
 }
 @derive(std.Json) pub struct StickWifi { pub ssid: str, pub password: str = "" }
 
@@ -32,7 +38,7 @@ pub fn keep_stick_files(node: str) needs { Kernel } fails { std.os.Errno } {
     let next = "$FROM_STICK.new"
     mkdir(next, 0o700)?
     for f in files {
-        save_file("$next/${f.0}", f.1.view_of(), 0o600)?
+        if f.0 != "" { save_file("$next/${f.0}", f.1.view_of(), 0o600)? }
         // A name may hold anything a shell would trip over, so it is spelled out here.
         if stick_file(f.1.to_str() ?? "").wifi is .Some(w) {
             save_file("$next/wifi-name", w.ssid, 0o600)?
@@ -43,6 +49,9 @@ pub fn keep_stick_files(node: str) needs { Kernel } fails { std.os.Errno } {
     say("install", "the stick says where this machine belongs")
 }
 
+/// Whether a file leaves whoever signs in first a sandbox on this computer. It may say no, and an organisation's brings one.
+pub fn gives_own_sandbox(kept_by: str, text: str) -> bool { kept_by != ORGANISATION && stick_file(text).ownSandbox }
+
 /// Whether the stick this system runs from says that nobody has to be asked.
 pub fn stick_is_unattended() -> bool needs { Kernel } {
     let .Some(root) = root_slice() else { return false }
@@ -50,6 +59,23 @@ pub fn stick_is_unattended() -> bool needs { Kernel } {
     let files = stick_files(boot.node) catch { std.os.Errno { .. } => return false }
     for f in files { if stick_file(f.1.to_str() ?? "").unattended { return true } }
     false
+}
+
+/// What `ic os own-sandbox` keeps: whose this computer's own sandbox is, and whether it was made.
+const OWN_SANDBOX: str = "/var/lib/intentic-os/own-sandbox.json"
+
+/// Leaves word that a sandbox is still to come, for whoever signs in first, unless the stick on `node` says otherwise. Only an
+/// install does: a computer whose sandbox was removed, or that had this system before it brought one, is not given one by an
+/// update.
+pub fn promise_own_sandbox(node: str) needs { Kernel } fails { std.os.Errno } {
+    for f in stick_files(node)? {
+        if gives_own_sandbox(f.0, f.1.to_str() ?? "") { continue }
+        // Among the owner's own settings, where it can be changed like any other (`ic os`).
+        save_file(OWNERS_CHOICES, "{ \"ownSandbox\": false }\n", 0o644)?
+        chown(OWNERS_CHOICES, OWNER, OWNER)?
+    }
+    save_file(OWN_SANDBOX, "{ \"due\": true }\n", 0o644)?
+    chown(OWN_SANDBOX, OWNER, OWNER)?
 }
 
 /// The disk an install goes to when nobody is asked: the only one that belongs to the machine.

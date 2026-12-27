@@ -9,6 +9,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/native-apps";
 import { FEATURED_AGENT_ID } from "../../fixture/fleet";
 import { demoQuiet } from "../../mode";
+import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 import type { Doors } from "../doors";
 import { pushRuntime } from "../runtimePush";
 import { DEMO_FITS, DEMO_LISTINGS, DEMO_PLACES, demoSources, WINDOWS_APPS } from "./appsCatalog";
@@ -89,6 +90,19 @@ const state = (): AppsState => ({
     installed: [...installed],
     jobs: [...jobs],
     sources: demoSources(!demoQuiet()),
+});
+
+// What Ada's laptop has: some of the same, and some this sandbox lacks, which Get apps offers to copy with their sign-ins.
+const laptopState = (): AppsState => ({
+    ...state(),
+    jobs: [],
+    installed: [
+        app(`debian:gimp`, SANDBOX_PLACE, `gimp`, `linux`, { version: `3.0.4` }),
+        app(`debian:discord`, SANDBOX_PLACE, `discord`, `linux`, { running: true, version: `0.0.84` }),
+        app(`debian:obsidian`, SANDBOX_PLACE, `obsidian`, `linux`, { version: `1.8.4` }),
+        app(`debian:telegram`, SANDBOX_PLACE, `telegram`, `linux`, { version: `5.10.3` }),
+        app(`debian:thunderbird`, SANDBOX_PLACE, `thunderbird`, `linux`, { version: `128.6.0` }),
+    ],
 });
 
 /* ---- Jobs moving ------------------------------------------------------------------------------------------------ */
@@ -211,7 +225,7 @@ const installedApp = (key: string): InstalledApp => installed.find((entry) => en
 /* ---- The doors ---------------------------------------------------------------------------------------------------- */
 
 export const nativeAppsDoors = {
-    state: () => state(),
+    state: (_ask, { url }) => (url.origin === LAPTOP_SANDBOX.origin ? laptopState() : state()),
     install: ({ listing, place, source }) => {
         const fit = DEMO_FITS.find((candidate) => candidate.listing === listing && candidate.place === place && candidate.source === source);
         if (fit === undefined || fit.verdict === `blocked`) {

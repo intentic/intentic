@@ -1,13 +1,16 @@
 import type { AppFixInput, AppFixStarted, AppInstallFile, AppJob, AppPlaceInfo, AppSourceAnswer, AppStopKey, AppStopped } from "@intentic/sandbox-contract/schemas/native-apps";
 import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
+import { quit } from "../quit.js";
 import type { AppSource, FixStarter } from "../source.js";
 import { type CatalogApp, LINUX_CATALOG, listingOf, packageHere } from "./linux-catalog.js";
 import { createDock } from "./dock.js";
 import { fitFor } from "./fits.js";
-import { install, installFile } from "./installs.js";
-import { createJobs, SOURCE } from "./jobs.js";
+import { install, installFile, installNamed, installUnpacked, type UnpackedApp } from "./installs.js";
+import type { HeldApp } from "./installed.js";
+import { type AppJobs, createJobs, SOURCE } from "./jobs.js";
 import type { LinuxAppsCore, LinuxAppsSystem } from "./linux-system.js";
 import { fixJob, fixOpen, open, remove, stop } from "./presses.js";
+import { keepRestoring, type RestoreInput } from "./restore.js";
 import { createSizes } from "./sizes.js";
 
 /* THE SANDBOX'S OWN LINUX APPS (2026-12-21), the `debian` source of the Apps view (native-apps.ts): the curated Linux
@@ -16,7 +19,8 @@ import { createSizes } from "./sizes.js";
    every app with a window installed here (installed.ts), and the presses: install with apt as a job (jobs.ts), from a
    .deb or an AppImage the owner uploaded, open on the owner's screen or the sandbox desktop, quit, remove, and hand a
    failure to an agent. An app installed by name is declared in the sandbox's environment as `environment install` declares
-   one, so a rebuild brings it back; removing it takes the declaration out.
+   one, so a rebuild brings it back, and of one from a file the file is kept for the next container (kept-installs.ts);
+   removing it takes both out.
 
    Everything it reads or runs comes through `LinuxAppsSystem` (linux-system.ts), so the logic is tested without apt,
    dpkg or a display (debian-source.ts wires the real ones). The presses live beside it: installs.ts and presses.ts,
@@ -26,6 +30,18 @@ export interface LinuxApps extends AppSource {
     installFile(input: AppInstallFile): Promise<AppJob>;
     fix(input: AppFixInput, start: FixStarter): Promise<AppFixStarted>;
     stop(input: AppStopKey): Promise<AppStopped>;
+    // What is installed, with where each came from: what a copy to another sandbox is made of (copies/kinds/app-kind.ts).
+    readonly held: () => Promise<readonly HeldApp[]>;
+    // The installs a copy makes that no press does: a package the catalog may not list, and an app that is one folder.
+    readonly installNamed: (packageName: string, name: string, update?: true) => AppJob;
+    readonly installUnpacked: (app: UnpackedApp) => AppJob;
+    // Installs again, in the background, every app installed from a file that this container lacks (restore.ts).
+    readonly restore: (input: RestoreInput) => Promise<void>;
+    // The .deb an installed app of this version was installed from, where it is kept.
+    readonly keptDeb: (packageName: string, version: string) => Promise<string | undefined>;
+    readonly follow: AppJobs["follow"];
+    // Quits programs known by their process, as `stop` quits an app: asked, or with `force` ended.
+    readonly quitPrograms: (pids: readonly number[], force?: boolean) => Promise<AppStopped>;
     // Every job started so far has ended: for tests.
     readonly idle: () => Promise<void>;
 }
@@ -60,6 +76,16 @@ export const createLinuxApps = (system: LinuxAppsSystem, catalog: readonly Catal
                 jobs: [...jobs.list()],
             };
         },
+        held: () => core.dock.read(),
+        installNamed: (packageName, name, update) => installNamed(core, packageName, name, update),
+        installUnpacked: (app) => installUnpacked(core, app),
+        restore: (input) => keepRestoring(core, input),
+        keptDeb: async (packageName, version) => {
+            const kept = (await system.kept.list()).get(packageName);
+            return kept?.how.kind === "deb" && kept.how.version === version ? system.kept.fileOf(packageName, kept.how) : undefined;
+        },
+        follow: (id, moved) => jobs.follow(id, moved),
+        quitPrograms: (pids, force = false) => quit(system.quit, () => pids, force),
         install: (input) => install(core, input),
         installFile: (input) => installFile(core, input),
         open: (input) => open(core, input),

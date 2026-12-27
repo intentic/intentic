@@ -574,6 +574,7 @@
             "controllersHint": "Les manettes et joysticks branchés ici, dès sa prochaine mise à jour",
             "machines": "Machines virtuelles",
             "machinesHint": "À pleine vitesse, dès sa prochaine mise à jour",
+            "own": "Fourni avec cet ordinateur",
             "off": "Désactivée",
             "didntChange": "Rien n’a changé"
         },

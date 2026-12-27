@@ -682,6 +682,9 @@ pub enum WindowVerb {
     /// while it was held back for its first screen (windows.rs `when_drawn`), went on with this one. The held face is not
     /// drawn over them when its screen comes. An older app drops the link, and draws it then as before.
     Stay,
+    /// The reader pressing for this computer's own sandbox to be made after all (`window?do=own-again`), on a page that shows
+    /// why it stopped (own_sandbox.rs `pressed`).
+    OwnAgain,
 }
 
 /// Where `intentic://launcher` puts the reader down on this computer's face.
@@ -1392,6 +1395,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             "bar" => WindowVerb::Bar(bar::items_of(&get("items")?)?),
             "prefs" => WindowVerb::Prefs(crate::windows::prefs::values_of(&get("values")?)?),
             "stay" => WindowVerb::Stay,
+            "own-again" => WindowVerb::OwnAgain,
             _ => return None,
         })),
         "window" => None,
@@ -2491,6 +2495,7 @@ L"}"#,
             ("intentic://window?do=drag", WindowVerb::Drag),
             ("intentic://window?do=raise", WindowVerb::Raise),
             ("intentic://window?do=stay", WindowVerb::Stay),
+            ("intentic://window?do=own-again", WindowVerb::OwnAgain),
             (
                 "intentic://window?do=fullscreen&value=1",
                 WindowVerb::Fullscreen(true),

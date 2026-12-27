@@ -113,6 +113,9 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
     // The credential broker's signing key and the privacy gateway's token key, each minted on first use.
     { path: "broker-session.key", portability: "identity" },
     { path: "privacy-gateway.key", portability: "identity" },
+    // (2026-12-27) Seals what the copies this sandbox makes from another one keep to themselves until they are put away (the
+    // daemon's copies/engine/target/job-store.ts); the copies stay behind, so the key does.
+    { path: "copies.key", portability: "identity" },
     // The organisation policy the platform hands this sandbox; the target's platform hands its own.
     { path: "org-policy.json", portability: "identity" },
 

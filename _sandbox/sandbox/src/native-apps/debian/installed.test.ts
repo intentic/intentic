@@ -30,6 +30,7 @@ const inputs = (apps: readonly ReadApp[], extra: Partial<InstalledInputs> = {}):
     packages: new Map([["gimp", { version: "3.0.4-3", sizeBytes: 50_000_000 }]]),
     declared: new Set(),
     sinceBirth: new Set(),
+    kept: new Map(),
     appImages: { apps: "/opt/intentic-appimages", entries: "/usr/local/share/applications" },
     running: () => false,
     opens: () => "browsers",

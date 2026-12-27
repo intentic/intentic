@@ -28,6 +28,7 @@ import { ciContract } from "./contracts/ci.contract.js";
 import { complianceContract } from "./contracts/compliance.contract.js";
 import { contactsContract } from "./contracts/contacts.contract.js";
 import { controlTokensContract } from "./contracts/control-tokens.contract.js";
+import { copiesContract } from "./contracts/copies.contract.js";
 import { definitionContract } from "./contracts/definition.contract.js";
 import { desktopSyncContract } from "./contracts/desktop-sync.contract.js";
 import { deviceBatchesContract } from "./contracts/device-batches.contract.js";
@@ -121,6 +122,7 @@ export const sandboxContract: {
     compliance: typeof complianceContract;
     contacts: typeof contactsContract;
     controlTokens: typeof controlTokensContract;
+    copies: typeof copiesContract;
     definition: typeof definitionContract;
     desktopSync: typeof desktopSyncContract;
     deviceBatches: typeof deviceBatchesContract;
@@ -208,6 +210,7 @@ export const sandboxContract: {
     compliance: complianceContract,
     contacts: contactsContract,
     controlTokens: controlTokensContract,
+    copies: copiesContract,
     definition: definitionContract,
     desktopSync: desktopSyncContract,
     deviceBatches: deviceBatchesContract,

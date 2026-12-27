@@ -1,5 +1,6 @@
-import { join } from "node:path";
 import { statePath } from "../state-paths.js";
+import { HOME_FOLDERS, homePath } from "./homes/home-folders.js";
+import { skippedAnywhere } from "./state-leavings.js";
 
 /* WHAT APP STATE IS (2026-12-07). The state of the apps a person uses in the sandbox that no image rebuild brings back:
  * browser profiles, app settings and app data. A snapshot takes each root below, without the caches inside it, which an
@@ -9,10 +10,10 @@ import { statePath } from "../state-paths.js";
  *   the owner's own (`_own`) and the on-screen browsers (`_on-screen-<browser>`). A folder is a profile when Chromium
  *   wrote its `Local State` there, so a new profile is taken wherever it is named, and the daemon's own stores beside
  *   them (`_history`, `_bookmarks`, passkeys, recordings, downloads) are not: they change under the daemon's own rules.
- * - `config`, `data`, `flatpak`: `~/.config`, `~/.local/share` and `~/.var/app`, where apps installed with apt or
- *   Flatpak keep theirs. Home is the container's own layer, so these do not survive a recreate (an update, a rebuild);
- *   their snapshots, on the history volume, do. Left out: what the image's agent tools keep there, and Flatpak's
- *   installation, which the environment reinstalls.
+ * - every folder of the home where apps keep theirs (homes/home-folders.ts): `config`, `data` and `flatpak` for
+ *   `~/.config`, `~/.local/share` and `~/.var/app`, and one for each app with a folder of its own. They live on the
+ *   history volume, so a snapshot is a way back, not what carries them over an update. Left out: what the image's tools
+ *   and the environment install there.
  */
 
 export interface AppStateRootSpec {
@@ -25,39 +26,9 @@ export interface AppStateRootSpec {
     readonly skipTop?: ReadonlySet<string>;
     // A folder of this name, one level below the top (Flatpak's `<app>/cache`), is left out.
     readonly skipSecond?: ReadonlySet<string>;
+    // Anything else left out, with what is in it, by its path under the root: what a copy of one app takes (copies/kinds/).
+    readonly skip?: (path: string, isDirectory: boolean) => boolean;
 }
-
-// Folders an app rebuilds by itself: Chromium's and Electron's caches, crash dumps, metrics and downloaded models.
-const CACHE_DIRS: ReadonlySet<string> = new Set([
-    "Cache",
-    "Code Cache",
-    "GPUCache",
-    "GrShaderCache",
-    "GraphiteDawnCache",
-    "ShaderCache",
-    "DawnCache",
-    "DawnGraphiteCache",
-    "DawnWebGPUCache",
-    "GPUPersistentCache",
-    "CacheStorage",
-    "ScriptCache",
-    "component_crx_cache",
-    "extensions_crx_cache",
-    "Crashpad",
-    "Crash Reports",
-    "BrowserMetrics",
-    "optimization_guide_model_store",
-    "OnDeviceHeadSuggestModel",
-    "Safe Browsing",
-    "screen_ai",
-]);
-
-// Files with no state in them: Chromium's single-instance locks (a restored one would name a dead process) and its
-// spare metrics file.
-const SKIPPED_FILE = /^(Singleton(Lock|Socket|Cookie)|BrowserMetrics-spare\.pma)$/u;
-
-// Whether a name is left out wherever it appears below a root.
-export const skippedAnywhere = (name: string, isDir: boolean): boolean => (isDir ? CACHE_DIRS.has(name) : SKIPPED_FILE.test(name));
 
 // Whether a snapshot takes the absolute `path` (a file a process holds open): it lies under a root and no folder on
 // the way, nor the name itself, is left out. A top-level folder of the browser root counts whether or not it holds a
@@ -82,10 +53,6 @@ export const takenBy = (specs: readonly AppStateRootSpec[], path: string): boole
         });
     });
 
-// The image's agent tools and toolchains keep their own state under ~/.config and ~/.local/share: it changes every turn
-// (which would make every snapshot a fresh copy) and is the agent's, not an app's.
-const TOOL_DIRS = ["devin", "opencode", "flutter", "google-chrome-for-testing"];
-
 export const appStateRoots = ({ workspaceRoot, home }: { readonly workspaceRoot: string; readonly home: string }): readonly AppStateRootSpec[] => [
     {
         id: "browser",
@@ -93,13 +60,11 @@ export const appStateRoots = ({ workspaceRoot, home }: { readonly workspaceRoot:
         about: "Chromium profiles: the accounts', the owner's own and the on-screen browsers'",
         onlyDirsHolding: "Local State",
     },
-    { id: "config", path: join(home, ".config"), about: "App settings (~/.config)", skipTop: new Set(TOOL_DIRS) },
-    {
-        id: "data",
-        path: join(home, ".local", "share"),
-        about: "App data (~/.local/share)",
-        // Flatpak's installation is rebuilt by the environment; the apps' own data is in ~/.var/app.
-        skipTop: new Set([...TOOL_DIRS, "flatpak"]),
-    },
-    { id: "flatpak", path: join(home, ".var", "app"), about: "Flatpak apps' data (~/.var/app)", skipSecond: new Set(["cache"]) },
+    ...HOME_FOLDERS.map((folder): AppStateRootSpec => ({
+        id: folder.id,
+        path: homePath(home, folder),
+        about: folder.about,
+        ...(folder.programs.length === 0 ? {} : { skipTop: new Set(folder.programs) }),
+        ...(folder.id === "flatpak" ? { skipSecond: new Set(["cache"]) } : {}),
+    })),
 ];

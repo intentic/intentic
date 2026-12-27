@@ -45,6 +45,7 @@ import BeyondResults from "./BeyondResults.vue";
 import { cardSwipeAction, cardSwipeOf } from "./cards/cardSwipe";
 import SelectionDock from "./dock/SelectionDock.vue";
 import { type Docked, useSelectionDock } from "./dock/selectionDock";
+import CopyOffer from "../../../parts/copies/CopyOffer.vue";
 import FirstAgentSlot from "./cards/FirstAgentSlot.vue";
 import LaneSkeleton from "./cards/LaneSkeleton.vue";
 import { markHinted } from "../../tour/tourMarks";
@@ -588,9 +589,10 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     <!-- A first run's Active lane holds the first agent's slot, where its card will arrive. -->
                     <div
                         v-else-if="first && lane.key === 'active' && cardsFor('active').length === 0 && runsFor('active').length === 0 && launching.length === 0"
-                        class="flex flex-col pb-2.5"
+                        class="flex flex-col gap-2.5 pb-2.5"
                     >
                         <FirstAgentSlot :starters="starters" />
+                        <CopyOffer class="px-1" />
                     </div>
                     <!-- An emptied lane keeps its header; where its column went to the others, its sentence rides that header (boardGrid.ts). -->
                     <template v-else-if="saysEmpty(lane.key)">

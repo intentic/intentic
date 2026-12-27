@@ -71,6 +71,9 @@ interface DesktopWebview {
     /* THE BROWSER'S BAR IS OVER THIS PAGE AND HAS WHAT IT ASKS FOR ON IT (`intentic://window?do=bar`, the app's
      * browser/bar.rs; shell/browserBar.ts). An older one gives a sandbox the whole window and drops the link. */
     pageBar?: boolean;
+    /* THIS BUILD GOES ON MAKING THIS PC'S OWN SANDBOX WHEN A PAGE ASKS (`intentic://window?do=own-again`, the app's
+     * own_sandbox.rs; presence/ownSandbox.ts), after that stopped. An older one drops the link. */
+    ownSandboxAgain?: boolean;
 }
 
 declare global {

@@ -14,6 +14,7 @@ import { subagentReceiptsDocument } from "../agent/subagents/retries/mutation-re
 import { spawnedChildrenDocument } from "../agent/subagents/spawned-children.js";
 import { scriptRunsDocument } from "../agent/subagents/workflows/script-run-store.js";
 import { keptJobRecordsDocument } from "../agent/tools/jobs/kept-job-records.js";
+import { appHomesDocument } from "../app-state/homes/fill-homes.js";
 import { approvalDecisionsDocument } from "../approvals/approval-decisions.js";
 import { approvalsDocument } from "../approvals/approvals-store.js";
 import { areasDocument } from "../areas/areas-store.js";
@@ -42,6 +43,7 @@ import { inputsDocument } from "../blocks/inputs-store.js";
 import { bookmarksDocument } from "../browser/bookmarks/bookmarks-store.js";
 import { browsingHistoryDocument } from "../browser/history/browsing-store.js";
 import { browserPermissionsDocument } from "../browser/permissions/permission-store.js";
+import { browserDeviceDocument } from "../browser/sessions/fingerprint.js";
 import { ownTabsDocument } from "../browser/tabs/own-tabs.js";
 import { screenBrowserSitesDocument } from "../browser/tools/apps/screen-browser-sites.js";
 import { browserPasskeysDocument } from "../browser/tools/passkeys.js";
@@ -58,6 +60,8 @@ import { projectDeliveriesDocument } from "../conversations/land/project-deliver
 import { backupHandoversDocument } from "../conversations/land/settle/backup-handovers.js";
 import { conversationRecordDocument } from "../conversations/registry/agents-store.js";
 import { pre1308ImportStep } from "../conversations/registry/pre-1308-import.js";
+import { copyOffersDocument } from "../copies/engine/source/offers.js";
+import { copyJobsDocument } from "../copies/engine/target/job-store.js";
 import { definitionDocument } from "../definition/definition.js";
 import { enginePolicyDocument } from "../engines/engine-policy.js";
 import { engineStateDocument } from "../engines/engine-store.js";
@@ -85,6 +89,7 @@ import { connectionHubDocument } from "../hub/hub-store.js";
 import { contactTasksDocument, contactTasksStep } from "../links/contacts/contact-tasks-store.js";
 import { linkedChildrenDocument } from "../links/linked-children-store.js";
 import { loopDesignsDocument, loopsDocument } from "../loops/loops-store.js";
+import { appInstallsDocument } from "../native-apps/debian/kept-installs.js";
 import { needsDocument } from "../needs/needs-store.js";
 import { noteUsesDocument } from "../notes/note-uses.js";
 import { orgJoinedDocument } from "../org/org-ownership.js";
@@ -200,6 +205,7 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     spawnedChildrenDocument,
     scriptRunsDocument,
     keptJobRecordsDocument,
+    appHomesDocument,
     approvalDecisionsDocument,
     approvalsDocument,
     areasDocument,
@@ -231,6 +237,7 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     bookmarksDocument,
     browsingHistoryDocument,
     browserPermissionsDocument,
+    browserDeviceDocument,
     ownTabsDocument,
     screenBrowserSitesDocument,
     browserPasskeysDocument,
@@ -239,6 +246,9 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     capabilitySecretsDocument,
     extensionSecretsDocument,
     extensionApprovalsDocument,
+];
+
+const documentsPart2 = (): readonly DocumentSpec[] => [
     extensionHoldsDocument,
     extensionDevDocument,
     extensionEnablementDocument,
@@ -248,6 +258,8 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     projectDeliveriesDocument,
     backupHandoversDocument,
     conversationRecordDocument,
+    copyOffersDocument,
+    copyJobsDocument,
     definitionDocument,
     enginePolicyDocument,
     engineStateDocument,
@@ -255,9 +267,6 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     extensionFiresDocument,
     extensionSettingsDocument,
     extensionUpdatePolicyDocument,
-];
-
-const documentsPart2 = (): readonly DocumentSpec[] => [
     extensionUpdatesDocument,
     extensionUsageDocument,
     listenerOutboxDocument,
@@ -281,6 +290,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     linkedChildrenDocument,
     loopDesignsDocument,
     loopsDocument,
+    appInstallsDocument,
     needsDocument,
     noteUsesDocument,
     orgJoinedDocument,
@@ -288,6 +298,9 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     hostPairConsumedDocument,
     phoneEnrollmentsDocument,
     phonePairConsumedDocument,
+];
+
+const documentsPart3 = (): readonly DocumentSpec[] => [
     runnerEnrollmentsDocument,
     runnerPairConsumedDocument,
     syncPairConsumedDocument,
@@ -321,9 +334,6 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     identityDomainsDocument,
     sandboxIdentityDocument,
     s2sOutboxDocument,
-];
-
-const documentsPart3 = (): readonly DocumentSpec[] => [
     s2sThreadsDocument,
     s2sSeenIdsDocument,
     s2sImportedDocument,
@@ -340,6 +350,9 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     secretProgramGuardsDocument,
     secretMarksDocument,
     secretNotesDocument,
+];
+
+const documentsPart4 = (): readonly DocumentSpec[] => [
     sandboxSecretsDocument,
     secretUsesDocument,
     stackGrantsDocument,
@@ -392,6 +405,7 @@ export const stateDocuments = (): readonly DocumentSpec[] => [
     ...documentsPart1(),
     ...documentsPart2(),
     ...documentsPart3(),
+    ...documentsPart4(),
 ];
 
 // By id, not by the order modules happened to load in: the plan must not depend on an import graph.

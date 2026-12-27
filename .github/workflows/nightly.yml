@@ -170,12 +170,19 @@ jobs:
       - run: pnpm e2e:compat
         env:
           DEBUG: testcontainers
+      # The same stack with two of this commit's daemons, one made like the other. Run whatever the step above said: a
+      # released daemon that disagrees with the editor says nothing about a copy.
+      - run: pnpm e2e:copies
+        if: ${{ !cancelled() }}
+        env:
+          DEBUG: testcontainers
       - uses: ./.github/actions/upload-artifact-retry
         if: failure()
         with:
           name: compat-stable-results
           path: |
             _tools/e2e/.cache/compat-results/
+            _tools/e2e/.cache/copies-results/
             _tools/e2e/.cache/signin/api.log
           retention-days: 7
 

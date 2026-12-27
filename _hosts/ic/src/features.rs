@@ -11,7 +11,7 @@ before this verb. golden/ic-features.json in the contract is this list, held the
 
 /// Every optional op this ic implements, in the contract's words. A word is added here in the release that implements
 /// it, never sooner: an agent advertises exactly this.
-pub const FEATURES: [&str; 15] = [
+pub const FEATURES: [&str; 16] = [
     "reshape-later",
     "set-shape",
     "rollback-to",
@@ -34,6 +34,9 @@ pub const FEATURES: [&str; 15] = [
     // (2026-12-09) `ic sandbox apply <slug> <hash>`: an approved environment put into the running sandbox without a
     // restart, when its new steps only add to the build it runs (sandbox/live_apply).
     "live-apply",
+    // (2026-12-27) That apply keeps the programs installed in the sandbox since it was made, and waits for one being
+    // installed (live_apply/commit.rs), so installing beside it is safe.
+    "live-apply-packages",
     // (2026-12-15) `ic sandbox backup --to <folder> [--all]`, `backups-in`, `backup-kit`, `backup-kit-open` and
     // `lastBackup` on list rows (sandbox/backup_drive.rs, backup_kit.rs).
     "backup-drive",

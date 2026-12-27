@@ -1,10 +1,8 @@
-import { PrismaClient } from "@intentic/prisma";
 import { insidePath, page as pages } from "@intentic/sandbox-contract/app-routes";
-import { sandboxIdFromToken, sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
-import { type BrowserContext, expect, type Page, type Request, test } from "@playwright/test";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { GOOGLE_BUTTON, newPerson, type Person, signInToGoogle } from "../signin/google.js";
-import { ENV_GOOGLE_KEY, stackDatabase, stackUrls } from "../signin/tier.js";
+import { expect, type Page, type Request, test } from "@playwright/test";
+import { newPerson } from "../signin/google.js";
+import { giveSandbox, keepSandboxSession, signIn } from "../signin/sandbox-of.js";
+import { stackUrls } from "../signin/tier.js";
 import { type DaemonUnderTest, daemonUnderTest } from "./compat-tier.js";
 
 // TODAY'S EDITOR AGAINST THE SANDBOX OWNERS RUN. A person signs in to this commit's web build, is given a sandbox served
@@ -61,37 +59,6 @@ const KNOWN_UNANSWERED = new Map<string, readonly string[]>([[`1.470.0`, [`/usag
 // How long the daemon's traffic must stay quiet before a page counts as settled. Its /events stream never ends and is
 // not counted; everything else a page asks on arrival has answered by then.
 const QUIET_MS = 2_000;
-
-const googleKey = (): string => {
-    const key = process.env[ENV_GOOGLE_KEY];
-    if (key === undefined) {
-        throw new Error(`the sign-in stack's Google key is missing: run this through compat.playwright.config.ts`);
-    }
-    return key;
-};
-
-// The platform's row for the person's sandbox, as connecting one leaves it: owned by them, seen, and addressed at the
-// daemon under test. The connect token is the daemon's own, so its /health names the id the editor checks for.
-const giveSandbox = async (person: Person, daemon: DaemonUnderTest): Promise<void> => {
-    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: stackDatabase() }) });
-    try {
-        const owner = await prisma.user.findUniqueOrThrow({ where: { email: person.email } });
-        await prisma.sandbox.create({
-            data: {
-                id: SANDBOX_ID,
-                name: SANDBOX_NAME,
-                ownerId: owner.id,
-                token: daemon.connectToken,
-                tokenDigest: sha256Hex(daemon.connectToken),
-                tunnelId: sandboxIdFromToken(daemon.connectToken) ?? ``,
-                daemonUrl: daemon.url,
-                lastSeenAt: new Date(),
-            },
-        });
-    } finally {
-        await prisma.$disconnect();
-    }
-};
 
 interface Watch {
     // Everything that went wrong, each in one line, for the assertion to print whole.
@@ -181,38 +148,6 @@ const watch = (page: Page, daemon: DaemonUnderTest): Watch => {
     return { troubles, streams: () => streams, settled: () => open.size === 0 && Date.now() - lastHeard >= QUIET_MS, calls: () => calls };
 };
 
-const signIn = async (context: BrowserContext, person: Person): Promise<Page> => {
-    await signInToGoogle(context, person, googleKey());
-    const page = await context.newPage();
-    await page.goto(`${stackUrls().web}/login`);
-    await page.getByRole(`button`, { name: GOOGLE_BUTTON }).click();
-    await expect(page).not.toHaveURL(/\/login(?:[?#]|$)/u);
-    return page;
-};
-
-// The sandbox's own sign-in, as an earlier one leaves it: the session the editor keeps per sandbox in this browser
-// (sandboxSession.ts, `intentic.session.<id>`, inside the signed-in account's own drawer `intentic@<account>/`, which
-// the browser's pointer `intentic.signedInAs` names). The daemon runs with its auth off, so the token is never checked; what is
-// spared is the exchange (`POST /system/session`), which a daemon that verifies nobody refuses, and which the sign-in
-// tier and the daemon's own suites cover. So it is a session the editor has nothing to ask about: far enough out not to
-// be renewed for age, and bound to a device key already, or each page would try to bind it and be refused (the first
-// runs against 1.475.0). This browser holds no such key, so its requests go unsigned, which this daemon never checks.
-const SESSION_DAYS = 30;
-const keepSandboxSession = async (page: Page, person: Person): Promise<void> => {
-    // All visits share this origin's storage. Seed it here, where storage is available, rather than in each blank tab.
-    // A key outside the drawer is nobody's once one is open, and the editor would never read it.
-    await page.evaluate(
-        ({ key, session }) => {
-            const account = localStorage.getItem(`intentic.signedInAs`);
-            localStorage.setItem(account === null ? key : `intentic@${account}/${key}`, JSON.stringify(session));
-        },
-        {
-            key: `intentic.session.${SANDBOX_ID}`,
-            session: { token: `compat`, expiresAt: Date.now() + SESSION_DAYS * 86_400_000, email: person.email, bound: true },
-        },
-    );
-};
-
 // WHAT THE VERSION CARD SAYS ABOUT THE RELEASED SANDBOX (VersionDrift, on the Sandbox page). A wholesale
 // disagreement, most of the routes both sides print differing in what a call needs, is never an ordinary release gap:
 // it is a contract built from other source or another zod, and every sandbox out there would open on "far apart". That
@@ -239,8 +174,8 @@ test(`today's editor opens its main pages on the released sandbox with nothing f
     // Playwright's Google routes); its cache is outside the editor/daemon compatibility this tier measures.
     const context = await browser.newContext({ locale: `en-US`, viewport: { width: 1280, height: 800 }, serviceWorkers: `block` });
     const signInPage = await signIn(context, person);
-    await giveSandbox(person, daemon);
-    await keepSandboxSession(signInPage, person);
+    await giveSandbox(person, { id: SANDBOX_ID, name: SANDBOX_NAME, ...daemon });
+    await keepSandboxSession(signInPage, person, SANDBOX_ID);
     await signInPage.close();
 
     const visits: Watch[] = [];

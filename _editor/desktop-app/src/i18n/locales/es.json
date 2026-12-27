@@ -574,6 +574,7 @@
             "controllersHint": "Los mandos y joysticks conectados aquí, desde su próxima actualización",
             "machines": "Máquinas virtuales",
             "machinesHint": "A toda velocidad, desde su próxima actualización",
+            "own": "Viene con este ordenador",
             "off": "Desactivado",
             "didntChange": "No ha cambiado nada"
         },

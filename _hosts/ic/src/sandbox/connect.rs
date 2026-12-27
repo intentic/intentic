@@ -199,22 +199,30 @@ fn connect(
     if let Some(why) = presences.iter().find_map(docker::Presence::unknown) {
         bail!("docker did not answer whether {slug} is already on this device ({why}), so nothing was set up. Run it again once docker answers.");
     }
-    let replacing = match existing(
-        presences.iter().any(docker::Presence::exists),
-        args.replace,
-        args.yes,
-        || {
-            ui::confirm(
+    let exists = presences.iter().any(docker::Presence::exists);
+    // What a power cut left of this machine's own is nobody's work yet, and its person is owed it: it is made again.
+    #[cfg(target_os = "linux")]
+    let half_made = exists && crate::os::own_sandbox::is_unfinished(&slug);
+    #[cfg(not(target_os = "linux"))]
+    let half_made = false;
+    let replacing = match existing(exists, args.replace || half_made, args.yes, || {
+        ui::confirm(
                 &format!("Set up {slug} again?"),
                 &format!("{slug} already exists on this device. Setting it up again recreates its container from this setup, and keeps its files, history, logins, settings and device."),
                 false,
             )
             .unwrap_or(false)
-        },
-    ) {
+    }) {
         Existing::None => None,
         Existing::Refuse => bail!("{}", refusal(&slug)),
-        Existing::Replace => Some(Replacing::take(&slug, &container, &parked)?),
+        Existing::Replace => {
+            let mut old = Replacing::take(&slug, &container, &parked)?;
+            // The device is connected last, so that one's may never have been.
+            if half_made {
+                old.env = without(&old.env, "HOST_PAIR_TOKEN");
+            }
+            Some(old)
+        }
     };
 
     // If OTHER sandboxes already exist, don't silently start one more beside them — surface them and let the
@@ -805,6 +813,19 @@ fn connected_device(old: &[u8]) -> Option<String> {
             .map(str::to_string)
     };
     value("HOST_PAIR_TOKEN").and(value("HOST_LABEL"))
+}
+
+/// The same env without `name`. Pure.
+fn without(env: &[u8], name: &str) -> Vec<u8> {
+    let named = |pair: &&[u8]| {
+        pair.strip_prefix(name.as_bytes())
+            .is_some_and(|rest| rest.starts_with(b"="))
+    };
+    let kept: Vec<&[u8]> = env
+        .split(|byte| *byte == 0)
+        .filter(|pair| !named(pair))
+        .collect();
+    kept.join(&0)
 }
 
 /// The dev wrapper's binds of a checkout's compiled trees over the image's own copies, and of the read-only checkout
@@ -1665,6 +1686,12 @@ mod tests {
         // Whatever this run left empty, the container's own value fills.
         assert_eq!(value(&pairs, "SANDBOX_MEMORY"), Some("8g"));
         assert_eq!(connected_device(&old).as_deref(), Some("ada-pc"));
+        // One a power cut left half made (`own_sandbox::is_unfinished`) takes the claim's pairing.
+        let half_made = without(&old, "HOST_PAIR_TOKEN");
+        assert_eq!(connected_device(&half_made), None);
+        let pairs = replayed(&replace_env(fresh, &half_made, &[]));
+        assert_eq!(value(&pairs, "HOST_PAIR_TOKEN"), Some("claim-pair"));
+        assert_eq!(value(&pairs, "SANDBOX_MEMORY"), Some("8g"));
     }
 
     #[test]

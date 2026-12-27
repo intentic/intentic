@@ -14,6 +14,8 @@ import type { AptStatus } from "./apt-status.js";
 
 export const SOURCE = "debian";
 
+const ENDED: ReadonlySet<AppJob["phase"]> = new Set(["done", "failed", "cancelled"]);
+
 // How long an ended job stays in GET /apps: a finished one long enough to be seen, a failed one long enough to be fixed.
 const KEEP_ENDED_MS = 2 * 60_000;
 const KEEP_FAILED_MS = 30 * 60_000;
@@ -68,6 +70,8 @@ interface Running {
     job: AppJob;
     readonly spec: JobSpec;
     log: string;
+    // Whoever follows it (`AppJobs.follow`), told of every move.
+    readonly followers: Set<(job: AppJob) => void>;
 }
 
 export interface AppJobs {
@@ -77,6 +81,8 @@ export interface AppJobs {
     readonly get: (id: string) => AppJob | undefined;
     readonly logOf: (id: string) => string | undefined;
     readonly cancel: (id: string) => Promise<void>;
+    // Tells `moved` how the job stands now and at every move, and settles with it once it has ended, whichever way.
+    readonly follow: (id: string, moved: (job: AppJob) => void) => Promise<AppJob>;
     // Resolves once every job started so far has ended: for tests and for a removal that waits on an install.
     readonly idle: () => Promise<void>;
 }
@@ -130,6 +136,9 @@ const createBook = (deps: JobsDeps): Book => {
             delete next.detail;
         }
         running.job = next;
+        for (const tell of running.followers) {
+            tell(next);
+        }
         if (phaseChanged) {
             publishNow();
         } else {
@@ -225,6 +234,10 @@ const newJob = (spec: JobSpec, id: string, at: string): AppJob => ({
     updatedAt: at,
 });
 
+// A later try at what failed, which is what there is to see of the two.
+const sameWork = (failed: AppJob, later: AppJob): boolean =>
+    failed.op === later.op && failed.name === later.name && failed.key === later.key && failed.listing === later.listing;
+
 export const createJobs = (deps: JobsDeps): AppJobs => {
     const book = createBook(deps);
     const queue = createJobQueue<Running>({ keepMs: ({ job }) => (job.phase === "failed" ? KEEP_FAILED_MS : KEEP_ENDED_MS), now: book.now });
@@ -234,7 +247,7 @@ export const createJobs = (deps: JobsDeps): AppJobs => {
         start: (spec) => {
             sequence += 1;
             const job = newJob(spec, `apt-${book.now().toString(36)}-${sequence.toString(36)}`, new Date(book.now()).toISOString());
-            const running: Running = { job, spec, log: "" };
+            const running: Running = { job, spec, log: "", followers: new Set() };
             const release = book.deps.hold(`${spec.op === "install" ? "installing" : "removing"} ${spec.name}`);
             const { undo } = spec;
             let made: Awaited<ReturnType<JobSpec["work"]>>;
@@ -261,9 +274,29 @@ export const createJobs = (deps: JobsDeps): AppJobs => {
             book.deps.publish();
             return job;
         },
-        list: () => queue.list().map((running) => running.job),
+        list: () => {
+            const jobs = queue.list().map((running) => running.job);
+            return jobs.filter((job, at) => job.phase !== "failed" || !jobs.slice(at + 1).some((later) => sameWork(job, later)));
+        },
         get: (id) => queue.get(id)?.job,
         logOf: (id) => queue.get(id)?.log,
+        follow: (id, moved) =>
+            new Promise((resolve, reject) => {
+                const running = queue.get(id);
+                if (running === undefined) {
+                    reject(new AppRefusal("unknown", "That install is not under way here any more."));
+                    return;
+                }
+                const tell = (job: AppJob): void => {
+                    moved(job);
+                    if (ENDED.has(job.phase)) {
+                        running.followers.delete(tell);
+                        resolve(job);
+                    }
+                };
+                running.followers.add(tell);
+                tell(running.job);
+            }),
         cancel: async (id) => {
             const running = queue.get(id);
             if (running === undefined) {

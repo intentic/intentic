@@ -129,6 +129,18 @@ export const declaredNixPackages = (text: string): string[] => {
     ];
 };
 
+/** The file with the list between its markers replaced by `attrs` (bin/environment-nix.mjs withPackages); undefined when it has no markers. Pure. */
+export const withNixPackages = (text: string, attrs: readonly string[]): string | undefined => {
+    const lines = text.split("\n");
+    const begin = lines.findIndex((line) => line.trim() === BEGIN);
+    const end = lines.findIndex((line, index) => index > begin && line.trim() === END);
+    if (begin === -1 || end === -1) {
+        return undefined;
+    }
+    const indent = /^\s*/.exec(lines[begin] ?? "")?.[0] ?? "";
+    return [...lines.slice(0, begin + 1), ...[...new Set(attrs)].map((attr) => `${indent}${attr}`), ...lines.slice(end)].join("\n");
+};
+
 // Commands named on the card; a toolchain's profile holds hundreds (LLVM alone ships ~100).
 const TOOLS_SHOWN = 40;
 

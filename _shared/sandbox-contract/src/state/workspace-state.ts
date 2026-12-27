@@ -431,6 +431,14 @@ const STATE_FILES = [
         why: "Entries deleted from the file view, held for a day so Undo can restore them; nothing renders it, and the janitor expires it.",
         portability: "derived",
     },
+    // The workspace half of a copy from another sandbox (the daemon's copies/engine/target/job-store.ts): what was fetched
+    // and waits to be renamed into place, and what an item replaced, kept for its undo until the copy is put away.
+    {
+        path: ".intentic/local/copies/",
+        invalidates: [],
+        why: "Files on their way in from another sandbox and the ones they replaced; the copy that owns them clears them, and what arrived travels as itself.",
+        portability: "derived",
+    },
     // Account for the pnpm store even though pnpm creates it, not the daemon.
     {
         path: ".intentic/local/.pnpm-store/",
@@ -523,11 +531,12 @@ const STATE_FILES = [
         portability: "derived",
         note: "Log the agent's browser back into any site it needs, profiles do not travel.",
     },
-    // What the sandbox's own Linux apps keep of their user, sign-ins included, so a rebuild signs nobody out of Discord.
+    // Where one build kept what some Linux apps keep of their user. It is with every other app's on the history volume now
+    // (`app-homes/`): a start in a new container moves what is still here there, sign-ins included, and nothing writes it.
     {
         path: ".intentic/local/apps/",
         invalidates: [],
-        why: "Settings and sign-ins of the Linux apps installed here, linked from the home folder: apps rewrite them constantly. Descent-ignored by the watcher outright.",
+        why: "Settings and sign-ins of some Linux apps, from before every app's went to the history volume, where the next new container moves them. Descent-ignored by the watcher outright.",
         portability: "derived",
         note: "Sign in to the sandbox's own apps again, their settings do not travel.",
     },

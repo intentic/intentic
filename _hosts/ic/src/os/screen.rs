@@ -422,24 +422,30 @@ fn socket_exists(directory: &Path) -> bool {
 
 /// One row per sandbox on the machine: whether it may draw (`allowed`), whether they trust it with their own apps, the
 /// devices they hand it (devices.rs, so System settings' one read of them shows those switches too), and whether it
-/// has a live socket now. Pure but for the socket's file, which `socket` answers.
+/// has a live socket now; `own` is said of the machine's own (own_sandbox.rs) alone. Pure but for the socket's file, which
+/// `socket` answers.
 fn rows(
     seen: &[Seen],
     grants: &Grants,
     devices: &super::devices::Grants,
+    own: Option<&str>,
     socket: impl Fn(&Seen) -> bool,
 ) -> Vec<Value> {
     seen.iter()
         .map(|sandbox| {
             let allowed = grants.draws(&sandbox.slug);
-            json!({
+            let mut row = json!({
                 "slug": sandbox.slug,
                 "allowed": allowed,
                 "trusted": grants.trusted.contains(&sandbox.slug),
                 "controllers": devices.controllers.contains(&sandbox.slug),
                 "kvm": devices.kvm.contains(&sandbox.slug),
                 "socket": sandbox.running && allowed && socket(sandbox),
-            })
+            });
+            if own == Some(sandbox.slug.as_str()) {
+                row["own"] = json!(true);
+            }
+            row
         })
         .collect()
 }
@@ -521,15 +527,22 @@ pub fn status(json: bool) -> Result<()> {
         .collect();
     let seen = seen.unwrap_or_default();
     let grants = grants(&paths);
+    let own = super::own_sandbox::slug_of(&paths);
     let (memory, capped) = super::devices::gpu_memory::report(&paths);
     let value = with_gpu_memory(
         body(
             reason.as_deref(),
-            rows(&seen, &grants, &super::devices::grants(&paths), |sandbox| {
-                reason.is_none()
-                    && registered.contains(&sandbox.slug)
-                    && directory(&paths, &sandbox.slug).is_ok_and(|dir| socket_exists(&dir))
-            }),
+            rows(
+                &seen,
+                &grants,
+                &super::devices::grants(&paths),
+                own.as_deref(),
+                |sandbox| {
+                    reason.is_none()
+                        && registered.contains(&sandbox.slug)
+                        && directory(&paths, &sandbox.slug).is_ok_and(|dir| socket_exists(&dir))
+                },
+            ),
         ),
         memory,
         &capped,
@@ -706,11 +719,7 @@ pub fn set_allowed(slug: &str, leave: Leave) -> Result<()> {
             None => bail!("There is no sandbox called {slug} on this computer."),
         }
     };
-    let before = grants(&paths);
-    let after = granted(before.clone(), slug, leave);
-    if after != before {
-        super::write_atomic(&grants_file(&paths), grants_text(&after).as_bytes())?;
-    }
+    let before = keep(&paths, slug, leave)?;
     let mut said = told(slug, &before, leave, running).into_iter();
     if let Some(verdict) = said.next() {
         crate::ui::done(&verdict);
@@ -719,6 +728,17 @@ pub fn set_allowed(slug: &str, leave: Leave) -> Result<()> {
         crate::ui::note(&more);
     }
     Ok(())
+}
+
+/// Writes it down and answers what held before. A sandbox that is not made yet is given its leave this way, so its first
+/// window has it (own_sandbox.rs).
+pub(super) fn keep(paths: &Paths, slug: &str, leave: Leave) -> Result<Grants> {
+    let before = grants(paths);
+    let after = granted(before.clone(), slug, leave);
+    if after != before {
+        super::write_atomic(&grants_file(paths), grants_text(&after).as_bytes())?;
+    }
+    Ok(before)
 }
 
 pub fn serve() -> Result<()> {
@@ -902,10 +922,16 @@ fn look_once(
         paths,
         &body(
             None,
-            rows(&seen, &grants, &super::devices::grants(paths), |sandbox| {
-                live.contains(&sandbox.slug)
-                    && directory(paths, &sandbox.slug).is_ok_and(|dir| socket_exists(&dir))
-            }),
+            rows(
+                &seen,
+                &grants,
+                &super::devices::grants(paths),
+                None,
+                |sandbox| {
+                    live.contains(&sandbox.slug)
+                        && directory(paths, &sandbox.slug).is_ok_and(|dir| socket_exists(&dir))
+                },
+            ),
         ),
     )
 }
@@ -1396,7 +1422,7 @@ mod tests {
             controllers: slugs(&["work"]),
             kvm: slugs(&["lab"]),
         };
-        let value = body(None, rows(&seen, &grants, &devices, |_| true));
+        let value = body(None, rows(&seen, &grants, &devices, None, |_| true));
         assert_eq!(
             value,
             json!({"available": true, "reason": null, "sandboxes": [
@@ -1433,7 +1459,10 @@ mod tests {
             json!([{"region": region, "max": 7u64 << 30, "used": 1u64 << 30}]),
         )]);
         let value = with_gpu_memory(
-            body(None, rows(&sandboxes, &grants, &devices, |_| true)),
+            body(
+                None,
+                rows(&sandboxes, &grants, &devices, Some("held"), |_| true),
+            ),
             top,
             &capped,
         );
@@ -1454,6 +1483,7 @@ mod tests {
                     &[seen("work", true)],
                     &let_draw(&["work"], &[]),
                     &Default::default(),
+                    None,
                     |_| true,
                 ),
             ),

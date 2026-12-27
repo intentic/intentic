@@ -312,6 +312,13 @@
             "cache": false,
             "passThroughEnv": ["DEBUG", "PLAYWRIGHT_BROWSERS_PATH", "SIGNIN_E2E_REUSE_BUILD", "SIGNIN_E2E_DATABASE_URL", "COMPAT_E2E_IMAGE"]
         },
+        // One sandbox made like another (_tools/e2e/copies): the sign-in tier's stack with two of this commit's daemons
+        // beside it, and a person who presses Copy.
+        "e2e:copies": {
+            "dependsOn": ["^build", "@intentic/web#build", "@intentic/api#build"],
+            "cache": false,
+            "passThroughEnv": ["DEBUG", "PLAYWRIGHT_BROWSERS_PATH", "SIGNIN_E2E_REUSE_BUILD", "SIGNIN_E2E_DATABASE_URL"]
+        },
         "bench:agents": {
             "dependsOn": ["^build", "build"],
             "cache": false,

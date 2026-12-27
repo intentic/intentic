@@ -1,5 +1,5 @@
 import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { readDesktopEntry } from "@intentic/desktop-automation/desktop-entries";
 import { APPIMAGE_KEY, type AppImagePlaces } from "./installed.js";
@@ -12,9 +12,8 @@ import { JobFailure, type JobContext } from "./jobs.js";
      /opt/intentic-appimages/<slug>/                                    the unpacked AppImage
      /usr/local/share/applications/intentic-appimage-<slug>.desktop    its entry, marked X-Intentic-AppImage
 
-   Both are the container's, like a .deb installed from a file: a rebuild leaves it out, and the job says so. The file
-   came from the owner (uploaded through the Apps view), and unpacking runs its own runtime: installing it is their
-   press. */
+   Both are the container's, so the file is kept for the next one (kept-installs.ts). It came from the owner (uploaded
+   through the Apps view), and unpacking runs its own runtime: installing it is their press. */
 
 const APPIMAGE_PREFIX = "intentic-appimage-";
 
@@ -84,8 +83,17 @@ const iconIn = async (folder: string, named: string | null): Promise<string | nu
     return copy;
 };
 
-/** Unpacks an AppImage into this source's folder and writes its entry; answers the entry's desktop id. */
-export const installAppImage = async (context: JobContext, places: AppImagePlaces, file: string): Promise<{ readonly id: string; readonly name: string }> => {
+/** The app an AppImage made: its entry's desktop id and file, its folder, and whether an older one of it was there. */
+export interface MadeAppImage {
+    readonly id: string;
+    readonly name: string;
+    readonly folder: string;
+    readonly entry: string;
+    readonly replaced: boolean;
+}
+
+/** Unpacks an AppImage into this source's folder and writes its entry. */
+export const installAppImage = async (context: JobContext, places: AppImagePlaces, file: string): Promise<MadeAppImage> => {
     context.move({ phase: "install", progress: undefined, detail: `Unpacking ${basename(file)}` });
     const apps = places.apps;
     const work = join(apps, `.unpacking-${Date.now().toString(36)}`);
@@ -109,6 +117,7 @@ export const installAppImage = async (context: JobContext, places: AppImagePlace
         const name = read.shown ? read.entry.name : basename(file).replace(/\.appimage$/i, "");
         const slug = slugOf(entryFile === undefined ? basename(file) : entryFile.replace(/\.desktop$/, ""));
         const folder = join(apps, slug);
+        const replaced = (await stat(folder).catch(undefinedIfMissing)) !== undefined;
         // The same app again (a newer AppImage of it) replaces the old one.
         await rm(folder, { recursive: true, force: true });
         await rename(extracted, folder);
@@ -116,10 +125,59 @@ export const installAppImage = async (context: JobContext, places: AppImagePlace
         const entryPath = appImageEntryPath(places, slug);
         await mkdir(places.entries, { recursive: true });
         await writeFile(entryPath, appImageEntry({ name, comment: read.shown ? read.entry.note : null, folder, icon, slug }));
-        return { id: `${APPIMAGE_PREFIX}${slug}`, name };
+        return { id: `${APPIMAGE_PREFIX}${slug}`, name, folder, entry: entryPath, replaced };
     } finally {
         await rm(work, { recursive: true, force: true });
     }
+};
+
+interface Unpacked {
+    readonly from: string;
+    readonly folder: string;
+    readonly entry: { readonly file: string; readonly text: string };
+}
+
+type InPlace = Pick<Unpacked, "folder" | "entry">;
+
+// A folder made beside its place and moved in whole or not at all, and then the entry that starts it.
+const putFolder = async ({ folder, entry }: InPlace, make: (arriving: string) => Promise<{ readonly code: number; readonly output: string }>): Promise<void> => {
+    const arriving = `${folder}.arriving`;
+    await rm(arriving, { recursive: true, force: true });
+    await mkdir(dirname(folder), { recursive: true });
+    try {
+        const made = await make(arriving);
+        if (made.code !== 0) {
+            throw new JobFailure(`Its program could not be copied to ${folder}.`, made.output);
+        }
+        await rm(folder, { recursive: true, force: true });
+        await rename(arriving, folder);
+    } finally {
+        await rm(arriving, { recursive: true, force: true });
+    }
+    await mkdir(dirname(entry.file), { recursive: true });
+    await writeFile(entry.file, entry.text);
+};
+
+/** Copies an app that is one folder to the folder its entry starts it from, and writes the entry. */
+export const putUnpacked = async (context: Pick<JobContext, "command">, { from, ...place }: Unpacked): Promise<void> =>
+    putFolder(place, (arriving) => context.command("cp", ["-a", "--reflink=auto", "--", from, arriving], "/"));
+
+/** Such a folder as one file, for the next container, and back. */
+export const packFolder = async (context: Pick<JobContext, "command">, folder: string, file: string): Promise<void> => {
+    const packed = await context.command("tar", ["--zstd", "-cf", file, "-C", folder, "."], "/");
+    if (packed.code !== 0) {
+        throw new JobFailure("its program could not be packed", packed.output);
+    }
+};
+export const unpackKept = async (context: Pick<JobContext, "command">, file: string, place: InPlace): Promise<void> =>
+    putFolder(place, async (arriving) => {
+        await mkdir(arriving);
+        return await context.command("tar", ["--zstd", "-xpf", file, "-C", arriving], "/");
+    });
+
+export const removeUnpacked = async ({ folder, entry }: { readonly folder: string; readonly entry: { readonly file: string } }): Promise<void> => {
+    await rm(entry.file, { force: true });
+    await rm(folder, { recursive: true, force: true });
 };
 
 /** Takes an unpacked AppImage out: its folder and its entry. */

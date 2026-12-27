@@ -6,6 +6,8 @@ import { saveBlob } from "../lib/files/saveBlob";
  */
 export interface StickExtras {
     readonly unattended?: true;
+    /** The PC comes with a sandbox of its own unless it is told not to. */
+    readonly ownSandbox?: false;
     readonly wifi?: { readonly ssid: string; readonly password: string };
 }
 

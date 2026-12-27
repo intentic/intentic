@@ -8,6 +8,7 @@ pub enum Os {
     Watch { json: bool },
     Lock(OsLock),
     Trust { slug: str, off: bool },
+    OwnSandbox(OsOwnSandbox),
     Status { json: bool },
     Update { check: bool, json: bool, apply: bool, scheduled: bool, no_resume: bool },
     Rollback { apply: bool, no_resume: bool },
@@ -36,6 +37,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "watch" => .Watch { json: m.on("json") },
         "lock" => .Lock(OsLock.read(m, at + 1)?),
         "trust" => .Trust { slug: m.must("slug"), off: m.on("off") },
+        "own-sandbox" => .OwnSandbox(OsOwnSandbox.read(m, at + 1)?),
         "status" => .Status { json: m.on("json") },
         "update" => .Update {
             check: m.on("check"),
@@ -64,6 +66,22 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "clock" => .Clock(OsClock.read(m, at + 1)?),
         "drives" => .Drives(OsDrives.read(m, at + 1)?),
         "recovery" => .Recovery(OsRecovery.read(m, at + 1)?),
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsOwnSandbox {
+    Status { json: bool },
+    Claim { slug: str, sandbox: str, account: str },
+    Settle,
+}
+
+pub fn OsOwnSandbox.read(m: ic.cli.Matches, at: u64) -> OsOwnSandbox fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "claim" => .Claim { slug: m.must("slug"), sandbox: m.must("sandbox"), account: m.must("account") },
+        "settle" => .Settle,
         word => fail Unread { word: word.clone() }
     }
 }

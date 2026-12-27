@@ -1,0 +1,25 @@
+namespace base
+
+test "a computer is known by its maker's numbers and the cards on its board, in no order but their own" {
+    let cards: Vec<Card> = [Card { radio: true, address: "03:00\n" }, Card { radio: false, address: "02:00\n" }, Card { radio: false, address: "01:00\n" }]
+    assert told_apart_by("uuid\nserial\n", cards, "install\n") == "uuid\nserial\n01:00\n02:00\n"
+}
+
+test "its radio counts without a cable's card, and its install only without either" {
+    assert told_apart_by("uuid\n", [Card { radio: true, address: "03:00\n" }], "install\n") == "uuid\n03:00\n"
+    assert told_apart_by("uuid\n", [Card { radio: false, address: "\n" }], "install\n") == "uuid\ninstall\n"
+}
+
+test "a computer is called what stands on its lid" {
+    assert model_name("Dell Inc.\n", "Latitude 5420\n", "\n") == "Latitude 5420"
+    assert model_name("LENOVO\n", "21F6CTO1WW\n", "ThinkPad T14s Gen 4\n") == "ThinkPad T14s Gen 4"
+    assert model_name("HP\n", "HP EliteBook 840 14 inch G10 Notebook PC with more\n", "") == "HP EliteBook 840 14 inch G10 Notebook PC"
+    assert model_name("ASUS", "ROG  Strix (G16)\n", "") == "ROG Strix G16"
+}
+
+test "one whose maker named nothing has no name" {
+    for name in ["System Product Name\n", "To Be Filled By O.E.M.\n", "Default string", "Standard PC (Q35 + ICH9, 2009)", "", " \n", "1.0", "--"] {
+        assert model_name("A maker", name, "") == ""
+    }
+    assert model_name("LENOVO", "10AB", "INVALID\n") == ""
+}

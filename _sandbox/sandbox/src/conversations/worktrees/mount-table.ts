@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { MountEntry } from "../../system/fstab.js";
 import { MAIN_MOUNT, PACKAGE_STORE, SHARED_STATE } from "../../workload/worktree-paths.js";
 import type { IsolationPlan } from "./isolation.js";
 import { OVERLAY_FS_NAME, overlayOptions } from "./layers/overlay-layers.js";
@@ -12,14 +13,6 @@ import { OVERLAY_FS_NAME, overlayOptions } from "./layers/overlay-layers.js";
 // with "Read-only file system" and was improvised under /tmp instead. A fenced turn's sandbox keeps its part of the
 // shelf read-only (turn-sandbox.ts checkoutArgs).
 export const SHELF = "refs";
-
-// One line of the namespace's mount table, as fstab(5) spells it.
-export interface MountEntry {
-    readonly source: string;
-    readonly target: string;
-    readonly type: "none" | "overlay";
-    readonly options: string;
-}
 
 // What the plan alone does not say: whether the main checkout has a reference shelf and a package store to bring back,
 // and whether this kernel takes volatile overlays (overlayVolatileAvailable).
@@ -76,13 +69,6 @@ export const mountTable = (plan: IsolationPlan, facts: MountFacts): MountEntry[]
     entries.push(...siblingEntries(plan), ...plan.mirrors.map((rel) => mirrorEntry(plan, rel, facts.volatile)));
     return entries;
 };
-
-// fstab(5) separates fields by whitespace and reads octal escapes in each, so a path holding a space, tab, newline or
-// backslash is spelled with them.
-const fstabField = (value: string): string => value.replace(/[\\ \t\n]/gu, (char) => `\\${char.charCodeAt(0).toString(8).padStart(3, "0")}`);
-
-export const fstabOf = (entries: readonly MountEntry[]): string =>
-    `${entries.map((entry) => [fstabField(entry.source), fstabField(entry.target), entry.type, fstabField(entry.options), "0", "0"].join(" ")).join("\n")}\n`;
 
 // The directories every mount in the table needs, named where the daemon sees them, so they exist before the holder
 // starts and the holder spends its time mounting rather than spawning a mkdir per mount (the 157 mirrors of 2026-10-13

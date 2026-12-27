@@ -83,3 +83,22 @@ it(`tells of each pinned sandbox that is listed, again as one is pinned, and of 
     pinnedSandboxes.value = [];
     queryClient.clear();
 });
+
+it(`tells of the sandbox this PC came with, once it is there, whatever is pinned`, async () => {
+    const say = (own: object | undefined): void => {
+        Object.assign(window, { __INTENTIC_OWN_SANDBOX__: own });
+        window.dispatchEvent(new Event(`intentic-own-sandbox`));
+    };
+    queryClient.setQueryData(sandboxScopeOf(`own1`).key(`nativeApps.state`, undefined, UNPERSISTED), having(installed(`gimp`)));
+    queryClient.setQueryData(SANDBOX_LIST_KEY, [sandboxSummary({ id: `own1` })]);
+    say({ id: `own1`, name: `Office PC`, making: { share: 0.5 } });
+    const told: string[] = [];
+    const mounted = inSetup(() => followPinnedApps({ shown: ref(true), everyMs: 60_000 }, (id: string) => void told.push(id)));
+    await nextTick();
+    expect(told).toEqual([]);
+    say({ id: `own1`, name: `Office PC` });
+    await waitFor(() => expect(told).toEqual([`own1`]));
+    mounted.stop();
+    say(undefined);
+    queryClient.clear();
+});

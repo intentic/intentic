@@ -24,6 +24,7 @@ import { capabilityAskRawRoutes } from "./capabilities/offers/ask.routes.js";
 import { ciWebhookRawRoutes } from "./ci/webhook.routes.js";
 import { producedFileRawRoutes } from "./conversations/produced-files.routes.js";
 import { fleetRawRoutes } from "./conversations/recall/fleet.routes.js";
+import { copyDoorRawRoutes } from "./copies/copies-door.routes.js";
 import { definitionRawRoutes } from "./definition/definition.routes.js";
 import { desktopViewRawRoutes } from "./desktop/desktop-view.routes.js";
 import { backendProxyRawRoutes } from "./extensions/backend/backend-proxy.routes.js";
@@ -93,6 +94,7 @@ export const appRawRoutes = (services: Services) =>
         ciWebhookRawRoutes(services),
         producedFileRawRoutes(services),
         fleetRawRoutes(services),
+        copyDoorRawRoutes(services),
         definitionRawRoutes(services),
         desktopViewRawRoutes(services),
         backendProxyRawRoutes(services),

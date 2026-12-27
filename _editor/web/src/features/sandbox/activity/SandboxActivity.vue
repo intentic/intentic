@@ -18,7 +18,7 @@ import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useOrgPolicy } from "../../../client/sandbox/access/useOrgPolicy";
-import SectionLink from "../SectionLink.vue";
+import SectionLink from "../../../parts/sandbox/SectionLink.vue";
 import { ACTIVITY_PARTS, type ActivityPart } from "./activityParts";
 import { here, page } from "../../../lib/routes/links";
 import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";

@@ -36,4 +36,4 @@ sandboxes create <name> --on <computer> --definition ./team.sandbox.toml
 - Nothing that acts on its own arrives switched on. Tool changes wait for your yes, automations and workspace extensions arrive off.
 - To carry your notes, skills and automations too, press **Publish** on the **Not published** row. It pushes your workspace to a private repository. The copy arrives only in a fresh, empty workspace.
 - An unknown line in the file is an error, so a typo can't pass unnoticed.
-- To move the files themselves, use **Export environment…** or [move the sandbox](move-sandbox.md).
+- To carry apps, files and sign-ins too, [copy from the other sandbox](copy-sandbox.md) or [move it](move-sandbox.md).

@@ -6,6 +6,7 @@ Playwright tests that drive the real web app in Chromium, plus the promo video.
 | --- | --- |
 | `signin/` | Sign-in on web and desktop; the platform deploy waits on it |
 | `compat/` | Today's editor against the released sandbox |
+| `copies/` | One sandbox made like another, by a person pressing Copy |
 | `accessibility/` | WCAG checks |
 | `access/` | Every screen as each role, expecting no refused request |
 | `local-face/` | The desktop app's local file view |
@@ -29,6 +30,7 @@ Playwright tests that drive the real web app in Chromium, plus the promo video.
 ```sh
 pnpm e2e:signin       # needs Docker
 pnpm e2e:compat
+pnpm e2e:copies
 pnpm e2e:mobile
 pnpm e2e:skeletons --origin=http://127.0.0.1:47146          # a first visit's placeholders
 pnpm e2e:skeletons:replay --origin=http://127.0.0.1:47146   # the remembered ones, on every page; --only, --width, --scheme, --shots=<dir>

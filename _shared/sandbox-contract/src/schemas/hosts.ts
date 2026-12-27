@@ -364,6 +364,9 @@ export const DeviceFeatureSchema = z.enum([
     // (2026-12-09) The `apply` op: an approved environment put into the running sandbox without a restart (`ic sandbox
     // apply <slug> <hash>`), advertised when the ic the agent drives says it (_hosts/ic/src/sandbox/live_apply).
     "live-apply",
+    // (2026-12-27) That apply keeps the programs installed in the sandbox since it was made, and waits for one being
+    // installed, so an app can be installed beside it. A device without the word loses them from dpkg's list.
+    "live-apply-packages",
     // (2026-12-15) The backup ops onto a drive (`backup-to`, `backups-in`, `backup-kit`, `backup-kit-open`,
     // `set-daily-backups`) and `lastBackup` on sandbox rows: an ic that says it (ic's sandbox/backup_drive.rs).
     "backup-drive",
@@ -421,6 +424,7 @@ export const DEVICE_FEATURE_AUDIO: DeviceFeature = "audio";
 export const DEVICE_FEATURE_CAMERA: DeviceFeature = "camera";
 export const DEVICE_FEATURE_REACH: DeviceFeature = "reach";
 export const DEVICE_FEATURE_LIVE_APPLY: DeviceFeature = "live-apply";
+export const DEVICE_FEATURE_LIVE_APPLY_PACKAGES: DeviceFeature = "live-apply-packages";
 export const DEVICE_FEATURE_APPS: DeviceFeature = "apps";
 export const DEVICE_FEATURE_ROOM_LEDGER: DeviceFeature = "room-ledger";
 export const DEVICE_FEATURE_PHONE_LEASE: DeviceFeature = "phone-lease";

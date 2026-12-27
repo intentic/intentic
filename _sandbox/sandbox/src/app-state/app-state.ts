@@ -1,4 +1,4 @@
-import { statfs } from "node:fs/promises";
+import { realpath, statfs } from "node:fs/promises";
 import { within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type {
@@ -125,7 +125,9 @@ const restoreFrom = async (context: RestoreContext, input: Parameters<AppState["
     const chosen = context.specs.filter(
         (spec) => manifest.roots.some((held) => held.id === spec.id) && (input.roots === undefined || input.roots.includes(spec.id)),
     );
-    const holders = async () => holdersOf(await context.openFiles(), (path) => takenBy(chosen, path));
+    // A home folder may be a link to the volume (homes/place-homes.ts), and the kernel names an open file by where it is.
+    const read = [...chosen, ...(await Promise.all(chosen.map(async (spec) => ({ ...spec, path: await realpath(spec.path).catch(() => spec.path) }))))];
+    const holders = async () => holdersOf(await context.openFiles(), (path) => takenBy(read, path));
     const blocking = await holders();
     const plans = await planRootRestores(manifest, chosen);
     if (input.dryRun === true) {

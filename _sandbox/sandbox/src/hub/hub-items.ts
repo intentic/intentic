@@ -35,14 +35,16 @@ export class HubRefusal extends Error {}
 
 const isHubAccountProvider = (provider: string): provider is HubAccountProvider => HUB_ACCOUNT_PROVIDERS.some((known) => known === provider);
 
-// Why a card cannot travel, or undefined when it can. Only the hub's kinds are asked.
-const cardRefusal = (capability: Capability, connectors: ReadonlyMap<string, ResolvedContribution>): string | undefined => {
+/** Why a card cannot travel, or undefined when it can: only while it holds the token its provider renews, so a mailbox kept
+ * on a password still goes. */
+export const cardRefusal = (capability: Capability, connectors: ReadonlyMap<string, ResolvedContribution>): string | undefined => {
     if (capability.kind === "mcp") {
         return mcpSessionOf(capability.config.token) === undefined ? undefined : ROTATES;
     }
     if (capability.kind === "cli") {
         const spec = contributionFor(connectors, "cli", capability.config)?.spec;
-        return spec !== undefined && "refreshToken" in spec && spec.refreshToken !== undefined ? ROTATES : undefined;
+        const field = spec?.kind === "cli" ? spec.refreshToken?.field : undefined;
+        return field !== undefined && (capability.config[field] ?? "") !== "" ? ROTATES : undefined;
     }
     return undefined;
 };

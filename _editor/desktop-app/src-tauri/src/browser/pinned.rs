@@ -7,10 +7,13 @@
 //! On that screen (screen.rs) each has a tab from the start, the first of them with its page up: a page of the editor's is
 //! what tells the app who is signed in, how the sandboxes stand and what runs in them. Another window of the browser's pins
 //! the ones that are open in it. Closing such a tab lets go of nothing: the sandbox opened again is pinned again.
+//!
+//! The sandbox a computer came with (own_sandbox.rs) stands there with them, on that computer alone: it is no choice of the
+//! person's, and is never written among theirs.
 
-use super::editor::{address_of, has_them, retell};
+use super::editor::{address_of, has_them, label as page_label, retell, roster};
 use super::tabs::{Drawn, Tab, Tabs};
-use super::{pinned_apps, screen, Browser, Host};
+use super::{pinned_apps, screen, view, Browser, Host};
 use crate::setup_link::{is_sandbox_id, Roster};
 use crate::state::AppState;
 use crate::windows::prefs;
@@ -54,9 +57,26 @@ pub(super) fn ids(app: &AppHandle) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The person pinned `sandbox`, or let it go.
+/// Those, and the computer's own once it is there: the sandboxes that stand on this computer's strips.
+pub(super) fn standing(app: &AppHandle) -> Vec<String> {
+    and_own(app, ids(app))
+}
+
+fn and_own(app: &AppHandle, mut ids: Vec<String>) -> Vec<String> {
+    let own = crate::own_sandbox::own(app).filter(|own| own.making.is_none());
+    if let Some(own) = own.filter(|own| !ids.contains(&own.id)) {
+        ids.push(own.id);
+    }
+    ids
+}
+
+/// The person pinned `sandbox`, or let it go. What is so already is no choice: letting go of a tab the computer's own stands
+/// in says nothing of theirs.
 pub(super) fn keep(app: &AppHandle, sandbox: &str, pinned: bool) {
-    prefs::choose(app, KEY, with(&ids(app), sandbox, pinned));
+    let ids = ids(app);
+    if ids.iter().any(|id| id == sandbox) != pinned {
+        prefs::choose(app, KEY, with(&ids, sandbox, pinned));
+    }
 }
 
 /// The same on a new tab of window `label`, on whose strip it is from then on.
@@ -76,26 +96,32 @@ pub(crate) fn changed(app: &AppHandle, was: Option<&str>, is: Option<&str>) {
     let Some(is) = is
         .map(ids_of)
         .filter(|_| app.try_state::<Browser>().is_some())
+        .map(|ids| and_own(app, ids))
     else {
         return;
     };
     let was = was.map(ids_of).unwrap_or_default();
-    for label in with_strip(app) {
-        let is_moved = app
-            .state::<Browser>()
-            .hosts()
-            .get_mut(&label)
-            .is_some_and(|host| mark(&mut host.tabs, &was, &is));
-        if is_moved {
-            super::changed(app, &label);
-        }
-    }
+    mark_all(app, &was, &is);
     pinned_apps::keep_only(app, &is);
     if let Some(screen) = screen::label() {
         let new: Vec<String> = is.into_iter().filter(|id| !was.contains(id)).collect();
         stand(app, &screen, &new);
     }
     retell(app);
+}
+
+/// [`mark`] on every strip.
+fn mark_all(app: &AppHandle, was: &[String], is: &[String]) {
+    for label in with_strip(app) {
+        let is_moved = app
+            .state::<Browser>()
+            .hosts()
+            .get_mut(&label)
+            .is_some_and(|host| mark(&mut host.tabs, was, is));
+        if is_moved {
+            super::changed(app, &label);
+        }
+    }
 }
 
 /// Every window of the browser's with a strip the person's sandboxes are on.
@@ -125,8 +151,7 @@ fn mark(tabs: &mut Tabs, was: &[String], is: &[String]) -> bool {
 
 /// Each of `sandboxes` that the account lists has a tab on the strip of window `label`, pinned, behind what is in front.
 fn stand(app: &AppHandle, label: &str, sandboxes: &[String]) {
-    let state = app.state::<AppState>();
-    let (roster, base) = (state.roster(), state.app_url());
+    let (roster, base) = (roster(app), app.state::<AppState>().app_url());
     let browser = app.state::<Browser>();
     let mut is_moved = false;
     if let Some(host) = browser.hosts().get_mut(label) {
@@ -156,7 +181,7 @@ fn lists(roster: &Roster, sandbox: &str) -> bool {
 
 /// The screen's window `label` is made, its tabs as the last run left them.
 pub(super) fn begins(app: &AppHandle, label: &str) {
-    let sandboxes = ids(app);
+    let sandboxes = standing(app);
     stand(app, label, &sandboxes);
     let browser = app.state::<Browser>();
     let mut hosts = browser.hosts();
@@ -170,14 +195,100 @@ pub(super) fn begins(app: &AppHandle, label: &str) {
     }
 }
 
-/// The account's list, which was `before`: a pinned sandbox that is new on it has its tab on the screen now.
-pub(crate) fn listed(app: &AppHandle, before: &Roster) {
+/* THE COMPUTER'S OWN (own_sandbox.rs). */
+
+/// It is being made for somebody who just signed in and has no other: the page they did it on has nothing to show them, and
+/// a new tab says how far it is.
+pub(super) fn own_coming(app: &AppHandle) {
     let Some(screen) = screen::label() else {
         return;
     };
-    let mut new = ids(app);
+    let browser = app.state::<Browser>();
+    let is_moved = browser.hosts().get_mut(&screen).is_some_and(|host| {
+        let is_moved = to_new_tab(&mut host.tabs, || browser.id());
+        if is_moved {
+            host.stage.turned();
+        }
+        is_moved
+    });
+    if is_moved {
+        super::changed(app, &screen);
+    }
+}
+
+/// From a page of the editor's on no sandbox, to a new tab. Pure.
+fn to_new_tab(tabs: &mut Tabs, id: impl FnOnce() -> u32) -> bool {
+    let front = tabs.active().and_then(|id| tabs.get(id));
+    if !front.is_some_and(is_on_none) {
+        return false;
+    }
+    let is_new = |tab: &&Tab| tab.url.is_empty() && tab.program.is_none();
+    match tabs.list().iter().find(is_new).map(|tab| tab.id) {
+        Some(new) => tabs.select(new),
+        None => {
+            tabs.open(Tab::new(id(), ""));
+            true
+        }
+    }
+}
+
+fn is_on_none(tab: &Tab) -> bool {
+    tab.drawn == Some(Drawn::Editor) && tab.sandbox.is_none()
+}
+
+/// It is there: its tab stands on the screen. Where that has a page of the editor's on no sandbox, which a first sign-in
+/// leaves, it is that one's.
+pub(super) fn own_made(app: &AppHandle) {
+    let own = crate::own_sandbox::own(app).filter(|own| own.making.is_none());
+    let Some((own, screen)) = own.zip(screen::label()) else {
+        return;
+    };
+    let is_only = roster(app).sandboxes.len() == 1;
+    let browser = app.state::<Browser>();
+    let taken = browser.hosts().get_mut(&screen).and_then(|host| {
+        let has_tab = host.tabs.editor_on(Some(&own.id)).is_some();
+        let free = host.tabs.editor_on(None).filter(|_| is_only && !has_tab)?;
+        let id = free.id;
+        host.tabs.get_mut(id)?.sandbox = Some(own.id.clone());
+        Some(id)
+    });
+    if let Some(page) = taken.and_then(|id| view::of(app, &page_label(id))) {
+        let address = address_of(&app.state::<AppState>().app_url(), &own.id);
+        // Loaded and not told: the list it has is from before there was one.
+        if let Ok(address) = address.parse() {
+            page.navigate(address);
+        }
+    }
+    stand(app, &screen, &[own.id]);
+}
+
+/// The account's list, which was `before`. A pinned sandbox that is new on it has its tab on the screen now, and the tab of
+/// one that was removed is a tab like any other, since its page is on another sandbox by then. The person's choice stays as
+/// it is: brought back, that sandbox is pinned again.
+pub(crate) fn listed(app: &AppHandle, before: &Roster) {
+    if app.try_state::<Browser>().is_none() {
+        return;
+    }
+    let gone = gone(before, &app.state::<AppState>().roster());
+    if !gone.is_empty() {
+        mark_all(app, &gone, &[]);
+    }
+    let Some(screen) = screen::label() else {
+        return;
+    };
+    let mut new = standing(app);
     new.retain(|id| !lists(before, id));
     stand(app, &screen, &new);
+}
+
+/// The sandboxes the same account had `before` and has no more. Pure.
+fn gone(before: &Roster, now: &Roster) -> Vec<String> {
+    let who = |roster: &Roster| roster.account.as_ref().map(|account| account.email.clone());
+    if who(now).is_none() || who(before) != who(now) {
+        return Vec::new();
+    }
+    let all = before.sandboxes.iter().map(|entry| &entry.id);
+    all.filter(|id| !lists(now, id)).cloned().collect()
 }
 
 #[cfg(test)]
@@ -227,6 +338,33 @@ mod tests {
     }
 
     #[test]
+    fn a_sandbox_that_was_removed_lets_go_of_its_tab_and_a_sign_out_of_none() {
+        let list = |email: Option<&str>, ids: &[&str]| -> Roster {
+            serde_json::from_value(serde_json::json!({
+                "account": email.map(|email| serde_json::json!({ "email": email })),
+                "sandboxes": ids
+                    .iter()
+                    .map(|id| serde_json::json!({ "id": id, "name": id, "place": "device", "shared": false }))
+                    .collect::<Vec<_>>(),
+            }))
+            .unwrap()
+        };
+        let before = list(Some("me@a.test"), &["a", "b"]);
+        assert_eq!(gone(&before, &list(Some("me@a.test"), &["a"])), all(&["b"]));
+        assert_eq!(gone(&before, &before), all(&[]));
+        assert_eq!(gone(&before, &list(None, &[])), all(&[]));
+        assert_eq!(gone(&before, &list(Some("other@a.test"), &["c"])), all(&[]));
+
+        let mut tabs = Tabs::default();
+        tabs.open(on(1, "a"));
+        tabs.open(on(2, "b"));
+        assert!(mark(&mut tabs, &[], &all(&["a", "b"])));
+        assert!(mark(&mut tabs, &all(&["b"]), &[]));
+        let pinned = |id: u32| tabs.get(id).is_some_and(|tab| tab.pinned);
+        assert_eq!((pinned(1), pinned(2)), (true, false));
+    }
+
+    #[test]
     fn a_pinned_sandbox_has_one_tab_and_it_is_behind_what_is_in_front() {
         let mut host = Host::default();
         host.tabs.open(Tab::new(1, ""));
@@ -235,5 +373,20 @@ mod tests {
         let first = &host.tabs.list()[0];
         assert_eq!((first.id, first.pinned), (2, true));
         assert!(!stand_in(&mut host, "a", || unreachable!("it has one")));
+    }
+
+    #[test]
+    fn a_first_sign_in_leads_to_a_new_tab_and_not_from_a_sandbox() {
+        let mut tabs = Tabs::default();
+        let login = Tab::drawn(1, "https://app.test/login", Drawn::Editor, None);
+        tabs.open(login.clone());
+        assert!(to_new_tab(&mut tabs, || 2));
+        assert_eq!(tabs.active(), Some(2));
+        assert!(!to_new_tab(&mut tabs, || unreachable!("it is on one")));
+        tabs.select(1);
+        assert!(to_new_tab(&mut tabs, || unreachable!("there is one")));
+        assert_eq!(tabs.active(), Some(2));
+        tabs.open(on(3, "a"));
+        assert!(!to_new_tab(&mut tabs, || unreachable!("it is at work")));
     }
 }

@@ -16,6 +16,8 @@ pub mod bar;
 #[cfg(target_os = "linux")]
 pub mod devices;
 #[cfg(target_os = "linux")]
+pub mod own_sandbox;
+#[cfg(target_os = "linux")]
 pub mod screen;
 
 #[cfg(unix)]
@@ -132,6 +134,12 @@ impl Paths {
     #[cfg_attr(not(unix), allow(dead_code))] // read by the unix-only verbs
     pub fn paired(&self) -> PathBuf {
         self.at("/var/lib/intentic-os/paired")
+    }
+
+    /// What the machine keeps of the sandbox it came with (own_sandbox.rs).
+    #[cfg(target_os = "linux")]
+    pub fn own_sandbox(&self) -> PathBuf {
+        self.at("/var/lib/intentic-os/own-sandbox.json")
     }
 
     /// The kernel's power supplies, one folder each: a battery, its charger, a wireless mouse's (os/power.rs).

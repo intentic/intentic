@@ -316,7 +316,19 @@ export interface LocalBrowserListed {
     readonly here?: boolean;
     /** The person's choice, on every computer they sign in on: its tab leads the strip, and a new tab has its apps. */
     readonly pinned?: boolean;
+    /** The one Intentic OS came with on this PC. It stands among the pinned ones here, whatever the person pinned. */
+    readonly own?: boolean;
+    /** It is being made on this computer now, and cannot be opened yet. */
+    readonly making?: LocalBrowserSandboxMaking;
     readonly apps?: readonly LocalBrowserSandboxApp[];
+}
+
+/** How far a sandbox being made on this computer is. */
+export interface LocalBrowserSandboxMaking {
+    /** 0 to 1, once it can be told. */
+    readonly share?: number;
+    /** Why it stopped, in words; opening it tries again. */
+    readonly failed?: string;
 }
 
 /** A program installed in a pinned sandbox, as a new tab draws and opens it. */

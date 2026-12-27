@@ -18,7 +18,7 @@ pub struct Service {
     once: bool = false
     /// It is up when this socket answers. Empty: as soon as it runs.
     ready: str = ""
-    /// Its share of the processors when they are all wanted, beside the 100 of every other.
+    /// Its share of the processors and of the disk when they are all wanted, beside the 100 of every other.
     weight: u64 = 100
 }
 

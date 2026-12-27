@@ -574,6 +574,7 @@
             "controllersHint": "Gamepads and joysticks plugged in here, from its next update",
             "machines": "Virtual machines",
             "machinesHint": "At full speed, from its next update",
+            "own": "Came with this computer",
             "off": "Off",
             "didntChange": "That didn't change"
         },

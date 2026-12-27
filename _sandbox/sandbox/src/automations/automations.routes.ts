@@ -4,16 +4,22 @@ import { STALE_WRITE } from "@intentic/sandbox-contract/schemas/revisions";
 import { automationsContract } from "@intentic/sandbox-contract/contracts/automations.contract";
 import type { Zone } from "@intentic/sandbox-contract/time/zone";
 import { implement, ORPCError } from "@orpc/server";
-import { rm } from "node:fs/promises";
 import { doorChange, listedDoorToken } from "../auth/tokens/door-tokens.js";
 import { keyedDoorProviders } from "../extensions/backend/public-door-keys.js";
 import { operatorHere } from "../auth/operator.js";
 import { requireMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
-import { reconcileListenerProcesses } from "../extensions/extension-processes.js";
 import { offeredCatalog } from "./catalog.js";
-import { doorOf, refuseInvalidAutomation, refusePastEnd, refusePastMoment, saveAutomation, switchedAutomation } from "./automation-save.js";
+import {
+    doorOf,
+    refuseInvalidAutomation,
+    refusePastEnd,
+    refusePastMoment,
+    removeAutomation,
+    saveAutomation,
+    switchedAutomation,
+} from "./automation-save.js";
 import { callingExtensionIdentity } from "../extensions/runtime/calling-extension.js";
 import { type AutomationRecord, automationRevision } from "./automations-store.js";
 import { StaleRevision, staleCurrent } from "../store/record-revision.js";
@@ -26,11 +32,10 @@ import { fireAutomation, recordHeldWake, runHeldWake } from "./fire/automation-f
 import { forgetHeldWake } from "./durable/fire-admission.js";
 import { ManifestUnreadableError } from "../store/json-file.js";
 import { checkWatchSource } from "./watch/contributed-check.js";
-import { guardStateFile } from "./watch/watch-condition.js";
 import { watchSourceProblem } from "./watch/watch-kinds.js";
 import { noteUsage } from "../product-usage/usage-tally.js";
 import type { SetupSettings } from "@intentic/sandbox-contract/models/model-setups";
-import { automationSetup, withoutAutomationJob } from "./automation-rung.js";
+import { automationSetup } from "./automation-rung.js";
 
 // The listed record, with its door's credential attached for an operator only; a viewer or a `read` control token sees
 // the list but never the firing string.
@@ -72,16 +77,6 @@ const listedAll = async (services: Services, operator: boolean): Promise<Automat
     const keyed = await keyedDoorProviders(services);
     const settings = await services.sandboxSettings.get();
     return await Promise.all((await services.automations.list()).map((automation) => listed(services, automation, operator, sandbox, keyed, settings)));
-};
-
-// A removed automation's job taken off its rung, which would otherwise wait for an automation of the same id. A settings
-// file that cannot be written keeps it, said in the log: the automation is gone either way.
-const forgetJob = async (services: Services, id: string): Promise<void> => {
-    try {
-        await services.sandboxSettings.patch((settings) => opt("roleSetups", withoutAutomationJob(settings, id)));
-    } catch (error) {
-        services.logger.warn({ err: error, automation: id }, "automation removed, but its job's rung could not be forgotten");
-    }
 };
 
 // The owner's yes, then the release it lets out, journalled as a queued fire before the hold is taken out
@@ -139,16 +134,9 @@ export const createAutomationsRoutes = (services: Services) => {
             return { ok: true } as const;
         }),
         remove: i.remove.handler(async ({ input }) => {
-            if (!(await services.automations.remove(input.id))) {
+            if (!(await removeAutomation(services, input.id))) {
                 throw new ORPCError("NOT_FOUND", { message: "no automation with that id" });
             }
-            // The door is gone; so is what opened it.
-            await doorChange(Promise.all([services.doorTokens.remove("automation", input.id), services.doorTokens.remove("intake", input.id)]));
-            // And the guard's own memory, which nothing else would ever read again.
-            await rm(guardStateFile(services.workspace.root, input.id), { force: true });
-            // And its job's place on the model ladder.
-            await forgetJob(services, input.id);
-            void reconcileListenerProcesses(services);
             return { ok: true } as const;
         }),
         // A fresh credential for the door, the old one retired in the same write; the answer to a leaked URL.

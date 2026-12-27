@@ -115,6 +115,31 @@ priv fn os_spec() -> ic.cli.Spec {
         os_clock_spec(),
         os_drives_spec(),
         os_recovery_spec(),
+        os_own_sandbox_spec(),
+    ])
+}
+
+/// `ic os own-sandbox`: its commands and arguments, and what the help says of them.
+priv fn os_own_sandbox_spec() -> ic.cli.Spec {
+    ic.cli.family("own-sandbox", """
+        The sandbox this machine came with, which the first person to sign in at it owns. The desktop app calls these; to
+        have none, "ownSandbox": false in /etc/intentic/os.json, or on the install stick
+        """, [
+        ic.cli.command("status", """
+            Whether one is still to come, and whose it is: {"wanted","computer":{"request","name"},"of":{"account",
+            "sandbox","slug","settled"}}
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("claim", """
+            Give it to this person, before its container is made: its windows act as the owner's own apps and it runs on
+            this machine's own kernel
+            """, [
+            ic.cli.operand("slug", "The sandbox").must(),
+            ic.cli.option("sandbox", "Its id at the platform").must(),
+            ic.cli.option("account", "Who signed in, told apart from anybody else").must(),
+        ]),
+        ic.cli.command("settle", "Say that it was set up or removed: this machine sets up no other", []),
     ])
 }
 

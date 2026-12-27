@@ -1333,9 +1333,9 @@ fn is_hostname(hostname: &str) -> bool {
 /// Ask the platform for a setup code for the row `sandbox_id`, with the workspace's session the webview of `window`
 /// holds: a folder's own sandbox (folder_setup.rs), and a setup whose code ran out (handed_setup.rs `renew`).
 /// [`minted_code`] reads the answer.
-pub(crate) async fn mint_code(
+pub(crate) async fn mint_code<'a>(
     app: &AppHandle,
-    window: &Webview,
+    window: impl Into<Option<&'a Webview>>,
     sandbox_id: &str,
     profile: Option<&str>,
 ) -> Result<Answered, String> {

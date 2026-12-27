@@ -25,6 +25,7 @@ import { loopsSliceFake } from "../loops/loops-slice.testing.js";
 import { type GitFakeOverrides, gitSliceFake } from "../git/git-slice.testing.js";
 import { hostsSliceFake } from "../hosts/hosts-slice.testing.js";
 import { createLogger } from "../logger.js";
+import { copiesSliceFake } from "../copies/copies-slice.testing.js";
 import { createPortForwards } from "../ports/port-forwards.js";
 import { processesSliceFake } from "../processes/processes-slice.testing.js";
 import { type ClaudeFakeOverrides, claudeSliceFake } from "../runtimes/claude/claude-provider.testing.js";
@@ -205,6 +206,7 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         ...webextSliceFake(),
         ...phonesSliceFake(),
         ...s2sSliceFake(context),
+        ...copiesSliceFake(),
         ...workspaceSliceFake(),
         ...claudeSliceFake({ claudeStore }),
         ...codexSliceFake(),

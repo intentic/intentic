@@ -1,7 +1,8 @@
 <!-- ONE OF THE PERSON'S SANDBOXES ON A NEW TAB: its logo, its name, and one line of how it stands, the most pressing thing
      first (what waits for the reader, then its agents at work, then whether it is awake). It stands on the wallpaper as a
      program does on a desktop; pressed, it is a tab. The pin at its corner, there while it is pointed at and for as long as it
-     is pinned, holds that tab at the strip's start on every computer the person signs in on. -->
+     is pinned, holds that tab at the strip's start on every computer the person signs in on. The one this PC came with stands
+     there on this PC whatever they pinned, so it has none here. -->
 <script setup lang="ts">
 import { Icon, SandboxLogo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -52,6 +53,7 @@ const standing = computed(() => {
             </span>
         </button>
         <button
+            v-if="box.own !== true"
             type="button"
             class="sandbox-tile-pin absolute top-1 left-1/2 flex size-6 cursor-pointer items-center justify-center rounded-full bg-card text-2xs transition-opacity hover:text-content focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary-500 pointer-coarse:opacity-100"
             :class="box.pinned === true ? `text-link` : `text-muted opacity-0 group-hover:opacity-100`"

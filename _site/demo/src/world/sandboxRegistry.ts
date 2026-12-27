@@ -1,6 +1,7 @@
 import type { BootReport, SandboxHosted, SandboxSummary, SetupCode, SetupReport, TrashedSandbox } from "@intentic/api-contract";
 import type { PresentationRead } from "@intentic/sandbox-contract/schemas/system";
 import { demoMode } from "../mode";
+import { demoState } from "../states";
 import { cloudRow, DEMO_CLOUD_SANDBOXES, DEMO_SANDBOX, DEMO_SANDBOXES, DEMO_TRASH } from "./account";
 import { declineLocalShortcut } from "./browserSeeds";
 import { asleepRows } from "./sleepers";
@@ -19,7 +20,8 @@ const SETUP_CODE_TTL_MS = 30 * 60_000;
 // which keeps contacts of its own (daemon/s2s/s2sContacts.ts). Not in the calmer modes, whose rail is one sandbox on
 // purpose.
 export const LAPTOP_SANDBOX = { id: `demo-laptop`, name: `ada-laptop`, origin: `https://laptop.demo.invalid` } as const;
-const laptopShown = demoMode.id === `full` || demoMode.id === `busy`;
+// `?copies=` is copying from it, so it is there in any mode.
+const laptopShown = demoMode.id === `full` || demoMode.id === `busy` || demoState(`copies`) !== undefined;
 // The owner's own machine, so nothing about it is the platform's to report.
 const laptopRow = (): SandboxSummary => ({
     ...DEMO_SANDBOX,

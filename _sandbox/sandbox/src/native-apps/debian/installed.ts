@@ -3,6 +3,7 @@ import type { AppMark, AppOpens, InstalledApp } from "@intentic/sandbox-contract
 import { APP_KEY_PATTERN, SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { DesktopEntry } from "@intentic/desktop-automation/desktop-entries";
 import { opt } from "../../opt.js";
+import type { KeptInstall } from "./kept-installs.js";
 import { type CatalogApp, packageHere } from "./linux-catalog.js";
 import type { PackageFacts, ProcessInfo } from "./system.js";
 
@@ -34,6 +35,8 @@ export interface HeldApp {
     readonly listing: CatalogApp | undefined;
     // An AppImage's folder under this source's own directory.
     readonly appImage: string | undefined;
+    // What it was installed from, when that was a file (kept-installs.ts).
+    readonly kept: KeptInstall | undefined;
 }
 
 export interface InstalledInputs {
@@ -47,6 +50,8 @@ export interface InstalledInputs {
     readonly declared: ReadonlySet<string>;
     // Packages installed since the container started: what the base image did not bring.
     readonly sinceBirth: ReadonlySet<string>;
+    // What is kept of the apps installed from a file, by package or desktop entry id.
+    readonly kept: ReadonlyMap<string, KeptInstall>;
     // Where this source puts AppImages.
     readonly appImages: AppImagePlaces;
     // Each key's running test, from the process table.
@@ -112,10 +117,10 @@ const markOf = (listing: CatalogApp | undefined, name: string, icon: string | nu
 // An entry the Windows apps source wrote is its own to list.
 const windowsApp = ({ file, text }: ReadApp): boolean => file.includes(WINDOWS_APPS_FOLDER) || WINDOWS_APP_KEY.test(text);
 
-// What the owner may remove from here: an AppImage this source unpacked, a package declared in the environment or
-// installed since the container started, never what the image brought.
-const removableOf = (inputs: InstalledInputs, owner: string | undefined, appImage: string | undefined, listingPackage: string | undefined): boolean =>
-    appImage !== undefined ||
+// What the owner may remove from here: an app installed from a file, a package declared in the environment or installed
+// since the container started, never what the image brought.
+const removableOf = (inputs: InstalledInputs, owner: string | undefined, fromFile: boolean, listingPackage: string | undefined): boolean =>
+    fromFile ||
     (owner !== undefined && (inputs.declared.has(owner) || inputs.sinceBirth.has(owner))) ||
     (listingPackage !== undefined && inputs.declared.has(listingPackage));
 
@@ -123,6 +128,7 @@ const heldOf = (inputs: InstalledInputs, { entry, file, text, icon }: ReadApp, m
     const key = `${SOURCE}:${entry.id}`;
     const owner = inputs.owners.get(file);
     const appImage = appImageFolderOf(inputs.appImages, file, text);
+    const kept = inputs.kept.get(owner ?? entry.id);
     const facts = owner === undefined ? undefined : inputs.packages.get(owner);
     const name = matched?.main === true ? matched.listing.name : entry.name;
     const app: InstalledApp = {
@@ -138,10 +144,10 @@ const heldOf = (inputs: InstalledInputs, { entry, file, text, icon }: ReadApp, m
         ...opt("version", facts?.version),
         ...opt("sizeBytes", facts?.sizeBytes),
         ...opt("problem", inputs.problems.get(key)),
-        removable: removableOf(inputs, owner, appImage, matched && packageHere(matched.listing)),
+        removable: removableOf(inputs, owner, appImage !== undefined || kept !== undefined, matched && packageHere(matched.listing)),
         stoppable: true,
     };
-    return { app, entry, file, owner, listing: matched?.listing, appImage };
+    return { app, entry, file, owner, listing: matched?.listing, appImage, kept };
 };
 
 /** Every installed app this source lists, in name order. Pure. */

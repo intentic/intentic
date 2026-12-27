@@ -41,20 +41,29 @@ Installing erases the PC's disk. `test/rehearse.py` runs all of it against a vir
 
 ## A stick that says where the PC belongs
 
-A key file beside `EFI` on the install stick connects the PC by itself after every install. A stick may carry both:
+A key file beside `EFI` on the install stick connects the PC by itself after every install. A stick may carry several:
 
 | Saved in the editor | File | The PC |
 | --- | --- | --- |
 | A Linux computer's card, **Intentic OS install stick** | `intentic-enroll.json` | becomes a computer of that sandbox |
 | An organisation's page, **Intentic OS install sticks** | `intentic-organisation.json` | runs a sandbox of its own in that organisation |
+| By hand, for choices without a key | `intentic-install.json` | does what the choices say |
+
+Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true` and `"ownSandbox": false`.
 
 - `image/stick.sh <stick or disk.img> <file>...` puts them there. Windows does not show that partition.
-- A PC is known by its serial numbers and network chips, so installing it again gives it the same card or sandbox.
+- A PC is known by its serial numbers and network chips (`os computer`), so installing it again gives it the same card or sandbox.
 - **Install without asking** erases the PC's disk 15 seconds after the start. It takes exactly one internal disk, without this system on it. Otherwise the installer asks as usual.
 - The recovery key then stays on the PC: `os recovery-key`.
 - Whoever holds the stick can read its key and Wi-Fi password. Revoke the key when a stick is lost.
 
 [base/stick.blood](base/stick.blood) reads the files and [enroll](image/root/usr/lib/os/enroll) does what they say. `metal.py enroll <file>` keeps a sandbox's file for a test PC.
+
+## The PC's own sandbox
+
+An installed desktop comes with one sandbox, for the first person who signs in. Its image is fetched from the first moment there is a network; the sandbox is made at the sign-in. `ownSandbox: false`, on the stick or in `os.json`, leaves both out, and an organisation's stick says so by itself. `/var/lib/intentic-os/own-sandbox.json` remembers whose it is, so a second person gets none and a removed one stays away.
+
+[ic's own_sandbox](../ic/src/os/own_sandbox.blood) keeps that file, and the app's [own_sandbox.rs](../../_editor/desktop-app/src-tauri/src/own_sandbox.rs) makes the sandbox.
 
 ## Key files
 

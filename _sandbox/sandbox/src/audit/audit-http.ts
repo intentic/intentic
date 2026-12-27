@@ -85,6 +85,11 @@ export const AUDITED_CHANGES = new Map<string, string>([
     // A sandbox carried to another of the owner's computers from the editor (sandboxes/editor-move.ts); the CLI's move
     // is recorded by its card.
     ["sandboxMoves.start", "sandbox.move"],
+    // Handing this sandbox to another one, and taking another's in (copies/): who pressed it, whatever it came to.
+    ["copies.offer", "sandbox.copy.offer"],
+    ["copies.revoke", "sandbox.copy.revoke"],
+    ["copies.start", "sandbox.copy"],
+    ["copies.undo", "sandbox.copy.undo"],
     ["system.session", "auth.sign_in"],
     ["POST /system/passkeys/assert", "auth.sign_in"],
     ["POST /system/session/recover", "auth.sign_in_recovery"],

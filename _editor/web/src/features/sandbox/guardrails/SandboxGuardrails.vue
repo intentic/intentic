@@ -4,7 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import { groupTitle } from "../../../models/sandbox/guardrails/guardrailWords";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { activityPart } from "../activity/activityParts";
-import SectionLink from "../SectionLink.vue";
+import SectionLink from "../../../parts/sandbox/SectionLink.vue";
 import AgentSafetyPolicy from "./AgentSafetyPolicy.vue";
 import GuardrailActions from "./GuardrailActions.vue";
 import GuardrailAdmission from "./GuardrailAdmission.vue";

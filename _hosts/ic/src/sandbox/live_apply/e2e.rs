@@ -41,6 +41,14 @@ fn build(dir: &Path, dockerfile: &str, tag: &str, zstd: bool) {
     docker(&args);
 }
 
+/// Makes and installs a package with nothing in it but one file, as `name`.
+fn install(name: &str) -> String {
+    format!(
+        "mkdir -p /tmp/{name}/DEBIAN /tmp/{name}/opt && chmod 755 /tmp/{name}/DEBIAN && printf 'Package: {name}\\nVersion: 1\\nArchitecture: all\\nMaintainer: t\\nDescription: t\\n' > /tmp/{name}/DEBIAN/control \
+         && echo {name} > /tmp/{name}/opt/{name} && dpkg-deb -b /tmp/{name} /tmp/{name}.deb >/dev/null && dpkg -i /tmp/{name}.deb >/dev/null && rm -r /tmp/{name} /tmp/{name}.deb"
+    )
+}
+
 const LISTING: &str = "cd / && find data opq opq2 deep typ vol -printf '%p %y %m %U:%G %s %l\\n' 2>/dev/null | sort; \
     md5sum data/new data/keep opq/fresh opq2/fresh2 deep/a/b/d typ/was-dir typ/was-file/in 2>&1; \
     [ \"$(stat -c %i data/new)\" = \"$(stat -c %i data/new-hardlink)\" ] && echo hardlinked";
@@ -115,7 +123,9 @@ fn round(zstd: bool) {
                  && mkdir /typ/was-file && echo inside > /typ/was-file/in\n\
              RUN echo shadowed > /vol/shadow.txt\n\
              COPY opq2/ /opq2/\n\
-             ENV LIVE_APPLY_E2E=yes\n"
+             RUN {}\n\
+             ENV LIVE_APPLY_E2E=yes\n",
+            install("from-the-build")
         ),
         &new_tag,
         zstd,
@@ -133,13 +143,25 @@ fn round(zstd: bool) {
         "infinity",
     ]);
     docker(&["exec", &live, "sh", "-c", "echo mine > /vol/keepme"]);
+    // Installed here by hand, one before the apply and one that is under way as it begins: dpkg is held at its postinst.
+    docker(&["exec", &live, "sh", "-c", &install("by-hand")]);
+    let slow = "mkdir -p /tmp/slow/DEBIAN && chmod 755 /tmp/slow/DEBIAN && printf 'Package: under-way\\nVersion: 1\\nArchitecture: all\\nMaintainer: t\\nDescription: t\\n' > /tmp/slow/DEBIAN/control \
+        && printf '#!/bin/sh\\nsleep 20\\n' > /tmp/slow/DEBIAN/postinst && chmod 755 /tmp/slow/DEBIAN/postinst && dpkg-deb -b /tmp/slow /tmp/slow.deb >/dev/null && touch /tmp/ready && dpkg -i /tmp/slow.deb";
+    docker(&["exec", "-d", &live, "sh", "-c", slow]);
+    docker(&[
+        "exec",
+        &live,
+        "sh",
+        "-c",
+        "until [ -e /tmp/ready ]; do sleep 0.1; done; sleep 1",
+    ]);
     docker(&["run", "-d", "--name", &fresh, &new_tag, "sleep", "infinity"]);
 
     let running: Image = inspect_image(&base_id).unwrap();
     let new: Image = inspect_image(&new_tag).unwrap();
     assert!(matches!(
         super::decide::decide(&running, &new, &[], &[]),
-        super::decide::Verdict::Apply { ref layers } if layers.len() == 5
+        super::decide::Verdict::Apply { ref layers } if layers.len() == 6
     ));
     let log = Log::create_named("recreate", "recreate-apply-e2e").unwrap();
     let marker = r#"{"format":1,"hash":"e2e","env":{"LIVE_APPLY_E2E":"yes"}}"#;
@@ -186,6 +208,32 @@ fn round(zstd: bool) {
         ours.contains("opq2/fresh2") && !ours.contains("opq2/old-a") && !ours.contains("opq2/sub"),
         "{ours}"
     );
+    let packages = docker(&[
+        "exec",
+        &live,
+        "dpkg-query",
+        "-W",
+        "-f",
+        "${Package} ${Status}\\n",
+        "by-hand",
+        "under-way",
+        "from-the-build",
+    ]);
+    assert_eq!(
+        packages
+            .lines()
+            .filter(|line| line.ends_with("install ok installed"))
+            .count(),
+        3,
+        "{packages}"
+    );
+    docker(&[
+        "exec",
+        &live,
+        "sh",
+        "-c",
+        "dpkg --audit && dpkg -r by-hand && [ ! -e /opt/by-hand ]",
+    ]);
     let said = docker(&["exec", &live, "cat", super::commit::MARKER_PATH]);
     assert!(said.contains("LIVE_APPLY_E2E"), "{said}");
     let leftovers = docker(&[

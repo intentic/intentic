@@ -71,6 +71,8 @@ export interface WindowRow {
     readonly controllers: boolean;
     /** Granted the processor's virtualization, to run whole virtual machines, whether or not it may draw. */
     readonly kvm: boolean;
+    /** The one this computer came with. */
+    readonly own: boolean;
 }
 
 /** One of this computer's sandboxes as the app lists them: its slug, and the name it knows it by. */
@@ -90,6 +92,7 @@ export const windowRowsOf = (status: OsScreenStatus, sandboxes: readonly ListedS
             trusted: row.allowed && row.trusted === true,
             controllers: row.controllers === true,
             kvm: row.kvm === true,
+            own: row.own === true,
         }))
         .sort((one, other) => one.name.localeCompare(other.name));
 };

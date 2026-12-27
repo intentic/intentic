@@ -3,6 +3,7 @@ import type { CatalogApp } from "./linux-catalog.js";
 import type { Dock } from "./dock.js";
 import type { AppImagePlaces, ReadApp } from "./installed.js";
 import type { AppJobs } from "./jobs.js";
+import type { KeptInstalls } from "./kept-installs.js";
 import type { DesktopOpened, OpenOptions } from "./open.js";
 import type { ScreenLaunched, ScreenOpenOptions } from "../../desktop/screen-apps.js";
 import type { QuitPlace } from "../quit.js";
@@ -25,6 +26,8 @@ export interface LinuxAppsSystem {
     readonly owners: (files: readonly string[]) => Promise<ReadonlyMap<string, string>>;
     readonly packages: (names: readonly string[]) => Promise<ReadonlyMap<string, PackageFacts>>;
     readonly debField: (file: string, field: string) => Promise<string | undefined>;
+    // Whether one version of a package is newer than another, as dpkg orders them.
+    readonly newer: (one: string, other: string) => Promise<boolean>;
     readonly sinceBirth: () => Promise<ReadonlySet<string>>;
     readonly processes: () => Promise<readonly ProcessInfo[]>;
     readonly resolveProgram: (command: string) => Promise<string | undefined>;
@@ -36,8 +39,6 @@ export interface LinuxAppsSystem {
     readonly openOnDesktop: (argv: readonly string[], options: OpenOptions) => Promise<DesktopOpened>;
     // Starts an installed app's entry on the owner's screen (screen-apps.ts launchScreenApp); refuses as AppRefusal.
     readonly openOnScreen: (entryId: string, options: ScreenOpenOptions) => Promise<ScreenLaunched>;
-    // Links the folders an app keeps its user in to where a rebuild keeps them, before it starts (homes.ts).
-    readonly keepFolders: (folders: readonly string[]) => Promise<void>;
     // What a quit reads and does here (quit.ts).
     readonly quit: QuitPlace;
     // The log the last desktop open of this app wrote, for a Fix press.
@@ -49,6 +50,8 @@ export interface LinuxAppsSystem {
         readonly declare: (name: string) => Promise<string | undefined>;
         readonly undeclare: (name: string) => Promise<void>;
     };
+    // What apps were installed from a file, for the next container (kept-installs.ts).
+    readonly kept: KeptInstalls;
     // Counts an install or a removal as work under way, so a restart waits for it; answers the release.
     readonly hold: (label: string) => () => void;
     // A workspace file's real path, refused (undefined) outside the workspace or missing.

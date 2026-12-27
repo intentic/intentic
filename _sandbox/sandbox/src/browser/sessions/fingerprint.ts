@@ -3,7 +3,11 @@ import { link, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { SingleFlight } from "@intentic/base/async";
 import { errnoCode } from "@intentic/base/errors";
-import { statePath } from "../../state-paths.js";
+import { z } from "zod";
+import { statePath, stateRelPath } from "../../state-paths.js";
+import { defineDocument } from "../../store/evolution/documents.js";
+import { openDocument } from "../../store/open-document.js";
+import { devicePath } from "./session-store.js";
 
 // Deterministic per-(sandbox seed, profile owner) device: same owner gets the same GPU, cores, memory, locale and
 // timezone on every launch; different owners in one sandbox get different machines, different sandboxes get different
@@ -69,6 +73,33 @@ const sandboxSeed = async (root: string): Promise<string> => {
 // Deterministic byte stream per (seed, owner, field); separate hashes so a new field can't shift others.
 const draw = (seed: string, owner: string, field: string): number =>
     createHash("sha256").update(`${seed}\u0000${owner}\u0000${field}`).digest().readUInt32BE(0);
+
+// What a profile's machine is picked by. A profile brought from another sandbox keeps the draws it had there: its sites
+// know that machine, and this sandbox's seed would show them another one behind the same cookies.
+export const BrowserDeviceSchema = z.object({ gpu: z.number().int().nonnegative(), machine: z.number().int().nonnegative() });
+export type BrowserDevice = z.infer<typeof BrowserDeviceSchema>;
+
+export const browserDeviceDocument = defineDocument({
+    path: stateRelPath(".intentic/local/browser/", "<owner>.device.json"),
+    boot: false,
+    schema: z.object({ device: BrowserDeviceSchema.exactOptional() }),
+});
+
+const deviceFile = (root: string, owner: string) =>
+    openDocument(browserDeviceDocument, devicePath(root, owner), { fallback: () => ({}), mode: 0o600 });
+
+export const browserDevice = async (root: string, owner: string): Promise<BrowserDevice> => {
+    const { device } = await deviceFile(root, owner).read();
+    if (device !== undefined) {
+        return device;
+    }
+    const seed = await sandboxSeed(root);
+    return { gpu: draw(seed, owner, "gpu"), machine: draw(seed, owner, "machine") };
+};
+
+export const keepBrowserDevice = async (root: string, owner: string, device: BrowserDevice): Promise<void> => {
+    await deviceFile(root, owner).update(() => ({ device }));
+};
 
 const pick = <T>(table: readonly T[], value: number): T => table[value % table.length] as T;
 
@@ -140,8 +171,9 @@ export interface FingerprintPlace {
 // identity to disguise and reports the SwiftShader it really renders on (browser-tools.ts isolatedBrowserSpec).
 export const browserFingerprint = async (root: string, owner: string, place?: FingerprintPlace | undefined): Promise<BrowserFingerprint> => {
     const seed = await sandboxSeed(root);
-    const gpu = pick(GPUS, draw(seed, owner, "gpu"));
-    const machine = pick(MACHINES, draw(seed, owner, "machine"));
+    const device = await browserDevice(root, owner);
+    const gpu = pick(GPUS, device.gpu);
+    const machine = pick(MACHINES, device.machine);
     // Drawn against a constant owner: the address's clock, shared by every profile leaving by it (`place` excepted).
     const here = pick(LOCALES, draw(seed, "", "place"));
     const where: FingerprintPlace = place ?? { locale: here.locale, timezoneId: here.timezoneId, languages: languagesFor(here.locale) };

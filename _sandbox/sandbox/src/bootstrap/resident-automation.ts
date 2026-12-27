@@ -7,6 +7,7 @@ import { registerReportKind } from "../account-routing/messages/report-kind.js";
 import { reportIntakeOf } from "../account-routing/messages/report-intake.js";
 import { startIdentityDomainChecks } from "../s2s/identity/identity-slice.js";
 import { listenerMessageOf } from "../s2s/heard.js";
+import { startCopies } from "../copies/copies-slice.js";
 import { startS2s } from "../s2s/s2s-slice.js";
 import { startS2sDirectory } from "../s2s/directory/directory-slice.js";
 import { startContactCalls } from "../links/contacts/contact-calls.js";
@@ -94,6 +95,8 @@ const startAcrossSandboxes = ({ services, shutdown }: Resident): void => {
     shutdown.push(startPoolSignalsFor(services));
     shutdown.push(startIdentityDomainChecks(services));
     shutdown.push(startS2s(services));
+    // Copies from another sandbox a restart cut short (copies/engine/target/jobs.ts); the slice stops them with the daemon.
+    startCopies(services);
     // This sandbox's listing in the platform's directory, when a person turned it on: its card renewed and announced (s2s/directory/).
     shutdown.push(startS2sDirectory(services));
     shutdown.push(registerReportKind(services.s2s, { intake: reportIntakeOf(services), logger: services.logger }));

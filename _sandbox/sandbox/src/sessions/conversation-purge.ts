@@ -33,7 +33,7 @@ type Stored = FileTranscriptRecord["stored"];
 
 // Each name copied out of its line: a capture is a V8 slice of it, and a name kept as a slice would hold the whole line,
 // a long tool output's included, alive as long as the name is held.
-const attachmentDirs = (lines: readonly string[]): Set<string> =>
+export const attachmentDirs = (lines: readonly string[]): Set<string> =>
     new Set(
         lines.flatMap((line) =>
             line.includes("/attachments/")

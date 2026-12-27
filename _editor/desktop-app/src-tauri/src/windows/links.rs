@@ -163,6 +163,8 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
                 crate::browser::editor::account_changed(app, source.window());
             }
             crate::browser::editor::retell(app);
+            // The first to sign in at a computer gets the sandbox it came with (own_sandbox.rs).
+            crate::own_sandbox::roster_told(app);
         }
         // How each of those sandboxes stands, for the local windows' rails (presence.rs).
         Some(Link::Presence(told)) => crate::presence::heard(app, told),
@@ -196,6 +198,8 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
                 super::prefs::heard(app, window, values);
             }
         }
+        // This computer's own sandbox, to be made after all (own_sandbox.rs).
+        Some(Link::Window(WindowVerb::OwnAgain)) => crate::own_sandbox::pressed(app),
         // The page's own title bar, working the window it is drawn in (`work_the_window`). Nothing is parked
         // and no face is swapped: these are presses on one window, answered on that window — and only a window
         // of the app's own sends them (`parse_link`).

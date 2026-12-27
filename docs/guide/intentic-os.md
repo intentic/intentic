@@ -8,6 +8,14 @@ Intentic OS turns a spare PC into a machine that only runs your sandboxes. It is
 
 **On several PCs.** An install stick can carry a key file you save in the editor. Each PC then connects to your sandbox by itself, or joins your organisation with a sandbox of its own. It can also join the Wi-Fi and install with nobody at the screen. [The details](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs).
 
+## The sandbox it comes with
+
+The PC has one sandbox of its own, and the first person who signs in owns it. It appears among your sandboxes as soon as you are in. To have your apps and files on this PC, [copy them from another sandbox](copy-sandbox.md). Until then, open them on the other sandbox's screen.
+
+- You can remove it like any sandbox. It does not come back.
+- A second person who signs in on the same PC does not get one.
+- To install without it, put `"ownSandbox": false` in the stick's `intentic-install.json`. A PC that joins an organisation has none.
+
 ## What to expect
 
 - **Installing erases the disk you pick.** Unplug any other disk you want to keep.

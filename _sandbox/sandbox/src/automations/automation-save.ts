@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import { refuseServiceMismatch } from "../access/automation-runs-as.js";
 import { type AutomationSaver, refuseForeignExtensionTarget } from "./watch/extension-target.js";
 import { type Automation, type AutomationCatalog, mayWait, startsAgent } from "@intentic/sandbox-contract/schemas/automations";
@@ -18,7 +19,8 @@ import { watchSourceProblem } from "./watch/watch-kinds.js";
 import { assistantOwner } from "./watch/assistant-target.js";
 import { opt } from "../opt.js";
 import { servedModelRoles } from "../capabilities/extension-inventory/declared-roles.js";
-import { type RungMove, rungMove } from "./automation-rung.js";
+import { type RungMove, rungMove, withoutAutomationJob } from "./automation-rung.js";
+import { guardStateFile } from "./watch/watch-condition.js";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { setupLadder } from "@intentic/sandbox-contract/models/model-setups";
@@ -295,6 +297,31 @@ const settingsOf = (move: RungMove): Partial<SandboxSettings> => (move.kind === 
 const placeJob = async (services: Services, sent: Automation, stored: Automation | undefined): Promise<void> => {
     const known = await servedModelRoles(services);
     await services.sandboxSettings.patch((settings) => settingsOf(rungMove(settings, known, sent, stored)));
+};
+
+// A removed automation's job taken off its rung, which would otherwise wait for an automation of the same id. A settings
+// file that cannot be written keeps it, said in the log: the automation is gone either way.
+export const forgetAutomationJob = async (services: Services, id: string): Promise<void> => {
+    try {
+        await services.sandboxSettings.patch((settings) => opt("roleSetups", withoutAutomationJob(settings, id)));
+    } catch (error) {
+        services.logger.warn({ err: error, automation: id }, "automation removed, but its job's rung could not be forgotten");
+    }
+};
+
+/** Removes one with everything saving it brought into being; false when there is none by that id. */
+export const removeAutomation = async (services: Services, id: string): Promise<boolean> => {
+    if (!(await services.automations.remove(id))) {
+        return false;
+    }
+    // The door is gone; so is what opened it.
+    await doorChange(Promise.all([services.doorTokens.remove("automation", id), services.doorTokens.remove("intake", id)]));
+    // And the guard's own memory, which nothing else would ever read again.
+    await rm(guardStateFile(services.workspace.root, id), { force: true });
+    // And its job's place on the model ladder.
+    await forgetAutomationJob(services, id);
+    void reconcileListenerProcesses(services);
+    return true;
 };
 
 // (2026-12-20) THE LISTS OF MODELS AUTOMATIONS CARRIED before they ran on rungs, moved onto rungs once as the daemon

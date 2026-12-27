@@ -16,6 +16,7 @@ import { GUARDRAIL_GROUPS, groupTitle, useCaseTitle } from "./guardrails/guardra
 export const sandboxPageTerms = () =>
     ({
         overview: t(`sandbox.search.pages.overview`),
+        copy: t(`sandbox.search.pages.copy`),
         usage: t(`sandbox.search.pages.usage`),
         models: t(`sandbox.search.pages.models`),
         agent: t(`sandbox.search.pages.agent`),
@@ -56,6 +57,9 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
             t(`sandbox.search.overviewName`),
         ],
     },
+    // Copy: from another of the reader's sandboxes, or from a file (access/ImportCard.vue).
+    { id: `copy-from`, slug: `copy`, title: () => t(`sandbox.copy.from`), terms: () => [t(`sandbox.search.copyFrom`)] },
+    { id: `copy-file`, slug: `copy`, title: () => t(`sandbox.importCard.import`), terms: () => [t(`sandbox.search.copyFile`)] },
     // How it runs (overview/mode/SandboxModeRow.vue): either mode's name, and the question it answers, find it.
     { id: `overview-mode`, slug: `overview`, title: () => t(`sandbox.mode.howItRuns`), terms: () => [t(`sandbox.search.overviewMode`)] },
     // The second and third answers (overview/answers/): how careful, and what it reaches.
@@ -284,7 +288,7 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
 
     // Environment: the overlay card is the page itself (it shares the page's name and is drawn only once there is an
     // overlay), so its cards here are the engines, the copy a computer keeps, then taking the sandbox
-    // out and bringing another's in.
+    // out.
     {
         id: `environment-engines`,
         slug: `environment`,
@@ -297,15 +301,8 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         title: () => t(`sandbox.stateCopyCard.group`),
         terms: () => [t(`sandbox.stateCopyCard.what`), t(`sandbox.search.environmentStateCopy`)],
     },
-    // Drawn from access/ (ExportCard.vue, ImportCard.vue), for everyone: an owner-only note stands in for the panel below
-    // that.
+    // Drawn from access/ (ExportCard.vue), for everyone: an owner-only note stands in for the panel below that.
     { id: `environment-export`, slug: `environment`, title: () => t(`sandbox.words.export`), terms: () => [t(`sandbox.search.environmentExport`)] },
-    {
-        id: `environment-import`,
-        slug: `environment`,
-        title: () => t(`sandbox.importCard.import`),
-        terms: () => [t(`sandbox.search.environmentImport`)],
-    },
 
     // Secrets: the page's own actions (adding one, the capabilities that hold the rest), then the keyrings on the
     // owner's computers it reaches. Every secret itself is a row of the page's list, found by the page's own filter.

@@ -4,6 +4,7 @@ import { brandPicture, brandUrl, loadBrand } from "@intentic/ui/brand-mark";
 import { useQueries } from "@tanstack/vue-query";
 import { computed, type Ref, watch } from "vue";
 import type { DesktopSandboxApp } from "../../../app/environments/presence/desktopApps";
+import { useOwnSandbox } from "../../../app/environments/presence/ownSandbox";
 import { rememberedLogoOf } from "../../../client/directory/logoThumbnail";
 import { seenOnThisComputer } from "../../../client/endpoint/onThisComputer";
 import { sandboxScopeOf } from "../../../client/sandbox/scope/sandboxScopeOf";
@@ -13,9 +14,9 @@ import { pinnedSandboxes } from "../../../models/home/pinnedSandboxes";
 import { MARK_SHARE, markInk } from "./markInk";
 import { opensFor } from "./nativeApps";
 
-// THE APPS OF THE PERSON'S PINNED SANDBOXES, read for a page that can ask no sandbox itself: a new tab of Intentic Browser's,
-// which the desktop app draws (app/environments/presence/desktopApps.ts). What is installed in the sandbox itself, never on
-// a computer beside it: those are that computer's to open.
+// THE APPS OF THE PERSON'S PINNED SANDBOXES, and of the one this PC came with, read for a page that can ask no sandbox
+// itself: a new tab of Intentic Browser's, which the desktop app draws (app/environments/presence/desktopApps.ts). What is
+// installed in the sandbox itself, never on a computer beside it: those are that computer's to open.
 
 const APPS = `nativeApps.state`;
 
@@ -56,14 +57,20 @@ export const offeredApps = (state: AppsState, here: boolean): Promise<DesktopSan
             })),
     );
 
-/** Tells `tell` what each pinned sandbox has, as it changes, while `shown`: read every `everyMs`, and the one this window is
- *  on as its daemon says so. One that does not answer, asleep say, has what it last had. */
+/** Tells `tell` what each pinned sandbox has, and this PC's own once it is made, as it changes, while `shown`: read every
+ *  `everyMs`, and the one this window is on as its daemon says so. One that does not answer, asleep say, has what it last
+ *  had. */
 export const followPinnedApps = (
     { shown, everyMs }: { readonly shown: Readonly<Ref<boolean>>; readonly everyMs: number },
     tell: (sandbox: string, apps: readonly DesktopSandboxApp[]) => void,
 ): void => {
     const { sandboxes } = useSandbox();
-    const ids = computed(() => pinnedSandboxes.value.filter((id) => sandboxes.value.some((box) => box.id === id)));
+    const own = useOwnSandbox();
+    const wanted = computed(() => {
+        const mine = own.value?.making === undefined ? own.value?.id : undefined;
+        return mine === undefined || pinnedSandboxes.value.includes(mine) ? pinnedSandboxes.value : [...pinnedSandboxes.value, mine];
+    });
+    const ids = computed(() => wanted.value.filter((id) => sandboxes.value.some((box) => box.id === id)));
     const query = (id: string) => ({ ...sandboxScopeOf(id).query(APPS, undefined, { unpersisted: true }), staleTime: everyMs - 1 });
     const read = (): void => {
         for (const id of ids.value.filter((listed) => sandboxScopeOf(listed).supportsRoute(APPS))) {

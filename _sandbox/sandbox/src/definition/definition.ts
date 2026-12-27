@@ -20,7 +20,7 @@ import { capabilitiesDocument } from "../capabilities/capabilities-store.js";
 import { convertDocument, nested as carriedAt } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { version } from "../version.js";
-import { contributionRegistry } from "../capabilities/contributions.js";
+import { contributionRegistry, type ResolvedContribution } from "../capabilities/contributions.js";
 import { secretFieldsOf } from "../capabilities/credentials/secret-fields.js";
 import type { Services } from "../composition.js";
 import { baseImageOf, customPath, pinnedBase } from "../environment/overlay.js";
@@ -198,7 +198,7 @@ const workspaceOf = async (root: string): Promise<{ workspace?: DefinitionWorksp
 
 // One spelling per value whatever order its keys were written in: an emitted definition sorts them, a live store keeps
 // the order they were set in, and the two are the same value.
-const canon = (value: unknown): string =>
+export const canon = (value: unknown): string =>
     JSON.stringify(value, (_key, held: unknown) => (isRecord(held) ? Object.fromEntries(Object.entries(held).toSorted(byName)) : held)) ?? "null";
 const byName = ([left]: readonly [string, unknown], [right]: readonly [string, unknown]): number => (left < right ? -1 : left > right ? 1 : 0);
 
@@ -229,6 +229,18 @@ const settingDifferences = (current: SandboxDefinition, other: SandboxDefinition
         .filter(({ here, there }) => canon(here) !== canon(there));
 };
 
+/**
+ * A connection's shape alone: the store hands entries back with their vaulted credentials, and these are left out.
+ * Undefined for a kind that is not valid without them.
+ */
+export const withoutCredentials = (capability: Capability, connectors: ReadonlyMap<string, ResolvedContribution>): Capability | undefined => {
+    const credentials = new Set(secretFieldsOf(capability, connectors));
+    return CapabilitySchema.safeParse({
+        ...capability,
+        config: Object.fromEntries(Object.entries(capability.config).filter(([key]) => !credentials.has(key))),
+    }).data;
+};
+
 // Derives the definition from live stores, plus omitted: what could not be expressed, as lines the owner can act on.
 export const deriveDefinition = async (services: Services): Promise<{ definition: SandboxDefinition; omitted: NeedsAction[] }> => {
     // Hygiene only here: the capabilities below come from the vault-aware store, never the manifest's bytes.
@@ -256,14 +268,9 @@ export const deriveDefinition = async (services: Services): Promise<{ definition
     for (const entry of (await services.capabilities.list()).toSorted((left, right) => left.id.localeCompare(right.id))) {
         const parsed = CapabilitySchema.safeParse(entry);
         if (parsed.success) {
-            // The store hands entries back with their vaulted credentials; a definition carries the shape only.
-            const credentials = new Set(secretFieldsOf(parsed.data, connectors));
-            const shape = CapabilitySchema.safeParse({
-                ...parsed.data,
-                config: Object.fromEntries(Object.entries(parsed.data.config).filter(([key]) => !credentials.has(key))),
-            });
-            if (shape.success) {
-                capabilities.push(shape.data);
+            const shape = withoutCredentials(parsed.data, connectors);
+            if (shape !== undefined) {
+                capabilities.push(shape);
             } else {
                 omitted.push({
                     subject: `Connection ${entry.id}`,

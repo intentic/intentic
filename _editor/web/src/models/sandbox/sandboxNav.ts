@@ -67,6 +67,9 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
         label: t(`sandbox.sandboxNav.box`),
         items: [
             { slug: `overview`, label: t(`sandbox.sandboxNav.overview`), icon: `info-circle` },
+            // Bringing things here from another of the reader's sandboxes, or from a file. No `route`: on a sandbox from
+            // before it the page says so with the way to update, where a missing row would leave its doors opening nothing.
+            { slug: `copy`, label: t(`sandbox.sandboxNav.copy`), icon: `copy`, maintainer: true },
         ],
     },
     {

@@ -32,14 +32,15 @@ const toggle = (slug: string): void => {
     open.value = next;
 };
 
-/** What a sandbox has on this computer, in words, on its closed row. */
+/** What a sandbox is and has on this computer, in words, on its closed row. */
 const grantsOf = (row: WindowRow): string => {
     const has = [
         row.allowed ? (row.trusted ? t(`desktop.os.windows.ownApps`) : t(`desktop.os.windows.framed`)) : undefined,
         row.controllers ? t(`desktop.os.windows.controllers`) : undefined,
         row.kvm ? t(`desktop.os.windows.machines`) : undefined,
     ].filter((part) => part !== undefined);
-    return has.length === 0 ? t(`desktop.os.windows.off`) : has.join(`, `);
+    const own = row.own ? [t(`desktop.os.windows.own`)] : [];
+    return [...own, ...(has.length === 0 ? [t(`desktop.os.windows.off`)] : has)].join(`, `);
 };
 const held = computed(() => screenChanging.value !== undefined);
 </script>

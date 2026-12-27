@@ -4,7 +4,7 @@ import { vendorFiles, vendorOf } from "../../../bin/vendor-packages.mjs";
 import { opt } from "../../opt.js";
 import { quit } from "../quit.js";
 import { appFailure, AppRefusal, type FixStarter } from "../source.js";
-import { removeAppImage } from "./appimage.js";
+import { removeAppImage, removeUnpacked } from "./appimage.js";
 import { jobFixPrompt, openFixPrompt } from "./fix.js";
 import type { HeldApp } from "./installed.js";
 import { removePackages } from "./install-work.js";
@@ -38,12 +38,12 @@ const openOnScreen = async (core: LinuxAppsCore, held: HeldApp, key: string): Pr
     const at = Date.now();
     const { group } = await core.system.openOnScreen(held.entry.id, {
         command: (argv) => commandOf(argv, held.listing),
-        exited: (group, failed) => {
+        exited: (ended, failed) => {
             if (failed && Date.now() - at < SCREEN_TRIAL_MS) {
                 core.dock.desktopOnly.add(key);
                 core.dock.problems.set(key, "It closed as it opened in its own window. Opened again, it shows in a Browsers tab.");
             }
-            core.dock.exited(key, group);
+            core.dock.exited(key, ended);
         },
     });
     if (group !== undefined) {
@@ -83,9 +83,6 @@ const openWhere = async (core: LinuxAppsCore, held: HeldApp, { key, where }: App
 export const open = async (core: LinuxAppsCore, input: AppOpen): Promise<AppOpened> => {
     const held = await core.dock.held(input.key);
     try {
-        if (!held.app.running) {
-            await core.system.keepFolders(held.listing?.sandbox?.keeps ?? []);
-        }
         const opened = await openWhere(core, held, input);
         core.dock.problems.delete(input.key);
         return opened;
@@ -104,7 +101,8 @@ export const stop = async (core: LinuxAppsCore, input: AppStopKey): Promise<AppS
     return quit(core.system.quit, (processes) => core.dock.pidsOf(input.key, processes), input.force === true);
 };
 
-/** Removes an app the owner may remove: its packages, its declaration, its AppImage folder. Under way, it finishes. */
+/** Removes an app the owner may remove: its packages, its declaration, its own folder, and the
+ *  file kept to install it from again. Under way, it finishes. */
 export const remove = async (core: LinuxAppsCore, input: AppKeyInput): Promise<AppJob> => {
     const held = await core.dock.held(input.key);
     if (!held.app.removable) {
@@ -131,7 +129,10 @@ export const remove = async (core: LinuxAppsCore, input: AppKeyInput): Promise<A
                 }
                 if (held.appImage !== undefined) {
                     await removeAppImage(core.system.appImages, held.appImage);
+                } else if (held.kept?.how.kind === "folder") {
+                    await removeUnpacked({ folder: held.kept.how.folder, entry: { file: held.file } });
                 }
+                await core.system.kept.forget([...named, held.entry.id]);
                 core.dock.problems.delete(held.app.key);
                 return { key: held.app.key };
             }),
@@ -151,7 +152,10 @@ export const fixJob = async (core: LinuxAppsCore, id: string, start: FixStarter)
     const listing = core.catalog.find((entry) => entry.id === job.listing);
     const name = listing && packageHere(listing);
     const fromFile = installing ? "installed from a file the owner uploaded" : `the app ${job.key ?? job.name}`;
-    const what = name === undefined ? `It was ${fromFile}.` : `It is the ${vendorOf(name) === undefined ? "Debian package" : "maker's own package"} ${name}, installed the way \`environment install ${name}\` installs it.`;
+    const what =
+        name === undefined
+            ? `It was ${fromFile}.`
+            : `It is the ${vendorOf(name) === undefined ? "Debian package" : "maker's own package"} ${name}, installed the way \`environment install ${name}\` installs it.`;
     const prompt = jobFixPrompt(job, what, core.jobs.logOf(job.id) ?? "");
     return start(appFailure(`${job.source}/${job.op}/${job.listing ?? job.key ?? job.name}`, `Fix the ${job.name} ${job.op}`, prompt));
 };

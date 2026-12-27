@@ -30,6 +30,8 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     Keep
     /// Proof of what runs here for whoever sent `nonce` (disk/attest.blood). It names this machine, so only the owner's side gives it.
     Attest { nonce: str }
+    /// Which computer this is, whatever is installed on it (computer.blood). It names this machine too.
+    Computer
     TimeZone { name: str }
     /// The USB sticks and memory cards that are plugged in.
     Drives
@@ -53,6 +55,8 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     RecoveryKey { key: str }
     Opened { folder: str }
     Attested(Proof)
+    /// `id` is 64 hexadecimal digits, and `model` what a person would call the machine, or empty.
+    Computer { id: str, model: str }
     /// The network wants a password, or another one than it was given.
     NeedsPassword
     Status(StatusReply)
@@ -68,7 +72,7 @@ pub fn reply_text(r: Reply) -> str {
     match r {
         .Done => "\"Done\""
         .NeedsPassword => "\"NeedsPassword\""
-        .Refused { .. } | .Installed { .. } | .RecoveryKey { .. } | .Opened { .. } => std.json.encode(r)
+        .Refused { .. } | .Installed { .. } | .RecoveryKey { .. } | .Opened { .. } | .Computer { .. } => std.json.encode(r)
         .Status(s) => "{\"Status\":${std.json.encode(s)}}"
         .Services(s) => "{\"Services\":${std.json.encode(s)}}"
         .Disks(d) => "{\"Disks\":${std.json.encode(d)}}"

@@ -558,6 +558,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "The definition is a sandbox.toml: the repositories, the steps added to the image, the settings and the names of what is connected, never a secret. It names where the workspace itself is kept, so publishing the workspace to a git remote is here too.",
     },
     {
+        name: "copies",
+        shelf: "daemon",
+        label: "Copying between sandboxes",
+        summary: "Make this sandbox more like another of yours",
+        description:
+            "Apps with their sign-ins, files, repositories, connections, skills, settings: anything one of your sandboxes has can be copied to another, all of it or one thing. The sandbox copied from makes an offer only the receiving one can use, the receiving one compares it with what it has, and you pick. The two go their own ways afterwards.",
+    },
+    {
         name: "arrivals",
         shelf: "daemon",
         label: "Moving in",

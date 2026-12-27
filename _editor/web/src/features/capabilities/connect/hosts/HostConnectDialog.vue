@@ -286,6 +286,7 @@ pairWhileOpen(props, peers, {
                         <Notice v-if="keyFileError" class="mb-3" :of="keyFileError" />
                         <InstallStickForm
                             several-offered
+                            own-offered
                             :saving="keyFile === `saving`"
                             :note="keyFile === `saved` ? t(`capabilities.installStick.savedReplaced`) : t(`capabilities.installStick.note`)"
                             @save="saveStick"

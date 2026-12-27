@@ -65,6 +65,7 @@ import {
     peersDoors,
     speechDoors,
 } from "./machine/machine.handler";
+import { copiesDoors } from "./copies/copies.handler";
 import { contactsDoors, directoryDoors, identityDoors, messagesDoors } from "./s2s/s2s.handler";
 import { membersDoors } from "./account/members.handler";
 import { controlTokensDoors, passkeysDoors, signInDoors } from "./account/signIn.handler";
@@ -84,6 +85,8 @@ export const procedures = {
     sandboxMoves: sandboxMovesDoors,
     // A computer's backups onto a folder, its recovery kit, a restore and its daily round (sandboxBackups.handler.ts).
     sandboxBackups: sandboxBackupsDoors,
+    // Copying from another of the account's sandboxes (copies/copies.handler.ts).
+    copies: copiesDoors,
     // One verb over several of a computer's sandboxes, each run as a single press is (deviceBatches.handler.ts).
     deviceBatches: deviceBatchesDoors,
     // Long work a page started, kept here so a reload finds it going: claimed, reported, settled, or let go when its

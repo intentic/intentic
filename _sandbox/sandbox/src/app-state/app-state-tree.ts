@@ -3,7 +3,8 @@ import { lstat, readdir, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { mapPool } from "@intentic/base/async";
 import { errnoCode } from "@intentic/base/errors";
-import { type AppStateRootSpec, skippedAnywhere } from "./app-state-roots.js";
+import type { AppStateRootSpec } from "./app-state-roots.js";
+import { skippedAnywhere } from "./state-leavings.js";
 
 // One file, folder or symlink under a root, as a snapshot records it and as a restore compares it.
 export interface TreeEntry {
@@ -37,8 +38,9 @@ export const sameEntry = (a: TreeEntry, b: TreeEntry): boolean =>
 const kindOf = (dirent: Dirent): TreeEntry["kind"] | undefined =>
     dirent.isDirectory() ? "dir" : dirent.isFile() ? "file" : dirent.isSymbolicLink() ? "symlink" : undefined;
 
-const skipped = (spec: AppStateRootSpec, depth: number, name: string, isDir: boolean): boolean =>
+const skipped = (spec: AppStateRootSpec, depth: number, name: string, isDir: boolean, path: string): boolean =>
     skippedAnywhere(name, isDir) ||
+    spec.skip?.(path, isDir) === true ||
     (depth === 0 && spec.skipTop?.has(name) === true) ||
     (depth === 1 && isDir && spec.skipSecond?.has(name) === true) ||
     (depth === 0 && spec.onlyDirsHolding !== undefined && !isDir);
@@ -91,7 +93,7 @@ export const readEntry = async (root: string, base: string, path: string): Promi
 const childrenOf = async (spec: AppStateRootSpec, base: string, rel: string, depth: number): Promise<TreeEntry[]> => {
     const dirents = (await listDir(rel === "" ? base : join(base, rel))).filter((dirent) => {
         const kind = kindOf(dirent);
-        return kind !== undefined && !skipped(spec, depth, dirent.name, kind === "dir");
+        return kind !== undefined && !skipped(spec, depth, dirent.name, kind === "dir", rel === "" ? dirent.name : `${rel}/${dirent.name}`);
     });
     const entries = await Promise.all(
         dirents.map(async (dirent) => {

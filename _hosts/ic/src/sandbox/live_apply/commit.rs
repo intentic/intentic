@@ -12,7 +12,13 @@ a file, or a file into a directory, has the old one taken away first, as Docker'
 
 The script prints a mark before each step. If it stops midway, the last mark says exactly how far it got: the layers
 before it are in place whole, the one it names partly. The marker the daemon reads is written last, so a sandbox whose
-apply did not finish keeps saying it runs the build it ran before. */
+apply did not finish keeps saying it runs the build it ran before.
+
+PROGRAMS INSTALLED IN THE CONTAINER SINCE IT WAS MADE (2026-12-27). A layer that installed packages carries the whole of
+dpkg's list as the build had it, and put in place as it is, it forgot every package installed here by hand: the program
+still opened and could no longer be updated or removed. So the switch-over holds dpkg's own locks, waiting for an install
+under way, and afterwards gives the list back the packages it lost whose files are still here. Both are perl, which every
+Debian has; a container without it, or without dpkg, is switched over as before. */
 
 /// The prefix of every progress line the script prints.
 pub const MARK: &str = "@intentic-apply";
@@ -24,6 +30,13 @@ pub const MARKER_PATH: &str = "/var/lib/intentic/live-environment.json";
 
 /// The staging directories' common prefix, on the container's root filesystem, beside nothing the sandbox uses.
 pub const STAGE_PREFIX: &str = "/.intentic-live-apply.";
+
+/// Holds dpkg's two locks, taken as dpkg takes them, until nothing has the fifo it is given open any more: the shell that
+/// opens it waits until they are held. Ten minutes in, it goes on without.
+const HOLD_PACKAGES: &str = r#"my $until = time + 600; my $whole = pack("s s x4 q q i x4", 1, 0, 0, 0, 0); my @held; for my $at ("/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock") { open(my $f, ">>", $at) or next; push @held, $f; select(undef, undef, undef, 0.2) until fcntl($f, 6, $whole) or time > $until; } open(my $go, "<", $ARGV[0]) or exit 1; <$go>;"#;
+
+/// Gives dpkg's list back the packages of the list before (the first argument) that it lost and that are still installed.
+const KEEP_PACKAGES: &str = r#"my ($was, $dir) = @ARGV; $/ = ""; my $named = sub { my ($p) = $_[0] =~ /^Package: *(\S+)/m; my ($a) = $_[0] =~ /^Architecture: *(\S+)/m; ($p // "", $a // "") }; open(my $new, "<", "$dir/status") or exit 0; my @new = <$new>; my %has = map { join(":", $named->($_)) => 1 } @new; open(my $old, "<", $was) or exit 0; my @kept = grep { my ($p, $a) = $named->($_); $p ne "" && !$has{"$p:$a"} && (-e "$dir/info/$p.list" || -e "$dir/info/$p:$a.list") } <$old>; exit 0 unless @kept; my $tmp = "$dir/status.intentic"; open(my $out, ">", $tmp) or die; print $out map { s/\n*\z/\n\n/r } @new, @kept; close($out) or die; chmod 0644, $tmp; rename($tmp, "$dir/status") or die;"#;
 
 /// One layer's part of the switch-over: its deletions, in the layer's order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -139,6 +152,22 @@ pub fn commit_script(
 ) -> String {
     let total = layers.len();
     let mut lines: Vec<String> = vec!["set -eu".to_string()];
+    let (go, before) = (sq(&format!("{stage}/go")), sq(&format!("{stage}/packages")));
+    lines.extend([
+        "if command -v perl >/dev/null 2>&1 && [ -f /var/lib/dpkg/status ]; then".to_string(),
+        format!(
+            "echo {}",
+            sq(&format!("{MARK} waiting for installs under way"))
+        ),
+        format!("mkfifo {go}"),
+        format!(
+            "{{ perl -e {} {go} || cat {go}; }} </dev/null >/dev/null 2>&1 &",
+            sq(HOLD_PACKAGES)
+        ),
+        format!("exec 9> {go}"),
+        format!("cp /var/lib/dpkg/status {before}"),
+        "fi".to_string(),
+    ]);
     for (index, layer) in layers.iter().enumerate() {
         let n = index + 1;
         lines.push(format!(
@@ -159,6 +188,12 @@ pub fn commit_script(
             "echo {}",
             sq(&format!("{MARK} layer {n}/{total}: placing files"))
         ));
+        // The locks held are on the files that are here.
+        lines.push(format!(
+            "rm -f -- {} {}",
+            sq(&format!("{staged}/var/lib/dpkg/lock")),
+            sq(&format!("{staged}/var/lib/dpkg/lock-frontend"))
+        ));
         lines.push(type_changes(&staged));
         lines.push(format!(
             "cp -a -l --remove-destination -- {} /",
@@ -169,6 +204,10 @@ pub fn commit_script(
             sq(&format!("{MARK} layer {n}/{total}: in place"))
         ));
     }
+    lines.push(format!(
+        "if [ -f {before} ]; then perl -e {} {before} /var/lib/dpkg || :; fi",
+        sq(KEEP_PACKAGES)
+    ));
     lines.push(format!("rm -rf --one-file-system -- {}", sq(stage)));
     let dir = MARKER_PATH.rsplit_once('/').map_or("/", |(dir, _)| dir);
     lines.push(format!("mkdir -p {}", sq(dir)));
@@ -262,12 +301,16 @@ mod tests {
         );
         let order = [
             "set -eu",
+            "mkfifo '/.intentic-live-apply.1/go'",
+            "exec 9> '/.intentic-live-apply.1/go'",
+            "cp /var/lib/dpkg/status '/.intentic-live-apply.1/packages'",
             "layer 1/2: removing 1 paths",
             "rm -rf --one-file-system -- '/a'",
             "layer 1/2: placing files",
             "cp -a -l --remove-destination -- '/.intentic-live-apply.1/1/.' /",
             "layer 2/2: placing files",
             "cp -a -l --remove-destination -- '/.intentic-live-apply.1/2/.' /",
+            "'/.intentic-live-apply.1/packages' /var/lib/dpkg || :",
             "rm -rf --one-file-system -- '/.intentic-live-apply.1'",
             r#"printf '%s\n' '{"hash":"h"}' > '/var/lib/intentic/live-environment.json.tmp'"#,
             "mv -f '/var/lib/intentic/live-environment.json.tmp' '/var/lib/intentic/live-environment.json'",

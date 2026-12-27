@@ -747,6 +747,9 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
         Word::Loading(loading) => Some(loading),
         _ => None,
     };
+    if let Some(loading) = arrived {
+        crate::onboarding::page_loads(id, loading);
+    }
     let told = browser.with_host_of(id, |label, host| {
         let typed = host.typed.contains(&id);
         let private = host.private.is_some();

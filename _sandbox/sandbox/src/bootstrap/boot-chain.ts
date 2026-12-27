@@ -240,6 +240,15 @@ export const BOOT_STEPS: readonly BootChainStep[] = [
         run: ({ services }) => restoreAuthorizedKeys(services),
         failure: "authorized_keys not restored, enrolled machines will be refused until they re-enroll",
     },
+    // Before the gate: an app opened first would start on an empty folder and make a new one.
+    {
+        key: "appHomes",
+        label: "Bringing back your apps' settings and sign-ins",
+        after: [],
+        when: ({ appHomes }) => appHomes !== undefined,
+        run: async ({ appHomes }) => appHomes?.ready,
+        failure: "app homes: not every app's settings are on the history volume, the next boot tries again",
+    },
     // Before the gate: a CLI spawned mid-link would fork the session stores.
     {
         key: "claudeState",

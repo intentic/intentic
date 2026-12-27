@@ -42,12 +42,16 @@ test "the script runs each layer in order and writes the marker last" {
     let script = commit_script("/.intentic-live-apply.1", [[removal("a")], []], none(), r#"{"hash":"h"}"#)
     assert in_order(script, [
         "set -eu",
+        "mkfifo '/.intentic-live-apply.1/go'",
+        "exec 9> '/.intentic-live-apply.1/go'",
+        "cp /var/lib/dpkg/status '/.intentic-live-apply.1/packages'",
         "layer 1/2: removing 1 paths",
         "rm -rf --one-file-system -- '/a'",
         "layer 1/2: placing files",
         "cp -a -l --remove-destination -- '/.intentic-live-apply.1/1/.' /",
         "layer 2/2: placing files",
         "cp -a -l --remove-destination -- '/.intentic-live-apply.1/2/.' /",
+        "'/.intentic-live-apply.1/packages' /var/lib/dpkg || :",
         "rm -rf --one-file-system -- '/.intentic-live-apply.1'",
         r#"printf '%s\n' '{"hash":"h"}' > '/var/lib/intentic/live-environment.json.tmp'"#,
         "mv -f '/var/lib/intentic/live-environment.json.tmp' '/var/lib/intentic/live-environment.json'",

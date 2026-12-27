@@ -1,3 +1,4 @@
+import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import type { Hello, SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import type { SandboxHandlerInput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { Frames, type ProcedureCall } from "@intentic/contract-serve";
@@ -5,6 +6,7 @@ import { homeSandboxOf } from "../fixture/home/sandboxAt";
 import { watchOwnBrowser } from "../browser";
 import { REPOS } from "../fixture/workspace";
 import { demoMode } from "../mode";
+import { demoState } from "../states";
 import { boardAgents, listeners, OWNER, roster, STARTED_AT, TEAMMATE } from "./board/roster";
 import { onSleeperBoot, sleeperBoot, sleeperRosterReady } from "../world/sleepers";
 import { checkoutRouteSurface, onCheckoutResurfaced } from "./checkout/rebuild";
@@ -28,6 +30,8 @@ const helloFrame = (origin?: string): Hello => ({
     build: `demo`,
     boot: (origin === undefined ? undefined : sleeperBoot(origin)) ?? { ready: true, startedAt: STARTED_AT, steps: [] },
     ...checkoutRouteSurface(),
+    // `?copies=too-old`: a sandbox from before copying.
+    ...(demoState(`copies`) === `too-old` ? { routes: SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`copies.`)) } : {}),
 });
 
 // A sandbox that caught up (a checkout rebuild's swap, the drift row's restart) says so as a reconnect does: a new hello.

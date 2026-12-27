@@ -9,6 +9,7 @@ import { restoreExits } from "../exit/exit-links.js";
 import { resumeExtensionHealthWatches } from "../extensions/extension-updates.js";
 import { startAllExtensionProcesses } from "../extensions/extension-processes.js";
 import { applyTmuxLogHooks } from "../logs/log-files.js";
+import { restoreFileApps } from "../native-apps/sources/debian-source.js";
 import { remountNetdisks } from "../netdisk/netdisk-links.js";
 import { restoreExecBits, SANDBOX_INSTALL_DIR } from "../system/boot/exec-bits.js";
 import { startVpnKeepAlive, vpnKeepAliveDeps } from "../vpn/vpn-keepalive.js";
@@ -61,6 +62,10 @@ export const startBootRestores = (phase: BootPhase): void => {
     void restoreConnectorHooks(services.capabilities, services.sshKeys, services.logger).catch((error: unknown) =>
         logger.warn({ err: error }, "connectors: connector hooks could not be restored at boot"),
     );
+    // Apps installed from a file, which no image has. Once the boot is through: apt is heavy, and the apps' folders are whole.
+    void services.boot.converged
+        .then(() => restoreFileApps(services))
+        .catch((error: unknown) => logger.warn({ err: error }, "apps: the apps installed from a file could not be put back at boot"));
     const bootCtx = capabilityCtx(services);
     void startDockerdIfEnabled(bootCtx).catch((error: unknown) =>
         logger.warn({ err: error }, "docker: the engine could not be restored at boot, saving the Docker capability starts it"),

@@ -21,6 +21,7 @@ import { declineLocalShortcut } from "./world/browserSeeds";
 import { installIdentity } from "./world/identity";
 import { installElementAddresses } from "./world/elements";
 import { withPreviewSites } from "./daemon/workspace/previewSites";
+import { installOwnSandbox } from "./ownSandbox";
 import { showRailHint } from "./railHint";
 import { deviceTerminalSocket } from "./deviceTerminal";
 
@@ -86,6 +87,7 @@ installIdentity();
 seedCredentials();
 seedOpenChats();
 openOnFleet();
+installOwnSandbox();
 
 if (demoOutage !== undefined) {
     console.info(`[demo] acting out a sandbox outage: ${demoOutage} (?outage=none ends it)`);

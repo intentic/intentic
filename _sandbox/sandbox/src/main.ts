@@ -10,6 +10,7 @@ import { startQuietWatch } from "./system/quiet-watch.js";
 import { onSettingsFileChange } from "./settings/settings-store.js";
 import { inBackground } from "./system/background-git.js";
 import { startSleepSocket } from "./system/sleep/sleep-socket.js";
+import { startAppHomes } from "./app-state/homes/app-homes.js";
 import { startProviderBoot } from "./agent/providers/provider-registry.js";
 import { declareBootSteps, runBootSteps } from "./bootstrap/boot-chain.js";
 import { armSetupPairings, dropSupersededDeviceKeys } from "./bootstrap/boot-pairings.js";
@@ -43,7 +44,8 @@ import { sealConfigSecrets } from "./seams/sealed-env.js";
 import { type BootAttempt, clearBootFailure, failBoot } from "./system/boot/boot-failure.js";
 import { reportRolledBack } from "./system/boot/restarts/rolled-back.js";
 import { bootFacts } from "./system/boot/restarts/boot-history.js";
-import { claimContainer } from "./system/boot/container-owner.js";
+import { claimContainer, claimHolder } from "./system/boot/container-owner.js";
+import { homeDir } from "./system/home-dir.js";
 import { carryScratch, putScratchBack } from "./system/boot/restarts/carried-scratch.js";
 import { announceStop, type StopCause, tearDown } from "./system/boot/restarts/daemon-stop.js";
 import { standbyForBoot } from "./system/standby/standby.js";
@@ -59,7 +61,7 @@ import { startDaemonCgroupKeeper } from "./system/resources/daemon-cgroup.js";
 import { bootsAsRunner, type RunnerModeEnv, runnerModeRequested, startRunnerMode } from "./runners/runner-mode.js";
 import { buildId } from "./version.js";
 import { join } from "node:path";
-import { authRootOf } from "./state-paths.js";
+import { authRootOf, statePath } from "./state-paths.js";
 import { agentDomainPolicyDocument, fileAgentDomainPolicy } from "./workload/domain/agent-domain-policy.js";
 import { requireAgentDomainRollout } from "./workload/domain/agent-domain-rollout.js";
 
@@ -185,6 +187,8 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     // (container-owner.ts). LOCAL never claims: it owns nothing container-wide, and its role is pinned, not derived.
     // Ahead of the services, since the claim holder alone converges the stored files below.
     attempt.stage = "Claiming the container";
+    // Nobody's until now: a container just made, whose home holds nothing but its image.
+    const newContainer = claimHolder() === undefined;
     const role = traits.convergeHome
         ? await claimContainer({ workspaceRoot: config.workspaceRoot, historyRoot: config.historyRoot }, logger)
         : { container: false, roots: true };
@@ -192,6 +196,17 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     if (fault === "crash-at-boot") {
         throw new Error("INTENTIC_FAULT=crash-at-boot: this boot fails on purpose before it converges the stored files");
     }
+    // Beside the work below, and waited for before anything is started that could write there.
+    const homesPlaced =
+        role.container && config.historyRoot !== ""
+            ? startAppHomes({
+                  historyRoot: config.historyRoot,
+                  home: homeDir(),
+                  keptInWorkspace: statePath(config.workspaceRoot, ".intentic/local/apps/"),
+                  newContainer,
+                  logger,
+              })
+            : undefined;
     // Brings every stored file to this build's shapes before a single store opens (store/evolution/state-convergence.ts), under a
     // journal a rolled-back build undoes; committed once the boot chain converges, below. A conversion that fails is
     // put back and logged there, never thrown here: boot goes on converting on read.
@@ -265,7 +280,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     // What every phase below is handed; a phase reads its inputs from here instead of re-deriving them.
     // A copy the platform told is not the one that runs this sandbox boots on standby (system/standby/standby.ts).
     const standby = await standbyForBoot(role.container ? config.historyRoot : "", logger);
-    const phase: BootPhase = { config, logger, traits, role, services, shutdown, stop, ...opt("standby", standby) };
+    const phase: BootPhase = { config, logger, traits, role, services, shutdown, stop, ...opt("standby", standby), ...opt("appHomes", await homesPlaced) };
     startDaemonMetrics(phase);
 
     // Every provider's boot task, declared by its own module, runs through one loop instead of a block per provider.

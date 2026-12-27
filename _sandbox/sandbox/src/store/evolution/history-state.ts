@@ -75,6 +75,16 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     // worktree is re-attached on the target, so its restore points stay behind with the checkout they were taken in.
     { path: "checkout-history/", portability: "derived", note: "Restore points for edits made in a branch's or agent's checkout stay behind." },
     { path: "overlays/", portability: "derived" },
+    // The home folders apps keep their settings, data and sign-ins in, mounted over the container's own
+    // (app-state/homes/place-homes.ts). Secret: Discord's and Slack's sessions are files in them.
+    {
+        path: "app-homes/",
+        portability: "secret",
+        note: "Your apps' settings, data and sign-ins travel only when credentials are included. Without them, sign in to each app again on the target.",
+    },
+    // What apps with no name to install them by were installed from: a .deb, an AppImage, a packed folder
+    // (native-apps/debian/kept-installs.ts). Programs, with nothing of their user in them; the target installs from it.
+    { path: "app-installs/", portability: "carry" },
     // Snapshots of the apps' state taken before agent turns (app-state/snapshot-store.ts): browser profiles with their
     // logins, app settings and data. Restore points for this sandbox's own apps, like the checkouts' above.
     {
@@ -93,10 +103,16 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     // That the desired-state repo's secrets were copied into the sandbox's own store (secrets/desired-state-secrets.ts),
     // names only. Left behind with the store it was copied into: a target copies into its own.
     { path: "desired-state-secrets.moved", portability: "derived" },
+    // A copy from another sandbox under way: what is fetched and what it replaced (copies/engine/target/job-store.ts), beside
+    // its job. What arrived is its own path by then.
+    { path: "copies/items/", portability: "derived" },
     // Finished bundles, excluded so an export doesn't pack every prior export in; kept off /work, unwatched.
     { path: "exports/", portability: "derived" },
     // Each transcript as it was before this format converted it, zstd-compressed: a local way back, never read here.
     { path: "backups/", portability: "derived" },
+    // A running app's or browser's folders held still while another sandbox copies them (copies/kinds/app-kind.ts): gone once
+    // they were read, and with the first copy after a restart. Holds sign-ins, like what it was copied from.
+    { path: "copies/packing/", portability: "derived" },
     // Bundles being taken in, mid-review; excluded as someone else's. Deleted on apply/abandon, swept after a crash.
     { path: "arrivals/", portability: "derived" },
     // The agent engines this sandbox installed beside the image's own, each with its pointer file; reinstalled on demand.

@@ -36,7 +36,7 @@ export const SANDBOX_OWNER = "Sandbox";
 // Who a loaded skill nothing above claimed belongs to, in this order: a core feature, a daemon leftover the next boot's
 // retirement pass takes away (settings/skill-retirement.ts), a connection, any other skill a daemon writer stamped, and
 // only then the owner's own drop, the one row removable here.
-const loadedOrigin = (
+export const loadedOrigin = (
     name: string,
     text: string | undefined,
     capabilities: readonly Capability[],

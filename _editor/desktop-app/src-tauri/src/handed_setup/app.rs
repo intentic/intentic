@@ -122,10 +122,8 @@ impl World for AppWorld {
     fn fresh_code(&self, args: &SetupArgs) -> FreshCode {
         let app = &self.app;
         // The main window's page asks for the card as it comes up ([`handed_setup`]), which ends this wait.
-        crate::changes::wait_while(|| any_window(app).is_none(), WINDOW_WAIT);
-        let Some(window) = any_window(app) else {
-            return FreshCode::Unreached;
-        };
+        crate::changes::wait_while(|| !crate::account::can_ask(app), WINDOW_WAIT);
+        let window = any_window(app);
         let named = args.sandbox_id.as_deref();
         let Some(sandbox) = named.filter(|id| crate::setup_link::is_sandbox_id(id)) else {
             return FreshCode::Refused;
@@ -137,7 +135,7 @@ impl World for AppWorld {
             return FreshCode::Refused;
         }
         let profile = args.profile.as_deref();
-        let minted = crate::project::mint_code(app, &window, sandbox, profile);
+        let minted = crate::project::mint_code(app, window.as_ref(), sandbox, profile);
         match tauri::async_runtime::block_on(minted) {
             Ok(answered) => renewed(args, crate::project::minted_code(answered), unix_now()),
             Err(error) => {
@@ -216,6 +214,7 @@ impl World for AppWorld {
         }
         // A folder that asked for this sandbox has it now: opening the folder again reaches this one (project.rs).
         crate::project::remember(&self.app, args);
+        crate::own_sandbox::made(&self.app, args.sandbox_id.as_deref());
     }
 
     fn end_session(&self, how: SessionEnd) -> Result<(), String> {

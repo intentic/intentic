@@ -1,5 +1,6 @@
 import { readdir, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
+import { opt } from "../opt.js";
 
 /* WHO HAS THE STATE OPEN. A restore rewrites files an app may be running on: a browser holding its profile's databases
  * would keep writing through the handles it has, over what was restored, or crash on files changed under it. So a
@@ -12,6 +13,7 @@ export interface ProcessFiles {
     readonly command: string;
     // Paths the process holds open, its working directory among them.
     readonly paths: readonly string[];
+    readonly cwd?: string;
 }
 
 export interface Holder {
@@ -51,7 +53,7 @@ export const readOpenFiles = async (self: number = process.pid, proc = "/proc"):
                 readlink(join(base, "cwd")).catch(() => undefined),
                 linksOf(join(base, "fd")),
             ]);
-            return { pid: Number(pid), command, paths: cwd === undefined ? fds : [cwd, ...fds] };
+            return { pid: Number(pid), command, paths: cwd === undefined ? fds : [cwd, ...fds], ...opt("cwd", cwd) };
         }),
     );
     return read.filter((entry) => entry.paths.length > 0);

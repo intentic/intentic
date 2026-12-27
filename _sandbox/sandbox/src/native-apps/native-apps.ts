@@ -13,7 +13,7 @@ import {
 import type { Services } from "../composition.js";
 import { opt } from "../opt.js";
 import { AppRefusal, type AppSource } from "./source.js";
-import { createDebianSource } from "./sources/debian-source.js";
+import { debianSourceOf } from "./sources/debian-source.js";
 import { createDeviceSource } from "./sources/device-source.js";
 import { createExtensionSources } from "./sources/extension-sources.js";
 
@@ -92,7 +92,7 @@ export interface NativeAppsSources {
 }
 
 export const nativeAppsSources = (services: Services): NativeAppsSources => ({
-    debian: createDebianSource(services),
+    debian: debianSourceOf(services),
     device: createDeviceSource(services),
     extensions: () => createExtensionSources(services),
 });

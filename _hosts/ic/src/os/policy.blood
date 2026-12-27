@@ -1,8 +1,8 @@
 /// THE HOST POLICY, AND HOW A SANDBOX CONTAINER RUNS ON INTENTIC OS.
 ///
 /// `/usr/lib/intentic-os/os.json` ships the defaults and `/etc/intentic/os.json` holds the owner's own values, which win
-/// key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage" }`. A file that is missing or unreadable
-/// counts as saying nothing, so a machine with neither runs on the defaults.
+/// key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage", "ownSandbox": true }`. A file that is
+/// missing or unreadable counts as saying nothing, so a machine with neither runs on the defaults.
 ///
 /// `isolation` is why this file exists. A sandbox started privileged (the Docker capability) holds the host's root under
 /// runc: a `--privileged` container can mount the host's disks and load kernel modules. In a Kata microVM it gets a
@@ -63,6 +63,8 @@ pub struct Policy {
     /// Whether first-boot pairing serves its page on the local network.
     pair_on_lan: bool = false
     updates: Updates = Updates.Stage
+    /// Whether the first to sign in at this machine gets a sandbox on it ([[ic.os.own_sandbox]]).
+    own_sandbox: bool = true
 }
 
 /// The defaults with each layer (its file's name, what it holds) laid over them in order, key by key, and a sentence
@@ -83,13 +85,8 @@ pub fn merged(layers: [(str, std.json.Value)], mut said: Vec<str>) -> Policy {
                 Isolation.Auto
             }
         }
-        if ic.json.find(layer.1, "/pairOnLan") is .Some(value) {
-            if value.as_bool() is .Some(on) {
-                policy.pair_on_lan = on
-            } else {
-                said.push("$name: pairOnLan ${jsonx.encode(value)} is not true or false; kept ${policy.pair_on_lan}.")
-            }
-        }
+        policy.pair_on_lan = switch_in(layer, "pairOnLan", policy.pair_on_lan, mut said)
+        policy.own_sandbox = switch_in(layer, "ownSandbox", policy.own_sandbox, mut said)
         if ic.json.find(layer.1, "/updates") is .Some(value) {
             match value.as_str() ?? "" {
                 "stage" => policy.updates = .Stage,
@@ -101,6 +98,15 @@ pub fn merged(layers: [(str, std.json.Value)], mut said: Vec<str>) -> Policy {
         }
     }
     policy
+}
+
+/// What a layer says of a switch, or `held` when it says nothing that is one.
+fn switch_in(layer: (str, std.json.Value), key: str, held: bool, mut said: Vec<str>) -> bool {
+    let .Some(value) = ic.json.find(layer.1, "/$key") else { return held }
+    value.as_bool() ?? {
+        said.push("${layer.0}: $key ${jsonx.encode(value)} is not true or false; kept $held.")
+        held
+    }
 }
 
 /// Both files as they are on this machine, merged, with what was not understood. A missing file says nothing; one that is
@@ -195,6 +201,16 @@ pub fn trust(slug: str, on: bool) needs { ic.Device } fails { ic.Fail } {
     if !ic.sandbox.is_slug(slug) {
         fail ic.Fail { said: "${ic.sandbox.backup_repo.quoted(slug)} is not a sandbox slug." }
     }
+    keep_trust(slug, on)?
+    ic.ui.Screen.done(if on {
+        "$slug runs on this machine's own kernel once it is made again: ic sandbox rebuild $slug"
+    } else {
+        "$slug runs in a virtual machine again once it is made again, if it has its own Docker: ic sandbox rebuild $slug"
+    })
+}
+
+/// Writes it down, which is all [[trust]] and a sandbox of the machine's own need ([[ic.os.own_sandbox]]).
+pub fn keep_trust(slug: str, on: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
     let file = ic.os.Paths.here().policy_owner()
     let read: Result<std.json.Value, ic.Fail> = .Ok(.Null)
     ic.os.changing(file, { =>
@@ -202,11 +218,6 @@ pub fn trust(slug: str, on: bool) needs { ic.Device } fails { ic.Fail } {
         if read is .Ok(owner) { .Some("${jsonx.encode(with_trust(owner, slug, on))}\n") } else { .None }
     })?
     let _owner = read?
-    ic.ui.Screen.done(if on {
-        "$slug runs on this machine's own kernel once it is made again: ic sandbox rebuild $slug"
-    } else {
-        "$slug runs in a virtual machine again once it is made again, if it has its own Docker: ic sandbox rebuild $slug"
-    })
 }
 
 /// How long dockerd may take to list its runtimes.

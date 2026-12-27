@@ -238,4 +238,38 @@ describe("createJobs", () => {
         at += 30 * 60_000;
         expect(jobs.list()).toEqual([]);
     });
+
+    test("a follower is told every move of a job, and then how it ended", async () => {
+        const { fake, jobs } = setUp();
+        const job = jobs.start({
+            op: "install",
+            name: "Notes",
+            mark,
+            work: async (context) => {
+                context.move({ phase: "install", detail: "Installing Notes" });
+                await context.apt(["install", "notes"]);
+                return { key: "debian:notes" };
+            },
+        });
+        const phases: string[] = [];
+        const ended = jobs.follow(job.id, ({ phase }) => void phases.push(phase));
+        (await fake.nth(1)).finish();
+        expect(await ended).toMatchObject({ phase: "done", key: "debian:notes" });
+        expect(phases).toEqual(["queued", "install", "done"]);
+        // One that ended already is told at once.
+        expect(await jobs.follow(job.id, () => undefined)).toMatchObject({ phase: "done" });
+        await expect(jobs.follow("apt-none", () => undefined)).rejects.toThrow("not under way");
+    });
+
+    test("a follower learns of a failure as an ended job, not as an error", async () => {
+        const { fake, jobs } = setUp();
+        const job = jobs.start({
+            op: "install",
+            name: "Notes",
+            mark,
+            work: async () => await Promise.reject(new JobFailure("Debian does not have it.", "")),
+        });
+        expect(await jobs.follow(job.id, () => undefined)).toMatchObject({ phase: "failed", error: "Debian does not have it." });
+        expect(fake.calls).toEqual([]);
+    });
 });

@@ -1,6 +1,8 @@
 import type { ViewRegistration } from "@intentic/extension-api";
 import { t } from "@intentic/ui/i18n";
 import { embedded } from "../app/environments/nativeApp";
+import { isOwnSandbox } from "../app/environments/presence/ownSandbox";
+import { activeSandboxId } from "../app/storage/activeSandbox";
 import { askSources } from "../features/asks/askSources";
 import { nativeAppsQuery } from "../features/run/apps/nativeAppsQuery";
 import { inboxBadgeOf, inboxRowsOf, inboxSources } from "../features/inbox/inboxSources";
@@ -31,8 +33,9 @@ export const coreViews = (inApp: () => boolean = embedded): readonly ViewRegistr
         // There it says what apps there are and where each runs, or, before any repository declares one, how to make one
         // runnable. A workspace of documents alone has nothing to run and nothing to make runnable, so it gets no Apps tile.
         // The Android app draws its own dock, whose Apps tab always stands (Dock.kt), so there the view always answers:
-        // without it the tab put a new sandbox's reader back on the board, saying nothing.
-        detect: (repos) => (repos.length === 0 && !inApp() ? [] : [{ key: RUN_VIEW_ID, title: t(`run.view.title`), icon: `apps` }]),
+        // without it the tab put a new sandbox's reader back on the board, saying nothing. The sandbox a PC with Intentic OS
+        // came with is where that PC's programs go, so it always has it on that PC.
+        detect: (repos) => (repos.length === 0 && !inApp() && !isOwnSandbox(activeSandboxId.value) ? [] : [{ key: RUN_VIEW_ID, title: t(`run.view.title`), icon: `apps` }]),
         // The programs installed on every computer, asked of each of them, which the page's docks wait on; its lanes are
         // read by the tile's own badge.
         warm: () => (supportsRoute(`nativeApps.state`) ? [appsQuery()] : []),

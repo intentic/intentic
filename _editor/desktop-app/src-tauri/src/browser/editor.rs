@@ -18,8 +18,9 @@ use super::{
     act_on, bar, changed, focus_front, pages, pinned, pinned_apps, tell, Act, Browser, Host, Word,
     WINDOW,
 };
+use crate::own_sandbox::{self, Own};
 use crate::presence::Presence;
-use crate::setup_link::Roster;
+use crate::setup_link::{Roster, RosterEntry};
 use crate::state::AppState;
 use crate::windows::hosted::{app_origin, page_webview, watch_leaving};
 use serde::Serialize;
@@ -144,8 +145,12 @@ pub(super) fn open(app: &AppHandle, host: &str, path: &str) {
     let Some(path) = crate::machine_face::safe_face_path(Some(path)) else {
         return;
     };
+    if own_sandbox::own(app).is_some_and(|own| is_being_made(&own, path)) {
+        // There is nothing to open yet; one that stopped is gone on with.
+        return own_sandbox::pressed(app);
+    }
     let base = app.state::<AppState>().app_url();
-    let pinned = pinned::ids(app);
+    let pinned = pinned::standing(app);
     let browser = app.state::<Browser>();
     let goes = {
         let mut hosts = browser.hosts();
@@ -173,6 +178,11 @@ pub(super) fn open(app: &AppHandle, host: &str, path: &str) {
         go(&page, path);
     }
     changed(app, host);
+}
+
+/// Whether `path` is of the computer's own sandbox, and that is still being made. Pure.
+fn is_being_made(own: &Own, path: &str) -> bool {
+    own.making.is_some() && sandbox_in(path).as_ref() == Some(&own.id)
 }
 
 /// Whether tab `id` is sandbox `pinned`'s. Pure.
@@ -452,8 +462,17 @@ pub fn pages_up(app: &AppHandle) -> Vec<View> {
     up
 }
 
+/// How far the computer's own sandbox is, while it is being made.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Making {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    share: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failed: Option<String>,
+}
+
 /// One of the person's sandboxes, as the strip draws it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Listed {
     id: String,
@@ -472,6 +491,11 @@ struct Listed {
     /// The person pinned it (pinned.rs), and these are the apps in it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pinned: bool,
+    /// The one this computer came with (own_sandbox.rs), which stands among the pinned ones on it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    own: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    making: Option<Making>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     apps: Vec<crate::setup_link::apps::Installed>,
 }
@@ -486,7 +510,7 @@ struct Account {
     image: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sandboxes {
     signed_in: bool,
@@ -496,14 +520,41 @@ pub struct Sandboxes {
     sandboxes: Vec<Listed>,
 }
 
-/// The list the workspace told last, each row as its sandbox stands, with what the ones in `pinned` have in them, and who is
-/// signed in. Pure.
+/// The list the workspace told last, with the computer's `own` sandbox on it from its first moment, which the account may
+/// not have a row for. Pure.
+fn with_own(mut roster: Roster, own: Option<&Own>) -> Roster {
+    if let Some(own) = own.filter(|own| roster.sandboxes.iter().all(|entry| entry.id != own.id)) {
+        roster.sandboxes.push(RosterEntry {
+            id: own.id.clone(),
+            name: own.name.clone(),
+            place: "device".into(),
+            shared: false,
+            here: true,
+            image: None,
+        });
+    }
+    roster
+}
+
+/// The same as it is now.
+pub(super) fn roster(app: &AppHandle) -> Roster {
+    let own = own_sandbox::own(app);
+    with_own(app.state::<AppState>().roster(), own.as_ref())
+}
+
+/// Every row of that `roster` as its sandbox stands, with what the ones in `pinned` have in them, and who is signed in. Pure.
 fn listed(
     roster: Roster,
+    own: Option<Own>,
     stand: Vec<Presence>,
     pinned: &[String],
     mut apps: pinned_apps::Apps,
 ) -> Sandboxes {
+    let (own, making) = own.map(|own| (own.id, own.making)).unzip();
+    let mut making = making.flatten().map(|making| Making {
+        share: making.share,
+        failed: making.failed,
+    });
     let mut stand: HashMap<String, Presence> = stand
         .into_iter()
         .map(|presence| (presence.id.clone(), presence))
@@ -520,12 +571,15 @@ fn listed(
             .into_iter()
             .map(|entry| {
                 let stands = stand.remove(&entry.id);
+                let is_own = own.as_ref() == Some(&entry.id);
                 Listed {
                     presence: stands.as_ref().map(|stands| stands.presence.clone()),
                     needs_you: stands.as_ref().and_then(|stands| stands.needs_you),
                     working: stands.and_then(|stands| stands.working),
-                    here: entry.here,
+                    here: entry.here || is_own,
                     pinned: pinned.contains(&entry.id),
+                    own: is_own,
+                    making: making.take_if(|_| is_own),
                     apps: apps.remove(&entry.id).unwrap_or_default(),
                     id: entry.id,
                     name: entry.name,
@@ -537,8 +591,10 @@ fn listed(
 }
 
 fn now(app: &AppHandle) -> Sandboxes {
+    let own = own_sandbox::own(app);
     listed(
-        app.state::<AppState>().roster(),
+        with_own(app.state::<AppState>().roster(), own.as_ref()),
+        own,
         crate::presence::local_presence(),
         &pinned::ids(app),
         pinned_apps::all(app),
@@ -581,8 +637,7 @@ pub async fn browser_roster(webview: View) -> Result<Option<Sandboxes>, String> 
 pub(super) fn nth(app: &AppHandle, host: &str, digit: u8) -> Option<String> {
     let at = usize::from(digit).checked_sub(1)?;
     let has_them = windows(app).iter().any(|label| label == host);
-    app.state::<AppState>()
-        .roster()
+    roster(app)
         .sandboxes
         .into_iter()
         .nth(at)
@@ -592,7 +647,7 @@ pub(super) fn nth(app: &AppHandle, host: &str, digit: u8) -> Option<String> {
 
 /// What the sandbox `id` is called, where the account still lists it.
 pub(super) fn name_of(app: &AppHandle, id: &str) -> Option<String> {
-    let mut sandboxes = app.state::<AppState>().roster().sandboxes.into_iter();
+    let mut sandboxes = roster(app).sandboxes.into_iter();
     sandboxes
         .find(|entry| entry.id == id)
         .map(|entry| entry.name)
@@ -772,7 +827,7 @@ mod tests {
         let apps = pinned_apps::Apps::from([("a".to_string(), apps.unwrap())]);
         let pinned = ["a".to_string(), "gone".to_string()];
         assert_eq!(
-            serde_json::to_value(listed(roster, stand, &pinned, apps)).unwrap(),
+            serde_json::to_value(listed(roster, None, stand, &pinned, apps)).unwrap(),
             serde_json::json!({
                 "signedIn": true,
                 "account": { "email": "me@a.test", "name": "Mia" },
@@ -789,6 +844,7 @@ mod tests {
         assert_eq!(
             listed(
                 Roster::default(),
+                None,
                 Vec::new(),
                 &[],
                 pinned_apps::Apps::default()
@@ -799,5 +855,74 @@ mod tests {
                 sandboxes: Vec::new()
             }
         );
+    }
+
+    #[test]
+    fn the_computers_own_is_on_the_list_from_its_first_moment_and_says_how_far_it_is() {
+        let theirs = || Roster {
+            account: Some(RosterAccount {
+                email: "me@a.test".into(),
+                name: None,
+                image: None,
+            }),
+            sandboxes: vec![RosterEntry {
+                id: "a".into(),
+                name: "Quiet Meadow".into(),
+                place: "cloud".into(),
+                shared: false,
+                here: false,
+                image: None,
+            }],
+        };
+        let own = |id: &str, making: Option<own_sandbox::Making>| Own {
+            id: id.into(),
+            name: "ThinkPad T14s".into(),
+            making,
+        };
+        let rows = |own: Own| {
+            let all = with_own(theirs(), Some(&own));
+            let said = listed(
+                all,
+                Some(own),
+                Vec::new(),
+                &[],
+                pinned_apps::Apps::default(),
+            );
+            serde_json::to_value(said).unwrap()["sandboxes"].take()
+        };
+        let making = |share, failed: Option<&str>| {
+            Some(own_sandbox::Making {
+                share,
+                failed: failed.map(str::to_string),
+            })
+        };
+        let other = serde_json::json!({ "id": "a", "name": "Quiet Meadow" });
+        let row = |making: serde_json::Value| {
+            serde_json::json!([other, {
+                "id": "own", "name": "ThinkPad T14s", "here": true, "own": true, "making": making,
+            }])
+        };
+        assert_eq!(
+            rows(own("own", making(None, None))),
+            row(serde_json::json!({}))
+        );
+        assert_eq!(
+            rows(own("own", making(Some(0.25), None))),
+            row(serde_json::json!({ "share": 0.25 }))
+        );
+        assert_eq!(
+            rows(own("own", making(None, Some("No room left.")))),
+            row(serde_json::json!({ "failed": "No room left." }))
+        );
+        // The account's own row for it, once it is there and listed.
+        assert_eq!(
+            rows(own("a", None)),
+            serde_json::json!([{ "id": "a", "name": "Quiet Meadow", "here": true, "own": true }])
+        );
+        let half = own("s1", making(None, None));
+        assert!(is_being_made(&half, "/?sandbox=s1"));
+        assert!(is_being_made(&half, "/s/s1/board"));
+        assert!(!is_being_made(&half, "/?sandbox=a"));
+        assert!(!is_being_made(&own("s1", None), "/?sandbox=s1"));
     }
 }

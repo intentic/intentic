@@ -2,6 +2,7 @@
 import { BrandMark } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useAttrs } from "vue";
+import { type RouteLocationRaw, RouterLink } from "vue-router";
 
 // One thing in a catalog: a capability to connect (Capabilities), an extension to install or one already installed
 // (Sandbox ▸ Extensions ▸ Browse and Installed), a program to install (the Apps view's Get apps). The mark runs down its
@@ -9,14 +10,15 @@ import { useAttrs } from "vue";
 // description holds one more. Both truncate: a grid row is as tall as its tallest tile, so any line that grows costs
 // every tile beside it. What takes more words than that is a tooltip on the line.
 //
-// The whole tile is one button, unless it holds a `#control` (an installed extension's switch): then the tile is the
-// surface, the button stops where the control starts, and pressing the control never also presses the tile. Whatever
-// the caller binds (its `@click`, an aria label) lands on the button either way; its class and style on the surface.
+// The whole tile is one button, or a link where a press only goes somewhere (`to`), unless it holds a `#control` (an
+// installed extension's switch): then the tile is the surface, the button stops where the control starts, and pressing the
+// control never also presses the tile. Whatever the caller binds (its `@click`, an aria label) lands on the button either
+// way; its class and style on the surface.
 
 defineOptions({ inheritAttrs: false });
 const t = useT();
 
-const { idle = false } = defineProps<{
+const { idle = false, to } = defineProps<{
     name: string;
     /** Who published it, said after the name in a quieter tone: a trust fact, so only for somebody other than us. */
     by?: string | undefined;
@@ -29,6 +31,8 @@ const { idle = false } = defineProps<{
     art?: string | undefined;
     /** Present but not doing anything (blocked, nothing to install, switched off): the mark and the name go quiet together. */
     idle?: boolean;
+    /** Where the tile goes, for one that does nothing else; not with a `#control`. */
+    to?: RouteLocationRaw | undefined;
 }>();
 
 const attrs = useAttrs();
@@ -42,8 +46,8 @@ const pressAttrs = () => {
 <template>
     <!-- Padding belongs to the text, not the tile, so the mark can reach the tile's edges; `overflow-hidden` clips it to the radius. -->
     <component
-        :is="$slots[`control`] ? `div` : `button`"
-        v-bind="$slots[`control`] ? {} : { type: `button`, ...pressAttrs() }"
+        :is="$slots[`control`] ? `div` : to === undefined ? `button` : RouterLink"
+        v-bind="$slots[`control`] ? {} : { ...(to === undefined ? { type: `button` } : { to }), ...pressAttrs() }"
         class="flex h-full w-full items-stretch overflow-hidden rounded-lg bg-card text-left shadow-sm transition-colors hover:bg-overlay"
         :class="$attrs.class"
         :style="$attrs.style"

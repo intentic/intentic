@@ -1,12 +1,10 @@
 import { errorMessage } from "@intentic/base/errors";
 import { type Capability, CapabilitySchema, type CapabilityProbe } from "@intentic/sandbox-contract/schemas/capabilities";
 import { capabilitiesContract } from "@intentic/sandbox-contract/contracts/capabilities.contract";
-import { collidesWithReservedServer } from "@intentic/sandbox-contract/policy/reserved-servers";
 import { EXTENSION_TOKEN_HEADER } from "@intentic/sandbox-contract/protocol/headers";
 import { isVaulted } from "@intentic/sandbox-contract/policy/capability-secrets";
 import { implement, ORPCError } from "@orpc/server";
-import type { CapabilityInstanceLike } from "@intentic/capability-catalog";
-import { contributionDiscriminator, extensionIdOf } from "@intentic/extension-manifest";
+import { extensionIdOf } from "@intentic/extension-manifest";
 import { forkedExec } from "@intentic/base/git";
 import { authorizeMaintainer, bearerFrom } from "../auth/auth.js";
 import { presentedAgain } from "../auth/proofs/session-proof.js";
@@ -26,7 +24,7 @@ import { secretFieldsOf } from "./credentials/secret-fields.js";
 import { createSecretStash, type SecretStash, spendStashed, StashRefusal, unstash } from "./credentials/secret-stash.js";
 import { generateSshKey, keyComment } from "./credentials/ssh-keys.js";
 import { createFormCredentialRoutes } from "./credentials/form-credentials.routes.js";
-import { refuseDanglingConnections } from "./connection-refs.js";
+import { refuseDanglingConnections, refuseOtherTilesId, refuseReservedServerId } from "./connection-refs.js";
 import { contributionFor, contributionRegistry } from "./contributions.js";
 import { totpCode } from "./credentials/totp.js";
 import { browseMarketplace } from "./marketplace.js";
@@ -134,22 +132,6 @@ const keptToken = async (services: Services, token: string | undefined, keeping:
     return typeof value === "string" && !isVaulted(value) ? value : undefined;
 };
 
-// Refuses an id that would become a `mcp__<id>__` server name shadowing one of the daemon's own tools; a no-op for the
-// kinds and ids that mint no server. Kept off the handlers' own complexity as a throw, since a shadow is not a rename.
-const refuseReservedServerId = (kind: string, id: string): void => {
-    if (collidesWithReservedServer(kind, id)) {
-        throw new ORPCError("CONFLICT", {
-            message: `"${id}" is a name the sandbox reserves for one of its own tools; give this ${kind} connection a different id`,
-        });
-    }
-};
-
-// The card a connection was added from, as its kind's pinned discriminator names it; "" for a kind whose cards pin none.
-const cardOf = (capability: CapabilityInstanceLike): string => {
-    const key = contributionDiscriminator(capability.kind);
-    return key === undefined ? "" : String(capability.config[key] ?? "");
-};
-
 // An extension's own cards: one its contribution describes, or its own install record. The one ownership rule for the
 // routes an extension token reaches by a `*` glob over every card (the connection read, the secret write), so the read
 // and the write can't drift apart.
@@ -161,22 +143,6 @@ const refuseForeignCard = async (services: Services, capability: Capability, ext
     if (owner !== extensionId) {
         throw new ORPCError("FORBIDDEN", { message: `"${capability.id}" is not a connection extension "${extensionId}" contributes` });
     }
-};
-
-// Refuses an add whose id another tile's connection holds. Ids are one namespace across every tile and `add` is an
-// upsert, so it used to save straight over it: a Windows PC added under a Linux PC's name re-platformed that machine,
-// and a Linux PC added under an SSH connection's name dropped the SSH one without its handler ever removing what it had
-// installed. An edit is the same kind and, where a kind's cards pin a discriminator (`platform`, `provider`), the same
-// card (cardOf); anything else is a different connection that needs a name of its own.
-const refuseOtherTilesId = async (services: Services, input: Capability): Promise<void> => {
-    const held = await services.capabilities.get(input.id);
-    if (held === undefined || (held.kind === input.kind && cardOf(held) === cardOf(input))) {
-        return;
-    }
-    const tile = contributionFor(await contributionRegistry(services), held.kind, held.config)?.spec.catalog.name ?? held.kind;
-    throw new ORPCError("CONFLICT", {
-        message: `"${input.id}" is already your ${tile} connection; give this one another name, or remove "${input.id}" first`,
-    });
 };
 
 // `add` streams progress frames, then records the manifest entry, then a terminal `result`. `list` fans each

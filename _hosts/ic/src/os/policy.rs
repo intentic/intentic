@@ -11,8 +11,8 @@ use super::Paths;
 /* THE HOST POLICY, AND HOW A SANDBOX CONTAINER RUNS ON INTENTIC OS.
 
 `/usr/lib/intentic-os/os.json` ships the defaults and `/etc/intentic/os.json` holds the owner's own values, which win
-key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage" }`. A file that is missing or unreadable
-counts as saying nothing, so a machine with neither runs on the defaults.
+key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage", "ownSandbox": true }`. A file that is missing
+or unreadable counts as saying nothing, so a machine with neither runs on the defaults.
 
 `isolation` is why this file exists. A sandbox started privileged (the Docker capability) holds the host's root under
 runc: a `--privileged` container can mount the host's disks and load kernel modules. In a Kata microVM it gets a kernel
@@ -83,6 +83,8 @@ pub struct Policy {
     /// Whether first-boot pairing serves its page on the local network.
     pub pair_on_lan: bool,
     pub updates: Updates,
+    /// Whether the first to sign in at this machine gets a sandbox on it (own_sandbox.rs).
+    pub own_sandbox: bool,
 }
 
 impl Default for Policy {
@@ -91,6 +93,7 @@ impl Default for Policy {
             isolation: Isolation::Auto,
             pair_on_lan: false,
             updates: Updates::Stage,
+            own_sandbox: true,
         }
     }
 }
@@ -119,12 +122,17 @@ pub fn merged(layers: &[(String, Value)]) -> (Policy, Vec<String>) {
                 }
             };
         }
-        if let Some(value) = layer.get("pairOnLan") {
+        for (key, held) in [
+            ("pairOnLan", &mut policy.pair_on_lan),
+            ("ownSandbox", &mut policy.own_sandbox),
+        ] {
+            let Some(value) = layer.get(key) else {
+                continue;
+            };
             match value.as_bool() {
-                Some(on) => policy.pair_on_lan = on,
+                Some(on) => *held = on,
                 None => said.push(format!(
-                    "{name}: pairOnLan {value} is not true or false; kept {}.",
-                    policy.pair_on_lan
+                    "{name}: {key} {value} is not true or false; kept {held}."
                 )),
             }
         }
@@ -250,7 +258,19 @@ pub fn trust(slug: &str, on: bool) -> crate::util::Result<()> {
     if !crate::sandbox::is_slug(slug) {
         crate::util::bail!("{slug:?} is not a sandbox slug.");
     }
-    let file = Paths::here().policy_owner();
+    keep_trust(&Paths::here(), slug, on)?;
+    crate::ui::done(&if on {
+        format!("{slug} runs on this machine's own kernel once it is made again: ic sandbox rebuild {slug}")
+    } else {
+        format!("{slug} runs in a virtual machine again once it is made again, if it has its own Docker: ic sandbox rebuild {slug}")
+    });
+    Ok(())
+}
+
+/// Writes it down, which is all [`trust`] and a sandbox of the machine's own need (own_sandbox.rs).
+#[cfg(unix)]
+pub(super) fn keep_trust(paths: &Paths, slug: &str, on: bool) -> crate::util::Result<()> {
+    let file = paths.policy_owner();
     let owner = match std::fs::read_to_string(&file) {
         Ok(text) => serde_json::from_str(&text).map_err(|err| {
             crate::util::Fail(format!(
@@ -263,13 +283,7 @@ pub fn trust(slug: &str, on: bool) -> crate::util::Result<()> {
     super::write_atomic(
         &file,
         format!("{}\n", with_trust(owner, slug, on)).as_bytes(),
-    )?;
-    crate::ui::done(&if on {
-        format!("{slug} runs on this machine's own kernel once it is made again: ic sandbox rebuild {slug}")
-    } else {
-        format!("{slug} runs in a virtual machine again once it is made again, if it has its own Docker: ic sandbox rebuild {slug}")
-    });
-    Ok(())
+    )
 }
 
 /// How long dockerd may take to list its runtimes.
@@ -1717,16 +1731,21 @@ mod tests {
             Policy {
                 isolation: Isolation::Vm,
                 pair_on_lan: false,
-                updates: Updates::Stage
+                updates: Updates::Stage,
+                own_sandbox: true
             }
         );
         assert!(said.is_empty());
         let (policy, _) = merged(&[
             layer("defaults", json!({"isolation": "vm"})),
-            layer("owner", json!({"isolation": "container", "updates": "off"})),
+            layer(
+                "owner",
+                json!({"isolation": "container", "updates": "off", "ownSandbox": false}),
+            ),
         ]);
         assert_eq!(policy.isolation, Isolation::Container);
         assert_eq!(policy.updates, Updates::Off);
+        assert!(!policy.own_sandbox);
     }
 
     #[test]
@@ -1735,11 +1754,11 @@ mod tests {
             layer("defaults", json!({"isolation": "container"})),
             layer(
                 "/etc/intentic/os.json",
-                json!({"isolation": "microvm", "pairOnLan": "yes", "updates": "daily"}),
+                json!({"isolation": "microvm", "pairOnLan": "yes", "updates": "daily", "ownSandbox": "no"}),
             ),
         ]);
         assert_eq!(policy, Policy::default());
-        assert_eq!(said.len(), 3, "{said:?}");
+        assert_eq!(said.len(), 4, "{said:?}");
         assert!(said[0].contains("/etc/intentic/os.json") && said[0].contains("auto"));
         let (policy, said) = merged(&[layer("owner", json!(["vm"]))]);
         assert_eq!(policy, Policy::default());

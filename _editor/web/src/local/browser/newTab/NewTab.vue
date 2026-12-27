@@ -1,5 +1,6 @@
-<!-- A NEW TAB: the wallpaper, and on it what the person can open. First the apps of the sandbox they pinned, then their
-     sandboxes, every one of them, since the strip shows only what is open: pressed, one takes this tab. Under them the sites
+<!-- A NEW TAB: the wallpaper, and on it what the person can open. First the sandbox this PC came with and its apps, then the
+     apps of the ones they pinned, then their sandboxes, every one of them, since the strip shows only what is open: pressed,
+     one takes this tab. Under them the sites
      this browser goes to most. The address bar
      above has the keyboard, and finds the same sandboxes by name. The picture is the one Intentic OS's screen and This
      computer have (skins/wallpapers.css `.os-desktop`), so a new tab there is the desktop itself. -->
@@ -17,6 +18,8 @@ import { frequentSites } from "../localTabs";
 import { SIGN_IN_PATH, sandboxPath } from "../sandboxPaths";
 import PinnedApps from "./PinnedApps.vue";
 import SandboxTile from "./SandboxTile.vue";
+import { appBands, likeOf, ownOf } from "./tabApps";
+import ThisPc from "./ThisPc.vue";
 
 const { roster } = defineProps<{
     /** None beside a rail that holds the sandboxes itself, and until it is known. */
@@ -36,25 +39,37 @@ const { history, refresh } = useBrowsingHistory(ref(OWN_BROWSING_PROFILE));
 onMounted(() => void refresh());
 const sites = computed(() => frequentSites(history.value.entries));
 const boxes = computed(() => roster?.sandboxes ?? []);
-const withApps = computed(() => boxes.value.filter((box) => box.pinned === true && (box.apps ?? []).length > 0));
+const bands = computed(() => appBands(boxes.value));
+const own = computed(() => ownOf(boxes.value));
+const ownThere = computed(() => (own.value?.making === undefined ? own.value : undefined));
+const ownHasApps = computed(() => bands.value.some((band) => band.box === own.value));
+// One that cannot be opened yet has its place above, and keeps its number here: Alt+1–9 counts the whole list.
+const tiles = computed(() => boxes.value.map((box, index) => ({ box, index })).filter(({ box }) => box.making === undefined));
 // Rows as even as they can be, so none is left with one of them: 8 stand as 4 and 4, not as 7 and 1.
 const MOST_IN_A_ROW = 7;
 const TILE_REM = 7.5;
 const width = computed(() => {
-    const rows = Math.ceil(boxes.value.length / MOST_IN_A_ROW);
-    return `${Math.ceil(boxes.value.length / Math.max(rows, 1)) * TILE_REM}rem`;
+    const rows = Math.ceil(tiles.value.length / MOST_IN_A_ROW);
+    return `${Math.ceil(tiles.value.length / Math.max(rows, 1)) * TILE_REM}rem`;
 });
 </script>
 
 <template>
     <div class="os-desktop new-tab absolute inset-0 overflow-y-auto">
         <div class="mx-auto flex min-h-full w-full max-w-4xl flex-col justify-center gap-10 px-6 py-10">
-            <PinnedApps v-for="box in withApps" :key="box.id" :box="box" @go="(path) => emit(`go`, path)" />
+            <ThisPc v-if="own && !ownHasApps" :box="own" :like="likeOf(boxes)" @go="(path) => emit(`go`, path)" />
+            <PinnedApps
+                v-for="band in bands"
+                :key="band.box.id"
+                :band="band"
+                :copies-to="band.box === own ? undefined : ownThere"
+                @go="(path) => emit(`go`, path)"
+            />
             <section v-if="roster" class="flex flex-col items-center gap-4" :aria-label="t(`shared.sandboxes`)">
                 <template v-if="boxes.length > 0">
-                    <div class="flex max-w-full flex-wrap justify-center gap-y-3" :style="{ width }">
+                    <div v-if="tiles.length > 0" class="flex max-w-full flex-wrap justify-center gap-y-3" :style="{ width }">
                         <SandboxTile
-                            v-for="(box, index) in boxes"
+                            v-for="{ box, index } in tiles"
                             :key="box.id"
                             class="mx-1"
                             :box="box"
@@ -63,7 +78,14 @@ const width = computed(() => {
                             @pin="(on) => emit(`pin`, box.id, on)"
                         />
                     </div>
-                    <Button size="small" tier="boring" :label="t(`sandbox.words.addSandbox`)" @click="emit(`go`, ADD_SANDBOX_PATH)">
+                    <!-- Not to somebody whose first one is on its way. -->
+                    <Button
+                        v-if="tiles.length > 0 || own?.making?.failed"
+                        size="small"
+                        tier="boring"
+                        :label="t(`sandbox.words.addSandbox`)"
+                        @click="emit(`go`, ADD_SANDBOX_PATH)"
+                    >
                         <template #icon><Icon name="plus" /></template>
                     </Button>
                 </template>

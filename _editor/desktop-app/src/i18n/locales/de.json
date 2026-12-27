@@ -574,6 +574,7 @@
             "controllersHint": "Hier angeschlossene Gamepads und Joysticks, ab dem nächsten Update der Sandbox",
             "machines": "Virtuelle Maschinen",
             "machinesHint": "Mit voller Geschwindigkeit, ab dem nächsten Update der Sandbox",
+            "own": "Gehört zu diesem Computer",
             "off": "Aus",
             "didntChange": "Das wurde nicht geändert"
         },

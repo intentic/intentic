@@ -12,6 +12,9 @@
        here, it read as a setup left unfinished and sent its reader to "finish" a sandbox already starting (2026-10-26).
      - Signed out (anonymous Home), Create signs in first and comes back to the same ask (models/sandbox/addSandbox.ts),
        and a returning person whose session ended is told plainly that signing in brings their sandboxes back.
+     - On a PC with Intentic OS whose own sandbox is being made (app/environments/presence/ownSandbox.ts), nothing is asked:
+       how far it is stands in the buttons' place, and the app opens it in this tab once it is there. One that stopped says
+       why, with the press that goes on, beside making another.
      - In the desktop app, a quiet line at the foot leads to This computer (the app's own files and tools, no sandbox
        needed): the one way off this page for someone who opened the app for their computer, not for a sandbox. Raw text,
        never a tile on the rail or a button beside Create, so the page still asks for one press (2026-10-27). With a
@@ -23,11 +26,12 @@
        the page for an account with no sandbox in a browser, where there is no This computer, and for a desktop reader
        who goes to the workspace with nothing in it. -->
 <script setup lang="ts">
-import { Button } from "@intentic/ui";
+import { Button, Meter } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { desktopApp, openThisComputer } from "../../app/environments/desktop";
 import { inIntenticBrowser } from "../../app/environments/presence/intenticBrowser";
+import { canMakeOwnAgain, makeOwnAgain, useOwnSandbox } from "../../app/environments/presence/ownSandbox";
 import { goToThisComputer } from "../../models/home/thisComputerAway";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
@@ -48,10 +52,16 @@ const t = useT();
 const { user } = useAuth();
 const sandbox = useSandbox();
 const signedOut = computed(() => user.value === null);
-const unfinished = computed(() => unfinishedSandboxes(sandbox.sandboxes.value).find((box) => box.id !== newSandbox.value?.here.add.created.value?.id));
+const unfinished = computed(() =>
+    unfinishedSandboxes(sandbox.sandboxes.value).find((box) => box.id !== newSandbox.value?.here.add.created.value?.id && box.id !== own.value?.id),
+);
 // Finishing it is Home's own tile and page, wherever this is.
 const finish = computed(() => (unfinished.value === undefined ? undefined : finishOnHome(unfinished.value.id)));
 const add = useRequestAddSandbox();
+const own = useOwnSandbox();
+const making = computed(() => own.value?.making);
+// Its press goes to the app, which an older one does not take from a page.
+const again = canMakeOwnAgain();
 // Read once: the app says it is there before the page loads.
 const inDesktopApp = desktopApp() !== undefined && !inIntenticBrowser();
 </script>
@@ -64,17 +74,28 @@ const inDesktopApp = desktopApp() !== undefined && !inIntenticBrowser();
                 <p class="text-balance text-sm text-muted">{{ t(`home.firstRun.line`) }}</p>
             </div>
             <HomeNoSandboxFigure />
-            <div class="flex flex-col items-center gap-3">
+            <div v-if="making && making.failed === undefined" class="flex w-full max-w-xs flex-col items-center gap-2.5 text-center" data-home-own-making>
+                <p class="text-sm font-medium text-content">{{ t(`home.firstRun.making`) }}</p>
+                <Meter size="md" class="w-full" :value="making.share" :label="t(`home.firstRun.making`)" />
+                <p class="text-xs text-muted">{{ t(`home.firstRun.makingLine`) }}</p>
+            </div>
+            <div v-else class="flex flex-col items-center gap-3">
+                <div v-if="making" class="flex max-w-md flex-col items-center gap-1 text-center" role="alert">
+                    <p class="text-sm font-medium text-content">{{ t(`home.firstRun.makingFailed`) }}</p>
+                    <p class="text-xs text-muted">{{ making.failed }}</p>
+                    <p v-if="!again" class="text-xs text-muted">{{ t(`home.firstRun.makeAgainThere`) }}</p>
+                </div>
                 <div class="flex flex-wrap items-center justify-center gap-2">
+                    <Button v-if="making && again" tier="accent" :label="t(`ui.action.tryAgain`)" @click="makeOwnAgain" />
                     <Button
-                        tier="accent"
+                        :tier="making && again ? `boring` : `accent`"
                         v-if="unfinished && finish"
                         :as="RouterLink"
                         :to="finish"
                         :label="t(`home.firstRun.finish`, { name: unfinished.name })"
                         data-home-finish
                     />
-                    <Button :label="t(`home.firstRun.create`)" :tier="unfinished ? `boring` : `accent`" data-home-create @click="add">
+                    <Button :label="t(`home.firstRun.create`)" :tier="unfinished || (making && again) ? `boring` : `accent`" data-home-create @click="add">
                         <template #icon><Icon name="plus" aria-hidden="true" /></template>
                     </Button>
                     <Button v-if="signedOut" :as="RouterLink" :to="signInAt(HOME_PATH)" :label="t(`home.firstRun.signIn`)" tier="boring">

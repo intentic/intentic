@@ -13,6 +13,12 @@ export const S2S_RAW_ROUTES = {
     "POST /s2s/inbox": { auth: "door", control: "never", lane: "bulk" },
     "POST /s2s/session": { auth: "door", control: "never" },
     "POST /s2s/call/{method}": { auth: "door", control: "never" },
+    // (2026-12-27) Copying between two sandboxes of one owner (schemas/sandbox-copies.ts), the source's side: a session
+    // opened over an offer's ticket by the one sandbox it names, what that sandbox asks (what is here, sizes, one item
+    // packed), and the contents. Every answer is a stream sealed to the asker, so nothing on the way reads it.
+    "POST /s2s/copy/session": { auth: "door", control: "never" },
+    "POST /s2s/copy/ask": { auth: "door", control: "never", stream: true },
+    "POST /s2s/copy/bytes": { auth: "door", control: "never", lane: "bulk", stream: true },
     "POST /account/contact-bootstrap": { auth: "door", control: "never" },
     // One message's file, its bytes. The rest of the inbox is contracts/messages.contract.ts.
     "GET /s2s/messages/{id}/files/{name}": { floor: "viewer", agent: true, control: "never", lane: "bulk" },

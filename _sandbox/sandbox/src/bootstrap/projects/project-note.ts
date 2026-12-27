@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { MEMORY_FILE } from "@intentic/constants";
-import { mergeFenced } from "../../migrations/merge.js";
+import { mergeFenced, PROJECT_NOTE_FENCE, withoutFenced } from "../../migrations/merge.js";
 import { textFile } from "../../store/plain-files/text-file.js";
 
 // A project sandbox's agents learn which folder is the owner's from the workspace's own AGENTS.md, which the daemon
@@ -13,11 +13,6 @@ import { textFile } from "../../store/plain-files/text-file.js";
 // same block, with where each was on the owner's computer. That sandbox went, and the sync of its folders with it, so a
 // sandbox with no project folder of its own drops the block (dropProjectNote): it would tell agents their edits reach
 // the owner's disk, which they no longer do.
-
-const PROJECT_NOTE_FENCE = "intentic:project";
-
-const START = `<!-- ${PROJECT_NOTE_FENCE}:start -->`;
-const END = `<!-- ${PROJECT_NOTE_FENCE}:end -->`;
 
 // `folder` is the path agents reach it by: `/work/<name>` in the container.
 const projectNote = (folder: string): string =>
@@ -45,29 +40,12 @@ export const convergeProjectNote = async (workspaceRoot: string, name: string): 
     return wrote;
 };
 
-// The text without the note's block and the blank lines it stood between; the text itself when it holds none. Pure.
-const withoutProjectNote = (existing: string): string => {
-    const start = existing.indexOf(START);
-    const endAt = start === -1 ? -1 : existing.indexOf(END, start);
-    // A block whose end the owner deleted is left alone: what follows it is theirs.
-    if (endAt === -1) {
-        return existing;
-    }
-    const end = endAt + END.length;
-    const before = existing.slice(0, start).trimEnd();
-    const after = existing.slice(end).trimStart();
-    if (before === "") {
-        return after;
-    }
-    return after === "" ? `${before}\n` : `${before}\n\n${after}`;
-};
-
 // True when it wrote: a sandbox with no project folder whose AGENTS.md still carries the note (one that folders were
 // attached to) has the block taken out; every other file, a missing one included, is left alone.
 export const dropProjectNote = async (workspaceRoot: string): Promise<boolean> => {
     let wrote = false;
     await textFile(join(workspaceRoot, MEMORY_FILE)).update((existing) => {
-        const next = withoutProjectNote(existing);
+        const next = withoutFenced(existing, PROJECT_NOTE_FENCE);
         wrote = next !== existing;
         return wrote ? next : undefined;
     });

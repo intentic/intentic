@@ -12,7 +12,7 @@ OS_VIEW_SIZE      its screen, 1600x900 unless told; OS_VIEW_MEMORY its memory in
 Its screen is QEMU's window, which fills an X display of its own; the computer's intentic-remoted finds that display by
 QEMU's environment and streams it to the editor as the computer's screen. Its log is what the machine says at its console.
 """
-import base64, json, os, pathlib, re, shutil, signal, socket, struct, subprocess, sys, threading, time
+import base64, contextlib, json, os, pathlib, re, shutil, signal, socket, struct, subprocess, sys, threading, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "test"))
 import editor, person
@@ -73,7 +73,8 @@ def listen(vm):
     server.bind(str(asked))
     server.listen()
     while True:
-        with server.accept()[0] as caller, caller.makefile("rw") as line:
+        # Whoever asked may be gone by the time there is an answer; the next one is still to be heard.
+        with contextlib.suppress(OSError), server.accept()[0] as caller, caller.makefile("rw") as line:
             try:
                 what, *words = json.loads(line.readline())
                 answer = [0, SAID[what](vm, *words) or ""]

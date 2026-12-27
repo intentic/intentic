@@ -15,8 +15,7 @@ import { planSnapshot, type SnapshotStep, type StoredEntry } from "./snapshot-pl
  * place before the manifest that names it, and a manifest is written under `incoming/<id>/` and renamed into place whole,
  * so a snapshot that is listed has everything it names; copies no manifest names are what a crash left, and the first
  * read clears them. A snapshot goes manifest first, then the copies no other one names. The history volume, rather than
- * beside each root, since nothing the workspace syncs or exports sees it, and the home roots it takes are on the
- * container's own layer, which a recreate throws away.
+ * beside each root, since nothing the workspace syncs or exports sees it.
  * Snapshots taken before 2026-12-22 (version 1) hold their files in a tree of their own, `snapshots/<id>/tree/<root>/…`,
  * hard-linked from one to the next; they are read and restored as they are until retention lets them go, and the first
  * snapshot after them links each file it still needs into `objects/`. */
@@ -337,8 +336,8 @@ const putFileBack = async (from: string, to: string, entry: TreeEntry): Promise<
     await rename(temporary, to);
 };
 
-const putBack = async (store: string, id: string, spec: AppStateRootSpec, entry: StoredEntry): Promise<void> => {
-    const to = join(spec.path, entry.path);
+// Puts one entry at `to` as it was recorded, a file's bytes read from `from`.
+export const putEntry = async (from: string, to: string, entry: TreeEntry): Promise<void> => {
     if (entry.kind === "dir") {
         // Recursive, so a folder already standing (one only `settle` changes) is no error.
         await mkdir(to, { recursive: true });
@@ -348,9 +347,12 @@ const putBack = async (store: string, id: string, spec: AppStateRootSpec, entry:
         await symlink(entry.target ?? "", to);
         await settleAttributes(to, entry);
     } else {
-        await putFileBack(copyOf(store, id, entry), to, entry);
+        await putFileBack(from, to, entry);
     }
 };
+
+const putBack = (store: string, id: string, spec: AppStateRootSpec, entry: StoredEntry): Promise<void> =>
+    putEntry(entry.kind === "file" ? copyOf(store, id, entry) : "", join(spec.path, entry.path), entry);
 
 // Makes each root what the snapshot holds. The caller has made sure no app holds it open.
 export const applyRestore = async (store: string, id: string, restores: readonly RootRestore[]): Promise<void> => {

@@ -93,6 +93,7 @@
                 "product-usage",
                 "settings",
                 "portability",
+                "copies",
                 "migrations",
                 "history",
                 "retention",

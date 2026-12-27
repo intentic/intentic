@@ -366,6 +366,8 @@ export const IntenticOsScreenSandboxSchema = z.object({
     controllers: z.boolean().optional(),
     kvm: z.boolean().optional(),
     socket: z.boolean(),
+    /** The one this computer came with (ic's os/own_sandbox.rs); an ic from before 2026-12-27 says it of none. */
+    own: z.boolean().optional(),
     gpuMemory: z.array(IntenticOsSandboxGpuMemorySchema).nullable().optional(),
 });
 export type IntenticOsScreenSandbox = z.infer<typeof IntenticOsScreenSandboxSchema>;

@@ -138,6 +138,76 @@ pub async fn keep(to: &View, cookies: Vec<Cookie>) -> Result<usize, String> {
     Ok(cookies.iter().filter(is_there).count())
 }
 
+/* THE APP'S OWN SIGN-IN (account.rs), which it calls the platform with. */
+
+/// What the page is signed in by, for the layers under the browser.
+#[cfg(target_os = "linux")]
+pub struct Kept(pub View);
+
+#[cfg(target_os = "linux")]
+impl crate::seams::Jar for Kept {
+    fn held(&self, url: Url) -> crate::seams::Later<Result<Vec<Told>, String>> {
+        let page = self.0.clone();
+        Box::pin(async move {
+            let its = of(&page, &url).await?;
+            Ok(its.into_iter().map(Cookie::told).collect())
+        })
+    }
+
+    fn change(&self, kept: Vec<Told>, gone: Vec<Told>) -> crate::seams::Later<()> {
+        let page = self.0.clone();
+        Box::pin(async move {
+            let View::Engine(sheet) = &page else {
+                return;
+            };
+            for cookie in gone.iter().filter_map(Cookie::from_told) {
+                let _ = engine::forget(sheet, &cookie).await;
+            }
+            let kept: Vec<Cookie> = kept.iter().filter_map(Cookie::from_told).collect();
+            engine::keep(sheet, &kept).await;
+        })
+    }
+}
+
+/// A cookie as the layers under the browser say it.
+#[cfg(target_os = "linux")]
+type Told = tauri::webview::cookie::Cookie<'static>;
+
+#[cfg(target_os = "linux")]
+impl Cookie {
+    /// Pure.
+    fn told(self) -> Told {
+        Told::build((self.name, self.value))
+            .domain(self.domain)
+            .path(self.path)
+            .build()
+    }
+
+    /// One the platform's answer wrote, which names its host or, for its subdomains too, a domain with a dot before it
+    /// (account.rs `cookie_change`). Pure.
+    fn from_told(told: &Told) -> Option<Cookie> {
+        use tauri::webview::cookie::SameSite as Sites;
+        let ends = told.expires_datetime().map(|at| at.unix_timestamp());
+        let lasts = told.max_age().map(|age| age.whole_seconds());
+        Some(Cookie {
+            name: told.name().into(),
+            value: told.value().into(),
+            domain: told.domain()?.into(),
+            path: told.path().unwrap_or("/").into(),
+            http_only: told.http_only().unwrap_or_default(),
+            secure: told.secure().unwrap_or_default(),
+            same_site: match told.same_site() {
+                Some(Sites::Strict) => SameSite::Strict,
+                Some(Sites::None) => SameSite::None,
+                _ => SameSite::Lax,
+            },
+            expires: lasts
+                .map(|lasts| crate::processes::now_ms() as i64 / 1000 + lasts)
+                .or(ends),
+        })
+    }
+}
+
 /// All a site keeps but its cookies' keys: `all` would take the keys of every other site along, and so sign the person out
 /// there.
 #[cfg(target_os = "linux")]
@@ -538,6 +608,29 @@ mod tests {
             same_site: SameSite::Lax,
             expires: None,
         }
+    }
+
+    /// Never by `assert_eq!`: a cookie has no way to be printed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_apps_own_sign_in_goes_to_the_platform_and_comes_back_renewed_as_it_was() {
+        let kept = cookie("api.app.test", "/", true);
+        let told = kept.clone().told();
+        assert_eq!((told.name(), told.value()), ("sid", "a value"));
+        let renewed = "sid=new; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=60";
+        let mut renewed = Told::parse(renewed).unwrap();
+        renewed.set_domain("api.app.test");
+        let back = Cookie::from_told(&renewed).unwrap();
+        let ends = back.expires.unwrap() - crate::processes::now_ms() as i64 / 1000;
+        assert!((55..=61).contains(&ends));
+        let was = Cookie {
+            value: "new".into(),
+            expires: back.expires,
+            ..kept
+        };
+        assert!(back == was);
+        // One of no site is not to be kept anywhere.
+        assert!(Cookie::from_told(&Told::new("sid", "new")).is_none());
     }
 
     #[test]

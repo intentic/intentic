@@ -127,9 +127,9 @@ test "the owner wins key by key over the shipped defaults" {
     assert policy == Policy { isolation: .Vm, pair_on_lan: false, updates: .Stage }
     let second = merged([
         ("defaults", ic.fake.json(r#"{"isolation": "vm"}"#)),
-        ("owner", ic.fake.json(r#"{"isolation": "container", "updates": "off"}"#)),
+        ("owner", ic.fake.json(r#"{"isolation": "container", "updates": "off", "ownSandbox": false}"#)),
     ], mut said)
-    assert second == Policy { isolation: .Container, updates: .Off }
+    assert second == Policy { isolation: .Container, updates: .Off, own_sandbox: false }
     assert said.is_empty()
 }
 
@@ -137,12 +137,13 @@ test "a value nobody knows is said and an unknown isolation is auto" {
     let said: Vec<str> = []
     let policy = merged([
         ("defaults", ic.fake.json(r#"{"isolation": "container"}"#)),
-        ("/etc/intentic/os.json", ic.fake.json(r#"{"isolation": "microvm", "pairOnLan": "yes", "updates": "daily"}"#)),
+        ("/etc/intentic/os.json", ic.fake.json(r#"{"isolation": "microvm", "pairOnLan": "yes", "updates": "daily", "ownSandbox": "no"}"#)),
     ], mut said)
     assert policy == Policy {}
     assert said == [
         "/etc/intentic/os.json: isolation \"microvm\" is not one of auto, vm or container; using auto.",
         "/etc/intentic/os.json: pairOnLan \"yes\" is not true or false; kept false.",
+        "/etc/intentic/os.json: ownSandbox \"no\" is not true or false; kept true.",
         "/etc/intentic/os.json: updates \"daily\" is not stage or off; kept stage.",
     ]
     let none: Vec<str> = []

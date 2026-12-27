@@ -160,6 +160,8 @@ const RUNTIME_DOMAINS = [
     { domain: "environment", invalidates: [["environment"], ["environment-contents"]] },
     // An app installed, removed, started or stopped, or an install moving (native-apps): the Apps view's docks and Get apps.
     { domain: "apps", invalidates: [["native-apps"]] },
+    // What is being copied here from another sandbox (copies/): a plan read or measured, a job's items moving.
+    { domain: "copies", invalidates: [["copies"]] },
 
     // A conversation opened or wrote a note agents look up, or one nobody opened left (notes/): the count is the daemon's own,
     // on the history volume. A change to a note's file is the workspace watcher's to say.

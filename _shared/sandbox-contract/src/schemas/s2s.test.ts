@@ -106,6 +106,10 @@ describe("the s2s routes", () => {
                 `POST /s2s/inbox`,
                 `POST /s2s/session`,
                 `POST /s2s/call/{method}`,
+                // An offer's ticket opens them, to the one sandbox it names.
+                `POST /s2s/copy/session`,
+                `POST /s2s/copy/ask`,
+                `POST /s2s/copy/bytes`,
                 `POST /account/contact-bootstrap`,
                 // A player sends no header, so its ticket is the credential: one file, for whoever the message is shown to.
                 `GET /s2s/media/{ticket}`,
@@ -139,8 +143,10 @@ describe("the s2s routes", () => {
         expect(servedRoute(RAW_ROUTE_LIST, SANDBOX_ROUTES, `POST`, `/s2s/contacts/c-1`)?.name).toBe(`contacts.change`);
     });
 
-    it("answer JSON on every hand-written one but those of a message's file, which answer bytes", () => {
+    it("answer JSON on every hand-written one but those of a copy and of a message's file, which answer bytes", () => {
         expect(s2sRoutes.map(([key]) => key).filter((key) => key in RAW_ROUTES && !(key in RAW_JSON_ROUTES))).toEqual([
+            `POST /s2s/copy/ask`,
+            `POST /s2s/copy/bytes`,
             `GET /s2s/messages/{id}/files/{name}`,
             `GET /s2s/messages/{id}/pictures/{name}`,
             `GET /s2s/media/{ticket}`,

@@ -79,6 +79,8 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     // A probe finding a card's status moved; also what a connection taken from the hub landing here moves (hub-reconcile.ts),
     // which the hub's own read shows.
     capabilities: [`capabilities.list`, `hub.state`],
+    // A plan's sizes coming in, a copy moving, somebody let in to copy from here (the `copies` domain).
+    copies: [`copies.state`],
     // The CI sweep's board, which the pipelines board, its rail badge and the CI trigger's delivery note all read.
     "ci-runs": [`ci.runs`],
     desktop: [`system.desktop`],

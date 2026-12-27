@@ -9,13 +9,17 @@ it(`lists every sandbox ic lists, by the app's name for it else its slug, in nam
     const rows = windowRowsOf(
         status(
             { slug: `work`, allowed: true, trusted: true, controllers: true, kvm: false, socket: true },
-            { slug: `lab`, allowed: false, trusted: false, controllers: false, kvm: true, socket: false },
+            { slug: `lab`, allowed: false, trusted: false, controllers: false, kvm: true, socket: false, own: true },
         ),
-        [{ slug: `work`, name: `Website` }, { slug: `lab`, name: `  ` }, { slug: `elsewhere`, name: `Not on this screen` }],
+        [
+            { slug: `work`, name: `Website` },
+            { slug: `lab`, name: `  ` },
+            { slug: `elsewhere`, name: `Not on this screen` },
+        ],
     );
     expect(rows).toEqual([
-        { slug: `lab`, name: `lab`, allowed: false, trusted: false, controllers: false, kvm: true },
-        { slug: `work`, name: `Website`, allowed: true, trusted: true, controllers: true, kvm: false },
+        { slug: `lab`, name: `lab`, allowed: false, trusted: false, controllers: false, kvm: true, own: true },
+        { slug: `work`, name: `Website`, allowed: true, trusted: true, controllers: true, kvm: false, own: false },
     ]);
 });
 

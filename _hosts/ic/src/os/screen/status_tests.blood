@@ -11,7 +11,7 @@ test "every sandbox is listed with whether it may draw is trusted its devices an
     provide { std.sys.Host } {
         let seen = [a_seen("work", true), a_seen("lab", true), a_seen("held", false)]
         let devices = ic.os.devices.Grants { controllers: slugs(["work"]), kvm: slugs(["lab"]) }
-        let value = body(.None, rows(seen, let_draw(["work"], ["work"], ["lab"]), devices, { _ => true }))
+        let value = body(.None, rows(seen, let_draw(["work"], ["work"], ["lab"]), devices, .None, { _ => true }))
         assert examples().contains(value)
         assert body(.Some(NOT_RUNNING), [])
             == ic.fake.json("{\"available\": false, \"reason\": \"$NOT_RUNNING\", \"sandboxes\": []}")
@@ -22,7 +22,7 @@ test "the status carries the screens graphics memory and each drawing sandboxs c
     provide { std.sys.Host } {
         let seen = [a_seen("work", true), a_seen("lab", true), a_seen("held", false)]
         let devices = ic.os.devices.Grants { controllers: slugs(["work"]), kvm: slugs(["lab"]) }
-        let listed = rows(seen, let_draw(["work"], ["work"], ["lab"]), devices, { _ => true })
+        let listed = rows(seen, let_draw(["work"], ["work"], ["lab"]), devices, .Some("held"), { _ => true })
         let memory = ic.os.devices.gpu_memory.Report {
             memory: ic.fake.json(
                 "{\"available\": true, \"reason\": null, \"regions\": [{\"region\": \"$REGION\", \"capacity\": ${8u64 << 30}, \"reserve\": ${1u64 << 30}, \"used\": 402653184}]}",
@@ -42,7 +42,7 @@ test "the status carries the screens graphics memory and each drawing sandboxs c
             ),
         }
         let none = ic.os.devices.Grants {}
-        let row = rows([a_seen("work", true)], let_draw(["work"], [], []), none, { _ => true })
+        let row = rows([a_seen("work", true)], let_draw(["work"], [], []), none, .None, { _ => true })
         let bare = with_gpu_memory(body(.None, row), nothing)
         assert examples().contains(bare)
         assert memory_lines(bare) == [ic.os.devices.gpu_memory.NO_REGION.clone()]

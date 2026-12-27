@@ -1,0 +1,58 @@
+/// Which computer this is: the same after every install, and no other's. A sandbox or a device made for it is found again
+/// by it, and it says nothing about the machine but that.
+namespace base
+
+/// A network card of the machine's own.
+pub struct Card { pub radio: bool, pub address: str }
+
+pub fn computer_id() -> str needs { Kernel } {
+    let maker = ""
+    for file in ["product_uuid", "product_serial", "board_serial"] { maker = "$maker${maker_said(file)}" }
+    let cards: Vec<Card> = []
+    for name in list_dir("/sys/class/net") {
+        let at = "/sys/class/net/$name"
+        // One without a device is made up, a container's end say, and one on USB is not this machine's to keep.
+        if !exists("$at/device") || (read_link(at) ?? "/usb").contains("/usb") { continue }
+        cards.push(Card { radio: exists("$at/phy80211"), address: read_text("$at/address") ?? "" })
+    }
+    hex(std.crypto.sha256(std.bytes.of_str(told_apart_by(maker, cards, read_text("/etc/machine-id") ?? ""))))
+}
+
+/// What its maker wrote into it, and the network chips on its board. A radio counts only without a cable's chip, since it may
+/// still be waking up, and a number of this install's only where there is neither. Each ends its own line, as the kernel says
+/// it: computers are known by this already.
+pub fn told_apart_by(maker: str, cards: Vec<Card>, install: str) -> str {
+    for radio in [false, true] {
+        let found = [c.address.clone() for c in cards if c.radio == radio && c.address.trim() != ""]
+        if found.len() == 0 { continue }
+        found.sort()
+        return "$maker${std.text.join(found, "")}"
+    }
+    "$maker$install"
+}
+
+pub fn computer_model() -> str needs { Kernel } { model_name(maker_said("sys_vendor"), maker_said("product_name"), maker_said("product_version")) }
+
+fn maker_said(file: str) -> str needs { Kernel } { read_text("/sys/class/dmi/id/$file") ?? "" }
+
+/// What is there where a maker filled in nothing, and what a virtual machine says of itself.
+const NO_MODEL: [str; 10] = ["o.e.m", "oem", "product name", "system version", "default", "not applicable", "not specified", "invalid", "none", "standard pc"]
+
+/// A machine's name as it stands on its lid, of at most 40 plain characters, or empty where its maker gave none. Lenovo
+/// writes an order number where the others have the name, and the name beside it.
+pub fn model_name(vendor: str, name: str, version: str) -> str {
+    let plain = std.bytes.Bytes.with_capacity(name.len() + version.len())
+    let gap = false
+    for b in std.bytes.of_str(if vendor.trim().lower() == "lenovo" { version } else { name }) {
+        if !std.text.is_ascii_alnum(b) && b != '.' && b != '_' && b != '-' { gap = true; continue }
+        if gap && plain.len() > 0 { plain.push_byte(' ') }
+        gap = false
+        plain.push_byte(b)
+    }
+    let model = plain.to_str() ?? ""
+    if model.len() > 40 { model = model[0..40].trim().clone() }
+    let low = model.lower()
+    for word in NO_MODEL { if low.contains(word) { return "" } }
+    // Letters and digits: `1.0` or `-` names nothing.
+    if std.bytes.of_str(model).any({ b => std.text.is_ascii_alnum(b) && !std.text.is_ascii_digit(b) }) { model } else { "" }
+}

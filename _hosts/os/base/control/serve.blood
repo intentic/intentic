@@ -112,6 +112,7 @@ priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
         }
         .Eject { device } => done(eject(device))
         .Attest { nonce } => match prove(nonce) { .Ok(proof) => Reply.Attested(proof), .Err(why) => Reply.Refused { why } }
+        .Computer => Reply.Computer { id: computer_id(), model: computer_model() }
         .Wifi { scan } => Reply.Wifi(wifi(scan))
         .JoinWifi { ssid, password } => join_wifi(ssid, password)
         .ForgetWifi { ssid } => done(forget_wifi(ssid))

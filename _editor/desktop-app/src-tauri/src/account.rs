@@ -1,4 +1,5 @@
 //! Proxy only ROUTES-allowlisted account calls using the shared webview profile's HttpOnly platform cookie; never expose it to the page.
+//! On Intentic OS the browser's engine draws the editor and holds that cookie ([`Store`]).
 //! Send requests natively and apply response cookies so renewal/sign-out also affects the workspace; local-origin pages cannot call directly.
 //! Account deletion goes through the workspace to revoke daemon access. Internal platform_post calls use fixed paths, never page-supplied ones.
 
@@ -217,10 +218,34 @@ fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
+/// Where the app's own pages keep the session: the profile its webviews share, or the browser's engine, where that draws
+/// them (Intentic OS) and no webview is signed in.
+enum Store {
+    Webview(Box<Webview>),
+    Engine(Box<dyn crate::seams::Jar>),
+}
+
+/// `window` is any whose webview holds the session, which the engine needs none for.
+fn store(app: &AppHandle, window: Option<&Webview>) -> Result<Store, String> {
+    if let Some(jar) = crate::seams::browser().jar(app) {
+        return Ok(Store::Engine(jar));
+    }
+    let window = window.cloned().map(Box::new).map(Store::Webview);
+    window.ok_or_else(|| "no window of the app's is up to read the session from".to_string())
+}
+
+/// Whether there is a session to look for, a page of the app's having come up.
+pub(crate) fn can_ask(app: &AppHandle) -> bool {
+    store(app, crate::folder_setup::any_window(app).as_ref()).is_ok()
+}
+
 /// The store's cookies for the platform. Off the async runtime's threads: the webview answers on the main thread,
 /// and on Windows a cookie read from anywhere that holds that thread never returns (wry#583).
-async fn cookies_for(window: &Webview, url: url::Url) -> Result<Vec<Cookie<'static>>, String> {
-    let window = window.clone();
+async fn cookies_for(store: &Store, url: url::Url) -> Result<Vec<Cookie<'static>>, String> {
+    let window = match store {
+        Store::Webview(window) => window.clone(),
+        Store::Engine(jar) => return jar.held(url).await,
+    };
     tauri::async_runtime::spawn_blocking(move || window.cookies_for_url(url))
         .await
         .map_err(|error| format!("the session could not be read: {error}"))?
@@ -229,11 +254,23 @@ async fn cookies_for(window: &Webview, url: url::Url) -> Result<Vec<Cookie<'stat
 
 /// Writes or deletes each cookie in the store, as the webview would have on receiving the answer itself. A cookie the
 /// store refuses costs only the session's roll, which the workspace's own next call makes, so it is logged and passed.
-async fn apply(window: &Webview, changes: Vec<CookieChange>) {
+async fn apply(store: &Store, changes: Vec<CookieChange>) {
     if changes.is_empty() {
         return;
     }
-    let window = window.clone();
+    let window = match store {
+        Store::Webview(window) => window.clone(),
+        Store::Engine(jar) => {
+            let (mut kept, mut gone) = (Vec::new(), Vec::new());
+            for change in changes {
+                match change {
+                    CookieChange::Write(cookie) => kept.push(cookie),
+                    CookieChange::Delete(cookie) => gone.push(cookie),
+                }
+            }
+            return jar.change(kept, gone).await;
+        }
+    };
     let applied = tauri::async_runtime::spawn_blocking(move || {
         for change in changes {
             let result = match change {
@@ -343,7 +380,9 @@ async fn send(
 /// After a sign-out the platform has agreed to: no session in the store whatever the answer's cookies said (every
 /// account's, the other accounts' `_multi-` cookies among them), and the rest as [`account_switched`].
 async fn signed_off(app: &AppHandle, window: &Webview, held: Vec<Cookie<'static>>) {
-    apply(window, signed_off_cookies(held)).await;
+    if let Ok(store) = store(app, Some(window)) {
+        apply(&store, signed_off_cookies(held)).await;
+    }
     account_switched(app);
 }
 
@@ -378,7 +417,7 @@ fn account_switched(app: &AppHandle) {
 /// meant for, already checked.
 async fn with_session(
     app: &AppHandle,
-    window: &Webview,
+    window: Option<&Webview>,
     method: Method,
     path: &str,
     body: Option<String>,
@@ -391,7 +430,8 @@ async fn with_session(
     let base = url::Url::parse(&platform)
         .map_err(|error| format!("the platform's address is not one: {platform} ({error})"))?;
     let host = base.host_str().unwrap_or_default().to_ascii_lowercase();
-    let held = cookies_for(window, base).await?;
+    let store = store(app, window)?;
+    let held = cookies_for(&store, base).await?;
     let Some(cookie) = cookie_header(&held) else {
         return Ok(None);
     };
@@ -409,7 +449,7 @@ async fn with_session(
         .iter()
         .filter_map(|header| cookie_change(header, &host, now))
         .collect();
-    apply(window, changes).await;
+    apply(&store, changes).await;
     Ok(Some((sent.answer, held)))
 }
 
@@ -424,8 +464,15 @@ pub async fn account_relay(
     // A local window asking who is signed in is the app finding out too, so the folder's dialog and its setup never
     // say otherwise than the account at the window's foot.
     let asks_session = path == GET_SESSION;
-    let Some((answer, held)) =
-        with_session(&app, &window, method, &path, ask.body, account.as_deref()).await?
+    let Some((answer, held)) = with_session(
+        &app,
+        Some(&window),
+        method,
+        &path,
+        ask.body,
+        account.as_deref(),
+    )
+    .await?
     else {
         if asks_session {
             take_session(&app, &Session::Nobody);
@@ -469,15 +516,15 @@ fn answered(status: u16, text: &str) -> Answered {
 
 /// A call the app makes for itself (folder_setup.rs), with the session the workspace signed in with: `path` is the app's own,
 /// written where it is called, never one a page names, so it is not held to [`ROUTES`].
-pub async fn platform_post(
+pub async fn platform_post<'a>(
     app: &AppHandle,
-    window: &Webview,
+    window: impl Into<Option<&'a Webview>>,
     path: &str,
     body: &serde_json::Value,
 ) -> Result<Answered, String> {
     let sent = with_session(
         app,
-        window,
+        window.into(),
         Method::Post,
         path,
         Some(body.to_string()),
@@ -491,12 +538,12 @@ pub async fn platform_post(
 }
 
 /// A GET the app makes for itself, with the workspace session (Repair's turn uses POST; this checks sign-in).
-pub async fn platform_get(
+pub async fn platform_get<'a>(
     app: &AppHandle,
-    window: &Webview,
+    window: impl Into<Option<&'a Webview>>,
     path: &str,
 ) -> Result<Answered, String> {
-    let sent = with_session(app, window, Method::Get, path, None, None).await?;
+    let sent = with_session(app, window.into(), Method::Get, path, None, None).await?;
     Ok(match sent {
         None => Answered::SignedOut,
         Some((answer, _)) => answered(answer.status, &answer.body),
@@ -597,13 +644,15 @@ pub fn take_session(app: &AppHandle, session: &Session) {
     let _ = tauri::Emitter::emit(app, "desktop://roster", &after);
     crate::local::holders_changed(app);
     crate::folder_setup::account_changed();
+    crate::own_sandbox::account_known(app);
 }
 
 /// Who is signed in, asked of the platform now with the session the store holds, and taken as the app's answer. No
 /// session in the store is nobody, as the platform would say it; the platform out of reach is unknown and changes
 /// nothing.
-pub async fn learn_account(app: &AppHandle, window: &Webview) -> Session {
-    let session = match with_session(app, window, Method::Get, GET_SESSION, None, None).await {
+pub async fn learn_account<'a>(app: &AppHandle, window: impl Into<Option<&'a Webview>>) -> Session {
+    let asked = with_session(app, window.into(), Method::Get, GET_SESSION, None, None).await;
+    let session = match asked {
         Ok(None) => Session::Nobody,
         Ok(Some((answer, _))) => session_of(answer.status, &answer.body),
         Err(error) => {

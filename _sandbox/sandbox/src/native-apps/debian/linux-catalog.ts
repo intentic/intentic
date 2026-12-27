@@ -32,8 +32,6 @@ export interface SandboxApp {
     readonly args?: readonly string[];
     // Refuses to run as root, which everything here is: started as an ordinary user instead (AS_USER).
     readonly asUser?: true;
-    // Folders under the home folder it keeps its user in, sign-in included, kept across rebuilds (homes.ts).
-    readonly keeps?: readonly string[];
     // 3D games that crawl on the CPU renderer this sandbox draws with: blocked here until a GPU is lent.
     readonly gpu?: true;
 }
@@ -73,7 +71,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
         desktop: ["discord"],
         vendor: "discord",
         args: [SMALL_SHM],
-        keeps: [".config/discord"],
     }),
     app("slack", "Slack", "Team messaging in channels, with calls and huddles", "chat", "Slack Technologies", "https://slack.com", { slug: "slack", color: "#4A154B" }, ALL, {
         flatpak: "com.slack.Slack",
@@ -84,7 +81,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
         vendor: "slack-desktop",
         args: [SMALL_SHM],
         asUser: true,
-        keeps: [".config/Slack"],
     }),
     app("zoom", "Zoom", "Video meetings, webinars and team chat", "chat", "Zoom Communications", "https://zoom.us", { slug: "zoom", color: "#0B5CFF" }, ALL, {
         flatpak: "us.zoom.Zoom",
@@ -93,7 +89,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
     }, {
         desktop: ["Zoom"],
         vendor: "zoom",
-        keeps: [".zoom"],
     }),
     app("telegram", "Telegram", "Fast cloud messaging with groups and channels", "chat", "Telegram FZ-LLC", "https://desktop.telegram.org", { slug: "telegram", color: "#26A5E4" }, ALL, {
         flatpak: "org.telegram.desktop",
@@ -108,7 +103,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
         desktop: ["signal-desktop"],
         vendor: "signal-desktop",
         args: [SMALL_SHM],
-        keeps: [".config/Signal"],
     }),
     app("element", "Element", "Secure chat and calls on the Matrix network", "chat", "Element", "https://element.io", { slug: "element", color: "#0DBD8B" }, ALL, {
         flatpak: "im.riot.Riot",
@@ -120,14 +114,13 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
         // This sandbox has no keyring, which Element otherwise asks about before it opens.
         args: [SMALL_SHM, "--storage-mode=allow-plaintext"],
         asUser: true,
-        keeps: [".config/Element"],
     }),
     app("thunderbird", "Thunderbird", "Email, calendars and contacts", "chat", "MZLA Technologies", "https://www.thunderbird.net", { slug: "thunderbird", color: "#0A84FF" }, ALL, {
         debian: "thunderbird",
         flatpak: "org.mozilla.Thunderbird",
         winget: "Mozilla.Thunderbird",
         brew: "thunderbird",
-    }, { desktop: ["thunderbird"], keeps: [".thunderbird"] }),
+    }, { desktop: ["thunderbird"] }),
     app("mumble", "Mumble", "Low-latency voice chat for groups and gaming", "chat", "The Mumble project", "https://www.mumble.info", { slug: "mumble", color: "#000000" }, ALL, {
         debian: "mumble",
         flatpak: "info.mumble.Mumble",
@@ -149,7 +142,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
         desktop: ["onlyoffice-desktopeditors"],
         vendor: "onlyoffice-desktopeditors",
         asUser: true,
-        keeps: [".config/onlyoffice", ".local/share/onlyoffice"],
     }),
     app("obsidian", "Obsidian", "Notes in plain Markdown files, linked together", "office", "Dynalist Inc.", "https://obsidian.md", { slug: "obsidian", color: "#7C3AED" }, ALL, {
         flatpak: "md.obsidian.Obsidian",
@@ -159,7 +151,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
         desktop: ["md.obsidian.Obsidian", "obsidian"],
         vendor: "obsidian",
         args: [SMALL_SHM],
-        keeps: [".config/obsidian"],
     }),
     app("joplin", "Joplin", "Notes and to-dos that sync, with end-to-end encryption", "office", "Joplin", "https://joplinapp.org", { slug: "joplin", color: "#1071D3" }, ALL, {
         flatpak: "net.cozic.joplin_desktop",
@@ -168,7 +159,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
     }, {
         desktop: ["appimagekit-joplin"],
         vendor: "joplin",
-        keeps: [".config/Joplin", ".config/joplin-desktop"],
     }),
     app("calibre", "calibre", "E-book library, reader and converter", "office", "Kovid Goyal", "https://calibre-ebook.com", { color: "#6B4A2B" }, ALL, {
         debian: "calibre",
@@ -268,7 +258,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
         desktop: ["spotify"],
         vendor: "spotify-client",
         args: [SMALL_SHM],
-        keeps: [".config/spotify"],
     }),
     app("mpv", "mpv", "A small media player driven from the keyboard", "media", "The mpv project", "https://mpv.io", { slug: "mpv", color: "#691F69" }, ALL, {
         debian: "mpv",
@@ -281,7 +270,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
     }, {
         desktop: ["XnView"],
         vendor: "xnview",
-        keeps: [".config/xnviewmp"],
     }),
 
     // Tools
@@ -290,7 +278,7 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
         flatpak: "org.mozilla.firefox",
         winget: "Mozilla.Firefox",
         brew: "firefox",
-    }, { desktop: ["firefox-esr", "firefox"], keeps: [".mozilla"] }),
+    }, { desktop: ["firefox-esr", "firefox"] }),
     app("chromium", "Chromium", "The open-source browser Google Chrome is built on", "tools", "The Chromium Authors", "https://www.chromium.org", { color: "#1A73E8" }, ALL, {
         debian: "chromium",
         flatpak: "org.chromium.Chromium",
@@ -303,7 +291,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
         desktop: ["com.microsoft.VSCode", "code"],
         vendor: "code",
         args: ["--no-sandbox", "--user-data-dir=/root/.config/Code", SMALL_SHM],
-        keeps: [".config/Code", ".vscode"],
     }),
     app("vscodium", "VSCodium", "Visual Studio Code's open-source build, without telemetry", "tools", "VSCodium", "https://vscodium.com", { slug: "vscodium", color: "#2F80ED" }, ALL, {
         flatpak: "com.vscodium.codium",
@@ -313,7 +300,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
         desktop: ["com.visualstudio.CodeOSS", "codium"],
         vendor: "codium",
         args: ["--no-sandbox", "--user-data-dir=/root/.config/VSCodium", SMALL_SHM],
-        keeps: [".config/VSCodium", ".vscode-oss"],
     }),
     app("filezilla", "FileZilla", "FTP, FTPS and SFTP file transfers", "tools", "Tim Kosse", "https://filezilla-project.org", { slug: "filezilla", color: "#BF0000" }, ALL, {
         debian: "filezilla",
@@ -351,7 +337,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
     }, {
         desktop: ["dbeaver-ce"],
         vendor: "dbeaver-ce",
-        keeps: [".local/share/DBeaverData"],
     }),
     app("postman", "Postman", "Build, send and test HTTP API requests", "tools", "Postman", "https://www.postman.com", { slug: "postman", color: "#FF6C37" }, ALL, {
         flatpak: "com.getpostman.Postman",
@@ -366,7 +351,6 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
         desktop: ["bitwarden"],
         vendor: "bitwarden",
         args: [SMALL_SHM],
-        keeps: [".config/Bitwarden"],
     }),
 
     // Games

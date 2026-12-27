@@ -9,6 +9,7 @@ use crate::setup_link::WindowVerb;
 use crate::windows::prefs::Values;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use tauri::webview::cookie::Cookie;
 use tauri::{AppHandle, LogicalSize, Url, Webview, Window};
 
 static BROWSER: OnceLock<&'static dyn Browser> = OnceLock::new();
@@ -47,6 +48,17 @@ pub trait Page {
 
 /* INTENTIC BROWSER. */
 
+/// What is asked of a page's engine, on its way.
+pub type Later<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
+
+/// The cookies the browser's engine keeps for the app's own pages.
+pub trait Jar: Send + Sync {
+    /// Those a call to `url` is sent with.
+    fn held(&self, url: Url) -> Later<Result<Vec<Cookie<'static>>, String>>;
+    /// Writes `kept`, each in the place of one of its name, and forgets `gone`.
+    fn change(&self, kept: Vec<Cookie<'static>>, gone: Vec<Cookie<'static>>) -> Later<()>;
+}
+
 /// Intentic Browser, to the app it is part of. A page is named by its label, and every question about one that is none of
 /// the browser's is answered as its default is.
 pub trait Browser: Sync {
@@ -54,6 +66,10 @@ pub trait Browser: Sync {
 
     /// Somebody else is signed in to the app, or nobody is.
     fn account_changed(&self, _app: &AppHandle) {}
+    /// The sandbox this computer came with is being made for somebody who has no other (own_sandbox.rs).
+    fn own_sandbox_coming(&self, _app: &AppHandle) {}
+    /// It is there, for the person signed in.
+    fn own_sandbox_made(&self, _app: &AppHandle) {}
     /// How the person's sandboxes stand changed.
     fn sandboxes_changed(&self, _app: &AppHandle) {}
     /// Another of the frame's faces came up.
@@ -110,6 +126,10 @@ pub trait Browser: Sync {
     /// Every tab's page the editor draws.
     fn editors(&self, _app: &AppHandle) -> Vec<Box<dyn Page>> {
         Vec::new()
+    }
+    /// What those are signed in by, where its engine draws them and no webview of the app's is (account.rs).
+    fn jar(&self, _app: &AppHandle) -> Option<Box<dyn Jar>> {
+        None
     }
     /// The one of those that reads how the sandboxes stand while none is looked at, by its label.
     fn reader(&self, _app: &AppHandle) -> Option<String> {

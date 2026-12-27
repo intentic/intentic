@@ -366,6 +366,8 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         // Only the face the reader is looking at speaks for them.
         WindowVerb::Stay if crate::frame::shown() == Some(label) => crate::frame::stay(),
         WindowVerb::Stay => {}
+        // Answered before this is reached (`handle_link`).
+        WindowVerb::OwnAgain => crate::own_sandbox::pressed(app),
     }
 }
 

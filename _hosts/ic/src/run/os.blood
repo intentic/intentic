@@ -27,6 +27,11 @@ fn os(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
             .Idle { minutes } => ic.os.lock.idle(minutes)?,
         },
         .Trust { slug, off } => ic.os.policy.trust(slug, !off)?,
+        .OwnSandbox(own) => match own {
+            .Status { json } => ic.os.own_sandbox.status(json)?,
+            .Claim { slug, sandbox, account } => ic.os.own_sandbox.claim(slug, sandbox, account)?,
+            .Settle => ic.os.own_sandbox.settle()?,
+        },
         .Status { json } => ic.os.status.run(json)?,
         .Update { check, json, apply, scheduled, .. } =>
             ic.os.update.run(ic.os.update.Args { check, json, apply, scheduled })?,

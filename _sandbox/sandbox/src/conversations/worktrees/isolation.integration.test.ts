@@ -31,7 +31,8 @@ import {
     startAnchor,
 } from "./isolation.js";
 import { ensureFor, lazyWorkspace, sh } from "./siblings/lazy-workspace.testing.js";
-import { fstabOf, type MountEntry, type MountFacts, mountPointsOf, mountTable } from "./mount-table.js";
+import { fstabOf, type MountEntry } from "../../system/fstab.js";
+import { type MountFacts, mountPointsOf, mountTable } from "./mount-table.js";
 import { sessionsDir } from "../../sessions/session-store.js";
 
 // Pins the mount plan and path translation, not the real namespace (CAP_SYS_ADMIN is not guaranteed here); a wrong

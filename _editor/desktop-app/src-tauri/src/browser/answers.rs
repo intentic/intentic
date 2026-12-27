@@ -24,6 +24,14 @@ impl crate::seams::Browser for Answers {
         editor::retell(app);
     }
 
+    fn own_sandbox_coming(&self, app: &AppHandle) {
+        pinned::own_coming(app);
+    }
+
+    fn own_sandbox_made(&self, app: &AppHandle) {
+        pinned::own_made(app);
+    }
+
     fn faces_changed(&self, app: &AppHandle) {
         super::faces_changed(app);
     }
@@ -90,6 +98,13 @@ impl crate::seams::Browser for Answers {
 
     fn editors(&self, app: &AppHandle) -> Vec<Box<dyn Page>> {
         editor::pages_up(app).into_iter().map(a_page).collect()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn jar(&self, app: &AppHandle) -> Option<Box<dyn crate::seams::Jar>> {
+        let mut pages = editor::pages_up(app).into_iter();
+        let drawn = pages.find(|page| matches!(page, View::Engine(_)))?;
+        Some(Box::new(super::cookies::Kept(drawn)))
     }
 
     fn reader(&self, app: &AppHandle) -> Option<String> {

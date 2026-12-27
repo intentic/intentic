@@ -11,6 +11,12 @@
 /// The script prints a mark before each step. If it stops midway, the last mark says exactly how far it got: the layers
 /// before it are in place whole, the one it names partly. The marker the daemon reads is written last, so a sandbox whose
 /// apply did not finish keeps saying it runs the build it ran before.
+///
+/// PROGRAMS INSTALLED IN THE CONTAINER SINCE IT WAS MADE (2026-12-27). A layer that installed packages carries the whole of
+/// dpkg's list as the build had it, and put in place as it is, it forgot every package installed here by hand: the program
+/// still opened and could no longer be updated or removed. So the switch-over holds dpkg's own locks, waiting for an install
+/// under way, and afterwards gives the list back the packages it lost whose files are still here. Both are perl, which every
+/// Debian has; a container without it, or without dpkg, is switched over as before.
 namespace ic.sandbox.live_apply.commit
 
 /// The prefix of every progress line the script prints.
@@ -81,6 +87,13 @@ fn delete_lines(delete: ic.sandbox.live_apply.whiteout.Delete, protected: ic.san
 const DIRS_OVER_FILES: str = r#"find . -mindepth 1 -type d -exec sh -c 'for p; do t="/${p#./}"; if [ -L "$t" ] || { [ -e "$t" ] && [ ! -d "$t" ]; }; then rm -f -- "$t"; fi; done' sh {} +"#
 const FILES_OVER_DIRS: str = r#"find . -mindepth 1 ! -type d -exec sh -c 'for p; do t="/${p#./}"; if [ -d "$t" ] && [ ! -L "$t" ]; then rm -rf --one-file-system -- "$t"; fi; done' sh {} +"#
 
+/// Holds dpkg's two locks, taken as dpkg takes them, until nothing has the fifo it is given open any more: the shell that
+/// opens it waits until they are held. Ten minutes in, it goes on without.
+const HOLD_PACKAGES: str = r#"my $until = time + 600; my $whole = pack("s s x4 q q i x4", 1, 0, 0, 0, 0); my @held; for my $at ("/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock") { open(my $f, ">>", $at) or next; push @held, $f; select(undef, undef, undef, 0.2) until fcntl($f, 6, $whole) or time > $until; } open(my $go, "<", $ARGV[0]) or exit 1; <$go>;"#
+
+/// Gives dpkg's list back the packages of the list before (the first argument) that it lost and that are still installed.
+const KEEP_PACKAGES: str = r#"my ($was, $dir) = @ARGV; $/ = ""; my $named = sub { my ($p) = $_[0] =~ /^Package: *(\S+)/m; my ($a) = $_[0] =~ /^Architecture: *(\S+)/m; ($p // "", $a // "") }; open(my $new, "<", "$dir/status") or exit 0; my @new = <$new>; my %has = map { join(":", $named->($_)) => 1 } @new; open(my $old, "<", $was) or exit 0; my @kept = grep { my ($p, $a) = $named->($_); $p ne "" && !$has{"$p:$a"} && (-e "$dir/info/$p.list" || -e "$dir/info/$p:$a.list") } <$old>; exit 0 unless @kept; my $tmp = "$dir/status.intentic"; open(my $out, ">", $tmp) or die; print $out map { s/\n*\z/\n\n/r } @new, @kept; close($out) or die; chmod 0644, $tmp; rename($tmp, "$dir/status") or die;"#
+
 /// The whole switch-over: `stage` the staging directory (layer `n` unpacked in `<stage>/<n>`, from 1), `layers` each
 /// layer's deletions in its own order, `marker` the JSON the daemon reads, written last.
 pub fn commit_script(
@@ -91,18 +104,30 @@ pub fn commit_script(
 ) -> str {
     let total = layers.len()
     let script = "set -eu\n"
+    let go = sq("$stage/go")
+    let before = sq("$stage/packages")
+    say(mut script, "if command -v perl >/dev/null 2>&1 && [ -f /var/lib/dpkg/status ]; then")
+    say(mut script, "echo ${sq("$MARK waiting for installs under way")}")
+    say(mut script, "mkfifo $go")
+    say(mut script, "{ perl -e ${sq(HOLD_PACKAGES)} $go || cat $go; } </dev/null >/dev/null 2>&1 &")
+    say(mut script, "exec 9> $go")
+    say(mut script, "cp /var/lib/dpkg/status $before")
+    say(mut script, "fi")
     for i in 0..total {
         let n = i + 1
         say(mut script, "echo ${sq("$MARK layer $n/$total: removing ${layers[i].len()} paths")}")
         for delete in layers[i] { say(mut script, delete_lines(delete, protected)) }
         let staged = "$stage/$n"
         say(mut script, "echo ${sq("$MARK layer $n/$total: placing files")}")
+        // The locks held are on the files that are here.
+        say(mut script, "rm -f -- ${sq("$staged/var/lib/dpkg/lock")} ${sq("$staged/var/lib/dpkg/lock-frontend")}")
         say(mut script, "(cd ${sq(staged)} && $DIRS_OVER_FILES)")
         say(mut script, "(cd ${sq(staged)} && $FILES_OVER_DIRS)")
         say(mut script, "cp -a -l --remove-destination -- ${sq("$staged/.")} /")
         say(mut script, "echo ${sq("$MARK layer $n/$total: in place")}")
     }
     let tmp = sq("$MARKER_PATH.tmp")
+    say(mut script, "if [ -f $before ]; then perl -e ${sq(KEEP_PACKAGES)} $before /var/lib/dpkg || :; fi")
     say(mut script, "rm -rf --one-file-system -- ${sq(stage)}")
     say(mut script, "mkdir -p ${sq(MARKER_DIR)}")
     say(mut script, "printf '%s\\n' ${sq(marker)} > $tmp")

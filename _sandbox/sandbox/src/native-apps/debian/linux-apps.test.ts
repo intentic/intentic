@@ -5,6 +5,7 @@ import type { AptRunner } from "./apt.js";
 import type { CatalogApp } from "./linux-catalog.js";
 import type { ReadApp } from "./installed.js";
 import { createLinuxApps, type LinuxApps } from "./linux-apps.js";
+import type { KeptInstall, KeptInstalls } from "./kept-installs.js";
 import type { LinuxAppsSystem } from "./linux-system.js";
 import type { OpenOptions } from "./open.js";
 import type { ProcessInfo } from "./system.js";
@@ -30,7 +31,7 @@ const CATALOG: readonly CatalogApp[] = [
     listing("notes", "Notes", "notes"),
     listing("chatty", "Chatty", undefined),
     // Its maker's own package, by a name the vendor table has.
-    listing("discord", "Discord", undefined, { desktop: ["discord"], vendor: "discord", args: ["--small"], keeps: [".config/discord"] }),
+    listing("discord", "Discord", undefined, { desktop: ["discord"], vendor: "discord", args: ["--small"] }),
 ];
 
 const entry = (id: string, name: string): ReadApp => ({
@@ -40,10 +41,27 @@ const entry = (id: string, name: string): ReadApp => ({
     icon: null,
 });
 
+// What is kept of the apps installed from a file, without the files.
+const keptInMemory = (kept: Map<string, KeptInstall>): KeptInstalls => {
+    const placed = new Set<string>();
+    return {
+        list: async () => kept,
+        fileOf: (id) => `/history/app-installs/${id}`,
+        keep: async (id, install) => {
+            kept.set(id, { ...install, keptAt: "2026-12-27T00:00:00.000Z" });
+            placed.add(id);
+        },
+        forget: async (ids) => ids.forEach((id) => kept.delete(id)),
+        placedHere: async () => placed,
+        place: async (id) => void placed.add(id),
+    };
+};
+
 // A sandbox in memory: dpkg's packages, the entries they put down, and every apt call made.
 const fakeSystem = (extra: Partial<LinuxAppsSystem> = {}) => {
     const installed = new Map<string, string>([["xterm", "XTerm"]]);
     const declared = new Set<string>();
+    const kept = new Map<string, KeptInstall>();
     const calls: string[] = [];
     const agents: ExtensionProblem[] = [];
     const start: FixStarter = async (failure) => {
@@ -77,9 +95,6 @@ const fakeSystem = (extra: Partial<LinuxAppsSystem> = {}) => {
             onProgress(5, 10);
         },
         arch: "amd64",
-        keepFolders: async (folders) => {
-            calls.push(...folders.map((folder) => `keep ${folder}`));
-        },
         publish: () => {
             published += 1;
         },
@@ -88,6 +103,8 @@ const fakeSystem = (extra: Partial<LinuxAppsSystem> = {}) => {
         packages: async (names) => new Map(names.filter((name) => installed.has(name)).map((name) => [name, { version: "1.0", sizeBytes: 1000 }])),
         debField: async (file) => (file.endsWith(".deb") ? "fromfile" : undefined),
         sinceBirth: async () => new Set(),
+        newer: async () => false,
+        kept: keptInMemory(kept),
         processes: async () => [],
         resolveProgram: async (command) => command,
         listsRead: async () => false,
@@ -119,7 +136,7 @@ const fakeSystem = (extra: Partial<LinuxAppsSystem> = {}) => {
         onWindows: () => () => undefined,
         ...extra,
     };
-    return { system, installed, declared, calls, agents, start, opened, onScreen, published: () => published };
+    return { system, installed, declared, kept, calls, agents, start, opened, onScreen, published: () => published };
 };
 
 const refusal = async (work: Promise<unknown>): Promise<string> => {
@@ -193,7 +210,6 @@ describe("createLinuxApps", () => {
         ]);
         expect([...fake.declared]).toEqual(["discord"]);
         await source.open({ key: "debian:discord" });
-        expect(fake.calls.at(-1)).toBe("keep .config/discord");
         expect(fake.opened[0]?.argv).toEqual(["/usr/bin/discord", "--small"]);
     });
 
@@ -217,7 +233,7 @@ describe("createLinuxApps", () => {
         );
     });
 
-    test("installs a .deb from the workspace without declaring it, and refuses other files", async () => {
+    test("keeps a .deb from the workspace rather than declaring it, until the app is removed, and refuses other files", async () => {
         const fake = fakeSystem();
         const source = apps(fake);
         const job = await source.installFile({ place: "sandbox", path: "uploads/thing.deb" });
@@ -226,10 +242,34 @@ describe("createLinuxApps", () => {
         expect(fake.declared.size).toBe(0);
         expect((await source.state(SANDBOX)).jobs.find((each) => each.id === job.id)).toMatchObject({
             phase: "done",
-            detail: "Installed from a file: a rebuild of this sandbox leaves it out",
+            detail: "Kept with this sandbox: an update brings it back",
         });
+        expect(fake.kept.get("fromfile")).toMatchObject({ key: "debian:fromfile", how: { kind: "deb", package: "fromfile", version: "1.0" } });
+        expect((await source.state(SANDBOX)).installed.find((app) => app.key === "debian:fromfile")).toMatchObject({ removable: true });
+        await source.remove({ key: "debian:fromfile" });
+        await source.idle();
+        expect(fake.kept.size).toBe(0);
+        expect(fake.installed.has("fromfile")).toBe(false);
         expect(await refusal(source.installFile({ place: "sandbox", path: "missing.deb" }))).toBe("unknown: There is no file at missing.deb in the workspace.");
         expect(await refusal(source.installFile({ place: "sandbox", path: "notes.txt" }))).toStartWith("invalid:");
+    });
+
+    test("a .deb of a package its maker or Debian has is declared by its name, and kept only when that fails", async () => {
+        const fake = fakeSystem({ debField: async (file) => file.split("/").at(-1)?.replace(".deb", "") });
+        const source = apps(fake);
+        for (const name of ["discord", "notes"]) {
+            fake.installed.set(name, name);
+            await source.installFile({ place: "sandbox", path: `uploads/${name}.deb` });
+        }
+        await source.idle();
+        expect(fake.calls.filter((call) => call.startsWith("download"))).toEqual([]);
+        expect([...fake.declared]).toEqual(["discord", "notes"]);
+        expect(fake.kept.size).toBe(0);
+
+        const refusing = createLinuxApps({ ...fake.system, declarations: { ...fake.system.declarations, declare: async () => "steps for it wait already" } }, CATALOG);
+        await refusing.installFile({ place: "sandbox", path: "uploads/discord.deb" });
+        await refusing.idle();
+        expect([...fake.kept.keys()]).toEqual(["discord"]);
     });
 
     test("opens on the desktop, answering its window, or on the owner's screen when asked or while it draws there", async () => {
@@ -322,5 +362,17 @@ describe("createLinuxApps", () => {
         expect(fake.declared.size).toBe(0);
         expect(fake.calls).toContain("remove -y notes");
         expect((await source.state(SANDBOX)).installed.map((app) => app.key)).toEqual(["debian:xterm"]);
+    });
+
+    test("installs a package by its name, in the catalog or not, and declares it for the next rebuild", async () => {
+        const fake = fakeSystem();
+        const source = apps(fake);
+        const listed = await source.follow(source.installNamed("notes", "Some notes").id, () => undefined);
+        expect(listed).toMatchObject({ phase: "done", key: "debian:notes", listing: "notes", name: "Notes" });
+        const other = await source.follow(source.installNamed("pidgin", "Pidgin").id, () => undefined);
+        expect(other).toMatchObject({ phase: "done", key: "debian:pidgin", name: "Pidgin" });
+        expect([...fake.declared].toSorted()).toEqual(["notes", "pidgin"]);
+        expect(await source.follow(source.installNamed("discord", "discord").id, () => undefined)).toMatchObject({ listing: "discord", name: "Discord" });
+        expect(() => apps(fakeSystem({ arch: "arm64" })).installNamed("discord", "Discord")).toThrow("built for Intel and AMD processors only");
     });
 });
