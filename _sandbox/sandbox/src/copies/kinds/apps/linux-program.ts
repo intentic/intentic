@@ -2,7 +2,7 @@ import { join, relative } from "node:path";
 import type { AppJob } from "@intentic/sandbox-contract/schemas/native-apps";
 import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import { z } from "zod";
-import { VENDOR_ARCH, vendorOf } from "../../../../bin/vendor-packages.mjs";
+import { vendorBuildsFor, vendorOf } from "../../../../bin/vendor-packages.mjs";
 import { APPIMAGE_PLACES } from "../../../native-apps/debian/appimage.js";
 import type { HeldApp } from "../../../native-apps/debian/installed.js";
 import type { LinuxApps } from "../../../native-apps/debian/linux-apps.js";
@@ -48,7 +48,7 @@ export const linuxProgramOf = (held: HeldApp, entry: string, declared: ReadonlyS
     const { owner, listing, app } = held;
     if (owner !== undefined) {
         // The catalog names a package only when Debian has it, and the environment declares only what a name installs.
-        const maker = vendorOf(owner) !== undefined && debianArchitecture() === VENDOR_ARCH;
+        const maker = vendorOf(owner) !== undefined && vendorBuildsFor(owner, debianArchitecture());
         const named = maker || listing?.packages.debian === owner || declared.has(owner);
         return named
             ? { how: "package", name: owner, ...opt("version", app.version) }

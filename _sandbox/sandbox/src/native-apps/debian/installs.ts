@@ -3,7 +3,7 @@ import { basename, extname } from "node:path";
 import type { AppInstall, AppInstallFile, AppJob, AppMark } from "@intentic/sandbox-contract/schemas/native-apps";
 import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import { errorMessage } from "@intentic/base/errors";
-import { debPath, VENDOR_ARCH, vendorOf } from "../../../bin/vendor-packages.mjs";
+import { debPath, vendorBuildsFor, vendorOf } from "../../../bin/vendor-packages.mjs";
 import { opt } from "../../opt.js";
 import { AppRefusal } from "../source.js";
 import { installAppImage, packFolder, putUnpacked, removeAppImage, removeUnpacked } from "./appimage.js";
@@ -175,7 +175,7 @@ export const install = async (core: LinuxAppsCore, input: AppInstall): Promise<A
     return under ?? aptJob(core, { name: listing.name, listing, packageName: name, named: true });
 };
 
-const forOtherProcessors = (packageName: string, arch: string): boolean => vendorOf(packageName) !== undefined && arch !== VENDOR_ARCH;
+const forOtherProcessors = (packageName: string, arch: string): boolean => vendorOf(packageName) !== undefined && !vendorBuildsFor(packageName, arch);
 
 /** Installs a package by its name, Debian's or its maker's, whether or not the catalog lists it, and declares it as an
  *  Install press does. `update` fetches it though it is here. */

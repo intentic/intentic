@@ -1,5 +1,6 @@
 import type { AppCategory, AppListing } from "@intentic/sandbox-contract/schemas/native-apps";
 import { opt } from "../../opt.js";
+import { CRAFT_APPS } from "./craft-apps.js";
 
 /* THE LINUX CATALOG (2026-12-21): popular programs with a window, as Get apps lists them, whatever place could run
    each. Every package id was looked up on 2026-12-21: `debian` in Debian trixie's main archive (apt-cache, and its
@@ -388,6 +389,9 @@ export const LINUX_CATALOG: readonly CatalogApp[] = [
         winget: "Libretro.RetroArch",
         brew: "retroarch",
     }, { desktop: ["com.libretro.RetroArch"] }),
+
+    // Each on the shelf of its own kind, after what stands there above.
+    ...CRAFT_APPS,
 ];
 
 /** The package that installs a listing in this sandbox: Debian's, else its maker's; undefined where there is neither. Pure. */

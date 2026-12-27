@@ -18,6 +18,7 @@ test("an app's block passes the checks every proposal is held to, and is read ba
 test.each([
     ["discord", "/tmp/intentic-discord.deb"],
     ["obsidian", "/tmp/intentic-obsidian.deb"],
+    ["craft-anything", "/tmp/intentic-craft-anything.deb"],
     ["slack-desktop", "/tmp/intentic-slack-desktop.deb"],
     ["signal-desktop", "signal-desktop"],
 ])("a maker's own package, %s, is a step the image can run and is read back as an app", async (name, target) => {

@@ -8,7 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { die, raise } from "./needs-cli.mjs";
-import { debPath, fetchSteps, installTargets, VENDOR_ARCH, vendorFiles, vendorOf } from "./vendor-packages.mjs";
+import { debPath, fetchSteps, installTargets, vendorBuildsFor, vendorFiles, vendorOf } from "./vendor-packages.mjs";
 
 const COMMAND = "environment";
 
@@ -97,9 +97,9 @@ const aptOrDie = async (args, consequence) => {
 
 // A maker's own package made ready for apt: its .deb fetched, or its repository added.
 const fetchVendor = (name) => {
-    const { arch } = process;
-    if (arch !== "x64") {
-        return die(COMMAND, `${name} comes from its maker, who builds it for ${VENDOR_ARCH} only, and this sandbox runs on ${arch}; nothing was installed or declared`);
+    const arch = process.arch === "x64" ? "amd64" : process.arch;
+    if (!vendorBuildsFor(name, arch)) {
+        return die(COMMAND, `${name} comes from its maker, who does not build it for ${arch}, which this sandbox runs on; nothing was installed or declared`);
     }
     process.stderr.write(`Fetching ${name} from its maker\n`);
     const fetched = spawnSync("sh", ["-c", fetchSteps(name).join(" && ")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });

@@ -1,5 +1,6 @@
 import type { AppFact, AppVerdict } from "@intentic/sandbox-contract/schemas/native-apps";
 
+import { CRAFT_CHECKS } from "./craft-apps.js";
 import { AUDACITY_SHOT, GIMP_SHOT, INKSCAPE_SHOT, KEEPASSXC_SHOT } from "./shots.js";
 
 /* WHAT A RUN ON A SANDBOX'S DESKTOP SHOWED (2026-12-21): the Linux apps that were installed with this source and
@@ -68,4 +69,6 @@ export const SANDBOX_CHECKS: Readonly<Record<string, SandboxCheck>> = {
         facts: [{ label: "Opens its window", state: "broken" }],
         shots: [],
     },
+    // ArtCraft's suite, opened together on a later day.
+    ...CRAFT_CHECKS,
 };

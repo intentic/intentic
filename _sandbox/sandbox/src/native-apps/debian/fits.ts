@@ -1,6 +1,6 @@
 import type { AppFit } from "@intentic/sandbox-contract/schemas/native-apps";
 import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
-import { VENDOR_ARCH } from "../../../bin/vendor-packages.mjs";
+import { vendorBuildsFor } from "../../../bin/vendor-packages.mjs";
 import { opt } from "../../opt.js";
 import type { CatalogApp } from "./linux-catalog.js";
 import { SANDBOX_CHECKS } from "./checked.js";
@@ -8,8 +8,8 @@ import { SOURCE } from "./jobs.js";
 
 /* HOW A LISTING WOULD RUN IN THIS SANDBOX (2026-12-21): as its Debian package, or its maker's own, with what a run on a sandbox's
    desktop showed of it (checked.ts), or `untested` when nobody ran it. A 3D game is blocked while the sandbox draws on
-   its CPU, and lending it a GPU lifts that. A maker's package is built for amd64 alone, so on an ARM sandbox it is blocked
-   and says so. */
+   its CPU, and lending it a GPU lifts that. Most makers build their package for amd64 alone, so on an ARM sandbox it is
+   blocked and says so. */
 
 // Said by its maker where Debian does not carry it: "Package from Discord Inc.".
 const howOf = (listing: CatalogApp): string => (listing.packages.debian === undefined ? `Package from ${listing.publisher ?? "its maker"}` : "Debian package");
@@ -19,7 +19,9 @@ export const GPU_NOTE = "Needs a GPU: this sandbox draws on its CPU, where a 3D 
 
 /** Why a listing's package cannot be installed on this sandbox's processor; undefined when it can. Pure. */
 export const archProblem = (listing: CatalogApp, arch: string): string | undefined =>
-    listing.packages.debian === undefined && arch !== VENDOR_ARCH ? `${listing.publisher ?? "Its maker"} builds it for Intel and AMD processors only, and this sandbox runs on ${arch}.` : undefined;
+    listing.packages.debian === undefined && !vendorBuildsFor(listing.sandbox?.vendor ?? "", arch)
+        ? `${listing.publisher ?? "Its maker"} builds it for Intel and AMD processors only, and this sandbox runs on ${arch}.`
+        : undefined;
 
 export const fitFor = (listing: CatalogApp, here: { readonly gpu: boolean; readonly arch: string }, size: number | undefined): AppFit => {
     const blocked = listing.sandbox?.gpu === true && !here.gpu;
