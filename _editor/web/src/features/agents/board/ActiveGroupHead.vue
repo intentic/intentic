@@ -49,12 +49,15 @@ const when = computed(() => {
 </script>
 
 <template>
-    <!-- In a panel its name starts over the rows' rings and its chevron ends over their last words: a row's own inset. -->
+    <!-- In a panel its name starts over the rows' rings and its chevron ends over their last words: a row's own inset.
+         NO WASH UNDER THE POINTER, there either: the first row begins where this ends, so a fill here ran into that row's own
+         (2026-12-27, the owner), and a gap to part them is height the lane needs. Its ink answers instead, name and chevron,
+         and with no fill to hold it is lower than a row; under a finger it keeps a row's height. -->
     <button
         type="button"
         :aria-expanded="!group.folded"
-        class="flex w-full min-w-0 items-center gap-1.5 rounded-lg text-left text-2xs text-muted transition-colors hover:text-content"
-        :class="panel ? `px-2 py-2 hover:bg-overlay` : `lane-words px-1`"
+        class="group/head flex w-full min-w-0 items-center gap-1.5 rounded-lg text-left text-2xs text-muted transition-colors hover:text-content"
+        :class="panel ? `px-2 py-1 pointer-coarse:py-2` : `lane-words px-1`"
         @click="toggleFold(group.key)"
     >
         <span class="font-semibold" :class="panel ? `shrink-0` : `min-w-0 truncate`">{{ label }}</span>
@@ -64,7 +67,7 @@ const when = computed(() => {
         <!-- Rotation, not an icon swap, as every disclosure in the app turns (DisclosureRow). -->
         <Icon
             name="chevron-right"
-            class="ml-auto shrink-0 text-2xs text-subtle transition-transform"
+            class="ml-auto shrink-0 text-2xs text-subtle transition-[rotate,color] group-hover/head:text-content"
             :class="group.folded ? `` : `rotate-90`"
             aria-hidden="true"
         />
