@@ -13,6 +13,7 @@ import { demoMetrics } from "../../fixture/metrics";
 import { demoDiskPressure, demoStorageCancel, demoStorageClean, demoStorageReport, demoStorageScan } from "../../fixture/storage";
 import { demoQuiet, deskEdition, homeRecording } from "../../mode";
 import { demoBootedAt } from "../../outage";
+import { demoState } from "../../states";
 import { agentFlow, sandboxFlow } from "./deviceFlows";
 import { devRebuildCommand, restartDemoCheckout } from "../checkout/rebuild";
 import { demoReach } from "../account/reach";
@@ -99,9 +100,15 @@ export const systemDoors = {
     cleanStorage: ({ category }) => demoStorageClean(category),
     // The demo's report lists no conversation checkouts, so no row offers a press; one that comes anyway frees nothing.
     pressCheckout: ({ id }) => ({ id, removed: [] }),
-    // The composer's "Free memory": the demo's computer says nothing of its memory (its placement carries no host), so the
-    // strip never offers it, and a press that comes anyway is refused as the daemon would refuse it.
-    reclaimMemory: () => ({ outcome: `refused` as const, why: `no-host` as const }),
+    // The ordinary demo has no host reading; fleet=blocked does, and its press gives Windows memory back.
+    reclaimMemory: () =>
+        demoState(`fleet`) === `blocked`
+            ? {
+                  outcome: `reclaimed` as const,
+                  givenBytes: 1_500 * 1_048_576,
+                  host: { name: `rog`, beforeBytes: 7_270 * 1_048_576, afterBytes: 8_500 * 1_048_576 },
+              }
+            : { outcome: `refused` as const, why: `no-host` as const },
     // The sessions the sandbox holds, with whatever other stores' work started (daemon/terminals.ts).
     terminals: terminalsList,
     killTerminal,

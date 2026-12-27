@@ -10,7 +10,7 @@ import { useNeeds } from "../../../../models/needs/useNeeds";
 import { placeByHand, placeConversation } from "../pane/composerControls";
 import { useFleetAdvice } from "./fleetAdvice";
 import { autoPlacement, draftFleet, offeredMachine, stripView } from "./fleetPlacement";
-import { hostTip, movedLine, noRoomForThisLine, offersReclaim, statusLine, suggestLine, unfitWords } from "./fleetWords";
+import { hostTip, movedLine, noRoomForThisLine, offersReclaim, statusLine, staysLine, suggestLine } from "./fleetWords";
 import { useFreeMemory } from "./freeMemory";
 
 // One line above a new chat's composer while this machine is busy and one of the owner's runners has room, or memory a
@@ -61,18 +61,26 @@ const access = useAccess();
 const freeing = useFreeMemory();
 const offerFree = computed(() => advice.value !== undefined && offersReclaim(advice.value) && access.can(`system.reclaimMemory`));
 const freeingNow = computed(() => freeing.state.value.kind === `running`);
-// What the last press came to, kept on the strip until waved away or pressed again.
-const freedText = computed(() => (freeing.state.value.kind === `done` || freeing.state.value.kind === `failed` ? freeing.state.value.text : undefined));
+// What the last press came to, replacing the advice until waved away or pressed again.
+const freedText = computed(() =>
+    freeing.state.value.kind === `done` || freeing.state.value.kind === `failed` ? freeing.state.value.text : undefined,
+);
 
 // What the line says (fleetPlacement.ts stripView), in words.
 const view = computed(() => {
     const now = advice.value;
-    const shown = stripView({ advice: now, fleet: fleet.value, draft: { ...draft.value, runner: runner.value }, offered: offered.value, reclaim: offerFree.value });
+    const shown = stripView({
+        advice: now,
+        fleet: fleet.value,
+        draft: { ...draft.value, runner: runner.value },
+        offered: offered.value,
+        reclaim: offerFree.value,
+    });
     if (now === undefined || shown === undefined) {
         return undefined;
     }
     if (shown.kind === `stays`) {
-        return { kind: shown.kind, text: t(`chat.fleetAdvice.startsHere`, { machine: nameOf(shown.runner) }), why: unfitWords(shown.unfit) };
+        return { kind: shown.kind, text: staysLine(nameOf(shown.runner), shown.unfit) };
     }
     if (shown.kind === `moved`) {
         return { kind: shown.kind, text: movedLine(now.here, nameOf(shown.runner)) };
@@ -80,11 +88,11 @@ const view = computed(() => {
     if (shown.kind === `offer`) {
         return { kind: shown.kind, machine: shown.machine, text: suggestLine(now.here, shown.machine.name) };
     }
-    // Another machine has room but not for this draft: the line says so, and the line under it why.
+    // Another machine has room but not for this draft: one short line says what keeps the draft here.
     const { elsewhere } = shown;
     return elsewhere === undefined
-        ? { kind: shown.kind, text: statusLine(now.here), why: undefined }
-        : { kind: shown.kind, text: noRoomForThisLine(now.here, elsewhere.name), why: unfitWords(elsewhere.unfit) };
+        ? { kind: shown.kind, text: statusLine(now.here) }
+        : { kind: shown.kind, text: noRoomForThisLine(elsewhere.name, elsewhere.unfit) };
 });
 
 const start = (to: string): void => {
@@ -124,9 +132,7 @@ const keepHere = (): void => {
         :dismiss-label="view.kind === `offer` ? t(`chat.fleetAdvice.notNow`) : view.kind === `status` ? t(`chat.fleetAdvice.dismiss`) : ``"
         @dismiss="keepHere"
     >
-        <span v-tooltip="tip">{{ view.text }}</span>
-        <span v-if="(view.kind === `status` || view.kind === `stays`) && view.why !== undefined" class="mt-0.5 block text-2xs text-muted">{{ view.why }}</span>
-        <span v-if="freedText !== undefined" class="mt-0.5 block text-2xs text-muted">{{ freedText }}</span>
+        <span v-tooltip="tip">{{ freedText ?? view.text }}</span>
         <template #actions>
             <Button v-if="offerFree" tier="boring" size="small" thumb :loading="freeingNow" :disabled="freeingNow" @click="freeing.press">
                 {{ freeingNow ? t(`chat.fleetAdvice.freeingMemory`) : t(`chat.fleetAdvice.freeMemory`) }}
@@ -138,7 +144,14 @@ const keepHere = (): void => {
         </template>
     </Notice>
     <!-- A press that took this machine back to calm takes the offer away with it: what it came to stays until waved away. -->
-    <Notice v-else-if="freedText !== undefined" tone="info" icon="desktop" size="sm" :dismiss-label="t(`chat.fleetAdvice.dismiss`)" @dismiss="freeing.clear">
+    <Notice
+        v-else-if="freedText !== undefined"
+        tone="info"
+        icon="desktop"
+        size="sm"
+        :dismiss-label="t(`chat.fleetAdvice.dismiss`)"
+        @dismiss="freeing.clear"
+    >
         {{ freedText }}
     </Notice>
 </template>

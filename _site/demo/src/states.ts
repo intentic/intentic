@@ -43,6 +43,12 @@ export const DEMO_STATES = {
         at: `mode.ts`,
     },
     models: { key: `intentic.demo.models`, values: [`none`], what: `nothing connected that a chat could run on`, at: `mode.ts` },
+    fleet: {
+        key: `intentic.demo.fleet`,
+        values: [`blocked`],
+        what: `a busy computer, memory to reclaim, and another machine this model cannot use`,
+        at: `daemon/machine/offload.handler.ts`,
+    },
     seats: { key: `intentic.demo.seats`, values: [`off`], what: `an organisation has turned Claude Code off`, at: `mode.ts` },
     move: { key: `intentic.demo.move`, values: [`fails`], what: `a move of this sandbox fails after its handover`, at: `mode.ts` },
     outage: {

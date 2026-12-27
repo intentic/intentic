@@ -1,5 +1,5 @@
 import type { MemoryReclaimRefusal, MemoryReclaimResult } from "@intentic/sandbox-contract/schemas/metrics";
-import type { FleetUnfit, MachineHost, MachineLoad, MachineStanding, MachineStrain } from "@intentic/sandbox-contract/schemas/offload";
+import type { FleetUnfit, MachineHost, MachineLoad, MachineStanding, MachineStrain, SessionUnfit } from "@intentic/sandbox-contract/schemas/offload";
 import { formatBytes, type Tip } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
@@ -47,7 +47,8 @@ const hostFigures = (host: MachineHost): string => {
 
 // The computer under this machine, when it is the strongest reason the machine is not calm: memory leads the strains and
 // the computer's room is what that memory came to.
-const shortHost = (load: MachineLoad): MachineHost | undefined => (load.strain[0] === `memory` && load.host?.binding === true ? load.host : undefined);
+const shortHost = (load: MachineLoad): MachineHost | undefined =>
+    load.strain[0] === `memory` && load.host?.binding === true ? load.host : undefined;
 
 const memoryPhrase = (load: MachineLoad): string => {
     if (load.host?.binding === true) {
@@ -132,9 +133,19 @@ export const statusLine = (here: MachineLoad): string => {
 // The strip's sentence while this machine is busy and another has room for this draft, before anything moved.
 export const suggestLine = (here: MachineLoad, machine: string): string => `${statusLine(here)} ${t(`chat.fleetAdvice.roomForThis`, { machine })}`;
 
-// The strip's sentence while another machine has room but this draft cannot start there (`unfitWords` says why).
-export const noRoomForThisLine = (here: MachineLoad, machine: string): string =>
-    `${statusLine(here)} ${t(`chat.fleetAdvice.roomNotForThis`, { machine })}`;
+const SESSION_UNFIT_SHORT = {
+    credentials: () => t(`chat.fleetAdvice.unfitCredentialsShort`),
+    privacy: () => t(`chat.fleetAdvice.unfitPrivacyShort`),
+    areas: (machine: string) => t(`chat.fleetAdvice.unfitAreasShort`, { machine }),
+} as const satisfies Readonly<Record<SessionUnfit, (machine: string) => string>>;
+
+// One compact, same-sized line: the machine's figures stay in its hover, not in a paragraph above the composer.
+export const noRoomForThisLine = (machine: string, unfit: SessionUnfit): string =>
+    t(`chat.fleetAdvice.statusUnfit`, { why: SESSION_UNFIT_SHORT[unfit](machine) });
+
+// A draft placed where its model cannot sign in opens here instead; say that in the same compact form.
+export const staysLine = (machine: string, unfit: SessionUnfit): string =>
+    t(`chat.fleetAdvice.startsHere`, { why: SESSION_UNFIT_SHORT[unfit](machine) });
 
 // The strip's sentence once the fleet placed the draft on another machine by itself (settings `offload.sessions: auto`).
 export const movedLine = (here: MachineLoad, machine: string): string => {

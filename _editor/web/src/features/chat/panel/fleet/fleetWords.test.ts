@@ -1,6 +1,6 @@
 import type { MemoryReclaimResult } from "@intentic/sandbox-contract/schemas/metrics";
 import type { MachineHost, MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
-import { offersReclaim, reclaimWords, statusLine } from "./fleetWords";
+import { noRoomForThisLine, offersReclaim, reclaimWords, statusLine, staysLine } from "./fleetWords";
 
 const MB = 1024;
 // The reading that started this (2026-11-26): 31.4 GiB, Windows at 4.2 GB available, its 3.1 GB line kept back, the VM
@@ -47,6 +47,18 @@ it.each<[string, Partial<MachineLoad>, string[]]>([
     for (const part of said) {
         expect(statusLine(load(over))).toContain(part);
     }
+});
+
+it.each([
+    [`credentials` as const, `Busy · This model only runs here`],
+    [`privacy` as const, `Busy · Privacy keeps this session here`],
+    [`areas` as const, `Busy · omen can’t isolate this folder`],
+])(`keeps an unavailable placement to one short line: %s`, (unfit, expected) => {
+    expect(noRoomForThisLine(`omen`, unfit)).toBe(expected);
+});
+
+it(`keeps a session placed on an unreachable runner to one short line`, () => {
+    expect(staysLine(`omen`, `credentials`)).toBe(`Starts here · This model only runs here`);
 });
 
 it(`offers to free memory only where the computer is what is short and the daemon says a press could`, () => {
