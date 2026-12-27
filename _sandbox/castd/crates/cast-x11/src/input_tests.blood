@@ -416,6 +416,14 @@ priv fn shell(line: str) -> std.sys.IoChild needs { std.sys.Process } fails { st
     }, std.sys.SpawnOptions.piped())?
 }
 
+priv fn end_with_a_key_down(mut i: Injector) needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock }
+    fails { cast.x11.wire.Error } {
+    inject(mut i, .Key(a_key(1, "a", "KeyA", .Down)), 1.0)?
+    i.c.flush()?
+    inject(mut i, .Shutdown, 1.0)?
+    i.c.flush()?
+}
+
 /// A key goes down and castd ends while the server is stopped, which goes on a moment later: it hears of the key, of its
 /// release and of the connection's end in one go.
 priv fn end_while_stopped(mut i: Injector, server: i32) needs { std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock }
@@ -423,13 +431,12 @@ priv fn end_while_stopped(mut i: Injector, server: i32) needs { std.sys.Process,
     let stopping: std.sys.IoChild = shell("kill -STOP $server")?
     let _ = try stopping.wait_within(5_000_000_000)
     std.sys.IoChild.abort(move stopping)
-    let going_on: std.sys.IoChild = shell("setsid -f sh -c 'sleep 0.15; kill -CONT $server'")?
+    let going_on: std.sys.IoChild = shell("sleep 0.15; kill -CONT $server")?
+    let ended: std.Result<(), cast.x11.wire.Error> = try end_with_a_key_down(mut i)
+    // Not before: an abort ends all that is left of the shell's group, and the server would stay stopped.
     let _ = try going_on.wait_within(5_000_000_000)
     std.sys.IoChild.abort(move going_on)
-    inject(mut i, .Key(a_key(1, "a", "KeyA", .Down)), 1.0)?
-    i.c.flush()?
-    inject(mut i, .Shutdown, 1.0)?
-    i.c.flush()?
+    ended?
 }
 
 test "a display that is busy when castd ends still lets go of what was held" {
