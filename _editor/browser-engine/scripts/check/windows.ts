@@ -240,9 +240,12 @@ class App {
     }
 
     async open(page: number, url: string, profile = "web", keeps?: string): Promise<void> {
+        // A page before it may have had its number, and have said the same.
+        const before = this.words.length;
         this.send({ do: "page", window: WINDOW, page, profile, ground: 0xffffffff, keeps });
         this.send({ do: "go", page, url });
-        await this.until(`page ${page}`, (word) => word.say === "loading" && word.page === page && word.loading === false);
+        const isIn = (word: Word): boolean => word.say === "loading" && word.page === page && word.loading === false;
+        await this.until(`page ${page}`, (word) => isIn(word) && this.words.indexOf(word) >= before);
     }
 
     /** What was said last of a window. */
