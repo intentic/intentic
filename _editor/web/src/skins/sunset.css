@@ -58,9 +58,9 @@
     }
 }
 
-/* Unlayered, as Sanctum's own rules for these are. The rail is the chat's slate a step darker, so it recedes into the frame. */
+/* Unlayered, as Sanctum's own rules for these are. The rail is a dusk navy just under the chat's slate, so it recedes into the frame and echoes the sky. */
 [data-skin="sanctum-sunset"] .icon-rail {
-    --ui-tile-ground: #0f131d;
+    --ui-tile-ground: #111b2b;
     background-image: none;
 }
 [data-skin="sanctum-sunset"] .ui-side-pane {

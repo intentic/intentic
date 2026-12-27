@@ -47,7 +47,7 @@
     --role-window-light: none;
     --role-window-grain: none;
     /* The app's icon rail, so a shot's bar and the rail in it are one frame. */
-    --role-shot-bar: #0f131d;
+    --role-shot-bar: #111b2b;
     /* A lit band is the sky an hour later: a breath of violet, never a warm pool. */
     --role-wall-light: rgb(142 138 214 / 0.12);
     /* The lamp is the last of the sun behind the hills. */

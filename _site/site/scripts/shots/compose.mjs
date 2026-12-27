@@ -14,7 +14,7 @@ ${FACES}
   --ink: #efe3cd; --muted: #b7a68d; --subtle: #a8977c;
   --gold: #c9a05c; --gold-bright: #e5c489; --ember: #e07b27; --ember-ink: #f59b3f; --ember-wash: rgb(224 123 39 / 0.1);
   --line: rgb(196 208 245 / 0.1); --line-strong: rgb(196 208 245 / 0.17); --line-bright: rgb(196 208 245 / 0.3);
-  --window: #171c29; --rail: #0f131d; --panel: oklch(15.6% 0.02 267); --card: #171c29;
+  --window: #171c29; --rail: #111b2b; --panel: oklch(15.6% 0.02 267); --card: #171c29;
   --ok: oklch(76% 0.1 150);
   --shadow: 0 0 0 1px rgb(6 8 16 / 0.35), 0 26px 50px -22px rgb(6 8 16 / 0.75);
 }
