@@ -6391,6 +6391,11 @@
                 "stopped": "Esta aplicación se ha detenido",
                 "again": "Volver a iniciar"
             }
+        },
+        "drafts": {
+            "keep": "Guardar como borrador",
+            "kept": "Guardado como borrador",
+            "discarded": "Borrador descartado"
         }
     },
     "common": {

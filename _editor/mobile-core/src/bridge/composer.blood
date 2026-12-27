@@ -103,7 +103,8 @@ pub struct ModelProvider {
     pub runnable: bool
     /// Which model a fresh conversation starts on.
     pub default_model: Option<str> = .None
-    /// In the provider's own order. Empty when it publishes no catalog (an ACP agent).
+    /// The newest of each line first, the strongest leading, then the older releases ([`ModelChoice::older`]) line by
+    /// line; an endpoint no vendor owns in its own order. Empty when it publishes no catalog (an ACP agent).
     pub models: Vec<ModelChoice>
     /// The connected accounts that pay for it, where the reader may see them.
     pub accounts: Vec<AccountChoice>
@@ -115,12 +116,21 @@ pub struct ModelProvider {
     /// sign-in to Max, every other native one to Extra high, a vendor's key as the sign-in it sits beside. Absent for an
     /// installed agent or an endpoint no vendor owns, which take no effort from the composer.
     pub ladder: Option<Vec<str>> = .None
+    /// The native sign-in this endpoint is the vendor's API key for (`claude` for an Anthropic key): the same models paid
+    /// another way, so a picker lists it as one more account of that sign-in.
+    pub beside: Option<str> = .None
 }
 
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)
 pub struct ModelChoice {
     pub id: str
     pub label: str
+    /// The line it is a release of (`claude-opus`): what a remembered pick holds to as newer ones come out.
+    pub family: str
+    /// Its release (`5.6`), empty where its id carries none: with `family`, the same model in another provider's list.
+    pub version: str
+    /// A newer release of its line is listed.
+    pub older: bool
     /// What it is good for, in the provider's words.
     pub description: Option<str> = .None
     /// The provider marks it as a reasoning model.

@@ -46,7 +46,10 @@ fn events() {
     }
     samples.finish();
     assert_daemon_route(events::EVENTS);
-    assert_eq!(events::events_query(Some("c_8b1e")), "?clientId=c_8b1e");
+    assert_eq!(
+        events::events_query(Some("c_8b1e")),
+        "?clientId=c_8b1e&capacity=true"
+    );
 }
 
 #[test]

@@ -1,0 +1,50 @@
+namespace mobile.lines
+
+priv fn sorted(ids: Vec<str>) -> Vec<str> {
+    let all = ids.clone()
+    all.sort_by({ a, b => compare(a, b) })
+    all
+}
+
+test "a line is an id without its version" {
+    assert family_of("claude-opus-5-6") == "claude-opus"
+    assert family_of("claude-haiku-5-5-20261001") == "claude-haiku"
+    assert family_of("gpt-6.3-astra") == "gpt-astra"
+    assert family_of("kimi-k3") == "kimi"
+    assert family_of("5.1") == "5.1"
+    assert family_of("") == ""
+}
+
+test "a release reads its numbers and its stamp apart" {
+    assert release_of("claude-opus-5-6").word() == "5.6"
+    assert release_of("claude-haiku-5-5-20261001") == Release { version: [5, 5], date: 20_261_001 }
+    // The same release under either catalog's spelling.
+    assert release_of("claude-opus-5.6") == release_of("claude-opus-5-6")
+    // xAI's 4.20 is 4.2; anybody else's twentieth minor is one.
+    assert release_of("grok-4.20").word() == "4.2"
+    assert release_of("glm-4.20").word() == "4.20"
+    // Google's renamed lines ship with no number, and are its newest.
+    assert release_of("gemini-helium").word() == "4.1"
+    assert release_of("gemini-pro-agent").word() == ""
+}
+
+test "an id nobody would write reads all the same" {
+    assert release_of("x_V2.05-k").word() == "2.5"
+    assert family_of("x_V2.05-k") == "x-k"
+    assert release_of("é-.-1.").word() == "1"
+    // No number holds it: the stamp says nothing.
+    assert release_of("m-99999999999999999999") == std.Default.default<Release>()
+}
+
+test "the strongest lead, and the newest of a tier before the older" {
+    assert sorted(["claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5", "claude-opus-5-6", "claude-fable-5-5"]) == [
+        "claude-opus-5-6"
+        "claude-fable-5-5"
+        "claude-opus-5"
+        "claude-sonnet-5-6"
+        "claude-haiku-5-5"
+    ]
+    assert sorted(["gpt-6-luna", "gpt-6-terra", "gpt-5.6-sol", "gpt-6-sol"]) == ["gpt-6-sol", "gpt-6-terra", "gpt-6-luna", "gpt-5.6-sol"]
+    // A level below the default is a quieter row of its tier, whatever numbers it carries.
+    assert sorted(["gemini-3.1-pro-low", "gemini-pro-agent"]) == ["gemini-pro-agent", "gemini-3.1-pro-low"]
+}

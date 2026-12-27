@@ -164,6 +164,65 @@ test "a draft sent elsewhere goes and a new chat's leaves its conversation" {
     }
 }
 
+priv fn ids(cards: Vec<mobile.bridge.DraftCard>) -> Vec<str> { cards.map({ card => card.agent.clone() }) }
+
+priv fn those(ids: Vec<str>) -> std.BTreeSet<str> {
+    let all: std.BTreeSet<str> = std.BTreeSet.new()
+    for id in ids { let _ = all.insert(id.clone()) }
+    all
+}
+
+test "a draft set aside leaves the box empty and comes back to it" {
+    provide { awslc.Native } {
+        let nobody = those([])
+        let kept: Kept = std.Default.default<Kept>()
+        let _ = kept.edit(.None, said(""), said("plan the"), at(5))
+        assert kept.cards(nobody).0.is_empty()
+        // Set aside with what was typed since the last save.
+        kept.park(said("plan the"), said("plan the trip"), at(6))
+        assert kept.words(.None) is .None
+        let (fresh, _) = kept.cards(nobody)
+        assert fresh.len() == 1 && fresh[0].words == said("plan the trip")
+        let trip = fresh[0].agent.clone()
+        // The next one typed is another conversation's, and the newest is first.
+        let _ = kept.edit(.None, said(""), said("fix the login"), at(7))
+        let login = kept.new.clone() ?? ""
+        assert ids(kept.cards(nobody).0) == [trip.clone()]
+        kept.take(trip)
+        assert text(kept, .None) == "plan the trip"
+        assert ids(kept.cards(nobody).0) == [login.clone()]
+        kept.park(said("plan the trip"), said("plan the trip"), at(8))
+        assert ids(kept.cards(nobody).0) == [login.clone(), trip.clone()]
+        // One discarded meanwhile is not taken, and an empty box has nothing to set aside.
+        kept.take("gone")
+        assert kept.new is .None
+        kept.park(said(""), said(" "), at(9))
+        assert kept.drafts.len() == 2
+        // Sent from the box it was taken back to, it opens the conversation it was for.
+        kept.take(trip)
+        assert kept.sent_new(at(9)) == .Some(trip.clone())
+    }
+}
+
+test "an archived conversation's words are not a new one's" {
+    provide { awslc.Native } {
+        let kept: Kept = std.Default.default<Kept>()
+        let board = those(["live"])
+        kept.read(list([theirs("live", "live", 1), theirs("archived", "archived", 1), theirs("fresh", "fresh", 1)], 1))
+        // Until the archive was read, neither is said to be new.
+        assert kept.seen(board)
+        assert ids(kept.cards(board).0).is_empty() && ids(kept.cards(board).1) == ["live"]
+        kept.looked(those(["archived"]))
+        assert ids(kept.cards(board).0) == ["fresh"] && ids(kept.cards(board).1) == ["live"]
+        assert !kept.seen(board)
+        // Written again on another device, it is still placed; and one archived later leaves the board with its words.
+        kept.read(list([theirs("live", "live", 2), theirs("archived", "archived", 2), theirs("fresh", "fresh", 2)], 2))
+        assert ids(kept.cards(board).0) == ["fresh"] && ids(kept.cards(board).1) == ["live"]
+        let (fresh, agents) = kept.cards(those([]))
+        assert fresh.len() == 1 && agents.is_empty()
+    }
+}
+
 test "a composer is told only of words the sandbox moved" {
     provide { awslc.Native } {
         let kept: Kept = std.Default.default<Kept>()
@@ -211,5 +270,7 @@ test "the kept drafts are the document the store's migration writes" {
         let kept = agreed("c", "fix", 4)
         kept.trying("c", "fix")
         assert jsonx.encode(kept) == r#"{"drafts":{"c":{"text":"fix","since":1,"synced":{"revision":4,"text":"fix","attachments":[]},"pending":false,"tried":["fix"]}}}"#
+        kept.looked(those([]))
+        assert jsonx.encode(kept).contains(r#""tried":["fix"],"started":false}"#)
     }
 }

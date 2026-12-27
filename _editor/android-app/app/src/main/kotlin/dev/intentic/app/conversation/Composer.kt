@@ -47,6 +47,8 @@ import dev.intentic.app.core.RequestCommandsInner
 import dev.intentic.app.core.RequestDraftInner
 import dev.intentic.app.core.RequestFindFilesInner
 import dev.intentic.app.core.RequestKeepDraftInner
+import dev.intentic.app.core.RequestParkDraftInner
+import dev.intentic.app.core.RequestTakeDraftInner
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.newagent.Ask
 import dev.intentic.app.newagent.NewAgent
@@ -58,14 +60,14 @@ import dev.intentic.app.ui.Ui
 /**
  * What the person writes into the conversation, the phone form of the web's composer (`ChatPane.vue`'s box, the
  * approved mock's `.composer`): staged files over a field that grows to six lines, and under it a row of 42dp presses
- * as the web's narrow composer draws them: the model as its provider's mark, its effort as rungs, then at the far end
- * the choices set for this message as glyphs (who reads a new conversation among them), Attach, More, and the two presses
- * of [RowEnd]: dictation or Send in the corner, Stop or dictation before it. Holding Send picks when it goes, as More
- * does. Words sent while a run is live steer it (the agent reads them between its tool calls), and those written under a
+ * as the web's narrow composer draws them: the model as its provider's mark, with its name while there is room for one,
+ * its effort as rungs, then at the far end the choices set for this message as glyphs (who reads a new conversation among
+ * them), Attach, More, and the presses of [RowEnd]: dictation or Send in the corner, Stop before it, and before both,
+ * while there is something written, Draft, which keeps it here unsent. Holding Send picks when it goes, as More does. Words sent while a run is live steer it (the agent reads them between its tool calls), and those written under a
  * card that waits answer it ([intent]). Typing `/` lists
  * the commands and `@` the settings and the workspace's files. The core keeps the draft per conversation, words and
- * files, in step with the person's other devices: what one of them writes shows here, and the other way round. No press
- * in the row changes width with the model or effort, so picking one only repaints.
+ * files, in step with the person's other devices: what one of them writes shows here, and the other way round. Only
+ * the model's name gives way to what else the row holds ([ToolRow]).
  *
  * The one composer for every place a message is written ([Form]): the conversation's, on its tray at the screen's
  * foot; the New agent sheet's (redesign area 6), where the sheet is the face, the staged files are the mock's larger
@@ -109,6 +111,12 @@ class Composer(
     // The box holds an earlier message, being edited, or a fork's first one: the unsent words stay kept and come back
     // after it.
     private var aside = false
+    // A KeepDraft on its way to the core, and what waits for the last of them: the core takes requests side by side, and a
+    // box kept after it was parked would come back as a second draft.
+    private var keeping = 0
+    private var settled: (() -> Unit)? = null
+    // What a new agent starts on, as last worked out: the choices are the reader's own once they are any other.
+    private var started = Picks()
     // The choices a fork's own stand in for, back once it is sent or let go.
     private var picksAside: Picks? = null
     private var openIn: String? = null
@@ -168,8 +176,7 @@ class Composer(
     // The model, as its provider's mark in the link's ink (the web's ProviderLogo, `text-link`); a press opens the picker.
     // The sheet's is 36 wide, as the mock's `.cbtn.model`.
     private val modelReach = reach(left = ui.dp(TARGET) - ui.dp(if (sheet) MODEL_SHEET else TOOL) - gap, right = gap)
-    private val modelPress = tool(null, "", modelReach, width = if (sheet) MODEL_SHEET else TOOL) { menus.model(opening) }
-    private var markShown = 0
+    private val modelPress = ModelPress(ui, modelReach, ui.dp(if (sheet) MODEL_SHEET else TOOL)).apply { setOnClickListener { menus.model(opening) } }
     // Its effort, as rungs; a press opens the effort sheet, as the web's meter does on a touch pointer.
     private val rungs = ComposerRungs(ui, reach(left = 0)).apply {
         isClickable = true
@@ -181,19 +188,37 @@ class Composer(
     private val attach = tool(ui.icon(R.drawable.ic_attach, R.color.muted), words(R.string.chat_chat_pane_attach_files), attachReach) { attachments.open() }
     private val more = tool(ui.icon(R.drawable.ic_tune, R.color.muted), words(R.string.chat_chat_pane_more_composer_settings), reach()) {
         // The sheet shows where the agent runs and how its work lands itself: More holds the rest.
-        menus.more(opening, later = ::book.takeIf { bookable }, elsewhere = if (sheet) setOf(Control.PLACEMENT, Control.LAND) else emptySet())
+        menus.more(
+            opening,
+            later = ::book.takeIf { bookable },
+            draft = ::setAside.takeIf { draftable },
+            dictate = ::dictate.takeIf { staged },
+            elsewhere = if (sheet) setOf(Control.PLACEMENT, Control.LAND) else emptySet(),
+        )
     }
     // The presses at the row's end (the mock's `.cbtn`), each where it can be learned ([RowEnd]): the corner is the
     // reader's words, dictation while the box is empty and Send (the fill's plate, an arrow up) once there are some, and
-    // the place before it is Stop while a turn runs, else dictation again beside words already there. Each face is made
-    // once; changing state repaints.
+    // the place before it is Stop while a turn runs. Before both stands Draft, in words, as nothing else in the row says
+    // that what is written can wait here; More has dictation while there are some. Each face is made once; changing state
+    // repaints.
     private val endReach = reach(right = short - gap)
     private val mic = Action(R.drawable.ic_mic, R.color.muted, null, R.string.chat_composer_voice_dictate)
     private val sendFace = Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, R.string.ui_action_send)
     private val steerFace = Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, R.string.chat_composer_intent_hint_steer)
     private val stopFace = Action(R.drawable.ic_pause, R.color.accent, R.color.primary_tint, R.string.chat_composer_intent_stop_turn)
     private val go = Press()
-    private val beside = Press()
+    private val beside = Press().apply { show(stopFace) }
+    private val putBy = ui.text(words(R.string.agents_agent_status_draft), Ui.Type.BUTTON.weighted(500)).apply {
+        gravity = Gravity.CENTER
+        maxLines = 1
+        setPadding(endReach.left + ui.dp(DRAFT_SIDE), endReach.top, endReach.right + ui.dp(DRAFT_SIDE), endReach.bottom)
+        background = ui.press(ui.surface(R.color.button_boring, TOOL_RADIUS.toInt()), TOOL_RADIUS, endReach)
+        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, endReach.top + ui.dp(TOOL) + endReach.bottom)
+        contentDescription = words(R.string.chat_drafts_keep)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { setAside() }
+    }
 
     /** One of the two places at the row's end, wearing the face of what it does now. */
     private inner class Press : android.widget.ImageView(activity) {
@@ -250,7 +275,7 @@ class Composer(
     }
 
     // The words over their row of presses, or beside it ([low]).
-    private val toolbar: LinearLayout
+    private val toolbar: ToolRow
     private val line: LinearLayout
     private var low = false
     private var tight = false
@@ -276,15 +301,15 @@ class Composer(
         // The mock's `.ctools`: 8 in from the sides, 4 under the words and 8 above the box's foot, 2 between presses; the
         // sheet's is flush, 6 past its padding on either side. That is where what they show stands: their targets reach
         // into it all.
-        val presses = if (assistant) arrayOf(scroller, attach, beside, go) else arrayOf(modelPress, rungs, scroller, attach, more, beside, go)
-        toolbar = ui.row(*presses).apply {
+        val presses = if (assistant) listOf(scroller, attach, putBy, beside, go) else listOf(modelPress, rungs, scroller, attach, more, putBy, beside, go)
+        toolbar = ToolRow(ui, modelPress.takeUnless { assistant }, putBy, pills.takeUnless { sheet }, presses).apply {
             if (!sheet) setPadding(ui.dp(8) - (if (assistant) 0 else modelReach.left), ui.dp(4) - above, ui.dp(8) - endReach.right, ui.dp(8) - under)
             (scroller.layoutParams as LayoutParams).marginEnd = gap - attachReach.left
             // Stop and Send are both plates, and opposites: apart enough that a thumb after one never lands on the other.
-            (beside.layoutParams as LayoutParams).marginEnd = ui.dp(SIDE_GAP) - endReach.right - endReach.left
+            for (press in listOf(putBy, beside)) (press.layoutParams as LayoutParams).marginEnd = ui.dp(SIDE_GAP) - endReach.right - endReach.left
         }
         // When it goes, held behind Send as the web keeps it on Send's caret; More lists it too, for who never holds.
-        go.setOnLongClickListener { bookable.also { if (it) menus.later(::book) } }
+        go.setOnLongClickListener { bookable.also { if (it) menus.later(::setAside.takeIf { draftable }, ::book) } }
         go.isLongClickable = false
         if (sheet) {
             // The sheet is the face (the mock's `.sheet.compose`): its files, the words and the row, 12 apart.
@@ -340,9 +365,29 @@ class Composer(
         redraw()
         refreshSend()
         if (!assistant) {
-            menus.loadModels(::redraw)
+            start()
+            menus.loadModels(::listed)
             readSeal()
         }
+    }
+
+    // The list was read, or could not be: a new agent starts on what it says.
+    private fun listed() {
+        start()
+        redraw()
+    }
+
+    // The model a new agent starts on, until one is picked for it ([StartingModel]).
+    private fun start() {
+        if (!sheet || picksAside != null || picks.next() != started) return
+        val start = menus.starting() ?: return
+        if (start == started) return
+        picks.provider = start.provider
+        picks.model = start.model
+        picks.auto = start.auto
+        picks.effort = start.effort
+        picks.account = start.account
+        started = picks.next()
     }
 
     /** Called as the words or the files change, for a card that says whether they go with its answer, or a line that shows them. */
@@ -358,7 +403,7 @@ class Composer(
     val corner: View get() = go
 
     /** The rest of what shows, from the first to come into sight as the sheet grows to the last. */
-    val rest: List<View> get() = listOf(notice, queued, attachments.strip, modelPress, rungs, attach, more, beside).filter { it.visibility == View.VISIBLE }
+    val rest: List<View> get() = listOf(notice, queued, attachments.strip, modelPress, rungs, attach, more, putBy, beside).filter { it.visibility == View.VISIBLE }
 
     // The words or the files: Send follows at once, the draft once typing pauses.
     private fun changed() {
@@ -437,6 +482,8 @@ class Composer(
 
     // Whether a time can be picked for what the box holds: there is something to send, and it answers no card.
     private val bookable: Boolean get() = staged && answering == null && owed == null
+    // Whether it can wait here unsent: it is no answer to a card, nor an earlier message being changed, nor a fork's first.
+    private val draftable: Boolean get() = staged && answering == null && !aside
     private val staged: Boolean get() = input.text.isNotBlank() || attachments.any
 
     // Told on every Rows event, so it changes the views only when the state does: setting a label lays the whole screen
@@ -493,6 +540,7 @@ class Composer(
     fun edited() {
         aside = false
         show(kept)
+        refreshSend()
     }
 
     /**
@@ -526,6 +574,64 @@ class Composer(
             edited()
         }
         redraw()
+    }
+
+    /** What Draft does where the box is not what keeps it: the New agent sheet's, which parks the words on the board. */
+    var drafted: (() -> Unit)? = null
+
+    // Draft: what is written stays, and says so. A conversation keeps it in its own box; a new agent's is a draft of its own.
+    private fun setAside() {
+        val parks = drafted
+        if (parks == null) {
+            leave()
+            return tell(words(R.string.chat_drafts_kept))
+        }
+        if (attachments.uploading) {
+            owed = ::setAside
+            tell(words(R.string.chat_composer_intent_refusal_uploading))
+            return refreshSend()
+        }
+        if (attachments.failed) return say(words(R.string.chat_composer_intent_refusal_upload_failed))
+        parks()
+    }
+
+    /**
+     * What the box holds kept as a draft of its own, beside any others, and the box empty for the next one; [then] with
+     * why it could not be, and it is all back in the box.
+     */
+    fun park(then: (failed: String?) -> Unit) {
+        val was = kept
+        val now = held()
+        val taken = Taken(input.text.toString(), attachments.takeAll(), picks.copy())
+        kept = NOTHING
+        input.text.clear()
+        main.removeCallbacks(keep)
+        picks.become(picks.next())
+        redraw()
+        val park = {
+            Calls.send(Request.ParkDraft(RequestParkDraftInner(was = was, words = now))) { outcome ->
+                val why = (outcome as? Outcome.Failed)?.content?.message
+                if (why == null) done(taken) else giveBack(taken, why)
+                then(why)
+            }
+        }
+        if (keeping == 0) park() else settled = park
+    }
+
+    /** One of the drafts kept ([park]) back in the box, to be written on; what the box held is kept in its place. */
+    fun writeOn(draft: String) {
+        main.removeCallbacks(keep)
+        keepDraft()
+        val take = {
+            Calls.send(Request.TakeDraft(RequestTakeDraftInner(draft))) { outcome ->
+                when (outcome) {
+                    is Outcome.Draft -> show(outcome.content.words)
+                    is Outcome.Failed -> say(outcome.content.message)
+                    else -> Unit
+                }
+            }
+        }
+        if (keeping == 0) take() else settled = take
     }
 
     /** Nothing written, no file staged. */
@@ -650,14 +756,20 @@ class Composer(
         if (carry) keepDraft() else readDraft()
         // The one before's models: kept, a read this sandbox does not answer would never be owed again.
         Catalog.providers = emptyList()
-        menus.loadModels(::redraw)
+        // Nor is what was picked for the one before this one's, which has its own.
+        if (sheet) {
+            picks.become(Picks(mode = picks.mode, private = picks.private, lands = picks.lands))
+            started = Picks()
+            start()
+        }
+        menus.loadModels(::listed)
         readSeal()
         redraw()
     }
 
     /** Reads the models again while none that can run is known: a first sign-in builds this before any sandbox answers. */
     fun modelsOwed() {
-        if (!Catalog.runs()) menus.loadModels(::redraw)
+        if (!Catalog.runs()) menus.loadModels(::listed)
     }
 
     /**
@@ -676,6 +788,7 @@ class Composer(
     fun low(on: Boolean) {
         if (on == low) return
         low = on
+        toolbar.low = on
         line.orientation = if (on) HORIZONTAL else VERTICAL
         line.gravity = if (on) Gravity.CENTER_VERTICAL else Gravity.TOP
         input.maxLines = if (on) LOW_LINES else LINES
@@ -705,8 +818,7 @@ class Composer(
     /** The open sandbox lets the words go, then [then] opens the one they go along to ([sandboxChanged]). */
     fun letGo(then: () -> Unit) {
         main.removeCallbacks(keep)
-        Calls.send(Request.KeepDraft(RequestKeepDraftInner(agent, was = kept, words = NOTHING))) { then() }
-        kept = NOTHING
+        tellCore(NOTHING) { then() }
     }
 
     /** The sheet's "where": the sandboxes (with several) and where in the open one it runs, as More's Where this runs. */
@@ -751,6 +863,8 @@ class Composer(
             openIn = snapshot.open
             readDraft()
         }
+        // What the reader's agents run is where a new one starts while nothing was picked, and they come after the list.
+        if (sheet && started == Picks() && !snapshot.board.isNullOrEmpty()) listed()
         // The outbox goes once the sandbox answers again.
         if (snapshot.link is LinkState.Live && queued.visibility == View.VISIBLE) queued.visibility = View.GONE
         val card = snapshot.board?.firstOrNull { it.id == agent }
@@ -772,8 +886,6 @@ class Composer(
         choicesChanged?.invoke()
     }
 
-    // The model's mark and its rungs: a new mark is a drawable of the same size and the rungs only repaint, so nothing
-    // here lays the screen out again.
     private fun drawModel() {
         val (provider, model) = menus.current()
         val auto = opening && picks.auto
@@ -781,10 +893,7 @@ class Composer(
         val providerName = offer?.label ?: provider
         val label = if (auto) words(R.string.chat_words_auto_label) else Catalog.label(provider, model) ?: providerName
         val mark = if (auto) R.drawable.glyph_sparkles else ProviderMarks.drawable(offer?.mark ?: provider).takeIf { it != 0 } ?: R.drawable.glyph_sparkles
-        if (mark != markShown) {
-            markShown = mark
-            modelPress.setImageDrawable(ui.icon(mark, R.color.link))
-        }
+        modelPress.show(mark, label)
         modelPress.contentDescription = words(R.string.chat_chat_pane_provider_model, providerName, label)
         // Auto's ladder is its fallback model's, and the reading picks the effort itself: no rungs (ComposerEffort.vue).
         val ladder = if (auto) emptyList() else menus.efforts()
@@ -878,13 +987,13 @@ class Composer(
 
     // Which presses the row ends in, from what the box holds and whether a turn runs.
     private fun refreshSend() {
-        val end = RowEnd.of(staged, running = turn == true)
+        val end = RowEnd.of(staged, running = turn == true, keeps = draftable)
         when (end.corner) {
             RowEnd.Press.SEND -> (if (turn == true) steerFace else sendFace).let { go.show(it, answering ?: it.said) }
             else -> go.show(mic)
         }
-        beside.visibility = if (end.beside == null) View.GONE else View.VISIBLE
-        end.beside?.let { beside.show(if (it == RowEnd.Press.STOP) stopFace else mic) }
+        beside.visibility = if (end.stops) View.VISIBLE else View.GONE
+        toolbar.drafts = end.drafts
         val held = staged && (waiting || owed != null)
         go.isEnabled = !held
         go.alpha = if (held) 0.6f else 1f
@@ -1016,7 +1125,7 @@ class Composer(
         picks.model = hit.second.id
         if (picks.effort != null && picks.effort !in menus.efforts()) picks.effort = null
         input.text.clear()
-        redraw()
+        menus.picked()
         tell(words(R.string.chat_slash_commands_model_set, hit.second.label))
     }
 
@@ -1144,7 +1253,7 @@ class Composer(
             Setting(words(R.string.shared_model), if (auto) words(R.string.chat_words_auto_label) else Catalog.label(provider, model) ?: provider, R.drawable.ic_sparkles) { menus.model(opening) },
             Setting(words(R.string.chat_composer_quick_pick_effort), menus.effortInForce(opening)?.let(menus::effortLabel) ?: menus.defaultEffort(), R.drawable.ic_bolt) { menus.effort(opening) }.takeUnless { auto },
             // Nothing but the token itself is nothing to book: a time picked for it would send nothing and say nothing.
-            Setting(words(R.string.chat_composer_quick_pick_send_later), words(R.string.chat_composer_quick_pick_now), R.drawable.ic_clock) { menus.later(::book) }
+            Setting(words(R.string.chat_composer_quick_pick_send_later), words(R.string.chat_composer_quick_pick_now), R.drawable.ic_clock) { menus.later(book = ::book) }
                 .takeIf { bookable && (attachments.any || input.text.toString().removeRange(mention.start, input.selectionStart).isNotBlank()) },
             Setting(menus.title(Control.LAND), words(if (picks.lands == true) R.string.chat_composer_quick_pick_land_on else R.string.chat_composer_quick_pick_land_off), R.drawable.ic_land) { menus.land() }.takeIf { opening },
         )
@@ -1213,7 +1322,16 @@ class Composer(
     private fun keepDraft() {
         val now = held()
         if (aside || now == kept) return
-        Calls.send(Request.KeepDraft(RequestKeepDraftInner(agent, was = kept, words = now)))
+        tellCore(now)
+    }
+
+    private fun tellCore(now: DraftWords, then: () -> Unit = {}) {
+        keeping++
+        Calls.send(Request.KeepDraft(RequestKeepDraftInner(agent, was = kept, words = now))) {
+            keeping--
+            then()
+            if (keeping == 0) settled.also { settled = null }?.invoke()
+        }
         kept = now
     }
 
@@ -1257,6 +1375,7 @@ class Composer(
         const val TOOL_RADIUS = 13f
         const val TOOL_GAP = 2
         const val SIDE_GAP = 8
+        const val DRAFT_SIDE = 10
         /** How soon a press after another is the same double tap, ms: Android's own time for one, and the second tap's own. */
         const val DOUBLE_TAP = 400L
         const val GLYPH = 20

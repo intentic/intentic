@@ -30,7 +30,7 @@ test "events" {
         for s in samples.decoded<SystemEvent>("SystemEvent")? { assert s.1 is .Other(_) }
         samples.finish()?
         samples.contract.daemon_routes([EVENTS])?
-        assert events_query(.Some("c_8b1e")) == "?clientId=c_8b1e"
+        assert events_query(.Some("c_8b1e")) == "?clientId=c_8b1e&capacity=true"
     }
 }
 

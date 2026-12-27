@@ -2,8 +2,11 @@ package dev.intentic.app.state
 
 import dev.intentic.app.core.BarCounts
 import dev.intentic.app.core.BoardCard
+import dev.intentic.app.core.DraftCard
 import dev.intentic.app.core.Event
+import dev.intentic.app.core.EventDraftsInner
 import dev.intentic.app.core.LinkState
+import dev.intentic.app.core.ProviderUsage
 import dev.intentic.app.core.SandboxAccess
 import dev.intentic.app.core.SandboxAccessAssistantInner
 import dev.intentic.app.core.SandboxRow
@@ -31,6 +34,10 @@ data class Snapshot(
     val listed: Boolean = false,
     /** It could not read them and had none kept: that there are none here says nothing. */
     val unread: Boolean = false,
+    /** What each sandbox's accounts have left, by provider. */
+    val usages: Map<String, List<ProviderUsage>> = emptyMap(),
+    /** The words written and not sent in each sandbox. */
+    val drafts: Map<String, EventDraftsInner> = emptyMap(),
 ) {
     val openSandbox: SandboxRow? get() = sandboxes.firstOrNull { it.id == open }
 
@@ -60,6 +67,15 @@ data class Snapshot(
     /** The open sandbox's bar counts, or null before the core has said them. */
     val barCounts: BarCounts? get() = open?.let(counts::get)
 
+    /** What the open sandbox's accounts have left; empty before it has said, or where the reader may not see them. */
+    val usage: List<ProviderUsage> get() = open?.let(usages::get).orEmpty()
+
+    /** New conversations' unsent words in the open sandbox, each kept as a draft of its own, newest first. */
+    val fresh: List<DraftCard> get() = open?.let(drafts::get)?.fresh.orEmpty()
+
+    /** The unsent words of the open sandbox's agents. */
+    val unsent: List<DraftCard> get() = open?.let(drafts::get)?.agents.orEmpty()
+
     fun with(event: Event): Snapshot =
         when (event) {
             // Signing out forgets every account's state, so nothing of one account is shown to the next.
@@ -72,6 +88,8 @@ data class Snapshot(
             is Event.Link -> copy(links = links + (event.content.sandbox to event.content.state))
             is Event.Counts -> copy(counts = counts + (event.content.sandbox to event.content.counts))
             is Event.Waiting -> copy(waiting = event.content.sandboxes)
+            is Event.Usage -> copy(usages = usages + (event.content.sandbox to event.content.providers))
+            is Event.Drafts -> copy(drafts = drafts + (event.content.sandbox to event.content))
             // Replies and conversation rows are not state: Calls and the conversation screen take those.
             else -> this
         }

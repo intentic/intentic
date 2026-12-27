@@ -17,7 +17,6 @@ import dev.intentic.app.board.BoardAsks
 import dev.intentic.app.board.SearchWords
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.conversation.Catalog
-import dev.intentic.app.core.AccountChoice
 import dev.intentic.app.core.AgentHit
 import dev.intentic.app.core.AutoApproveMark
 import dev.intentic.app.core.BarCounts
@@ -49,7 +48,6 @@ import dev.intentic.app.core.SandboxLogoGlyphInner
 import dev.intentic.app.core.SandboxLogoPictureInner
 import dev.intentic.app.core.LinkStatePasskeyRequiredInner
 import dev.intentic.app.core.LinkStateReconnectingInner
-import dev.intentic.app.core.ModelChoice
 import dev.intentic.app.core.ModelProvider
 import dev.intentic.app.core.NeedsKind
 import dev.intentic.app.core.NeedsRow
@@ -95,6 +93,9 @@ import java.util.UUID
  * no agent at work whose clock counts the seconds, so a board standing still has nothing on it that moves. `--ei rows 60`
  * has every card open into PreviewConversation's fixture with that many rows, so opening one can be timed.
  *
+ * What the accounts have left stands over the lanes ([PreviewModels]): `--es usage one` has a single provider's, `--es
+ * usage none` nothing measured. A message waits as a draft, and Draft in the New agent sheet keeps another beside it.
+ *
  * `--es cards none` is a sandbox where no agent works, with an archive; `--es cards odd` words that break layouts
  * ([PreviewOdd]).
  *
@@ -125,6 +126,7 @@ class PreviewBoard : Activity() {
         opened = intent.getIntExtra("rows", 0)
         Catalog.providers = models()
         drafts.clear()
+        PreviewModels.reset(drafts = intent.getStringExtra("cards") == null)
         Calls.preview = ::answer
         // After the core's first word, which would otherwise come after the fixture and sign it out.
         if (AppState.snapshot.session != null) {
@@ -181,7 +183,8 @@ class PreviewBoard : Activity() {
             card("w1", "Bridge the conversation rows", BoardLane.Active, 0.5 * minute, "working")
                 .copy(working = true, startedAt = now - 245_000, activity = "Edit src/conversation/row.rs", checklistDone = 2u, checklistTotal = 5u,
                     ring = ring(5, 2, 1), autoApprove = AutoApproveMark.Own, familyGoing = true,
-                    reactions = listOf(CardReaction(emoji = "👍", count = 2u, mine = true), CardReaction(emoji = "🚀", count = 1u, mine = false))),
+                    reactions = listOf(CardReaction(emoji = "👍", count = 2u, mine = true), CardReaction(emoji = "🚀", count = 1u, mine = false)),
+                    model = "claude-opus-5-6"),
             card("s1", "Write the row tests", BoardLane.Active, minute, "working")
                 .copy(working = true, startedAt = now - 65_000, host = "w1", parent = "w1", ring = ring(active = 1), autoApprove = AutoApproveMark.Inherited),
             card("s2", "Check the Polish plurals", BoardLane.Attention, minute, "awaiting")
@@ -234,7 +237,8 @@ class PreviewBoard : Activity() {
             Event.Link(EventLinkInner(sandbox = "demo", state = link(intent.getStringExtra("link")))),
             Event.Counts(EventCountsInner(sandbox = "demo", counts = FixtureAsks.counted(board))),
             Event.Waiting(EventWaitingInner(sandboxes = waiting)),
-        ).forEach(AppState::apply)
+            PreviewModels.usageEvent("demo", intent.getStringExtra("usage")),
+        ).plus(PreviewModels.said("demo")).forEach(AppState::apply)
         FixtureAsks.board = board
         FixtureAsks.filed = listOf(card("x1", "Read the invoice exports", BoardLane.Finished, 20 * 24 * 60 * minute).copy(archived = true, archivedAt = now - 12 * 24 * 60 * minute))
         BoardAsks.source = FixtureAsks
@@ -351,7 +355,15 @@ class PreviewBoard : Activity() {
         )))
         is Request.Upload -> Outcome.Uploaded(OutcomeUploadedInner(".intentic/uploads/${request.content.name}"))
         is Request.Draft -> Outcome.Draft(OutcomeDraftInner(drafts[request.content.agent] ?: DraftWords("", emptyList())))
-        is Request.KeepDraft -> Outcome.Done.also { drafts[request.content.agent] = request.content.words }
+        is Request.KeepDraft -> Outcome.Done.also {
+            drafts[request.content.agent] = request.content.words
+            request.content.agent.let { agent -> if (agent == null) PreviewModels.held(request.content.words) else PreviewModels.change(agent, request.content.words) }
+        }
+        is Request.ParkDraft -> Outcome.Done.also {
+            drafts.remove(null)
+            PreviewModels.park(request.content.words)
+        }
+        is Request.TakeDraft -> Outcome.Draft(OutcomeDraftInner(PreviewModels.take(request.content.agent).also { drafts[null] = it }))
         is Request.OpenConversation -> if (opened > 0) Outcome.Done.also { fixture(request.content.agent) } else null
         Request.ArchivedAgents -> Outcome.Cards(OutcomeCardsInner(FixtureAsks.filed))
         is Request.Archive -> Outcome.Done.also { FixtureAsks.file(request.content.agents) }
@@ -409,25 +421,8 @@ class PreviewBoard : Activity() {
         var unconnected = false
         /** The rows a pressed card's conversation opens with; 0 leaves it to the signed-out core, which has none. */
         var opened = 0
-        fun models(): List<ModelProvider> = if (unconnected) MODELS.map { it.copy(runnable = false) } else MODELS
+        fun models(): List<ModelProvider> = PreviewModels.PROVIDERS.let { all -> if (unconnected) all.map { it.copy(runnable = false) } else all }
         val drafts = HashMap<String?, DraftWords>()
-        /** Claude's sign-in ladder, Low to Max (`effortScale.ts`). */
-        val CLAUDE_LADDER = listOf("low", "medium", "high", "xhigh", "max")
-        val MODELS = listOf(
-            ModelProvider(
-                id = "claude",
-                label = "Claude Code",
-                runnable = true,
-                defaultModel = "claude-opus-4-5",
-                models = listOf(
-                    ModelChoice("claude-opus-4-5", "Opus 4.5", "Hard problems, long tasks", reasoning = true, fast = false, efforts = CLAUDE_LADDER),
-                    ModelChoice("claude-sonnet-4-5", "Sonnet 4.5", "Everyday coding", reasoning = true, fast = false, efforts = listOf("low", "medium", "high")),
-                ),
-                accounts = listOf(AccountChoice("work", "Work", "work@example.com", used = 0.35, needsSignIn = false)),
-                mark = "claude",
-                ladder = CLAUDE_LADDER,
-            ),
-        )
         const val DELETED = 4
     }
 }

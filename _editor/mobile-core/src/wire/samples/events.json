@@ -74,7 +74,45 @@
         "a runtime change": { "kind": "runtimeChanged", "domains": ["ports"] },
         "messages moved, with the drafts' count": { "kind": "runtimeChanged", "domains": ["messages", "drafts"], "draftsGeneration": 7 },
         "a land moved a conversation's refs": { "kind": "refsChanged", "repos": ["root"], "conversations": ["cnv_soft_deletes"] },
-        "a repository appeared": { "kind": "reposChanged", "repos": ["apps/web", "root"] }
+        "a repository appeared": { "kind": "reposChanged", "repos": ["apps/web", "root"] },
+        "what claude's accounts have left": {
+            "kind": "capacity",
+            "capacity": {
+                "provider": "claude",
+                "seq": 12,
+                "judgedAt": 1760870400000,
+                "validUntil": 1760880000000,
+                "placement": "claude-ada",
+                "refusals": [],
+                "accounts": [
+                    {
+                        "account": "claude-ada",
+                        "label": "ada@example.com",
+                        "state": { "kind": "ready", "room": 28.5, "renewsAt": 1761200000 },
+                        "usage": {
+                            "measuredAt": 1760870000000,
+                            "groups": [
+                                {
+                                    "id": "plan",
+                                    "gates": "all",
+                                    "windows": [
+                                        { "id": "plan:7d", "utilization": 71.5, "resetsAt": 1761200000, "periodSeconds": 604800, "gates": "all", "rounded": true, "runsOutAt": 1761000000 },
+                                        { "id": "plan:5h", "utilization": 42, "resetsAt": 1760880000, "periodSeconds": 18000, "gates": "all", "within": "plan:7d", "rounded": true }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "account": "claude-team",
+                        "label": "Team",
+                        "state": { "kind": "blocked", "fix": "reconnect", "reason": "Sign in again: the refresh token was revoked." }
+                    },
+                    { "account": "claude-spare", "state": { "kind": "spent", "reopensAt": 1760900000 } },
+                    { "account": "claude-new", "state": { "kind": "unknown" } }
+                ]
+            }
+        }
     },
     "unschemed:SystemEvent": {
         "a frame from a newer daemon": { "kind": "weather", "sky": "clear" }

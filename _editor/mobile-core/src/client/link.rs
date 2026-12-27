@@ -311,6 +311,7 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
                 }
                 Ok(crate::net::sse::Frame::Message(SystemEvent::Heartbeat { rev: beat })) => {
                     missed = beat != rev;
+                    client.usage_settled(&sandbox.id);
                     // The daemon answers, so a message that could not go a moment ago may now.
                     if !missed && client.unsent() {
                         resend = Some(Beside::outbox(client, &sandbox.id));
@@ -319,7 +320,12 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
                 }
                 Ok(crate::net::sse::Frame::Message(SystemEvent::Hello(hello))) => {
                     client.counts_hello(&sandbox.id, &hello);
+                    client.usage_hello(&sandbox.id);
                     client.drafts_moved(&sandbox.id, None);
+                    true
+                }
+                Ok(crate::net::sse::Frame::Message(SystemEvent::Capacity { capacity })) => {
+                    client.usage_moved(&sandbox.id, &capacity);
                     true
                 }
                 Ok(crate::net::sse::Frame::Message(frame)) => {

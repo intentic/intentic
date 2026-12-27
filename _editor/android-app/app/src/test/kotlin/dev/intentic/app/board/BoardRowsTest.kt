@@ -1,10 +1,16 @@
 package dev.intentic.app.board
 
 import dev.intentic.app.boardCard
+import dev.intentic.app.core.AccountStanding
+import dev.intentic.app.core.AccountUsage
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
+import dev.intentic.app.core.DraftCard
+import dev.intentic.app.core.DraftWords
+import dev.intentic.app.core.ProviderUsage
 import dev.intentic.app.core.SandboxWaiting
 import dev.intentic.app.sandboxRow
+import dev.intentic.app.usage.Gauge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -189,5 +195,45 @@ class BoardRowsTest {
         assertEquals(BoardRow.Elsewhere(2, "website", 1, "s2"), elsewhereOf(listOf(waits("s1", 3u), waits("s2", 2u)), sandboxes, open = "s1"))
         // Several: counted together, by how many sandboxes.
         assertEquals(BoardRow.Elsewhere(5, null, 2), elsewhereOf(listOf(waits("s2", 2u), waits("s3", 3u)), sandboxes, open = "s1"))
+    }
+
+    private fun draft(id: String, text: String, vararg files: String) = DraftCard(agent = id, words = DraftWords(text, files.toList()), since = 1.0)
+
+    private val gauge = Gauge(ProviderUsage(id = "claude", label = "Claude Code", accounts = emptyList()), AccountUsage(id = "a", state = AccountStanding.Ready, limits = emptyList()), emptyList())
+
+    // What is left comes first, then what needs the reader, then their own words waiting to be sent, then the rest.
+    @Test
+    fun theDraftsFollowWhatNeedsTheReader() {
+        val cards = listOf(card("a1", BoardLane.Attention), card("v1", BoardLane.Active))
+        val elsewhere = BoardRow.Elsewhere(2, "website", 1, "sb2")
+        val one = draft("d1", "Rename the module")
+        assertEquals(
+            listOf(
+                BoardRow.Usage(listOf(gauge)),
+                BoardRow.Lane(BoardLane.Attention, 1),
+                elsewhere,
+                BoardRow.Card(cards[0]),
+                BoardRow.Drafts(1),
+                BoardRow.Draft(one),
+                BoardRow.Lane(BoardLane.Active, 1),
+                BoardRow.Card(cards[1]),
+            ),
+            boardRows(cards, elsewhere = elsewhere, drafts = listOf(one), usage = listOf(gauge)),
+        )
+        assertEquals(listOf(elsewhere, BoardRow.Drafts(1), BoardRow.Draft(one)), boardRows(emptyList(), elsewhere = elsewhere, drafts = listOf(one)))
+    }
+
+    @Test
+    fun aFilterFindsADraftByItsWordsAndPutsTheLimitsAway() {
+        val drafts = listOf(draft("d1", "Rename the module"), draft("d2", "Fix the login"))
+        val filter = BoardFilter("login")
+        assertEquals(listOf(BoardRow.Drafts(1), BoardRow.Draft(drafts[1])), boardRows(emptyList(), filter, drafts = drafts, usage = listOf(gauge)))
+        assertEquals(1, matchCount(emptyList(), filter, drafts))
+    }
+
+    @Test
+    fun aDraftReadsAsItsWordsOnOneLineOrItsFirstFile() {
+        assertEquals("Hi there, rename it", draft("d", " Hi there,\n\nrename it ").said())
+        assertEquals("shot.png", draft("d", " ", ".intentic/uploads/shot.png").said())
     }
 }

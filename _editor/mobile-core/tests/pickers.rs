@@ -4,7 +4,7 @@
 
 use base64::Engine;
 use intentic_mobile::Core;
-use intentic_mobile::bridge::{Config, Event, LinkState, Outcome, Request};
+use intentic_mobile::bridge::{AccountStanding, Config, Event, LinkState, Outcome, Request};
 use serde_json::{Value, json};
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
@@ -99,7 +99,8 @@ async fn lists_the_models_with_what_each_provider_let_be_read() {
             ResponseTemplate::new(200)
                 .insert_header("content-type", "text/event-stream")
                 .set_body_string(format!(
-                    "event: message\ndata: {}\n\n",
+                    "event: message\ndata: {}\n\nevent: message\ndata: {}\n\n",
+                    samples("events")["SystemEventSchema"]["what claude's accounts have left"],
                     json!({"kind": "heartbeat", "rev": roster["rev"]})
                 )),
         )
@@ -160,6 +161,38 @@ async fn lists_the_models_with_what_each_provider_let_be_read() {
             }
         )
     });
+
+    // What the accounts have left comes on the stream, unasked.
+    let Event::Usage { providers, .. } = until(
+        &events,
+        |event| matches!(event, Event::Usage { providers, .. } if !providers.is_empty()),
+    ) else {
+        unreachable!()
+    };
+    assert_eq!(
+        (providers[0].label.as_str(), providers[0].next.as_deref()),
+        ("Claude Code", Some("claude-ada"))
+    );
+    let standing: Vec<AccountStanding> = providers[0]
+        .accounts
+        .iter()
+        .map(|account| account.state)
+        .collect();
+    assert_eq!(
+        standing,
+        [
+            AccountStanding::Ready,
+            AccountStanding::SignIn,
+            AccountStanding::Spent,
+            AccountStanding::Unknown
+        ]
+    );
+    let ada = &providers[0].accounts[0];
+    assert_eq!(ada.limits.len(), 2);
+    assert_eq!(
+        (ada.limits[0].id.as_str(), ada.limits[0].seconds),
+        ("plan:7d", Some(604_800))
+    );
 
     let asked = core.call(Request::Models);
     let Event::Reply { outcome, .. } = until(

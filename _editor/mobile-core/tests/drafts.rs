@@ -189,6 +189,7 @@ async fn words_typed_with_no_connection_reach_the_sandbox_beside_what_is_there()
             json!({"assertion": "ia1.proof", "expiresAt": "2100-01-01T00:00:00.000Z"}),
         ),
         ("GET", "/agents", sample("agents", "AgentsListSchema")),
+        ("GET", "/agents/archived", json!({"agents": [], "rev": 1})),
         (
             "POST",
             "/agent",
@@ -333,5 +334,35 @@ async fn words_typed_with_no_connection_reach_the_sandbox_beside_what_is_there()
         })
         .await;
     assert_eq!(held(None), "");
+
+    // Set aside from the box, it is a draft on its own, there and here; taken back, the box holds it.
+    let parked = core.call(Request::ParkDraft {
+        was: said(""),
+        words: said("Ask the board about it"),
+    });
+    assert_eq!(reply(&events, parked), Outcome::Done);
+    assert_eq!(held(None), "");
+    // One an older app left for a conversation neither the board nor the archive holds is a new one's too.
+    let set_aside = until(&events, |event| match event {
+        Event::Drafts { fresh, .. } => fresh
+            .into_iter()
+            .find(|draft| draft.agent != "cnv_old" && draft.agent != "cnv_1"),
+        _ => None,
+    });
+    assert_eq!(set_aside.words, said("Ask the board about it"));
+    sandbox
+        .comes_to("the draft set aside reaches the sandbox", |drafts| {
+            drafts.text(&set_aside.agent) == Some("Ask the board about it")
+        })
+        .await;
+    let taken = core.call(Request::TakeDraft {
+        agent: set_aside.agent.clone(),
+    });
+    assert_eq!(
+        reply(&events, taken),
+        Outcome::Draft {
+            words: said("Ask the board about it")
+        }
+    );
     assert_eq!(sandbox.0.lock().unwrap().over, Vec::<String>::new());
 }

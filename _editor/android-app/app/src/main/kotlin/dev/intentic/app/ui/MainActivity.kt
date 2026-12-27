@@ -251,7 +251,7 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
 
     private fun renderShell(snapshot: Snapshot) {
         closeAssistant()
-        val shown = shell ?: Shell(this, this, ::openAgent, ::newAgent, ::signOut, { sheet() }).also {
+        val shown = shell ?: Shell(this, this, ::openAgent, ::newAgent, ::signOut, { sheet() }, { draft -> sheet().write(draft) }).also {
             shell = it
             it.restore(saved)
             show(it)
@@ -483,7 +483,13 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         shell?.say(text)
     }
 
+    override fun revealDrafts() {
+        shell?.revealDrafts()
+    }
+
     override fun cardTop(): Int? = shell?.cardTop()
+
+    override fun draftsTop(): Int? = shell?.draftsTop()
 
     override fun seed(): Seed? = shell?.seed()
 

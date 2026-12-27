@@ -7,10 +7,11 @@
 
 use super::act::uuid;
 use super::{Client, EMAIL, board_key, link::now};
-use crate::bridge::{DraftWords, Event, Outcome};
+use crate::bridge::{DraftCard, DraftWords, Event, Outcome};
 use crate::session::SessionError;
 use crate::wire::Millis;
-use crate::wire::agents::AgentSummary;
+use crate::wire::act::ARCHIVED;
+use crate::wire::agents::{AgentSummary, AgentsList};
 use crate::wire::drafts::{
     CLEAR_DRAFT, ComposerDraft, ComposerDrafts, DRAFTS, DraftClear, DraftWrite, DraftWritten,
     WRITE_DRAFT, Words,
@@ -51,6 +52,10 @@ struct Held {
     /// own and not another device's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tried: Vec<String>,
+    /// Whether the conversation they are for was ever started: one that was and is off the board is archived, and its
+    /// words wait there with it. Absent until the board or the archive said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    started: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -140,6 +145,15 @@ impl Held {
             synced: Some(theirs.into()),
             pending: false,
             tried: Vec::new(),
+            started: None,
+        }
+    }
+
+    /// The sandbox's copy in this one's place.
+    fn replaced(self, theirs: &ComposerDraft) -> Held {
+        Held {
+            started: self.started,
+            ..Held::from_sandbox(theirs)
         }
     }
 
@@ -163,7 +177,7 @@ impl Held {
         }
         if same(&self.words, &theirs.words) || self.unchanged() || !holds(&self.words) {
             // Nothing of its own to keep: no edit here since, or a clear that newer words outlive.
-            return Held::from_sandbox(theirs);
+            return self.replaced(theirs);
         }
         let mut words = theirs.words.clone();
         words.text = joined_text(&words.text, &self.words.text);
@@ -234,7 +248,10 @@ impl Kept {
                 Err(_) => return now,
             },
         };
-        let held = self.drafts.get(&id).cloned().unwrap_or_default();
+        let mut held = self.drafts.get(&id).cloned().unwrap_or_default();
+        if self.new.as_ref() == Some(&id) {
+            held.started = Some(false);
+        }
         let before = DraftWords::from(&held.words);
         let after = edited(&before, was, now);
         if after != before {
@@ -267,7 +284,7 @@ impl Kept {
                     } else if mine.pending {
                         mine.met(theirs)
                     } else {
-                        Held::from_sandbox(theirs)
+                        mine.replaced(theirs)
                     }
                 }
             };
@@ -337,6 +354,60 @@ impl Kept {
         self.put(id, next);
     }
 
+    /// The New agent box, holding `was`, came to hold `now`, and lets it go as a draft of its own.
+    fn park(&mut self, was: &DraftWords, now: DraftWords, at: Millis) {
+        self.edit(None, was, now, at);
+        self.new = None;
+    }
+
+    /// The New agent box holds `id`'s draft from now on; what it held stays under the conversation it was for.
+    fn take(&mut self, id: &str) {
+        if self.drafts.contains_key(id) {
+            self.new = Some(id.to_owned());
+        }
+    }
+
+    /// The drafts no composer on screen by itself shows: those that will open a conversation, the New agent box's aside,
+    /// newest first; and those of the conversations `board` holds.
+    fn cards(&self, board: &HashSet<&str>) -> (Vec<DraftCard>, Vec<DraftCard>) {
+        let card = |(id, held): (&String, &Held)| DraftCard {
+            agent: id.clone(),
+            words: DraftWords::from(&held.words),
+            since: held.since.0 as f64,
+        };
+        let (agents, others): (Vec<_>, Vec<_>) = self
+            .drafts
+            .iter()
+            .filter(|(id, held)| holds(&held.words) && self.new.as_ref() != Some(id))
+            .partition(|(id, _)| board.contains(id.as_str()));
+        let mut fresh: Vec<DraftCard> = others
+            .into_iter()
+            .filter(|(_, held)| held.started == Some(false))
+            .map(card)
+            .collect();
+        fresh.sort_by(|left, right| right.since.total_cmp(&left.since));
+        (fresh, agents.into_iter().map(card).collect())
+    }
+
+    /// Which conversations the drafts are for were ever started, from the ones `board` holds: whether any it does not
+    /// hold is still to be looked for in the archive.
+    fn seen(&mut self, board: &HashSet<&str>) -> bool {
+        for (id, held) in &mut self.drafts {
+            if board.contains(id.as_str()) {
+                held.started = Some(true);
+            }
+        }
+        self.drafts.values().any(|held| held.started.is_none())
+    }
+
+    /// The archive holds `archived`: any other conversation never seen on the board was never started.
+    fn looked(&mut self, archived: &HashSet<&str>) {
+        for (id, held) in &mut self.drafts {
+            held.started
+                .get_or_insert_with(|| archived.contains(id.as_str()));
+        }
+    }
+
     /// The New agent box's words went as the first message of the conversation this names, if they were a draft.
     fn sent_new(&mut self, at: Millis) -> Option<String> {
         let id = self.new.clone()?;
@@ -359,6 +430,8 @@ pub(super) struct Drafts {
     known: Option<u64>,
     /// The latest move a push named while words were being written, decided once they are: mostly it was that write.
     owed: Option<u64>,
+    /// The drafts as last said ([`Event::Drafts`]).
+    said: Option<Event>,
 }
 
 impl Drafts {
@@ -431,10 +504,39 @@ impl Client {
             .unwrap_or_default();
         let before = kept.clone();
         let answer = change(&mut drafts, &mut kept);
+        drop(drafts);
         if kept != before {
             self.stored(|store| store.put_json(&drafts_key(sandbox), &kept));
+            self.say_drafts(sandbox);
         }
         Some(answer)
+    }
+
+    /// Says the drafts `sandbox`'s board shows, where they moved.
+    pub(super) fn say_drafts(&self, sandbox: &str) {
+        let Ok(mut drafts) = self.drafts.lock() else {
+            return;
+        };
+        let kept: Kept = self
+            .stored(|store| store.get_json(&drafts_key(sandbox)))
+            .unwrap_or_default();
+        let roster = self.roster(sandbox);
+        let (fresh, agents) = kept.cards(&roster.iter().map(|agent| agent.id.as_str()).collect());
+        let said = Event::Drafts {
+            sandbox: sandbox.to_owned(),
+            fresh,
+            agents,
+        };
+        if drafts.said.as_ref() != Some(&said) {
+            drafts.said = Some(said.clone());
+            self.emit(said);
+        }
+    }
+
+    pub(super) fn forget_drafts(&self) {
+        if let Ok(mut drafts) = self.drafts.lock() {
+            drafts.said = None;
+        }
     }
 
     /// A change the sandbox made: each composer whose words it moved is told.
@@ -480,6 +582,22 @@ impl Client {
             });
         }
         self.write_drafts(&sandbox, false);
+    }
+
+    pub(super) async fn park_draft(&'static self, was: DraftWords, words: DraftWords) {
+        let Some(sandbox) = self.state().await.open.clone() else {
+            return;
+        };
+        self.change_drafts(&sandbox, |_, kept| kept.park(&was, words, now()));
+        self.write_drafts(&sandbox, false);
+    }
+
+    pub(super) async fn take_draft(&self, agent: &str) -> Outcome {
+        let sandbox = self.state().await.open.clone();
+        if let Some(sandbox) = sandbox {
+            self.hear_drafts(&sandbox, |_, kept| kept.take(agent));
+        }
+        self.draft(None).await
     }
 
     pub(super) async fn draft(&self, agent: Option<&str>) -> Outcome {
@@ -544,8 +662,26 @@ impl Client {
                 kept.read(&list);
             }
         });
+        self.place_drafts(sandbox).await;
         self.write_drafts(sandbox, true);
         true
+    }
+
+    /// Finds out which of the drafts are for a conversation that was archived, asking the archive only for one neither the
+    /// board nor an earlier look has placed.
+    async fn place_drafts(&self, sandbox: &str) {
+        let roster = self.roster(sandbox);
+        let board = roster.iter().map(|agent| agent.id.as_str()).collect();
+        if self.change_drafts(sandbox, |_, kept| kept.seen(&board)) != Some(true) {
+            return;
+        }
+        match self.read::<AgentsList>(sandbox, ARCHIVED.path).await {
+            Ok(list) => {
+                let archived = list.agents.iter().map(|agent| agent.id.as_str()).collect();
+                self.change_drafts(sandbox, |_, kept| kept.looked(&archived));
+            }
+            Err(error) => log::info!("the archive, for the drafts: {error}"),
+        }
     }
 
     /// Writes each draft that waits, unless it is being written, which picks the edit up. `read`: the list was just read.
@@ -846,6 +982,72 @@ mod tests {
         assert_eq!(kept.sent_new(Millis(7)), id);
         assert_eq!(kept, Kept::default());
         assert_eq!(kept.sent_new(Millis(7)), None);
+    }
+
+    #[test]
+    fn a_draft_set_aside_leaves_the_box_empty_and_comes_back_to_it() {
+        let ids = |cards: &[DraftCard]| -> Vec<String> {
+            cards.iter().map(|card| card.agent.clone()).collect()
+        };
+        let nobody = HashSet::new();
+        let mut kept = Kept::default();
+        kept.edit(None, &said(""), said("plan the"), Millis(5));
+        assert_eq!(kept.cards(&nobody).0, []);
+        // Set aside with what was typed since the last save.
+        kept.park(&said("plan the"), said("plan the trip"), Millis(6));
+        assert_eq!(text(&kept, None), None);
+        let (fresh, _) = kept.cards(&nobody);
+        assert_eq!(fresh[0].words.text, "plan the trip");
+        let trip = fresh[0].agent.clone();
+        // The next one typed is another conversation's, and the newest is first.
+        kept.edit(None, &said(""), said("fix the login"), Millis(7));
+        let login = kept.new.clone().unwrap();
+        assert_eq!(ids(&kept.cards(&nobody).0), [trip.clone()]);
+        kept.take(&trip);
+        assert_eq!(text(&kept, None).as_deref(), Some("plan the trip"));
+        assert_eq!(ids(&kept.cards(&nobody).0), [login.clone()]);
+        kept.park(&said("plan the trip"), said("plan the trip"), Millis(8));
+        assert_eq!(ids(&kept.cards(&nobody).0), [login, trip.clone()]);
+        // One discarded meanwhile is not taken, and an empty box has nothing to set aside.
+        kept.take("gone");
+        assert_eq!(kept.new, None);
+        kept.park(&said(""), said(" "), Millis(9));
+        assert_eq!(kept.drafts.len(), 2);
+        // Sent from the box it was taken back to, it opens the conversation it was for.
+        kept.take(&trip);
+        assert_eq!(kept.sent_new(Millis(9)), Some(trip));
+    }
+
+    #[test]
+    fn an_archived_conversations_words_are_not_a_new_ones() {
+        let mut kept = Kept::default();
+        let drafts = ["live", "archived", "fresh"].map(|id| theirs(id, id, 1));
+        kept.read(&list(&drafts, 1));
+        let board = HashSet::from(["live"]);
+        let ids = |kept: &Kept| {
+            let (fresh, agents) = kept.cards(&board);
+            [fresh, agents].map(|cards| {
+                cards
+                    .into_iter()
+                    .map(|card| card.agent)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+        };
+        // Until the archive was read, neither is said to be new.
+        assert!(kept.seen(&board));
+        assert_eq!(ids(&kept), ["", "live"]);
+        kept.looked(&HashSet::from(["archived"]));
+        assert_eq!(ids(&kept), ["fresh", "live"]);
+        assert!(!kept.seen(&board));
+        // Written again on another device, it is still placed; and one archived later leaves the board with its words.
+        kept.read(&list(
+            &["live", "archived", "fresh"].map(|id| theirs(id, id, 2)),
+            2,
+        ));
+        assert_eq!(ids(&kept), ["fresh", "live"]);
+        let (fresh, agents) = kept.cards(&HashSet::new());
+        assert_eq!((fresh.len(), agents.len()), (1, 0));
     }
 
     #[test]

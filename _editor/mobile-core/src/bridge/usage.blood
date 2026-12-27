@@ -1,0 +1,77 @@
+/// What the open sandbox's accounts have left, as the board's strip, its sheet and the model picker say it.
+namespace mobile.bridge
+
+/// What one provider's accounts have left to spend.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct ProviderUsage {
+    /// What a message names (`claude`, `codex`…).
+    pub id: str
+    /// "Claude Code", "Codex".
+    pub label: str
+    /// The account a message naming none runs on now, where there is more than one.
+    pub next: Option<str> = .None
+    /// In the provider's own order, at least one.
+    pub accounts: Vec<AccountUsage>
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AccountUsage {
+    /// What a message's `account` names.
+    pub id: str
+    pub label: Option<str> = .None
+    pub state: AccountStanding
+    /// When a spent or waiting account serves again, epoch milliseconds, where its provider says.
+    pub until: Option<f64> = .None
+    /// Why it cannot serve, in the provider's words.
+    pub reason: Option<str> = .None
+    /// When its limits were last read, epoch milliseconds.
+    pub measured_at: Option<f64> = .None
+    /// The limits a turn spends, group by group and the longest first. One inside a spent one is left out, and so is an
+    /// untouched slice beside the plan's whole allowance: neither says more than the one it sits in. Empty where the
+    /// provider publishes none, or none was read yet.
+    pub limits: Vec<PlanLimit>
+}
+
+/// Whether an account can run a turn now, and who has to act where it cannot.
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub enum AccountStanding {
+    Ready
+    /// Out of allowance until `until`.
+    Spent
+    /// Held back by its provider; it lifts by itself.
+    Waiting
+    /// Somebody has to sign in to it again.
+    SignIn
+    /// Its owner has to confirm it on the provider's page.
+    Verify
+    /// Its organisation took its seat away.
+    Admin
+    /// Its plan runs nothing that was asked of it.
+    Plan
+    /// Nothing says it cannot, and nothing was measured.
+    Unknown
+}
+
+/// One limit of an account's plan: a five-hour session, a week.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct PlanLimit {
+    /// The same on every reading of the account (`plan:7d`, `plan:5h`).
+    pub id: str
+    /// The models it meters, by the provider's name for them, where it is not everything the plan runs.
+    pub scope: Option<str> = .None
+    /// How long it runs, in seconds, where the provider says.
+    pub seconds: Option<u32> = .None
+    /// How much of it is used, 0 to 100.
+    pub used: f64
+    /// Empty: turns that spend it are refused until it resets. One its provider rounds is at 100 before it is.
+    pub spent: bool
+    /// Epoch milliseconds.
+    pub resets_at: Option<f64> = .None
+    /// When it runs dry at the pace it is being spent, epoch milliseconds, where that is before it resets.
+    pub runs_out_at: Option<f64> = .None
+    /// The words that name the models spending it, found whole in a model's id or label; empty is every model.
+    pub models: Vec<str>
+}

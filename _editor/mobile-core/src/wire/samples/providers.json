@@ -48,6 +48,13 @@
                 { "id": "qwen3-32b-nothink", "label": "Qwen3 32B", "reasoning": { "mode": "omit" } }
             ],
             "default": "qwen3-32b"
+        },
+        "google's, each thinking level a row of its own": {
+            "models": [
+                { "id": "gemini-4-neon-xhigh", "label": "Gemini 4 Neon", "efforts": ["low", "medium", "high", "xhigh"] },
+                { "id": "gemini-4-neon-high", "label": "Gemini 4 Neon (High)", "foldedInto": "gemini-4-neon-xhigh" }
+            ],
+            "default": "gemini-4-neon-xhigh"
         }
     },
     "OauthAccountListSchema": {

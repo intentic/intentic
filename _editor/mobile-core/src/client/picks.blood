@@ -32,6 +32,7 @@ pub fn model_providers(listing: mobile.wire.RunnableProviders, catalogs: std.BTr
     for i in 0..mobile.wire.NATIVE_PROVIDERS.len() {
         let (id, label) = mobile.wire.NATIVE_PROVIDERS[i]
         let native = provider(id, label, listing.native.contains(id), read_of(catalogs, id, empty))
+        native.models = in_lines(move native.models)
         native.mark = .Some(id.clone())
         native.ladder = .Some(ladder(id))
         all.push(native)
@@ -45,6 +46,8 @@ pub fn model_providers(listing: mobile.wire.RunnableProviders, catalogs: std.BTr
             .None => if endpoint.kind is .LocalModel { "cpu" } else { "server" }
         })
         keyed.ladder = match owner { .Some(native) => .Some(ladder(native)), .None => .None }
+        if owner is .Some(_) { keyed.models = in_lines(move keyed.models) }
+        keyed.beside = owner
         all.push(keyed)
     }
     for agent in listing.agents {
@@ -85,6 +88,28 @@ priv fn provider(id: str, label: str, runnable: bool, read: Catalog) -> mobile.b
     mobile.bridge.ModelProvider { id: id.clone(), label: label.clone(), runnable, default_model, models, accounts }
 }
 
+/// A vendor's models as the web's picker groups them (`modelPickerState.ts` familyGroups): the newest of each line, the strongest line
+/// first, then what each has superseded. An endpoint nobody vends lists whatever somebody installed, where a higher number is no newer
+/// version of anything, so only a vendor's go through here.
+priv fn in_lines(move models: Vec<mobile.bridge.ModelChoice>) -> Vec<mobile.bridge.ModelChoice> {
+    models.sort_by({ a, b => mobile.lines.compare(a.id, b.id) })
+    let listed: Vec<mobile.bridge.ModelChoice> = []
+    // Where each line's newest stands, and the superseded ones by it.
+    let places: std.BTreeMap<str, u64> = std.BTreeMap.new()
+    let older: Vec<(u64, mobile.bridge.ModelChoice)> = []
+    for model in move models {
+        if places.get_cloned(model.family) is .Some(place) {
+            older.push((place, mobile.bridge.ModelChoice { older: true, ..model }))
+        } else {
+            places.insert(model.family.clone(), listed.len())
+            listed.push(model)
+        }
+    }
+    older.sort_by({ a, b => a.0.cmp(b.0) })
+    for (_, model) in move older { listed.push(model) }
+    listed
+}
+
 /// An endpoint's name as the web says it (`providerCatalog.ts` endpointLabel): a vendor's API key under the name it arrived with, the
 /// only key beside its sign-in, is "Anthropic API key"; any other goes by its own label.
 fn endpoint_label(listing: mobile.wire.RunnableProviders, id: str) -> str {
@@ -122,17 +147,21 @@ priv fn all_digits(text: str) -> bool {
     true
 }
 
-/// A catalog's models as the picker lists them: labels two models share told apart, and the models that may only write helper jobs (a
-/// commit message, a title) left out, since a chat turn on one is refused.
+/// A catalog's models as the picker lists them: labels two models share told apart, and left out the models that may only write helper
+/// jobs (a commit message, a title), since a chat turn on one is refused, and those that are one thinking level of another row, which
+/// that row offers as an effort.
 priv fn model_choices(models: [mobile.wire.Model]) -> Vec<mobile.bridge.ModelChoice> {
     let labels = qualified_labels(models)
     let all: Vec<mobile.bridge.ModelChoice> = []
     for i in 0..models.len() {
         let model: view mobile.wire.Model = models[i]
-        if model.helper_only is .Some(_) { continue }
+        if model.helper_only is .Some(_) || model.folded_into is .Some(_) { continue }
         all.push(mobile.bridge.ModelChoice {
             id: model.id.clone()
             label: labels[i].clone()
+            family: mobile.lines.family_of(model.id)
+            version: mobile.lines.release_of(model.id).word()
+            older: false
             description: model.description.clone()
             reasoning: badged(model, .Reasoning)
             fast: badged(model, .Fast)

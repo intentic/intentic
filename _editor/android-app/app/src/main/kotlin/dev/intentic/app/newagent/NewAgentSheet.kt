@@ -53,8 +53,9 @@ import dev.intentic.app.ui.Ui
  *
  * Send closes it at once into the conversation's card, which the core puts at the top of Active the moment the message
  * is handed to it; the board brings the card into view. A refused send opens the sheet again with the words and files
- * back in it. Back, a tap on the scrim, or the sheet pulled down closes it; what was written stays as the core's draft,
- * as a conversation's does, is read in the line, and files stay staged.
+ * back in it. Draft closes it into a card of the board's drafts instead, and frees the box for another; a press on that
+ * card has it back here ([write]). Back, a tap on the scrim, or the sheet pulled down closes it; what was written stays as
+ * the core's draft, as a conversation's does, is read in the line, and files stay staged.
  *
  * Opened by another app's share, who gets it is a pill of its own: the same words and files can go to a conversation
  * there already is ([ChatsSheet]) rather than a new agent, and Back goes to the app they came from. A fork's first
@@ -77,11 +78,17 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         /** Brings [agent]'s card on the board into view. */
         fun reveal(agent: String)
 
-        /** Says something along the board's foot: the first message waits to be sent. */
+        /** Says something along the board's foot: the first message waits to be sent, or is kept as a draft. */
         fun say(text: String)
+
+        /** Brings the draft about to be kept into view on the board, once it is there. */
+        fun revealDrafts()
 
         /** Where on the screen the board's newest card stands, for the sheet to close into: the top of Active. */
         fun cardTop(): Int?
+
+        /** Where the board's drafts begin, for a sheet that keeps one to close into. */
+        fun draftsTop(): Int?
 
         /** Back to the app that shared something here, which this one covers. */
         fun goBack()
@@ -243,6 +250,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         addView(unroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(lifter, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         composer.choicesChanged = ::drawWhere
+        composer.drafted = ::park
         composer.written = { if (!showing) host.drafted(composer.unsent) }
         shared = false
         card.setOnTouchListener(Pull())
@@ -380,7 +388,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         val cut = fork
         if (cut != null) forkOver(keep = false)
         awaiting = AppState.snapshot.board.orEmpty().mapTo(HashSet()) { it.id }
-        collapse()
+        collapse(host.cardTop())
         val request = RequestSendInner(agent = null, text = composed.text, attachments = composed.attachments, forkOf = cut, options = composed.options)
         Calls.send(Request.Send(request)) { outcome ->
             when (outcome) {
@@ -400,8 +408,25 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         }
     }
 
-    // The sheet goes into the card: shrinking toward the top of Active as it fades, while the keyboard goes down.
-    private fun collapse() {
+    // Kept, not sent: the sheet closes into the board's drafts, where the card with its words is, and says so.
+    private fun park() {
+        host.revealDrafts()
+        composer.park { failed ->
+            if (failed == null) host.say(activity.getString(R.string.chat_drafts_kept)) else open()
+        }
+        collapse(host.draftsTop())
+    }
+
+    /** Up with [draft], one of the board's, in the box; whatever was being written here becomes a draft in its place. */
+    fun write(draft: String) {
+        // A fork's own words are a new agent's like any others once its box is needed.
+        if (fork != null) forkOver(keep = true)
+        composer.writeOn(draft)
+        open()
+    }
+
+    // The sheet goes into the card at [top] of the screen: shrinking toward it as it fades, while the keyboard goes down.
+    private fun collapse(top: Int?) {
         showing = false
         shared = false
         back.isEnabled = false
@@ -409,7 +434,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         host.drafted(composer.unsent)
         unroll.stop()
         val at = IntArray(2).also(card::getLocationOnScreen)[1]
-        val target = host.cardTop() ?: (at - card.height)
+        val target = top ?: (at - card.height)
         card.pivotX = card.width / 2f
         card.pivotY = 0f
         card.animate()

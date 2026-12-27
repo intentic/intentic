@@ -59,6 +59,8 @@ class Shell(
     private val signOut: () -> Unit,
     // Redesign area 6: the New agent sheet, built as the first of the pieces made once the board is up.
     private val prepareNewAgent: () -> Unit = {},
+    /** Puts one of the board's drafts back in the New agent sheet. */
+    writeOn: (draft: String) -> Unit = {},
 ) : FrameLayout(activity) {
     private val ui = Ui(activity)
     private var snapshot = Snapshot()
@@ -68,7 +70,7 @@ class Shell(
     private val places by lazy(LazyThreadSafetyMode.NONE) { AccountPlaces(activity, ::openPlace, signOut) }
     private val accountSheet by lazy(LazyThreadSafetyMode.NONE) { AccountSheet(activity, places) }
     private var awaySheet: AwaySheet? = null
-    private val board = BoardView(activity, openAgent, ::showSandboxes, ::showAccount, ::showAway)
+    private val board = BoardView(activity, openAgent, ::showSandboxes, ::showAccount, ::showAway) { writeOn(it.agent) }
     private var more: MoreView? = null
     // In the board's place while no sandbox is open.
     private var none: NoSandboxView? = null
@@ -573,6 +575,12 @@ class Shell(
         board.reveal(agent)
     }
 
+    /** The board, on Agents, with the draft a New agent sheet is about to keep in view. */
+    fun revealDrafts() {
+        if (place != null) closePlace(Tab.AGENTS) else select(Tab.AGENTS)
+        board.revealDrafts()
+    }
+
     fun say(text: String) = board.say(text, null)
 
     /** Where the New agent sheet grows out of; null with no line on screen for it. */
@@ -589,6 +597,9 @@ class Shell(
 
     /** Where the board's Active lane begins on the screen, for the sheet to close into. */
     fun cardTop(): Int? = board.activeTop()
+
+    /** Where its drafts do, or would. */
+    fun draftsTop(): Int? = board.draftsTop()
 
     private fun put(state: Bundle, tabs: Set<Tab>) {
         if (state.getString(ROUTES_OF) == snapshot.open) {

@@ -32,6 +32,11 @@ fn models_and_accounts() {
         claude.models[2].helper_only.as_deref(),
         Some("instant-tier")
     );
+    let google = &catalogs[2].1;
+    assert_eq!(
+        google.models[1].folded_into.as_deref(),
+        Some("gemini-4-neon-xhigh")
+    );
     let local = &catalogs[0].1;
     assert_eq!(
         local.models[1].reasoning.as_ref().unwrap().mode,

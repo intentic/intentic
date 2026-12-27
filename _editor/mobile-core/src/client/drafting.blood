@@ -8,16 +8,33 @@ priv fn kept_drafts(core: Core, sandbox: str) -> mobile.drafts.Kept needs { Proc
     kept_json<mobile.drafts.Kept>(core, drafts_key(sandbox)) ?? std.Default.default<mobile.drafts.Kept>()
 }
 
-priv fn keep_drafts(core: Core, sandbox: str, before: mobile.drafts.Kept, after: mobile.drafts.Kept) needs { Process, mobile.store.Sqlite } {
-    if after != before { keep_json(core, drafts_key(sandbox), after) }
+priv fn keep_drafts(core: Core, mut s: State, sandbox: str, before: mobile.drafts.Kept, after: mobile.drafts.Kept) needs { Events, Process, mobile.store.Sqlite } {
+    if after == before { return }
+    keep_json(core, drafts_key(sandbox), after)
+    say_drafts(core, mut s, sandbox, roster(core, sandbox))
 }
 
 /// The same for a change the sandbox made: each composer whose words it moved is told.
-priv fn hear_drafts(core: Core, sandbox: str, before: mobile.drafts.Kept, after: mobile.drafts.Kept) needs { Events, Process, mobile.store.Sqlite } {
-    keep_drafts(core, sandbox, before, after)
+priv fn hear_drafts(core: Core, mut s: State, sandbox: str, before: mobile.drafts.Kept, after: mobile.drafts.Kept) needs { Events, Process, mobile.store.Sqlite } {
+    keep_drafts(core, mut s, sandbox, before, after)
     for one in mobile.drafts.moved(before.boxes(), after.boxes()) {
         Events.say(.Draft { sandbox: sandbox.clone(), agent: one.agent.clone(), words: one.words.clone() })
     }
+}
+
+/// Says the drafts beside `sandbox`'s board, which holds `board`, where they moved.
+fn say_drafts(core: Core, mut s: State, sandbox: str, board: [mobile.wire.AgentSummary]) needs { Events, Process, mobile.store.Sqlite } {
+    let (fresh, agents) = kept_drafts(core, sandbox).cards(ids_of(board))
+    let event: mobile.bridge.Event = .Drafts { sandbox: sandbox.clone(), fresh, agents }
+    if s.drafts.said == .Some(event.clone()) { return }
+    s.drafts.said = .Some(event.clone())
+    Events.say(event)
+}
+
+priv fn ids_of(agents: [mobile.wire.AgentSummary]) -> std.BTreeSet<str> {
+    let ids: std.BTreeSet<str> = std.BTreeSet.new()
+    for agent in agents { let _ = ids.insert(agent.id.clone()) }
+    ids
 }
 
 fn keep_draft(core: Core, agent: Option<str>, was: mobile.bridge.DraftWords, words: mobile.bridge.DraftWords, errand: mobile.net.Errand) needs { Means } {
@@ -26,11 +43,37 @@ fn keep_draft(core: Core, agent: Option<str>, was: mobile.bridge.DraftWords, wor
             let kept = kept_drafts(core, sandbox)
             let before = kept.clone()
             let held = kept.edit(agent, was, words, now())
-            keep_drafts(core, sandbox, before, kept)
+            keep_drafts(core, mut s, sandbox, before, kept)
             if held != words { Events.say(.Draft { sandbox: sandbox.clone(), agent: agent.clone(), words: held }) }
             write_drafts(core, mut s, sandbox, kept, false)
         }
     }
+}
+
+/// Sets the New agent box's words aside as a draft of their own.
+fn park_draft(core: Core, was: mobile.bridge.DraftWords, words: mobile.bridge.DraftWords, errand: mobile.net.Errand) needs { Means } {
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() && s.open.clone() is .Some(sandbox) {
+            let kept = kept_drafts(core, sandbox)
+            let before = kept.clone()
+            kept.park(was, words, now())
+            keep_drafts(core, mut s, sandbox, before, kept)
+            write_drafts(core, mut s, sandbox, kept, false)
+        }
+    }
+}
+
+/// Puts `agent`'s draft in the New agent box, and answers what that holds then.
+fn take_draft(core: Core, agent: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } {
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() && s.open.clone() is .Some(sandbox) {
+            let kept = kept_drafts(core, sandbox)
+            let before = kept.clone()
+            kept.take(agent)
+            hear_drafts(core, mut s, sandbox, before, kept)
+        }
+    }
+    draft(core, .None)
 }
 
 fn draft(core: Core, agent: Option<str>) -> mobile.bridge.Outcome needs { Process, mobile.store.Sqlite } {
@@ -49,7 +92,7 @@ fn new_conversation(core: Core, sandbox: str, errand: mobile.net.Errand) -> str 
             let kept = kept_drafts(core, sandbox)
             let before = kept.clone()
             let id = kept.sent_new(now())
-            keep_drafts(core, sandbox, before, kept)
+            keep_drafts(core, mut s, sandbox, before, kept)
             write_drafts(core, mut s, sandbox, kept, false)
             id
         }
@@ -74,17 +117,47 @@ fn read_drafts(core: Core, sandbox: str, errand: mobile.net.Errand) -> bool need
         }
     }
     Shared.with_mutex(core.state) { mut s =>
-        if !errand.is_over() {
+        if !errand.is_over() && s.drafts.listed(count, list.generation) {
             let kept = kept_drafts(core, sandbox)
-            if s.drafts.listed(count, list.generation) {
-                let before = kept.clone()
-                kept.read(list)
-                hear_drafts(core, sandbox, before, kept)
-            }
-            write_drafts(core, mut s, sandbox, kept, true)
+            let before = kept.clone()
+            kept.read(list)
+            hear_drafts(core, mut s, sandbox, before, kept)
         }
     }
+    place_drafts(core, sandbox, errand)
+    Shared.with_mutex(core.state) { mut s => if !errand.is_over() { write_drafts(core, mut s, sandbox, kept_drafts(core, sandbox), true) } }
     true
+}
+
+/// Finds out which of the drafts are for a conversation that was archived, asking the archive only for one neither the board nor an
+/// earlier look has placed.
+priv fn place_drafts(core: Core, sandbox: str, errand: mobile.net.Errand) needs { Means } {
+    let unknown: bool = Shared.with_mutex(core.state) { mut s =>
+        if errand.is_over() {
+            false
+        } else {
+            let kept = kept_drafts(core, sandbox)
+            let before = kept.clone()
+            let unknown = kept.seen(ids_of(roster(core, sandbox)))
+            keep_drafts(core, mut s, sandbox, before, kept)
+            unknown
+        }
+    }
+    if !unknown { return }
+    let archive = asked<mobile.wire.AgentsList>(core, sandbox, .Held, get(mobile.wire.ARCHIVED.path), errand) catch {
+        why => {
+            note("the archive, for the drafts: ${why.message()}")
+            return
+        }
+    }
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            let kept = kept_drafts(core, sandbox)
+            let before = kept.clone()
+            kept.looked(ids_of(archive.agents))
+            keep_drafts(core, mut s, sandbox, before, kept)
+        }
+    }
 }
 
 /// Writes each draft of `kept` that waits, unless it is being written, which picks the edit up. `read`: the sandbox's list was just read.
@@ -123,15 +196,15 @@ fn write_draft(core: Core, sandbox: str, id: str, read: bool, errand: mobile.net
 }
 
 /// `id`'s draft while it waits to be written.
-priv fn due_draft(core: Core, sandbox: str, id: str, read: bool, errand: mobile.net.Errand) -> Option<mobile.drafts.Held> needs { Process, mobile.store.Sqlite } {
-    Shared.with_mutex(core.state) { mut _s =>
+priv fn due_draft(core: Core, sandbox: str, id: str, read: bool, errand: mobile.net.Errand) -> Option<mobile.drafts.Held> needs { Events, Process, mobile.store.Sqlite } {
+    Shared.with_mutex(core.state) { mut s =>
         if errand.is_over() {
             .None
         } else {
             let kept = kept_drafts(core, sandbox)
             let before = kept.clone()
             let due = kept.due(id, read)
-            keep_drafts(core, sandbox, before, kept)
+            keep_drafts(core, mut s, sandbox, before, kept)
             due
         }
     }
@@ -145,7 +218,7 @@ priv fn send_draft(core: Core, sandbox: str, id: str, sent: mobile.drafts.Held, 
             let kept = kept_drafts(core, sandbox)
             let before = kept.clone()
             kept.trying(id, sent.words.text)
-            keep_drafts(core, sandbox, before, kept)
+            keep_drafts(core, mut s, sandbox, before, kept)
         }
         s.drafts.count(sandbox)
     }
@@ -165,7 +238,7 @@ priv fn send_draft(core: Core, sandbox: str, id: str, sent: mobile.drafts.Held, 
             let before = kept.clone()
             s.drafts.made(count, answer.generation)
             kept.answered(id, sent, answer)
-            hear_drafts(core, sandbox, before, kept)
+            hear_drafts(core, mut s, sandbox, before, kept)
         }
     }
     true

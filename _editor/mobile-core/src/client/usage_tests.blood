@@ -1,0 +1,136 @@
+namespace mobile.usage
+
+priv fn window(id: str, used: f64) -> mobile.wire.UsageWindow {
+    mobile.wire.UsageWindow { id: id.clone(), reading: mobile.wire.WindowReading { utilization: used, gates: .Word("all") } }
+}
+
+/// A plan's week, its five-hour session inside it and one model's slice of it.
+priv fn plan(week: f64, rounded: bool, slice: f64) -> Vec<mobile.bridge.PlanLimit> {
+    let opus = window("plan:7d:opus", slice)
+    opus.reading.gates = .Models { models: ["opus"] }
+    limits([mobile.wire.AllowanceGroup {
+        id: "plan"
+        gates: .Word("all")
+        windows: [
+            mobile.wire.UsageWindow { rounded: .Some(rounded), ..window("plan:7d", week) }
+            mobile.wire.UsageWindow { within: .Some("plan:7d"), ..opus }
+            mobile.wire.UsageWindow { within: .Some("plan:7d"), ..window("plan:5h", 40.0) }
+        ]
+    }])
+}
+
+priv fn ids(limits: Vec<mobile.bridge.PlanLimit>) -> Vec<str> { limits.map({ limit => limit.id.clone() }) }
+
+test "a limit inside a spent one and an untouched slice are left out" {
+    let all = plan(80.0, true, 3.0)
+    assert ids(all) == ["plan:7d", "plan:7d:opus", "plan:5h"]
+    assert all[1].scope == .Some("Opus") && all[1].models == ["opus"]
+    assert all[2].scope is .None
+    assert ids(plan(80.0, true, 0.0)) == ["plan:7d", "plan:5h"]
+    // Empty, nothing inside it can be spent; at the line of a rounded figure, it may still be.
+    assert ids(plan(100.0, false, 3.0)) == ["plan:7d"]
+    let line = plan(100.0, true, 0.0)
+    assert ids(line) == ["plan:7d", "plan:5h"] && !line[0].spent
+    // Two windows that name each other end the look for a spent one.
+    let (day, night) = (window("day", 5.0), window("night", 6.0))
+    day.within = .Some("night")
+    night.within = .Some("day")
+    assert ids(limits([mobile.wire.AllowanceGroup { id: "plan", gates: .Word("all"), windows: [day, night] }])) == ["day", "night"]
+}
+
+priv fn family(id: str, label: str, model: str) -> mobile.wire.AllowanceGroup {
+    let gates: mobile.wire.WindowGates = .Models { models: [model.clone()] }
+    let week = window("$id:7d", 0.0)
+    week.reading.gates = gates.clone()
+    week.period_seconds = .Some(604_800)
+    mobile.wire.AllowanceGroup { id: id.clone(), label: .Some(label.clone()), gates, windows: [week] }
+}
+
+test "families are listed in one order and named as the provider names them" {
+    let surface = window("surface:7d", 9.0)
+    surface.reading.gates = .Word("none")
+    let all = limits([
+        mobile.wire.AllowanceGroup { id: "surface", gates: .Word("none"), windows: [surface] }
+        family("3p", "Claude and GPT models", "claude")
+        family("gemini", "Gemini models", "gemini")
+    ])
+    // Nothing meters the whole plan, so an untouched family is still what is left.
+    assert ids(all) == ["gemini:7d", "3p:7d"]
+    assert all[0].scope == .Some("Gemini models")
+    assert all[0].seconds == .Some(604_800)
+}
+
+priv fn full(id: str, resets_at: f64) -> mobile.bridge.PlanLimit {
+    mobile.bridge.PlanLimit { id: id.clone(), used: 100.0, spent: true, resets_at: .Some(resets_at), runs_out_at: .Some(5.0), models: [] }
+}
+
+test "what was kept starts again where a reset has passed" {
+    let kept: Vec<mobile.bridge.ProviderUsage> = [mobile.bridge.ProviderUsage {
+        id: "claude"
+        label: "Claude Code"
+        accounts: [mobile.bridge.AccountUsage {
+            id: "ada"
+            state: .Spent
+            until: .Some(10.0)
+            measured_at: .Some(1.0)
+            limits: [full("plan:7d", 20.0), full("plan:5h", 10.0)]
+        }]
+    }]
+    assert standing(kept, 9.0) == kept
+    let account = standing(kept, 10.0)[0].accounts[0].clone()
+    assert account.state == .Unknown && account.until is .None
+    assert account.limits[0].spent
+    assert account.limits[1].used == 0.0 && account.limits[1].resets_at is .None
+}
+
+/// `provider` as its daemon says it, with this many accounts.
+priv fn said(provider: str, accounts: u64) -> mobile.wire.ProviderCapacity {
+    let held: Vec<mobile.wire.CapacityAccount> = []
+    for i in 0..accounts { held.push(mobile.wire.CapacityAccount { account: "$provider-$i", state: .Ready { room: 50.0 } }) }
+    mobile.wire.ProviderCapacity { provider: provider.clone(), seq: mobile.wire.Seq { n: 1 }, judged_at: mobile.wire.Millis { at: 1 }, accounts: held, refusals: [] }
+}
+
+priv fn listed(usage: Usage) -> Vec<str> { usage.providers.map({ provider => "${provider.label} ${provider.accounts.len()}" }) }
+
+test "a provider disconnected while the phone was away goes with the hello's own word" {
+    let usage = Usage.kept("sbx", [], 0.0)
+    for provider in ["zeta", "codex", "claude", "alpha"] { usage.moved(said(provider, 1)) }
+    // In the pickers' order, one they do not know after them by its id.
+    assert listed(usage) == ["Claude Code 1", "Codex 1", "alpha 1", "zeta 1"]
+    usage.settle()
+    assert usage.providers.len() == 4
+    usage.moved(said("alpha", 0))
+    usage.moved(said("zeta", 0))
+    assert listed(usage) == ["Claude Code 1", "Codex 1"]
+    // Nothing said since the hello: a daemon from before it judged them.
+    usage.hello()
+    usage.settle()
+    assert usage.providers.len() == 2
+    usage.moved(said("codex", 2))
+    usage.settle()
+    assert listed(usage) == ["Codex 2"]
+    // Said once for each hello: a later heartbeat takes nothing away.
+    usage.moved(said("claude", 1))
+    usage.settle()
+    assert listed(usage) == ["Claude Code 1", "Codex 2"]
+}
+
+/// What the app of a phone still on the Rust core keeps, and the other way round.
+test "the kept accounts are the document the Rust core writes" {
+    provide { std.sys.Host } {
+        let event = mobile.wire.sample<mobile.wire.SystemEvent>("events.json", "SystemEventSchema", "what claude's accounts have left")?
+        let usage = Usage.kept("sbx", [], 0.0)
+        if event is .Capacity { capacity } { usage.moved(capacity.view()) }
+        let written = mobile.wire.flat("""
+            [{"id":"claude","label":"Claude Code","next":"claude-ada","accounts":[
+            {"id":"claude-ada","label":"ada@example.com","state":"ready","until":null,"reason":null,"measuredAt":1760870000000.0,"limits":[
+            {"id":"plan:7d","scope":null,"seconds":604800,"used":71.5,"spent":false,"resetsAt":1761200000000.0,"runsOutAt":1761000000000.0,"models":[]},
+            {"id":"plan:5h","scope":null,"seconds":18000,"used":42.0,"spent":false,"resetsAt":1760880000000.0,"runsOutAt":null,"models":[]}]},
+            {"id":"claude-team","label":"Team","state":"signIn","until":null,"reason":"Sign in again: the refresh token was revoked.","measuredAt":null,"limits":[]},
+            {"id":"claude-spare","label":null,"state":"spent","until":1760900000000.0,"reason":null,"measuredAt":null,"limits":[]},
+            {"id":"claude-new","label":null,"state":"unknown","until":null,"reason":null,"measuredAt":null,"limits":[]}]}]
+            """)
+        assert jsonx.encode(usage.providers) == written
+        assert jsonx.decode<Vec<mobile.bridge.ProviderUsage>>(written)? == usage.providers
+    }
+}

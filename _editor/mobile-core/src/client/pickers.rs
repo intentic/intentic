@@ -6,7 +6,7 @@
 //! that cannot be read (a provider's catalog, a repository's branches) leaves out only itself. The reads are below,
 //! the pure conversions from the wire to the bridge after them.
 
-use super::Client;
+use super::{Client, lines};
 use crate::bridge::{
     AccountChoice, BranchChoice, CommandChoice, ModelChoice, ModelProvider, Outcome, RoleChoice,
     RunnerChoice,
@@ -208,6 +208,7 @@ fn model_providers(
             listing.native.iter().any(|native| native == id),
             read,
         );
+        native.models = in_lines(native.models);
         native.mark = Some(id.to_string());
         native.ladder = Some(ladder(id));
         native
@@ -233,6 +234,10 @@ fn model_providers(
             .to_owned(),
         );
         keyed.ladder = owner.map(ladder);
+        if owner.is_some() {
+            keyed.models = in_lines(keyed.models);
+        }
+        keyed.beside = owner.map(str::to_owned);
         keyed
     });
     let agents = listing.agents.iter().map(|agent| {
@@ -283,7 +288,30 @@ fn provider(id: &str, label: String, runnable: bool, read: &Catalog) -> ModelPro
             .unwrap_or_default(),
         mark: None,
         ladder: None,
+        beside: None,
     }
+}
+
+/// A vendor's models as the web's picker groups them (`modelPickerState.ts` familyGroups): the newest of each line, the
+/// strongest line first, then what each has superseded. An endpoint nobody vends lists whatever somebody installed,
+/// where a higher number is no newer version of anything, so only a vendor's go through here.
+fn in_lines(models: Vec<ModelChoice>) -> Vec<ModelChoice> {
+    let mut models = models;
+    models.sort_by(|left, right| lines::compare(&left.id, &right.id));
+    let mut led: HashSet<String> = HashSet::new();
+    let (newest, mut older): (Vec<ModelChoice>, Vec<ModelChoice>) = models
+        .into_iter()
+        .partition(|model| led.insert(model.family.clone()));
+    let line = |family: &str| newest.iter().position(|model| model.family == family);
+    older.sort_by_key(|model| line(&model.family));
+    let older: Vec<ModelChoice> = older
+        .into_iter()
+        .map(|model| ModelChoice {
+            older: true,
+            ..model
+        })
+        .collect();
+    newest.into_iter().chain(older).collect()
 }
 
 /// An endpoint's name as the web says it (`providerCatalog.ts` endpointLabel): a vendor's API key under the name it
@@ -321,14 +349,15 @@ fn named_by_default(id: &str, vendor: &str) -> bool {
             .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// A catalog's models as the picker lists them: labels two models share told apart, and the models that may only
-/// write helper jobs (a commit message, a title) left out, since a chat turn on one is refused.
+/// A catalog's models as the picker lists them: labels two models share told apart, and left out the models that may only
+/// write helper jobs (a commit message, a title), since a chat turn on one is refused, and those that are one thinking
+/// level of another row, which that row offers as an effort.
 fn model_choices(models: &[Model]) -> Vec<ModelChoice> {
     let labels = qualified_labels(models);
     models
         .iter()
         .zip(labels)
-        .filter(|(model, _)| model.helper_only.is_none())
+        .filter(|(model, _)| model.helper_only.is_none() && model.folded_into.is_none())
         .map(|(model, label)| {
             let badged = |badge: ModelBadge| {
                 model
@@ -339,6 +368,9 @@ fn model_choices(models: &[Model]) -> Vec<ModelChoice> {
             ModelChoice {
                 id: model.id.clone(),
                 label,
+                family: lines::family_of(&model.id),
+                version: lines::release_of(&model.id).version(),
+                older: false,
                 description: model.description.clone(),
                 reasoning: badged(ModelBadge::Reasoning),
                 fast: badged(ModelBadge::Fast),
@@ -855,6 +887,70 @@ mod tests {
             [
                 ("Qwen3 32B", &vec!["low".to_owned(), "high".to_owned()]),
                 ("Qwen3 32b Nothink", &Vec::new()),
+            ]
+        );
+    }
+
+    #[test]
+    fn lists_a_vendors_newest_first_and_one_row_for_every_level_of_it() {
+        let mut models = vec![
+            model("claude-sonnet-5-6", "Claude Sonnet 5.6"),
+            model("claude-opus-5-6", "Claude Opus 5.6"),
+            model("claude-opus-5-5", "Claude Opus 5.5"),
+            model("claude-haiku-5-5", "Claude Haiku 5.5"),
+            model("claude-opus-5", "Claude Opus 5"),
+            model("claude-sonnet-5", "Claude Sonnet 5"),
+        ];
+        models.push(Model {
+            folded_into: Some("claude-opus-5-6".into()),
+            ..model("claude-opus-5-6-high", "Claude Opus 5.6 (High)")
+        });
+        let read = |models: &[Model]| Catalog {
+            models: Some(Models {
+                models: models.to_vec(),
+                default: "claude-sonnet-5-6".into(),
+            }),
+            accounts: None,
+        };
+        let catalogs = HashMap::from([
+            ("claude".to_owned(), read(&models)),
+            ("endpoint/anthropic".to_owned(), read(&models)),
+            ("endpoint/qwen-local".to_owned(), read(&models)),
+        ]);
+        let providers = model_providers(&listing(), &catalogs);
+        let rows = |at: usize| -> Vec<(&str, bool)> {
+            providers[at]
+                .models
+                .iter()
+                .map(|model| (model.id.as_str(), model.older))
+                .collect()
+        };
+        let newest = [
+            ("claude-opus-5-6", false),
+            ("claude-sonnet-5-6", false),
+            ("claude-haiku-5-5", false),
+            ("claude-opus-5-5", true),
+            ("claude-opus-5", true),
+            ("claude-sonnet-5", true),
+        ];
+        assert_eq!(rows(0), newest);
+        assert_eq!(rows(9), newest);
+        assert_eq!(providers[9].beside.as_deref(), Some("claude"));
+        assert_eq!(
+            (
+                providers[0].models[0].family.as_str(),
+                providers[0].models[0].version.as_str()
+            ),
+            ("claude-opus", "5.6")
+        );
+        // What the sandbox runs itself is listed as it was installed.
+        assert_eq!(providers[10].beside, None);
+        assert_eq!(
+            rows(10)[..3],
+            [
+                ("claude-sonnet-5-6", false),
+                ("claude-opus-5-6", false),
+                ("claude-opus-5-5", false),
             ]
         );
     }

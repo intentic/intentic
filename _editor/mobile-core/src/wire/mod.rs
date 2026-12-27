@@ -7,6 +7,7 @@ pub mod act;
 pub mod agents;
 pub mod attach;
 pub mod auth;
+pub mod capacity;
 pub mod cards;
 pub mod commands;
 pub mod counts;

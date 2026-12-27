@@ -54,6 +54,40 @@ test "every native provider is listed, then the endpoints, then the agents" {
     }
 }
 
+test "a vendor's newest are listed first, and one row for every level of a model" {
+    provide { std.sys.Host } {
+        let all: Vec<mobile.wire.Model> = [
+            model("claude-sonnet-5-6", "Claude Sonnet 5.6")
+            model("claude-opus-5-6", "Claude Opus 5.6")
+            model("claude-opus-5-5", "Claude Opus 5.5")
+            model("claude-haiku-5-5", "Claude Haiku 5.5")
+            model("claude-opus-5", "Claude Opus 5")
+            model("claude-sonnet-5", "Claude Sonnet 5")
+            mobile.wire.Model { folded_into: .Some("claude-opus-5-6"), ..model("claude-opus-5-6-high", "Claude Opus 5.6 (High)") }
+        ]
+        let catalogs: std.BTreeMap<str, Catalog> = std.BTreeMap.new()
+        for id in ["claude", "endpoint/anthropic", "endpoint/qwen-local"] {
+            catalogs.insert(id.clone(), Catalog { models: .Some(mobile.wire.Models { models: all.clone(), default: "claude-sonnet-5-6" }) })
+        }
+        let providers = model_providers(listing()?, catalogs)
+        let rows = providers.map({ one => one.models.map({ model => "${model.id}|${model.older}" }) })
+        let newest: Vec<str> = [
+            "claude-opus-5-6|false"
+            "claude-sonnet-5-6|false"
+            "claude-haiku-5-5|false"
+            "claude-opus-5-5|true"
+            "claude-opus-5|true"
+            "claude-sonnet-5|true"
+        ]
+        assert rows[0] == newest && rows[9] == newest
+        assert providers[9].beside == .Some("claude")
+        assert providers[0].models[0].family == "claude-opus" && providers[0].models[0].version == "5.6"
+        // What the sandbox runs itself is listed as it was installed.
+        assert providers[10].beside is .None
+        assert rows[10][..3].to_vec() == ["claude-sonnet-5-6|false", "claude-opus-5-6|false", "claude-opus-5-5|false"]
+    }
+}
+
 test "a key is named by its vendor only while it is the one beside its sign in" {
     provide { std.sys.Host } {
         let listing = listing()?

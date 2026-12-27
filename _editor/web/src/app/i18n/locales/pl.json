@@ -6391,6 +6391,11 @@
                 "stopped": "Ta aplikacja się zatrzymała",
                 "again": "Uruchom ponownie"
             }
+        },
+        "drafts": {
+            "keep": "Zachowaj jako szkic",
+            "kept": "Zachowano jako szkic",
+            "discarded": "Szkic odrzucony"
         }
     },
     "common": {

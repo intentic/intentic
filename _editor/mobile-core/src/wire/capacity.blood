@@ -1,0 +1,70 @@
+/// What a provider's accounts have left (`schemas/providers/capacity.ts`), as the daemon judged it: each account's plan limits,
+/// whether it can serve a turn now, and which one a turn naming none would run on. Pushed on `/events`
+/// (`SystemEvent.Capacity`), so nothing here is asked for.
+namespace mobile.wire
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct ProviderCapacity {
+    pub provider: str
+    /// Rises with every one sent since the daemon started.
+    pub seq: Seq
+    pub judged_at: Millis
+    /// In the provider's own order; none once the last is disconnected.
+    pub accounts: Vec<CapacityAccount>
+    /// Every refusal on file, which the states already account for: kept as it came, unread here.
+    @jsonx.Json(default: true) pub refusals: Vec<std.json.Value>
+    /// The account a turn naming none runs on now, where there is a choice.
+    @jsonx.Json(omit: true) pub placement: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct CapacityAccount {
+    /// What a message's `account` names.
+    pub account: str
+    @jsonx.Json(omit: true) pub label: Option<str> = .None
+    /// Absent until it was measured, and for good where the provider publishes no limits.
+    @jsonx.Json(omit: true) pub usage: Option<AccountUsage> = .None
+    pub state: AccountState
+}
+
+/// Whether an account can serve a turn (`AccountStateSchema`).
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "kind", rename_all: "camelCase", rename_all_fields: "camelCase")
+pub enum AccountState {
+    Ready {
+        /// How much of its fullest pool is left, in percent.
+        room: f64
+    }
+    Spent {
+        /// When every full pool has reopened, where the plan says.
+        @jsonx.Json(omit: true) reopens_at: Option<Secs> = .None
+    }
+    Blocked {
+        fix: AccountFix
+        /// Why, in words a person can act on.
+        reason: str
+        /// When waiting lifts it.
+        @jsonx.Json(omit: true) until: Option<Secs> = .None
+    }
+    /// Nothing blocks it and nothing was measured, or a state from a newer daemon.
+    @jsonx.Json(other: true) Unknown
+}
+
+/// Who can make a blocked account serve again.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum AccountFix {
+    /// Somebody signs in to it again on this sandbox.
+    Reconnect
+    /// An organisation's admin hands its seat back.
+    Admin
+    /// Its owner confirms it on the provider's page.
+    Verify
+    /// It lifts by itself.
+    Wait
+    /// Its plan lacks what was asked of it.
+    Plan
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}

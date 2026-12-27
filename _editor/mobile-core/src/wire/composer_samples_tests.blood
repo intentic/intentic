@@ -14,6 +14,7 @@ test "models and accounts" {
         assert claude.default == "claude-opus-5-5"
         assert claude.models[1].badges == .Some([.Reasoning, .Fast])
         assert claude.models[2].helper_only == .Some("instant-tier")
+        assert catalogs[2].1.models[1].folded_into == .Some("gemini-4-neon-xhigh")
         assert catalogs[0].1.models[1].reasoning is .Some(reasoning) && reasoning.mode == .Omit
         let lists: Vec<(str, AccountList)> = samples.checked<AccountList>("OauthAccountListSchema")?
         let spent: view AccountList = lists[1].1

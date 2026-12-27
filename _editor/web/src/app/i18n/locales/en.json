@@ -6391,6 +6391,11 @@
                 "stopped": "This app stopped",
                 "again": "Start again"
             }
+        },
+        "drafts": {
+            "keep": "Keep as draft",
+            "kept": "Kept as a draft",
+            "discarded": "Draft discarded"
         }
     },
     "common": {

@@ -70,6 +70,7 @@ fn say_board(core: Core, mut s: State, sandbox: str, agents: Vec<mobile.wire.Age
     dress(core, mut s, sandbox, agents, mut cards)
     count_board(core, mut s, sandbox, cards)
     Events.say(.Board { sandbox: sandbox.clone(), cards })
+    say_drafts(core, mut s, sandbox, agents)
 }
 
 /// The same where `sandbox` is the open one.
@@ -117,13 +118,14 @@ fn open(core: Core, sandbox: str, errand: mobile.net.Errand) needs { Events, Tas
     Shared.with_mutex(core.state) { mut s => if !errand.is_over() { opened(core, mut s, sandbox) } }
 }
 
-priv fn opened(core: Core, mut s: State, sandbox: str) needs { Events, Tasks, Process, mobile.store.Sqlite } {
+priv fn opened(core: Core, mut s: State, sandbox: str) needs { Events, Tasks, Process, mobile.store.Sqlite, std.sys.Clock } {
     if !s.is_open(sandbox) {
         Shared.with_mutex(core.rooms) { mut rooms => rooms.close_all() }
         s.was_live = false
         s.unsent = false
     }
     counts_for(core, mut s, sandbox)
+    usage_for(core, mut s, sandbox)
     say_board(core, mut s, sandbox, roster(core, sandbox))
     keep(core, OPEN, sandbox)
     s.link.end()

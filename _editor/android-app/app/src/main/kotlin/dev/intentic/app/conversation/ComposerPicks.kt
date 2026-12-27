@@ -171,6 +171,24 @@ object Catalog {
     /** The marks (`ModelProvider.mark`) of a local model and of an installed agent. */
     private val ONLY_PICKED = setOf("cpu", "sparkles")
 
+    /**
+     * The providers a picker has a page for, each with a model to run: a vendor's API key beside its own sign-in is one
+     * more way to pay for the same models, and has none ([keys]).
+     */
+    fun pages(): List<ModelProvider> = providers.filter { it.runnable && it.beside.let { beside -> beside == null || provider(beside)?.runnable != true } }
+
+    /** The page [provider]'s models are on: its own, or that of the sign-in it is the API key of. */
+    fun page(provider: String?): ModelProvider? = pages().let { all ->
+        all.firstOrNull { it.id == provider } ?: provider(provider)?.beside?.let { beside -> all.firstOrNull { it.id == beside } }
+    }
+
+    /** The API keys that pay for the models of [page] too. */
+    fun keys(page: ModelProvider): List<ModelProvider> = providers.filter { it.runnable && it.beside == page.id && it.id != page.id }
+
+    /** [choice] in [offer]'s own list, which may name it otherwise: the same release of the same line. */
+    fun twin(offer: ModelProvider, choice: ModelChoice): ModelChoice? =
+        offer.models.firstOrNull { it.id == choice.id } ?: offer.models.firstOrNull { it.family == choice.family && it.version == choice.version }
+
     /** The provider that lists [model], [preferred] first, since one id can be offered by two. */
     fun providerOf(model: String?, preferred: String? = null): ModelProvider? =
         model?.let { id -> provider(preferred)?.takeIf { p -> p.models.any { it.id == id } } ?: providers.firstOrNull { p -> p.models.any { it.id == id } } }

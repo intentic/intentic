@@ -1,0 +1,132 @@
+/// Which of a vendor's models are releases of one line, and the order they are listed in, read off their ids as the sandbox contract's
+/// `models/model-order.ts` does: the phone's picker shows one row per line, at its newest.
+namespace mobile.lines
+
+/// The words that place an id on a rung (`TIER_RANK`): the frontier, the everyday workhorse, the cheap end. The last one an id holds
+/// wins, and one that holds none stands with the frontier.
+priv const TIERS: [(str, i64); 18] = [
+    ("opus", 0),
+    ("fable", 0),
+    ("pro", 0),
+    ("max", 0),
+    ("ultra", 0),
+    ("heavy", 0),
+    ("sonnet", 1),
+    ("flash", 1),
+    ("hydrogen", 1),
+    ("helium", 1),
+    ("mini", 1),
+    ("ember", 1),
+    ("haiku", 2),
+    ("oss", 2),
+    ("lite", 2),
+    ("nano", 2),
+    ("fast", 2),
+    ("small", 2),
+]
+
+/// A release's own ladder (Codex's Sol over Terra over Luna).
+priv const RELEASE_TIERS: [(str, i64); 3] = [("sol", 0), ("terra", 1), ("luna", 2)]
+
+/// Levels an id names below its vendor's default: a quieter row of its tier.
+priv const THINKING: [(str, i64); 7] = [("minimal", 0), ("none", 0), ("low", 1), ("medium", 3), ("high", 4), ("max", 4), ("thinking", 4)]
+priv const UNSTATED_THINKING: i64 = 2
+
+/// The words a routed channel ends an id on to fix one thinking level in its name (`LEVEL_WORDS`).
+priv const LEVELS: [str; 6] = ["tiered", "minimal", "low", "medium", "high", "xhigh"]
+
+/// Google's lines that go on under a new name, which it ships with no number: they stand at its fourth release (`UNNUMBERED_RELEASE`).
+priv const RENAMED: [str; 3] = ["gemini-helium", "gemini-carbon", "gemini-neon"]
+
+priv fn segments(id: str) -> Vec<str> { std.text.split(id.replace("_", "-"), "-") }
+
+/// The digits and dots of a version, a `v` or `k` before them tolerated (`5.1`, `k3`); none for any other word.
+priv fn version_in(segment: str) -> Option<str> {
+    let marked = segment.len() > 0 && (segment.byte(0) == 'v' || segment.byte(0) == 'k' || segment.byte(0) == 'V' || segment.byte(0) == 'K')
+    let digits: str = if marked { segment[1..].clone() } else { segment.clone() }
+    for i in 0..digits.len() { if !std.text.is_ascii_digit(digits.byte(i)) && digits.byte(i) != '.' { return .None } }
+    if digits.is_empty() { .None } else { .Some(digits) }
+}
+
+/// The line an id is a release of: the id without its version (`claude-opus` for `claude-opus-5-6`).
+pub fn family_of(id: str) -> str {
+    let stem = std.text.join([segment.clone() for segment in segments(id) if version_in(segment) is .None], "-")
+    if stem.is_empty() { id.clone() } else { stem }
+}
+
+/// An id's version by component, and its date stamp (0 for none).
+@derive(Eq, Default)
+pub struct Release {
+    pub version: Vec<i64>
+    pub date: i64
+}
+
+/// The version as one word (`5.6`), empty for an id that carries none: two catalogs that spell one model two ways agree on it.
+pub fn Release.word(r: Release) -> str { std.text.join(r.version.map({ part => "$part" }), ".") }
+
+/// Newest first; a component one lacks is older than any.
+priv fn newest_first(a: Release, b: Release) -> Ordering {
+    for at in 0..std.num.max(a.version.len(), b.version.len()) {
+        let (mine, theirs): (i64, i64) = (a.version.get_cloned(at) ?? -1, b.version.get_cloned(at) ?? -1)
+        if mine != theirs { return theirs.cmp(mine) }
+    }
+    b.date.cmp(a.date)
+}
+
+pub fn release_of(id: str) -> Release {
+    // xAI numbers its releases as decimals: 4.20 is 4.2, out before 4.3.
+    let decimal = std.text.split(std.text.lower(id), "/").any({ part => part.starts_with("grok-") })
+    let release: Release = std.Default.default<Release>()
+    for segment in segments(id) {
+        let .Some(digits) = version_in(segment) else { continue }
+        if digits.len() >= 6 && !digits.contains(".") {
+            release.date = std.num.max(release.date, std.text.parse_i64(digits) ?? 0)
+            continue
+        }
+        let parts = std.text.split(digits, ".")
+        for at in 0..parts.len() {
+            let part = parts[at].clone()
+            if decimal && at == 1 && parts.len() == 2 && part.len() == 2 && part.ends_with("0") { part = part[..1].clone() }
+            let number: Option<i64> = try std.text.parse_i64(part)
+            if number is .Some(number) { release.version.push(number) }
+        }
+    }
+    if release.version.is_empty() && among(RENAMED, line_of(id)) { release.version = [4, 1] }
+    release
+}
+
+/// The family without the thinking level spelled at its end.
+priv fn line_of(id: str) -> str {
+    let words = std.text.split(family_of(id), "-")
+    while words.len() > 1 && among(LEVELS, words[words.len() - 1]) { words.truncate(words.len() - 1) }
+    std.text.join(words, "-")
+}
+
+priv fn among(names: [str], name: str) -> bool {
+    for one in names { if one == name { return true } }
+    false
+}
+
+/// The rank of the last word of `family` that has one.
+priv fn last_rank(family: str, ranks: [(str, i64)]) -> Option<i64> {
+    let last: Option<i64> = .None
+    for word in std.text.split(family, "-") { for i in 0..ranks.len() { if ranks[i].0 == word { last = .Some(ranks[i].1) } } }
+    last
+}
+
+priv fn tier(family: str) -> i64 { last_rank(family, TIERS) ?? 0 }
+
+priv fn quiet(family: str) -> bool { (last_rank(family, THINKING) ?? UNSTATED_THINKING) < UNSTATED_THINKING }
+
+priv fn ladder(family: str) -> i64 { last_rank(family, RELEASE_TIERS) ?? -1 }
+
+/// The order a vendor's models are listed in (`compareModelIds`): by rung, a quiet level after its tier's ordinary rows, the newest
+/// release first, then a release's own ladder.
+pub fn compare(a: str, b: str) -> Ordering {
+    let (mine, theirs) = (family_of(a), family_of(b))
+    if tier(mine) != tier(theirs) { return tier(mine).cmp(tier(theirs)) }
+    if quiet(mine) != quiet(theirs) { return if quiet(theirs) { .Less } else { .Greater } }
+    let release = newest_first(release_of(a), release_of(b))
+    if release != .Equal { return release }
+    ladder(mine).cmp(ladder(theirs))
+}

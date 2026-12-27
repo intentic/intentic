@@ -54,14 +54,14 @@ interface CardActs {
 /**
  * One agent's card, a line tall where its title is: its ring, its title, its standing's word, and how long its turn has
  * run or how long ago it answered. Under them, only where there is something to say: how the last turn failed; what the
- * filter found said in it; what it waits on the reader for, with its fastest answer ([CardAsk]); Land now beside what
+ * filter found said in it; the reader's own words to it, kept and not sent; what it waits on the reader for, with its fastest answer ([CardAsk]); Land now beside what
  * there is to land, or Continue on a turn that stopped short; its reactions; and the agents it started, in its tray. The
  * step a running turn is on is the web board's to show, which has the room. A word the card says again below it is left
  * off ([CardWords.chipShown]). The head is one TalkBack stop that opens the chat, and its long press is the card's menu;
  * the ring that counts the agents it started opens and shuts its tray, and it, the answer's presses, Land now, Continue,
  * each reaction and each tray row are stops of their own.
  */
-class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages: AgeText) : LinearLayout(ui.context) {
+class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages: AgeText) : LinearLayout(ui.context), Clocked {
     // In a finger's 48dp with the ring where the card's padding puts it, so the count is a press of its own.
     private val ring = RingView(context, insetDp = Ui.CARD_PADDING.toFloat()).apply {
         layoutParams = LayoutParams(ui.dp(FINGER), ui.dp(FINGER))
@@ -102,6 +102,12 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         ellipsize = TextUtils.TruncateAt.END
         setPadding(0, ui.dp(NOTE_GAP), 0, 0)
     }
+    // The reader's own words to it, kept and not sent.
+    private val unsent = ui.text("", Ui.Type.META, R.color.muted).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(0, ui.dp(NOTE_GAP), 0, 0)
+    }
     private val foundFace by lazy(LazyThreadSafetyMode.NONE) { ui.face(R.font.public_sans, ui.weight(600)) }
     private val pad = ui.dp(Ui.CARD_PADDING)
     private val body = ui.column(
@@ -109,6 +115,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         ui.row(title, chip, mark, landed, age).apply { gravity = Gravity.TOP },
         failed,
         evidence,
+        unsent,
     ).apply { layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = pad + ui.dp(22 + 10 - FINGER) } }
     private val head = LinearLayout(context).apply {
         orientation = HORIZONTAL
@@ -175,7 +182,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         addView(carryOn)
         addView(reactions)
         addView(tray)
-        for (piece in listOf(title, age, chip, failed, evidence, written)) piece.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        for (piece in listOf(title, age, chip, failed, evidence, unsent, written)) piece.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     // The ring's press is taller than a title of one line: what stands under the title comes up beside the press's foot,
@@ -221,6 +228,8 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         bindWords(card, row)
         evidence.visibility = if (row.evidence == null) GONE else VISIBLE
         row.evidence?.let { evidence.text = quoted(it) }
+        unsent.visibility = if (row.unsent == null) GONE else VISIBLE
+        unsent.text = row.unsent?.let(::drafted)
         lands.visibility = if (offersLand(card)) VISIBLE else GONE
         written.text = written(card)
         landing.contentDescription = "${context.getString(R.string.agents_words_land_now)}, ${title.text}"
@@ -343,8 +352,16 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         return text
     }
 
+    // "Draft: and the tests too", its first word in the accent as the web's lists mark one.
+    private fun drafted(words: String): CharSequence {
+        val text = SpannableStringBuilder(context.getString(R.string.common_match_line_draft))
+        text.setSpan(ForegroundColorSpan(ui.color(R.color.accent)), 0, text.length, SPAN)
+        text.setSpan(Ui.FaceSpan(foundFace), 0, text.length, SPAN)
+        return text.append(' ').append(words)
+    }
+
     /** Moves the clocks on to [now] without rebinding the rest. */
-    fun tick(now: Long) {
+    override fun tick(now: Long) {
         val card = card ?: return
         age.moveTo(clockOf(card, now))
         head.contentDescription = describe(card)
@@ -375,6 +392,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
             failed.text.takeIf { failed.visibility == VISIBLE && it.toString() != chipped },
             written.text.takeIf { lands.visibility == VISIBLE && it.isNotEmpty() },
             evidence.text.takeIf { evidence.visibility == VISIBLE },
+            unsent.text.takeIf { unsent.visibility == VISIBLE },
             ask?.takeIf { it.visibility == VISIBLE }?.spoken,
             checklist,
         ).joinToString(", ")

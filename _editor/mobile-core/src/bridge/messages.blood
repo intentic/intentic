@@ -299,6 +299,17 @@ pub enum Request {
     Draft {
         agent: Option<str> = .None
     }
+    /// Keeps the New agent box's words as a draft on its own ([`Event::Drafts`]) and empties the box: `was` and `words`
+    /// as [`Request::KeepDraft`]'s, so nothing typed since is left behind.
+    ParkDraft {
+        was: DraftWords
+        words: DraftWords
+    }
+    /// The New agent box holds the draft that will open `agent` from now on, and whatever it held becomes one on its
+    /// own. Answered with [`Outcome::Draft`], the words it holds then.
+    TakeDraft {
+        agent: str
+    }
     /// Whether a new conversation here can be private, and whether it starts so. Answered with [`Outcome::Seal`].
     Seal
     /// Debug builds and the bench only: holds `agent`'s conversation as the spike's fixture (`json`, the contents of
@@ -430,6 +441,29 @@ pub enum Event {
     /// What waits in each sandbox other than the open one, while [`Request::WatchSandboxes`] is on and the app in
     /// sight: every sandbox read so far, said again after each round of reads that changed one.
     Waiting { sandboxes: Vec<SandboxWaiting> }
+    /// What the open sandbox's accounts have left, by provider in the pickers' order: from the store as it opens, then
+    /// whenever its daemon says one moved. A provider with no account connected is not listed.
+    Usage {
+        sandbox: str
+        providers: Vec<ProviderUsage>
+    }
+    /// Every draft of `sandbox` that is on its own: `fresh`, the ones that will open a conversation, newest first, the
+    /// New agent box's aside; and `agents`, the conversations on the board whose composer holds words unsent.
+    Drafts {
+        sandbox: str
+        fresh: Vec<DraftCard>
+        agents: Vec<DraftCard>
+    }
+}
+
+/// A new conversation's unsent words, kept apart from the ones in the New agent box.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct DraftCard {
+    /// The conversation they will open.
+    pub agent: str
+    pub words: DraftWords
+    /// When they were first held, epoch milliseconds.
+    pub since: f64
 }
 
 /// What a composer holds unsent: the words, and the files staged with them, as workspace paths.

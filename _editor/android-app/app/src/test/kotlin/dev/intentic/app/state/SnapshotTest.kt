@@ -2,12 +2,17 @@ package dev.intentic.app.state
 
 import dev.intentic.app.boardCard
 import dev.intentic.app.core.BoardLane
+import dev.intentic.app.core.DraftCard
+import dev.intentic.app.core.DraftWords
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventBoardInner
+import dev.intentic.app.core.EventDraftsInner
 import dev.intentic.app.core.EventLinkInner
 import dev.intentic.app.core.EventSandboxesInner
 import dev.intentic.app.core.EventSessionInner
+import dev.intentic.app.core.EventUsageInner
 import dev.intentic.app.core.LinkState
+import dev.intentic.app.core.ProviderUsage
 import dev.intentic.app.core.SandboxAccess
 import dev.intentic.app.core.SandboxAccessAssistantInner
 import dev.intentic.app.core.SandboxRow
@@ -41,6 +46,23 @@ class SnapshotTest {
             .with(Event.Link(EventLinkInner(sandbox = "s2", state = LinkState.Live)))
         assertNull(state.link)
         assertEquals(LinkState.Connecting, state.with(Event.Link(EventLinkInner(sandbox = "s1", state = LinkState.Connecting))).link)
+    }
+
+    @Test
+    fun aSandboxsUsageAndDraftsAreShownOnlyWhileItIsOpen() {
+        val claude = ProviderUsage(id = "claude", label = "Claude Code", accounts = emptyList())
+        val fresh = DraftCard(agent = "d1", words = DraftWords("Later", emptyList()), since = 1.0)
+        val unsent = DraftCard(agent = "a1", words = DraftWords("And this", emptyList()), since = 2.0)
+        val said = Snapshot()
+            .with(signedIn)
+            .with(Event.Usage(EventUsageInner(sandbox = "s1", providers = listOf(claude))))
+            .with(Event.Drafts(EventDraftsInner(sandbox = "s1", fresh = listOf(fresh), agents = listOf(unsent))))
+        val one = said.with(listing("s1", row))
+        assertEquals(listOf(claude), one.usage)
+        assertEquals(listOf(fresh), one.fresh)
+        assertEquals(listOf(unsent), one.unsent)
+        val two = one.with(listing("s2", row, sandboxRow("s2", "two")))
+        assertEquals(emptyList<Any>(), two.usage + two.fresh + two.unsent)
     }
 
     @Test

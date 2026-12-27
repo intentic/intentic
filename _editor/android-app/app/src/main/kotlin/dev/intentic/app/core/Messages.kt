@@ -21,6 +21,73 @@ data class AccountChoice (
 	val needsSignIn: Boolean
 )
 
+/// Whether an account can run a turn now, and who has to act where it cannot.
+@Serializable
+enum class AccountStanding(val string: String) {
+	@SerialName("ready")
+	Ready("ready"),
+	/// Out of allowance until `until`.
+	@SerialName("spent")
+	Spent("spent"),
+	/// Held back by its provider; it lifts by itself.
+	@SerialName("waiting")
+	Waiting("waiting"),
+	/// Somebody has to sign in to it again.
+	@SerialName("signIn")
+	SignIn("signIn"),
+	/// Its owner has to confirm it on the provider's page.
+	@SerialName("verify")
+	Verify("verify"),
+	/// Its organisation took its seat away.
+	@SerialName("admin")
+	Admin("admin"),
+	/// Its plan runs nothing that was asked of it.
+	@SerialName("plan")
+	Plan("plan"),
+	/// Nothing says it cannot, and nothing was measured.
+	@SerialName("unknown")
+	Unknown("unknown"),
+}
+
+/// One limit of an account's plan: a five-hour session, a week.
+@Serializable
+data class PlanLimit (
+	/// The same on every reading of the account (`plan:7d`, `plan:5h`).
+	val id: String,
+	/// The models it meters, by the provider's name for them, where it is not everything the plan runs.
+	val scope: String? = null,
+	/// How long it runs, in seconds, where the provider says.
+	val seconds: UInt? = null,
+	/// How much of it is used, 0 to 100.
+	val used: Double,
+	/// Empty: turns that spend it are refused until it resets. One its provider rounds is at 100 before it is.
+	val spent: Boolean,
+	/// Epoch milliseconds.
+	val resetsAt: Double? = null,
+	/// When it runs dry at the pace it is being spent, epoch milliseconds, where that is before it resets.
+	val runsOutAt: Double? = null,
+	/// The words that name the models spending it, found whole in a model's id or label; empty is every model.
+	val models: List<String>
+)
+
+@Serializable
+data class AccountUsage (
+	/// What a message's `account` names.
+	val id: String,
+	val label: String? = null,
+	val state: AccountStanding,
+	/// When a spent or waiting account serves again, epoch milliseconds, where its provider says.
+	val until: Double? = null,
+	/// Why it cannot serve, in the provider's words.
+	val reason: String? = null,
+	/// When its limits were last read, epoch milliseconds.
+	val measuredAt: Double? = null,
+	/// The limits a turn spends, group by group and the longest first. One inside a spent one is left out, and so is an
+	/// untouched slice beside the plan's whole allowance: neither says more than the one it sits in. Empty where the
+	/// provider publishes none, or none was read yet.
+	val limits: List<PlanLimit>
+)
+
 /// A match the daemon's search found (`Request::SearchAgents`): the card's id, and the line that matched with who
 /// said it, absent when the title was the match.
 @Serializable
@@ -567,6 +634,16 @@ data class DraftWords (
 	val attachments: List<String>
 )
 
+/// A new conversation's unsent words, kept apart from the ones in the New agent box.
+@Serializable
+data class DraftCard (
+	/// The conversation they will open.
+	val agent: String,
+	val words: DraftWords,
+	/// When they were first held, epoch milliseconds.
+	val since: Double
+)
+
 /// `Then`: the files as they were at the cut, in a copy of its own. `Now`: the workspace as it stands.
 @Serializable
 enum class ForkFiles(val string: String) {
@@ -617,6 +694,12 @@ data class MessageActions (
 data class ModelChoice (
 	val id: String,
 	val label: String,
+	/// The line it is a release of (`claude-opus`): what a remembered pick holds to as newer ones come out.
+	val family: String,
+	/// Its release (`5.6`), empty where its id carries none: with `family`, the same model in another provider's list.
+	val version: String,
+	/// A newer release of its line is listed.
+	val older: Boolean,
 	/// What it is good for, in the provider's words.
 	val description: String? = null,
 	/// The provider marks it as a reasoning model.
@@ -638,7 +721,8 @@ data class ModelProvider (
 	val runnable: Boolean,
 	/// Which model a fresh conversation starts on.
 	val defaultModel: String? = null,
-	/// In the provider's own order. Empty when it publishes no catalog (an ACP agent).
+	/// The newest of each line first, the strongest leading, then the older releases ([`ModelChoice::older`]) line by
+	/// line; an endpoint no vendor owns in its own order. Empty when it publishes no catalog (an ACP agent).
 	val models: List<ModelChoice>,
 	/// The connected accounts that pay for it, where the reader may see them.
 	val accounts: List<AccountChoice>,
@@ -649,7 +733,23 @@ data class ModelProvider (
 	/// The effort tiers, weakest first, its models climb where their own row names none (`effortScale.ts`): Claude's
 	/// sign-in to Max, every other native one to Extra high, a vendor's key as the sign-in it sits beside. Absent for an
 	/// installed agent or an endpoint no vendor owns, which take no effort from the composer.
-	val ladder: List<String>? = null
+	val ladder: List<String>? = null,
+	/// The native sign-in this endpoint is the vendor's API key for (`claude` for an Anthropic key): the same models paid
+	/// another way, so a picker lists it as one more account of that sign-in.
+	val beside: String? = null
+)
+
+/// What one provider's accounts have left to spend.
+@Serializable
+data class ProviderUsage (
+	/// What a message names (`claude`, `codex`…).
+	val id: String,
+	/// "Claude Code", "Codex".
+	val label: String,
+	/// The account a message naming none runs on now, where there is more than one.
+	val next: String? = null,
+	/// In the provider's own order, at least one.
+	val accounts: List<AccountUsage>
 )
 
 @Serializable
@@ -1097,6 +1197,21 @@ data class EventWaitingInner (
 	val sandboxes: List<SandboxWaiting>
 )
 
+/// Generated type representing the anonymous struct variant `Usage` of the `Event` Rust enum
+@Serializable
+data class EventUsageInner (
+	val sandbox: String,
+	val providers: List<ProviderUsage>
+)
+
+/// Generated type representing the anonymous struct variant `Drafts` of the `Event` Rust enum
+@Serializable
+data class EventDraftsInner (
+	val sandbox: String,
+	val fresh: List<DraftCard>,
+	val agents: List<DraftCard>
+)
+
 /// What the core tells the app, on a core thread: the app moves it to the main thread itself. Each state event
 /// carries the whole of its state, not a change to it, so the app never has to merge.
 @Serializable
@@ -1146,6 +1261,16 @@ sealed class Event {
 	@Serializable
 	@SerialName("Waiting")
 	data class Waiting(val content: EventWaitingInner): Event()
+	/// What the open sandbox's accounts have left, by provider in the pickers' order: from the store as it opens, then
+	/// whenever its daemon says one moved. A provider with no account connected is not listed.
+	@Serializable
+	@SerialName("Usage")
+	data class Usage(val content: EventUsageInner): Event()
+	/// Every draft of `sandbox` that is on its own: `fresh`, the ones that will open a conversation, newest first, the
+	/// New agent box's aside; and `agents`, the conversations on the board whose composer holds words unsent.
+	@Serializable
+	@SerialName("Drafts")
+	data class Drafts(val content: EventDraftsInner): Event()
 }
 
 /// Generated type representing the anonymous struct variant `Reconnecting` of the `LinkState` Rust enum
@@ -1794,6 +1919,19 @@ data class RequestDraftInner (
 	val agent: String? = null
 )
 
+/// Generated type representing the anonymous struct variant `ParkDraft` of the `Request` Rust enum
+@Serializable
+data class RequestParkDraftInner (
+	val was: DraftWords,
+	val words: DraftWords
+)
+
+/// Generated type representing the anonymous struct variant `TakeDraft` of the `Request` Rust enum
+@Serializable
+data class RequestTakeDraftInner (
+	val agent: String
+)
+
 /// Generated type representing the anonymous struct variant `OpenFixture` of the `Request` Rust enum
 @Serializable
 data class RequestOpenFixtureInner (
@@ -2110,6 +2248,16 @@ sealed class Request {
 	@Serializable
 	@SerialName("Draft")
 	data class Draft(val content: RequestDraftInner): Request()
+	/// Keeps the New agent box's words as a draft on its own ([`Event::Drafts`]) and empties the box: `was` and `words`
+	/// as [`Request::KeepDraft`]'s, so nothing typed since is left behind.
+	@Serializable
+	@SerialName("ParkDraft")
+	data class ParkDraft(val content: RequestParkDraftInner): Request()
+	/// The New agent box holds the draft that will open `agent` from now on, and whatever it held becomes one on its
+	/// own. Answered with [`Outcome::Draft`], the words it holds then.
+	@Serializable
+	@SerialName("TakeDraft")
+	data class TakeDraft(val content: RequestTakeDraftInner): Request()
 	/// Whether a new conversation here can be private, and whether it starts so. Answered with [`Outcome::Seal`].
 	@Serializable
 	@SerialName("Seal")

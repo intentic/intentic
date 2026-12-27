@@ -7,12 +7,15 @@ import android.text.TextWatcher
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import dev.intentic.app.R
 import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.SheetFrame
@@ -25,12 +28,16 @@ import dev.intentic.app.ui.Ui
  */
 class PickSheet(private val activity: Activity, private val ui: Ui, title: CharSequence) {
     private val dialog = Dialog(activity)
-    private val list = ui.column()
+    // The picked row's drop falls past its own bounds.
+    private val list = ui.column().apply { clipChildren = false }
     private val name = ui.text(title, Ui.Type.HEADER).apply {
         setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8))
         ViewCompat.setAccessibilityHeading(this, true)
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
-    private val top = ui.column(ui.handle(), name)
+    private val heading = ui.row(name)
+    private val top = ui.column(ui.handle(), heading)
+    private val scroll = ScrollView(activity)
     private var search: EditText? = null
     private var filler: (PickSheet) -> Unit = {}
 
@@ -56,10 +63,45 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         return this
     }
 
-    /** The search field while there is enough to search, or something is typed in it; a short list is read faster than searched. */
-    fun searching(worth: Boolean) {
-        search?.let { it.visibility = if (worth || query.isNotEmpty()) View.VISIBLE else View.GONE }
+    /** A press at the end of the title's line. */
+    fun beside(view: View): PickSheet {
+        heading.addView(view)
+        heading.setPadding(0, 0, ui.dp(8), 0)
+        return this
     }
+
+    /** What stays under the title while the rows scroll. */
+    fun head(view: View): PickSheet {
+        top.addView(view)
+        return this
+    }
+
+    /** The search field up with the keyboard, or put away and emptied. */
+    fun search(on: Boolean) {
+        val field = search ?: return
+        field.visibility = if (on) View.VISIBLE else View.GONE
+        if (on) {
+            field.requestFocus()
+            field.post { WindowCompat.getInsetsController(dialog.window ?: return@post, field).show(WindowInsetsCompat.Type.ime()) }
+        } else {
+            if (field.text.isNotEmpty()) field.text.clear()
+            activity.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(field.windowToken, 0)
+        }
+    }
+
+    /** Called once the sheet is gone, however it was shut. */
+    fun gone(then: () -> Unit): PickSheet {
+        dialog.setOnDismissListener { then() }
+        return this
+    }
+
+    /** No lower than it stands now, however few rows come next: what is pressed over them stays under the finger. */
+    fun steady(on: Boolean = true) {
+        list.minimumHeight = if (on) maxOf(list.minimumHeight, scroll.height) else 0
+    }
+
+    /** The rows from their first, or with [view], one of them, at the top. */
+    fun scrollTo(view: View? = null) = scroll.post { scroll.scrollTo(0, view?.top ?: 0) }
 
     /** Draws the rows with [fill], now and whenever [refill] is called. */
     fun fill(fill: (PickSheet) -> Unit): PickSheet {
@@ -75,9 +117,9 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
 
     fun show() {
         // Searched on a phone held sideways, its name gives its line to what is found.
-        val frame = LowColumn(ui, writing = LowColumn.IN_A_FIELD) { name.visibility = if (it) View.GONE else View.VISIBLE }.apply {
+        val frame = LowColumn(ui, writing = LowColumn.IN_A_FIELD) { heading.visibility = if (it) View.GONE else View.VISIBLE }.apply {
             addView(this@PickSheet.top)
-            addView(ScrollView(activity).apply {
+            addView(scroll.apply {
                 isFillViewport = false
                 addView(list.apply { setPadding(0, 0, 0, ui.dp(24)) })
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -118,7 +160,8 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
 
     /**
      * One choice: an icon (or a [lead] of its own make), its name and a line under it, its value or a tick at the end. One stop for TalkBack, read
-     * as its name, line and value. A disabled row says why in its line.
+     * as its name, line and value. A disabled row says why in its line; a [dim] one can be pressed all the same. [end]
+     * is a view of its own at the row's end, whose words are in the line already or [said].
      */
     fun row(
         label: CharSequence,
@@ -128,9 +171,17 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         checked: Boolean = false,
         enabled: Boolean = true,
         lead: View? = null,
+        end: View? = null,
+        said: CharSequence? = null,
+        dim: Boolean = false,
         onClick: () -> Unit,
     ): View {
-        val texts = ui.column(ui.text(label, if (checked) Ui.Type.ITEM.weighted(600) else Ui.Type.ITEM, if (enabled) (if (checked) R.color.accent else R.color.content) else R.color.subtle).apply {
+        val ink = when {
+            !enabled || dim -> R.color.subtle
+            checked -> R.color.accent
+            else -> R.color.content
+        }
+        val texts = ui.column(ui.text(label, if (checked) Ui.Type.ITEM.weighted(600) else Ui.Type.ITEM, ink).apply {
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }).apply {
@@ -151,7 +202,7 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
             isClickable = enabled
             isFocusable = true
             setOnClickListener { onClick() }
-            contentDescription = listOfNotNull(label, note, value).joinToString(", ")
+            contentDescription = listOfNotNull(label, note, value, said).joinToString(", ")
         }
         icon?.let { row.addView(glyph(it, if (checked) R.color.accent else R.color.muted).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = ui.dp(14) }) }
         lead?.let(row::addView)
@@ -162,6 +213,7 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
                 setPadding(ui.dp(8), 0, 0, 0)
             })
         }
+        end?.let(row::addView)
         if (checked) row.addView(glyph(R.drawable.ic_check, R.color.accent).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = ui.dp(8) })
         row.descendants().forEach { it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         // TalkBack says "selected" for the ticked one.
@@ -169,6 +221,13 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         list.addView(row)
         return row
     }
+
+    /** A hairline between two kinds of row. */
+    fun divider() = list.addView(View(activity).apply {
+        setBackgroundColor(ui.color(R.color.line_subtle))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(1)).apply { setMargins(0, ui.dp(8), 0, ui.dp(4)) }
+    })
 
     /** A row of its own make: a field, a grid of times. */
     fun custom(view: View) = list.addView(view)

@@ -13,7 +13,23 @@ test "lists the models with what each provider let be read" {
         let s = Stage.open(":memory:", Pace.quick())?
         scope {
             let hands = fork { s.run() }
-            s.live("sbx_1", [])
+            s.platform(["sbx_1"])
+            s.daemon("sbx_1", [])
+            let capacity = sample_of("events", "SystemEventSchema", "what claude's accounts have left")
+            s.fake.on("GET", "/sbx_1/events", streaming([capacity, HEARTBEAT]))
+            s.sign_in()
+
+            // What the accounts have left comes on the stream, unasked.
+            let left = s.until("what the accounts have left") { event => event is .Usage { providers, .. } && !providers.is_empty() }
+            assert left is .Usage { .. }
+            if left is .Usage { providers, .. } {
+                assert providers[0].label == "Claude Code" && providers[0].next == .Some("claude-ada")
+                assert providers[0].accounts.map({ account => account.state }) == [.Ready, .SignIn, .Spent, .Unknown]
+                let ada: view mobile.bridge.AccountUsage = providers[0].accounts[0]
+                assert ada.limits.len() == 2 && ada.limits[0].id == "plan:7d" && ada.limits[0].seconds == .Some(604_800)
+            }
+            assert s.fake.expect("/sbx_1/events", 1).query.ends_with("&capacity=true")
+
             for one in whole { s.fake.on("GET", "/sbx_1${one.0}", json(one.1)) }
             s.fake.on("GET", "/sbx_1/accounts/grok", refusal(403, r#"{"defined":false,"code":"FORBIDDEN","status":403,"message":"Forbidden"}"#))
             s.fake.on("GET", "/sbx_1/endpoints/anthropic/models", refusal(500, "{}"))
@@ -28,6 +44,13 @@ test "lists the models with what each provider let be read" {
                 assert providers[9].label == "Anthropic API key" && providers[9].models.is_empty()
                 assert providers[10].models.len() == 2 && providers[10].default_model == .Some("qwen3-32b")
             }
+
+            // Opened again, it says what was kept before its daemon answers, with every limit started anew since its reset passed.
+            let (_, seen) = s.ask(.OpenSandbox { sandbox: "sbx_1" })
+            let kept: Vec<mobile.bridge.ProviderUsage> = []
+            for event in seen { if event is .Usage { providers, .. } && kept.is_empty() { kept = providers.clone() } }
+            assert kept.len() == 1 && kept[0].accounts[0].limits.map({ limit => limit.used }) == [0.0, 0.0]
+            assert kept[0].accounts.map({ account => account.state }) == [.Ready, .SignIn, .Unknown, .Unknown]
             s.finish(move hands)
         }
         s.close()

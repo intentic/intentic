@@ -198,6 +198,7 @@ priv fn State.forget(mut s: State) {
     s.overlay = Overlay {}
     s.tally = std.Default.default<mobile.counts.Tally>()
     s.tally_turn += 1
+    s.usage = std.Default.default<mobile.usage.Usage>()
     s.drafts = std.Default.default<mobile.drafts.Drafts>()
     s.wallet = Wallet {}
 }

@@ -8,7 +8,6 @@ import android.os.SystemClock
 import android.util.Log
 import dev.intentic.app.conversation.Catalog
 import dev.intentic.app.conversation.ConversationActivity
-import dev.intentic.app.core.AccountChoice
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
 import dev.intentic.app.core.Event
@@ -22,8 +21,6 @@ import dev.intentic.app.core.RingSeal
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.state.AppState
-import dev.intentic.app.core.ModelChoice
-import dev.intentic.app.core.ModelProvider
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
@@ -56,7 +53,7 @@ class PreviewConversation : ConversationActivity() {
         PreviewStage.from(this)
         if (!intent.hasExtra(EXTRA_AGENT)) intent.putExtra(EXTRA_AGENT, FIXTURE_AGENT)
         // No sandbox answers here, so the composer's model picker reads this list instead.
-        if (Catalog.providers.isEmpty()) Catalog.providers = MODELS
+        if (Catalog.providers.isEmpty()) Catalog.providers = PreviewModels.PROVIDERS
         intent.getStringExtra("state")?.let { state ->
             board(state)
             // The core's first words (no one signed in) forget every board; the made-up one is said again after them.
@@ -84,13 +81,14 @@ class PreviewConversation : ConversationActivity() {
             ring = Ring(segments = 5u, filled = if (running) 2u else 5u, active = if (running) 1u else 0u, asking = false, seal = if (running) RingSeal.Active else RingSeal.Open),
             answeredAt = now, calls = false, archived = false, canArchive = true, clearable = false, familyGoing = false, watching = false,
             reactions = emptyList(), branch = "agent/$FIXTURE_AGENT", diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u,
-            model = "claude-opus-4-5", effort = "xhigh",
+            model = "claude-opus-5-6", effort = "xhigh",
         )
         val riders = (1..3).map { at ->
             card.copy(id = "rider$at", title = "Rider $at", host = FIXTURE_AGENT, parent = FIXTURE_AGENT, diffFiles = null, diffInsertions = null, diffDeletions = null)
         }
         listOf(
             Event.Board(EventBoardInner(sandbox = SANDBOX, cards = listOf(card) + riders)),
+            PreviewModels.usageEvent(SANDBOX, null),
             Event.Sandboxes(EventSandboxesInner(sandboxes = listOf(SandboxRow(id = SANDBOX, name = "preview", role = "owner", asleep = false, placement = Placement.Own, shared = false, unfinished = false)), open = SANDBOX)),
         ).forEach(AppState::apply)
     }
@@ -157,36 +155,5 @@ class PreviewConversation : ConversationActivity() {
         const val FIXTURE_AGENT = "fixture"
         const val SANDBOX = "preview"
         const val TITLE = "Migrate the users table to soft deletes"
-        /** Claude's sign-in ladder, Low to Max (`effortScale.ts`). */
-        val CLAUDE_LADDER = listOf("low", "medium", "high", "xhigh", "max")
-        val MODELS = listOf(
-            ModelProvider(
-                id = "claude",
-                label = "Claude Code",
-                runnable = true,
-                defaultModel = "claude-opus-4-5",
-                models = listOf(
-                    ModelChoice("claude-opus-4-5", "Opus 4.5", "Hard problems, long tasks", reasoning = true, fast = false, efforts = CLAUDE_LADDER),
-                    ModelChoice("claude-sonnet-4-5", "Sonnet 4.5", "Everyday coding", reasoning = true, fast = false, efforts = listOf("low", "medium", "high")),
-                    ModelChoice("claude-haiku-4-5", "Haiku 4.5", "Quick edits", reasoning = false, fast = true, efforts = emptyList()),
-                ),
-                accounts = listOf(
-                    AccountChoice("work", "Work", "work@example.com", used = 0.35, needsSignIn = false),
-                    AccountChoice("home", "Home", "home@example.com", used = 1.0, resetsAt = (System.currentTimeMillis() + 3 * 60 * 60 * 1000L).toDouble(), needsSignIn = false),
-                ),
-                mark = "claude",
-                ladder = CLAUDE_LADDER,
-            ),
-            ModelProvider(
-                id = "codex",
-                label = "Codex",
-                runnable = true,
-                defaultModel = "gpt-5",
-                models = listOf(ModelChoice("gpt-5", "GPT-5", null, reasoning = true, fast = false, efforts = listOf("minimal", "low", "medium", "high"))),
-                accounts = emptyList(),
-                mark = "codex",
-                ladder = listOf("low", "medium", "high", "xhigh"),
-            ),
-        )
     }
 }

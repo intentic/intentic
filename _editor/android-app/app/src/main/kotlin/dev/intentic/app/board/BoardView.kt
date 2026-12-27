@@ -29,10 +29,13 @@ import dev.intentic.app.core.CardQuestion
 import dev.intentic.app.core.CardRow
 import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.Calls
+import dev.intentic.app.core.DraftCard
+import dev.intentic.app.core.DraftWords
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestArchiveInner
 import dev.intentic.app.core.RequestContinueInner
+import dev.intentic.app.core.RequestKeepDraftInner
 import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.RequestReactInner
 import dev.intentic.app.core.RequestRestoreInner
@@ -42,12 +45,16 @@ import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Pool
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.padForBars
+import dev.intentic.app.usage.Allowances
+import dev.intentic.app.usage.Gauge
+import dev.intentic.app.usage.UsageSheet
 import dev.intentic.app.web.WebActivity
 
 /**
  * The Agents tab, the signed-in home: the top bar (the open sandbox and how its link stands, which opens the sandbox
  * sheet; search; the moon; the account), a banner when the sandbox asks for something before it opens, and the board's
- * lanes, what waits in other sandboxes at the head of Attention; or, behind the Finished lane's door, the archive in
+ * lanes under what the accounts have left ([dev.intentic.app.usage.UsageStrip]), what waits in other sandboxes at the
+ * head of Attention, the messages kept for new agents after it; or, behind the Finished lane's door, the archive in
  * their place. A card's long press is its menu, and a swipe left files it away (or brings it back) with an Undo along the
  * foot. Pulling down asks the platform for the sandboxes again. The shell holds it under the dock and owns the sheets
  * its top bar opens.
@@ -62,6 +69,7 @@ class BoardView(
     private val sandboxes: () -> Unit,
     account: () -> Unit,
     moonPressed: (dev.intentic.app.core.WhenAway) -> Unit,
+    private val writeOn: (DraftCard) -> Unit,
 ) : LinearLayout(activity), MenuHost, LaneActs {
     private val ui = Ui(activity)
     private val cards = BoardAdapter(ui, this, this)
@@ -80,6 +88,9 @@ class BoardView(
     private var boardIds = emptySet<String>()
     private var shown = emptyList<BoardCard>()
     private var elsewhere: BoardRow.Elsewhere? = null
+    private var usage = emptyList<Gauge>()
+    // Discarded here, gone from the list before the core says so.
+    private var discarded = emptySet<String>()
     private var drawnOnce = false
     // The term the daemon has answered for: before it has, a filter that found nothing here has not found nothing.
     private var heard: String? = null
@@ -242,7 +253,7 @@ class BoardView(
     private fun plates(): List<Pair<Float, Float>> {
         val at = IntArray(2)
         list.getLocationInWindow(at)
-        return list.children.filter { it is AgentCard }.map { (at[1] + it.top).toFloat() to (at[1] + it.bottom).toFloat() }.toList()
+        return list.children.filter { it is Clocked }.map { (at[1] + it.top).toFloat() to (at[1] + it.bottom).toFloat() }.toList()
     }
 
     /** The dock keeps [footprint] px of the window's foot: the list's end is padded so its last card clears it. */
@@ -266,23 +277,27 @@ class BoardView(
         val before = snapshot
         val sandboxChanged = next.open != before.open
         val nextElsewhere = elsewhereOf(next.waiting, next.sandboxes, next.open)
+        val nextUsage = if (next.usages === before.usages && !sandboxChanged) usage else Allowances.gauges(next.usage)
         snapshot = next
         // The moon's hours ride the bar's counts (redesign area 3b): only the moon redraws for them.
         header.away(next.barCounts?.whenAway)
         // A new count for the bar, or a watch that found nothing new, is not the board's: no row is diffed for it.
         if (drawnOnce && !sandboxChanged && next.board === before.board && next.sandboxes === before.sandboxes && next.link == before.link &&
-            next.session == before.session && nextElsewhere == elsewhere
+            next.session == before.session && nextElsewhere == elsewhere && nextUsage == usage && next.drafts === before.drafts
         ) {
             return
         }
         elsewhere = nextElsewhere
+        usage = nextUsage
         drawnOnce = true
+        discarded = discarded.filterTo(HashSet()) { agent -> next.fresh.any { it.agent == agent } }
         // Another sandbox's link starts its own wait.
         if (sandboxChanged) linkStands(null)
         linkStands(linkLine.next(next.open, next.link))
         if (sandboxChanged) {
             archiveOpen = false
             hidden = emptySet()
+            draftsBefore = null
             trays = TrayState()
             header.closeSearch()
         }
@@ -323,13 +338,19 @@ class BoardView(
 
     private fun draw() {
         val board = snapshot.board?.filter { it.id !in hidden }
+        val drafts = if (archiveOpen) emptyList() else snapshot.fresh.filter { it.agent !in discarded }
+        val unsent = snapshot.unsent.associate { it.agent to it.said() }
         val rows = if (archiveOpen) {
             archiveRows(archive.orEmpty(), filter, trays)
         } else {
-            boardRows(board.orEmpty(), filter, trays, archive?.size, elsewhere).map { row ->
+            boardRows(board.orEmpty(), filter, trays, archive?.size, elsewhere, drafts, usage).map { row ->
                 if (row !is BoardRow.Card) return@map row
                 val settled = answered[row.card.id]
-                row.copy(ask = askForm(row.card, settled, reads.words(row.card), ::fits), settled = settled != null || row.card.id in carried)
+                row.copy(
+                    ask = askForm(row.card, settled, reads.words(row.card), ::fits),
+                    settled = settled != null || row.card.id in carried,
+                    unsent = unsent[row.card.id],
+                )
             } + archiveHits(archive.orEmpty(), filter, trays)
         }
         this.rows = rows
@@ -343,14 +364,14 @@ class BoardView(
             }
             revealOwed()
         }
-        header.searchable(snapshot.open != null && (board.orEmpty().isNotEmpty() || archiveOpen || header.searching))
+        header.searchable(snapshot.open != null && (board.orEmpty().isNotEmpty() || drafts.isNotEmpty() || archiveOpen || header.searching))
         backOn()
-        val found = if (filter.searching) matchCount(if (archiveOpen) shown else shown + archive.orEmpty(), filter) else 0
+        val found = if (filter.searching) matchCount(if (archiveOpen) shown else shown + archive.orEmpty(), filter, drafts) else 0
         val asking = filter.searching && heard != filter.term
         header.matches(found.takeIf { filter.searching && !(asking && it == 0) })
         // What waits in other sandboxes is not this one's work: without a card of its own the board still says so.
         // (2026-12-25) One line of theirs left it saying only "Finished", over an empty screen.
-        val drawn = rows.any { it is BoardRow.Card }
+        val drawn = rows.any { it is BoardRow.Card || it is BoardRow.Draft }
         val words = if (drawn) null else emptyWords(asking)
         empty.visibility = if (words == null) View.GONE else View.VISIBLE
         emptyText.text = words.orEmpty()
@@ -683,6 +704,23 @@ class BoardView(
     override fun showElsewhere(sandbox: String?) =
         if (sandbox == null) sandboxes() else Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox)))
 
+    override fun showUsage(provider: String) = UsageSheet(activity, ui).show(provider)
+
+    override fun write(draft: DraftCard) = writeOn(draft)
+
+    /** Off the board at once; Undo keeps the words again under the same agent, as if they had never gone. */
+    override fun discard(draft: DraftCard) {
+        val nothing = DraftWords("", emptyList())
+        discarded = discarded + draft.agent
+        draw()
+        Calls.send(Request.KeepDraft(RequestKeepDraftInner(draft.agent, was = draft.words, words = nothing)))
+        say(activity.getString(R.string.chat_drafts_discarded)) {
+            discarded = discarded - draft.agent
+            draw()
+            Calls.send(Request.KeepDraft(RequestKeepDraftInner(draft.agent, was = nothing, words = draft.words)))
+        }
+    }
+
     // Clear files away every finished card the lane shows that may go (`clearable`), in one press with one Undo.
     override fun clearFinished() {
         val ids = boardRows(snapshot.board.orEmpty().filter { it.id !in hidden }, filter.copy(query = ""), trays)
@@ -760,7 +798,7 @@ class BoardView(
         super.onDetachedFromWindow()
     }
 
-    // Swipe left: Archive, or Restore in the archive (`cardSwipe.ts`), with the receipt's Undo. Close is the web's for
+    // Swipe left: Archive, or Restore in the archive (`cardSwipe.ts`), or Discard on a draft, with the receipt's Undo. Close is the web's for
     // a card no daemon registered, which the native board never draws.
     private inner class Swipe : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -769,11 +807,13 @@ class BoardView(
         override fun onMove(view: RecyclerView, from: RecyclerView.ViewHolder, to: RecyclerView.ViewHolder) = false
 
         override fun getSwipeDirs(view: RecyclerView, holder: RecyclerView.ViewHolder): Int {
+            if (cards.draftAt(holder.bindingAdapterPosition) != null) return ItemTouchHelper.LEFT
             val card = cards.cardAt(holder.bindingAdapterPosition)?.card ?: return 0
             return if (card.archived || card.canArchive) ItemTouchHelper.LEFT else 0
         }
 
         override fun onSwiped(holder: RecyclerView.ViewHolder, direction: Int) {
+            cards.draftAt(holder.bindingAdapterPosition)?.let { return discard(it) }
             val card = cards.cardAt(holder.bindingAdapterPosition)?.card ?: return
             // Either takes the card off this list at once, and a refusal, or a family the reader chose to keep, puts it
             // back as a fresh row: nothing is left swiped out.
@@ -791,13 +831,20 @@ class BoardView(
 
         override fun onChildDraw(canvas: Canvas, view: RecyclerView, holder: RecyclerView.ViewHolder, dx: Float, dy: Float, state: Int, active: Boolean) {
             val card = cards.cardAt(holder.bindingAdapterPosition)?.card
+            val draft = cards.draftAt(holder.bindingAdapterPosition)
             val item = holder.itemView
-            if (card != null && dx < 0) {
-                paint.color = ui.color(R.color.primary_fill)
+            if ((card != null || draft != null) && dx < 0) {
+                paint.color = ui.color(if (draft != null) R.color.danger_fill else R.color.primary_fill)
                 val radius = ui.px(Ui.CARD_RADIUS)
                 canvas.drawRoundRect(item.right + dx, item.top.toFloat(), item.right.toFloat(), item.bottom.toFloat(), radius, radius, paint)
                 words.color = ui.color(R.color.fill_content)
-                val label = activity.getString(if (card.archived) R.string.ui_action_restore else R.string.agents_agents_view_archive)
+                val label = activity.getString(
+                    when {
+                        draft != null -> R.string.ui_action_discard
+                        card?.archived == true -> R.string.ui_action_restore
+                        else -> R.string.agents_agents_view_archive
+                    },
+                )
                 canvas.drawText(label, item.right - ui.dp(20).toFloat(), item.top + item.height / 2f - (words.descent() + words.ascent()) / 2f, words)
             }
             super.onChildDraw(canvas, view, holder, dx, dy, state, active)
@@ -816,17 +863,42 @@ class BoardView(
         revealOwed()
     }
 
+    /** The drafts brought into view, the one just kept first of them, once the list holds one that was not there before. */
+    fun revealDrafts() {
+        if (archiveOpen) closeArchive()
+        if (filter.searching) header.closeSearch()
+        val before = snapshot.fresh.mapTo(HashSet()) { it.agent }
+        draftsBefore = before
+        revealOwed()
+    }
+
+    private var draftsBefore: Set<String>? = null
+
     private fun revealOwed() {
-        val agent = revealing ?: return
-        val at = cards.currentList.indexOfFirst { it is BoardRow.Card && it.card.id == agent }
+        val before = draftsBefore
+        val agent = revealing
+        val at = when {
+            before != null -> cards.currentList.indexOfFirst { it is BoardRow.Draft && it.draft.agent !in before }
+            agent != null -> cards.currentList.indexOfFirst { it is BoardRow.Card && it.card.id == agent }
+            else -> return
+        }
         if (at < 0) return
         revealing = null
+        draftsBefore = null
         val scroller = object : androidx.recyclerview.widget.LinearSmoothScroller(activity) {
             override fun getVerticalSnapPreference(): Int = SNAP_TO_START
         }
         // The lane's title just above it, when it is the lane's first card.
-        scroller.targetPosition = if (at > 0 && cards.currentList[at - 1] is BoardRow.Lane) at - 1 else at
+        val headed = cards.currentList.getOrNull(at - 1).let { it is BoardRow.Lane || it is BoardRow.Drafts }
+        scroller.targetPosition = if (headed) at - 1 else at
         list.layoutManager?.startSmoothScroll(scroller)
+    }
+
+    /** Where on the screen the drafts' title is or would be, for the sheet that keeps one to close into. */
+    fun draftsTop(): Int? {
+        val at = cards.currentList.indexOfFirst { it is BoardRow.Drafts || it is BoardRow.Lane && it.lane != BoardLane.Attention }
+        val view = list.findViewHolderForAdapterPosition(at)?.itemView ?: list
+        return IntArray(2).also(view::getLocationOnScreen)[1]
     }
 
     /** Where on the screen the Active lane's title is, or the list's top when it is out of view. */

@@ -1,0 +1,39 @@
+/// Keeping what the open sandbox's accounts have left ([[mobile.usage]]) and telling the app, from the `/events` frames that say it.
+namespace mobile
+
+fn usage_key(sandbox: str) -> str { "usage:$sandbox" }
+
+/// `sandbox` is opening: what was kept of its accounts is said at once, until its daemon says.
+fn usage_for(core: Core, mut s: State, sandbox: str) needs { Events, Process, mobile.store.Sqlite, std.sys.Clock } {
+    let kept: Vec<mobile.bridge.ProviderUsage> = kept_json<Vec<mobile.bridge.ProviderUsage>>(core, usage_key(sandbox)) ?? []
+    s.usage = mobile.usage.Usage.kept(sandbox, kept, now().at.to_f64())
+    say_usage(s)
+}
+
+priv fn say_usage(s: State) needs { Events } { Events.say(.Usage { sandbox: s.usage.sandbox.clone(), providers: s.usage.providers.clone() }) }
+
+/// The accounts were `before`: they are kept and said where that changed.
+priv fn metered(core: Core, s: State, before: Vec<mobile.bridge.ProviderUsage>) needs { Events, Process, mobile.store.Sqlite } {
+    if s.usage.providers == before { return }
+    keep_json(core, usage_key(s.usage.sandbox), s.usage.providers)
+    say_usage(s)
+}
+
+/// The link said hello: every provider with an account is said again.
+fn usage_hello(mut s: State, sandbox: str) { if s.usage.sandbox == sandbox { s.usage.hello() } }
+
+/// The daemon said what one provider's accounts have left.
+fn usage_moved(core: Core, mut s: State, sandbox: str, capacity: mobile.wire.ProviderCapacity) needs { Events, Process, mobile.store.Sqlite } {
+    if s.usage.sandbox != sandbox { return }
+    let before = s.usage.providers.clone()
+    s.usage.moved(capacity)
+    metered(core, s, before)
+}
+
+/// A heartbeat: what a hello brings has come.
+fn usage_settled(core: Core, mut s: State, sandbox: str) needs { Events, Process, mobile.store.Sqlite } {
+    if s.usage.sandbox != sandbox { return }
+    let before = s.usage.providers.clone()
+    s.usage.settle()
+    metered(core, s, before)
+}

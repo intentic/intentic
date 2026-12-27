@@ -2,9 +2,6 @@ package dev.intentic.app.conversation
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.icu.text.RelativeDateTimeFormatter
-import android.icu.text.RelativeDateTimeFormatter.Direction
-import android.icu.text.RelativeDateTimeFormatter.RelativeUnit
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.view.View
@@ -12,13 +9,10 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import dev.intentic.app.R
-import dev.intentic.app.core.AccountChoice
 import dev.intentic.app.core.AgentMode
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BranchChoice
 import dev.intentic.app.core.Calls
-import dev.intentic.app.core.ModelChoice
-import dev.intentic.app.core.ModelProvider
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RoleChoice
@@ -29,12 +23,11 @@ import dev.intentic.app.shell.sandboxLogo
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.web.WebActivity
-import java.text.NumberFormat
 import java.util.Calendar
 
 /**
  * The sheets the composer opens, one per choice, each the phone form of a web menu: the model picker
- * (`ChatModelPicker.vue`), effort (`ComposerEffort.vue`), More (`ComposerMoreMenu.vue`) and what it holds, who reads a
+ * ([ModelPicker]), effort (`ComposerEffort.vue`), More (`ComposerMoreMenu.vue`) and what it holds, who reads a
  * new conversation (`SealChoice.vue`), and Send later (`ComposerSendLater.vue`). Each writes into [picks] and
  * calls [changed], which redraws the composer's row.
  */
@@ -51,7 +44,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     /** A turn is under way: it finishes on what it started with, and a pick is for the message after it. */
     var live = false
 
-    private var modelsRead = false
+    private val memory = PickMemory(activity)
     private var modelsFailed: String? = null
     private val runnerLabels = HashMap<String, String>()
     private var runnersRead: List<RunnerChoice>? = null
@@ -64,7 +57,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             when (outcome) {
                 is Outcome.Models -> {
                     Catalog.providers = outcome.content.providers
-                    modelsRead = true
                     modelsFailed = null
                 }
                 is Outcome.Failed -> modelsFailed = outcome.content.message
@@ -95,78 +87,40 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     // ---- Model and effort.
 
-    fun model(opening: Boolean) {
-        val menu = PickSheet(activity, ui, words(R.string.shared_model)).searchable(words(R.string.chat_model_picker_search_models))
-        menu.fill { sheet -> drawModels(sheet, opening) }
-        menu.show()
-        loadModels {
-            menu.refill()
+    /** The model picker ([ModelPicker]); [opening] while the conversation has had no message, whose model Auto can pick. */
+    fun model(opening: Boolean) = ModelPicker(activity, ui, Picking(opening)).show()
+
+    private inner class Picking(override val opening: Boolean) : PickerHost {
+        override val picks get() = this@ComposerMenus.picks
+        override val running get() = this@ComposerMenus.running
+        override val live get() = this@ComposerMenus.live
+
+        override fun current() = this@ComposerMenus.current()
+
+        override fun kept() = memory.here(AppState.snapshot.open) ?: memory.anywhere()
+
+        override fun load(then: (failed: String?) -> Unit) = loadModels {
+            then(modelsFailed)
             changed()
         }
+
+        override fun picked() = this@ComposerMenus.picked()
+
+        override fun connect() = this@ComposerMenus.connect()
     }
 
-    private fun drawModels(sheet: PickSheet, opening: Boolean) {
-        val query = sheet.query
-        val auto = words(R.string.chat_words_auto_label)
-        val onAuto = opening && picks.auto
-        keeps(sheet)
-        if (Catalog.unconnected) return connectFirst(sheet)
-        // Auto reads a first message, so a conversation under way has no such choice.
-        if (opening && (query.isEmpty() || auto.lowercase().contains(query))) {
-            sheet.row(auto, words(R.string.chat_chat_model_picker_auto_description), R.drawable.ic_sparkles, checked = onAuto) {
-                picks.auto = true
-                picks.account = null
-                picks.effort = null
-                changed()
-                sheet.dismiss()
-            }
-        }
-        val providers = Catalog.providers
-        sheet.searching(providers.filter { it.runnable }.sumOf { it.models.size.coerceAtLeast(1) } > SEARCHED)
-        if (providers.isEmpty()) {
-            when {
-                modelsFailed != null -> sheet.note(words(R.string.chat_model_picker_couldnt_load_models), danger = true)
-                modelsRead -> connectFirst(sheet)
-                else -> sheet.note(words(R.string.chat_model_picker_loading_models))
-            }
-            return
-        }
-        val runnable = providers.filter { it.runnable }
-        val (provider, model) = current()
-        var listed = false
-        runnable.forEach { offer ->
-            // A provider with no catalog (an ACP agent) is one choice of its own: its own default model.
-            val choices: List<ModelChoice?> = offer.models.ifEmpty { listOf(null) }
-            val shown = choices.filter { choice ->
-                query.isEmpty() || offer.label.lowercase().contains(query) ||
-                    choice?.label?.lowercase()?.contains(query) == true || choice?.id?.lowercase()?.contains(query) == true
-            }
-            if (shown.isEmpty()) return@forEach
-            listed = true
-            sheet.section(offer.label)
-            shown.forEach { choice ->
-                // Nearly every model reasons, so only the odd one out is said.
-                val fast = words(R.string.chat_catalog_fast).takeIf { choice?.fast == true }
-                val ticked = !onAuto && provider == offer.id && (choice == null || model == choice.id)
-                sheet.row(choice?.label ?: offer.label, choice?.description, value = fast, checked = ticked) {
-                    pickModel(offer, choice)
-                    sheet.dismiss()
-                }
-            }
-        }
-        if (!listed) sheet.note(words(R.string.chat_model_picker_no_models_match))
-        // The accounts that pay for the model, once there is a choice between them; Auto picks one itself.
-        if (!onAuto && query.isEmpty()) {
-            Catalog.provider(provider)?.accounts?.takeIf { it.size > 1 }?.let { drawAccounts(sheet, it) }
-        }
+    /** What is picked now was picked by the reader's own hand: it is kept for the agents to come. */
+    fun picked() {
+        memory.keep(AppState.snapshot.open, picks)
+        changed()
     }
 
-    // Nothing in the sandbox can run: the way to connect a model is the list (`PickerConnectFirst.vue`).
-    private fun connectFirst(sheet: PickSheet) {
-        sheet.row(words(R.string.chat_model_picker_nothing_connected), icon = R.drawable.glyph_key) {
-            sheet.dismiss()
-            connect()
-        }
+    /** What a new agent starts on in the open sandbox, before anything is picked for it ([StartingModel]). */
+    fun starting(): Picks? {
+        val snapshot = AppState.snapshot
+        // The reader's own agents, not the ones those started on models of their choosing.
+        val running = snapshot.board.orEmpty().filter { it.host == null && it.parent == null }.sortedByDescending { it.updatedAt }.mapNotNull { it.model }
+        return StartingModel.of(Catalog.providers, memory.here(snapshot.open), memory.anywhere(), running)
     }
 
     /** The sandbox's own page where a model is connected, the web's; the list is read again when the app is back from it. */
@@ -174,47 +128,9 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     // Said over the choices while a turn runs: what is picked reaches the next message, not the one being worked on.
     private fun keeps(sheet: PickSheet) {
-        if (!live || sheet.query.isNotEmpty()) return
+        if (!live) return
         val label = Catalog.model(null, running)?.label
         sheet.note(if (label == null) words(R.string.chat_chat_model_picker_turn_keeps_its_model) else words(R.string.chat_chat_model_picker_turn_keeps_model, label))
-    }
-
-    private fun pickModel(offer: ModelProvider, choice: ModelChoice?) {
-        picks.auto = false
-        if (picks.provider != offer.id) picks.account = null
-        picks.provider = offer.id
-        picks.model = choice?.id
-        if (picks.effort != null && picks.effort !in efforts()) picks.effort = null
-        changed()
-    }
-
-    private fun drawAccounts(sheet: PickSheet, accounts: List<AccountChoice>) {
-        sheet.section(words(R.string.chat_chat_capacity_rail_accounts))
-        sheet.row(words(R.string.chat_picker_accounts_any_account), words(R.string.chat_picker_accounts_most_room), checked = picks.account == null) {
-            picks.account = null
-            changed()
-            sheet.dismiss()
-        }
-        accounts.forEach { account ->
-            // One that reads used up or signed out stays pickable, as on the web: the reading lags, the provider decides.
-            sheet.row(account.label, accountNote(account), checked = picks.account == account.id) {
-                picks.account = account.id
-                changed()
-                sheet.dismiss()
-            }
-        }
-    }
-
-    private fun accountNote(account: AccountChoice): String? {
-        val used = account.used
-        return when {
-            account.needsSignIn -> words(R.string.agents_agent_status_signed_out)
-            used != null && used >= 1.0 ->
-                account.resetsAt?.let { words(R.string.chat_picker_accounts_allowance_used_up_reopens, relative(it.toLong())) }
-                    ?: words(R.string.chat_picker_accounts_allowance_used_up)
-            used != null -> words(R.string.chat_usage_status_percent_left, NumberFormat.getPercentInstance().format(1.0 - used))
-            else -> account.email?.takeIf { it != account.label }
-        }
     }
 
     /**
@@ -239,7 +155,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                 }
                 sheet.row(effortLabel(level), checked = inForce == level, lead = rungs) {
                     picks.effort = level
-                    changed()
+                    if (opening) picked() else changed()
                     sheet.dismiss()
                 }
             }
@@ -265,14 +181,26 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     /**
      * The settings at their defaults but those the composer shows [elsewhere], and with something to send, when it goes
-     * ([later], as holding Send).
+     * ([later], as holding Send), or that it does not go yet ([draft]); [dictate] while its press is another's.
      */
-    fun more(opening: Boolean, later: ((Later) -> Unit)?, elsewhere: Set<Control> = emptySet()) {
+    fun more(opening: Boolean, later: ((Later) -> Unit)?, draft: (() -> Unit)?, dictate: (() -> Unit)?, elsewhere: Set<Control> = emptySet()) {
         PickSheet(activity, ui, words(R.string.chat_chat_pane_message)).fill { sheet ->
+            draft?.let {
+                sheet.row(words(R.string.chat_drafts_keep), icon = R.drawable.ic_board_pencil) {
+                    sheet.dismiss()
+                    it()
+                }
+            }
+            dictate?.let {
+                sheet.row(words(R.string.chat_composer_voice_dictate), icon = R.drawable.ic_mic) {
+                    sheet.dismiss()
+                    it()
+                }
+            }
             later?.let { book ->
                 sheet.row(words(R.string.chat_send_later_title), words(R.string.chat_send_later_caret_note), R.drawable.ic_clock) {
                     sheet.dismiss()
-                    this.later(book)
+                    this.later(book = book)
                 }
             }
             (picks.overflow(opening) - elsewhere).forEach { control ->
@@ -545,8 +473,15 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     /** When a booked message goes: at [at] (epoch milliseconds), or once agent [after]'s work lands. */
     data class Later(val at: Long? = null, val after: String? = null)
 
-    fun later(book: (Later) -> Unit) {
+    fun later(draft: (() -> Unit)? = null, book: (Later) -> Unit) {
         PickSheet(activity, ui, words(R.string.chat_send_later_title)).fill { sheet ->
+            // Not at any time yet, before the times.
+            draft?.let {
+                sheet.row(words(R.string.chat_drafts_keep), icon = R.drawable.ic_board_pencil) {
+                    sheet.dismiss()
+                    it()
+                }
+            }
             val now = System.currentTimeMillis()
             val (today, tomorrow) = ComposerTime.offered(now).partition { DateUtils.isToday(it) }
             val pick: (Long) -> Unit = { at ->
@@ -637,17 +572,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     fun cardTitle(id: String): String =
         AppState.snapshot.board?.firstOrNull { it.id == id }?.title ?: words(R.string.agents_agent_status_untitled_agent)
 
-    // "in 3 hours", as it reads inside a sentence: DateUtils' own opens one, with a capital.
-    private fun relative(at: Long): String {
-        val minutes = ((at - System.currentTimeMillis()) / 60_000.0).coerceAtLeast(1.0)
-        val (count, unit) = when {
-            minutes < 60 -> minutes to RelativeUnit.MINUTES
-            minutes < 48 * 60 -> minutes / 60 to RelativeUnit.HOURS
-            else -> minutes / (24 * 60) to RelativeUnit.DAYS
-        }
-        return RelativeDateTimeFormatter.getInstance(activity.resources.configuration.locales[0]).format(Math.round(count).toDouble(), Direction.NEXT, unit)
-    }
-
     private fun words(id: Int, vararg args: Any): String = activity.getString(id, *args)
 
     private companion object {
@@ -660,8 +584,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         const val PER_LINE = 4
         /** A sandbox's logo in the list of where a new agent runs. */
         const val SANDBOX_LOGO = 28
-        /** The most models a list is read through; past it, it is searched. */
-        const val SEARCHED = 8
     }
 }
 

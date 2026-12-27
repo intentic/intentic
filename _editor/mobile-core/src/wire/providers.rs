@@ -98,6 +98,10 @@ pub struct Model {
     /// What an endpoint's Reasoning field declares for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<Reasoning>,
+    /// Set where it is one thinking level of another model under an id of its own: the row that offers that level as an
+    /// effort, which a picker lists in its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folded_into: Option<String>,
 }
 
 open_enum! {
@@ -175,17 +179,35 @@ impl AccountUsage {
     }
 }
 
+/// The models a provider meters together, and the windows it meters them in, longest first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AllowanceGroup {
+    /// `plan` for what every model spends, `gemini` and `3p` for Google's families.
     pub id: String,
+    /// The provider's name for those models; absent for a plan's whole allowance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub gates: WindowGates,
     pub windows: Vec<UsageWindow>,
 }
 
 /// One plan limit (`UsageWindowSchema`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UsageWindow {
     pub id: String,
+    /// How long it runs, where the provider says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_seconds: Option<u32>,
+    /// When it would run dry at the pace it is being spent, in epoch seconds; absent where it lasts to its reset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs_out_at: Option<Secs>,
+    /// The window of the same group it spends into: a five-hour session is within its week.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within: Option<String>,
+    /// The provider rounds the figure to a whole percent, so one read at 100 may still serve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rounded: Option<bool>,
     #[serde(flatten)]
     pub reading: WindowReading,
 }

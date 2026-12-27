@@ -313,6 +313,17 @@ pub enum Request {
     Draft {
         agent: Option<String>,
     },
+    /// Keeps the New agent box's words as a draft on its own ([`Event::Drafts`]) and empties the box: `was` and `words`
+    /// as [`Request::KeepDraft`]'s, so nothing typed since is left behind.
+    ParkDraft {
+        was: DraftWords,
+        words: DraftWords,
+    },
+    /// The New agent box holds the draft that will open `agent` from now on, and whatever it held becomes one on its
+    /// own. Answered with [`Outcome::Draft`], the words it holds then.
+    TakeDraft {
+        agent: String,
+    },
     /// Whether a new conversation here can be private, and whether it starts so. Answered with [`Outcome::Seal`].
     Seal,
     /// Debug builds and the bench only: holds `agent`'s conversation as the spike's fixture (`json`, the contents of
@@ -478,7 +489,8 @@ pub struct ModelProvider {
     pub runnable: bool,
     /// Which model a fresh conversation starts on.
     pub default_model: Option<String>,
-    /// In the provider's own order. Empty when it publishes no catalog (an ACP agent).
+    /// The newest of each line first, the strongest leading, then the older releases ([`ModelChoice::older`]) line by
+    /// line; an endpoint no vendor owns in its own order. Empty when it publishes no catalog (an ACP agent).
     pub models: Vec<ModelChoice>,
     /// The connected accounts that pay for it, where the reader may see them.
     pub accounts: Vec<AccountChoice>,
@@ -491,6 +503,9 @@ pub struct ModelProvider {
     /// sign-in to Max, every other native one to Extra high, a vendor's key as the sign-in it sits beside. Absent for an
     /// installed agent or an endpoint no vendor owns, which take no effort from the composer.
     pub ladder: Option<Vec<String>>,
+    /// The native sign-in this endpoint is the vendor's API key for (`claude` for an Anthropic key): the same models paid
+    /// another way, so a picker lists it as one more account of that sign-in.
+    pub beside: Option<String>,
 }
 
 #[typeshare]
@@ -498,6 +513,12 @@ pub struct ModelProvider {
 pub struct ModelChoice {
     pub id: String,
     pub label: String,
+    /// The line it is a release of (`claude-opus`): what a remembered pick holds to as newer ones come out.
+    pub family: String,
+    /// Its release (`5.6`), empty where its id carries none: with `family`, the same model in another provider's list.
+    pub version: String,
+    /// A newer release of its line is listed.
+    pub older: bool,
     /// What it is good for, in the provider's words.
     pub description: Option<String>,
     /// The provider marks it as a reasoning model.
@@ -752,6 +773,109 @@ pub enum Event {
     /// What waits in each sandbox other than the open one, while [`Request::WatchSandboxes`] is on and the app in
     /// sight: every sandbox read so far, said again after each round of reads that changed one.
     Waiting { sandboxes: Vec<SandboxWaiting> },
+    /// What the open sandbox's accounts have left, by provider in the pickers' order: from the store as it opens, then
+    /// whenever its daemon says one moved. A provider with no account connected is not listed.
+    Usage {
+        sandbox: String,
+        providers: Vec<ProviderUsage>,
+    },
+    /// Every draft of `sandbox` that is on its own: `fresh`, the ones that will open a conversation, newest first, the
+    /// New agent box's aside; and `agents`, the conversations on the board whose composer holds words unsent.
+    Drafts {
+        sandbox: String,
+        fresh: Vec<DraftCard>,
+        agents: Vec<DraftCard>,
+    },
+}
+
+/// What one provider's accounts have left to spend.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProviderUsage {
+    /// What a message names (`claude`, `codex`…).
+    pub id: String,
+    /// "Claude Code", "Codex".
+    pub label: String,
+    /// The account a message naming none runs on now, where there is more than one.
+    pub next: Option<String>,
+    /// In the provider's own order, at least one.
+    pub accounts: Vec<AccountUsage>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountUsage {
+    /// What a message's `account` names.
+    pub id: String,
+    pub label: Option<String>,
+    pub state: AccountStanding,
+    /// When a spent or waiting account serves again, epoch milliseconds, where its provider says.
+    pub until: Option<f64>,
+    /// Why it cannot serve, in the provider's words.
+    pub reason: Option<String>,
+    /// When its limits were last read, epoch milliseconds.
+    pub measured_at: Option<f64>,
+    /// The limits a turn spends, group by group and the longest first. One inside a spent one is left out, and so is an
+    /// untouched slice beside the plan's whole allowance: neither says more than the one it sits in. Empty where the
+    /// provider publishes none, or none was read yet.
+    pub limits: Vec<PlanLimit>,
+}
+
+/// Whether an account can run a turn now, and who has to act where it cannot.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AccountStanding {
+    Ready,
+    /// Out of allowance until `until`.
+    Spent,
+    /// Held back by its provider; it lifts by itself.
+    Waiting,
+    /// Somebody has to sign in to it again.
+    SignIn,
+    /// Its owner has to confirm it on the provider's page.
+    Verify,
+    /// Its organisation took its seat away.
+    Admin,
+    /// Its plan runs nothing that was asked of it.
+    Plan,
+    /// Nothing says it cannot, and nothing was measured.
+    Unknown,
+}
+
+/// One limit of an account's plan: a five-hour session, a week.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanLimit {
+    /// The same on every reading of the account (`plan:7d`, `plan:5h`).
+    pub id: String,
+    /// The models it meters, by the provider's name for them, where it is not everything the plan runs.
+    pub scope: Option<String>,
+    /// How long it runs, in seconds, where the provider says.
+    pub seconds: Option<u32>,
+    /// How much of it is used, 0 to 100.
+    pub used: f64,
+    /// Empty: turns that spend it are refused until it resets. One its provider rounds is at 100 before it is.
+    pub spent: bool,
+    /// Epoch milliseconds.
+    pub resets_at: Option<f64>,
+    /// When it runs dry at the pace it is being spent, epoch milliseconds, where that is before it resets.
+    pub runs_out_at: Option<f64>,
+    /// The words that name the models spending it, found whole in a model's id or label; empty is every model.
+    pub models: Vec<String>,
+}
+
+/// A new conversation's unsent words, kept apart from the ones in the New agent box.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DraftCard {
+    /// The conversation they will open.
+    pub agent: String,
+    pub words: DraftWords,
+    /// When they were first held, epoch milliseconds.
+    pub since: f64,
 }
 
 /// What a composer holds unsent: the words, and the files staged with them, as workspace paths.

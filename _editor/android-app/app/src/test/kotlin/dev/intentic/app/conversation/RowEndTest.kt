@@ -2,7 +2,6 @@ package dev.intentic.app.conversation
 
 import dev.intentic.app.conversation.RowEnd.Press.DICTATE
 import dev.intentic.app.conversation.RowEnd.Press.SEND
-import dev.intentic.app.conversation.RowEnd.Press.STOP
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,11 +10,17 @@ import org.junit.Test
 class RowEndTest {
     @Test
     fun sendAndStopEachKeepTheirPlace() {
-        assertEquals(RowEnd(beside = null, corner = DICTATE), RowEnd.of(staged = false, running = false))
-        assertEquals(RowEnd(beside = DICTATE, corner = SEND), RowEnd.of(staged = true, running = false))
-        assertEquals(RowEnd(beside = STOP, corner = DICTATE), RowEnd.of(staged = false, running = true))
-        assertEquals(RowEnd(beside = STOP, corner = SEND), RowEnd.of(staged = true, running = true))
+        assertEquals(RowEnd(drafts = false, stops = false, corner = DICTATE), RowEnd.of(staged = false, running = false))
+        assertEquals(RowEnd(drafts = true, stops = false, corner = SEND), RowEnd.of(staged = true, running = false))
+        assertEquals(RowEnd(drafts = false, stops = true, corner = DICTATE), RowEnd.of(staged = false, running = true))
+        // A turn under way is when a message is most worth keeping for later.
+        assertEquals(RowEnd(drafts = true, stops = true, corner = SEND), RowEnd.of(staged = true, running = true))
     }
+
+    // An answer to a card, an earlier message being changed: there is nothing of its own to keep.
+    @Test
+    fun whatCannotWaitOffersNoDraft() =
+        assertEquals(RowEnd(drafts = false, stops = false, corner = SEND), RowEnd.of(staged = true, running = false, keeps = false))
 
     @Test
     fun theSecondTapOfADoubleTapIsNotThePressThatCameInItsPlace() {

@@ -2,7 +2,8 @@
 /// reads the hello (which build answers, which routes it serves), the heartbeat (liveness, and the fleet revision that
 /// proves no roster was dropped), boot progress, presence, the fleet roster, and the change notices the bottom bar's
 /// counts are read again on (redesign area 2): files, refs and repositories that moved, and the runtime domains that
-/// did. The tree and account frames the web's file tree and settings live on arrive as `SystemEvent.Other`.
+/// did; and what each provider's accounts have left (capacity.blood). The tree and account frames the web's file tree and
+/// settings live on arrive as `SystemEvent.Other`.
 namespace mobile.wire
 
 pub const EVENTS: Endpoint = Endpoint { method: .Get, path: "/events" }
@@ -44,6 +45,10 @@ pub enum SystemEvent {
     @jsonx.Json(rename_all: "camelCase") RuntimeChanged {
         domains: Vec<str>
         @jsonx.Json(omit: true) drafts_generation: Option<u64> = .None
+    }
+    /// What one provider's accounts can serve: every provider's once the stream opens, then each again as it moves.
+    Capacity {
+        capacity: Box<ProviderCapacity>
     }
     /// Every frame this build does not read, and a known one whose shape it cannot (a daemon bug, since the contract's
     /// frames only grow).
@@ -133,8 +138,9 @@ pub struct PresenceUser {
 }
 
 /// The query for `EVENTS`. A `client_id` puts this connection on the presence roster under that id, minted afresh for each
-/// attempt; none watches without being seen.
-pub fn events_query(client_id: Option<str>) -> str { query([("clientId", client_id.clone())]) }
+/// attempt; none watches without being seen. `capacity` asks for the `SystemEvent.Capacity` frames, which a daemon older
+/// than them never sends.
+pub fn events_query(client_id: Option<str>) -> str { query([("clientId", client_id.clone()), ("capacity", .Some("true"))]) }
 
 /// The daemon's version, the head of `build`, or none for a build whose head is not a version (semver-ish, as
 /// sandbox-contract's `parseVersion` reads it: a `v` tolerated, then a number).

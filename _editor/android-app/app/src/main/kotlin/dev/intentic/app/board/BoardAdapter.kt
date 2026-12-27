@@ -10,11 +10,13 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import dev.intentic.app.R
 import dev.intentic.app.core.BoardLane
+import dev.intentic.app.core.DraftCard
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.usage.UsageStrip
 
 /**
- * What a lane heading's presses reach: the Finished lane's archive door and Clear, the archive's Close; and the
- * Attention lane's line of what waits elsewhere, whose Show goes there.
+ * What a lane heading's presses reach: the Finished lane's archive door and Clear, the archive's Close; the Attention
+ * lane's line of what waits elsewhere, whose Show goes there; the accounts' limits over the lanes; and the drafts.
  */
 interface LaneActs {
     fun openArchive()
@@ -25,6 +27,20 @@ interface LaneActs {
 
     /** Opens [sandbox], the one that waits, or the sandbox sheet when several do. */
     fun showElsewhere(sandbox: String?)
+
+    /** Every account's limits, from [provider]'s. */
+    fun showUsage(provider: String)
+
+    /** The words back in the New agent sheet, to be written on and sent. */
+    fun write(draft: DraftCard)
+
+    /** The words thrown away, with an Undo. */
+    fun discard(draft: DraftCard)
+}
+
+/** A card whose clock is moved on while it is in the list. */
+interface Clocked {
+    fun tick(now: Long)
 }
 
 /** The board's rows. The diff runs off the main thread (ListAdapter), so a whole-board event costs a frame nothing. */
@@ -33,7 +49,7 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
     private var now = System.currentTimeMillis()
 
     // The cards in the list now, whose clocks run; one that comes into it is put right as it does.
-    private val attached = HashSet<AgentCard>()
+    private val attached = HashSet<Clocked>()
 
     class Holder(view: View) : RecyclerView.ViewHolder(view)
 
@@ -47,20 +63,22 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
     }
 
     override fun onViewAttachedToWindow(holder: Holder) {
-        val card = holder.itemView as? AgentCard ?: return
+        val card = holder.itemView as? Clocked ?: return
         attached += card
         card.tick(now)
     }
 
     override fun onViewDetachedFromWindow(holder: Holder) {
-        attached -= holder.itemView as? AgentCard ?: return
+        attached -= holder.itemView as? Clocked ?: return
     }
 
     override fun getItemViewType(position: Int): Int =
         when (getItem(position)) {
-            is BoardRow.Lane, is BoardRow.Archive -> LANE
+            is BoardRow.Lane, is BoardRow.Archive, is BoardRow.Drafts -> LANE
             is BoardRow.Card -> CARD
             is BoardRow.Elsewhere -> ELSEWHERE
+            is BoardRow.Usage -> USAGE
+            is BoardRow.Draft -> DRAFT
         }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
@@ -72,18 +90,26 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
                 ELSEWHERE -> ElsewhereLine(ui).apply {
                     layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT)
                 }
-                else -> AgentCard(ui, acts, ages).apply {
-                    layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT).apply {
-                        setMargins(ui.dp(12), ui.dp(5), ui.dp(12), ui.dp(5))
-                    }
+                USAGE -> UsageStrip(ui, lanes::showUsage).apply {
+                    layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT)
                 }
+                DRAFT -> DraftRow(ui, lanes, ages).apply { layoutParams = onItsOwn() }
+                else -> AgentCard(ui, acts, ages).apply { layoutParams = onItsOwn() }
             },
         )
+
+    // A card's place in the list: clear of the screen's sides and of the cards beside it.
+    private fun onItsOwn() = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT).apply {
+        setMargins(ui.dp(12), ui.dp(5), ui.dp(12), ui.dp(5))
+    }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         when (val row = getItem(position)) {
             is BoardRow.Lane -> (holder.itemView as LaneHeading).lane(row, lanes)
             is BoardRow.Archive -> (holder.itemView as LaneHeading).archive(row, lanes)
+            is BoardRow.Drafts -> (holder.itemView as LaneHeading).drafts(row)
+            is BoardRow.Draft -> (holder.itemView as DraftRow).bind(row.draft, now)
+            is BoardRow.Usage -> (holder.itemView as UsageStrip).bind(row.gauges)
             is BoardRow.Card -> (holder.itemView as AgentCard).bind(row, now)
             is BoardRow.Elsewhere -> (holder.itemView as ElsewhereLine).apply {
                 bind(row, underHeading = position > 0)
@@ -95,16 +121,24 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
     /** The card a row draws, for the swipe; null on a heading. */
     fun cardAt(position: Int): BoardRow.Card? = currentList.getOrNull(position) as? BoardRow.Card
 
+    /** The draft a row draws, for the swipe; null on any other. */
+    fun draftAt(position: Int): DraftCard? = (currentList.getOrNull(position) as? BoardRow.Draft)?.draft
+
     private companion object {
         const val LANE = 0
         const val CARD = 1
         const val ELSEWHERE = 2
+        const val USAGE = 3
+        const val DRAFT = 4
 
         val SAME = object : DiffUtil.ItemCallback<BoardRow>() {
             override fun areItemsTheSame(old: BoardRow, new: BoardRow): Boolean =
                 (old is BoardRow.Lane && new is BoardRow.Lane && old.lane == new.lane) ||
                     (old is BoardRow.Archive && new is BoardRow.Archive) ||
                     (old is BoardRow.Elsewhere && new is BoardRow.Elsewhere) ||
+                    (old is BoardRow.Usage && new is BoardRow.Usage) ||
+                    (old is BoardRow.Drafts && new is BoardRow.Drafts) ||
+                    (old is BoardRow.Draft && new is BoardRow.Draft && old.draft.agent == new.draft.agent) ||
                     (old is BoardRow.Card && new is BoardRow.Card && old.card.id == new.card.id)
 
             override fun areContentsTheSame(old: BoardRow, new: BoardRow): Boolean = old == new
@@ -158,6 +192,13 @@ class LaneHeading(private val ui: Ui) : LinearLayout(ui.context) {
         clear.visibility = GONE
         close.visibility = if (row.open) VISIBLE else GONE
         close.setOnClickListener { acts.closeArchive() }
+        fit()
+    }
+
+    fun drafts(row: BoardRow.Drafts) {
+        label.text = context.getString(R.string.agents_active_groups_drafts)
+        label.contentDescription = "${label.text}, ${row.count}"
+        for (press in listOf(door, clear, close)) press.visibility = GONE
         fit()
     }
 

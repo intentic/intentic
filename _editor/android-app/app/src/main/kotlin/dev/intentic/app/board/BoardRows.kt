@@ -2,8 +2,10 @@ package dev.intentic.app.board
 
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
+import dev.intentic.app.core.DraftCard
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SandboxWaiting
+import dev.intentic.app.usage.Gauge
 
 /** One row of the board's list: a lane's heading, a card with its tray, or the archive's heading while it is open. */
 sealed interface BoardRow {
@@ -16,7 +18,8 @@ sealed interface BoardRow {
     /**
      * [evidence]: what the filter found said in its chat, quoted under its title (`CardEvidence.vue`); [ask]: the
      * answer it carries while it waits on the reader (redesign area 5), worked out by the board, not per bind;
-     * [settled]: the reader's press here has dealt with what it waited on, before the core says so.
+     * [settled]: the reader's press here has dealt with what it waited on, before the core says so; [unsent]: words
+     * written to it and not sent.
      */
     data class Card(
         val card: BoardCard,
@@ -24,6 +27,7 @@ sealed interface BoardRow {
         val evidence: Evidence? = null,
         val ask: AskForm? = null,
         val settled: Boolean = false,
+        val unsent: String? = null,
     ) : BoardRow
 
     /** [open]: the archive itself, which its heading shuts; else the cards a filter found in it, under the board's. */
@@ -34,7 +38,25 @@ sealed interface BoardRow {
      * [sandboxes] of them, [name] and [sandbox] the one when it is only one.
      */
     data class Elsewhere(val count: Int, val name: String?, val sandboxes: Int, val sandbox: String? = null) : BoardRow
+
+    /** What the sandbox's accounts have left, over everything else. */
+    data class Usage(val gauges: List<Gauge>) : BoardRow
+
+    /** The heading over the messages kept for new agents and not sent, [count] of them. */
+    data class Drafts(val count: Int) : BoardRow
+
+    /** One of them, a card of its own: a press writes on, a swipe discards it. */
+    data class Draft(val draft: DraftCard) : BoardRow
 }
+
+/**
+ * What unsent words read as in a line or two: themselves on one line, as a message's own breaks would spend the room on
+ * a greeting, or the first file's name where there are none.
+ */
+fun DraftCard.said(): String =
+    words.text.trim().replace(BREAKS, " ").ifEmpty { words.attachments.firstOrNull()?.substringAfterLast('/').orEmpty() }
+
+private val BREAKS = Regex("\\s+")
 
 /** What a chat said that the filter found, and where in it the words stand. */
 data class Evidence(val text: String, val marks: List<IntRange>)
@@ -95,6 +117,9 @@ data class BoardFilter(
             (tail.length >= MIN_PIECE && (tail.contains('-') || tail.contains('_')) && id.contains(tail))
     }
 
+    /** Whether a draft's words hold the query: it has no title, model or chat to be found by. */
+    fun matches(draft: DraftCard): Boolean = !searching || words.found(draft.said())
+
     fun evidence(card: BoardCard): Evidence? = if (searching) hits[card.id]?.let { Evidence(it, words.marks(it)) } else null
 
     fun owned(card: BoardCard): Boolean = mine == null || card.owner.equals(mine, ignoreCase = true)
@@ -112,15 +137,17 @@ data class TrayState(val open: Set<String> = emptySet(), val finished: Set<Strin
 // The web board's order (boardLanes.ts): what needs the person, then what is running, then what is done.
 private val LANES = listOf(BoardLane.Attention, BoardLane.Active, BoardLane.Finished)
 
-/** How many of [cards] [filter] keeps, hosts and riders alike: the header's match count. */
-fun matchCount(cards: List<BoardCard>, filter: BoardFilter): Int = cards.count { filter.owned(it) && filter.matches(it) }
+/** How many of [cards] and [drafts] [filter] keeps, hosts and riders alike: the header's match count. */
+fun matchCount(cards: List<BoardCard>, filter: BoardFilter, drafts: List<DraftCard> = emptyList()): Int =
+    cards.count { filter.owned(it) && filter.matches(it) } + drafts.count(filter::matches)
 
 /**
  * The board as the list draws it: each lane that has a card, under its heading, its cards in the core's order (newest
  * activity first), each with the agents it started in its tray. A rider whose host the scope or filter left off stands
  * on its own. The Finished heading stays while the archive holds anything, for its door, unless a filter is on.
  * [elsewhere], what waits in other sandboxes, heads the Attention lane, or the board when that lane is empty; a filter
- * leaves it off, as it narrows this sandbox alone.
+ * leaves it off, as it narrows this sandbox alone. [drafts], the reader's own messages waiting to be sent, follow what
+ * needs them, before what runs without them; [usage] stands over it all, and a filter leaves it off too.
  */
 fun boardRows(
     cards: List<BoardCard>,
@@ -128,14 +155,22 @@ fun boardRows(
     trays: TrayState = TrayState(),
     archive: Int? = null,
     elsewhere: BoardRow.Elsewhere? = null,
+    drafts: List<DraftCard> = emptyList(),
+    usage: List<Gauge> = emptyList(),
 ): List<BoardRow> {
     val rows = laneRows(cards, filter, trays, archive)
-    if (elsewhere == null || filter.searching) return rows
-    val attention = rows.firstOrNull() as? BoardRow.Lane
-    return if (attention?.lane == BoardLane.Attention) {
-        listOf(attention, elsewhere) + rows.drop(1)
-    } else {
-        listOf(elsewhere) + rows
+    val attention = rows.takeIf { (it.firstOrNull() as? BoardRow.Lane)?.lane == BoardLane.Attention }
+        ?.let { all -> all.take(1 + all.drop(1).takeWhile { it is BoardRow.Card }.size) }.orEmpty()
+    val waits = elsewhere.takeUnless { filter.searching }
+    val written = drafts.filter(filter::matches)
+    return buildList {
+        if (usage.isNotEmpty() && !filter.searching) add(BoardRow.Usage(usage))
+        addAll(attention.take(1))
+        waits?.let(::add)
+        addAll(attention.drop(1))
+        if (written.isNotEmpty()) add(BoardRow.Drafts(written.size))
+        written.mapTo(this, BoardRow::Draft)
+        addAll(rows.drop(attention.size))
     }
 }
 

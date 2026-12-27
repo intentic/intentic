@@ -649,3 +649,41 @@ shared.models
 sandbox.words.environment
 sandbox.sandboxNav.extensions
 sandbox.words.access
+
+# What the accounts have left: the board's strip, its sheet, and the model picker (usage/).
+chat.chatCapacityRail.allowanceLeft
+chat.chatCapacityRail.backAt
+chat.chatCapacityRail.resets
+chat.chatCapacityRail.rateLimited
+chat.chatCapacityRail.lastReadAge
+chat.chatCapacity.noPublishedLimits
+chat.chatCapacity.noReadingYet
+chat.usageStatus.fiveHourSession
+chat.usageStatus.fiveHourScoped
+chat.usageStatus.weekly
+chat.usageStatus.monthly
+chat.usageStatus.periodScoped
+chat.resetIn.minutes
+chat.resetIn.hours
+chat.resetIn.hoursMinutes
+common.usageRing.runsOut
+sandbox.planLimitsPanel.fixReconnect
+sandbox.planLimitsPanel.fixVerify
+sandbox.planLimitsPanel.fixAdmin
+ui.action.reconnect
+
+# The model picker's rail, folds and ways to pay.
+chat.modelPicker.searchAllProviders
+chat.modelPicker.showOlder
+chat.modelPicker.connectMore
+chat.pickerAccounts.autoPicked
+chat.pickerAccounts.notOnPlanNote
+chat.pickerAccounts.apiKey
+chat.pickerAccounts.billedPerToken
+
+# Words kept and not sent: the composer's Draft, and the board's drafts.
+chat.drafts.keep
+chat.drafts.kept
+chat.drafts.discarded
+agents.activeGroups.drafts
+common.matchLine.draft

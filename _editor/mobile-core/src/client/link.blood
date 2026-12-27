@@ -207,6 +207,8 @@ priv fn Hearing.take(mut h: Hearing, core: Core, frame: Option<mobile.net.Frame<
     }
     if event is .Some(.Agents { rev, .. }) { h.rev = rev }
     if event is .Some(.Heartbeat { rev }) && rev != h.rev {
+        // A roster was missed, not what the hello brought of the accounts.
+        Shared.with_mutex(core.state) { mut s => if !errand.is_over() { usage_settled(core, mut s, h.sandbox) } }
         h.missed = true
         return false
     }
@@ -224,13 +226,18 @@ priv fn heard(core: Core, mut s: State, sandbox: str, event: mobile.wire.SystemE
         .Agents { agents, .. } => board_changed(core, mut s, sandbox, agents)
         .Hello(hello) => {
             counts_hello(core, mut s, sandbox, hello.view())
+            usage_hello(mut s, sandbox)
             drafts_moved(core, mut s, sandbox, .None)
         }
-        // The daemon answers, so a message that could not go a moment ago may now.
-        .Heartbeat { .. } => if s.unsent {
-            s.unsent = false
-            Tasks.start(core, .Flush { errand: errand.share(), sandbox: sandbox.clone() })
+        .Heartbeat { .. } => {
+            usage_settled(core, mut s, sandbox)
+            // The daemon answers, so a message that could not go a moment ago may now.
+            if s.unsent {
+                s.unsent = false
+                Tasks.start(core, .Flush { errand: errand.share(), sandbox: sandbox.clone() })
+            }
         }
+        .Capacity { capacity } => usage_moved(core, mut s, sandbox, capacity.view())
         _ => {
             if event is .RuntimeChanged { drafts_generation, .. } && drafts_generation is .Some(_) { drafts_moved(core, mut s, sandbox, drafts_generation) }
             counts_stale(core, mut s, sandbox, stale(event))

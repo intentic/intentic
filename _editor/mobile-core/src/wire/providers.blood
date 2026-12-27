@@ -75,6 +75,9 @@ pub struct Model {
     @jsonx.Json(omit: true) pub helper_only: Option<str> = .None
     /// What an endpoint's Reasoning field declares for it.
     @jsonx.Json(omit: true) pub reasoning: Option<Reasoning> = .None
+    /// Set where it is one thinking level of another model under an id of its own: the row that offers that level as an
+    /// effort, which a picker lists in its place.
+    @jsonx.Json(omit: true) pub folded_into: Option<str> = .None
 }
 
 @derive(jsonx.Json, Eq)
@@ -138,17 +141,30 @@ pub enum AccountUsage {
     }
 }
 
+/// The models a provider meters together, and the windows it meters them in, longest first.
 @derive(jsonx.Json, Eq)
 pub struct AllowanceGroup {
+    /// `plan` for what every model spends, `gemini` and `3p` for Google's families.
     pub id: str
+    /// The provider's name for those models; absent for a plan's whole allowance.
+    @jsonx.Json(omit: true) pub label: Option<str> = .None
     pub gates: WindowGates
     pub windows: Vec<UsageWindow>
 }
 
 /// One plan limit (`UsageWindowSchema`).
 @derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
 pub struct UsageWindow {
     pub id: str
+    /// How long it runs, where the provider says.
+    @jsonx.Json(omit: true) pub period_seconds: Option<u32> = .None
+    /// When it would run dry at the pace it is being spent, in epoch seconds; absent where it lasts to its reset.
+    @jsonx.Json(omit: true) pub runs_out_at: Option<Secs> = .None
+    /// The window of the same group it spends into: a five-hour session is within its week.
+    @jsonx.Json(omit: true) pub within: Option<str> = .None
+    /// The provider rounds the figure to a whole percent, so one read at 100 may still serve.
+    @jsonx.Json(omit: true) pub rounded: Option<bool> = .None
     @jsonx.Json(flatten: true) pub reading: WindowReading
 }
 

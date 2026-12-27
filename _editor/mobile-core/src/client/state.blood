@@ -148,13 +148,15 @@ pub struct State {
     /// Moves with each sandbox the tally is made for.
     tally_turn: u64 = 0
     others: Others = Others {}
+    /// What the open sandbox's accounts have left.
+    usage: mobile.usage.Usage
     /// The unsent words on their way to a sandbox, and how much of the open one's is held here.
     drafts: mobile.drafts.Drafts
     wallet: Wallet = Wallet {}
 }
 
 fn State.new() -> State {
-    State { visit: mobile.net.Errand.new(), google_told: Shared.new(std.sync.WaitFlag.new()), tally: std.Default.default<mobile.counts.Tally>(), drafts: std.Default.default<mobile.drafts.Drafts>() }
+    State { visit: mobile.net.Errand.new(), google_told: Shared.new(std.sync.WaitFlag.new()), tally: std.Default.default<mobile.counts.Tally>(), usage: std.Default.default<mobile.usage.Usage>(), drafts: std.Default.default<mobile.drafts.Drafts>() }
 }
 
 fn State.release(move s: State) {

@@ -13,6 +13,7 @@ mod counts;
 mod daemon;
 mod drafts;
 mod google;
+mod lines;
 mod link;
 mod listed;
 mod logo;
@@ -23,6 +24,7 @@ mod pickers;
 mod picture;
 mod push;
 mod title;
+mod usage;
 mod visit;
 mod waiting;
 mod wallet;
@@ -218,6 +220,8 @@ pub(crate) struct Client {
     tally: Mutex<counts::Tally>,
     /// The other sandboxes' waiting counts, while the app watches them.
     watch: Mutex<waiting::Watch>,
+    /// What the open sandbox's accounts have left (usage.rs).
+    usage: Mutex<usage::Usage>,
     /// The unsent words on their way to a sandbox, and how much of the open one's is held here.
     drafts: Mutex<drafts::Drafts>,
     /// Payment cards read for their yes, and the owner's wallets as last read (wallet.rs).
@@ -248,6 +252,7 @@ impl Client {
             ask_reads: tokio::sync::Semaphore::new(2),
             tally: Mutex::new(counts::Tally::default()),
             watch: Mutex::new(waiting::Watch::default()),
+            usage: Mutex::new(usage::Usage::default()),
             drafts: Mutex::new(drafts::Drafts::default()),
             wallet: Mutex::new(wallet::Wallet::default()),
         }
@@ -657,6 +662,11 @@ impl Client {
                 Ok(())
             }
             Request::Draft { agent } => return self.draft(agent.as_deref()).await,
+            Request::ParkDraft { was, words } => {
+                self.park_draft(was, words).await;
+                Ok(())
+            }
+            Request::TakeDraft { agent } => return self.take_draft(&agent).await,
             Request::Seal => return self.seal().await.unwrap_or_else(failed),
             Request::Stop { agent } => return self.stop(agent).await.unwrap_or_else(failed),
             Request::Answer { answer, sandbox } => {
@@ -993,6 +1003,7 @@ impl Client {
             self.was_live.store(false, Ordering::Relaxed);
         }
         self.counts_for(&state, &sandbox);
+        self.usage_for(&sandbox);
         self.say_kept_board(&sandbox);
         self.stored(|store| store.put(OPEN, &sandbox));
         if let Some(link) = state.link.take() {
@@ -1033,6 +1044,8 @@ impl Client {
         self.forget_wallet();
         self.forget_google_ask();
         self.forget_counts();
+        self.forget_usage();
+        self.forget_drafts();
         self.stop_watching_sandboxes();
     }
 
@@ -1069,6 +1082,7 @@ impl Client {
             sandbox: sandbox.to_owned(),
             cards,
         });
+        self.say_drafts(sandbox);
     }
 
     /// `sandbox`'s board as last kept.

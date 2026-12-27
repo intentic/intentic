@@ -6391,6 +6391,11 @@
                 "stopped": "Cette app s'est arrêtée",
                 "again": "Redémarrer"
             }
+        },
+        "drafts": {
+            "keep": "Garder en brouillon",
+            "kept": "Gardé en brouillon",
+            "discarded": "Brouillon supprimé"
         }
     },
     "common": {

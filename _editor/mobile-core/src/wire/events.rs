@@ -2,9 +2,11 @@
 //! reads the hello (which build answers, which routes it serves), the heartbeat (liveness, and the fleet revision that
 //! proves no roster was dropped), boot progress, presence, the fleet roster, and the change notices the bottom bar's
 //! counts are read again on (redesign area 2): files, refs and repositories that moved, and the runtime domains that
-//! did. The tree and account frames the web's file tree and settings live on arrive as [`SystemEvent::Other`].
+//! did; and what each provider's accounts have left (capacity.rs). The tree and account frames the web's file tree and
+//! settings live on arrive as [`SystemEvent::Other`].
 
 use super::agents::AgentSummary;
+use super::capacity::ProviderCapacity;
 use super::endpoint::{Endpoint, query};
 use super::lenient::{Millis, Seq, open_enum};
 use super::session::MemberTier;
@@ -14,9 +16,13 @@ use std::collections::BTreeMap;
 pub const EVENTS: Endpoint = Endpoint::get("/events");
 
 /// The query for [`EVENTS`]. A `client_id` puts this connection on the presence roster under that id, minted afresh
-/// for each attempt; none watches without being seen.
+/// for each attempt; none watches without being seen. `capacity` asks for the [`SystemEvent::Capacity`] frames, which a
+/// daemon older than them never sends.
 pub fn events_query(client_id: Option<&str>) -> String {
-    query(&[("clientId", client_id.map(str::to_owned))])
+    query(&[
+        ("clientId", client_id.map(str::to_owned)),
+        ("capacity", Some("true".to_owned())),
+    ])
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -59,6 +65,10 @@ pub enum SystemEvent {
         domains: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         drafts_generation: Option<u64>,
+    },
+    /// What one provider's accounts can serve: every provider's once the stream opens, then each again as it moves.
+    Capacity {
+        capacity: Box<ProviderCapacity>,
     },
     /// Every frame this build does not read, and a known one whose shape it cannot (a daemon bug, since the contract's
     /// frames only grow).

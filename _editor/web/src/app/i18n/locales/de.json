@@ -6391,6 +6391,11 @@
                 "stopped": "Diese App wurde angehalten",
                 "again": "Neu starten"
             }
+        },
+        "drafts": {
+            "keep": "Als Entwurf behalten",
+            "kept": "Als Entwurf behalten",
+            "discarded": "Entwurf verworfen"
         }
     },
     "common": {

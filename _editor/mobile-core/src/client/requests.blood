@@ -78,6 +78,8 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .Upload { file, name } => return upload(core, file, name, errand)?
         .KeepDraft { agent, was, words } => keep_draft(core, agent, was, words, errand)
         .Draft { agent } => return draft(core, agent)
+        .ParkDraft { was, words } => park_draft(core, was, words, errand)
+        .TakeDraft { agent } => return take_draft(core, agent, errand)
         .Seal => return seal(core, errand)?
 
         .SessionFacts { agent } => return .SessionFacts { facts: session_facts(core, agent, errand) }

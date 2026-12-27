@@ -142,6 +142,14 @@ class Ui(val context: Context) {
             style(this, type)
         }
 
+    /** How wide [text] is on one line of [type], its figures all one width, for a column that is as wide as its words. */
+    fun widthOf(text: CharSequence, type: Type): Int =
+        text(text, type).run {
+            fontFeatureSettings = "tnum"
+            measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            measuredWidth
+        }
+
     /** Sets [view]'s size, face and line height to [type]: a field's, or a view made elsewhere. */
     fun style(view: TextView, type: Type) {
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, type.sp)

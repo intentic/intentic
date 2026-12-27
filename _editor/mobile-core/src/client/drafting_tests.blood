@@ -23,6 +23,18 @@ priv fn Stage.told(s: Stage, agent: str) -> str needs { std.sys.Clock, Process }
     if event is .Draft { words, .. } { words.text.clone() } else { "" }
 }
 
+/// The conversation that `words`, said to be a draft on their own, will open.
+priv fn Stage.set_aside(s: Stage, words: mobile.bridge.DraftWords) -> str needs { Process } {
+    let found: Vec<mobile.bridge.DraftCard> = Shared.with_mutex(s.heard) { mut heard =>
+        let last: Vec<mobile.bridge.DraftCard> = []
+        for event in heard.events { if event is .Drafts { fresh, .. } { last = fresh.clone() } }
+        last
+    }
+    for card in found { if card.words == words { return card.agent.clone() } }
+    s.in_vain("the draft set aside")
+    ""
+}
+
 /// The store as the app before shared drafts left it.
 priv fn older_store(path: str) needs { mobile.store.Sqlite } fails { mobile.store.StoreError } {
     mobile.store.make_older(path, "INSERT INTO kv VALUES ('draft:sbx_1:cnv_old', 'Half a \"thought\"'), ('draft:sbx_1:new', 'Plan the trip'), ('draft:sbx_1:cnv_sent', '');")?
@@ -41,6 +53,7 @@ test "words typed with no connection reach the sandbox beside what is there" {
             s.daemon("sbx_1", [])
             // The stream says hello and ends, so the link comes back again and again and says it anew.
             s.fake.on("GET", "/sbx_1/events", streamed([hello]))
+            s.fake.on("GET", "/sbx_1/agents/archived", json(roster_of([])))
             s.fake.on("POST", "/sbx_1/agent", json(r#"{"delivered":"started","run":"r9"}"#))
             s.fake.on("GET", "/sbx_1/agents/drafts", .Desk)
             s.fake.on("POST", "/sbx_1/agents/*", .Desk)
@@ -77,6 +90,14 @@ test "words typed with no connection reach the sandbox beside what is there" {
             assert sent is .Sent { agent, .. } && agent == new
             s.comes_to("the sent words let go") { desk => desk.text(new) is .None }
             assert s.draft(.None) == ""
+
+            // Set aside from the box, it is a draft on its own, there and here; taken back, the box holds it.
+            let asked = said("Ask the board about it")
+            assert s.call(.ParkDraft { was: said(""), words: asked.clone() }) == .Done
+            assert s.draft(.None) == ""
+            let aside = s.set_aside(asked)
+            s.comes_to("the draft set aside at the sandbox") { desk => desk.text(aside) == .Some(asked.text.clone()) }
+            assert s.call(.TakeDraft { agent: aside }) == .Draft { words: asked.clone() }
             // No write went over words it did not name.
             assert Shared.with_mutex(s.fake.book, { mut book => book.desk.over.is_empty() })
             s.finish(move hands)
