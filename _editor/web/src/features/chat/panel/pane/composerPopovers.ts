@@ -7,7 +7,7 @@ import type { QuickPick, QuickPickSources } from "../../composer/composerQuickPi
 import { drillMention, fileMention, mentionQueryAt, replaceMention } from "../../composer/useMentions";
 import { type SendLater, timeChoices } from "../../../../models/conversations/drafts/sendLater";
 import { chatPickable, type PickerEntry } from "../../../../models/conversations/accounts/modelPickerState";
-import { pickerSource } from "../../../../models/conversations/accounts/pickerSource";
+import { pickerSource, readinessOf } from "../../../../models/conversations/accounts/pickerSource";
 import { effortsFor } from "../../../../models/providers/effortScale";
 import { ensureProviderCommands, loadAllProviderModels } from "../../../../models/conversations/accounts/useChat-catalog";
 import { providerWithheld } from "../../../../models/providers/aiReach";
@@ -92,7 +92,7 @@ const quickSourcesOf = (chat: Conversation, host: PopoversHost): QuickPickSource
                   provider,
                   model: selection.model.value,
                   label: modelLabelFor(provider, selection.model.value),
-                  isReady: pickerSource.value.runnable,
+                  readiness: (entry) => readinessOf(pickerSource.value, entry),
                   older: pickerSource.value.older,
               },
         effort: steered || selection.auto.value || !selection.capabilities.value.effort ? undefined : effortSourceOf(chat),

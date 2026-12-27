@@ -139,6 +139,55 @@ it(`opens its cursor on the picked model, and on the best match while searching`
     expect(cursor()).toContain(`Sonnet`);
 });
 
+// Google meters its Claude, its Neon and its Flash apart. The lane opened on every model with nothing left, above the ones
+// that ran, and a press on one of those waits for its allowance.
+describe(`a provider whose models run out apart`, () => {
+    const resetsAt = Math.round(Date.now() / 1000) + 24 * 3_600;
+    const spent = (...models: string[]) => ({
+        id: models[0]!,
+        label: models[0]!,
+        gates: { models },
+        windows: [{ id: `${models[0]}:7d`, periodSeconds: 7 * 86_400, utilization: 100, resetsAt, gates: { models } }],
+    });
+    const connectGoogle = (...models: string[]): void => {
+        translatorAccounts.value = {
+            ...translatorAccounts.value,
+            gemini: [{ name: `g`, label: `Google`, usage: { measuredAt: Date.now(), groups: [spent(...models)] } }],
+        };
+        providerModels.value = {
+            ...providerModels.value,
+            gemini: [`Claude Opus 5.5`, `Gemini 4 Neon`, `Gemini Helium`, `Gemini 3.8 Flash`].map((label) => oneModel(label)[0]!),
+        };
+    };
+    const labels = (element: HTMLElement): (string | undefined)[] => names(element).map((name) => name?.split(`, `)[0]);
+    const cursor = (element: HTMLElement): string | null | undefined => element.querySelector(`[role="option"].ui-row-cursor`)?.getAttribute(`aria-label`);
+    const OUT = [`claude-opus-5.5`, `gemini-4-neon`];
+
+    it(`lists what runs first, browsing and searching, and says when the rest is back`, async () => {
+        connectGoogle(...OUT);
+        const element = await open({ provider: `gemini`, model: `gemini-helium` });
+
+        expect(labels(element)).toEqual([`Gemini Helium`, `Gemini 3.8 Flash`, `Claude Opus 5.5`, `Gemini 4 Neon`]);
+        expect(names(element).map((name) => name!.includes(`Back at`))).toEqual([false, false, true, true]);
+        await search(element, `gemini`);
+        expect(labels(element)).toEqual([`Gemini Helium`, `Gemini 3.8 Flash`, `Gemini 4 Neon`]);
+    });
+
+    it(`opens its cursor on the first model that runs where the pick is the one that ran out`, async () => {
+        connectGoogle(...OUT);
+        expect(cursor(await open({ provider: `gemini`, model: `gemini-4-neon` }))).toContain(`Gemini Helium`);
+        expect(cursor(await open({ provider: `gemini`, model: `gemini-3.8-flash` }))).toContain(`Gemini 3.8 Flash`);
+    });
+
+    it(`puts another provider's lane first once nothing of the conversation's own runs`, async () => {
+        connectClaude();
+        connectGoogle(...OUT);
+        expect(headings(await open({ provider: `gemini`, model: `gemini-helium` }))).toEqual([`Google`, `Claude Code`]);
+        connectGoogle(...OUT, `gemini-helium`, `gemini-3.8-flash`);
+        expect(headings(await open({ provider: `gemini`, model: `gemini-helium` }))).toEqual([`Claude Code`, `Google`]);
+    });
+});
+
 // A list whose entries may follow a line: "Opus" is one row, and which release that is today is said beside it.
 it(`offers each line at its latest where a pick may follow one, and ticks the line rather than its release`, async () => {
     connectClaude();
@@ -165,7 +214,10 @@ it(`offers each line at its latest where a pick may follow one, and ticks the li
 it(`refuses a helper-only model for a turn, saying why, and lets a helper job pick it`, async () => {
     connectClaude();
     providerModels.value = { ...providerModels.value, claude: [...oneModel(`Claude Opus 4 6`), { value: `tiny`, label: `Tiny`, helperOnly: `no-tool-calls` }] };
-    const forChat = row(await open(), `Tiny`);
+    const chat = await open();
+    // Its name carries no tier, which files it with the flagships: refused here, it still comes last.
+    expect(rows(chat).at(-1)?.textContent).toContain(`Tiny`);
+    const forChat = row(chat, `Tiny`);
     expect(forChat.disabled).toBe(true);
     expect(forChat.textContent).toContain(`Helper jobs only: its server says it can't call tools`);
     expect(row(await open({ helperJobs: true }), `Tiny`).disabled).toBe(false);

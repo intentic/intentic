@@ -238,7 +238,7 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
         } else {
             val folded = offer.models.filter { it.older && !ticked(offer, it) }
             // The one picked stays in sight under its line's newest, however old it is.
-            lines(offer.models).filter { older || it !in folded }.forEach { model(offer, it) }
+            lines(offer).filter { older || it !in folded }.forEach { model(offer, it) }
             if (folded.isNotEmpty() && !older) {
                 sheet.row(words(R.string.chat_model_picker_show_older, folded.size), icon = R.drawable.ic_chevron_down, dim = true) {
                     older = true
@@ -250,10 +250,10 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
         connectMore()
     }
 
-    // Each line's older releases under its newest, the lines in the order their newest are in.
-    private fun lines(models: List<ModelChoice>): List<ModelChoice> {
-        val order = models.filterNot { it.older }.map { it.family }.distinct()
-        return models.sortedBy { choice -> order.indexOf(choice.family).let { if (it < 0) order.size else it } }
+    // Each line's older releases under its newest, the lines in the order their newest are in, the ones that run now first.
+    private fun lines(offer: ModelProvider): List<ModelChoice> {
+        val order = Allowances.readyFirst(accountsOf(offer), offer.models.filterNot { it.older }).map { it.family }.distinct()
+        return offer.models.sortedBy { choice -> order.indexOf(choice.family).let { if (it < 0) order.size else it } }
     }
 
     private fun model(offer: ModelProvider, choice: ModelChoice, named: String? = choice.description) {
@@ -377,7 +377,7 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
             found = true
             sheet.section(offer.label)
             if (offer.models.isEmpty()) sheet.row(offer.label, checked = !onAuto && host.current().first == offer.id) { pick(offer, null) }
-            shown.forEach { model(offer, it) }
+            Allowances.readyFirst(accountsOf(offer), shown).forEach { model(offer, it) }
         }
         if (!found) sheet.note(words(R.string.chat_model_picker_no_models_match))
     }

@@ -89,6 +89,9 @@ object Allowances {
         return accounts.map { back(it, model) ?: return null }.min()
     }
 
+    /** [models] as given, the ones [accounts] can run now ahead of the ones that wait for an allowance, as the web's picker lists them. */
+    fun readyFirst(accounts: List<AccountUsage>, models: List<ModelChoice>): List<ModelChoice> = models.sortedBy { back(accounts, it) != null }
+
     /** A wait nobody has put an end to. */
     const val NEVER_SAID = Double.MAX_VALUE
 

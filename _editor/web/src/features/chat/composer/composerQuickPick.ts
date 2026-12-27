@@ -3,7 +3,7 @@ import { type CatalogOption, providerLabel } from "@intentic/sandbox-contract/mo
 import { FULL_ACCESS_ROLE, NO_ACCOUNTS_ROLE, type Role } from "@intentic/sandbox-contract/schemas/roles";
 import { builtInRoleView, roleLabel } from "../../../models/sandbox/roles/builtInRoles";
 import type { IconName } from "@intentic/ui";
-import { entryMatch, filterEntries, type PickerEntry } from "../../../models/conversations/accounts/modelPickerState";
+import { entryMatch, filterEntries, type PickerEntry, READINESS, type Readiness } from "../../../models/conversations/accounts/modelPickerState";
 import { MATCH, MEANT, bestMatch } from "../../../models/conversations/accounts/matchLevel";
 import type { SendLater, TimeChoice } from "../../../models/conversations/drafts/sendLater";
 import { QUICK_KINDS, type QuickKind } from "./useMentions";
@@ -43,9 +43,10 @@ export interface QuickPickSources {
               readonly model: string;
               // What the current pick is called, by the app's one naming rule (providerCatalog.modelLabelFor).
               readonly label: string;
-              readonly isReady: (provider: AgentProvider) => boolean;
+              // Whether the row runs now, waits for its allowance or cannot run (pickerSource.ts readinessOf).
+              readonly readiness: (entry: PickerEntry) => Readiness;
               // A version its family has superseded (modelPickerState.isOlderEntry): tagged, and sunk below equal hits.
-              readonly older?: (entry: PickerEntry) => boolean;
+              readonly older: (entry: PickerEntry) => boolean;
           }
         | undefined;
     readonly effort: { readonly options: readonly CatalogOption[]; readonly picked: string } | undefined;
@@ -177,19 +178,19 @@ const modelRow = (source: NonNullable<QuickPickSources[`model`]>, entry: PickerE
     key: `model:${entry.key}`,
     entry,
     label: entry.label,
-    detail: source.older?.(entry) === true ? `${providerLabel(entry.provider)} · ${t(`chat.modelPicker.older`)}` : providerLabel(entry.provider),
+    detail: source.older(entry) ? `${providerLabel(entry.provider)} · ${t(`chat.modelPicker.older`)}` : providerLabel(entry.provider),
     current: entry.provider === source.provider && entry.value === source.model,
 });
 
-// The model list's own ranking (filterEntries: runnable first, then match, then newer); the current pair leads an
-// unfiltered list so its tick is in view. A model whose provider cannot run it now scores no better than an infix hit,
-// so beside the other kinds it never outranks a row that can be picked and used.
+// The model picker's own order (filterEntries); the current pair leads an unfiltered list so its tick is in view. A model
+// that cannot run now scores no better than an infix hit, so beside the other kinds it never outranks a row that can be
+// picked and used.
 const modelRows = (source: NonNullable<QuickPickSources[`model`]>, query: string): Scored<ModelRow>[] => {
-    const entries = filterEntries(source.entries, query, undefined, source.isReady, source.older);
+    const entries = filterEntries(source.entries, query, undefined, source.readiness, source.older);
     if (query.trim() !== ``) {
         return entries.map((entry) => ({
             row: modelRow(source, entry),
-            level: source.isReady(entry.provider) ? entryMatch(entry, query) : Math.min(entryMatch(entry, query), MATCH.infix),
+            level: source.readiness(entry) === READINESS.now ? entryMatch(entry, query) : Math.min(entryMatch(entry, query), MATCH.infix),
         }));
     }
     const rows = entries.map((entry) => ({ row: modelRow(source, entry), level: MATCH.exact }));

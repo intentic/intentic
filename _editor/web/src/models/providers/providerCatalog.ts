@@ -75,16 +75,20 @@ export const defaultModelFor = (provider: AgentProvider): string => {
 // come from the id (familyOf, compareModelIds), the picker's own grouping, so the "older" a composer warns about is
 // the row the picker files under older versions. Only rows a chat may run qualify: a helper-only row is no upgrade.
 // Endpoint and ACP providers are left out: a newer local model is a different download, not a newer version.
-export const newerVersionOf = (provider: AgentProvider, modelId: string): ModelOption | undefined => {
+// `listed` is the list a picker draws where that is not the live one (the browsing catalog, before anything is connected).
+export const newerVersionOf = (
+    provider: AgentProvider,
+    modelId: string,
+    listed: readonly ModelOption[] = providerModels.value[provider] ?? [],
+): ModelOption | undefined => {
     if (!NATIVE_PROVIDERS.some((native) => native === provider) || modelId === ``) {
         return undefined;
     }
-    const live = providerModels.value[provider] ?? [];
-    if (!live.some((option) => option.value === modelId)) {
+    if (!listed.some((option) => option.value === modelId)) {
         return undefined;
     }
     const family = familyOf(modelId);
-    const newest = live
+    const newest = listed
         .filter((option) => option.helperOnly === undefined && familyOf(option.value) === family)
         .toSorted((left, right) => compareModelIds(left.value, right.value))[0];
     return newest === undefined || compareModelIds(newest.value, modelId) >= 0 ? undefined : newest;

@@ -1,6 +1,6 @@
 // The `@` token's setting rows: what an empty token lists, how a word ranks, what a drill shows, what a pick carries.
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import type { PickerEntry } from "../../../models/conversations/accounts/modelPickerState";
+import { type PickerEntry, READINESS } from "../../../models/conversations/accounts/modelPickerState";
 import { DRILLED_ROWS, FLAT_MODEL_ROWS, type QuickPickSources, quickRowGroups } from "./composerQuickPick";
 
 // modelPickerState imports conversation.ts for the live catalogs; stub its side-effects so the import is inert.
@@ -9,7 +9,7 @@ jest.doMock("../../../models/conversations/accounts/useChat-catalog", () => ({ l
 
 const entry = (provider: AgentProvider, value: string, label: string): PickerEntry => ({ key: `${provider}:${value}`, provider, value, label });
 const modelsOf = (entries: readonly PickerEntry[], model = `claude-opus-5`): QuickPickSources[`model`] => ({
-    entries, provider: `claude`, model, label: `Claude Opus 5`, isReady: () => true,
+    entries, provider: `claude`, model, label: `Claude Opus 5`, readiness: () => READINESS.now, older: () => false,
 });
 const GPT = entry(`codex`, `gpt-5.1`, `GPT 5.1`);
 const HOUR = 60 * 60 * 1_000;
@@ -57,7 +57,7 @@ it(`leads with what a word names, and trails what merely holds its letters or ca
         return [lead, trail].map((rows) => rows.map((row) => `${row.kind}:${row.label}`));
     };
     expect(groups(ALL, `hi`)).toEqual([[`effort:High`], [`drill:Where this runs`, `sandbox:This sandbox`]]);
-    expect(groups({ ...ALL, model: { ...ALL.model!, isReady: (provider) => provider !== `codex` } }, `gpt`)).toEqual([[], [`model:GPT 5.1`]]);
+    expect(groups({ ...ALL, model: { ...ALL.model!, readiness: (row) => (row.provider === `codex` ? READINESS.waiting : READINESS.now) } }, `gpt`)).toEqual([[], [`model:GPT 5.1`]]);
     // A word that names the kind puts its summary row first, so Enter drills in.
     expect(labels(ALL, anywhere(`sand`))).toEqual([`Where this runs`, `This sandbox`]);
 });

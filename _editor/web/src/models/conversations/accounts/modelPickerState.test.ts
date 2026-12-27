@@ -14,9 +14,11 @@ import {
     pickerBlocks,
     offeredProviders,
     pickerSections,
+    READINESS,
+    readyFirst,
 } from "./modelPickerState";
 import { endpointProviders, LOCAL_MODELS_GROUP, providerModels } from "../../providers/providerCatalog";
-import { translatorAccounts } from "../../providers/providerAccounts";
+import { providerAccounts, translatorAccounts } from "../../providers/providerAccounts";
 
 // The custom-model escape hatch: the one path that lets a user name a model no catalog has published yet, reachable
 // during the window before catalogs adopt it.
@@ -180,10 +182,19 @@ const readyOnly =
     (...connected: AgentProvider[]) =>
     (provider: AgentProvider) =>
         connected.includes(provider);
+// How every list is ordered: connected or not, and of the connected ones, the models whose allowance is spent.
+const standing =
+    (isReady: (provider: AgentProvider) => boolean, ...spent: string[]) =>
+    (row: PickerEntry) =>
+        !isReady(row.provider) ? READINESS.refused : spent.includes(row.value) ? READINESS.waiting : READINESS.now;
+const sectionsOf = (rows: readonly PickerEntry[], active: AgentProvider, isReady: (provider: AgentProvider) => boolean, ...spent: string[]) =>
+    pickerSections(rows, active, undefined, isReady, standing(isReady, ...spent));
+const found = (rows: readonly PickerEntry[], query: string, isReady: (provider: AgentProvider) => boolean, ...spent: string[]) =>
+    filterEntries(rows, query, undefined, standing(isReady, ...spent), () => false);
 
 test("seats connected providers above the ones that still need a credential", () => {
     // PROVIDERS order alone put Kimi (with no Kimi Code subscription) above a connected Gemini purely by position.
-    const sections = pickerSections(MIXED, `claude`, undefined, readyOnly(`claude`, `gemini`));
+    const sections = sectionsOf(MIXED, `claude`, readyOnly(`claude`, `gemini`));
 
     expect(sections.slice(0, 3).map((section) => section.key)).toEqual([`claude`, `gemini`, `codex`]);
 });
@@ -192,31 +203,64 @@ describe("folding the providers nothing here can run yet", () => {
     const keys = (sections: readonly { key: string }[]): readonly string[] => sections.map((section) => section.key);
 
     test("keeps the ready lanes open and folds every locked one, in the order they would have been listed", () => {
-        const { shown, folded } = foldUnconnected(pickerSections(MIXED, `claude`, undefined, readyOnly(`claude`)), `claude`, readyOnly(`claude`));
+        const { shown, folded } = foldUnconnected(sectionsOf(MIXED, `claude`, readyOnly(`claude`)), `claude`, readyOnly(`claude`));
 
         expect(keys(shown)).toEqual([`claude`]);
         expect(keys(folded)).toEqual([`codex`, `grok`, `kimi`, `gemini`, `cursor`, `devin`, `meta`, `zai`]);
     });
 
     test("never folds the lane the conversation is on, even locked", () => {
-        const { shown } = foldUnconnected(pickerSections(MIXED, `kimi`, undefined, readyOnly(`claude`)), `kimi`, readyOnly(`claude`));
+        const { shown } = foldUnconnected(sectionsOf(MIXED, `kimi`, readyOnly(`claude`)), `kimi`, readyOnly(`claude`));
 
-        expect(keys(shown)).toEqual([`kimi`, `claude`]);
+        // After the lane that runs, as anything that cannot run is.
+        expect(keys(shown)).toEqual([`claude`, `kimi`]);
     });
 
     // Nothing connected: the locked lanes are the only way on, so nothing hides them.
     test("folds nothing while nothing can run", () => {
-        const sections = pickerSections(MIXED, `codex`, undefined, readyOnly());
+        const sections = sectionsOf(MIXED, `codex`, readyOnly());
 
         expect(foldUnconnected(sections, `codex`, readyOnly())).toEqual({ shown: sections, folded: [] });
     });
 });
 
-test("ranks a runnable match above a locked one, however well the locked id matched", () => {
-    // A query can hit multiple rows; match quality still decides ranking within an access band.
-    const matched = filterEntries(MIXED, `5`, undefined, readyOnly(`codex`));
+// Google meters its Claude, Neon and Flash apart: its lane opened on every spent model, above the ones that ran.
+describe("a model whose allowance is spent", () => {
+    const connected = readyOnly(`claude`, `codex`, `gemini`);
 
-    expect(matched.map((row) => row.provider)).toEqual([`codex`, `claude`]);
+    test("follows the ones that run, each side of it keeping the vendor's line-up", () => {
+        const google = [entry(`gemini`, `claude-opus-5-5`, `Opus 5.5`), entry(`gemini`, `gemini-4-neon`, `Gemini 4 Neon`), entry(`gemini`, `gemini-helium`, `Gemini Helium`), entry(`gemini`, `gemini-3.8-flash`, `Gemini 3.8 Flash`)];
+        const [band] = pickerBlocks(familyGroups(google), undefined, false);
+
+        expect(readyFirst(band!.entries, standing(connected, `claude-opus-5-5`, `gemini-4-neon`)).map((row) => row.label)).toEqual([
+            `Gemini Helium`,
+            `Gemini 3.8 Flash`,
+            `Opus 5.5`,
+            `Gemini 4 Neon`,
+        ]);
+    });
+
+    test("takes its lane under the ones that run once nothing in it does, the conversation's own included", () => {
+        const order = (...spent: string[]) => sectionsOf(MIXED, `claude`, connected, ...spent).slice(0, 4).map((section) => section.key);
+
+        expect(order()).toEqual([`claude`, `codex`, `gemini`, `grok`]);
+        expect(order(`claude-opus-5`)).toEqual([`codex`, `gemini`, `claude`, `grok`]);
+        // Another row of it still runs, so the lane stays where it was.
+        const wider = [...MIXED, entry(`claude`, `claude-haiku-5`, `Claude Haiku 5`)];
+        expect(sectionsOf(wider, `claude`, connected, `claude-opus-5`)[0]?.key).toBe(`claude`);
+    });
+
+    test("is found under a match that runs, and above one nothing here can run", () => {
+        expect(found(MIXED, `5`, readyOnly(`codex`)).map((row) => row.provider)).toEqual([`codex`, `claude`]);
+        expect(found(MIXED, `5`, connected, `claude-opus-5`).map((row) => row.provider)).toEqual([`codex`, `claude`]);
+        expect(found(MIXED, `5`, readyOnly(`codex`), `gpt-5.6`).map((row) => row.provider)).toEqual([`codex`, `claude`]);
+    });
+});
+
+test("keeps a connected provider's lane in place while its catalog has no row yet", () => {
+    const sections = sectionsOf(MIXED.filter((row) => row.provider !== `claude`), `claude`, readyOnly(`claude`, `codex`));
+
+    expect(sections.slice(0, 2).map((section) => [section.key, section.total])).toEqual([[`claude`, 0], [`codex`, 1]]);
 });
 
 // The local lane: every locally-run card is folded into one lane, in both the rail (one chip) and the list (one group),
@@ -244,7 +288,7 @@ test("keeps each card's families apart, so one machine's model never hides behin
     withCards({ id: `endpoint/ollama-a`, label: `Ollama A`, kind: `localmodel` }, { id: `endpoint/ollama-b`, label: `Ollama B`, kind: `localmodel` });
     const twins = [entry(`endpoint/ollama-a`, `qwen3-8`, `qwen3-8`), entry(`endpoint/ollama-b`, `qwen3-32`, `qwen3-32`)];
 
-    const [local] = pickerSections(twins, `endpoint/ollama-a`, undefined, readyOnly());
+    const [local] = sectionsOf(twins, `endpoint/ollama-a`, readyOnly());
 
     expect(pickerBlocks(local!.groups, undefined, false)[0]?.entries.map((row) => row.value)).toEqual([`qwen3-8`, `qwen3-32`]);
 });
@@ -257,11 +301,11 @@ test("sinks a version its family superseded below the equal hits, never below a 
     const rows = [entry(`cursor`, `claude-opus-5`, `Claude Opus 5`), entry(`cursor`, `claude-opus-5-5`, `Claude Opus 5.5`)];
     const older = (row: PickerEntry): boolean => row.value === `claude-opus-5`;
 
-    expect(filterEntries(rows, `opus`, undefined, readyOnly(`cursor`)).map((row) => row.value)).toEqual([`claude-opus-5`, `claude-opus-5-5`]);
-    expect(filterEntries(rows, `opus`, undefined, readyOnly(`cursor`), older).map((row) => row.value)).toEqual([`claude-opus-5-5`, `claude-opus-5`]);
+    expect(found(rows, `opus`, readyOnly(`cursor`)).map((row) => row.value)).toEqual([`claude-opus-5`, `claude-opus-5-5`]);
+    expect(filterEntries(rows, `opus`, undefined, standing(readyOnly(`cursor`)), older).map((row) => row.value)).toEqual([`claude-opus-5-5`, `claude-opus-5`]);
     // Runnable still outranks it: an older row that can run leads a newer one that cannot.
     const mixed = [entry(`claude`, `claude-opus-5`, `Claude Opus 5`), entry(`cursor`, `claude-opus-5-5`, `Claude Opus 5.5`)];
-    expect(filterEntries(mixed, `opus`, undefined, readyOnly(`claude`), older).map((row) => row.provider)).toEqual([`claude`, `cursor`]);
+    expect(filterEntries(mixed, `opus`, undefined, standing(readyOnly(`claude`)), older).map((row) => row.provider)).toEqual([`claude`, `cursor`]);
 });
 
 // A vendor's API key is filed under the sign-in it is the alternative to (the owner, 2026-11-05): its lane is that
@@ -296,7 +340,7 @@ describe("a vendor's API key under its sign-in", () => {
     });
 
     test("one lane, one catalog: the list never shows a model twice, under the sign-in's id and the key's", () => {
-        const sections = pickerSections(KEYED, KEY, undefined, readyOnly(`claude`, KEY));
+        const sections = sectionsOf(KEYED, KEY, readyOnly(`claude`, KEY));
         const claude = sections.find((section) => section.key === `claude`);
 
         expect(claude?.providers).toEqual([KEY]);
@@ -304,8 +348,23 @@ describe("a vendor's API key under its sign-in", () => {
         // A gateway is nobody's key: it keeps a lane of its own.
         expect(sections.some((section) => section.key === `endpoint/openrouter`)).toBe(true);
         // The rail's Claude chip scopes search to the key's rows as well.
-        expect(filterEntries(KEYED, `opus`, `claude`, readyOnly(`claude`, KEY)).map((row) => row.provider)).toEqual([`claude`, KEY]);
+        expect(filterEntries(KEYED, `opus`, `claude`, standing(readyOnly(`claude`, KEY)), () => false).map((row) => row.provider)).toEqual([`claude`, KEY]);
     });
+});
+
+// Cursor lists oldest first, a registry in no order: a search and `@model` read these rows as they are given.
+it(`lists every provider's models in its line-up's order, whatever order its catalog came in`, () => {
+    providerAccounts.value = { ...providerAccounts.value, cursor: [{ id: `c`, label: `Cursor`, connectedAt: 0 }] };
+    const ids = [`claude-haiku-5-5`, `claude-opus-5`, `claude-sonnet-5-6`, `claude-opus-5-5`];
+    providerModels.value = { ...providerModels.value, cursor: ids.map((value) => ({ value, label: value })) };
+
+    expect(pickerEntries.value.filter((row) => row.provider === `cursor`).map((row) => row.value)).toEqual([
+        `claude-opus-5-5`,
+        `claude-opus-5`,
+        `claude-sonnet-5-6`,
+        `claude-haiku-5-5`,
+    ]);
+    providerAccounts.value = { ...providerAccounts.value, cursor: [] };
 });
 
 // Google's channel names each thinking level of a model as an id of its own; the picker listed every one beside the
@@ -383,8 +442,8 @@ describe(`rows standing for the newest of their line`, () => {
 
     test(`answer a search for the line and not for a version`, () => {
         const rows = [...lineEntries(claude), ...claude];
-        const found = (query: string): string[] => filterEntries(rows, query, undefined, () => true).map((row) => row.key);
-        expect(found(`opus`)[0]).toBe(`claude:claude-opus-5-6@latest`);
-        expect(found(`opus 5.6`)).toEqual([`claude:claude-opus-5-6`]);
+        const keys = (query: string): string[] => found(rows, query, () => true).map((row) => row.key);
+        expect(keys(`opus`)[0]).toBe(`claude:claude-opus-5-6@latest`);
+        expect(keys(`opus 5.6`)).toEqual([`claude:claude-opus-5-6`]);
     });
 });

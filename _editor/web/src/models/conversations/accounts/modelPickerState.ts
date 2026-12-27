@@ -26,8 +26,23 @@ import { providerReady } from "../../providers/access";
 import { browsingCatalog } from "../../providers/loadBrowsingCatalog";
 
 // Every provider's models flattened into one searchable list; pure derivation over the live catalogs, the picker
-// owns only transient UI state. Harness is a separate axis (footer chips), not a row here. Tier and recency come
-// from the model id via model-order.ts; catalog order is only the tiebreak.
+// owns only transient UI state. Harness is a separate axis (footer chips), not a row here.
+
+/* ONE ORDER, FOR EVERY PROVIDER AND EVERY LIST OF MODELS (the picker's lanes, the rows in one, a search, the composer's
+   `@` list), so none has a rule of its own:
+   1. Readiness: what runs now, then what waits for its allowance, then what cannot run here. Google meters its Claude, Neon
+      and Flash apart, and its lane opened on six rows reading "Back at Thu 14:39" above the ones that ran (2026-12-27).
+   2. Searching, how well the row answers the words.
+   3. A version its family has moved past, after the current ones.
+   4. The vendor's own line-up, strongest tier first and newest first in it, read off the id (model-order.ts). Every
+      provider's rows are listed in it from the start (entriesOf), so 1 to 3 are stable sorts over it. */
+export const READINESS = { now: 0, waiting: 1, refused: 2 } as const;
+export type Readiness = (typeof READINESS)[keyof typeof READINESS];
+type ReadinessOf = (entry: PickerEntry) => Readiness;
+
+/** Rows as given, the ones that run now ahead of the ones that wait or cannot. */
+export const readyFirst = (entries: readonly PickerEntry[], readiness: ReadinessOf): readonly PickerEntry[] =>
+    entries.toSorted((a, b) => readiness(a) - readiness(b));
 
 // The kinds a job takes beside text (contract model-roles.ts `accepts`): what a model that writes none can still be put on.
 const JOB_KINDS = [`decisions`, `image`] as const satisfies readonly ModelKind[];
@@ -64,7 +79,7 @@ export const autoEntry = (label: string, description: string): PickerEntry => ({
 export const isAutoPick = (pick: TurnPick): boolean => pick.provider === AUTO_PROVIDER;
 
 /** One model of one provider as the picker's row, keyed `${provider}:${model}`. */
-export const pickerEntryFor = (provider: AgentProvider, option: ModelOption): PickerEntry => {
+const pickerEntryFor = (provider: AgentProvider, option: ModelOption): PickerEntry => {
     const entry: PickerEntry = {
         key: `${provider}:${option.value}`,
         provider,
@@ -80,6 +95,12 @@ export const pickerEntryFor = (provider: AgentProvider, option: ModelOption): Pi
 // refuses a turn on anyway.
 export const chatPickable = (entry: PickerEntry): boolean => entry.helperOnly === undefined && entry.only === undefined;
 
+const byLineUp = (a: PickerEntry, b: PickerEntry): number => compareModelIds(a.value, b.value);
+
+/** One provider's models as rows, in its line-up's order whatever order its catalog came in. */
+export const entriesOf = (provider: AgentProvider, options: readonly ModelOption[]): readonly PickerEntry[] =>
+    options.map((option) => pickerEntryFor(provider, option)).toSorted(byLineUp);
+
 // Every pickable model across providers, in PROVIDERS order, then endpoint providers' full catalogs, then one row
 // per ACP agent (empty model id: the agent owns its own model). A thinking level the catalog folds into another row
 // (Google's `gemini-4-neon-high`) is that row's effort, picked on the composer's meter rather than listed as a model.
@@ -87,9 +108,8 @@ const optionsForPicker = (provider: AgentProvider): ModelOption[] =>
     (providerReady(provider) ? modelOptionsFor(provider) : browsingCatalog.optionsFor(provider)).filter((option) => option.foldedInto === undefined);
 
 export const pickerEntries = computed<readonly PickerEntry[]>(() => [
-    ...PROVIDERS.flatMap(({ value: provider }) =>
-        optionsForPicker(provider).map((option) => pickerEntryFor(provider, option))),
-    ...endpointProviders.value.flatMap((endpoint) => modelOptionsFor(endpoint.id).map((option) => pickerEntryFor(endpoint.id, option))),
+    ...PROVIDERS.flatMap(({ value: provider }) => entriesOf(provider, optionsForPicker(provider))),
+    ...endpointProviders.value.flatMap((endpoint) => entriesOf(endpoint.id, modelOptionsFor(endpoint.id))),
     ...acpProviders.value.map((agent) => pickerEntryFor(agent.id, { label: agent.label, value: `` })),
 ]);
 
@@ -121,11 +141,8 @@ const hasLines = (provider: AgentProvider): boolean => NATIVE_PROVIDERS.some((na
  * picked by. A model no version tells apart (Cursor's Auto) has no line to follow and is left to its own row.
  */
 export const lineEntries = (entries: readonly PickerEntry[]): readonly PickerEntry[] => {
-    const listed = new Map<AgentProvider, PickerEntry[]>();
-    for (const entry of entries.filter((candidate) => chatPickable(candidate) && hasLines(candidate.provider))) {
-        listed.set(entry.provider, [...(listed.get(entry.provider) ?? []), entry]);
-    }
-    return [...listed.values()].flatMap((own) => {
+    const listed = entries.filter((entry) => chatPickable(entry) && hasLines(entry.provider));
+    return [...Map.groupBy(listed, (entry) => entry.provider).values()].flatMap((own) => {
         const ids = own.map((entry) => entry.value);
         return own
             .filter((entry) => releaseOf(entry.value).version.length > 0 && latestInLine(ids, entry.value) === entry.value)
@@ -133,19 +150,9 @@ export const lineEntries = (entries: readonly PickerEntry[]): readonly PickerEnt
     });
 };
 
-// The newer version a row's family has superseded it with, if any: the picker tags the row and search sinks it.
-export const newerThanEntry = (entry: PickerEntry): ModelOption | undefined => {
-    if (providerReady(entry.provider)) {
-        return newerVersionOf(entry.provider, entry.value);
-    }
-    const options = optionsForPicker(entry.provider);
-    if (!options.some((option) => option.value === entry.value)) {
-        return undefined;
-    }
-    return options
-        .filter((option) => familyOf(option.value) === familyOf(entry.value) && compareModelIds(option.value, entry.value) < 0)
-        .toSorted((left, right) => compareModelIds(left.value, right.value))[0];
-};
+// The newer version a row's family has superseded it with, if any: the picker tags the row and every order sinks it.
+export const newerThanEntry = ({ provider, value }: PickerEntry): ModelOption | undefined =>
+    newerVersionOf(provider, value, providerReady(provider) ? undefined : browsingCatalog.optionsFor(provider));
 export const isOlderEntry = (entry: PickerEntry): boolean => newerThanEntry(entry) !== undefined;
 
 // Separators stripped and lowercased (matchLevel.ts), shared with the composer's `@` picker so a role or runner
@@ -199,30 +206,22 @@ export const lanesOf = (providers: readonly AgentProvider[]): readonly PickerLan
     return lanes;
 };
 
-// Case-insensitive, multi-token AND search over label/id/provider/badges (not descriptions). `rail` scopes to one
-// lane; `isReady` outranks match quality, as in the browse view. An `older` row (a version its family has superseded,
-// newerVersionOf) sinks below every equal hit: "opus" finds Opus 5 and Opus 5.5 alike, and Enter takes the first row,
-// which in a catalog listed oldest-first was the older one.
+// Case-insensitive, multi-token AND search over label/id/provider/badges (not descriptions), in the one order above; an
+// empty query matches every row alike. `rail` scopes to one lane. Enter takes the first row, so what it lands on can run.
 export const filterEntries = (
     entries: readonly PickerEntry[],
     query: string,
     rail: string | undefined,
-    isReady: (provider: AgentProvider) => boolean,
-    older: (entry: PickerEntry) => boolean = () => false,
+    readiness: ReadinessOf,
+    older: (entry: PickerEntry) => boolean,
 ): readonly PickerEntry[] => {
-    const scoped = rail === undefined ? entries : entries.filter((entry) => laneKeyOf(entry.provider) === rail);
     const tokens = query
         .split(/\s+/)
         .map(normalize)
         .filter((token) => token.length > 0);
-    if (tokens.length === 0) {
-        return scoped.toSorted((a, b) => Number(isReady(b.provider)) - Number(isReady(a.provider)));
-    }
-    const matched = scoped.filter((entry) => tokens.every((token) => haystackFor(entry).includes(token)));
-    // Runnable first, then match quality; equal hits keep catalog order (stable sort), as in browse.
-    return matched.toSorted(
-        (a, b) => Number(isReady(b.provider)) - Number(isReady(a.provider)) || entryMatch(b, query) - entryMatch(a, query) || Number(older(a)) - Number(older(b)),
-    );
+    return entries
+        .filter((entry) => (rail === undefined || laneKeyOf(entry.provider) === rail) && tokens.every((token) => haystackFor(entry).includes(token)))
+        .toSorted((a, b) => readiness(a) - readiness(b) || entryMatch(b, query) - entryMatch(a, query) || Number(older(a)) - Number(older(b)));
 };
 
 // The custom-model escape hatch: any typed id no catalog row already offers, mirroring Claude Code's `/model <id>`.
@@ -239,19 +238,6 @@ export const customEntryFor = (entries: readonly PickerEntry[], query: string, p
     return { key: `${provider}:${value}`, provider, value, label: value, description: t(`chat.modelPickerState.useCustomModelId`) };
 };
 
-// Catalog rows group by family (newest first), tier-major, instead of raw catalog order. Family/recency/tier are
-// derived from the model id via compareModelIds/familyOf, shared with the daemon; catalog order only breaks ties.
-
-// The family header: the newest row's label with trailing version words peeled off ("Claude Opus 5" → "Claude
-// Opus"). A label ending in a word ("Grok 4 Fast") stands unchanged.
-const familyLabelOf = (newest: PickerEntry): string => {
-    const words = newest.label.split(/\s+/);
-    while (words.length > 1 && /^v?[\d.]+$/.test(words.at(-1)!)) {
-        words.pop();
-    }
-    return words.join(` `);
-};
-
 export interface FamilyGroup {
     readonly key: string;
     readonly label: string;
@@ -260,27 +246,14 @@ export interface FamilyGroup {
     readonly older: readonly PickerEntry[];
 }
 
-// One group per family, members newest-first, groups tier-major; the same comparator does both jobs since tier is
-// constant within a family.
-export const familyGroups = (entries: readonly PickerEntry[]): readonly FamilyGroup[] => {
-    const families = new Map<string, PickerEntry[]>();
-    for (const entry of entries) {
-        const key = familyOf(entry.value);
-        const members = families.get(key);
-        if (members === undefined) {
-            families.set(key, [entry]);
-            continue;
-        }
-        members.push(entry);
-    }
-    return [...families]
-        .map(([key, members]) => {
-            const ordered = members.toSorted((a, b) => compareModelIds(a.value, b.value));
-            const latest = ordered[0]!;
-            return { key, label: familyLabelOf(latest), latest, older: ordered.slice(1) };
-        })
-        .toSorted((a, b) => compareModelIds(a.latest.value, b.latest.value));
-};
+// One group per family, members newest-first, groups in the line-up's order: a family's first row in it is its newest.
+export const familyGroups = (entries: readonly PickerEntry[]): readonly FamilyGroup[] =>
+    [...Map.groupBy(entries.toSorted(byLineUp), (entry) => familyOf(entry.value))].map(([key, [latest, ...older]]) => ({
+        key,
+        label: lineLabelOf(latest!.label),
+        latest: latest!,
+        older,
+    }));
 
 export interface PickerBlock {
     readonly key: string;
@@ -398,37 +371,40 @@ export interface PickerSection extends PickerLane {
     readonly total: number;
 }
 
-// One section per lane (respecting `rail`) over offeredProviders: active provider's lane first, then connected providers, then locked
-// ones, cheapest first until something is connected (promotesFreeAccess), in PROVIDERS order after. Empty sections are
-// kept for the component's loading/error/empty row.
+// One section per lane (respecting `rail`) over offeredProviders, in the one order above: a lane is as ready as its best
+// row, so one whose every model is spent follows the lanes that run. Among equals the conversation's own leads, then, while
+// nothing is connected (promotesFreeAccess), the cheapest to connect. Empty sections are kept for the component's
+// loading/error/empty row.
 export const pickerSections = (
     entries: readonly PickerEntry[],
     activeProvider: AgentProvider,
     rail: string | undefined,
     isReady: (provider: AgentProvider) => boolean,
+    readiness: ReadinessOf,
     // What the picker's source offers and how it lanes them (pickerSource.ts); a sandbox's providers unless told.
     providers: readonly AgentProvider[] = offeredProviders(activeProvider, isReady),
     laned: (providers: readonly AgentProvider[]) => readonly PickerLane[] = lanesOf,
 ): readonly PickerSection[] => {
-    // Active provider leads regardless of connection; then connected first; cost only ranks within the locked band,
-    // and only for a reader who has connected nothing yet.
     const byCost = promotesFreeAccess(providers, isReady);
-    const rest = providers
-        .filter((provider) => provider !== activeProvider)
-        .toSorted((a, b) => {
-            const ready = Number(isReady(b)) - Number(isReady(a));
-            return ready !== 0 || isReady(a) || !byCost ? ready : accessRank(a) - accessRank(b);
-        });
-    const order = providers.includes(activeProvider) ? [activeProvider, ...rest] : rest;
+    const rows = Map.groupBy(entries, (entry) => entry.provider);
+    // A provider whose catalog has not answered has no row to ask, and stands on its connection alone.
+    const standing = new Map(
+        providers.map((provider) => [provider, Math.min(...(rows.get(provider)?.map(readiness) ?? [isReady(provider) ? READINESS.now : READINESS.refused]))]),
+    );
+    const order = providers.toSorted(
+        (a, b) =>
+            standing.get(a)! - standing.get(b)! ||
+            Number(b === activeProvider) - Number(a === activeProvider) ||
+            (byCost ? accessRank(a) - accessRank(b) : 0),
+    );
     // Folds after ordering, so the local lane is seated by its best-placed card.
     return laned(order)
         .filter((lane) => rail === undefined || lane.key === rail)
         .map((lane) => {
-            const owned = entries.filter((entry) => lane.providers.includes(entry.provider));
             // Families derive per provider, never across providers: two local endpoints are never grouped as one
             // family.
-            const groups = lane.providers.flatMap((provider) => familyGroups(owned.filter((entry) => entry.provider === provider)));
-            return { key: lane.key, label: lane.label, providers: lane.providers, groups, total: owned.length };
+            const owned = lane.providers.map((provider) => rows.get(provider) ?? []);
+            return { key: lane.key, label: lane.label, providers: lane.providers, groups: owned.flatMap(familyGroups), total: owned.flat().length };
         });
 };
 

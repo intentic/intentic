@@ -84,4 +84,12 @@ class AllowancesTest {
         assertNull(Allowances.back(worn, modelChoice("opusculum", "1")))
         assertNull(Allowances.back(emptyList(), opus))
     }
+
+    @Test
+    fun aModelOutOfReachIsListedUnderTheOnesThatRun() {
+        val models = listOf(modelChoice("claude-opus", "5.5"), modelChoice("gemini-neon", "4"), modelChoice("gemini-helium", "4.1"), modelChoice("gemini-flash", "3.8"))
+        val google = account("a", limit("claude", 100.0, models = listOf("claude")), limit("neon", 100.0, models = listOf("neon")), limit("flash", 10.0, models = listOf("helium", "flash")))
+        assertEquals(listOf(models[2], models[3], models[0], models[1]), Allowances.readyFirst(listOf(google), models))
+        assertEquals(models, Allowances.readyFirst(emptyList(), models))
+    }
 }

@@ -5,7 +5,7 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { accessKnown, hasSignIn, providerReady } from "../../../models/providers/access";
 import { formatReset } from "../../../models/providers/usage/usageStatus";
-import { providerWithheld, spentModels } from "../../../models/providers/aiReach";
+import { providerWithheld } from "../../../models/providers/aiReach";
 import { badgeMeta } from "./catalog";
 import { shortLineLabel, shortModelLabel } from "../../../models/providers/shortModelLabel";
 import { latestWords } from "../../../models/providers/modelPins";
@@ -26,8 +26,11 @@ import {
     pickerBlocks,
     pickerSections,
     promotesFreeAccess,
+    READINESS,
+    type Readiness,
+    readyFirst,
 } from "../../../models/conversations/accounts/modelPickerState";
-import { jobSource, pickerSource } from "../../../models/conversations/accounts/pickerSource";
+import { jobSource, pickerSource, readinessOf } from "../../../models/conversations/accounts/pickerSource";
 import { readComputerHarnesses } from "../../../models/conversations/accounts/computerSignIn";
 import { loadAllProviderModels, loadProviderModels } from "../../../models/conversations/accounts/useChat-catalog";
 import { refreshConnections } from "../../../models/conversations/accounts/useChat-accounts";
@@ -104,11 +107,14 @@ const source = computed(() => (kinds.length > 0 && sandboxSide.value ? jobSource
 // A lead row belongs to no provider, so every provider-shaped question about it has to be short-circuited: readiness
 // (or search would sink it below every connected model), and the lock badge below. It is a mode, not a credential.
 const isLead = (entry: PickerEntry): boolean => (leadRows ?? []).some((lead) => lead.key === entry.key);
-// Every question of order, fold and rail asks whether the READER can run a provider (providerRunnable): connected, and
-// theirs to spend (Access ▸ People). A provider connected here but not shared with them sits with the ones nothing can
-// run yet, so the models they can use lead the list rather than share it with models that would only be refused.
-const leadAwareReady = (candidate: AgentProvider): boolean =>
-    (leadRows ?? []).some((entry) => entry.provider === candidate) || source.value.runnable(candidate);
+// A model that can only write one-shot jobs on a list picking for a turn is listed, not vanished, and refused with its
+// reason where its description would be (the daemon refuses it too).
+const isHelperOnly = (entry: PickerEntry): boolean => !helperJobs && entry.helperOnly !== undefined;
+// What every order here leads by: whether the READER can run the row now, on a provider connected and theirs to spend
+// (Access ▸ People) with allowance left for it. A caller's own refusal (`unpickable`) moves nothing: a setup's taken
+// models keep their places while it is being filled.
+const readiness = (entry: PickerEntry): Readiness =>
+    isLead(entry) ? READINESS.now : isHelperOnly(entry) ? READINESS.refused : readinessOf(source.value, entry);
 
 // A coding agent of this computer names its models by aliases of its own, which have no versions to follow.
 const lineRows = computed<readonly PickerEntry[]>(() => (lines && sandboxSide.value ? lineEntries(source.value.entries()) : []));
@@ -146,7 +152,7 @@ const nothingYours = computed(() => source.value.nothingShared());
 // picked says less than that line. A lane the rail names is shown whatever it holds, since naming it asked for it.
 const othersOpen = ref(false);
 const fold = computed(() => {
-    const laid = pickerSections(source.value.entries(), provider, rail.value, source.value.runnable, offered.value, source.value.lanes);
+    const laid = pickerSections(source.value.entries(), provider, rail.value, source.value.runnable, readiness, offered.value, source.value.lanes);
     return nothingYours.value && rail.value === undefined ? { shown: [], folded: laid } : foldUnconnected(laid, provider, source.value.runnable);
 });
 // The row opens the fold only when everything behind it is withheld from the reader (Access ▸ People), which it names.
@@ -209,7 +215,7 @@ const sections = computed<
         // under two ids); every other row keeps search's whole-catalogue reach.
         // A line leads the releases of it a query finds as well.
         const catalog = [...lineRows.value, ...source.value.entries()].filter((entry) => offered.value.includes(entry.provider));
-        const matched = filterEntries([...(leadRows ?? []), ...catalog], query.value, rail.value, leadAwareReady, source.value.older);
+        const matched = filterEntries([...(leadRows ?? []), ...catalog], query.value, rail.value, readiness, source.value.older);
         // Ranked hits first, custom entry last, so Enter takes the real match; search stays flat, no family folding.
         const rows = withRows(customEntry.value === undefined ? matched : [...matched, customEntry.value]);
         return [flatSection(`search`, rows)];
@@ -233,7 +239,7 @@ const sections = computed<
                 label: section.label,
                 provider: single,
                 providers: section.providers,
-                blocks: blocks.map((block) => ({ key: block.key, label: block.label, rows: withRows(block.entries) })),
+                blocks: blocks.map((block) => ({ key: block.key, label: block.label, rows: withRows(readyFirst(block.entries, readiness)) })),
                 rowCount,
                 hidden: section.total - models,
                 expanded: isExpanded,
@@ -258,21 +264,29 @@ const isSelected = (entry: PickerEntry): boolean =>
         ? entry.provider === provider && entry.value === model && (entry.latest !== undefined) === latest
         : entry.key === leadSelected;
 
-// The cursor (`ui-row-cursor`, a wash) opens on the pick (`ui-row-select-on`, ink), as a listbox opens on the value it
-// holds; resting on the first row put it on "Auto" while another model was picked (2026-11-24). A search rests on its
-// best match, so Enter takes it.
-const { activeIndex, activeRow, move, setRowEl } = useListNavigation(
-    flat,
-    (entry) => entry.key,
-    (rows) => (searching.value ? 0 : rows.findIndex(isSelected)),
-);
-// A model that can only write one-shot jobs on a list picking for a turn is listed, not vanished, and refused with its
-// reason where its description would be (the daemon refuses it too); so is a row the caller refuses in words.
-const isHelperOnly = (entry: PickerEntry): boolean => !helperJobs && entry.helperOnly !== undefined;
 // A row of a provider the reader may not run (Access ▸ People): listed, dimmed and refused, never offered, since the
 // daemon would refuse the turn and nothing the reader can do here changes that. Browsing, the lane's chip says why;
 // searching, where the row stands alone, it says so itself, where its description would be.
 const isWithheld = (entry: PickerEntry): boolean => !isLead(entry) && providerWithheld(entry.provider);
+const isDisabled = (entry: PickerEntry): boolean => (unpickable?.(entry) ?? false) !== false || isHelperOnly(entry) || isWithheld(entry);
+
+// The cursor (`ui-row-cursor`, a wash) opens on the pick (`ui-row-select-on`, ink), as a listbox opens on the value it
+// holds; resting on the first row put it on "Auto" while another model was picked (2026-11-24). A pick that cannot run now
+// is listed under the ones that can, so the cursor opens on the first of those. A search rests on its best match, so Enter
+// takes it.
+const home = (rows: readonly PickerEntry[]): number => {
+    if (searching.value) {
+        return 0;
+    }
+    const runs = (entry: PickerEntry): boolean => readiness(entry) === READINESS.now && !isDisabled(entry);
+    const picked = rows.findIndex(isSelected);
+    if (picked < 0 || runs(rows[picked]!)) {
+        return picked;
+    }
+    const next = rows.findIndex((entry) => !isLead(entry) && runs(entry));
+    return next < 0 ? picked : next;
+};
+const { activeIndex, activeRow, move, setRowEl } = useListNavigation(flat, (entry) => entry.key, home);
 const refusedWhy = (entry: PickerEntry): string | undefined => {
     const refused = unpickable?.(entry) ?? false;
     if (refused !== true && refused !== false) {
@@ -284,7 +298,6 @@ const refusedWhy = (entry: PickerEntry): string | undefined => {
     const helper = entry.helperOnly === `no-tool-calls` ? t(`chat.modelPicker.helperOnlyNoTools`) : t(`chat.modelPicker.helperOnlyQuickJobs`);
     return isHelperOnly(entry) ? helper : undefined;
 };
-const isDisabled = (entry: PickerEntry): boolean => (unpickable?.(entry) ?? false) !== false || isHelperOnly(entry) || isWithheld(entry);
 // A row whose provider has no credential yet; dimmed and lock-marked, never disabled. A lead row has no provider to
 // hold a credential, so asking would lock a mode that is always available and make it read as refused. A withheld row
 // is not locked: connecting would not make it the reader's.
@@ -372,14 +385,11 @@ const railTo = (target: string | undefined): void => {
 const now = useNow(true, 30_000);
 watch(now, () => { if (sandboxSide.value) { void browsingCatalog.refresh(); } }, { immediate: true });
 
-// No account of the reader's can serve this model now, by the answer Usage left and the spawn listing read (aiReach.ts spentModels):
-// dimmed and stamped, never hidden nor disabled, as it comes back on its own. Unlike `isLocked`: a provider with no credential.
-const spentRows = computed(() => spentModels(source.value.entries(), now.value));
-// A line's row is the release it is at, so it is spent when that is.
-const modelKey = (entry: PickerEntry): string => (entry.latest === undefined ? entry.key : `${entry.provider}:${entry.value}`);
-const isCooling = (entry: PickerEntry): boolean => spentRows.value.has(modelKey(entry));
+// No account of the reader's can serve this model now: listed after the ones that run, dimmed and stamped, never hidden
+// nor disabled, as it comes back on its own. Unlike `isLocked`: a provider with no credential.
+const isCooling = (entry: PickerEntry): boolean => source.value.spent(entry) !== undefined;
 const coolingBadge = (entry: PickerEntry): string | undefined => {
-    const reopensAt = spentRows.value.get(modelKey(entry))?.reopensAt;
+    const reopensAt = source.value.spent(entry)?.reopensAt;
     return !isCooling(entry) ? undefined : reopensAt === undefined ? t(`chat.modelPicker.unavailable`) : t(`chat.modelPicker.backAt`, { at: formatReset(reopensAt, now.value) });
 };
 

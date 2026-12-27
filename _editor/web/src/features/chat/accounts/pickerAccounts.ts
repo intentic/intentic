@@ -4,7 +4,7 @@ import { accountServesLoop, reportsPlanLimits } from "@intentic/sandbox-contract
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { type ModelRef, offPlanVerdict } from "@intentic/sandbox-contract/models/plan-pools";
-import { compareModelIds, familyOf, releaseOf } from "@intentic/sandbox-contract/models/model-order";
+import { compareModelIds, familyOf, sameRelease } from "@intentic/sandbox-contract/models/model-order";
 import { keyBeside } from "@intentic/sandbox-contract/models/key-providers";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { computed, type Ref } from "vue";
@@ -190,16 +190,11 @@ const servingAccounts = (provider: AgentProvider, harness: AgentHarness): readon
 // model under that one's own id (a key's dated `claude-opus-5-20260201` for a sign-in's `claude-opus-5`), else the newest
 // of its family there, else that one's default. The list that row then draws is the target's own catalog (ModelPicker).
 export const sameModelOn = (target: AgentProvider, model: string | undefined): string => {
-    const options = modelOptionsFor(target).filter((option) => option.helperOnly === undefined);
     if (model === undefined || model === ``) {
         return defaultModelFor(target);
     }
-    if (options.some((option) => option.value === model)) {
-        return model;
-    }
-    const version = releaseOf(model).version.join(`.`);
-    const kin = options.filter((option) => familyOf(option.value) === familyOf(model)).toSorted((left, right) => compareModelIds(left.value, right.value));
-    return (kin.find((option) => releaseOf(option.value).version.join(`.`) === version) ?? kin[0])?.value ?? defaultModelFor(target);
+    const ids = modelOptionsFor(target).filter((option) => option.helperOnly === undefined).map((option) => option.value).toSorted(compareModelIds);
+    return sameRelease(ids, model) ?? ids.find((id) => familyOf(id) === familyOf(model)) ?? defaultModelFor(target);
 };
 
 // A vendor's API key filed under a sign-in (an Anthropic key under Claude), as a row beside its accounts: one more way to
