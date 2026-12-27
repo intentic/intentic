@@ -62,8 +62,9 @@ const ROOT = join(import.meta.dirname, "..");
 const VITE = [join(ROOT, "node_modules", "vite", "bin", "vite.js"), "--bypass-lock"];
 // The two stamps a process carries that are not a conversation (_sandbox/sandbox/src/seams/workload-stamp.ts).
 const NOT_CONVERSATIONS = new Set(["daemon", "one-shot"]);
-// How long a cold start may take to answer: the first start of a new optimizer cache bundles monaco, mermaid and
-// shiki, and one waiting on another's priming waits for that too (vite.shared.ts).
+// How long a start may take to answer. It bundles the page as it is first asked for (vite.shared.ts, DEV_BUNDLED); served
+// module by module, the first start of a new optimizer cache bundles monaco, mermaid and shiki, and one waiting on
+// another's priming waits for that too.
 const READY_MS = 6 * 60_000;
 const USAGE = `pnpm -C _site/demo dev [<page>... | --stop | --list | --states]   (in an agent's turn; \`preview demo\` is the same)
 
@@ -147,7 +148,9 @@ const tail = (path, lines = 20) => {
 const address = (record) => {
     say(`Demo preview for ${record.conversation}: ${record.url}`);
     say(`  curl and anything that cannot resolve *.localhost: http://127.0.0.1:${String(record.port)}/demo/ (another origin, same server)`);
-    say(`  It keeps running across this conversation's turns. After ${String(PREVIEW_IDLE_MS / 60_000)} minutes unused its server stops, and opening the address starts it again.`);
+    say(
+        `  It keeps running across this conversation's turns. After ${String(PREVIEW_IDLE_MS / 60_000)} minutes unused its server stops, and opening the address starts it again.`,
+    );
     say(`  Pictures of a page, light and dark, desktop and phone, with what is wrong on it: preview demo <page>. More: preview demo --help.`);
     say(`  Log: ${record.log}. Stop it: preview demo --stop (or pnpm -C _site/demo dev --stop).`);
 };
@@ -238,7 +241,7 @@ const launch = async (owner) => {
         lastActiveAt: Date.now(),
     };
     writeRecord(dir, record);
-    say(`Starting the demo preview on port ${String(port)} (a cold optimizer cache takes a minute or two)…`);
+    say(`Starting the demo preview on port ${String(port)} (its first page takes about half a minute)…`);
     const answered = await answering(port, alive);
     if (!answered) {
         const exited = !alive();
@@ -288,7 +291,8 @@ const shoot = async (owner, args) => {
 };
 
 // Whether a request is someone opening a page, and not the sandbox's port probe or a page left open calling its server.
-const opensPage = (request) => request.method === "GET" && request.url?.startsWith("/demo") === true && request.headers.accept?.includes("text/html") === true;
+const opensPage = (request) =>
+    request.method === "GET" && request.url?.startsWith("/demo") === true && request.headers.accept?.includes("text/html") === true;
 
 // A PREVIEW ASLEEP: what a server turns itself into (vite.config.ts), under the pid its record names. It holds the port,
 // and on the first page opened starts a server there, keeps that request waiting until it answers, and sends it on.
@@ -308,7 +312,10 @@ const asleep = (path, reason) => {
                 response.writeHead(502, { "content-type": "text/plain" });
                 response.end(`The preview did not start again. Its log:\n${tail(record.log)}`);
             } else {
-                response.writeHead(307, { location: fresh.port === record.port ? request.url : new URL(request.url, fresh.url).href, connection: "close" });
+                response.writeHead(307, {
+                    location: fresh.port === record.port ? request.url : new URL(request.url, fresh.url).href,
+                    connection: "close",
+                });
                 response.end();
             }
         }
@@ -355,7 +362,9 @@ const list = (owner) => {
     }
     for (const record of records) {
         const yours = record.conversation === owner ? "  (this conversation)" : "";
-        say(`${record.label}  ${record.conversation}  ${record.url}  started ${ago(record.startedAt)}, last used ${ago(record.lastActiveAt)}${record.asleep === true ? ", asleep: opening it starts it again" : ""}${yours}`);
+        say(
+            `${record.label}  ${record.conversation}  ${record.url}  started ${ago(record.startedAt)}, last used ${ago(record.lastActiveAt)}${record.asleep === true ? ", asleep: opening it starts it again" : ""}${yours}`,
+        );
     }
     say(`At most ${String(PREVIEW_CAP)} are awake at once; one unused for ${String(PREVIEW_IDLE_MS / 60_000)} minutes goes to sleep.`);
     if (owner !== undefined) {
@@ -408,7 +417,9 @@ const main = async () => {
         process.exit(await shoot(owner, args));
     }
     if (args.length > 0) {
-        say(`demo: in an agent's turn the demo runs as this conversation's managed preview, on a port of its own; ${args.join(" ")} is not taken without a page.\n`);
+        say(
+            `demo: in an agent's turn the demo runs as this conversation's managed preview, on a port of its own; ${args.join(" ")} is not taken without a page.\n`,
+        );
         say(USAGE);
         process.exit(2);
     }

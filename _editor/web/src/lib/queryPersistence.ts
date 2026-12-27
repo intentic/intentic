@@ -137,11 +137,19 @@ const mirrorOf = (client: PersistedClient, key: string): Mirrored => ({
 });
 const alreadyMirrored = (client: PersistedClient, key: string): boolean => {
     const last = mirrored;
-    if (last === undefined || last.key !== key || client.timestamp - last.client.timestamp > REWRITE_AFTER_MS || client.clientState.mutations.length > 0) {
+    if (
+        last === undefined ||
+        last.key !== key ||
+        client.timestamp - last.client.timestamp > REWRITE_AFTER_MS ||
+        client.clientState.mutations.length > 0
+    ) {
         return false;
     }
     const { queries } = client.clientState;
-    return queries.length === last.data.size && queries.every((query) => last.data.has(query.queryHash) && last.data.get(query.queryHash) === query.state.data);
+    return (
+        queries.length === last.data.size &&
+        queries.every((query) => last.data.has(query.queryHash) && last.data.get(query.queryHash) === query.state.data)
+    );
 };
 
 // The heaviest few entries, by procedure: what a slow write's report names, so whoever reads it knows which entry to
@@ -386,4 +394,4 @@ export const clearPersistedQueries = async (which: { readonly account?: string }
 
 // One query cache per window: a re-run copy would start empty beside the one every subscriber already holds
 // (hotReload.ts).
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

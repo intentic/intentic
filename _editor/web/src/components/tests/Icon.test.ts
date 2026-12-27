@@ -1,8 +1,6 @@
 import "@intentic/testing/dom";
-import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { h, nextTick, reactive } from "vue";
 import Icon from "@intentic/ui/icon";
-import { setDeveloperBuild } from "@intentic/ui/motion";
 import { mounting } from "../../testing/mounting";
 import { iconForEntry } from "../../../../ui/src/icons/fileIcon.js";
 import { ICONS, type IconName, isIconName, sectionIcon } from "../../../../ui/src/icons/iconSets.js";
@@ -16,23 +14,6 @@ const named = (element: Element | null) => ({
     label: element?.getAttribute(`aria-label`),
 });
 const SILENT = { hidden: `true`, role: `img`, label: null };
-
-// Which media questions the page answers yes to; each one asked is remembered.
-const answering = (...yes: readonly string[]) => {
-    const real = window.matchMedia.bind(window);
-    const asked: string[] = [];
-    const removed = jest.fn();
-    stubGlobal(`matchMedia`, (query: string) => {
-        asked.push(query);
-        return Object.assign(real(query), yes.some((word) => query.includes(word)) ? { matches: true } : {}, { removeEventListener: removed });
-    });
-    return { asked, removed };
-};
-
-afterEach(() => {
-    unstubAllGlobals();
-    setDeveloperBuild(true);
-});
 
 it(`draws every icon of the vocabulary`, () => {
     const host = mount({ render: () => (Object.keys(ICONS) as IconName[]).map((name) => h(Icon, { name, "data-name": name })) });
@@ -57,30 +38,14 @@ it(`stays out of the accessibility tree until it is named, and follows its name 
 });
 
 /* What turns is an HTML box, never the <svg>: Chromium composites a transform on an SVG element only at an effective zoom
-   of 1, and at 125% a turning svg re-painted the whole page every frame. SMIL is kept only in a developer's build. */
-it.each([
-    [`on a touch screen`, true, [`pointer: coarse`]],
-    [`outside a developer's build`, false, []],
-])(`turns a box around the glyph, which carries its name, %s`, (_where, developer, yes) => {
-    setDeveloperBuild(developer);
-    answering(...yes);
+   of 1, and at 125% a turning svg re-painted the whole page every frame. Never SMIL, which does that at any zoom. */
+it(`turns a box around the glyph, which carries its name`, () => {
     const host = iconOf({ name: `spinner`, spin: true, "aria-label": `Loading` });
     const box = host.querySelector(`span.ui-icon-turning`);
     expect(named(box)).toEqual({ hidden: null, role: `img`, label: `Loading` });
     expect(box?.querySelector(`svg`)?.getAttribute(`aria-hidden`)).toBe(`true`);
     expect(host.querySelector(`animateTransform, animatetransform`)).toBeNull();
     expect(iconOf({ name: `spinner`, spin: false }).querySelector(`.ui-icon-turning`)).toBeNull();
-});
-
-// A still icon never asks: a thousand icons on a board would otherwise hold a thousand preference listeners.
-it(`slows for reduced motion, asking only while it spins and letting go once it is gone`, () => {
-    const { asked, removed } = answering(`reduced-motion`);
-    iconOf({ name: `spinner`, spin: false });
-    expect(asked.filter((query) => query.includes(`reduced-motion`))).toEqual([]);
-    const host = iconOf({ name: `spinner`, spin: true });
-    expect(host.querySelector(`animateTransform`)?.getAttribute(`dur`)).toBe(`3s`);
-    mount.unmount();
-    expect(removed).toHaveBeenCalledWith(`change`, expect.any(Function));
 });
 
 it(`takes an extension's icon only where it is one, and a section's own over it`, () => {

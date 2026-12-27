@@ -2,7 +2,6 @@
 <script setup lang="ts">
 import { computed, useAttrs } from "vue";
 import { ICONS, type IconName } from "../../icons/iconSets.js";
-import { useCompositedLoops, useReducedMotion } from "../../motion/loops.js";
 import type { Glyph } from "../../icons/glyph.js";
 
 const { name, spin = false } = defineProps<{ name: IconName; spin?: boolean }>();
@@ -23,14 +22,6 @@ const drawing = computed<Glyph>(() => ICONS[name]);
 /* The spinner is drawn against the pack's own rules, because it is the only glyph that moves and moving geometry has different needs from still geometry. */
 const isSpinner = computed(() => name === `spinner`);
 const SPINNER_STROKE = 2.5;
-
-// The whole glyph turns as a CSS animation on the compositor, save under a desktop pointer in a developer's build, which
-// keeps SMIL and so leaves DevTools' Styles editor alone (useCompositedLoops says why each). The reduced-motion query is
-// only asked while SMIL turns.
-const composited = useCompositedLoops();
-const turnsOnCompositor = computed(() => spin && composited.value);
-const reducedMotion = useReducedMotion(() => spin && !composited.value);
-const turnsBySmil = computed(() => spin && !turnsOnCompositor.value);
 
 // Silent unless named: most icons sit beside text that already says the same thing.
 const silent = (): true | undefined => (label() !== undefined || attrs[`aria-labelledby`] ? undefined : true);
@@ -59,10 +50,10 @@ const INK = {
          spinner on a 240 Hz laptop at 125% held a core ~25% busy and fed Blink's heap ~13 MB/s of garbage, which is
          most of what made the desktop app's renderer pass a gigabyte (2026-11-21). An HTML box turns on the compositor
          at any zoom. -->
-    <span v-if="turnsOnCompositor" class="ui-icon ui-icon-turning" role="img" :aria-hidden="silent()" :aria-label="label()">
+    <span v-if="spin" class="ui-icon ui-icon-turning" role="img" :aria-hidden="silent()" :aria-label="label()">
         <svg v-bind="INK" aria-hidden="true" :shape-rendering="isSpinner ? `geometricPrecision` : undefined">
             <circle v-if="isSpinner" cx="12" cy="12" r="8.75" :stroke-width="SPINNER_STROKE" opacity="0.35" />
-            <!-- No group here: the whole box turns, so the spinner's heavier, round-ended stroke goes on its arc itself. -->
+            <!-- The spinner's heavier, round-ended stroke goes on its arc itself. -->
             <path
                 v-if="drawing.outline"
                 :d="drawing.outline"
@@ -83,34 +74,26 @@ const INK = {
     >
         <!-- The circle the spinner's arc travels, at a quiet fraction of the same ink. -->
         <circle v-if="isSpinner" cx="12" cy="12" r="8.75" :stroke-width="SPINNER_STROKE" opacity="0.35" />
-        <!-- Everything that turns, and only what turns: the one group, drawn only where something does. -->
-        <g v-if="isSpinner || turnsBySmil" :stroke-width="isSpinner ? SPINNER_STROKE : undefined" :stroke-linecap="isSpinner ? `round` : undefined">
-            <path v-if="drawing.outline" :d="drawing.outline" />
-            <path v-if="drawing.solid" :d="drawing.solid" fill="currentColor" stroke="none" />
-            <!-- SMIL leaves DevTools' CSS animation model alone. Reduced motion keeps the slower spinner. -->
-            <animateTransform
-                v-if="turnsBySmil"
-                attributeName="transform"
-                type="rotate"
-                from="0 12 12"
-                to="360 12 12"
-                :dur="reducedMotion ? `3s` : `1.1s`"
-                repeatCount="indefinite"
-            />
-        </g>
-        <template v-else>
-            <path v-if="drawing.outline" :d="drawing.outline" />
-            <path v-if="drawing.solid" :d="drawing.solid" fill="currentColor" stroke="none" />
-        </template>
+        <path
+            v-if="drawing.outline"
+            :d="drawing.outline"
+            :stroke-width="isSpinner ? SPINNER_STROKE : undefined"
+            :stroke-linecap="isSpinner ? `round` : undefined"
+        />
+        <path v-if="drawing.solid" :d="drawing.solid" fill="currentColor" stroke="none" />
     </svg>
 </template>
 
 <style scoped>
-/* THE SPINNER ON THE COMPOSITOR (useCompositedLoops): the whole glyph turns as one composited layer, rasterised once and rotated off the main
+/* THE SPINNER ON THE COMPOSITOR: the whole glyph turns as one composited layer, rasterised once and rotated off the main
    thread. Its track is a full circle about the centre, so turning it with the arc changes nothing the eye can see. The
    box that turns is the HTML span around the glyph, never the <svg> (the template says why); its size is in
    utilities.css, beside `.ui-icon`, so a utility on the <Icon> still outranks it.
-   Reduced motion slows it to the SMIL spinner's 3s rather than stopping it: a still mark beside live work reads as hung. */
+   Never SMIL, which re-styles, re-lays-out and re-paints the page every frame on the main thread: nine such spinners held
+   it 56% busy on the /agents board at 4x CPU throttle, and 3% turned this way. A developer's build kept SMIL until
+   2026-12-27, to spare an open DevTools Styles editor; in Chromium 156 a spinner refreshes that editor exactly as often
+   drawn either way, since what refreshes it is a change to any node its tree has loaded, an animation or not.
+   Reduced motion slows it to 3s rather than stopping it: a still mark beside live work reads as hung. */
 .ui-icon-turning {
     animation: ui-icon-turn 1.1s linear infinite;
 }

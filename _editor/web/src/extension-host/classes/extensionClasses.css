@@ -1,0 +1,15 @@
+/* EVERY UTILITY AN INSTALLED EXTENSION MAY USE, WITH THE APP'S OWN AMONG THEM (2026-12-27). Read as text, and only once an
+   extension's bundle has been fetched (extensionClasses.ts), which keeps the rules that bundle names and drops the rest.
+   The app's own are here because order is what decides between two utilities on one element, and only a sheet Tailwind
+   wrote whole has them in it.
+
+   By reference: the tokens and variants are styles.css's, and its rules stay there. A token a promised class reads and the
+   app does not is written into the class as its fallback. */
+@layer theme, base, primeng, components, utilities;
+
+@import "../../styles.css" reference;
+@import "tailwindcss/utilities" layer(utilities);
+/* For its own rules in the utilities layer, which stand after Tailwind's here as they do in the app's sheet. */
+@import "../../../../ui/src/styles/utilities.css";
+@import "../../../../ui/src/styles/opt-in/extension-surface.css";
+@import "../../styles/scanned.css";

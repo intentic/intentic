@@ -14,7 +14,7 @@ import {
 import { refuse } from "@intentic/contract-serve";
 import { HOME_SANDBOXES } from "../../fixture/home/sandboxes";
 import { demoMode } from "../../mode";
-import { DEMO_USER } from "../../platform";
+import { DEMO_USER } from "../../world/account";
 import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 import { fingerprintOf, identityDocument, LAPTOP_HOST, s2sSandboxAt } from "./s2sIdentity";
 
@@ -143,7 +143,8 @@ const write = (at: URL, next: S2sContact[]): void => {
 
 export const contactsList = (at: URL) => ({ contacts: contactsAt(at).map((each) => ({ ...each })) });
 
-export const contactOf = (at: URL, id: string): S2sContact => contactsAt(at).find((each) => each.id === id) ?? refuse(`No contact here is called ${id}.`, 404);
+export const contactOf = (at: URL, id: string): S2sContact =>
+    contactsAt(at).find((each) => each.id === id) ?? refuse(`No contact here is called ${id}.`, 404);
 
 const replace = (at: URL, id: string, change: (held: S2sContact) => S2sContact): S2sContact => {
     const next = change(contactOf(at, id));

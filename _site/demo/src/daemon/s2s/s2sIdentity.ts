@@ -1,6 +1,13 @@
-import type { S2sDomainClaim, S2sMe, S2sPublicKeys, S2sRecoveryMinted, SandboxIdentity, SandboxIdentityV1 } from "@intentic/sandbox-contract/schemas/s2s";
+import type {
+    S2sDomainClaim,
+    S2sMe,
+    S2sPublicKeys,
+    S2sRecoveryMinted,
+    SandboxIdentity,
+    SandboxIdentityV1,
+} from "@intentic/sandbox-contract/schemas/s2s";
 import { refuse } from "@intentic/contract-serve";
-import { DEMO_SANDBOX } from "../../platform";
+import { DEMO_SANDBOX } from "../../world/account";
 import { DEMO_DAEMON_ORIGIN } from "../../transport";
 import { LAPTOP_SANDBOX, rowAt } from "../../world/sandboxRegistry";
 
@@ -33,7 +40,14 @@ export const keysOf = (seed: string): S2sPublicKeys => ({
 });
 export const SIG = { ed25519: `sig`, mldsa65: `sig` } as const;
 
-const documentFor = (sandbox: string, name: string, host: string, seed: string, domains: readonly string[] = [], recovery?: string): SandboxIdentityV1 => {
+const documentFor = (
+    sandbox: string,
+    name: string,
+    host: string,
+    seed: string,
+    domains: readonly string[] = [],
+    recovery?: string,
+): SandboxIdentityV1 => {
     const document: SandboxIdentityV1 = {
         v: 1,
         sandbox,
@@ -110,7 +124,9 @@ const laptopIdentity = (): Identity => ({
 // Any other sandbox on the account: what its row says, and nothing claimed yet.
 const rowIdentity = (origin: string): Identity | undefined => {
     const row = rowAt(origin);
-    return row === undefined ? undefined : { seed: row.id, rotations: 0, recovery: undefined, sandbox: row.id, name: row.name, host: new URL(origin).hostname, domains: [] };
+    return row === undefined
+        ? undefined
+        : { seed: row.id, rotations: 0, recovery: undefined, sandbox: row.id, name: row.name, host: new URL(origin).hostname, domains: [] };
 };
 
 /** Which sandbox a call was sent to, as its identity and its contacts are kept: this one, unless another on the account answers there. */
@@ -120,7 +136,9 @@ export const s2sSandboxAt = (at: URL): string =>
 const identities = new Map<string, Identity>();
 const identityAt = (at: URL): Identity => {
     const key = s2sSandboxAt(at);
-    const held = identities.get(key) ?? (key === `shop` ? shopIdentity() : key === LAPTOP_SANDBOX.origin ? laptopIdentity() : (rowIdentity(key) ?? shopIdentity()));
+    const held =
+        identities.get(key) ??
+        (key === `shop` ? shopIdentity() : key === LAPTOP_SANDBOX.origin ? laptopIdentity() : (rowIdentity(key) ?? shopIdentity()));
     identities.set(key, held);
     return held;
 };
@@ -142,7 +160,12 @@ export const identityDocument = (at: URL): SandboxIdentity => {
 
 export const meAt = (at: URL): S2sMe => {
     const identity = identityAt(at);
-    return { document: identityDocument(at), domains: identity.domains.map((each) => ({ ...each })), recovery: identity.recovery !== undefined, previousKeys: Math.min(identity.rotations, 3) };
+    return {
+        document: identityDocument(at),
+        domains: identity.domains.map((each) => ({ ...each })),
+        recovery: identity.recovery !== undefined,
+        previousKeys: Math.min(identity.rotations, 3),
+    };
 };
 
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
@@ -182,7 +205,10 @@ export const rotate = (at: URL): S2sMe => {
     const identity = identityAt(at);
     identity.rotations += 1;
     const fingerprint = fingerprintOf(keySeed(identity));
-    identity.domains = identity.domains.map((each) => ({ ...each, record: { ...each.record, value: `v=isk1 fp=${fingerprint} host=${identity.host}` } }));
+    identity.domains = identity.domains.map((each) => ({
+        ...each,
+        record: { ...each.record, value: `v=isk1 fp=${fingerprint} host=${identity.host}` },
+    }));
     return meAt(at);
 };
 
@@ -190,7 +216,13 @@ export const mintRecovery = (at: URL): S2sRecoveryMinted => {
     const identity = identityAt(at);
     const nonce = crypto.randomUUID();
     identity.recovery = fingerprintOf(nonce, `isr1:`);
-    return { secret: `isrs1.${btoa(nonce + nonce).replaceAll(`=`, ``).replaceAll(`+`, `-`).replaceAll(`/`, `_`)}`, fingerprint: identity.recovery };
+    return {
+        secret: `isrs1.${btoa(nonce + nonce)
+            .replaceAll(`=`, ``)
+            .replaceAll(`+`, `-`)
+            .replaceAll(`/`, `_`)}`,
+        fingerprint: identity.recovery,
+    };
 };
 
 export const recover = (at: URL, secret: string): S2sMe => {

@@ -287,7 +287,9 @@ const invalidateStaleWork = (agents: readonly AgentSummary[]): void => {
 // for its own poll (2026-10-20). Only an entry someone already read is touched, and only its roster: the held wakes it
 // also carries are not in the frame.
 const mirrorRosterRead = (agents: AgentSummary[], rev: number): void => {
-    queryClient.setQueryData<ProcedureOutput<`agents.list`>>(rpcKey(`agents.list`), (held) => (held === undefined ? undefined : { ...held, agents, rev }));
+    queryClient.setQueryData<ProcedureOutput<`agents.list`>>(rpcKey(`agents.list`), (held) =>
+        held === undefined ? undefined : { ...held, agents, rev },
+    );
 };
 
 export const setAgents = (agents: AgentSummary[], rev: number, live = false): void => {
@@ -567,4 +569,4 @@ if (`document` in globalThis) {
     globalThis.window?.addEventListener(`pagehide`, () => saveRoster());
 }
 
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

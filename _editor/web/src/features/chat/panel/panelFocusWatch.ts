@@ -75,16 +75,28 @@ const arm = (): void => {
 
 const ownedBy = (element: HTMLElement): boolean => live.has(element.dataset[`chatPanel`] ?? ``);
 
-const readPanel = (element: HTMLElement): DrawnPanel => ({ focus: element.dataset[`chatFocus`], live: ownedBy(element), onScreen: onScreen(element) });
+const readPanel = (element: HTMLElement): DrawnPanel => ({
+    focus: element.dataset[`chatFocus`],
+    live: ownedBy(element),
+    onScreen: onScreen(element),
+});
 
 // Says what was found, where the owner's diagnostics are read (client.jsonl), with the trace of the moments before it.
-const report = (focused: string, elements: readonly HTMLElement[], panels: readonly DrawnPanel[], repairs: readonly PanelRepair[], persisting: boolean): void => {
+const report = (
+    focused: string,
+    elements: readonly HTMLElement[],
+    panels: readonly DrawnPanel[],
+    repairs: readonly PanelRepair[],
+    persisting: boolean,
+): void => {
     const verdict = panelVerdict(focused, panels);
     const drawn = describePanels(panels);
     traceFocus(`panel-stuck`, { focused, drawn, repairs: repairs.join(`,`) || `none`, persisting });
     reportClient(
         `chat.focusStuck`,
-        persisting ? `the chat panel still draws another chat than the focused one after its repair` : `the chat panel draws another chat than the focused one`,
+        persisting
+            ? `the chat panel still draws another chat than the focused one after its repair`
+            : `the chat panel draws another chat than the focused one`,
         {
             fields: {
                 focused,
@@ -159,4 +171,4 @@ effectScope(true).run(() => {
 });
 
 // One registry and one timer per window: a hot-reloaded rerun would split the panels' ids from the check reading them.
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

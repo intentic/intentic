@@ -84,8 +84,7 @@ export type WakeError = `mic-blocked` | `no-mic` | `needs-rebuild`;
  * - `failed`: the model could not be fetched.
  */
 export type WakeReadiness =
-    | { readonly state: `connecting` | `loading` | `ready` | `failed` }
-    | { readonly state: `downloading`; readonly share: number | undefined };
+    { readonly state: `connecting` | `loading` | `ready` | `failed` } | { readonly state: `downloading`; readonly share: number | undefined };
 
 /** Words said to the agent that went nowhere, for the card to say so: `timeout` is the name with nothing after it. */
 export interface MissedWake {
@@ -542,7 +541,10 @@ class Listener {
         this.phase.value = `blocked`;
         this.releaseGesture = this.deps.onGesture(() => {
             // a press the browser still does not count leaves it blocked, waiting for the next.
-            void opened.resume().then(() => this.running(current), () => {});
+            void opened.resume().then(
+                () => this.running(current),
+                () => {},
+            );
         });
     }
 
@@ -571,7 +573,10 @@ class Listener {
         });
         this.segmenter = createSegmenter(this.gate, { ...SEGMENTER, silenceMs: this.gate.pauseMs, maxUtteranceMs: this.gate.maxMs });
         // a context the browser will not start yet is the `blocked` phase, not a failure.
-        void opened.resume().then(() => this.running(current), () => {});
+        void opened.resume().then(
+            () => this.running(current),
+            () => {},
+        );
         if (opened.running()) {
             this.running(current);
             return;
@@ -750,4 +755,4 @@ export const useWakeListener = (): WakeListener => (shared ??= createWakeListene
 // A hot update that re-ran this module (an edit to it or to anything it imports, landing in a dev build) left the old
 // listener holding the microphone and the Web Lock with nobody to hand a request to, and the shell's new one waiting on
 // that lock for good: "another tab is listening", deaf until a reload, whatever the switch said (hotReload.ts).
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

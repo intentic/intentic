@@ -2,17 +2,22 @@ import { useDevice } from "@intentic/ui";
 import { pageSettled } from "../../app/perf/pageOpen";
 import { type ViewLoader, viewLoaders } from "../../components/asyncView";
 
-// Fetches every registered view chunk in the background once the shell is idle, so a redeploy's
-// stale-chunk reload (staleChunk.ts) stays rare. Sequential, not parallel: background work must not
-// compete with the current view's own requests. Failures are swallowed; the click path recovers its own.
+// Fetches the code of what is likely opened next in the background once the shell is idle, so it opens at once.
+// Sequential, not parallel: background work must not compete with the current view's own requests. Failures are
+// swallowed; the click path recovers its own.
+//
+// ON A DESKTOP THAT IS WHAT THE RAIL OPENS AND AN AGENT'S PAGE, and nothing past it (2026-12-27). It was every view, every
+// section of every hub and the Add sandbox dialog, evaluated in every window: a third of the app's code, which nobody in
+// most windows opened, held for as long as the window stood, and walked through again by V8 when DevTools attached. Their
+// files need none of it: the service worker keeps every view's without running it (warmOfflineCopy), which is also what
+// keeps a redeploy's stale-chunk reload (staleChunk.ts) rare. And each is asked for before it is pressed anyway: by the
+// pointer that rests on its door (doorWarmth.ts), or by the hub once it has opened (useSectionWarmup).
 
-/** What the walk fetches besides the views registered with it (asyncView.ts), asked for again at every step. */
+/** What the walk fetches besides the views registered for a phone (asyncView.ts), asked for again at every step. */
 export interface WalkedChunks {
-    /** Ahead of the rest on a desktop, and after it on a phone, whose next tap is a card: what the rail's icons open. */
-    readonly rail?: () => readonly ViewLoader[];
-    /** After the views, on a desktop: the sections inside the hubs read so far, which join as their hub is (lazySection.ts). */
-    readonly sections?: () => readonly ViewLoader[];
-    /** Last: chunks that are no view (a dialog's run, say). */
+    /** The whole walk on a desktop, and after the views on a phone, whose next tap is a card: what is one click away. */
+    readonly near?: () => readonly ViewLoader[];
+    /** Last, on a phone: chunks that are no view (a dialog's run, say), which a desktop's pointer asks for as it rests. */
     readonly extra?: readonly ViewLoader[];
 }
 
@@ -21,14 +26,13 @@ let walking = false;
 // Every loader the walk has asked for, whether or not it landed: a dead one is the click path's.
 const seen = new Set<ViewLoader[`load`]>();
 
-// The walk's order: what the rail opens and then route order on a desktop. A phone takes the views its next tap opens
-// first (an agent's page, the menu) and never the ones it cannot draw (asyncView's `mobile`): each is a chunk fetched over
-// a phone's connection and then evaluated on its CPU, and the walk ran the whole table, preview and full-screen chat
-// included, before the page a card opens.
-const prefetchOrder = (loaders: readonly ViewLoader[], rail: readonly ViewLoader[], mobile: boolean): readonly ViewLoader[] =>
-    mobile
-        ? [...loaders.filter((loader) => loader.mobile === `first`), ...loaders.filter((loader) => loader.mobile === undefined), ...rail]
-        : [...rail, ...loaders];
+// A phone has no pointer to rest on a door, so it takes the views too: the ones its next tap opens first (an agent's page,
+// the menu) and never the ones it cannot draw (asyncView's `mobile`), each being a chunk fetched over a phone's connection
+// and then evaluated on its CPU.
+const phoneOrder = (loaders: readonly ViewLoader[]): readonly ViewLoader[] => [
+    ...loaders.filter((loader) => loader.mobile === `first`),
+    ...loaders.filter((loader) => loader.mobile === undefined),
+];
 
 // Safari lacks requestIdleCallback; a timeout keeps the fallback off the critical path: the first one long enough for the
 // mounting view's own requests, the ones between views a yield.
@@ -56,18 +60,16 @@ const warmCodeFace = async (): Promise<void> => {
     }
 };
 
-// ONE VIEW PER IDLE MOMENT, not the whole table in one go. Each view's chunk is evaluated when it lands, and right after
-// a reload the walk used to take the first idle moment and keep it: a dev server answered ~1,000 module requests for it
-// in the seconds the reader was starting to work, and production evaluated chunk after chunk on the same thread their
-// first presses ran on. Every view is still warmed, so a later navigation is as quick as before.
-// Chunks that are not views (a dialog's run, say) follow the views, one idle moment each like them.
-const walk = async ({ rail = () => [], sections = () => [], extra = [] }: WalkedChunks): Promise<void> => {
+// ONE VIEW PER IDLE MOMENT, not all of them in one go. Each view's chunk is evaluated when it lands, and right after a
+// reload the walk used to take the first idle moment and keep it: a dev server answered ~1,000 module requests for it in
+// the seconds the reader was starting to work, and production evaluated chunk after chunk on the same thread their first
+// presses ran on.
+const walk = async ({ near = () => [], extra = [] }: WalkedChunks): Promise<void> => {
     let fallbackMs = FIRST_FALLBACK_MS;
-    // Re-read on each step so nested asyncViews registered when a view evaluates (WorkspaceDesktop) join the walk too.
-    const nextLoader = (): ViewLoader | undefined => {
-        const mobile = useDevice().mobile.value;
-        return [...prefetchOrder(viewLoaders, rail(), mobile), ...(mobile ? [] : sections()), ...extra].find((loader) => !seen.has(loader.load));
-    };
+    // Re-read on each step, so an extension's view that has registered since, or a view another registers as it
+    // evaluates, joins the walk too.
+    const nextLoader = (): ViewLoader | undefined =>
+        (useDevice().mobile.value ? [...phoneOrder(viewLoaders), ...near(), ...extra] : near()).find((loader) => !seen.has(loader.load));
     for (let loader = nextLoader(); loader !== undefined; loader = nextLoader()) {
         seen.add(loader.load);
         await whenIdle(fallbackMs);

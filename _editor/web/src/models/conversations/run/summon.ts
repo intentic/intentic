@@ -41,7 +41,8 @@ export type Summons =
 const portable = (entry: RevealEntry): RevealEntry => (entry instanceof Conversation ? snapshotTab(entry) : entry);
 
 /** The wire form: live conversations become portable snapshots. */
-export const wireSummons = (summons: Summons): Summons => (summons.kind === `reveal` ? { ...summons, entries: summons.entries.map(portable) } : summons);
+export const wireSummons = (summons: Summons): Summons =>
+    summons.kind === `reveal` ? { ...summons, entries: summons.entries.map(portable) } : summons;
 
 const apply = (summons: Summons): void => {
     if (summons.kind === `run`) {
@@ -129,7 +130,13 @@ export const summonChat = (summons: Summons): void => {
 // window delivers words alone. `booking` holds the turn for a spent allowance's reopen (agentActions.ts openingBooking),
 // wherever it is sent from: booked, it waits in the queue drawn as scheduled, and nothing reaches the provider before.
 // `caret` is off for words nobody pressed anything to send (a request said out loud): the reader may be typing elsewhere.
-export const summonTurn = (conversation: Conversation, prompt: string, files?: readonly ChatAttachment[], booking?: TurnBooking, caret = true): void => {
+export const summonTurn = (
+    conversation: Conversation,
+    prompt: string,
+    files?: readonly ChatAttachment[],
+    booking?: TurnBooking,
+    caret = true,
+): void => {
     const here = drawsChat.value;
     summonChat({
         kind: `reveal`,
@@ -148,4 +155,4 @@ export const summonTurn = (conversation: Conversation, prompt: string, files?: r
 };
 
 // One summons reader per window; a hot-reloaded rerun would apply board clicks to a stale copy of the tab store.
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

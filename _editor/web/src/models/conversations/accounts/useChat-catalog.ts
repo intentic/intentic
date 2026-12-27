@@ -236,4 +236,4 @@ export const loadRunnableProviders = (): { readonly ready: Promise<void>; readon
 };
 
 // Singleton per window (hotReload.ts): a hot-reload re-run would mint a second set of in-flight catalog reads.
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

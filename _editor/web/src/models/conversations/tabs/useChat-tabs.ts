@@ -61,11 +61,7 @@ export const keepChat = (conversationId: string): void => {
 //   panel and left behind, still goes.
 const releaseChat = (conversationId: string): void => {
     const conversation = conversations.value.find((entry) => entry.conversationId === conversationId);
-    if (
-        conversation === undefined ||
-        conversation.unsent.value ||
-        (panes.value.length > 1 && panes.value.includes(conversationId))
-    ) {
+    if (conversation === undefined || conversation.unsent.value || (panes.value.length > 1 && panes.value.includes(conversationId))) {
         return;
     }
     conversation.peek.value = true;
@@ -107,7 +103,9 @@ export const takeClosed = (): StoredTab | undefined => {
 };
 
 /** Whether Reopen has anything to bring back. */
-export const hasClosed = computed(() => closedStack.value.some((tab) => !conversations.value.some((open) => open.conversationId === tab.conversationId)));
+export const hasClosed = computed(() =>
+    closedStack.value.some((tab) => !conversations.value.some((open) => open.conversationId === tab.conversationId)),
+);
 
 // Detaches a swept tab's turn (soft abort) on the way out, since a peek may be watching one; an untouched
 // draft has none. The cached transcript is kept, unlike a close's, since a look is often repeated.
@@ -498,9 +496,7 @@ export const closeRetired = (ids: ReadonlySet<string>): void => {
         conversations.value
             .filter(
                 (conversation) =>
-                    ids.has(conversation.conversationId) &&
-                    conversation.conversationId !== activeId.value &&
-                    !conversation.unsent.value,
+                    ids.has(conversation.conversationId) && conversation.conversationId !== activeId.value && !conversation.unsent.value,
             )
             .map((conversation) => conversation.conversationId),
     );
@@ -549,4 +545,4 @@ export const releaseLanded = (ids: ReadonlySet<string>, box: string | undefined)
 };
 
 // One store per window: a hot update re-running this module would mint a second one beside it.
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

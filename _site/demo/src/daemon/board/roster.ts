@@ -1,7 +1,7 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { fleetAttention, placesOf } from "@intentic/sandbox-contract/models/board/places";
-import { DEMO_USER } from "../../platform";
+import { DEMO_USER } from "../../world/account";
 import type { PresenceUser, SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import { refuse } from "@intentic/contract-serve";
 import { automationApprovals } from "../../fixture/automations";
@@ -35,14 +35,21 @@ const servedRoster = (): AgentSummary[] => {
     if (demoMode.id === `home`) {
         return home;
     }
-    const more = demoMode.id === `busy` ? [...busyFleet(STARTED_AT), ...busyFinished(STARTED_AT)] : demoMode.id === `vast` ? vastFleet(STARTED_AT) : [];
+    const more =
+        demoMode.id === `busy` ? [...busyFleet(STARTED_AT), ...busyFinished(STARTED_AT)] : demoMode.id === `vast` ? vastFleet(STARTED_AT) : [];
     const fleet = [...fleetRoster(STARTED_AT), ...more];
     const agents = deskEdition ? deskRoster(STARTED_AT) : fleet.filter((agent) => demoMode.agents?.includes(agent.id) ?? true);
     // The transcript specimen, the conversation no account can serve, the two a press would only send into the same wall
     // (fixture/specimen.ts) and the one another sandbox drives (fixture/specimens/contactTask.ts) ride along in a dev build only, and never into a screenshot, a sandbox's first day or the
     // landing page's hero: a shot taken off a dev server must match one taken off the build, and the site's dev server is
     // where the hero is judged, where four failed and asking cards read as a broken product.
-    const specimens = [specimenCard(STARTED_AT), accessWallCard(STARTED_AT), workspaceBrokenCard(STARTED_AT), repeatedFailureCard(STARTED_AT), contactTaskCard(STARTED_AT)];
+    const specimens = [
+        specimenCard(STARTED_AT),
+        accessWallCard(STARTED_AT),
+        workspaceBrokenCard(STARTED_AT),
+        repeatedFailureCard(STARTED_AT),
+        contactTaskCard(STARTED_AT),
+    ];
     const served = import.meta.env.DEV && !photographed && !freshEdition && demoMode.id !== `hero` ? [...agents, ...specimens] : agents;
     return [...home, ...(demoQuiet() ? served.map(quietCard) : served)];
 };
@@ -104,7 +111,14 @@ export const patchAgent = (id: string, patch: Partial<AgentSummary>): AgentSumma
 export const agentAnswer = (agent: AgentSummary | undefined): AgentSummary => withChat(agent ?? refuse(`No such agent.`, 404));
 
 // The two demo presence users; TEAMMATE alone tells the whole sharing story.
-export const OWNER: PresenceUser = { clientId: `demo-owner`, email: `ada@acme.dev`, name: `Ada Lovelace`, tier: `owner`, idle: false, view: `workspace` };
+export const OWNER: PresenceUser = {
+    clientId: `demo-owner`,
+    email: `ada@acme.dev`,
+    name: `Ada Lovelace`,
+    tier: `owner`,
+    idle: false,
+    view: `workspace`,
+};
 export const TEAMMATE: PresenceUser = {
     clientId: `demo-mate`,
     email: `grace@acme.dev`,
@@ -124,5 +138,8 @@ export const homeDoors = {
         lands: `itself` as const,
     }),
     attentionMine: () =>
-        fleetAttention(boardAgents().filter((agent) => agent.owner === undefined || agent.owner.email === DEMO_USER.email), []),
+        fleetAttention(
+            boardAgents().filter((agent) => agent.owner === undefined || agent.owner.email === DEMO_USER.email),
+            [],
+        ),
 };

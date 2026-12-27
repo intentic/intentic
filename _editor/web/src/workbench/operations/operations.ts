@@ -41,8 +41,9 @@ shareLedgerAcrossWindows(ledger, windowRole);
 ledger.keepRecords(sandboxRecordDoors);
 
 /** The run behind `key` on the sandbox on screen, running or ended and not yet put away. */
-export const operationAt = <T = unknown, F extends OperationFailure = NoticeModel, P = string>(key: AnyOperationKey<T, F, P>): Operation<T, F, P> | undefined =>
-    ledger.entries.get(placeOf(keyText(key)).address) as Operation<T, F, P> | undefined;
+export const operationAt = <T = unknown, F extends OperationFailure = NoticeModel, P = string>(
+    key: AnyOperationKey<T, F, P>,
+): Operation<T, F, P> | undefined => ledger.entries.get(placeOf(keyText(key)).address) as Operation<T, F, P> | undefined;
 
 /** Every run under `scope` on the sandbox on screen, oldest first. */
 export const operationsUnder = <T = unknown, F extends OperationFailure = NoticeModel, P = string>(scope: string): readonly Operation<T, F, P>[] => {
@@ -63,15 +64,28 @@ export type RunGoing = Pick<LedgerEntry, `key` | `what` | `sandboxId` | `started
 
 const sameGoing = (a: RunGoing, b: RunGoing | undefined): boolean =>
     b !== undefined &&
-    (a.key === b.key && a.what === b.what && a.sandboxId === b.sandboxId && a.startedAt === b.startedAt) &&
-    (a.hub === b.hub && a.machines === b.machines && a.endsInRestart === b.endsInRestart);
+    a.key === b.key &&
+    a.what === b.what &&
+    a.sandboxId === b.sandboxId &&
+    a.startedAt === b.startedAt &&
+    a.hub === b.hub &&
+    a.machines === b.machines &&
+    a.endsInRestart === b.endsInRestart;
 
 // The runs going, kept the same array while only their lines and progress move, so a build printing a hundred lines a
 // second redraws no rail.
 // this window's ledger read for its marks, over the ledger's own reactive map
 const going = computed<readonly RunGoing[]>((before) => {
     const now = [...ledger.entries.values()].filter((entry) => entry.state === `running`).toSorted((a, b) => a.order - b.order);
-    const facts = now.map(({ key, what, sandboxId, startedAt, hub, machines, endsInRestart }) => ({ key, what, sandboxId, startedAt, hub, machines, endsInRestart }));
+    const facts = now.map(({ key, what, sandboxId, startedAt, hub, machines, endsInRestart }) => ({
+        key,
+        what,
+        sandboxId,
+        startedAt,
+        hub,
+        machines,
+        endsInRestart,
+    }));
     return before !== undefined && before.length === facts.length && facts.every((each, at) => sameGoing(each, before[at])) ? before : facts;
 });
 
@@ -80,7 +94,8 @@ export const operationsGoing = (sandboxId?: string): readonly RunGoing[] =>
     sandboxId === undefined ? going.value : going.value.filter((run) => showsOn(run.sandboxId, sandboxId));
 
 /** Puts an ended run's outcome away, in every window. A running one stays: the work has not stopped because a notice was closed. */
-export const dismissOperation = <T, F extends OperationFailure, P>(key: AnyOperationKey<T, F, P>): void => ledger.dismiss(placeOf(keyText(key)).address);
+export const dismissOperation = <T, F extends OperationFailure, P>(key: AnyOperationKey<T, F, P>): void =>
+    ledger.dismiss(placeOf(keyText(key)).address);
 
 /**
  * Starts `options.task` under `key`, unless a run under that key is already going (here or in another window), in which
@@ -116,7 +131,11 @@ export interface HeldOperation {
  * building), which this window only watches. Refused where one goes under the key already, and then holds nothing. Its
  * holder says how it went, so it raises no receipt.
  */
-export const holdOperation = (key: AnyOperationKey<void>, options: Pick<RunOptions<void, NoticeModel>, `what` | keyof RunFacts>, context: StartContext = {}): HeldOperation => {
+export const holdOperation = (
+    key: AnyOperationKey<void>,
+    options: Pick<RunOptions<void, NoticeModel>, `what` | keyof RunFacts>,
+    context: StartContext = {},
+): HeldOperation => {
     const over = Promise.withResolvers<void>();
     let report: OperationReport | undefined;
     const task = (told: OperationReport): Promise<void> => {
@@ -145,7 +164,8 @@ interface Navigator {
     readonly currentRoute: { readonly value: { readonly fullPath: string } };
     readonly push: (to: string) => unknown;
 }
-const routerOf = (): Navigator | undefined => (getCurrentInstance()?.appContext.config.globalProperties as { $router?: Navigator } | undefined)?.$router;
+const routerOf = (): Navigator | undefined =>
+    (getCurrentInstance()?.appContext.config.globalProperties as { $router?: Navigator } | undefined)?.$router;
 
 export interface Operations<T, F extends OperationFailure, P = string> {
     /** The run under `<scope>/<sub>` (or the scope itself), running or ended. */
@@ -166,7 +186,9 @@ export interface Operations<T, F extends OperationFailure, P = string> {
  * container). Watching the scope for as long as the view is mounted is what makes an outcome ended in its absence
  * wait for it, and one read in its presence go with it.
  */
-export const useOperations = <T = void, F extends OperationFailure = NoticeModel, P = string>(scope: MaybeRefOrGetter<string>): Operations<T, F, P> => {
+export const useOperations = <T = void, F extends OperationFailure = NoticeModel, P = string>(
+    scope: MaybeRefOrGetter<string>,
+): Operations<T, F, P> => {
     const hub = hasInjectionContext() ? injectHubSection() : undefined;
     const router = routerOf();
     const keyOf = (sub: string | undefined): string => (sub === undefined ? toValue(scope) : `${toValue(scope)}/${sub}`);
@@ -242,7 +264,9 @@ export interface OperationView<T, F extends OperationFailure, P = string> {
 }
 
 /** A view's door to the one run behind `key`: `useAsyncAction`'s busy-and-notice, kept beyond the view. */
-export const useOperation = <T = void, F extends OperationFailure = NoticeModel, P = string>(key: MaybeRefOrGetter<AnyOperationKey<T, F, P>>): OperationView<T, F, P> => {
+export const useOperation = <T = void, F extends OperationFailure = NoticeModel, P = string>(
+    key: MaybeRefOrGetter<AnyOperationKey<T, F, P>>,
+): OperationView<T, F, P> => {
     const family = useOperations<T, F, P>(() => keyText(toValue(key)));
     const operation = computed(() => family.at());
     return {
@@ -271,4 +295,4 @@ export const forgetOperations = (): void => {
 export const keepOperationRecords = (doors: RecordDoors): void => ledger.keepRecords(doors);
 
 // One ledger per window: a hot update must not leave a second one talking to the other windows beside the first.
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

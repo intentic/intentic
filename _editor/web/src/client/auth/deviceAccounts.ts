@@ -157,4 +157,4 @@ export const useDeviceAccounts = () => ({
 });
 
 // One list per page, as useAuth keeps one user.
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

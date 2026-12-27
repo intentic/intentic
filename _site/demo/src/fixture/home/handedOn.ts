@@ -3,7 +3,7 @@ import { sandboxTaskPrompt } from "@intentic/sandbox-contract/events/arrivals/sa
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
-import { DEMO_USER } from "../../platform";
+import { DEMO_USER } from "../../world/account";
 import { HOME_SANDBOXES, type HomeSandbox, type RecordedSandbox } from "./sandboxes";
 
 // ONE REQUEST, WORKED ON IN TWO OTHER SANDBOXES: what the personal assistant handed to the shop and to research
@@ -34,7 +34,10 @@ const HANDED: Partial<Record<RecordedSandbox, Handed>> = {
         workers: { working: 3, started: 4 },
         card: { status: `running`, activity: { tool: `Bash`, target: `pnpm test web/src/i18n` }, subagents: { running: 3, total: 4 } },
         said: [
-            { role: `assistant`, text: `Three subagents are on it: one a page group, one on the order emails, one checking lengths in the checkout's narrow columns.` },
+            {
+                role: `assistant`,
+                text: `Three subagents are on it: one a page group, one on the order emails, one checking lengths in the checkout's narrow columns.`,
+            },
             { role: `assistant`, text: `The catalogue and the product pages read in French now, 214 texts. The checkout is next.` },
         ],
     },
@@ -45,8 +48,16 @@ const HANDED: Partial<Record<RecordedSandbox, Handed>> = {
         status: `blocked`,
         summary: `Two in France fit. A third in Belgium is cheaper: does it count?`,
         workers: { working: 0, started: 2 },
-        card: { status: `awaiting`, attention: { plan: false, question: true, permission: false, capability: false, credential: false, conflict: false } },
-        said: [{ role: `assistant`, text: `Two fit: **Lin de Caux** at €11.40 a metre and **Tissage du Nord** at €12.10. A third, in Belgium, is cheaper at €9.80. Does it count?` }],
+        card: {
+            status: `awaiting`,
+            attention: { plan: false, question: true, permission: false, capability: false, credential: false, conflict: false },
+        },
+        said: [
+            {
+                role: `assistant`,
+                text: `Two fit: **Lin de Caux** at €11.40 a metre and **Tissage du Nord** at €12.10. A third, in Belgium, is cheaper at €9.80. Does it count?`,
+            },
+        ],
     },
 };
 

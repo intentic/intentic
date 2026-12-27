@@ -179,7 +179,12 @@ const repointStranded = (target: AgentProvider, live: readonly OauthAccount[]): 
     }
     for (const conversation of conversations.value) {
         const pin = conversation.selection.account.value;
-        if (conversation.selection.provider.value === target && pin !== undefined && !live.some((entry) => entry.id === pin) && !hasRun(conversation)) {
+        if (
+            conversation.selection.provider.value === target &&
+            pin !== undefined &&
+            !live.some((entry) => entry.id === pin) &&
+            !hasRun(conversation)
+        ) {
             conversation.selection.apply({ kind: `set`, picks: { account: undefined } });
         }
     }
@@ -357,4 +362,4 @@ export const disconnect = async (id: string, target: AgentProvider = managedProv
 };
 
 // A singleton per window; a hot update re-running this module would mint a second account record.
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

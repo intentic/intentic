@@ -3,7 +3,7 @@ import type { LiveCall, LiveFrame, LiveSeat, LiveSeated, LiveSignal } from "@int
 import { browserCodecs } from "@intentic/web/call-link";
 import { createOwnMedia } from "@intentic/web/call-media";
 import { type CallSession, createCallSession, type SessionDeps } from "@intentic/web/call-session";
-import { DEMO_USER } from "../../platform";
+import { DEMO_USER } from "../../world/account";
 import { demoState } from "../../states";
 import { DEMO_DAEMON_ORIGIN } from "../../transport";
 import type { Doors } from "../doors";
@@ -75,7 +75,9 @@ const shown = (call: Held, seat?: string): LiveCall => ({
     by: call.by,
     startedAt: call.startedAt,
     seats: call.seats.map((each) => ({ ...each.row })),
-    ...(call.ring === undefined || (seat !== undefined && seat !== call.ring.seat) ? {} : { ring: { seat: call.ring.seat, signals: [...seatIn(call, call.ring.seat).signals], until: call.ring.until } }),
+    ...(call.ring === undefined || (seat !== undefined && seat !== call.ring.seat)
+        ? {}
+        : { ring: { seat: call.ring.seat, signals: [...seatIn(call, call.ring.seat).signals], until: call.ring.until } }),
 });
 const tell = (call: Held): void => {
     call.seats.forEach((seat) => seat.told.forEach((told) => told()));
@@ -94,14 +96,26 @@ const finish = (call: Held): void => {
         call.contact,
         call.host ? `out` : `in`,
         call.answeredAt !== undefined
-            ? { outcome: `answered`, video: call.video, seconds: Math.round((Date.now() - call.answeredAt) / 1_000), ...(people > 2 ? { people } : {}) }
-            : { outcome: call.host && theirs?.row.state === `declined` ? `declined` : `missed`, video: call.video, ...(call.host ? {} : { by: call.by }) },
+            ? {
+                  outcome: `answered`,
+                  video: call.video,
+                  seconds: Math.round((Date.now() - call.answeredAt) / 1_000),
+                  ...(people > 2 ? { people } : {}),
+              }
+            : {
+                  outcome: call.host && theirs?.row.state === `declined` ? `declined` : `missed`,
+                  video: call.video,
+                  ...(call.host ? {} : { by: call.by }),
+              },
     );
 };
 const settle = (call: Held): void => {
     const here = call.seats.filter((seat) => seat.row.state === `in`).length;
     const waits = call.ring !== undefined || call.seats.some((seat) => seat.row.state === `ringing`);
-    if (!call.over && (here === 0 || (here === 1 && !waits) || (call.ring === undefined && !call.seats.some((seat) => isHere(seat) && seat.row.state === `in`)))) {
+    if (
+        !call.over &&
+        (here === 0 || (here === 1 && !waits) || (call.ring === undefined && !call.seats.some((seat) => isHere(seat) && seat.row.state === `in`)))
+    ) {
         finish(call);
     } else {
         tell(call);
@@ -178,10 +192,16 @@ const farApi = (call: Held, name: string): Api => {
                 state.over = true;
                 wake();
             };
-            const stop = follow(call, at, after, (frame) => {
-                frames.push(frame);
-                wake();
-            }, done);
+            const stop = follow(
+                call,
+                at,
+                after,
+                (frame) => {
+                    frames.push(frame);
+                    wake();
+                },
+                done,
+            );
             signal.addEventListener(`abort`, done, { once: true });
             return (async function* (): AsyncGenerator<LiveFrame> {
                 while (!state.over || frames.length > 0) {
@@ -210,7 +230,14 @@ const farSession = async (call: Held, contact: string): Promise<CallSession> => 
     const cell: { session?: CallSession } = {};
     const { name, hue } = personOf(contact);
     const media = createOwnMedia(() => cell.session?.refresh(), farMedia(contactOf(SHOP, contact).fingerprint, hue));
-    const session = createCallSession({ api: farApi(call, name), media, codecs: await browserCodecs(), config: () => ({ iceServers: [] }), over: () => undefined, makePeer: farPeer });
+    const session = createCallSession({
+        api: farApi(call, name),
+        media,
+        codecs: await browserCodecs(),
+        config: () => ({ iceServers: [] }),
+        over: () => undefined,
+        makePeer: farPeer,
+    });
     cell.session = session;
     await media.openVoice();
     return session;
@@ -269,13 +296,25 @@ const hearTurns = (): void => {
 
 const callsHere = async (kind: `voice` | `video` | `group` | `screen`): Promise<void> => {
     const contact = kind === `voice` ? `ada-laptop` : `research`;
-    const call: Held = { id: crypto.randomUUID(), contact, host: false, video: kind !== `voice`, by: personOf(contact).name, startedAt: Date.now(), seats: [], over: false };
+    const call: Held = {
+        id: crypto.randomUUID(),
+        contact,
+        host: false,
+        video: kind !== `voice`,
+        by: personOf(contact).name,
+        startedAt: Date.now(),
+        seats: [],
+        over: false,
+    };
     calls.set(call.id, call);
     const caller = seat(call, { state: `ringing`, sandbox: contactOf(SHOP, contact).name, contact });
     const mine = seat(call, { state: `ringing`, sandbox: `acme-shop` });
     call.ring = { seat: mine.row.id, until: Date.now() + RING_MS };
     const others = kind === `group` || kind === `screen` ? [`support-desk`, ...(kind === `group` ? [`release-box`] : [])] : [];
-    for (const [from, at] of [[contact, caller], ...others.map((other): [string, Sat] => [other, seat(call, { state: `ringing`, sandbox: contactOf(SHOP, other).name, contact })])] as [string, Sat][]) {
+    for (const [from, at] of [
+        [contact, caller],
+        ...others.map((other): [string, Sat] => [other, seat(call, { state: `ringing`, sandbox: contactOf(SHOP, other).name, contact })]),
+    ] as [string, Sat][]) {
         const session = await farSession(call, from);
         at.session = session;
         if (call.video) {
@@ -313,7 +352,16 @@ export const liveCallsDoors = {
     ice: () => ({ iceServers: [], relay: false }),
     start: ({ ring, video }) => {
         const [first] = ring;
-        const call: Held = { id: crypto.randomUUID(), contact: first?.contact ?? ``, host: true, video, by: DEMO_USER.name, startedAt: Date.now(), seats: [], over: false };
+        const call: Held = {
+            id: crypto.randomUUID(),
+            contact: first?.contact ?? ``,
+            host: true,
+            video,
+            by: DEMO_USER.name,
+            startedAt: Date.now(),
+            seats: [],
+            over: false,
+        };
         calls.set(call.id, call);
         const mine = seat(call, { state: `in`, sandbox: `acme-shop`, name: DEMO_USER.name, mine: true });
         ring.forEach(({ contact, sdp }) => rung(call, contact, sdp, mine.row.id));
@@ -344,5 +392,14 @@ export const liveCallsDoors = {
         leave(callOf(id), at);
         return { ok: true as const };
     },
-    watch: ({ id, seat: at, after }) => new Frames<LiveFrame>((sink) => follow(callOf(id), at, after, (frame) => sink.emit(frame), () => sink.close())),
+    watch: ({ id, seat: at, after }) =>
+        new Frames<LiveFrame>((sink) =>
+            follow(
+                callOf(id),
+                at,
+                after,
+                (frame) => sink.emit(frame),
+                () => sink.close(),
+            ),
+        ),
 } satisfies Doors<`liveCalls`>;

@@ -70,7 +70,7 @@ const codeBehind = (router: Router, address: string): readonly ViewLoader[] => {
 };
 
 /** The code of every section the rail opens: the shell's own pages, then each view with a tile of its own; each chunk once. */
-export const railLoaders = (router: Router): readonly ViewLoader[] => {
+const railLoaders = (router: Router): readonly ViewLoader[] => {
     const loaders = [
         ...[page.workspace(), page.messages(), page.capabilities(), page.browsers(), page.sandboxSettings()].flatMap((link) =>
             codeBehind(router, here(link)),
@@ -81,6 +81,9 @@ export const railLoaders = (router: Router): readonly ViewLoader[] => {
     ];
     return [...new Map(loaders.map((loader) => [loader.load, loader])).values()];
 };
+
+/** The code one click away on a desktop: every section the rail opens, and the page a card of the board does. */
+export const nearLoaders = (router: Router): readonly ViewLoader[] => [...railLoaders(router), ...codeBehind(router, here(page.agent(`-`)))];
 
 const fetchNow = (loader: ViewLoader): Promise<unknown> =>
     // a warm that fails is the mount's to retry and to say (viewChunk.ts).

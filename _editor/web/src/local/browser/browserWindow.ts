@@ -1,6 +1,6 @@
 import { installDevStyles } from "virtual:intentic-dev-styles";
 import { installUi } from "@intentic/ui";
-import { installMotionRest, setDeveloperBuild } from "@intentic/ui/motion";
+import { installMotionRest } from "@intentic/ui/motion";
 import { createApp } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { installDesktopFullscreen } from "../../app/environments/desktop";
@@ -22,7 +22,6 @@ export const openBrowserWindow = async (host: LocalBrowserHost): Promise<void> =
     installDevStyles();
     installDocumentAppearance();
     installTextZoom();
-    setDeveloperBuild(import.meta.env.DEV);
     installDesktopFullscreen();
     await startAppI18n();
     const app = createApp(BrowserWindow, { host });

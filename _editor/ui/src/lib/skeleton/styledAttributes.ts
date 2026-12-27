@@ -105,7 +105,13 @@ const readOn = (reading: SheetReading, until: () => boolean): boolean => {
     return true;
 };
 
-const readings = (): SheetReading[] => [...document.styleSheets].map(readingOf).filter((reading) => reading !== undefined);
+// An installed extension's classes are in a sheet the app makes rather than one it was sent, and with them its own.
+const sheets = (): CSSStyleSheet[] => [...document.styleSheets, ...(`adoptedStyleSheets` in document ? document.adoptedStyleSheets : [])];
+
+const readings = (): SheetReading[] =>
+    sheets()
+        .map(readingOf)
+        .filter((reading) => reading !== undefined);
 
 // THE FIRST READING IS THOUSANDS OF RULES. In one go it was the longest thing a screen did after it was drawn (190-230ms
 // on a slow phone, on the first press that landed there), and outside the budget the walk after it keeps. So whoever can

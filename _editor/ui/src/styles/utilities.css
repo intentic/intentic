@@ -291,10 +291,9 @@
 /* LOADING PLACEHOLDER: a bar of the ink's own hue, with a soft band of light passing over it and a breath of rest
    before the next, so a skeleton reads as work under way rather than as a layout that forgot its words.
 
-   The band is SMIL inside the SVG a mask is drawn from, not a CSS Animation: Chrome DevTools rebuilds an open Styles
-   editor whenever a CSS animation starts or stops, and a skeleton starts on every request
-   (_tools/checks/reduced-motion.mjs). An SVG drawn as an image keeps its own timeline, one per image, so every bar on
-   the screen sweeps in step, and it costs a repaint of the bars alone: nothing is re-styled or laid out.
+   The band is SMIL inside the SVG a mask is drawn from, not a CSS Animation (_tools/checks/reduced-motion.mjs). An SVG
+   drawn as an image keeps its own timeline, one per image, so every bar on the screen sweeps in step whenever it was
+   drawn, and it costs a repaint of the bars alone: nothing is re-styled or laid out.
 
    The rest is a gap between sweeps, not a held value: each sweep is its own 1.296s interval, begun again 0.504s after
    the last ends and frozen off the bar in between, because while any SMIL animation in an image is active the browser
@@ -972,8 +971,7 @@
    already readable, so it is ambient, not an alert: no accent colour, nothing crossing the eye's periphery. Its
    companion is the dot of a resting pill (ChatQuickBar.vue), breathing on the same clock.
 
-   Drawn as SMIL inside a mask, like the skeleton's sheen and for the same reason: it starts on a request, and a CSS
-   animation starting there rebuilds an open DevTools Styles editor (_tools/checks/reduced-motion.mjs). Under reduced
+   Drawn as SMIL inside a mask, like the skeleton's sheen and for the same reason (_tools/checks/reduced-motion.mjs). Under reduced
    motion it breathes slower rather than standing still, since a still mark beside a slow request reads as a hung one. */
 @layer components {
     :root {

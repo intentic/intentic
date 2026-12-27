@@ -13,7 +13,8 @@ export interface DemoServer {
 /**
  * Starts `_site/demo`'s Vite directly rather than `pnpm dev`, which first fetches the listed extensions from GitHub:
  * the counts must not depend on the network. `--force` re-optimises dependencies so a stale pre-bundle cannot serve old
- * code.
+ * code. Module by module rather than bundled (vite.shared.ts, DEV_BUNDLED): coverage tells the app's code from its
+ * packages by each script's address, and the counts stay comparable with the nights before.
  */
 export const startDemo = async (repo: string): Promise<DemoServer> => {
     // 47145/47146 may be port-mirrors of the owner's servers, so the port is always one the OS just handed out.
@@ -22,7 +23,7 @@ export const startDemo = async (repo: string): Promise<DemoServer> => {
     const child = spawn(process.execPath, [join(demo, "node_modules", "vite", "bin", "vite.js"), "--port", String(port), "--strictPort", "--force"], {
         cwd: demo,
         stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+        env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", INTENTIC_DEV_UNBUNDLED: "1" },
     });
     let output = "";
     const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));

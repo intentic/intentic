@@ -17,6 +17,7 @@ import { readFailure } from "../client/sandbox/useDaemonRoutes";
 import { createExtensionApi, deactivateAllExtensions, deactivateExtension, type HostBindings } from "./apiImpl";
 import { builtinModules } from "./builtins";
 import { bundleLinkProblem } from "./bundleLinks";
+import { provideClasses } from "./classes/extensionClasses";
 import { type BundlePass, bundleModule, bundlePass, type Linked } from "./bundleCache";
 import { activeSandboxId } from "../app/storage/activeSandbox";
 import { codeRevisionOf } from "../features/extensions/codeRevision";
@@ -137,7 +138,12 @@ const importBundle = async (source: string): Promise<ExtensionModule> => {
 // against.
 const linkAndImport = async (source: string): Promise<Linked<ExtensionModule>> => {
     const unlinked = bundleLinkProblem(source);
-    return unlinked === undefined ? { module: await importBundle(source) } : { unlinked };
+    if (unlinked !== undefined) {
+        return { unlinked };
+    }
+    // The classes it draws with come before it draws: it carries none itself (classes/extensionClasses.ts).
+    const [module] = await Promise.all([importBundle(source), provideClasses(source)]);
+    return { module };
 };
 
 const loadOne = async (summary: ExtensionSummary, host: HostBindings, startedIn: number, bundles: BundlePass): Promise<ExtensionHostStatus> => {

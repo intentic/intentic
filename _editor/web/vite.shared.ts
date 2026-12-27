@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -8,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { repoRoot } from "@intentic/constants/node";
 import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
-import { defaultClientConditions, type Plugin, type ResolvedConfig, searchForWorkspaceRoot } from "vite";
+import { defaultClientConditions, type Plugin, type ResolvedConfig, searchForWorkspaceRoot, type ViteDevServer } from "vite";
 // Vite loads this config before applying source aliases, so bring in the helper directly from source.
 import { errnoCode } from "../../_tools/base/src/errors.ts";
 import { shikiLangDeps } from "../../_tools/code-read/src/langs.ts";
@@ -132,7 +133,9 @@ const devStyleSource = async (
     // Drops identical style rewrites Tailwind re-pushes on every save (lib/styleStability.ts).
     // By file, as the imports above: this module has no folder of its own, so a bare name would resolve from the app
     // serving it, and the demo names no @intentic/ui.
-    statements.push(`import { stabilizeStyleWrites } from ${JSON.stringify(join(repoRoot(import.meta.url), `_editor/ui/src/lib/styleStability.ts`))};`);
+    statements.push(
+        `import { stabilizeStyleWrites } from ${JSON.stringify(join(repoRoot(import.meta.url), `_editor/ui/src/lib/styleStability.ts`))};`,
+    );
     statements.push(`export const installDevStyles = () => stabilizeStyleWrites("style[data-vite-dev-id]");`);
     return statements.join(`\n`);
 };
@@ -213,9 +216,15 @@ const compactDevJson = (): Plugin => ({
     },
 });
 
+// THE DEV SERVER BUNDLES (2026-12-27). Module by module, a page asked it for 5,000 scripts with a source map inside each, 63M
+// characters the browser held and an open DevTools read through; bundled it asks for some 25, and a view's code when the
+// view is opened. INTENTIC_DEV_UNBUNDLED=1 serves module by module again, for a doubt about which of the two is at fault.
+const DEV_BUNDLED = process.env[`INTENTIC_DEV_UNBUNDLED`] !== `1`;
+
 export const MONACO_WORKER = `monaco-editor-core/esm/vs/editor/editor.worker.start.js`;
 
-// SHARED OPTIMIZER CACHE (2026-10-27). Vite keeps its pre-bundled dependencies in `<root>/node_modules/.vite` by
+// SHARED OPTIMIZER CACHE (2026-10-27). Only for a server that does not bundle: one that does pre-bundles nothing, and writes
+// nothing here. Vite keeps its pre-bundled dependencies in `<root>/node_modules/.vite` by
 // default, and in a sandbox every conversation's node_modules is an overlay of its own over the main tree's: each one
 // started from the main tree's stale copy, optimized monaco, mermaid and shiki again, and kept a 57-67 MB copy (118
 // overlays held 7.9 GB on 2026-10-26). The cache now lives outside the tree, in a directory named by what its contents
@@ -274,7 +283,14 @@ const cacheKey = (inputs: CacheInputs, lockfile = installedLockfile(repoRoot(imp
     for (const file of inputs.files) {
         hash.update(file).update(`\0`).update(readFileSync(file, `utf8`)).update(`\0`);
     }
-    hash.update(JSON.stringify({ include: inputs.optimizeDeps.include, alias: inputs.resolve.alias, conditions: inputs.resolve.conditions, locked: locked() }));
+    hash.update(
+        JSON.stringify({
+            include: inputs.optimizeDeps.include,
+            alias: inputs.resolve.alias,
+            conditions: inputs.resolve.conditions,
+            locked: locked(),
+        }),
+    );
     return hash.digest(`hex`).slice(0, 16);
 };
 
@@ -360,7 +376,7 @@ const pruneUnused = (cacheDir: string): void => {
 };
 
 /**
- * SERVE ONLY: the shared cache's housekeeping. A cold key (no `deps/_metadata.json` yet) is primed by one server at a
+ * SERVE ONLY, WHERE THE SERVER DOES NOT BUNDLE: the shared cache's housekeeping. A cold key (no `deps/_metadata.json` yet) is primed by one server at a
  * time: the first takes `<key>/priming` and lets go once its first commit lands (or it stops); a second waits for that,
  * at most PRIMING_STALE_MS, and then starts on the primed cache.
  */
@@ -376,7 +392,8 @@ const sharedCacheKeeper = (cacheDir: string): Plugin => {
     };
     return {
         name: `intentic-shared-cache`,
-        apply: `serve`,
+        // Bundling, no server ever fills a key, and the second to start would wait out the first one's lock.
+        apply: (_config, { command }) => command === `serve` && !DEV_BUNDLED,
         config: async () => {
             mkdirSync(cacheDir, { recursive: true });
             const keyDir = resolve(cacheDir, `..`, `..`);
@@ -434,8 +451,39 @@ export const sharedCacheConfig = (name: string, inputs: CacheInputs, appRoot: st
     };
 };
 
+// SERVE ONLY, AND ONLY WHERE THE SERVER BUNDLES: an edit to a component reaches the page as it does module by module. The
+// Vue plugin hears of one through Vite's hot-update hook, which bundled dev never calls. Without it a `<style>` edit
+// changed nothing on the page (the block is a module of its own, and nothing said it came from that file), and a template
+// edit started the component over instead of drawing it again with its state. So the plugin is told here, as Vite would.
+const vueEdits = (sfc: Plugin): Plugin => {
+    let server: ViteDevServer | undefined;
+    const told = sfc.handleHotUpdate;
+    const tell = typeof told === `object` ? told.handler : told;
+    return {
+        name: `intentic-vue-edits`,
+        apply: (_config, { command }) => command === `serve` && DEV_BUNDLED,
+        configureServer(started) {
+            server = started;
+        },
+        async watchChange(file) {
+            if (server !== undefined && file.endsWith(`.vue`) && existsSync(file)) {
+                await tell?.call(this as never, { file, server, modules: [], timestamp: Date.now(), read: async () => readFile(file, `utf8`) });
+            }
+        },
+        transform: {
+            filter: { id: /\.vue\?vue&type=style&/ },
+            handler(_code, id) {
+                this.addWatchFile(id.slice(0, id.indexOf(`?`)));
+            },
+        },
+    };
+};
+
+const sfc = vue();
+
 export const shared = {
-    plugins: [appearance(), vue(), tailwindcss(), fileSelectors(), stableDevStyles(), devSource(), compactDevJson()],
+    experimental: { bundledDev: DEV_BUNDLED },
+    plugins: [appearance(), sfc, vueEdits(sfc), tailwindcss(), fileSelectors(), stableDevStyles(), devSource(), compactDevJson()],
     // Every JSON import as one `JSON.parse` of a string, not an object literal with a named export per top-level key.
     // The app's English catalog is 0.75 MB: as 26 named exports it was a 3.25 MB module in dev (the literal plus an
     // inline sourcemap of it) on every reload, and an object literal is slower to parse than JSON in production too.

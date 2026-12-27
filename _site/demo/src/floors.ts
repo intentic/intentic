@@ -3,7 +3,7 @@ import { MANAGE_RIGHTS, memberAccess } from "@intentic/sandbox-contract/schemas/
 import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
 import { demoAiAccounts, demoHomeOnly, demoManages, demoTier } from "./mode";
 import { accessRequestOf } from "./fixture/access";
-import { DEMO_USER } from "./platform";
+import { DEMO_USER } from "./world/account";
 import type { DemoHandler } from "./transport";
 
 // THE TIER THE DEMO IS READ AS (`?as=`), HELD TO THE SAME FLOORS THE DAEMON HOLDS IT TO: the bearer middleware's own
@@ -18,8 +18,16 @@ export const demoSelf = (): MemberSelf => {
     if (demoTier === `owner`) {
         return { tier: `owner`, agents: `run`, edit: `all`, manages: [...MANAGE_RIGHTS] };
     }
-    const access = memberAccess({ tier: demoTier, agents: demoHomeOnly ? `home` : undefined, manages: demoTier === `maintainer` ? undefined : demoManages });
-    const self: MemberSelf = { tier: demoTier, agents: access.agents, edit: access.edit === `all` || access.edit === `none` ? access.edit : [...access.edit] };
+    const access = memberAccess({
+        tier: demoTier,
+        agents: demoHomeOnly ? `home` : undefined,
+        manages: demoTier === `maintainer` ? undefined : demoManages,
+    });
+    const self: MemberSelf = {
+        tier: demoTier,
+        agents: access.agents,
+        edit: access.edit === `all` || access.edit === `none` ? access.edit : [...access.edit],
+    };
     const manages = demoTier === `maintainer` ? MANAGE_RIGHTS : (access.manages ?? []);
     if (manages.length > 0) {
         self.manages = [...manages];

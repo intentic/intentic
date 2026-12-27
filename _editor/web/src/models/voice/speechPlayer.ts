@@ -392,4 +392,4 @@ export const useSpeechPlayer = (): SpeechPlayer => (shared ??= createSpeechPlaye
 
 // One voice per window: a hot update that re-ran this module would mint a second player beside one still speaking, which
 // the wake listener (deaf while the page speaks) no longer sees (hotReload.ts).
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

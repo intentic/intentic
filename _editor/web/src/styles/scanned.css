@@ -1,0 +1,12 @@
+/* What Tailwind reads for class names, said once for both sheets that need the same answer: the app's own (styles.css) and
+   the one an installed extension's classes come from (extension-host/classes/extensionClasses.css). */
+
+/* The UI kit, which lives outside this app's tree. */
+@source "../../../ui/src/**/*.{ts,html,vue}";
+
+/* The app's own source. */
+@source "../**/*.{ts,html,vue}";
+@source "../../index.html";
+
+/* The extensions kept in this repository, most of them compiled into the app. */
+@source "../../../../_extensions/*/src/**/*.{ts,vue}";

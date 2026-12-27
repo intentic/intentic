@@ -30,16 +30,7 @@ import { orRefusal, SandboxHttpError } from "../../../client/sandbox/sandboxHttp
 import { type ProcedureOutput, sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import type { SignInTab } from "./signInTab";
 import { keepWatchers } from "./signInWatchers";
-import {
-    accountArrival,
-    failSignIn,
-    landSignIn,
-    markTrip,
-    resetTrip,
-    type SignInArrival,
-    signInFailure,
-    translatorArrival,
-} from "./signInOutcome";
+import { accountArrival, failSignIn, landSignIn, markTrip, resetTrip, type SignInArrival, signInFailure, translatorArrival } from "./signInOutcome";
 
 // The outcome records live beside this store (signInOutcome.ts); every surface reads them through useChat as before.
 export { dismissSignInFailure, signInFailure, signInLanded } from "./signInOutcome";
@@ -586,4 +577,4 @@ export const completeConnect = async (pasted: string): Promise<boolean> => {
 
 // Singleton per window: a hot update re-running this module would mint a second sign-in flow beside the one
 // still in use.
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

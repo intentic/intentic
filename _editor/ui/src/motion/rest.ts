@@ -7,8 +7,8 @@
 //
 // So the window rests: once it is hidden, once it has been out of focus and untouched for UNWATCHED_MS, or once it has
 // been untouched for IDLE_MS even in focus, every endless animation holds the frame it is on, and the first input (or
-// focus, or the window coming back) lets them go on from there. A still glyph beside a live turn reads as a hung one
-// (loops.ts), which is why a focused window waits a full minute and a pointer merely passing over an unfocused one wakes
+// focus, or the window coming back) lets them go on from there. A still glyph beside a live turn reads as a hung one,
+// which is why a focused window waits a full minute and a pointer merely passing over an unfocused one wakes
 // it: anybody looking is likely to move something. Finite animations are left alone, since an arrival frozen on its
 // first frame would hide what arrived.
 //
@@ -20,8 +20,7 @@
 // Scroll- and view-driven animations are not loops on the clock and draw only when scrolled, so they are never touched.
 //
 // SMIL is not in `document.getAnimations()`. The SMIL drawn as CSS images (the skeleton's sheen and the freshness edge in
-// utilities.css) is swapped for a still image by its own stylesheet under REST_ATTRIBUTE; the developer build's SMIL
-// glyphs (useCompositedLoops) go on turning.
+// utilities.css) is swapped for a still image by its own stylesheet under REST_ATTRIBUTE.
 
 export const REST_ATTRIBUTE = `data-motion-rest`;
 export const LOOP_ATTRIBUTE = `data-motion-loop`;

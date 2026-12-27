@@ -4,7 +4,7 @@ import { homeConversationId, isHomeConversationId } from "@intentic/sandbox-cont
 import { refuse } from "@intentic/contract-serve";
 import type { HomeSandbox } from "../../fixture/home/sandboxes";
 import { transcriptFor } from "../../fixture/transcripts";
-import { DEMO_USER } from "../../platform";
+import { DEMO_USER } from "../../world/account";
 import { refuseWhileRunning } from "./review";
 import { patchAgent, roster } from "./roster";
 
@@ -67,7 +67,10 @@ export const placeLine = ({ id, text }: SandboxHandlerInput<`agents`, `place`>, 
 
 // Refused as the daemon refuses: mid-turn (409), a message with no saved state (404), and a position that no longer holds
 // the message named (412).
-export const rewindRecord = ({ conversationId, index, messageId }: SandboxHandlerInput<`agent`, `rewind`>, sandbox: HomeSandbox): SandboxHandlerOutput<`agent`, `rewind`> => {
+export const rewindRecord = (
+    { conversationId, index, messageId }: SandboxHandlerInput<`agent`, `rewind`>,
+    sandbox: HomeSandbox,
+): SandboxHandlerOutput<`agent`, `rewind`> => {
     refuseWhileRunning(conversationId);
     const current = editedTranscript(conversationId, sandbox).messages;
     const at = current[index];
@@ -131,7 +134,10 @@ const findTool = (tools: readonly TranscriptTool[], toolId: string): TranscriptT
 
 // One delegation's own calls, read off the record; empty when the record no longer holds that call. The record's calls
 // are typed loosely on the way out (the schema is self-referential), so they are read back through it.
-export const toolChildren = ({ id, toolId }: SandboxHandlerInput<`agents`, `toolChildren`>, sandbox: HomeSandbox): SandboxHandlerOutput<`agents`, `toolChildren`> => {
+export const toolChildren = (
+    { id, toolId }: SandboxHandlerInput<`agents`, `toolChildren`>,
+    sandbox: HomeSandbox,
+): SandboxHandlerOutput<`agents`, `toolChildren`> => {
     const calls = TranscriptToolSchema.array().safeParse(editedTranscript(id, sandbox).messages.flatMap((row) => row.tools ?? []));
     return { children: findTool(calls.data ?? [], toolId)?.children ?? [] };
 };

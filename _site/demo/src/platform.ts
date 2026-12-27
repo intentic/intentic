@@ -21,9 +21,6 @@ import { DEMO_USER } from "./world/account";
 // renamed, deleted or restored here stays that way until the page reloads. A procedure not
 // answered here is a 404 and a console line.
 
-// The account and its first sandbox, for the modules that read them as the platform's (main.ts, floors.ts, the roster).
-export { DEMO_SANDBOX, DEMO_SANDBOXES, DEMO_USER } from "./world/account";
-
 const SESSION = {
     session: { id: `demo-session`, userId: DEMO_USER.id, expiresAt: new Date(Date.now() + 30 * 24 * 3_600_000).toISOString() },
     user: DEMO_USER,

@@ -14,7 +14,7 @@ import {
     type S2sListingPlatforms,
 } from "@intentic/sandbox-contract/schemas/s2s-listing";
 import { refuse } from "@intentic/contract-serve";
-import { DEMO_USER } from "../../platform";
+import { DEMO_USER } from "../../world/account";
 import { rowAt } from "../../world/sandboxRegistry";
 import { fingerprintOf, identityDocument } from "./s2sIdentity";
 

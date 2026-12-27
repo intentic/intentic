@@ -50,6 +50,9 @@ export const ACTIVE_SANDBOX_KEY = accountKey(`intentic.activeSandboxId`);
 // The sandboxes this browser last reached over loopback, by row id (client/endpoint/onThisComputer.ts).
 export const ON_THIS_COMPUTER_KEY = accountKey(`intentic.onThisComputer`);
 
+// Which classes each extension bundle last run here names (extension-host/classes/extensionClasses.ts).
+export const EXTENSION_CLASSES_KEY = accountKey(`intentic.extensionClasses`);
+
 // The chat's tabs, per sandbox (models/conversations/tabs/tabSnapshot.ts).
 export const chatTabsKey = sandboxKeys(`intentic.chatTabs.`);
 // The last prompts sent, per sandbox (features/chat/drafts/inputHistory.ts).

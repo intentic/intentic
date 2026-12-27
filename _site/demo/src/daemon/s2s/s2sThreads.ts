@@ -13,7 +13,7 @@ import type {
     S2sTyping,
 } from "@intentic/sandbox-contract/schemas/s2s";
 import { refuse } from "@intentic/contract-serve";
-import { DEMO_USER } from "../../platform";
+import { DEMO_USER } from "../../world/account";
 import { DEMO_DAEMON_ORIGIN } from "../../transport";
 import { pushDomains } from "../machine/machineKit";
 import { holdBytes } from "../workspace/bytes";
@@ -61,9 +61,27 @@ interface Held {
     messages: S2sThreadMessage[];
 }
 
-const message = (thread: string, contact: string, direction: `in` | `out`, ago: number, text: string, more: Partial<S2sThreadMessage> = {}): S2sThreadMessage => {
+const message = (
+    thread: string,
+    contact: string,
+    direction: `in` | `out`,
+    ago: number,
+    text: string,
+    more: Partial<S2sThreadMessage> = {},
+): S2sThreadMessage => {
     const at = Date.now() - ago;
-    const made: S2sThreadMessage = { id: envelopeId(at), thread, contact, direction, kind: `message`, text, attachments: [], sentAt: at, read: true, ...more };
+    const made: S2sThreadMessage = {
+        id: envelopeId(at),
+        thread,
+        contact,
+        direction,
+        kind: `message`,
+        text,
+        attachments: [],
+        sentAt: at,
+        read: true,
+        ...more,
+    };
     if (direction === `in`) {
         made.receivedAt = at + 1_500;
     } else if (made.delivery === undefined) {
@@ -77,7 +95,13 @@ const files = (...names: string[]) => names.map((name) => ({ name, size: sizeOf(
 const researchVouch = (): S2sAttestation => ({
     v: 1,
     type: `sandbox-vouch`,
-    issuer: { sandbox: `research7f2`, address: `research-7f2.intentic.app`, fingerprint: fingerprintOf(`research-desk`), keys: keysOf(`research-desk`), name: `research-desk` },
+    issuer: {
+        sandbox: `research7f2`,
+        address: `research-7f2.intentic.app`,
+        fingerprint: fingerprintOf(`research-desk`),
+        keys: keysOf(`research-desk`),
+        name: `research-desk`,
+    },
     subject: { sandbox: `acmeshop`, address: SHOP.hostname, fingerprint: fingerprintOf(`acme-shop#1`) },
     claims: { kind: `organisation`, organisation: `Acme Shop`, verifiedBy: `employment`, country: `PL` },
     issuedAt: Date.now() - 2 * DAY,
@@ -92,10 +116,17 @@ const seed = (): Held[] => [
     {
         summary: { id: `t-churn`, contact: `research`, contactName: `research-desk`, scope: { kind: `sandbox` }, subject: `October churn` },
         messages: [
-            message(`t-churn`, `research`, `in`, 2 * DAY + 3 * HOUR, "Here is the churn breakdown you asked for. Starter is steady; Pro jumped, which I did not expect.\n\n![October cohorts](cohorts.png)", {
-                attachments: files(`churn-october.csv`, `cohorts.png`),
-                reactions: { ours: { emojis: [`🙏`], at: Date.now() - 2 * DAY, delivery: { state: `sent`, attempts: 1 } } },
-            }),
+            message(
+                `t-churn`,
+                `research`,
+                `in`,
+                2 * DAY + 3 * HOUR,
+                "Here is the churn breakdown you asked for. Starter is steady; Pro jumped, which I did not expect.\n\n![October cohorts](cohorts.png)",
+                {
+                    attachments: files(`churn-october.csv`, `cohorts.png`),
+                    reactions: { ours: { emojis: [`🙏`], at: Date.now() - 2 * DAY, delivery: { state: `sent`, attempts: 1 } } },
+                },
+            ),
             message(`t-churn`, `research`, `out`, 2 * DAY + HOUR, `Thanks. Can you split it by plan tier against September?`, {
                 id: CHURN_ASK,
                 by: { kind: `person`, email: DEMO_USER.email },
@@ -115,48 +146,89 @@ const seed = (): Held[] => [
                 ].join(`\n\n`),
                 { attachments: files(`churn-by-tier.csv`, `churn-dashboard.html`), read: false, replyTo: CHURN_ASK },
             ),
-            message(`t-churn`, `research`, `out`, 11 * MINUTE, `Could you also send the raw cancellation events for Pro, so we can line them up with the pricing change?`, {
-                delivery: { state: `queued`, attempts: 3, reason: `research-desk is asleep: its machine did not answer` },
-                // Asked by the agent working on the pricing change, through `messages send` with its turn proof.
-                by: { kind: `conversation`, id: FEATURED_AGENT_ID },
-            }),
+            message(
+                `t-churn`,
+                `research`,
+                `out`,
+                11 * MINUTE,
+                `Could you also send the raw cancellation events for Pro, so we can line them up with the pricing change?`,
+                {
+                    delivery: { state: `queued`, attempts: 3, reason: `research-desk is asleep: its machine did not answer` },
+                    // Asked by the agent working on the pricing change, through `messages send` with its turn proof.
+                    by: { kind: `conversation`, id: FEATURED_AGENT_ID },
+                },
+            ),
         ],
     },
     {
         summary: { id: `t-logos`, contact: `ada-laptop`, contactName: `ada-laptop`, scope: { kind: `person`, person: DEMO_USER.email } },
         messages: [
-            message(`t-logos`, `ada-laptop`, `in`, 20 * HOUR, `The logo files from my laptop, light and dark. Use them for the new checkout header.`, {
-                attachments: files(`logo.svg`, `logo-dark.svg`),
-                as: DEMO_USER.email,
-            }),
+            message(
+                `t-logos`,
+                `ada-laptop`,
+                `in`,
+                20 * HOUR,
+                `The logo files from my laptop, light and dark. Use them for the new checkout header.`,
+                {
+                    attachments: files(`logo.svg`, `logo-dark.svg`),
+                    as: DEMO_USER.email,
+                },
+            ),
             message(`t-logos`, `ada-laptop`, `out`, 19 * HOUR, `Got them, thank you!`, {
                 by: { kind: `person`, email: DEMO_USER.email },
                 readAt: Date.now() - 18 * HOUR,
                 reactions: { theirs: { emojis: [`❤️`], at: Date.now() - 18 * HOUR } },
             }),
-            message(`t-logos`, `ada-laptop`, `out`, 19 * HOUR - MINUTE, `Can you record the whole flow once the header is in? I want to see the steps change.`, {
-                by: { kind: `person`, email: DEMO_USER.email },
-                readAt: Date.now() - 18 * HOUR,
-                edited: { at: Date.now() - 19 * HOUR + 3 * MINUTE, delivery: { state: `sent`, attempts: 1 } },
-            }),
-            // Everything a message can carry at once, as an agent hands work over: pictures, a recording, data, notes, a document.
-            message(`t-logos`, `ada-laptop`, `in`, 74 * MINUTE, `The header is in. A still, the flow recorded end to end, and the tokens it is drawn from; my notes say what is still open.`, {
-                attachments: files(`checkout-header.png`, `checkout-walkthrough.webm`, `header-tokens.json`, `header-notes.md`, `handover.docx`),
-                as: DEMO_USER.email,
-                reactions: {
-                    ours: { emojis: [`🎉`, `👀`], at: Date.now() - 70 * MINUTE, delivery: { state: `sent`, attempts: 1 } },
-                    theirs: { emojis: [`🎉`], at: Date.now() - 69 * MINUTE },
+            message(
+                `t-logos`,
+                `ada-laptop`,
+                `out`,
+                19 * HOUR - MINUTE,
+                `Can you record the whole flow once the header is in? I want to see the steps change.`,
+                {
+                    by: { kind: `person`, email: DEMO_USER.email },
+                    readAt: Date.now() - 18 * HOUR,
+                    edited: { at: Date.now() - 19 * HOUR + 3 * MINUTE, delivery: { state: `sent`, attempts: 1 } },
                 },
+            ),
+            // Everything a message can carry at once, as an agent hands work over: pictures, a recording, data, notes, a document.
+            message(
+                `t-logos`,
+                `ada-laptop`,
+                `in`,
+                74 * MINUTE,
+                `The header is in. A still, the flow recorded end to end, and the tokens it is drawn from; my notes say what is still open.`,
+                {
+                    attachments: files(`checkout-header.png`, `checkout-walkthrough.webm`, `header-tokens.json`, `header-notes.md`, `handover.docx`),
+                    as: DEMO_USER.email,
+                    reactions: {
+                        ours: { emojis: [`🎉`, `👀`], at: Date.now() - 70 * MINUTE, delivery: { state: `sent`, attempts: 1 } },
+                        theirs: { emojis: [`🎉`], at: Date.now() - 69 * MINUTE },
+                    },
+                },
+            ),
+            message(`t-logos`, `ada-laptop`, `in`, 98 * MINUTE, `Missed video call`, {
+                kind: `call`,
+                call: { outcome: `missed`, video: true, by: `Ada Lin` },
             }),
-            message(`t-logos`, `ada-laptop`, `in`, 98 * MINUTE, `Missed video call`, { kind: `call`, call: { outcome: `missed`, video: true, by: `Ada Lin` } }),
-            message(`t-logos`, `ada-laptop`, `out`, 95 * MINUTE, `Voice call, 12 min`, { kind: `call`, call: { outcome: `answered`, video: false, seconds: 734 } }),
+            message(`t-logos`, `ada-laptop`, `out`, 95 * MINUTE, `Voice call, 12 min`, {
+                kind: `call`,
+                call: { outcome: `answered`, video: false, seconds: 734 },
+            }),
             message(`t-logos`, `ada-laptop`, `in`, 73 * MINUTE, `Tell me if the total should stay past payment.`, { as: DEMO_USER.email }),
         ],
     },
     {
         summary: { id: `t-report`, contact: `research`, contactName: `research-desk`, scope: { kind: `sandbox` }, subject: `Checkout latency` },
         messages: [
-            message(`t-report`, `research`, `in`, 3 * DAY, "p95 of `POST /api/cart` rose from 380 ms to 2.4 s after Tuesday's deploy; the slow part is the tax lookup.", { kind: `report` }),
+            message(
+                `t-report`,
+                `research`,
+                `in`,
+                3 * DAY,
+                "p95 of `POST /api/cart` rose from 380 ms to 2.4 s after Tuesday's deploy; the slow part is the tax lookup.",
+                { kind: `report` },
+            ),
         ],
     },
     {
@@ -166,7 +238,11 @@ const seed = (): Held[] => [
                 kind: `attestation.request`,
                 claims: { kind: `organisation`, organisation: `Acme Shop` },
             }),
-            message(`t-vouch`, `research`, `in`, 2 * DAY, `Gladly: we know you from the study and your payroll.`, { kind: `attestation.issued`, attestation: researchVouch(), read: false }),
+            message(`t-vouch`, `research`, `in`, 2 * DAY, `Gladly: we know you from the study and your payroll.`, {
+                kind: `attestation.issued`,
+                attestation: researchVouch(),
+                read: false,
+            }),
             message(`t-vouch`, `research`, `in`, 2 * DAY - 5 * MINUTE, `And would you vouch for us in return? We are the research team at Acme.`, {
                 kind: `attestation.request`,
                 claims: { kind: `organisation`, organisation: `Acme Research`, verifiedBy: `in-person` },
@@ -175,9 +251,17 @@ const seed = (): Held[] => [
         ],
     },
     {
-        summary: { id: `t-invoices`, contact: `billing`, contactName: `billing-partners`, scope: { kind: `sandbox` }, subject: `Invoices for October` },
+        summary: {
+            id: `t-invoices`,
+            contact: `billing`,
+            contactName: `billing-partners`,
+            scope: { kind: `sandbox` },
+            subject: `Invoices for October`,
+        },
         messages: [
-            message(`t-invoices`, `billing`, `in`, 6 * DAY, `October's invoice summary is attached. Two refunds are still open on our side.`, { attachments: files(`invoices-october.pdf`) }),
+            message(`t-invoices`, `billing`, `in`, 6 * DAY, `October's invoice summary is attached. Two refunds are still open on our side.`, {
+                attachments: files(`invoices-october.pdf`),
+            }),
             message(`t-invoices`, `billing`, `out`, 4 * DAY, `Got it. Which two? We show only one refund pending here.`, {
                 delivery: { state: `undelivered`, attempts: 1, reason: `Its key changed with no proof; held until a person trusts the new key.` },
             }),
@@ -186,14 +270,22 @@ const seed = (): Held[] => [
 ];
 
 const threads = new Map<string, Held>(
-    seed().map((held) => [held.summary.id, { ...held, messages: held.messages.map((each) => (each.id === CHURN_ASK ? each : { ...each, id: seededId() })) }]),
+    seed().map((held) => [
+        held.summary.id,
+        { ...held, messages: held.messages.map((each) => (each.id === CHURN_ASK ? each : { ...each, id: seededId() })) },
+    ]),
 );
 
 const summaryOf = ({ summary, messages }: Held): S2sThreadSummary => {
     const last = messages.at(-1);
     return {
         ...summary,
-        last: { at: last?.receivedAt ?? last?.sentAt ?? 0, direction: last?.direction ?? `in`, preview: (last?.text ?? ``).replace(/\s+/gu, ` `).slice(0, 200), ...(last?.call === undefined ? {} : { call: last.call }) },
+        last: {
+            at: last?.receivedAt ?? last?.sentAt ?? 0,
+            direction: last?.direction ?? `in`,
+            preview: (last?.text ?? ``).replace(/\s+/gu, ` `).slice(0, 200),
+            ...(last?.call === undefined ? {} : { call: last.call }),
+        },
         unread: messages.filter((each) => each.direction === `in` && !each.read).length,
         messages: messages.length,
         undelivered: messages.filter((each) => each.delivery?.state === `undelivered`).length,
@@ -205,8 +297,17 @@ export const fileCall = (contactId: string, direction: `in` | `out`, log: LiveLo
     const contact = contactOf(SHOP, contactId);
     const thread = `t-${crypto.randomUUID().slice(0, 8)}`;
     const fresh: Held = { summary: { id: thread, contact: contact.id, contactName: contact.name, scope: contact.scope }, messages: [] };
-    const held = [...threads.values()].filter((each) => each.summary.contact === contact.id).toSorted((a, b) => summaryOf(b).last.at - summaryOf(a).last.at)[0] ?? fresh;
-    held.messages.push(message(held.summary.id, contact.id, direction, (log.seconds ?? 0) * 1_000, `Call`, { kind: `call`, call: log, read: log.outcome !== `missed` }));
+    const held =
+        [...threads.values()]
+            .filter((each) => each.summary.contact === contact.id)
+            .toSorted((a, b) => summaryOf(b).last.at - summaryOf(a).last.at)[0] ?? fresh;
+    held.messages.push(
+        message(held.summary.id, contact.id, direction, (log.seconds ?? 0) * 1_000, `Call`, {
+            kind: `call`,
+            call: log,
+            read: log.outcome !== `missed`,
+        }),
+    );
     threads.set(held.summary.id, held);
     pushDomains(`messages`);
 };
@@ -262,7 +363,12 @@ const answerFrom = (held: Held, asked: S2sThreadMessage): void => {
     setTimeout(() => writes(AWAKE, true), 1_200);
     setTimeout(() => {
         writes(AWAKE, false);
-        held.messages.push(message(asked.thread, AWAKE, `in`, 0, `Got it. I'm on it, and will say here when there is something to see.`, { as: DEMO_USER.email, read: false }));
+        held.messages.push(
+            message(asked.thread, AWAKE, `in`, 0, `Got it. I'm on it, and will say here when there is something to see.`, {
+                as: DEMO_USER.email,
+                read: false,
+            }),
+        );
         changeMessage(asked.id, (each) => ({ ...each, reactions: { ...each.reactions, theirs: { emojis: [`👍`], at: Date.now() } } }));
     }, 6_000);
 };
@@ -275,11 +381,18 @@ const CHANGE_AFTER_MS = 800;
 export const react = (id: string, { emoji, on }: S2sReact): S2sThreadMessage => {
     const at = Date.now();
     setTimeout(() => {
-        changeMessage(id, (held) => (held.reactions?.ours?.at === at ? { ...held, reactions: { ...held.reactions, ours: { ...held.reactions.ours, delivery: DELIVERED } } } : held));
+        changeMessage(id, (held) =>
+            held.reactions?.ours?.at === at
+                ? { ...held, reactions: { ...held.reactions, ours: { ...held.reactions.ours, delivery: DELIVERED } } }
+                : held,
+        );
     }, CHANGE_AFTER_MS);
     return changeMessage(id, (held) => {
         const others = (held.reactions?.ours?.emojis ?? []).filter((each) => each !== emoji);
-        return { ...held, reactions: { ...held.reactions, ours: { emojis: on ? [...others, emoji] : others, at, delivery: { state: `queued`, attempts: 0 } } } };
+        return {
+            ...held,
+            reactions: { ...held.reactions, ours: { emojis: on ? [...others, emoji] : others, at, delivery: { state: `queued`, attempts: 0 } } },
+        };
     });
 };
 
@@ -292,7 +405,9 @@ export const edit = (id: string, text: string): S2sThreadMessage => {
     setTimeout(() => {
         changeMessage(id, (held) => (held.edited?.at === at ? { ...held, edited: { at, delivery: DELIVERED } } : held));
     }, CHANGE_AFTER_MS);
-    return changeMessage(id, (held) => (held.delivery?.state === `queued` ? { ...held, text } : { ...held, text, edited: { at, delivery: { state: `queued`, attempts: 0 } } }));
+    return changeMessage(id, (held) =>
+        held.delivery?.state === `queued` ? { ...held, text } : { ...held, text, edited: { at, delivery: { state: `queued`, attempts: 0 } } },
+    );
 };
 
 // Filed in the outbox and answered at once; taken by the far side a few seconds later, as an awake contact would.
@@ -335,7 +450,10 @@ export const sendAttestation = (contactId: string, sent: Pick<S2sThreadMessage, 
     if (contact.state !== `accepted` || contact.scope.kind !== `sandbox`) {
         return { state: `refused` as const, reason: `${contact.name} is not an accepted sandbox contact.` };
     }
-    const answered = replyTo === undefined ? undefined : [...threads.values()].find((held) => held.summary.contact === contact.id && held.messages.some((each) => each.id === replyTo));
+    const answered =
+        replyTo === undefined
+            ? undefined
+            : [...threads.values()].find((held) => held.summary.contact === contact.id && held.messages.some((each) => each.id === replyTo));
     const thread = answered?.summary.id ?? `t-${crypto.randomUUID().slice(0, 8)}`;
     const held: Held = answered ?? { summary: { id: thread, contact: contact.id, contactName: contact.name, scope: contact.scope }, messages: [] };
     const made = message(thread, contact.id, `out`, 0, sent.text, { ...sent, delivery: { state: `queued`, attempts: 0 } });

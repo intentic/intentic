@@ -10,9 +10,8 @@ import { openInWorkspace, openWorkspaceRef } from "../models/workspace/files/ope
 import { openBrowsersBeside } from "../workbench/browsers/browsersSurface";
 import { parseTabKey } from "../workbench/browsers/browsersPaths";
 import { revealSideView } from "../workbench/side/sideViews";
-import { railLoaders } from "./prefetch/doorWarmth";
+import { nearLoaders } from "./prefetch/doorWarmth";
 import { prefetchViewsAtIdle } from "./prefetch/prefetch";
-import { sectionLoaders } from "../workbench/hub/lazySection";
 import { warmOfflineCopy } from "../workbench/offline/appWorker";
 import { useChat } from "../models/conversations/run/useChat";
 import { mobileChatPath } from "../lib/routes/phoneScreens";
@@ -85,11 +84,11 @@ const loadAddSandbox = async (): Promise<void> => {
     await (addsOnHome() ? loadNewSandboxHost() : loadAddSandboxDialog());
 };
 setAddSandboxWarmer(loadAddSandbox);
-// Pulls every view's chunk, then the add's, in the background once the shell is up (idempotent); see shell/prefetch/prefetch.ts.
+// Pulls the code of what is one click away in the background once the shell is up (idempotent); see shell/prefetch/prefetch.ts.
 // Also asks the service worker at idle to cache this build's hub sections and remaining views on disk without
 // evaluating them on the main thread, so a platform outage doesn't leave unvisited settings views unable to load.
 const router = useRouter();
-const walkViews = (): void => prefetchViewsAtIdle({ rail: () => railLoaders(router), sections: sectionLoaders, extra: [{ load: loadAddSandbox }] });
+const walkViews = (): void => prefetchViewsAtIdle({ near: () => nearLoaders(router), extra: [{ load: loadAddSandbox }] });
 onMounted(() => {
     walkViews();
     warmOfflineCopy();

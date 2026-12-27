@@ -1,12 +1,18 @@
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type AgentAccess, memberAccess } from "@intentic/sandbox-contract/schemas/members";
 import type { S2sGrants } from "@intentic/sandbox-contract/schemas/s2s";
-import { REACH_DEVICE_GRANTS, type ReachDevice, reachHostOf, type ReachLinkTerms, type SandboxReach } from "@intentic/sandbox-contract/schemas/sandbox-reach";
+import {
+    REACH_DEVICE_GRANTS,
+    type ReachDevice,
+    reachHostOf,
+    type ReachLinkTerms,
+    type SandboxReach,
+} from "@intentic/sandbox-contract/schemas/sandbox-reach";
 import { grants } from "../../fixture/access";
 import { demoDevices } from "../../fixture/devices";
 import { demoCapabilities } from "../../fixture/sandbox";
 import { demoTier } from "../../mode";
-import { DEMO_USER } from "../../platform";
+import { DEMO_USER } from "../../world/account";
 import { DEMO_DAEMON_ORIGIN } from "../../transport";
 import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 import { demoRoles } from "../extensions/roles";
@@ -33,7 +39,9 @@ const othersFor = (card: string): number | undefined => {
     if (!managesPeople) {
         return undefined;
     }
-    const people = othersHere().filter((grant) => RUNS.has(memberAccess(grant).agents) && (grant.credentials === undefined || grant.credentials.capabilities.includes(card)));
+    const people = othersHere().filter(
+        (grant) => RUNS.has(memberAccess(grant).agents) && (grant.credentials === undefined || grant.credentials.capabilities.includes(card)),
+    );
     return people.length + ownerBesides;
 };
 
@@ -72,13 +80,20 @@ const deviceOf = (card: CapabilitySummary, now: number): ReachDevice | undefined
     };
 };
 
-const roleName = (id: string | undefined): string | undefined => (id === undefined ? undefined : (demoRoles.find((role) => role.id === id)?.label ?? id));
+const roleName = (id: string | undefined): string | undefined =>
+    id === undefined ? undefined : (demoRoles.find((role) => role.id === id)?.label ?? id);
 
 // What a contact's grants let a sandbox do beyond words, as the daemon reads them; undefined when that is nothing.
 const termsOf = (grants: S2sGrants | undefined): ReachLinkTerms | undefined =>
     grants === undefined || (grants.task === undefined && !grants.records && !grants.operate)
         ? undefined
-        : { tasks: grants.task !== undefined, records: grants.records, operate: grants.operate, approve: grants.task?.approve ?? false, role: roleName(grants.task?.actsAs) };
+        : {
+              tasks: grants.task !== undefined,
+              records: grants.records,
+              operate: grants.operate,
+              approve: grants.task?.approve ?? false,
+              role: roleName(grants.task?.actsAs),
+          };
 
 // The sandboxes the shop's agents hand work to and those that hand it work: its accepted contacts, a person's own route
 // aside. Only a turn acting for a maintainer reaches one.
@@ -88,7 +103,9 @@ const contactTies = (at: URL): Pick<SandboxReach, `linksOut` | `linksIn`> => {
     return {
         linksOut: held.flatMap(({ id, name, address, theirGrants }) => {
             const terms = termsOf(theirGrants);
-            return terms === undefined ? [] : [{ card: id, name, host: address, answer: `answering`, terms, yours: owner, others: managesPeople ? ownerBesides : undefined }];
+            return terms === undefined
+                ? []
+                : [{ card: id, name, host: address, answer: `answering`, terms, yours: owner, others: managesPeople ? ownerBesides : undefined }];
         }),
         linksIn: owner
             ? held.flatMap(({ id, name, address, grants, lastSeenAt }) => {
@@ -104,7 +121,14 @@ const serverOf = (card: CapabilitySummary): SandboxReach[`servers`][number] | un
     const host = card.kind === `ssh` ? textOf(card.config, `host`) : undefined;
     return host === undefined
         ? undefined
-        : { card: card.id, host: host.toLowerCase(), user: textOf(card.config, `user`), admin: false, yours: yours(card.id), others: othersFor(card.id) };
+        : {
+              card: card.id,
+              host: host.toLowerCase(),
+              user: textOf(card.config, `user`),
+              admin: false,
+              yours: yours(card.id),
+              others: othersFor(card.id),
+          };
 };
 
 const shopReach = (at: URL): SandboxReach => {

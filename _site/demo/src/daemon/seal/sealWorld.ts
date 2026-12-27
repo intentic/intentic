@@ -3,7 +3,7 @@ import type { Seal, SealHouse, SealMode, SealOpen, SealPerson, SealVia, SealView
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { API_MAIN_FIXER_ID, CONFLICT_AGENT_ID, HELD_AGENT_ID, LATENCY_AGENT_ID, REVIEW_AGENT_ID, WEB_MAIN_FIXER_ID } from "../../fixture/fleet";
 import { demoMode, demoTier } from "../../mode";
-import { DEMO_SANDBOX, DEMO_USER } from "../../platform";
+import { DEMO_SANDBOX, DEMO_USER } from "../../world/account";
 import { demoState } from "../../states";
 
 // PRIVATE CONVERSATIONS AS THE DEMO'S DAEMON KEEPS THEM (sandbox-contract schemas/seal.ts; the daemon's auth/seal-scope.ts):
@@ -55,17 +55,68 @@ const seeded = (now: number): [string, Seal][] => [
             asks: [{ ...MAX, at: now - 12 * 60_000 }],
             opens: [
                 opening(
-                    { ...MAX, at: now - 3 * HOUR, until: now + 21 * HOUR, reason: `The support dashboard is down for every customer and this chat holds the only notes on the card that broke it.`, approvedBy: { ...GRACE, at: now - 3 * HOUR + 4 * 60_000 } },
+                    {
+                        ...MAX,
+                        at: now - 3 * HOUR,
+                        until: now + 21 * HOUR,
+                        reason: `The support dashboard is down for every customer and this chat holds the only notes on the card that broke it.`,
+                        approvedBy: { ...GRACE, at: now - 3 * HOUR + 4 * 60_000 },
+                    },
                     `open-held-1`,
                 ),
-                opening({ ...MAX, at: now - 2 * DAY, until: now - DAY, reason: `Checking whether this touched the billing export before the audit.`, refusedBy: { ...GRACE, at: now - 2 * DAY + 600_000 } }, `open-held-0`),
+                opening(
+                    {
+                        ...MAX,
+                        at: now - 2 * DAY,
+                        until: now - DAY,
+                        reason: `Checking whether this touched the billing export before the audit.`,
+                        refusedBy: { ...GRACE, at: now - 2 * DAY + 600_000 },
+                    },
+                    `open-held-0`,
+                ),
             ],
         },
     ],
     // Grace's conversation that Ada asked to open without asking, waiting on a second person with Full access.
-    [API_MAIN_FIXER_ID, { since: now - DAY, readers: [GRACE], opens: [opening({ ...ADA, at: now - 25 * 60_000, until: now + DAY, reason: `The API main line is red and Grace is on a plane; I need to see what the fix agent already tried.`, pending: true }, `open-api-1`)] }],
+    [
+        API_MAIN_FIXER_ID,
+        {
+            since: now - DAY,
+            readers: [GRACE],
+            opens: [
+                opening(
+                    {
+                        ...ADA,
+                        at: now - 25 * 60_000,
+                        until: now + DAY,
+                        reason: `The API main line is red and Grace is on a plane; I need to see what the fix agent already tried.`,
+                        pending: true,
+                    },
+                    `open-api-1`,
+                ),
+            ],
+        },
+    ],
     // Grace's refused land, which Max asked to open without asking: Ada is someone who could be the second person.
-    [CONFLICT_AGENT_ID, { since: now - DAY, readers: [GRACE], opens: [opening({ ...MAX, at: now - 50 * 60_000, until: now + DAY, reason: `This conflicts with the auth release going out tonight and I need to see which side of it is right.`, pending: true }, `open-auth-1`)] }],
+    [
+        CONFLICT_AGENT_ID,
+        {
+            since: now - DAY,
+            readers: [GRACE],
+            opens: [
+                opening(
+                    {
+                        ...MAX,
+                        at: now - 50 * 60_000,
+                        until: now + DAY,
+                        reason: `This conflicts with the auth release going out tonight and I need to see which side of it is right.`,
+                        pending: true,
+                    },
+                    `open-auth-1`,
+                ),
+            ],
+        },
+    ],
     // Grace's latency investigation, which she showed Ada for a day: Ada reads it, read-only.
     [LATENCY_AGENT_ID, { since: now - 6 * HOUR, readers: [GRACE], grants: [{ ...ADA, until: now + 20 * HOUR, by: GRACE.email }] }],
 ];
@@ -106,8 +157,30 @@ const pendingOf = (seal: Seal): SealOpen | undefined => seal.opens?.find((open) 
 
 // The fields a sealed card keeps (the daemon's SEALED_KEEPS): everything else is its words, or describes them.
 const SEALED_KEEPS = [
-    `id`, `status`, `provider`, `harness`, `runner`, `updatedAt`, `answeredAt`, `startedAt`, `archivedAt`, `branch`, `branches`, `base`, `owner`,
-    `startedBy`, `areas`, `home`, `fresh`, `forkedFrom`, `autoLand`, `landRequested`, `diff`, `landedPresence`, `conflictCauses`, `awaitingWake`,
+    `id`,
+    `status`,
+    `provider`,
+    `harness`,
+    `runner`,
+    `updatedAt`,
+    `answeredAt`,
+    `startedAt`,
+    `archivedAt`,
+    `branch`,
+    `branches`,
+    `base`,
+    `owner`,
+    `startedBy`,
+    `areas`,
+    `home`,
+    `fresh`,
+    `forkedFrom`,
+    `autoLand`,
+    `landRequested`,
+    `diff`,
+    `landedPresence`,
+    `conflictCauses`,
+    `awaitingWake`,
     `landsWithNextTurn`,
 ] as const satisfies readonly (keyof AgentSummary)[];
 
@@ -129,8 +202,25 @@ const sealedCard = (agent: AgentSummary, seal: Seal): AgentSummary => {
         view.canApprove = true;
     }
     const kept = Object.fromEntries(SEALED_KEEPS.filter((field) => agent[field] !== undefined).map((field) => [field, agent[field]]));
-    const attention = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: agent.attention.conflict, need: false };
-    return { ...kept, id: agent.id, status: agent.status, provider: agent.provider, harness: agent.harness, updatedAt: agent.updatedAt, attention, seal: view };
+    const attention = {
+        plan: false,
+        question: false,
+        permission: false,
+        capability: false,
+        credential: false,
+        conflict: agent.attention.conflict,
+        need: false,
+    };
+    return {
+        ...kept,
+        id: agent.id,
+        status: agent.status,
+        provider: agent.provider,
+        harness: agent.harness,
+        updatedAt: agent.updatedAt,
+        attention,
+        seal: view,
+    };
 };
 
 /** One summary as Ada is shown it: as it is, with the whole seal and how she reads it, or cut to a sealed card. */

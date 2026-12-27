@@ -38,7 +38,10 @@ const StoredDraftSchema: z.ZodType<HeldDraft> = z.object({
     private: z.boolean().optional().catch(undefined),
     since: z.number(),
     editedAt: z.number(),
-    synced: z.object({ revision: z.number(), text: z.string(), paths: z.array(z.string()) }).optional().catch(undefined),
+    synced: z
+        .object({ revision: z.number(), text: z.string(), paths: z.array(z.string()) })
+        .optional()
+        .catch(undefined),
     pending: z.boolean(),
     box: z.string().optional().catch(undefined),
 });
@@ -71,7 +74,9 @@ const read = (sandbox: string | undefined): Map<string, HeldDraft> => {
     if (sandbox === undefined) {
         return new Map();
     }
-    const stored = (storedJson(composerDraftsKey(sandbox), StoredDraftsSchema)?.drafts ?? []).flatMap((entry) => StoredDraftSchema.safeParse(entry).data ?? []);
+    const stored = (storedJson(composerDraftsKey(sandbox), StoredDraftsSchema)?.drafts ?? []).flatMap(
+        (entry) => StoredDraftSchema.safeParse(entry).data ?? [],
+    );
     const drafts = new Map(stored.map((draft) => [draft.conversationId, draft] as const));
     const legacy = storedValue(closedDraftsKey(sandbox));
     if (legacy !== undefined) {
@@ -200,7 +205,10 @@ export interface DraftFacts {
 // computed compares the string it produced.
 const factsKey = computed(() =>
     JSON.stringify(
-        heldDrafts.value.map((draft): [string, DraftFacts] => [draft.conversationId, { since: draft.since, serves: draft.serves, freshOf: draft.freshOf, box: draft.box }]),
+        heldDrafts.value.map((draft): [string, DraftFacts] => [
+            draft.conversationId,
+            { since: draft.since, serves: draft.serves, freshOf: draft.freshOf, box: draft.box },
+        ]),
     ),
 );
 
@@ -327,7 +335,8 @@ const caughtUp = (asked: Counted, generation: number | undefined, own: boolean):
 };
 
 // Whether this window writes the draft now: it edited it last, or nobody is writing it any more.
-const writesHere = (draft: HeldDraft, now: number): boolean => editedHere.value.has(draft.conversationId) || now - draft.editedAt >= ORPHANED_AFTER_MS;
+const writesHere = (draft: HeldDraft, now: number): boolean =>
+    editedHere.value.has(draft.conversationId) || now - draft.editedAt >= ORPHANED_AFTER_MS;
 
 const writeSoon = (conversationId: string, after = WRITE_AFTER_MS): void => {
     if (!sandboxKeepsDrafts.value) {
@@ -503,7 +512,11 @@ const unchanged = (draft: HeldDraft, words: DraftWords, box: string | undefined)
  * Empty words clear it. `since` starts a draft at an instant of its own (one carried over from before); `box` names the
  * sandbox a conversation outside the one in view lives in.
  */
-export const writeDraft = (conversationId: string, words: DraftWords, options: { readonly since?: number | undefined; readonly box?: string | undefined } = {}): void => {
+export const writeDraft = (
+    conversationId: string,
+    words: DraftWords,
+    options: { readonly since?: number | undefined; readonly box?: string | undefined } = {},
+): void => {
     const current = held.value.drafts.get(conversationId);
     if (current === undefined ? !holdsWords(words) : unchanged(current, words, options.box)) {
         return;
@@ -534,4 +547,4 @@ export const discardDraft = (conversationId: string): void => {
 };
 
 // Guards against a hot update re-running this module into an orphaned instance.
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

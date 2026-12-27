@@ -11,9 +11,6 @@
 /* THE HOUSE METALS — cast bronze, the cartouche frame kit and the ember glows, as `--house-*` properties on `:root`. */
 @import "../../../_shared/entry-css/house.css";
 
-/* The class surface this app PROMISES to extension bundles — see the note where the extension `@source` used to be, below. */
-@import "../../../_editor/ui/src/styles/opt-in/extension-surface.css";
-
 /* Rendered markdown, then the conversation column that is its biggest consumer. */
 @import "../../../_editor/ui/src/styles/opt-in/prose.css";
 /* The WRITING half of the same picture, and it loads on the same terms and for the same reason. */
@@ -33,14 +30,11 @@
 /* THE ENTRY SKIN — the site's metals, ground, frame kit and two button plaques, worn by /login, /setup and the launcher window. */
 @import "../../../_shared/entry-css/entry.css";
 
-/* Tailwind scans the UI kit explicitly because it lives outside this app's tree. */
-@source "../../../_editor/ui/src/**/*.{ts,html,vue}";
-
-/* This stylesheet explicitly names the app's own source for Tailwind scanning. */
-@source "./**/*.{ts,html,vue}";
-@source "../index.html";
-
-/* Extensions are not scanned; their allowed classes come from extension-surface.css. */
+/* What Tailwind reads for class names: the kit, this app and the extensions built into it. The classes promised to an
+   extension that is installed instead (extension-surface.css) are thousands no screen here uses, and each was a rule the
+   browser held and DevTools walked for every element it inspected: they come with the extension that uses them
+   (extension-host/classes/extensionClasses.ts). */
+@import "./styles/scanned.css";
 
 /* THE SANDBOX'S NAMEPLATE (the overview's head, SandboxOverview.vue) is the one plate of another material, in every look:
    run to the card's edges, lit along its top, its grain seen only up close, so it reads as a name on a door rather than

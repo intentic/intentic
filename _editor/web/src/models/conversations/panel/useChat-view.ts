@@ -200,7 +200,8 @@ const waitingView = (conversation: ComputedRef<Conversation>, cardOf: CardOf | u
 // taking back (its words are already in the composer), and why it is held if it is. `queued` is all of it; `waiting` what no booking holds back, which `queuePaused` holds (a Stop, a refusal; `scheduled`
 // only from a sandbox that books the whole queue); `bookedGroups` the messages booked for later, each group on its own
 // time (bookings.ts).
-const shownQueue = ({ queue, turn }: Conversation) => withoutMessage(withoutMessage(queue.value, turn.back.takingBack.value), turn.moves.carrying.value);
+const shownQueue = ({ queue, turn }: Conversation) =>
+    withoutMessage(withoutMessage(queue.value, turn.back.takingBack.value), turn.moves.carrying.value);
 const queueReadings = (conversation: ComputedRef<Conversation>) => ({
     queued: computed<readonly QueuedMessage[]>(() => shownQueue(conversation.value)?.items ?? []),
     waiting: computed(() => unbookedOf(shownQueue(conversation.value))),
@@ -214,7 +215,11 @@ const queueReadings = (conversation: ComputedRef<Conversation>) => ({
 // replaces it once made. In a sandbox it is not persisted to defaults: mode belongs to the conversation, not the next one.
 // With an agent on this computer itself, whether it asks is the conversation's own mark (computerPosture.ts), which a pick
 // moves at once, a running turn's included, and which the next new chat starts on.
-const modeOf = (conversation: ComputedRef<Conversation>, cardOf: CardOf | undefined, markCard: MarkCard | undefined): WritableComputedRef<PermissionMode> => {
+const modeOf = (
+    conversation: ComputedRef<Conversation>,
+    cardOf: CardOf | undefined,
+    markCard: MarkCard | undefined,
+): WritableComputedRef<PermissionMode> => {
     // A chat not sent yet has a card drawn from its composer alone, which carries no mark: nothing is on record.
     const card = computed(() => {
         const drawn = cardOf?.(conversation.value.conversationId);
@@ -437,4 +442,4 @@ export const usePaneView = (): ConversationView => {
 };
 
 // Singleton per window: a hot-reloaded rerun would mint a second injection key beside the one still in use.
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

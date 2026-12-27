@@ -1,8 +1,16 @@
 // In production every lazy view's CSS is extracted into the initial stylesheet; this virtual module gives dev the same
 // stable style set before the app mounts.
 import { installDevStyles } from "virtual:intentic-dev-styles";
-import { armAgentControls, installChunkRecovery, installUi, isStaleChunkError, loadChunk, provideAgentRunFace, recoverStaleChunk } from "@intentic/ui";
-import { installMotionRest, setDeveloperBuild } from "@intentic/ui/motion";
+import {
+    armAgentControls,
+    installChunkRecovery,
+    installUi,
+    isStaleChunkError,
+    loadChunk,
+    provideAgentRunFace,
+    recoverStaleChunk,
+} from "@intentic/ui";
+import { installMotionRest } from "@intentic/ui/motion";
 import { highlightInWorker } from "@intentic/ui/markdown";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import { computed, createApp, defineAsyncComponent, watch } from "vue";
@@ -53,6 +61,7 @@ import { installTextZoom } from "./workbench/window/textZoom";
 import "./features/sandbox/switching/sandboxScope";
 import "./models/sandbox/sandboxScreen";
 import "./extension-host/hostModules";
+import { readExtensionClassesEarly } from "./extension-host/classes/extensionClasses";
 import { coreViews } from "./core-views/coreViews";
 import { provideBuiltinViews } from "./workbench/views/registry";
 import { provideHubSources } from "./workbench/hub/useHubSearch";
@@ -131,10 +140,6 @@ if (returning) {
 installDocumentAppearance();
 // Ctrl+Plus, Ctrl+Minus, Ctrl+0 and Ctrl+wheel step the text size in the desktop app's windows; a tab keeps its browser's zoom.
 installTextZoom();
-
-// Spinners and the thinking mark turn on the compositor everywhere but a developer's build under a desktop pointer,
-// which keeps SMIL so an open DevTools Styles editor is not rebuilt with every request (useCompositedLoops).
-setDeveloperBuild(import.meta.env.DEV);
 
 // Code blocks in chat and documents are coloured in a worker, off the thread a reader's taps land on (code.ts).
 highlightInWorker();
@@ -236,6 +241,8 @@ markBoot(`i18n`);
 installSkeletonPersistence();
 if (returning) {
     readImprintsEarly();
+    // A page an extension draws is remembered in that extension's classes, and its bundle comes long after.
+    readExtensionClassesEarly();
 }
 
 // Minimal app-wide wiring: router, PrimeVue, vue-query; server state in useQuery, client state in composables.

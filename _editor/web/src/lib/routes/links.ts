@@ -263,4 +263,4 @@ export const linkOf = (address: string): PageLink | undefined => {
 
 // The list useSandbox handed in is held here once per window: a re-run copy holds none, and writes every address by
 // the whole id (hotReload.ts).
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

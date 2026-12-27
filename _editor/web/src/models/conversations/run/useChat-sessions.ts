@@ -8,7 +8,13 @@ import { useDevice } from "@intentic/ui";
 import { watch } from "vue";
 import { reloadOnHotUpdate } from "../../../app/hotReload";
 import { whenIdle } from "../../../lib/whenIdle";
-import { agentTranscript, type AgentTranscript, freshAgentTranscript, type TranscriptPagePrompt, transcriptSince } from "../transcript/agentTranscript";
+import {
+    agentTranscript,
+    type AgentTranscript,
+    freshAgentTranscript,
+    type TranscriptPagePrompt,
+    transcriptSince,
+} from "../transcript/agentTranscript";
 import type { RecordCursor } from "../transcript/transcriptState";
 import { storedOutbox, storeOutbox } from "../session/sendOutbox";
 import type { Conversation } from "../session/conversation";
@@ -95,7 +101,11 @@ const askFresh = new WeakSet<Conversation>();
 // conversation and returns undefined so the caller retries; `gone` passes through. Only the tab's newest pass (`current`)
 // may say it failed: a read a retry replaced while it hung would otherwise mark a transcript the newer one already
 // painted as unreadable, and nothing would clear it.
-const fetchAgentTranscript = async (conversation: Conversation, current: () => boolean, cursor: RecordCursor | undefined): Promise<AgentTranscript | undefined> => {
+const fetchAgentTranscript = async (
+    conversation: Conversation,
+    current: () => boolean,
+    cursor: RecordCursor | undefined,
+): Promise<AgentTranscript | undefined> => {
     const fresh = askFresh.has(conversation);
     askFresh.delete(conversation);
     const { conversationId } = conversation;
@@ -269,7 +279,10 @@ const replayStoredSession = async (conversation: Conversation, current: () => bo
         if (answer.kind === `page`) {
             transcript = answer.transcript;
             restored = transcript.messages;
-            page = transcript.prompt === undefined ? { from: transcript.from, more: transcript.more } : { from: transcript.from, more: transcript.more, prompt: transcript.prompt };
+            page =
+                transcript.prompt === undefined
+                    ? { from: transcript.from, more: transcript.more }
+                    : { from: transcript.from, more: transcript.more, prompt: transcript.prompt };
         }
     }
     // Not an else: a tab that lost its agent may still have an SDK session readable in that separate store.
@@ -628,4 +641,4 @@ export const attachStarted = (ids: ReadonlySet<string>): void => {
 
 // Singleton per window: a hot update re-running this module would mint a second hydration ledger beside the
 // one still in use.
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

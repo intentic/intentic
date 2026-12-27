@@ -186,4 +186,4 @@ export function useChat() {
 }
 
 // Singleton per window: a hot update re-running this module would hand the panel a second, empty tab store.
-reloadOnHotUpdate(import.meta.url, import.meta.hot);
+reloadOnHotUpdate(import.meta.hot);

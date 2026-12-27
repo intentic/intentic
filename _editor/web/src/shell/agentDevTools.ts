@@ -63,14 +63,12 @@ const buildTool: WebMcpTool = {
         `Which checkout this page's dev server serves and which Intentic conversation started it. The editor mirrors the ` +
         `owner's own dev servers onto ports 47145 and 47146 inside the sandbox, so a page there can be the owner's code ` +
         `rather than your worktree: compare startedBy with your conversation id ($INTENTIC_TURN_OWNER) and branch with ` +
-        `yours before believing what the page shows. bundle "prebundled" means the code came from the dev server's ` +
-        `optimizer cache, which a reload can serve from before your latest edits.`,
+        `yours before believing what the page shows.`,
     inputSchema: NO_INPUT,
     annotations: { readOnlyHint: true },
     execute: async () => ({
         ...(import.meta.env.DEV_SOURCE ?? { root: null, branch: null, startedBy: null, startedAt: null }),
         buildId: buildId(),
-        bundle: import.meta.url.includes(`/.vite/deps/`) ? `prebundled` : `source`,
         app: import.meta.env.BASE_URL === `/demo/` ? `demo` : `editor`,
         url: location.href,
     }),
@@ -224,7 +222,12 @@ const renderTool = (render: RenderTrace): WebMcpTool => ({
                 if (component === undefined) {
                     throw new Error(`why needs component: a name from the table`);
                 }
-                return { causes: render.why(component).slice(0, ROW_LIMIT).map((cause) => ({ ...cause, stack: cause.stack.slice(0, STACK_FRAMES) })) };
+                return {
+                    causes: render
+                        .why(component)
+                        .slice(0, ROW_LIMIT)
+                        .map((cause) => ({ ...cause, stack: cause.stack.slice(0, STACK_FRAMES) })),
+                };
             }
             default:
                 throw new Error(`action is on, off, table or why`);
@@ -255,6 +258,8 @@ export const installAgentDevTools = (render: RenderTrace): void => {
     }
     for (const tool of [buildTool, stateTool, lookTool, commandTool, perfTool, renderTool(render), ...controlTools()].map(answeringErrors)) {
         // A refused registration costs that one tool, not the page.
-        void (async () => await context.registerTool(tool))().catch((error: unknown) => console.warn(`[webmcp] ${tool.name}: ${errorMessage(error)}`));
+        void (async () => await context.registerTool(tool))().catch((error: unknown) =>
+            console.warn(`[webmcp] ${tool.name}: ${errorMessage(error)}`),
+        );
     }
 };

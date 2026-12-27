@@ -10,7 +10,7 @@ import type {
     SessionRecovered,
 } from "@intentic/sandbox-contract/schemas/system";
 import { refuse } from "@intentic/contract-serve";
-import { DEMO_USER } from "../../platform";
+import { DEMO_USER } from "../../world/account";
 
 // Passkeys on this sandbox (the daemon's auth/passkeys/): the owner's list, the rule that a passkey is the only way in
 // with its one-time recovery codes, and both WebAuthn ceremonies. The daemon is the relying party, so its half is all
@@ -48,7 +48,11 @@ export const passkeysList = (): PasskeysList => ({
     recovery: policy.required ? { remaining: policy.codes.length } : undefined,
 });
 
-const base64url = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes)).replaceAll(`+`, `-`).replaceAll(`/`, `_`).replace(/=+$/, ``);
+const base64url = (bytes: Uint8Array): string =>
+    btoa(String.fromCharCode(...bytes))
+        .replaceAll(`+`, `-`)
+        .replaceAll(`/`, `_`)
+        .replace(/=+$/, ``);
 const challenge = (): string => base64url(crypto.getRandomValues(new Uint8Array(32)));
 // The relying party a passkey made here is bound to: this page's own host, so the browser's ceremony can succeed.
 const rpId = (): string => (`location` in globalThis ? globalThis.location.hostname : `app.intentic.dev`);
@@ -101,7 +105,10 @@ export const removePasskey = (id: string): { ok: true } => {
 // Ten codes in two groups of five, the shape a person copies down; each opens the sandbox once.
 const mintCodes = (): string[] =>
     Array.from({ length: RECOVERY_CODES }, () => {
-        const digits = base64url(crypto.getRandomValues(new Uint8Array(8))).replace(/[-_]/g, `x`).slice(0, 10).toLowerCase();
+        const digits = base64url(crypto.getRandomValues(new Uint8Array(8)))
+            .replace(/[-_]/g, `x`)
+            .slice(0, 10)
+            .toLowerCase();
         return `${digits.slice(0, 5)}-${digits.slice(5)}`;
     });
 

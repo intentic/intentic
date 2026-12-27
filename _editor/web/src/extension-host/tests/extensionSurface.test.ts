@@ -1,8 +1,8 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
-import { compile } from "tailwindcss";
+import { tailwindSheet } from "../../testing/tailwindSheet";
+import { utilityNames } from "../classes/classSheet";
 
 // CI guard for the promise that every class a first-party extension screen uses is one core has declared
 // (styles/extension-surface.css), not one it happens to emit because that screen's source sits in this repo.
@@ -16,7 +16,6 @@ import { compile } from "tailwindcss";
 // being read.
 
 const ROOT = repoRoot(import.meta.url);
-const require = createRequire(import.meta.url);
 
 const SURFACE = `
 @layer theme, base, primeng, components, utilities;
@@ -24,13 +23,6 @@ const SURFACE = `
 @import "./_editor/ui/src/styles/index.css";
 @import "./_editor/ui/src/styles/opt-in/extension-surface.css";
 `;
-
-// Tailwind's compiler does not touch the filesystem itself; `@import` is resolved by whatever the caller supplies.
-// Relative ids resolve against the importing sheet's directory; the one bare id is the framework itself.
-const loadStylesheet = async (id: string, base: string): Promise<{ path: string; base: string; content: string }> => {
-    const path = id.startsWith(`.`) ? join(base, id) : require.resolve(join(id, `index.css`));
-    return { path, base: dirname(path), content: readFileSync(path, `utf8`) };
-};
 
 const sourceFiles = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -68,21 +60,14 @@ const candidatesIn = (files: readonly string[]): string[] => {
 // editing the prose would only move the coincidence to the next person who writes the word.
 const NOT_CLASSES = new Set([`flex-shrink`, `antialiased`, `top-11`, `italic`, `table-column`]);
 
-const classesOf = (css: string): Set<string> =>
-    new Set([...css.matchAll(/\.(-?(?:[A-Za-z_]|\\.)(?:[\w-]|\\.)*)/gu)].map((match) => (match[1] ?? ``).replaceAll(/\\(.)/gu, `$1`)));
-
-// A fresh compiler per build: `build()` accumulates the candidates it has been given, so two calls on one instance
-// would measure the union rather than each set.
-const surfaceBuild = async (): Promise<(candidates: string[]) => string> => (await compile(SURFACE, { base: ROOT, loadStylesheet })).build;
-
 test("every class the first-party extensions use is one the surface promises", async () => {
     const screens = readdirSync(join(ROOT, `_extensions`), { withFileTypes: true })
         .filter((entry) => entry.isDirectory())
         .map((entry) => join(ROOT, `_extensions`, entry.name, `src`))
         .filter((dir) => statSync(dir, { throwIfNoEntry: false })?.isDirectory() === true);
 
-    const promised = classesOf((await surfaceBuild())([]));
-    const reached = classesOf((await surfaceBuild())(candidatesIn(screens.flatMap(sourceFiles))));
+    const promised = utilityNames(await tailwindSheet(SURFACE));
+    const reached = utilityNames(await tailwindSheet(SURFACE, candidatesIn(screens.flatMap(sourceFiles))));
     const offSurface = [...reached].filter((name) => !promised.has(name) && !NOT_CLASSES.has(name)).toSorted();
 
     // Read the failure like this: each name is a class that works only while its extension is built here. Put it on the

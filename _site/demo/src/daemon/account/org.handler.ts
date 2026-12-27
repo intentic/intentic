@@ -1,7 +1,7 @@
 import type { OrgAsk, OrgPolicy, OrgPolicyState } from "@intentic/sandbox-contract/schemas/organisation";
 import { orgPolicyAt } from "@intentic/sandbox-contract/schemas/organisation";
 import type { Member } from "@intentic/sandbox-contract/schemas/members";
-import { DEMO_USER } from "../../platform";
+import { DEMO_USER } from "../../world/account";
 import type { Doors } from "../doors";
 import { pushRuntime } from "../runtimePush";
 
@@ -47,7 +47,13 @@ let joined = read !== `unjoined`;
 
 const state = (): OrgPolicyState =>
     read === `member` || read === `admin` || read === `unjoined`
-        ? { bound: true, policy: structuredClone(orgPolicyAt(policy, Date.now())), receivedAt: new Date().toISOString(), admin: read !== `member`, joined }
+        ? {
+              bound: true,
+              policy: structuredClone(orgPolicyAt(policy, Date.now())),
+              receivedAt: new Date().toISOString(),
+              admin: read !== `member`,
+              joined,
+          }
         : { bound: false };
 
 // The people its admins are here, once they may open it: on the roster by being that (auth/members/).

@@ -6,6 +6,7 @@ import { useAuth } from "../client/auth/useAuth";
 import { restorePersistedQueries } from "../lib/queryPersistence";
 import { signInAt } from "../lib/routes/signIn";
 import { restoreImprints } from "../lib/skeletonPersistence";
+import { restoreExtensionClasses } from "../extension-host/classes/extensionClasses";
 import { isHomePath } from "../lib/routes/home";
 import { enterShell } from "../lib/accounts/accountBoundary";
 import { activeSandboxId } from "../app/storage/activeSandbox";
@@ -77,6 +78,6 @@ export const requireAuth = async (to: RouteLocationNormalized): Promise<boolean 
     if (!enterShell(to.fullPath)) {
         return false;
     }
-    await Promise.all([restorePersistedQueries(resolved.user.id), restoreImprints()]);
+    await Promise.all([restorePersistedQueries(resolved.user.id), restoreImprints(), restoreExtensionClasses()]);
     return true;
 };

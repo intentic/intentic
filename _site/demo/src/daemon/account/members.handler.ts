@@ -2,7 +2,7 @@ import { refuse } from "@intentic/contract-serve";
 import { accessRefusal, memberAccess, tierOf } from "@intentic/sandbox-contract/schemas/members";
 import { accessRequests, askAccess, grantAccess, grants, revokeAccess, settleAccess } from "../../fixture/access";
 import { demoSelf } from "../../floors";
-import { DEMO_USER } from "../../platform";
+import { DEMO_USER } from "../../world/account";
 import type { Doors } from "../doors";
 import { orgAdminRows } from "./org.handler";
 
