@@ -20,6 +20,8 @@ const props = defineProps<{
     preview?: string | (() => string | undefined);
     // When the composer first held it (Conversation.draftAt); absent for a chat restored with no stamp.
     at?: number;
+    // Among drafts, where every row wears one: a tint on each would call for the reader over nothing anybody waits on.
+    quiet?: boolean;
 }>();
 
 // The mark reads the shared clock itself, armed only while it has a stamp to age, at the 15s that keeps a minute-granular
@@ -33,7 +35,7 @@ const spoken = computed(() => [t(`common.unsentMark.draft`), age.value, words.va
 
 <template>
     <!-- At the host's stamp size: the host sets the font size, as it does for its CardStamps. -->
-    <span v-tooltip.top="spoken" role="img" :aria-label="spoken" data-unsent-mark class="inline-flex shrink-0 items-center text-link">
+    <span v-tooltip.top="spoken" role="img" :aria-label="spoken" data-unsent-mark class="inline-flex shrink-0 items-center" :class="quiet ? `text-subtle` : `text-link`">
         <Icon name="pencil" />
     </span>
 </template>

@@ -15,7 +15,7 @@ let revision = 0;
 // The reader's marks on conversations no turn has started yet, kept apart from the words as the daemon keeps them.
 const marks = new Map<string, AgentReaction[]>();
 
-// The busy recording opens holding two drafts, so its Active lane has its Drafts group.
+// The busy recording opens holding two drafts, so its board has its Drafts group.
 if (demoMode.id === `busy`) {
     for (const draft of busyDrafts(Date.now())) {
         revision += 1;

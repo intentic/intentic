@@ -9,8 +9,8 @@ import { cardKey, type Tray, trayRows } from "../../../../models/fleet/board/chi
 import { type FleetAgent, finishedNeedsAction } from "../../../../models/fleet/useAgents-fleet";
 
 // THE RUNS OF CARDS A LANE DRAWS. A lane is one run in its own order, and what is not the work it is read for stands under
-// that as panels of rows, each under a head the reader can fold (LaneGroupBlock): Active's waiting groups, up next and
-// drafts (activePhase.ts), and Finished's routines (isRoutine, below). A lane of twenty is mostly one group they are not
+// that as panels of rows, each under a head the reader can fold (LaneGroupBlock): what goes by itself (up next) under
+// Active, drafts under Attention or Active (draftsUnderAttention, below), and Finished's routines (isRoutine, below). A lane of twenty is mostly one group they are not
 // reading right now (eight messages booked for tonight, drafts from last week): as rows it is a third of its height, and
 // folded it gives the rest of the screen back to the turns under way. Working itself is never a panel: it always leads,
 // right under the lane's header.
@@ -36,6 +36,26 @@ export const isRoutine = (card: FleetAgent): boolean =>
     !finishedNeedsAction(card) &&
     cardFailure(card) === undefined;
 
+// WHERE DRAFTS STAND (2026-12-27). A draft is Active's by the lane rule (laneOf) and stays so everywhere it is counted: the
+// Agents badge, the chime and every other sandbox's icon count what is filed in Attention, and nobody waits on a draft. But
+// only its reader can move it, and Active is the board's longest lane while Attention is often empty. So a board with three
+// columns whatever its lanes hold (boardGrid.useSteadyColumns) draws them at Attention's foot, under every agent that
+// asks something, and sending one moves its card a lane to the right.
+// Not on a slimmer board, where Attention can stand over Active and drafts would push the turns under way down. And by the
+// board's width alone, never by which lane is shorter: drafts would then change sides whenever a turn ended.
+const isDraft = (card: FleetAgent, families: ReadonlyMap<string, ActiveReading> | undefined): boolean =>
+    (families?.get(cardKey(card)) ?? ownReading(card)).phase === `draft`;
+
+export const draftsUnderAttention = (
+    lanes: Record<FleetLane, FleetAgent[]>,
+    families: ReadonlyMap<string, ActiveReading>,
+): Record<FleetLane, FleetAgent[]> => {
+    const drafts = lanes.active.filter((card) => isDraft(card, families));
+    return drafts.length === 0
+        ? lanes
+        : { ...lanes, attention: [...lanes.attention, ...drafts], active: lanes.active.filter((card) => !isDraft(card, families)) };
+};
+
 // The lanes left to right, which is also the order a Shift+click range walks.
 export const LANE_ORDER: readonly FleetLane[] = [`attention`, `active`, `finished`];
 
@@ -43,14 +63,14 @@ export const LANE_ORDER: readonly FleetLane[] = [`attention`, `active`, `finishe
 export type FoldKey = ActivePhase | `routines`;
 
 export interface LaneGroup {
-    // `lane` for a lane drawn as one run (Finished's own order, its routines aside); the phase for one of Active's groups;
-    // `routines` for the stacks Finished draws as rows at its foot (isRoutine).
+    // `lane` for a lane drawn as one run (Attention's or Finished's own order, what stands under it aside); the phase for one
+    // of Active's groups, its drafts wherever they stand; `routines` for the stacks Finished draws as rows at its foot (isRoutine).
     readonly key: FoldKey | `lane`;
     // Every card in it, folded or not.
     readonly cards: readonly FleetAgent[];
     // What it draws: every card, or folded, only the one wearing the ring (as Finished's window keeps it).
     readonly shown: readonly FleetAgent[];
-    // A panel of rows under a head that folds it: one of Active's waiting groups (never Working), or Finished's routines.
+    // A panel of rows under a head that folds it: up next, drafts or Finished's routines, never Working.
     // Under a query a lane is one headless run, so nothing folds: its matches must all be on screen.
     readonly headed: boolean;
     readonly folded: boolean;
@@ -113,6 +133,11 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
         folded: false,
         goesAt: Number.POSITIVE_INFINITY,
     });
+    // A panel of rows at a lane's foot. Folded, it keeps only the one wearing the ring.
+    const panel = (key: FoldKey, cards: readonly FleetAgent[], goesAt = Number.POSITIVE_INFINITY): LaneGroup => {
+        const shut = folded.value.has(key);
+        return { key, cards, shown: shut ? cards.filter((card) => card.id === host.selected.value) : cards, headed: true, folded: shut, goesAt };
+    };
     const active = computed((): readonly LaneGroup[] => {
         const all = host.cardsFor(`active`);
         if (host.filtering.value) {
@@ -121,21 +146,20 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
         }
         return activeGroups(all, (card) => readingOf(card).phase).map(({ phase, cards }) => {
             // Working takes no head, so it has no fold either: the turns under way are what the folds give the screen back to.
-            const headed = phase !== `working`;
-            const shut = headed && folded.value.has(phase);
-            return {
-                key: phase,
-                cards,
-                shown: shut ? cards.filter((card) => card.id === host.selected.value) : cards,
-                headed,
-                folded: shut,
-                goesAt: phase === `next` ? Math.min(...cards.map((card) => readingOf(card).goesAt)) : Number.POSITIVE_INFINITY,
-            };
+            if (phase === `working`) {
+                return { ...whole(cards), key: phase };
+            }
+            return panel(phase, cards, phase === `next` ? Math.min(...cards.map((card) => readingOf(card).goesAt)) : undefined);
         });
     });
+    // What asks something, then the drafts where they stand under it (draftsUnderAttention).
+    const attention = computed((): readonly LaneGroup[] => {
+        const all = host.cardsFor(`attention`);
+        const drafts = host.filtering.value ? [] : all.filter((card) => isDraft(card, host.scope?.boardFamilies.value));
+        return drafts.length === 0 ? [whole(all)] : [whole(all.filter((card) => !drafts.includes(card))), panel(`draft`, drafts)];
+    });
     const routine = host.routine ?? isRoutine;
-    // Finished's own order, then its routines under their head. Folded, the routines keep only the one wearing the ring,
-    // as a folded group of Active's does.
+    // Finished's own order, then its routines under their head.
     const finished = computed((): readonly LaneGroup[] => {
         const all = host.cardsFor(`finished`);
         if (host.archive?.value === true || host.filtering.value) {
@@ -145,28 +169,14 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
         if (routines.length === 0) {
             return [whole(all)];
         }
-        const shut = folded.value.has(`routines`);
-        return [
-            whole(all.filter((card) => !routine(card))),
-            {
-                key: `routines`,
-                cards: routines,
-                shown: shut ? routines.filter((card) => card.id === host.selected.value) : routines,
-                headed: true,
-                folded: shut,
-                goesAt: Number.POSITIVE_INFINITY,
-            },
-        ];
+        return [whole(all.filter((card) => !routine(card))), panel(`routines`, routines)];
     });
-    const groupsFor = (lane: FleetLane): readonly LaneGroup[] => {
-        if (lane === `active`) {
-            return active.value;
-        }
-        if (lane === `finished`) {
-            return finished.value;
-        }
-        return [whole(host.cardsFor(lane))];
-    };
+    const lanes = { attention, active, finished } satisfies Record<FleetLane, Readonly<Ref<readonly LaneGroup[]>>>;
+    const groupsFor = (lane: FleetLane): readonly LaneGroup[] => lanes[lane].value;
+
+    // How many drafts stand at Attention's foot, under whatever asks something there.
+    const draftsUnder = (lane: FleetLane): number =>
+        lane === `attention` ? (attention.value.find((group) => group.key === `draft`)?.cards.length ?? 0) : 0;
 
     // What is folded, as one value the lanes' motion can watch: a fold moves every card under it, Finished's included.
     const activeFolded = computed(() => [...folded.value].join(`,`));
@@ -175,5 +185,5 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
     const paneOrder = computed(() =>
         LANE_ORDER.flatMap((lane) => groupsFor(lane).flatMap((group) => group.shown.flatMap((card) => [card, ...trayRows(host.trayFor(card))]))),
     );
-    return { groupsFor, activeFolded, paneOrder };
+    return { groupsFor, draftsUnder, activeFolded, paneOrder };
 };

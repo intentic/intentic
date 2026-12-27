@@ -13,7 +13,8 @@ import type { FleetAgent } from "../useAgents-fleet";
 //    instant already past), the longest waiting first; then what goes at a time, soonest first; last what waits on
 //    another conversation landing, which nobody can put a time on, newest first. A memory hold sorted with the untimed
 //    used to sit under a message booked for 3am, though it usually goes within the minute (2026-10-27).
-//  - draft: never sent. "What did I leave unwritten?" Last, as it moves nothing, newest first.
+//  - draft: never sent. "What did I leave unwritten?" Last, as it moves nothing, newest first; on a board with the room
+//    drawn under Attention instead (laneGroups.draftsUnderAttention).
 // A card standing in Active for its family reads as the most urgent work in it (familyReading): a parent waiting on a
 // child held for a spent allowance goes in Up next at the child's re-run, not in Working, where its own idle standing
 // used to drop it by default though nothing in the family was running (2026-10-27).

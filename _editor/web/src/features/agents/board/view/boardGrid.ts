@@ -20,6 +20,16 @@ const PAIRED_BOARD_REM = 56;
 // 90rem until 2026-11-23, which kept that screen in two columns whenever a lane was empty (pinned in boardGrid.test.ts).
 export const ROOMY_BOARD_REM = 66;
 
+/**
+ * Whether the board keeps three columns whatever its lanes hold: a roomy one, and one with something standing at Finished's
+ * foot (`anchored`, below) as soon as it has the width for three.
+ */
+export const useSteadyColumns = (board: Readonly<Ref<HTMLElement | undefined>>, anchored: Readonly<Ref<boolean>>) => {
+    const underThree = useNarrow(board, PAIRED_BOARD_REM);
+    const underRoomy = useNarrow(board, ROOMY_BOARD_REM);
+    return computed(() => !(anchored.value ? underThree.value : underRoomy.value));
+};
+
 // HOW MUCH OF A CARD FITS, read off the same measured width. Beside a chat stretched wide the stacked board narrowed to a
 // sliver (until 2026-12-15 the chat could take 95% of the window; now it stops where the page keeps a pane, useLayout's
 // maxChatWidth, and covers the page past that), and the row card's corner, which never wraps, left its title a few letters
@@ -118,11 +128,11 @@ export interface LaneLayout {
     readonly wide?: FleetLane;
 }
 
-export const boardLayout = (narrow: boolean, underThree: boolean, quiet: QuietLanes, roomy = false): LaneLayout => {
+export const boardLayout = (narrow: boolean, underThree: boolean, quiet: QuietLanes, steady = false): LaneLayout => {
     if (narrow) {
         return { kind: `stacked` };
     }
-    if (roomy) {
+    if (steady) {
         return { kind: `three` };
     }
     const full = LANE_ORDER.filter((lane) => !quiet[lane]);
@@ -169,6 +179,8 @@ const GRID = {
 
 export interface BoardGridHost {
     readonly board: Ref<HTMLElement | undefined>;
+    // useSteadyColumns' answer, asked once for the grid and for where drafts stand (laneGroups.draftsUnderAttention).
+    readonly steady: Readonly<Ref<boolean>>;
     readonly view: Readonly<Ref<BoardView>>;
     readonly move: (event: ViewEvent) => void;
     // What each lane holds (phoneLanes.ts), and whether it says its empty line.
@@ -187,10 +199,9 @@ export interface BoardGridHost {
 }
 
 // One mounted board's lane grid at its measured width, and the Finished fold that keeps the reader where the lane starts.
-export const useBoardGrid = ({ board, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored }: BoardGridHost) => {
+export const useBoardGrid = ({ board, steady, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored }: BoardGridHost) => {
     const narrow = useNarrow(board, NARROW_BOARD_REM);
     const underThree = useNarrow(board, PAIRED_BOARD_REM);
-    const underRoomy = useNarrow(board, ROOMY_BOARD_REM);
     const underCompact = useNarrow(board, COMPACT_BOARD_REM);
     const underMini = useNarrow(board, MINI_BOARD_REM);
     const underTile = useNarrow(board, TILE_BOARD_REM);
@@ -213,7 +224,7 @@ export const useBoardGrid = ({ board, view, move, content, saysEmpty, filtering,
         },
         { immediate: true },
     );
-    const layout = computed(() => boardLayout(narrow.value, underThree.value, anchored.value ? LOUD : judged.value, !underRoomy.value));
+    const layout = computed(() => boardLayout(narrow.value, underThree.value, anchored.value ? LOUD : judged.value, steady.value));
     const kind = computed(() => layout.value.kind);
     // The layouts that place their lanes by hand.
     const placed = computed(() => kind.value !== `stacked` && kind.value !== `three`);

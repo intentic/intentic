@@ -7,7 +7,7 @@ import { sandboxNow } from "../../../models/agent-status/sandboxClock";
 import { ANY_MOMENT } from "../../../models/fleet/board/activePhase";
 import { type LaneGroup, toggleFold } from "./view/laneGroups";
 
-// The head of a lane's group (LaneGroupBlock): one of Active's waiting ones (activePhase.ts) or Finished's routines
+// The head of a lane's group (LaneGroupBlock): up next, drafts (activePhase.ts) or Finished's routines
 // (laneGroups.isRoutine). Its name, how many it holds, and a press that folds it; folded, Up next also says when the first
 // of them goes, which is the one fact the folded rows' ends would have answered. Working has none (laneGroups.ts): it is
 // always first, right under the lane's own header.

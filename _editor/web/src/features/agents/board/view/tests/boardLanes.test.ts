@@ -77,14 +77,15 @@ const boardOf = (
     const selected = ref<string | undefined>(undefined);
     // Nothing ran in-process here: the trays those join are childFold.test.ts's.
     const roster = { rowsOf: (): readonly SubagentSession[] => [] };
+    const steady = ref(false);
     const effects = effectScope();
     running.push(effects);
-    const lanes = effects.run(() => useBoardLanes({ view, scope, filter, drag, agents, roster, selected }))!;
+    const lanes = effects.run(() => useBoardLanes({ view, scope, filter, drag, agents, roster, selected, steady }))!;
     const filterBy = (text: string): void => {
         needle.value = text;
         active.value = true;
     };
-    return { lanes, view, scope, filter, drag, selected, filterBy };
+    return { lanes, view, scope, filter, drag, selected, steady, filterBy };
 };
 
 describe(`Finished's window`, () => {
@@ -192,6 +193,16 @@ describe(`what the board says it holds`, () => {
             first([], { held: [{ id: `w1`, automationId: `nightly`, createdAt: 1 }] }),
             first([], { archived: [card(`old`, { archivedAt: 5 })] }),
         ]).toEqual([false, false, false]);
+    });
+
+    it(`draws drafts under Attention on a board that keeps three columns, but keeps a first run's in Active, in its slot's place`, () => {
+        const attentionOf = (...others: FleetAgent[]): string[] => {
+            const { lanes, steady } = boardOf([card(`d`, { status: `draft` }), ...others]);
+            steady.value = true;
+            return ids(lanes.cardsFor(`attention`));
+        };
+        expect([attentionOf(), attentionOf(card(`a`))]).toEqual([[], [`d`]]);
+        expect(ids(boardOf([card(`d`, { status: `draft` }), card(`a`)]).lanes.cardsFor(`active`))).toEqual([`d`]);
     });
 
     it(`says nothing matched only once the daemon's half of the answer is in`, () => {

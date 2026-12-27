@@ -18,6 +18,7 @@ import { homeCardOf } from "./homeCards";
 import { framedForCaller } from "../seal/sealWorld";
 import { withChat } from "../../fixture/chats/chatFacts";
 import { demoMode, demoQuiet, deskEdition, freshEdition, homeRecording, photographed } from "../../mode";
+import { demoState } from "../../states";
 
 // The live agent board the demo mutates and re-broadcasts: the roster, who it waits on, and the pub/sub every
 // write goes through (snapshot-not-diff, newest rev wins).
@@ -59,6 +60,8 @@ const withNeeds = (agent: AgentSummary): AgentSummary => {
               needs: open.map((need) => ({ id: need.id, kind: need.subject.kind, title: need.title, status: need.status })),
           };
 };
+// Everything that waits on the reader answered (states.ts `attention`): the board most days, a full Active beside it.
+const attentionClear = demoState(`attention`) === `clear`;
 // `sandbox` is the one asking (fixture/home/sandboxes.ts): its own home turn shows on its home card (homeCards.ts).
 // Then what its chat shows (chatFacts.ts), framed for the demo's one person (seal/sealWorld.ts): a conversation sealed from her goes out as its sealed card. Then
 // each card's place on the board, as the daemon says it with the card.
@@ -67,11 +70,12 @@ export const boardAgents = (sandbox: HomeSandbox = `shop`): AgentSummary[] => {
     const handed = homeRecording ? handedOnCards(sandbox, STARTED_AT) : [];
     const cards = [...roster.agents, ...handed].map((agent) => framedForCaller(withChat(withNeeds(homeCardOf(agent, sandbox)))));
     const places = placesOf(cards);
-    return cards.map((card) => ({ ...card, board: places.get(card.id) }));
+    const placed = cards.map((card) => ({ ...card, board: places.get(card.id) }));
+    return attentionClear ? placed.filter(({ board }) => (board?.rides?.asks ?? board?.lane) !== `attention`) : placed;
 };
 
 // Held automation approvals project onto the board's attention lane; a desk runs no automations.
-export const heldApprovals = () => (deskEdition || freshEdition ? [] : automationApprovals(Date.now()));
+export const heldApprovals = () => (deskEdition || freshEdition || attentionClear ? [] : automationApprovals(Date.now()));
 export const listeners = new Set<(event: SystemEvent) => void>();
 
 export const broadcastRoster = (): void => {

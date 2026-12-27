@@ -78,7 +78,7 @@ import { useBoardScope } from "../../../models/fleet/board/boardScope";
 import { useStarters } from "../../../models/starters/starters";
 import { useBoardView } from "./view/boardView";
 import type { LaneGroup } from "./view/laneGroups";
-import { barPin, CORNER_PAD, GRID_INSET, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
+import { barPin, CORNER_PAD, GRID_INSET, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid, useSteadyColumns } from "./view/boardGrid";
 import { useBoardCards } from "./view/boardOpening";
 import { cardComings, useAnswering } from "./view/cardComings";
 import { useCornerFit } from "./view/cornerFit";
@@ -148,8 +148,11 @@ const roster = useSubagentRoster();
 // nor in the archive, which is its own read.
 const { connection } = useSandbox();
 const waiting = computed(() => !agents.rosterKnown.value && connection.value.phase !== `blocked` && !view.value.archive);
-const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, waiting });
-const { cardsFor, runsFor, needingYou, archivedCards, archiveSize, archiveHidden, hiddenFinished, archivedHits, laneDropClass } = lanes;
+const boardEl = ref<HTMLElement | undefined>(undefined);
+const anchored = computed(() => withCorner);
+const steady = useSteadyColumns(boardEl, anchored);
+const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, steady, waiting });
+const { boardLanes, draftsUnder, cardsFor, runsFor, needingYou, archivedCards, archiveSize, archiveHidden, hiddenFinished, archivedHits, laneDropClass } = lanes;
 const { childrenOf, subagentsOf, callOf, familyOf, familyIds, held, keptIn, foundAs } = lanes;
 const { beyondVisible, beyondCount, beyondLabel, beyondOnly, noMatches, answered, clearable, first } = lanes;
 // A restored hit lands on the board and so ends `beyondOnly`; the list the reader is going through stays open rather than folding under them.
@@ -162,10 +165,9 @@ const restoreFound = (agent: FleetAgent): void => {
 // What opens and shuts the trays under the cards (ChildRows' `shown`): the ring, the panes beside it, a subagent's
 // transcript on screen, one of Active's groups folded. A render that moves any of it is one the lanes' motion measures across.
 const folds = (): string => `${highlightId.value}|${chatStrip.value.panes.join(`,`)}|${subagentShown.value?.id}|${lanes.activeFolded.value}`;
-const { setCardEl, isMovingLane, revealCard, elementOf } = useLaneMotion({ lanes: scope.boardLanes, filtering, drag, folds });
+const { setCardEl, isMovingLane, revealCard, elementOf } = useLaneMotion({ lanes: boardLanes, filtering, drag, folds });
 // The lanes first, then their cards a few to a frame (boardOpening.ts), and of a long lane those in sight first, begun again
 // for every word the board is asked (laneFill.ts).
-const boardEl = ref<HTMLElement | undefined>(undefined);
 const asked = computed(() => (filtering.value ? `${matchCase.value ? `Aa` : ``}/${needle.value}` : ``));
 const { opening, fills, reveal } = useBoardCards({
     groupsFor: lanes.groupsFor,
@@ -291,7 +293,8 @@ useAttentionAsk({
     clearFilter,
     inArchive: computed(() => view.value.archive),
     leaveArchive: toggleArchive,
-    rows: () => ({ cards: cardsFor(`attention`), runs: runsFor(`attention`), wakes: held.value.length }),
+    // Not the drafts at the lane's foot, which nobody is waiting on.
+    rows: () => ({ cards: cardsFor(`attention`).filter((agent) => agent.status !== `draft`), runs: runsFor(`attention`), wakes: held.value.length }),
     openCard: (agent) => focusAgent(agent),
     openRun,
 });
@@ -301,14 +304,15 @@ const launching = useBoardLaunches(computed(() => view.value.archive || filterin
 // A phone draws only the lanes with something in them (phoneLanes.ts).
 const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, heads: LANES, view, lanes, scope, dragging, filtering, launching, waiting });
 // The lanes' grid at the board's width and by which in-flight lanes are empty, and Finished's fold (boardGrid.ts).
-const { narrow, fit, placed, laneGrid, placeOf, above, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored: computed(() => withCorner) });
+const { narrow, fit, placed, laneGrid, placeOf, above, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, steady, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored });
 // A panel's cards are rows where a row has the width (LaneGroupBlock): a mini or tile card is already slimmer than one.
 const rowFit = computed(() => fit.value === `full` || fit.value === `compact`);
 // What a card of a lane is drawn from, read here and nowhere in its markup below: a card with none of it changed is not
 // drawn again (LaneCards), and the roster ticks about once a second per running turn.
 const cardIn = (lane: FleetLane, group: LaneGroup) => (agent: FleetAgent) => ({
     agent,
-    lane,
+    // A draft under Attention is not one of its calls, and wears no tint of theirs.
+    lane: agent.status === `draft` ? `active` : lane,
     fit: fit.value,
     dense: narrow.value || group.headed,
     row: group.headed && rowFit.value,
@@ -366,7 +370,7 @@ const laneBoxes = useLaneBoxes({ narrow, room }, { attach, look, bleed });
 usePageFade(scrollerEl, computed(() => narrow.value && papered.value && !mobile.value && !docksAt(`above`)));
 // What the field says and its keys do, what the rows that are no agent's card mark, and the scroll around a query (boardSearch.ts).
 const { tally, announcement: foundAnnouncement, marked, stepOf, onFieldStep } = useBoardSearch({ filter, lanes, move, unfolded: computed(() => view.value.beyond || beyondOnly.value), selected: highlightId, reveal, open: focusAgent, scrollers: () => scrollersIn(boardEl.value), mobile });
-useFlickerReport(() => ({ layout: `${laneGrid.value} fit=${fit.value} corner=${cornerShown.value}/${cornered.value}`, lanes: scope.boardLanes.value, ring: highlightId.value, trays: lanes.trayFor }));
+useFlickerReport(() => ({ layout: `${laneGrid.value} fit=${fit.value} corner=${cornerShown.value}/${cornered.value}`, lanes: boardLanes.value, ring: highlightId.value, trays: lanes.trayFor }));
 
 // Being here is what the getting-started board moment asks for: once the reader has seen the board, it stops pointing.
 onMounted(() => markHinted(`board`, `visited`));
@@ -381,7 +385,7 @@ onMounted(() => markHinted(`board`, `visited`));
 // Each card sits in its own <Transition>, which only plays an entrance with `appear`, so `appear` turns on once the
 // opening has played (`boardDrawn`); before then a card is part of the opening, not news.
 const boardRows = (): string =>
-    [laneOrder(scope.boardLanes.value), LANES.value.map((lane) => runsFor(lane.key).map((run) => run.runId)), held.value.map((entry) => entry.id)].join(`#`);
+    [laneOrder(boardLanes.value), LANES.value.map((lane) => runsFor(lane.key).map((run) => run.runId)), held.value.map((entry) => entry.id)].join(`#`);
 const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows()}#${opening.key()}`, more: opening.opening });
 </script>
 <!-- `relative` positions what the board holds outside its scroller only (the scroller is its own containing block); the fixed drag ghost and the app's notification lane need no containing block here. -->
@@ -595,7 +599,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         <CopyOffer class="px-1" />
                     </div>
                     <!-- An emptied lane keeps its header; where its column went to the others, its sentence rides that header (boardGrid.ts). -->
-                    <template v-else-if="saysEmpty(lane.key)">
+                    <template v-else-if="saysEmpty(lane.key) && draftsUnder(lane.key) === 0">
                         <p v-if="!filtering && !sayInHeader(lane.key) && fit !== `tile`" class="px-1 pb-3 text-2xs text-subtle">
                             {{ first ? lane.first : lane.empty }}
                         </p>
@@ -606,6 +610,8 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         class="relative gap-4.5 pb-2.5"
                         :class="spans(lane.key) ? 'grid grid-cols-2 items-start' : 'flex flex-col'"
                     >
+                        <!-- Nothing needs the reader, said over the drafts at the lane's foot too (laneGroups.draftsUnderAttention). -->
+                        <p v-if="saysEmpty(lane.key)" class="px-1 text-2xs text-subtle">{{ lane.empty }}</p>
                         <LaneGroupBlock v-for="group in opening.groupsFor(lane.key)" :key="group.key" :group="group" :rows="rowFit" :spans="spans(lane.key)" :fill="fills[lane.key]">
                             <LaneCards
                                 v-slot="{ card, card: { agent } }"

@@ -8,8 +8,8 @@ Give each task its own agent and its own copy of the code, so none overwrites an
 
    | Lane | What is in it |
    | --- | --- |
-   | Attention | Agents waiting for you: a question, a plan, a permission, a failed land |
-   | Active | Agents at work, and conversations you have open |
+   | Attention | Agents waiting for you: a question, a plan, a permission, a failed land. On a wide board, your unsent drafts below them |
+   | Active | Agents at work, and those that start by themselves later. On a narrow board, your unsent drafts at the bottom |
    | Finished | Work that is done, landed or ready to land |
 
 4. [Review each one](review.md) and land what you want.

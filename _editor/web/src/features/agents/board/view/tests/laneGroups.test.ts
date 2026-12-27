@@ -3,7 +3,7 @@ import { type FleetLane, NO_ATTENTION } from "../../../../../models/agent-status
 import { ANY_MOMENT } from "../../../../../models/fleet/board/activePhase";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { fleetAgent, idsOf } from "../../../../../testing/fleetAgent";
-import { type FoldKey, isRoutine, useLaneGroups } from "../laneGroups";
+import { draftsUnderAttention, type FoldKey, isRoutine, useLaneGroups } from "../laneGroups";
 
 const card = (id: string): FleetAgent => fleetAgent(id, { status: `running`, startedAt: 1 });
 const booked = (id: string, at: number): FleetAgent => fleetAgent(id, { status: `idle`, next: { kind: `send`, at, count: 1 } });
@@ -54,6 +54,33 @@ describe(`the Active lane's groups`, () => {
         const { drawn, filtering } = boardOf({ active: [booked(`b`, 9), card(`r`)] }, [`next`]);
         filtering.value = true;
         expect(drawn(`active`)).toEqual([[`working`, false, false, [`b`, `r`]]]);
+    });
+});
+
+describe(`drafts under Attention`, () => {
+    const lanes = { attention: [card(`asks`)], active: [card(`r`), booked(`b`, 9), draft(`d1`), draft(`d2`)], finished: [] };
+
+    it(`leave Active for Attention's foot, under what asks something, and fold there as they did`, () => {
+        const placed = draftsUnderAttention(lanes, new Map());
+        const board = boardOf(placed, [`draft`]);
+        expect(board.drawn(`attention`)).toEqual([
+            [`lane`, false, false, [`asks`]],
+            [`draft`, true, true, []],
+        ]);
+        expect(board.drawn(`active`).map(([key]) => key)).toEqual([`working`, `next`]);
+        expect([board.draftsUnder(`attention`), board.draftsUnder(`active`)]).toEqual([2, 0]);
+        board.selected.value = `d2`;
+        expect(idsOf(board.paneOrder.value)).toEqual([`asks`, `d2`, `r`, `b`]);
+        // Under a query a draft is a match like any other.
+        board.filtering.value = true;
+        expect([board.drawn(`attention`), board.draftsUnder(`attention`)]).toEqual([[[`lane`, false, false, [`asks`, `d1`, `d2`]]], 0]);
+    });
+
+    it(`stay where a child works under them, and leave a board without drafts the very lanes it had`, () => {
+        const working = new Map([[`d1`, { phase: `working` as const, startedAt: 1, goesAt: Number.POSITIVE_INFINITY }]]);
+        expect(idsOf(draftsUnderAttention(lanes, working).active)).toEqual([`r`, `b`, `d1`]);
+        const none = { ...lanes, active: [card(`r`)] };
+        expect(draftsUnderAttention(none, new Map())).toBe(none);
     });
 });
 

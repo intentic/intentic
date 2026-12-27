@@ -49,6 +49,12 @@ export const DEMO_STATES = {
         what: `a busy computer, memory to reclaim, and another machine this model cannot use`,
         at: `daemon/machine/offload.handler.ts`,
     },
+    attention: {
+        key: `intentic.demo.attention`,
+        values: [`clear`],
+        what: `nothing on the board waits on the reader, so Attention holds at most the drafts`,
+        at: `daemon/board/roster.ts`,
+    },
     seats: { key: `intentic.demo.seats`, values: [`off`], what: `an organisation has turned Claude Code off`, at: `mode.ts` },
     orgs: { key: `intentic.demo.orgs`, values: [`empty`], what: `an account that belongs to no organisation`, at: `world/organisations.ts` },
     move: { key: `intentic.demo.move`, values: [`fails`], what: `a move of this sandbox fails after its handover`, at: `mode.ts` },

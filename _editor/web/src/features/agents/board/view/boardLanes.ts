@@ -14,7 +14,7 @@ import { type BoardView, windowedIn } from "./boardView";
 import { useBoardTrays } from "../../../../models/fleet/board/boardTrays";
 import { type HitRanks, leadWith, useLaneHits } from "./laneHits";
 import type { ActiveReading } from "../../../../models/fleet/board/activePhase";
-import { type FoldKey, isRoutine, LANE_ORDER, type LaneGroupsHost, useLaneGroups } from "./laneGroups";
+import { draftsUnderAttention, type FoldKey, isRoutine, LANE_ORDER, type LaneGroupsHost, useLaneGroups } from "./laneGroups";
 import { cardKey } from "../../../../models/fleet/board/childFold";
 
 // What each lane draws and what the board says about it: runs above their lane's cards, Finished capped at its window
@@ -122,6 +122,9 @@ export interface LanesHost {
     readonly selected: Readonly<Ref<string | undefined>>;
     // The folded groups, Active's and Finished's routines (laneGroups.ts); this browser's own when absent.
     readonly folds?: Readonly<Ref<ReadonlySet<FoldKey>>>;
+    // The board has three columns whatever its lanes hold (boardGrid.useSteadyColumns), so drafts stand under Attention
+    // (draftsUnderAttention); under Active when absent.
+    readonly steady?: Readonly<Ref<boolean>>;
     // This sandbox's roster is neither heard nor remembered yet, so the lanes hold only this browser's drafts, and the
     // board is no first run either, lest a busy sandbox be greeted as new; a board that is never waiting when absent.
     readonly waiting?: Readonly<Ref<boolean>>;
@@ -242,6 +245,25 @@ export const useBoardLanes = (host: LanesHost) => {
         filter.active.value ? leadWith(archivedCards.value.filter(answers), ranks, trays.childrenOf) : archivedCards.value,
     );
     const archiveHidden = computed(() => Math.max(0, archiveRows.value.length - view.value.shown));
+    // Whether anything ever happened here: an untouched draft has not, an archive has (a history, not an empty workspace).
+    const started = computed(
+        () =>
+            LANE_ORDER.reduce((sum, lane) => sum + scope.boardLanes.value[lane].filter((agent) => agent.status !== `draft`).length, 0) +
+                scope.boardRunRows.value.length +
+                scope.scopedHeld.value.length +
+                archiveSize.value >
+            0,
+    );
+    // AN EMPTY BOARD ALWAYS SHOWS THE LANES. A first board used to be a centred hero that turned into three columns the
+    // moment anything was sent, so a new reader met the board twice and learned the first one was a placeholder. A first run
+    // draws the lanes it will keep, with the first agent's slot in Active where its card will arrive; the archive always
+    // opens onto the lanes it fills, never onto a slot.
+    const first = computed(() => host.waiting?.value !== true && !started.value && !view.value.archive);
+    // The lanes as the board draws them, which everything that asks where a card stands reads. A first run keeps its draft in
+    // Active, where it takes the slot's place.
+    const boardLanes = computed(() =>
+        host.steady?.value === true && !first.value ? draftsUnderAttention(scope.boardLanes.value, scope.boardFamilies.value) : scope.boardLanes.value,
+    );
     const { routine, finishedWindow } = useFinishedWindow(scope, () => (windowed.value ? trays.selectedCard.value : undefined));
     // Finished draws its window or the archive's page, the other lanes everything; a filter lifts the window first, since a
     // result set must not hide some of its own matches, while the archive keeps its page, its pile being unbounded.
@@ -249,8 +271,7 @@ export const useBoardLanes = (host: LanesHost) => {
         if (lane === `finished` && view.value.archive) {
             return archiveRows.value.slice(0, view.value.shown);
         }
-        const source =
-            lane !== `finished` ? scope.boardLanes.value[lane] : windowed.value ? finishedWindow.value.shown : scope.boardLanes.value.finished;
+        const source = lane === `finished` && windowed.value ? finishedWindow.value.shown : boardLanes.value[lane];
         return filter.active.value ? leadWith(source.filter(answers), ranks, trays.childrenOf) : source;
     };
     // Each lane's runs of cards in drawing order (laneGroups.ts), and the order a Shift+click range walks through them.
@@ -267,15 +288,6 @@ export const useBoardLanes = (host: LanesHost) => {
     // What Finished's tail row folds away: the window's own count, plus the runs the same window capped.
     const hiddenFinished = computed(() => finishedWindow.value.hidden + hiddenRuns());
     const { archivedHits, beyondCount, beyondVisible, beyondLabel } = useBeyond(host, ranks, trays.childrenOf);
-    // Whether anything ever happened here: an untouched draft has not, an archive has (a history, not an empty workspace).
-    const started = computed(
-        () =>
-            LANE_ORDER.reduce((sum, lane) => sum + scope.boardLanes.value[lane].filter((agent) => agent.status !== `draft`).length, 0) +
-                scope.boardRunRows.value.length +
-                scope.scopedHeld.value.length +
-                archiveSize.value >
-            0,
-    );
     const kept = computed(() => LANE_ORDER.reduce((sum, lane) => sum + keptIn(lane), 0));
     // Not "n of 84" any more (2026-12-24): how many cards do not match is nothing a search is asked. The field's own spinner
     // says the count may still grow (`partial`), and none is said by the board itself (`noMatches`, `beyondOnly`), never by a
@@ -301,14 +313,10 @@ export const useBoardLanes = (host: LanesHost) => {
     const answered = computed<boolean>((was) => filter.active.value && (was === true || !filter.partial.value));
     // Counted off the very ids Clear sends, so the button never offers a sweep that would move nothing.
     const clearable = computed(() => clearableOf(agents.lanes.value).length);
-    // AN EMPTY BOARD ALWAYS SHOWS THE LANES. A first board used to be a centred hero that turned into three columns the
-    // moment anything was sent, so a new reader met the board twice and learned the first one was a placeholder. A first run
-    // draws the lanes it will keep, with the first agent's slot in Active where its card will arrive; the archive always
-    // opens onto the lanes it fills, never onto a slot.
-    const first = computed(() => host.waiting?.value !== true && !started.value && !view.value.archive);
     const laneDropClass = (lane: FleetLane): string =>
         drag.dragging.value ? dropClass(lane, { accepts: drag.accepts(lane), archive: view.value.archive, over: drag.over.value }) : ``;
     return {
+        boardLanes,
         cardsFor,
         ...groups,
         childrenOf: trays.childrenOf,
