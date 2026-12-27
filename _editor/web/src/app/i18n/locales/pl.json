@@ -4740,9 +4740,7 @@
             "pastChats": "Poprzednie czaty",
             "previous": "Poprzedni",
             "switch": "Przełącz…",
-            "switchChatOpen": "Przełącz czat (otwarte: {count})",
-            "tuckAway": "Zwiń",
-            "tuckAwayNote": "Do zakładki przy krawędzi"
+            "switchChatOpen": "Przełącz czat (otwarte: {count})"
         },
         "chatTodoList": {
             "added": "dodano: {count}",

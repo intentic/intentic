@@ -509,6 +509,13 @@ const calendarDay = (at: number): number => {
 // When a message was sent: another sandbox's words are drawn as a notice, which keeps its moment as `openedAt`.
 const sentOf = (message: ChatMessage): number | undefined => message.sentAt ?? (fromSandbox(message) ? message.openedAt : undefined);
 
+// When a conversation began, where that is not today: read at its top, today's date says nothing. Undefined with no stamp.
+export const openedBeforeToday = (messages: readonly ChatMessage[], now: number = Date.now()): number | undefined => {
+    const first = messages.find((message) => sentOf(message) !== undefined);
+    const at = first === undefined ? undefined : sentOf(first);
+    return at === undefined || calendarDay(at) === calendarDay(now) ? undefined : at;
+};
+
 // Day a turn was sent on, only where it differs from the last day already shown; taken from the turn's first stamped
 // message. Read on every frame of a streaming reply over every turn there is, so days are told apart by number and only
 // a day that is shown is put into words.

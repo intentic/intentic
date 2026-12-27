@@ -321,14 +321,15 @@ describe(`the notes sent ahead of a message`, () => {
     const noted = () => draw({ id: 3, role: `user`, text: `fix the bug`, notes: NOTES });
     const [FIRST, SECOND] = [`It opens with a slash`, `Some dependencies are not installed.`];
 
-    it(`stand above it, open to their titles, and then one at a time to their words`, async () => {
+    it(`open under it from the paperclip beside its bubble: to their titles, then one at a time to their words`, async () => {
         const { element, press } = noted();
         const row = element.querySelector(`.chat-notes-row`)!;
-        // The model read them first, so the chat may not draw them after.
-        expect(row.compareDocumentPosition(element.querySelector(`.chat-prompt`)!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        // The press is at the bubble (2026-12-27), so what it opens is under it and the bubble does not move.
+        expect(row.compareDocumentPosition(element.querySelector(`.chat-prompt`)!)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
         expect(shownText(element)).not.toContain(NOTES[0]!.title);
 
-        const [mark, first, second] = [...row.querySelectorAll(`[aria-expanded]`)];
+        const mark = element.querySelector(`.chat-prompt-aside [aria-expanded]`);
+        const [first, second] = [...row.querySelectorAll(`[aria-expanded]`)];
         await press(mark!);
         expect(shownText(element)).toContain(NOTES[1]!.title);
         expect(shownText(element)).not.toContain(SECOND);

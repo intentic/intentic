@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MarkdownParts, useDevice } from "@intentic/ui";
+import { MarkdownParts, ui, useDevice } from "@intentic/ui";
 import { formatClock, formatDateTime } from "@intentic/ui/format";
 import { copyCodeFromEvent } from "@intentic/ui/markdown";
 import { basename } from "@intentic/ui/path";
@@ -24,6 +24,7 @@ import ChatAttachmentStrip from "../composer/ChatAttachmentStrip.vue";
 import ChatReadAloud from "../voice/ChatReadAloud.vue";
 import ChatPinnedAttachments from "./attachments/ChatPinnedAttachments.vue";
 import ChatViewingChip from "./attachments/ChatViewingChip.vue";
+import ChatSystemPrompt from "./prompt/ChatSystemPrompt.vue";
 import NeedCard from "../../needs/NeedCard.vue";
 import { CARDS } from "./cards/cardComponents";
 import ChatAskStub from "../panel/asks/ChatAskStub.vue";
@@ -65,8 +66,8 @@ const props = defineProps<{
     checklistView?: ChecklistView;
     // Rows follow this live bubble, so the column's foot draws the turn's status line rather than this bubble.
     statusBelow?: boolean;
-    // A conversation's first message: the Context glyph beside the opening day opens everything the chat was told before
-    // its first word (ChatSystemPrompt), the notes this message went out with included, so it draws no paperclip of its own.
+    // A conversation's first message: the Context glyph beside it opens everything the chat was told before its first word
+    // (ChatSystemPrompt), the notes this message went out with included, so it draws no paperclip of its own.
     opening?: boolean;
     // The refusal incident this row stands for, the rows before it folded away (chatIncidents.ts).
     incident?: ChatIncident | undefined;
@@ -82,6 +83,12 @@ const props = defineProps<{
 // plain words, who is not shown the system prompt that opens with them.
 const { maker } = useAudience();
 const contextOnDivider = computed(() => isFreshStart(props.message) && !maker.value);
+
+// The notes this message went out with. Beside the reader's own bubble they are a paperclip next to the time it was sent, and
+// open under it, where the press was; a row with no bubble has the figure on the spine above it (ChatNotes).
+const notes = computed(() => (props.opening || contextOnDivider.value ? undefined : props.message.notes?.length ? props.message.notes : undefined));
+const bubbled = computed(() => props.message.role === `user` && errand.value === undefined);
+const notesOpen = ref(false);
 
 // A one-line row of the meta lane; an arrival's card, news on the owner's edge and a turn's failure strip are drawn on
 // their own, which a run of lines does not close up around.
@@ -345,16 +352,20 @@ const tiled = computed(() => pinned.value && !expanded.value && attachmentThumbs
 // Absolute wall-clock minute label ("14:32"); day is omitted since ChatPane's day markers already show it (full
 // date/time in the tooltip). Undefined with no sentAt.
 const sentClock = computed(() => (props.message.sentAt === undefined ? undefined : formatClock(props.message.sentAt)));
+// The glyph in that margin: to a pointer on the message or focus, dimmed on a phone, and for as long as its list is open.
+const asideFade = computed(
+    () =>
+        `transition focus-visible:opacity-100 group-hover:opacity-100 ${notesOpen.value ? `opacity-100` : mobile.value ? `opacity-40` : `opacity-0`}`,
+);
 const sentExact = computed(() => (props.message.sentAt === undefined ? undefined : formatDateTime(props.message.sentAt)));
 </script>
 
 <template>
-    <!-- The context the sandbox sent with this message stands ABOVE it, because it went out first: the wire message is the
-         notes, a `---`, then the user's words (turn-preamble.ts withTurnPreamble). It is a row of its own, not part of the
-         bubble below, because a pinned prompt charges its whole height against reading room. `chat-notes-row`: shut, it
-         is no row at all, just its paperclip in the left gutter in the seam above the message (chat.css). -->
-    <div v-if="message.notes?.length && !opening && !contextOnDivider" class="chat-message chat-notes-row chat-stack flex flex-col" :class="{ 'chat-doomed': doomed }">
-        <ChatNotes :notes="message.notes" />
+    <!-- The context the sandbox sent with a message that has no bubble stands ABOVE it, because it went out first: the wire
+         message is the notes, a `---`, then the words (turn-preamble.ts withTurnPreamble). `chat-notes-row`: shut, it is no
+         row at all, just its paperclip in the left gutter in the seam above the message (chat.css). -->
+    <div v-if="notes && !bubbled" class="chat-message chat-notes-row chat-stack flex flex-col" :class="{ 'chat-doomed': doomed }">
+        <ChatNotes v-model:open="notesOpen" :notes="notes" figure />
     </div>
 
     <!-- Delegated markdown controls (copy buttons, file links), since both live inside v-html. -->
@@ -456,15 +467,34 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
             </div>
             <!-- Words the sandbox has not taken yet (ChatMessage.unsent): said under them, with what a person can do about it. -->
             <ChatUnsentLine v-if="message.unsent" :message-id="message.messageId" />
-            <!-- Sent-time label sits in the margin beside the bubble, visible only on hover, so it costs no row height. A docked
-                 pane has no margin left beside the tiles, and would cut it off. -->
-            <span
-                v-if="sentClock"
-                v-tooltip.top="sentExact"
+            <!-- WHAT THERE IS TO KNOW ABOUT THE MESSAGE, in the margin beside it, to a pointer on it: when it was sent, and what the
+                 sandbox sent along (its paperclip, or on a chat's first message the Context glyph). It costs no row height. A
+                 docked pane has no margin left beside the tiles, and would cut it off. On a phone, where nothing hovers, the
+                 glyph alone stands there, dimmed as the pencil is. An open list keeps its paperclip lit. -->
+            <div
+                v-if="(sentClock && !mobile) || notes || opening"
+                class="chat-prompt-aside absolute inset-y-0 right-full mr-2 flex items-center gap-1 text-2xs whitespace-nowrap text-subtle"
                 :class="tiled && `@max-lg:hidden`"
-                class="absolute inset-y-0 right-full mr-2 flex items-center text-2xs whitespace-nowrap tabular-nums text-subtle opacity-0 transition-opacity group-hover:opacity-100"
-                >{{ sentClock }}</span
             >
+                <span
+                    v-if="sentClock && !mobile"
+                    v-tooltip.top="sentExact"
+                    class="tabular-nums opacity-0 transition-opacity group-hover:opacity-100"
+                    >{{ sentClock }}</span
+                >
+                <button
+                    v-if="notes"
+                    type="button"
+                    :class="ui.iconButton({ size: `xs`, tone: `subtle`, on: notesOpen }, asideFade)"
+                    :aria-expanded="notesOpen"
+                    :aria-label="t(`chat.chatNotes.sentMessage`)"
+                    v-tooltip.top="{ title: t(`chat.chatNotes.addedContext`), note: t(`chat.chatNotes.sentMessage`) }"
+                    @click="notesOpen = !notesOpen"
+                >
+                    <Icon name="paperclip" class="text-2xs" />
+                </button>
+                <ChatSystemPrompt v-else-if="opening" :conversation-id="conversation.conversationId" :notes="message.notes" :class="asideFade" />
+            </div>
             <!-- Edit pencil sits in the gutter's own column (the fork mark's lane), costing no width. Taller on a phone rather than a
                  touch-target: an overlay would reach back over the bubble's own expand press. -->
             <button
@@ -543,5 +573,11 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
         <span v-if="trailer" class="text-2xs text-subtle"
             >↳ {{ trailer.label }}<template v-if="trailer.count > 1"> ×{{ trailer.count }}</template></span
         >
+    </div>
+
+    <!-- The notes of a message with a bubble, opened from the paperclip beside it: a row of its own, since a pinned prompt
+         charges its whole height against reading room. Mounted while shut too, so find-in-page reaches a note. -->
+    <div v-if="notes && bubbled" class="chat-message chat-notes-row chat-stack flex flex-col" :class="{ 'chat-doomed': doomed }">
+        <ChatNotes v-model:open="notesOpen" :notes="notes" />
     </div>
 </template>

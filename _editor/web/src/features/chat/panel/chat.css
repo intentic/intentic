@@ -592,18 +592,18 @@
     content-visibility: visible;
 }
 /* THE PINNED PROMPT REACHES OVER THE SPINE'S GUTTER, or the figures slide up beside it instead of under. Only while
-   pinned: in its place the row is sticky (z-index 5), and reaching over the gutter there took the press meant for the
-   paperclip standing beside its own bubble. Negative margin then equal padding, so pinning moves nothing. */
+   pinned: in its place the row is sticky (z-index 5), and reaching over the gutter there took the press meant for a
+   figure standing in it. Negative margin then equal padding, so pinning moves nothing. */
 .chat-prompt-pinned {
     margin-left: calc(-1 * var(--chat-spine-gutter));
     padding-left: var(--chat-spine-gutter);
 }
-/* A MESSAGE'S ADDED CONTEXT (ChatNotes) is its own row ABOVE the message, in the order the model read them: the notes,
-   then the words. As its own row it never rides in the pinned band. Shut, it is no row at all: it takes back the gap
-   below it, and its paperclip stands in the seam above the message, the way a run's figure stands above the words it
-   led to. It paints outside its box, so it is not paint-contained. Opened, the list sits between the paperclip and
-   the message and gives the gap back. A conversation's first message has none: its notes are read from the Context
-   glyph beside the opening day (ChatSystemPrompt). */
+/* A MESSAGE'S ADDED CONTEXT (ChatNotes) is a row of its own, so it never rides in the pinned band. Shut, it is no row at
+   all: it takes back the gap below it. Under the reader's own bubble it is opened by the paperclip beside that bubble
+   (ChatMessageView); a message with no bubble has the row ABOVE it, in the order the model read them, with its paperclip in
+   the seam, the way a run's figure stands above the words it led to. That paints outside its box, so it is not
+   paint-contained. A conversation's first message has none: its notes are read from the Context glyph beside it
+   (ChatSystemPrompt). */
 .chat-notes-row {
     margin-bottom: calc(-1 * var(--chat-gap));
     content-visibility: visible;
@@ -974,10 +974,9 @@
 .chat-tab-on {
     color: var(--color-content);
 }
-/* The switcher's chevron says "this opens a list" to a pointer that is asking, not to every glance at the title. Kept in
-   the layout, so nothing beside it moves when it shows. */
+/* The switcher's chevron says "this opens a list", quietly at rest and in full to a pointer on it. */
 .chat-tab-chevron {
-    opacity: 0;
+    opacity: 0.6;
     transition:
         opacity var(--motion-hover),
         rotate var(--motion-hover);

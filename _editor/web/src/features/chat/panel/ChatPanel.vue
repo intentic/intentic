@@ -19,6 +19,7 @@ import { MIN_PANE_PX, useLayout } from "../../../workbench/window/useLayout";
 import { toAppPx, toScreenPx, uiLength } from "../../../workbench/window/uiScale";
 import ChatPane from "./ChatPane.vue";
 import { livePanel } from "./panelFocusWatch";
+import { provideBarLine } from "./line/barLine";
 import { useOffscreenPanes } from "./offscreen/offscreenPanes";
 import ChatSubagentPane from "./subagent/ChatSubagentPane.vue";
 import SealGate from "./seal/SealGate.vue";
@@ -236,6 +237,23 @@ const shownRun = computed(() => (chatWide.value && !mobile.value ? trackedRun.va
 // session exists.
 const showingGraph = computed(() => showingRunGraph(shownRun.value, chatRun.value, paneIds.value));
 
+// One chat's transcript under the panel's own bar shares its line with it (line/barLine.ts): the bar lies over the turns, and the
+// message being answered stands on it. A split's bar tops two transcripts, and a run's strip, a gate or a subagent's own head
+// stands between the bar and the turns, so there it stays a row of its own.
+const line = provideBarLine(() => {
+    const [first] = shown.value;
+    return (
+        tabs &&
+        !bar &&
+        !mobile.value &&
+        !split.value &&
+        trackedRun.value === undefined &&
+        first !== undefined &&
+        sealedCard(first) === undefined &&
+        subagentIn(first) === undefined
+    );
+});
+
 // The chat this panel draws as its focused one, stamped on its root for the check that tells a panel which stopped
 // following the focus from one that follows it (panelFocusWatch.ts): the focused chat when it has a column, else the
 // column drawn first, which is the floor `active` falls to. The run's diagram draws no chat at all, and claims none.
@@ -339,7 +357,14 @@ watch(
         ref="root"
         class="chat-panel relative flex min-h-0 flex-col"
         :class="[ground, { 'chat-panel-wide': chatWide && !bar }]"
-        :style="{ '--capacity-rail': showsRail ? uiLength(CAPACITY_RAIL_PX) : `0px`, '--capacity-balance': tabs ? `0px` : `var(--capacity-rail)` }"
+        :style="{
+            '--capacity-rail': showsRail ? uiLength(CAPACITY_RAIL_PX) : `0px`,
+            '--capacity-balance': tabs ? `0px` : `var(--capacity-rail)`,
+            '--line-inset': line.place.value && `${line.place.value.inset}px`,
+            '--line-name': line.place.value && `${line.place.value.name}px`,
+            '--line-free': line.place.value && `${line.place.value.free}px`,
+        }"
+        :data-chat-line="line.place.value?.room"
         :data-chat-panel="panelMark.id"
         :data-chat-focus="only === undefined ? drawnFocus : undefined"
         data-window-band

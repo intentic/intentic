@@ -4740,9 +4740,7 @@
             "pastChats": "Past chats",
             "previous": "Previous",
             "switch": "Switch…",
-            "switchChatOpen": "Switch chat: {count} open",
-            "tuckAway": "Tuck away",
-            "tuckAwayNote": "Into a bookmark at the edge"
+            "switchChatOpen": "Switch chat: {count} open"
         },
         "chatTodoList": {
             "added": "{count} added",

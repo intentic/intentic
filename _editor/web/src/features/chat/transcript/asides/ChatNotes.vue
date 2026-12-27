@@ -1,28 +1,34 @@
 <script setup lang="ts">
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import ChatSpineNode from "./ChatSpineNode.vue";
 import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-// The context the sandbox added to a message, as one figure on the spine: a paperclip and a count standing in the
-// left gutter, in the seam above the message it went out with (`.chat-notes-row` in chat.css), since these are things
-// attached to that message, not words the user wrote. Above because that is where they went: the model reads them
-// before the user's words (turn-preamble.ts). Opened, it is the LIST of what was added, between the paperclip and the
-// message, each note opening to its own words: the titles answer "what went with this" without charging the reader for
-// the text of five notes to find out. A lone note shows the paperclip bare: "1" is what a paperclip already says, so the
-// count only appears when it adds to it.
+// The context the sandbox added to a message, as the LIST of what was added, each note opening to its own words: the titles
+// answer "what went with this" without charging the reader for the text of five notes to find out. These are things
+// attached to that message, not words the user wrote, so a paperclip opens them.
+//
+// Where the message is the reader's own bubble, that paperclip stands beside it with the time it was sent and the list opens
+// under it (ChatMessageView). Until 2026-12-27 it always stood in the left gutter, in the seam above the message, which on a
+// wide pane is a hand's breadth from the bubble at the other edge: the owner read it as a stray mark. A row with no bubble
+// keeps it there (`figure`, `.chat-notes-row` in chat.css), above because the model reads the notes before the words.
 
-defineProps<{ notes: readonly TurnNote[] }>();
+defineProps<{
+    notes: readonly TurnNote[];
+    // Its paperclip is drawn here, on the spine; without it the host draws the press.
+    figure?: boolean;
+}>();
 
-const open = ref(false);
+const open = defineModel<boolean>("open", { required: true });
 // The list find-in-page opened: shown at once, since the browser scrolls to the match before a reveal would finish.
 const found = ref(false);
-const toggleList = (): void => {
-    found.value = false;
-    open.value = !open.value;
-};
+watch(open, (value) => {
+    if (!value) {
+        found.value = false;
+    }
+});
 
 // One note open at a time: the list is what the figure is for, and two open notes bury it.
 const opened = ref<string>();
@@ -36,13 +42,13 @@ const body = (text: string): string => text.replace(/^#{1,6} .*(\n|$)/, ``).trim
 
 <template>
     <div class="flex w-full flex-col">
-        <div class="chat-spine-bar">
+        <div v-if="figure" class="chat-spine-bar">
             <ChatSpineNode
                 icon="paperclip"
                 :open="open"
                 :label="t(`chat.chatNotes.sentMessage`)"
                 :tip="{ title: t(`chat.chatNotes.addedContext`), note: t(`chat.chatNotes.sentMessage`) }"
-                @toggle="toggleList"
+                @toggle="open = !open"
             />
         </div>
         <!-- Shut until found rather than absent, so find-in-page reaches the list, and a note inside it, and opens both.

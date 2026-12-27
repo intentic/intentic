@@ -37,6 +37,8 @@ interface Group {
     queued: boolean;
     // Whether the scroller's `overflow-anchor` is held off, for a collapse drawn near the top (`lifts`, below).
     anchorOff: boolean;
+    // How far below the edge the topmost prompt in view started at the last pass (`watchLine`).
+    top: number;
 }
 
 const groups = new WeakMap<HTMLElement, Group>();
@@ -87,11 +89,20 @@ const holdAnchor = (group: Group, off: boolean): void => {
     }
 };
 
+// Who asks how near a scroller's top edge its topmost prompt stands (panel/line/barLine.ts), told on every pass.
+const lines = new WeakMap<HTMLElement, (top: number) => void>();
+
+const tellLine = (group: Group, top: number): void => {
+    group.top = top;
+    lines.get(group.scroller)?.(top);
+};
+
 const measure = (group: Group): void => {
     const rows = [...group.rows.values()].filter((row) => row.visible || group.dirty.has(row));
     group.dirty.clear();
     if (rows.length === 0) {
         holdAnchor(group, false);
+        tellLine(group, Number.POSITIVE_INFINITY);
         return;
     }
     const edge = group.scroller.getBoundingClientRect().top + group.scroller.clientTop;
@@ -117,6 +128,8 @@ const measure = (group: Group): void => {
             height: collapsed ? box.height : Math.min(box.height, group.title ?? box.height),
             stuck,
             shown,
+            // One kept pinned a little below the edge (`hold`, above) is stuck all the same.
+            top: shown ? 0 : box.top + box.height > edge ? box.top - edge : Number.POSITIVE_INFINITY,
             lifts: stuck && !collapsed && scrolled < row.loose,
         };
     });
@@ -131,6 +144,8 @@ const measure = (group: Group): void => {
         }
         row.pinned(stuck);
     }
+    // At the very top nothing was scrolled onto the edge: a prompt there is where the transcript begins.
+    tellLine(group, scrolled <= 0 ? Number.POSITIVE_INFINITY : Math.min(...readings.map((reading) => reading.top)));
 };
 
 // Several prompts mount in one render; they are measured together once it is done, not one layout each.
@@ -160,6 +175,7 @@ const groupOf = (scroller: HTMLElement): Group => {
         title: undefined,
         queued: false,
         anchorOff: false,
+        top: Number.POSITIVE_INFINITY,
         intersection: new IntersectionObserver(
             (entries) => {
                 for (const entry of entries) {
@@ -212,6 +228,7 @@ const release = (group: Group, row: Row): void => {
         group.resize.disconnect();
         group.scroller.removeEventListener(`scroll`, group.onScroll);
         groups.delete(group.scroller);
+        tellLine(group, Number.POSITIVE_INFINITY);
     }
 };
 
@@ -229,4 +246,18 @@ export const pinPrompt = (scroller: HTMLElement, prompt: PinnedPrompt): (() => v
     group.dirty.add(row);
     queue(group);
     return () => release(group, row);
+};
+
+/**
+ * Tells `tell` how far below the scroller's top edge its topmost prompt in view starts, in pixels: 0 for one stuck there,
+ * Infinity with none in view or nothing scrolled. Told at once, then on every pass, until the returned release.
+ */
+export const watchLine = (scroller: HTMLElement, tell: (top: number) => void): (() => void) => {
+    lines.set(scroller, tell);
+    tell(groups.get(scroller)?.top ?? Number.POSITIVE_INFINITY);
+    return () => {
+        if (lines.get(scroller) === tell) {
+            lines.delete(scroller);
+        }
+    };
 };

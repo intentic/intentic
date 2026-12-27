@@ -1,0 +1,116 @@
+/* THE CHAT'S BAR AND THE MESSAGE BEING ANSWERED ON ONE LINE (barLine.ts, which measures it and marks the panel). Everything
+   here is under `[data-chat-line]`: without the mark the bar is a row of its own and the transcript starts below it. */
+
+/* THE BAR LIES OVER THE TURNS. It takes no press where it is bare, so what stands on its line can be pressed through it;
+   its name and its corner do. Under an empty line there is nothing to press, and the bare stretch is the window's handle. */
+.chat-panel[data-chat-line] {
+    --line-band: var(--bar-height);
+    /* A press of the bar's stands this far below its top edge, and a held message is exactly as tall as one. */
+    --line-press: 1.75rem;
+    --line-rest: calc((var(--bar-height) - var(--line-press)) / 2);
+}
+.chat-panel[data-chat-line] > .chat-bar {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 20;
+    pointer-events: none;
+}
+.chat-panel[data-chat-line="under"] > .chat-bar:not(.chat-bar-held),
+.chat-panel[data-chat-line] > .chat-bar > * {
+    pointer-events: auto;
+}
+/* The name has what a message leaves free, and keeps that width whether or not one stands there, so it never re-wraps as
+   the reader scrolls. A rename may run on over the turns for as long as it is typed. */
+.chat-panel[data-chat-line="beside"] > .chat-bar > .chat-bar-name:not(.chat-bar-renaming) {
+    flex: none;
+    width: calc(var(--line-name) - 0.375rem);
+}
+.chat-panel[data-chat-line="under"] > .chat-bar-held > .chat-bar-name:not(.chat-bar-renaming) {
+    flex: none;
+}
+/* The day it began, under the name rather than after it: beside a message the name has little room, and the margin below
+   it is empty. */
+.chat-panel[data-chat-line="beside"] > .chat-bar .chat-bar-day {
+    position: absolute;
+    top: calc(var(--bar-height) - 0.375rem);
+    left: 0.75rem;
+}
+
+/* THE LINE'S OWN GROUND, over the turns and under the prompts: what scrolls up is gone before it reaches the name and the
+   corner, with or without a message on the line. */
+.chat-panel[data-chat-line] .chat-pane::before {
+    height: calc(var(--bar-height) + 0.5rem);
+    z-index: 4;
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 0.75rem), transparent);
+}
+
+/* The turns begin under the line, and nothing brought on screen is left behind it. A held message's band ends 0.75rem lower
+   than its bubble says (below), so its fade reaches that much less past it. */
+.chat-panel[data-chat-line] .chat-turns {
+    --chat-pin-reach: 2.5rem;
+    padding-top: calc(var(--bar-height) + 0.25rem);
+}
+.chat-panel[data-chat-line] .chat-scroller {
+    scroll-padding-top: calc(var(--bar-height) + 0.5rem);
+}
+
+/* A PROMPT'S BAND KEEPS THE LINE'S OWN MARGIN over its bubble instead of the turns' gap, so stuck at the top it stands level
+   with the presses. The 1px is its sticky offset (`.chat-prompt`, chat.css). */
+.chat-panel[data-chat-line] .chat-prompt {
+    margin-top: calc(-1 * (var(--line-rest) + 1px));
+    padding-top: calc(var(--line-rest) + 1px);
+}
+/* Held, it is a press's height, the words centred in it; what that takes off the bubble the band keeps, so the turn does not
+   move as it sticks. */
+.chat-panel[data-chat-line] .chat-prompt-pinned:not(.chat-prompt-open) {
+    padding-bottom: calc(var(--chat-gap) + 0.75rem);
+}
+.chat-panel[data-chat-line] .chat-prompt-pinned:not(.chat-prompt-open) .chat-prompt-text {
+    padding-block: calc((var(--line-press) - 1lh) / 2);
+}
+.chat-panel[data-chat-line] .chat-prompt-pinned:not(.chat-prompt-open) .chat-prompt-tile {
+    width: var(--line-press);
+    height: var(--line-press);
+}
+/* Its margin is the name's now, or the chats' glyph's: when it was sent and what went with it are read where it was said. */
+.chat-panel[data-chat-line] .chat-prompt-pinned .chat-prompt-aside {
+    display: none;
+}
+
+/* BESIDE THE NAME AND THE CORNER, A NEW CHAT BEGINS ON THE LINE, where nothing comes before its first message (a gate, a
+   fork's line). */
+.chat-panel[data-chat-line="beside"] .chat-turns > .chat-line-opens:first-child {
+    margin-top: calc(1px - var(--bar-height));
+}
+/* Its time and paperclip stand on its first line, or go down one, level with the day under the name, when the bubble is so
+   wide that the name leaves them no room there. A margin's percentage is the bubble's own width, so the sum is over 0 only
+   then, and the factor makes it all or nothing. */
+.chat-panel[data-chat-line="beside"] .chat-turns > .chat-line-opens:first-child > :first-child .chat-prompt-aside {
+    bottom: auto;
+    height: 2.5rem;
+    margin-top: clamp(0px, (100% + 5.5rem - var(--line-free)) * 99, 0.8125rem);
+}
+/* Who may read the chat (ChatSealHead) stands level with the day, not a few pixels under it. */
+.chat-panel[data-chat-line="beside"] .chat-turns > [data-seal-head]:first-child {
+    margin-top: -0.875rem;
+}
+/* Its pictures' tiles may not take the strip the name stands in, as they do where nothing does (ChatMessageView `tiled`). */
+.chat-panel[data-chat-line="beside"] .chat-prompt-pinned > .group {
+    max-width: 85%;
+}
+
+/* UNDER THEM THERE IS NO ROOM FOR A WHOLE MESSAGE, so one on its way up passes behind the line's ground, and is drawn on the
+   line once it holds it: narrower by the corner, over the ground, in the name's place. */
+.chat-panel[data-chat-line="under"] .chat-prompt:not(.chat-prompt-pinned) {
+    z-index: auto;
+}
+.chat-panel[data-chat-line="under"] .chat-prompt-pinned > .group {
+    max-width: calc(100% - var(--line-inset));
+    margin-right: var(--line-inset);
+    animation: chat-line-taken 140ms ease-out;
+}
+@keyframes chat-line-taken {
+    from {
+        opacity: 0;
+    }
+}

@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { pinPrompt } from "../promptPins";
+import { pinPrompt, watchLine } from "../promptPins";
 
 // The scroller's one watcher over its prompts: which is stuck, told to each row, and `--chat-pin` written on its turn —
 // measured together, so a render mounting many prompts costs one layout rather than one per prompt.
@@ -256,4 +256,36 @@ it(`tells a turn what its prompt covers once it sticks, at one line, and not aga
     first.box.top = 300;
     resizes[0]!.callback([{ target: first.element }]);
     expect(first.host.style.getPropertyValue(`--chat-pin`)).toBe(`29px`);
+});
+
+// The bar over the transcript gives its line to a stuck prompt (panel/line/barLine.ts).
+it(`says how far below the edge the topmost prompt in view starts, until it is let go`, async () => {
+    const scroller = scrollerAt(100);
+    const told: number[] = [];
+    const release = watchLine(scroller, (top) => told.push(top));
+    expect(told).toEqual([Number.POSITIVE_INFINITY]);
+
+    const first = promptAt(scroller, { top: 144, height: 40 });
+    const second = promptAt(scroller, { top: 400, height: 40 });
+    pinPrompt(scroller, first);
+    pinPrompt(scroller, second);
+    await settle();
+    // Nothing scrolled: a prompt there is where the transcript begins.
+    expect(told.at(-1)).toBe(Number.POSITIVE_INFINITY);
+
+    const at = (scrolled: number, tops: [number, number]): number => {
+        scroller.scrollTop = scrolled;
+        [first.box.top, second.box.top] = tops;
+        scroller.dispatchEvent(new Event(`scroll`));
+        return told.at(-1)!;
+    };
+    expect(at(20, [124, 380])).toBe(24);
+    expect(at(60, [99, 340])).toBe(0);
+    // Its turn carried the first one off the top, and the next is on its way up.
+    expect(at(340, [40, 160])).toBe(60);
+
+    release();
+    const before = told.length;
+    at(400, [-20, 99]);
+    expect(told).toHaveLength(before);
 });

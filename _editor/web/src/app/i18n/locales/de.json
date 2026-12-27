@@ -4740,9 +4740,7 @@
             "pastChats": "Frühere Chats",
             "previous": "Vorheriger",
             "switch": "Wechseln…",
-            "switchChatOpen": "Chat wechseln: {count} offen",
-            "tuckAway": "Einklappen",
-            "tuckAwayNote": "In ein Lesezeichen am Rand"
+            "switchChatOpen": "Chat wechseln: {count} offen"
         },
         "chatTodoList": {
             "added": "{count} hinzugefügt",

@@ -13,9 +13,9 @@ import { useT } from "@intentic/ui/i18n";
 // reaches the model and leaves no trace in the chat, so without this an arriving AGENTS.md and a dropped one look
 // alike.
 //
-// It is one glyph beside the day the conversation opened on (ChatPaneTurns), the column's own "here it began": all of
-// it was said before the reader's first word. A glyph and not a chip: it is looked up rarely, so it takes no row of its
-// own and keeps to the date's faint ink until pointed at. The context the sandbox sent with that first message (the
+// It is one glyph beside the first message, with the time it was sent (ChatMessageView): all of it was said before the
+// reader's first word. A glyph and not a chip: it is looked up rarely, so it takes no row of its own and shows to a
+// pointer on that message. The context the sandbox sent with that first message (the
 // project map, the checks, the skills) is read here too, as a second group, rather than as a paperclip on that message
 // that says the same thing. Context added to a LATER message stays beside that message
 // (ChatNotes): there the paperclip answers "what changed on this turn", which a list at the top could not.
@@ -203,8 +203,9 @@ const shown = (text: string, title: string): string => {
 </script>
 
 <template>
-    <!-- In the date's own ink and size, so the day line stays one quiet line; `-my-0.5` keeps the line its height. -->
+    <!-- In the time's own ink and size, so the line it stands on stays one quiet line; `-my-0.5` keeps the line its height. -->
     <button
+        v-bind="$attrs"
         type="button"
         :class="ui.iconButton({ size: `xs`, tone: `subtle`, on: open }, `-my-0.5`)"
         :aria-label="t(`chat.chatSystemPrompt.label`)"

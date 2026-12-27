@@ -19,6 +19,7 @@
 /* The WRITING half of the same picture, and it loads on the same terms and for the same reason. */
 @import "../../../_editor/ui/src/styles/opt-in/markdown-editing.css";
 @import "./features/chat/panel/chat.css";
+@import "./features/chat/panel/line/barLine.css";
 /* The icon rail, which the sandbox shell and a desktop window on a local folder both draw; before the skins that repaint it. */
 @import "./shell/rail/iconRail.css";
 
