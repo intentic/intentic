@@ -1,6 +1,6 @@
 # The interactive demo
 
-The landing page's hero and tour show hand-captured PNGs (`_site/site/src/assets/product/`). This document
+The landing page's hero and tour show hand-captured PNGs (`_site/site/src/assets/product/<look>/`). This document
 covers what sits behind the *click* on them: the **real app**, running against a fixture instead of a sandbox.
 Every section fills with plausible data, the sessions window opens, a turn streams into the chat, a diff opens.
 Nothing is re-implemented for marketing.

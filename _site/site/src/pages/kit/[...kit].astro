@@ -1,6 +1,6 @@
 ---
-/* THE KIT'S SPECIMEN SHEET (DESIGN.md, "The kit"): every token and every component in its variants, for judging both
-   skins. Production asks this route for its paths and is given none. */
+/* THE KIT'S SPECIMEN SHEET (DESIGN.md, "The kit"): every token and every component in its variants, for judging the
+   look the site wears. Production asks this route for its paths and is given none. */
 import { DEMO_PATH } from "@intentic/site-content/site";
 import { HALF_COLUMN_SIZES } from "../../lib/shots";
 import ProductShot from "../../components/ProductShot.astro";
@@ -66,7 +66,7 @@ const RHYTHM = ["--shell-max", "--shell-gutter", "--band-pad", "--band-gap", "--
 const budgets = Object.entries(COPY_BUDGETS);
 ---
 
-<BaseLayout title="Design kit · intentic (dev only)" description="The design system's tokens and components, in both skins." noindex>
+<BaseLayout title="Design kit · intentic (dev only)" description="The design system's tokens and components, in the look the site wears." noindex>
     <Nav />
     <main class="flex-1">
         <section class="page-hero">
@@ -188,9 +188,9 @@ const budgets = Object.entries(COPY_BUDGETS);
                     <div>
                         <p class="eyebrow eyebrow-bare">Materials, back to front</p>
                         <div class="mt-4 grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-4">
-                            <div class="rounded-lg kit-material border border-line bg-(image:--wash-panel)"><span>Stone</span></div>
+                            <div class="rounded-lg kit-material border border-line bg-card"><span>Card</span></div>
                             <div class="kit-material frame"><span>Frame</span></div>
-                            <div class="kit-material kit-lacquer"><span>Lacquer</span></div>
+                            <div class="kit-material kit-overlay"><span>Overlay</span></div>
                             <div class="rounded-lg kit-material border border-line bg-(--role-code-fill)"><span>Well</span></div>
                         </div>
                     </div>
@@ -460,8 +460,8 @@ const budgets = Object.entries(COPY_BUDGETS);
     .kit-ground > span {
         position: relative;
     }
-    .kit-lacquer {
-        background: var(--role-nav-sheen), var(--role-tip-fill);
+    .kit-overlay {
+        background: var(--role-tip-fill);
         box-shadow:
             inset 0 0 0 1px var(--role-tip-line),
             var(--role-tip-shadow);
@@ -479,7 +479,7 @@ const budgets = Object.entries(COPY_BUDGETS);
         min-height: 12rem;
         place-items: center;
         border: 1px solid var(--color-line-strong);
-        background: var(--role-frame-fill);
+        background: var(--color-card);
     }
     .kit-motion-track {
         position: relative;

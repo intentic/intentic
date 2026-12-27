@@ -1,0 +1,164 @@
+/* NIGHT: what the site's dark looks share, the app's Sanctum rules (_editor/web/src/skins/sanctum.css) in the site's names.
+   Never worn alone: a look imports it, then answers its own stone, its light and its picture (sunset.css, sanctum.css).
+
+   Two triples are the look's to give, and every raised thing here is lit with them:
+     --night-light   the pale light along the top of a plate
+     --night-edge    the hairline that stands in for a drawn border
+   A drop is the room's warm black in every dark look. */
+
+:root {
+    color-scheme: dark;
+
+    /* Light type on a dark ground blooms and reads heavier than the same number on paper, so the scale is a step lighter
+       here and the strokes are thinned back, as the app does (_editor/ui/src/styles/tokens.css, base.css). */
+    --font-weight-normal: 300;
+    --font-weight-medium: 400;
+    --font-weight-semibold: 500;
+    --role-smoothing: antialiased;
+    --role-smoothing-moz: grayscale;
+
+    /* ── Metal, ember and ink ─────────────────────────────────────────────────────────── */
+    /* The one signal colour is the gold: where you are, what is picked or on, where focus is. */
+    --color-gold: #c9a05c;
+    --color-gold-bright: #e5c489;
+    --color-accent: var(--color-gold);
+    /* The ember is ornament and the pointer's warmth, never a state. */
+    --color-primary-200: #fbdcb8;
+    --color-primary-300: #f8c288;
+    --color-primary-400: #f59b3f;
+    --color-primary-500: #e07b27;
+    --color-primary-600: #c26619;
+    --color-primary-700: #9c5013;
+    --color-content: #efe3cd;
+    --color-muted: #b7a68d;
+    --color-subtle: #9c8b73;
+    --color-link: var(--color-gold-bright);
+    --color-success: oklch(68% 0.062 148);
+    --color-warning: oklch(78% 0.075 82);
+    --color-danger: oklch(66% 0.095 30);
+    /* A headline is the stone's paler ink, crisp. */
+    --role-display-ink: #f8f6f3;
+
+    /* ── Light and shade ──────────────────────────────────────────────────────────────── */
+    --night-shade: 6 4 2;
+    --ui-radius: 0.875rem;
+    --ui-lip: inset 0 1px 0 rgb(var(--night-light) / 0.06);
+    --ui-lip-bright: inset 0 1px 0 rgb(var(--night-light) / 0.1);
+    --ui-edge: 0 0 0 1px rgb(var(--night-edge) / 0.045);
+    --ui-edge-line: rgb(var(--night-edge) / 0.07);
+    --ui-drop-sm: 0 1px 2px rgb(var(--night-shade) / 0.4), 0 3px 8px -4px rgb(var(--night-shade) / 0.5);
+    --ui-drop-lg: 0 2px 6px rgb(var(--night-shade) / 0.35), 0 28px 64px -20px rgb(var(--night-shade) / 0.85);
+    --ui-card-shadow: inset 0 1px 0 rgb(var(--night-edge) / 0.05), 0 1px 2px rgb(var(--night-shade) / 0.4), 0 12px 28px -14px rgb(var(--night-shade) / 0.7);
+    --ui-card-shadow-lit:
+        inset 0 1px 0 rgb(var(--night-edge) / 0.09), 0 0 0 1px rgb(var(--night-edge) / 0.06), 0 2px 4px rgb(var(--night-shade) / 0.4),
+        0 18px 36px -16px rgb(var(--night-shade) / 0.8);
+    /* A field or a command: a soft well cut into the stone. */
+    --ui-well: color-mix(in oklab, var(--color-canvas) 78%, black);
+    /* The plate a picked thing stands on: the stone a breath lighter, never gold. */
+    --ui-plate: linear-gradient(180deg, rgb(var(--night-light) / 0.06), rgb(var(--night-light) / 0.038));
+    --ui-plate-shadow: inset 0 1px 0 rgb(var(--night-edge) / 0.045), 0 1px 2px rgb(var(--night-shade) / 0.3), 0 2px 8px -3px rgb(var(--night-shade) / 0.42);
+    --ui-hover-wash: rgb(var(--night-light) / 0.035);
+    --ui-overlay-fill: color-mix(in oklab, var(--color-card) 50%, var(--color-overlay));
+    --ui-overlay-line: rgb(var(--night-edge) / 0.08);
+    --ui-overlay-shadow: var(--ui-lip), var(--ui-drop-lg);
+
+    /* ── Buttons ──────────────────────────────────────────────────────────────────────── */
+    /* The boring tier is a smooth dark plate lit along its top; its three fills are the look's own stone. */
+    --role-btn-face: linear-gradient(180deg, rgb(var(--night-light) / 0.06), transparent 60%);
+    --role-btn-line: rgb(var(--night-shade) / 0.55);
+    --role-btn-line-hover: var(--role-btn-line);
+    --role-btn-shadow: inset 0 1px 0 rgb(var(--night-light) / 0.08), var(--ui-drop-sm);
+    --role-btn-shadow-hover: inset 0 1px 0 rgb(var(--night-light) / 0.12), var(--ui-drop-sm);
+    --role-btn-shadow-press: inset 0 1px 2px rgb(var(--night-shade) / 0.45), 0 1px 0 rgb(var(--night-light) / 0.03);
+    /* The loud tier's rim is the cartouche's, cut below. */
+    --role-loud-line: transparent;
+    --role-loud-line-hover: transparent;
+    --role-loud-shadow: var(--house-bronze-bevel);
+    --role-loud-shadow-hover: var(--house-bronze-bevel-lit);
+
+    /* ── Washes and marks ─────────────────────────────────────────────────────────────── */
+    --role-selection: color-mix(in srgb, var(--color-gold) 32%, transparent);
+    --role-mark-fill: color-mix(in srgb, var(--color-gold) 28%, transparent);
+    --role-ember-line-strong: color-mix(in srgb, var(--color-primary-500) 50%, transparent);
+    --role-picked-ring: color-mix(in oklab, var(--color-gold) 60%, transparent);
+    --role-chip-fill: color-mix(in oklab, var(--color-gold) 12%, transparent);
+    --role-plinth-fill: color-mix(in oklab, var(--color-card) 55%, transparent);
+    --role-shot-bar-cast: rgb(0 0 0 / 0.3);
+    --role-modal-veil: rgb(0 0 0 / 0.65);
+    --role-figure-doorway: rgb(var(--night-shade) / 0.82);
+    --role-figure-halo: color-mix(in srgb, var(--color-primary-500) 18%, transparent);
+    --role-playground-fill: var(--ui-well);
+    --role-playground-tab: color-mix(in oklab, var(--color-gold) 12%, transparent);
+    --role-playground-tab-on: color-mix(in oklab, var(--color-gold) 22%, transparent);
+    --role-notice-ground: color-mix(in oklab, var(--color-card) 96%, transparent);
+    /* A mark lit from within. On paper a blur is a smudge, so only a dark look answers more than 0. */
+    --role-emblem-glow: 1;
+
+    /* ── The bar and its menus ────────────────────────────────────────────────────────── */
+    --role-bar-fill: color-mix(in oklab, var(--color-canvas) 82%, transparent);
+    /* The bar's own glass a step denser: the page behind it is colour, never words. */
+    --role-nav-glass: linear-gradient(180deg, rgb(var(--night-light) / 0.03), transparent 45%), color-mix(in oklab, var(--ui-overlay-fill) 58%, transparent);
+    --role-nav-glass-blur: blur(20px) saturate(1.7);
+    --role-nav-glass-edge: rgb(var(--night-edge) / 0.1);
+    --role-nav-glass-shadow:
+        inset 0 0 0 1px var(--role-nav-glass-edge), inset 0 1px 0 rgb(var(--night-light) / 0.07), 0 2px 6px rgb(var(--night-shade) / 0.3),
+        0 30px 60px -18px rgb(var(--night-shade) / 0.75);
+    --role-nav-shadow: drop-shadow(0 2px 6px rgb(var(--night-shade) / 0.35)) drop-shadow(0 22px 32px rgb(var(--night-shade) / 0.55));
+    --role-nav-pick: rgb(var(--night-light) / 0.06);
+
+    /* ── The home page's first screen ─────────────────────────────────────────────────── */
+    --role-hero-ink-top: #f7eedd;
+    --role-hero-ink-foot: #dcc49c;
+    --role-hero-sub: #d3c3a8;
+    --role-hero-sub-strong: #f3e7d1;
+    --role-hero-mark: var(--color-gold-bright);
+    --role-play-veil: rgb(var(--night-shade) / 0.06);
+    --role-play-veil-on: rgb(var(--night-shade) / 0.42);
+    --role-play-content-on: #fff6e6;
+
+    /* ── Charts and code ──────────────────────────────────────────────────────────────── */
+    /* Verdigris and lapis, the app's success and info hues. */
+    --series-3: oklch(70% 0.075 160);
+    --series-4: oklch(70% 0.065 240);
+    /* One signal on keywords, the ember; everything else is a warm neutral, so code reads as part of the page. */
+    --code-ink: #e2d6c2;
+    --code-comment: #8b7f6c;
+    --code-keyword: #ef8c3e;
+    --code-constant: #e77a22;
+    --code-string: #c9a06a;
+    --code-quote: #a6864f;
+    --code-type: #e8b894;
+    --code-call: #f6ecd9;
+    --code-key: #b0a28b;
+}
+
+/* THE LOUD BUTTON KEEPS THE CARTOUCHE'S CUT CORNERS, the one ornament the app leaves, for the one action that moves things
+   (sanctum.css, `.ui-button-loud`). A shape is not a token, so a look may carry a rule; it says `:root` to outrank the
+   component it answers. */
+@layer components {
+    :root .btn-primary {
+        --cut: 5.6px;
+        border-radius: 0;
+        border-image-source: var(--house-cartouche-bronze);
+        border-image-slice: 13;
+        border-image-width: 10px;
+        border-image-repeat: stretch;
+        clip-path: polygon(
+            var(--cut) 0,
+            calc(100% - var(--cut)) 0,
+            100% var(--cut),
+            100% calc(100% - var(--cut)),
+            calc(100% - var(--cut)) 100%,
+            var(--cut) 100%,
+            0 calc(100% - var(--cut)),
+            0 var(--cut)
+        );
+    }
+    :root .btn-primary:is(:hover, :focus-visible) {
+        border-image-source: var(--house-cartouche-bronze-lit);
+    }
+    :root .btn-sm.btn-primary {
+        --cut: 4.5px;
+        border-image-width: 8px;
+    }
+}

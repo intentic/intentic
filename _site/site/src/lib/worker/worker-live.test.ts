@@ -20,7 +20,7 @@ test("assets bypass live content while pages and downloads share the pending rea
     const request = (path: string) => worker.fetch(new Request(`https://intentic.dev${path}`), env);
 
     try {
-        for (const path of ["/_astro/site.css", "/_astro/site.js", "/assets/plate/temple-900.avif", "/fonts/lora.woff2", "/facts.md", "/robots.txt", "/demo/", "/connect", "/update/sandbox-abc"]) {
+        for (const path of ["/_astro/site.css", "/_astro/site.js", "/assets/plate/sunset-phone.avif", "/fonts/lora.woff2", "/facts.md", "/robots.txt", "/demo/", "/connect", "/update/sandbox-abc"]) {
             expect((await request(path)).status).toBe(200);
         }
         const moved = [

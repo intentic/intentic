@@ -27,7 +27,7 @@ const { shot, priority = false, sizes, class: className = "" } = Astro.props;
 
 {
     shot.frame === "phone" && (
-        <div class:list={["mx-auto w-full max-w-[27rem] overflow-hidden rounded-[2rem] border border-line-strong bg-card p-2 shadow-2xl shadow-black/50", className]}>
+        <div class:list={["mx-auto w-full max-w-[27rem] overflow-hidden rounded-[2rem] border border-line-strong bg-card p-2 shadow-(--ui-drop-lg)", className]}>
             <ProductShot
                 name={shot.name}
                 alt={shot.alt}
@@ -46,7 +46,7 @@ const { shot, priority = false, sizes, class: className = "" } = Astro.props;
             alt={shot.alt}
             sizes={sizes}
             priority={priority}
-            class={`w-full border border-line-strong shadow-2xl shadow-black/50 ${className}`}
+            class={`w-full border border-line-strong shadow-(--ui-drop-lg) ${className}`}
         />
     )
 }

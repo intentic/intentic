@@ -1,15 +1,23 @@
 # The intentic.dev design system
 
-The site is drawn in the editor's own design language: its palette, type, radii, surfaces, buttons and icons. The homepage adds a temple photograph behind its first screen, the lotus beside the wordmark and a working demo. A visitor following an automation or tracing access should recognise the same people, tools, actions and states in the editor.
+The site is drawn in the editor's own design language: its palette, type, radii, surfaces, buttons and icons. It wears Sunset, the look the app opens in, for every reader. The homepage adds the look's picture behind its first screen, the lotus beside the wordmark and a working demo. A visitor following an automation or tracing access should recognise the same people, tools, actions and states in the editor.
 
 ## Principles
 
 1. **Answer one question at a time.** Use a real screen for what a visitor will see, a diagram for a relationship that spans screens, and a table or chart for a comparison.
-2. **The editor is the source of truth.** Follow the [UI kit](../../_editor/ui/README.md), [Light roles](../../_editor/ui/src/styles/semantic-colors.css) and [Sanctum](../../_editor/web/src/skins/sanctum.css) for palette, surfaces, hierarchy, symbols and state. Allow more space for reading on the site, never a second look. Sanctum dropped its carved look (gold rules round panels, engraved headings, tracked gold capitals) on 2026-12-03, and the site follows it.
+2. **The editor is the source of truth.** Follow the [UI kit](../../_editor/ui/README.md), [Sanctum's rules](../../_editor/web/src/skins/sanctum.css) and [Sunset's slate](../../_editor/web/src/skins/sunset.css) for palette, surfaces, hierarchy, symbols and state. Allow more space for reading on the site, never a second look. Sanctum dropped its carved look (gold rules round panels, engraved headings, tracked gold capitals) on 2026-12-03, and the site follows it.
 3. **Elevation is light, not lines.** Group related details with space, type and small changes in tone. A card is a plate lit along its top with a soft drop, never a gold-ruled box. Add a border only where the boundary matters. No cut corners, cartouches, finials or turned corners: the bronze download button is the one ornament left, as it is in the app.
 4. **Show the answer at rest.** Keep prices, prerequisites, branches and outcomes visible. A Tip can hold supporting detail. Motion can trace a path a visitor can already follow without it.
 
 The [site kit](src/pages/kit/%5B...kit%5D.astro) shows current components and real examples. The [migration plan](../../docs/marketing/site-design-plan.md) records how the site moved onto the editor's design.
+
+## Looks
+
+A look is one stylesheet in [src/styles/looks](src/styles/looks/README.md): its colours, its light, its picture. [look.css](src/styles/look.css) names the one the site wears, and changing that line changes the whole site.
+
+- **A component names a role, never a colour.** `var(--color-card)`, `bg-card`, `--role-*`, `--ui-*`. No hex, no `rgb()`, no Tailwind palette step, no question about the reader's scheme.
+- **Three places, in order.** A colour goes in every look. A recipe built from a look's colours, the same in each, goes in [system.css](src/styles/system.css). A shape or a size goes in [global.css](src/styles/global.css) or the component.
+- **[check-looks.mjs](scripts/check-looks.mjs) holds both,** and holds each look to the app's look of the same name.
 
 ## Words
 
@@ -42,11 +50,11 @@ Visitors read the heading and one tight sentence. They skip a second sentence an
 
 ## Grounds
 
-Start with a plain canvas for reading, diagrams and product controls. A different ground can mark a change in the story. The page itself is the app's window: Sanctum's canvas with its one light from the top left and its grain, the plain canvas in daylight (`--role-window-light`, `--role-window-grain`).
+Start with a plain canvas for reading, diagrams and product controls. A different ground can mark a change in the story. The page itself is the app's window: Sunset's plain slate canvas (`--role-window-light`, `--role-window-grain`).
 
 | Ground | What it is | Where it goes |
 | --- | --- | --- |
-| Plate | The temple photograph under a scrim well (`.plate`, `PageBackdrop`). | A page's first screen and the homepage's last band, where to start. Nowhere else. |
+| Plate | The look's picture under a scrim well (`.plate`, `PageBackdrop`). | A page's first screen and the homepage's last band, where to start. Nowhere else. |
 | Wall | The room's light: one warm pool from the top left (`.wall`), rising out of the band above and settling before the band below. | A marketing section with little text. Never two walls running. |
 | Lamp | A warm pool of light behind the exhibit (`--role-lamp`, `.lamp-pool` outside a Band). | One featured figure or live shot per page, away from the plate, with plain bands either side. |
 | Plinth | A strip one step of tone off the canvas, no rules (`.plinth`). | A row of stats, or one measured figure. |
@@ -56,7 +64,7 @@ Use `Band` for spacing and the separator between sections. Every band names its 
 
 ## Materials and depth
 
-The site uses the app's elevation tokens, answered per scheme (Sanctum's values in `global.css`, the light scheme's in `desk.css`): `--ui-lip`, `--ui-edge`, `--ui-edge-line`, `--ui-drop-sm`/`--ui-drop`/`--ui-drop-lg`, `--ui-card-shadow` and `--ui-card-shadow-lit`, `--ui-plate`/`--ui-plate-shadow`, `--ui-hover-wash`, `--ui-room-light`, `--ui-well` and the overlay's `--ui-overlay-fill`/`-line`/`-shadow`. Radii are the app's scale (`--radius-xs` to `--radius-2xl`, `--ui-radius` for a card). Keep columns flush and reserve a deeper drop for a selected item or a floating control. Use one focus mark and make it visible in both themes.
+The site uses the app's elevation tokens, answered by each look: `--ui-lip`, `--ui-edge`, `--ui-edge-line`, `--ui-drop-sm`/`--ui-drop-lg`, `--ui-card-shadow` and `--ui-card-shadow-lit`, `--ui-plate`/`--ui-plate-shadow`, `--ui-hover-wash`, `--ui-room-light`, `--ui-well` and the overlay's `--ui-overlay-fill`/`-line`/`-shadow`. Radii are the app's scale (`--radius-xs` to `--radius-2xl`, `--ui-radius` for a card). Keep columns flush and reserve a deeper drop for a selected item or a floating control. Use one focus mark and make it visible in both themes.
 
 | Site treatment | Recipe | Where it belongs |
 | --- | --- | --- |
@@ -67,7 +75,7 @@ The site uses the app's elevation tokens, answered per scheme (Sanctum's values 
 | Well | `--role-code-fill` or `--ui-well` | A command or editable field. |
 | Picked | `.card-picked`: `--role-picked-fill` ringed in `--role-picked-ring` | The reader's own system, the step they are on, a comparison's verdict. |
 
-Use [house.css](../../_shared/entry-css/house.css) for the bronze shared with the entry screens and the app's loud button. [global.css](src/styles/global.css) defines the palette and base styles, [system.css](src/styles/system.css) the kit's roles, and [desk.css](src/styles/desk.css) the light overrides. Keep the app's reset, layout and theme selectors in the app.
+Use [house.css](../../_shared/entry-css/house.css) for the bronze shared with the entry screens and the app's loud button. Keep the app's reset, layout and theme selectors in the app.
 
 ## Actions
 
@@ -75,9 +83,9 @@ Match the editor's [button tiers](../../_editor/ui/src/components/primitives/but
 
 | Editor tier | Site use |
 | --- | --- |
-| Loud | The main conversion, such as downloading Intentic: the cast bronze `btn-primary`, cut-corner in the dark scheme (Sanctum's loud button) and rounded in the light one (the app's gilded button). |
+| Loud | The main conversion, such as downloading Intentic: the cast bronze `btn-primary`, cut-corner in a dark look, as in Sanctum and Sunset, and rounded in a light one. |
 | Accent | Complete a task, confirm a choice or resolve a blocker. |
-| Boring | Run an optional tool or take an alternative path: `.btn`, Sanctum's basalt plate in the dark and the neutral wash in the light. |
+| Boring | Run an optional tool or take an alternative path: `.btn`, a plate of the look's own stone (`--role-btn-*`). |
 | Quiet | Go back, dismiss, show details or navigate with a text link. |
 
 Keep destinations as links. Use buttons for changes on the page. A linked tile with a Tip needs separate, reachable targets for the link and its info button.
@@ -101,11 +109,11 @@ Use `--role-display-ink` for display headings. `SectionHead` owns the measure (2
 
 ## Colour
 
-- **Focus and selection** use one accent per look. Sanctum uses gold. Light uses the editor's darker orange for text. Check the actual role at the point of use. Today the site's light `--color-accent` resolves to brand 700, while the editor's accent ink uses 800. The light site already uses 800 for `--color-gold-bright`. Keep the lighter mark colour separate from readable text.
+- **Focus and selection** use one accent per look (`--color-accent`): gold in the dark ones, the editor's darker orange on paper. On slate a tint of gold turns olive, so Sunset washes a chip or a picked card in lighter slate and keeps gold for its ring and its ink.
 - **Brand** uses gold and ember for the lotus, featured frame and the warmth of a highlight. A glow alone cannot tell a reader what is selected or whether something worked.
 - **Text** uses `content`, `muted` and `subtle` in descending order of emphasis. Status uses the corresponding success, warning, danger or info role with a word or mark.
 - **Charts** use `--series-1` to `--series-5` on `--role-track`. For Intentic versus a control, pair ember with lapis. Label each series and keep values and units readable. Identify sandboxes by name and mark.
-- Add a missing role in the token files with its Light and Sanctum values. Check the two rendered examples alongside each other.
+- A missing role is added to every look. Check the rendered example in the one the site wears.
 
 ## Icons
 
@@ -171,7 +179,7 @@ Every diagram, chart and scene on the site, homepage to docs, is drawn from one 
 | Work on a clock: an agent running, and the hours nobody is there | bars and the night panel in `DayFigure` | — | `--role-work` with `--role-work-ink`; `--role-night` with `--role-night-ink` |
 
 - **Tone means one thing everywhere.** `lit` is the path being traced or the thing that is the reader's own. `success` is the outcome they want, `danger` a check that fails, `quiet` (dashed, no fill) an alternative, something missing or optional. The words say it too.
-- **No colour of a figure's own.** No literal, no Tailwind palette step, no alpha of the brand ramp (`bg-primary-600/[0.05]`). Need a role that is missing? Add it to system.css with its desk.css answer.
+- **No colour of a figure's own.** No literal, no Tailwind palette step, no alpha of the brand ramp (`bg-primary-600/[0.05]`). Need a role that is missing? Derive it in system.css, or answer it in every look.
 - **Line.** Wires at the app map's weights, never scaled by a viewBox (`vector-effect: non-scaling-stroke`). Nodes have a 1px edge. Radii are the node's and the group's, never a pill or a square corner.
 - **Type.** Node titles `--text-title` at medium weight, labels mono `text-2xs` in `--color-subtle`, lane names as above. No tracked capitals and no `uppercase` in a figure.
 - **Ground.** A figure stands on its band's ground with no frame of its own. Containment comes from a group. A figure that is the band's one exhibit can sit on `.frame`. A wall, a lamp or a glow belongs to the band (`Band`), never inside a figure.
@@ -225,7 +233,7 @@ On phones, stack the head, exhibit and action in reading order. Tiles drop to tw
 
 The kit's Drawings section lists every drawing the site still makes itself (the worksite, the ornaments, brand marks, charts, bent lines and the rest) with the reason the editor's parts do not draw it. Compose a new example from the editor's parts, or review it against the nearest drawing there and add it with its reason.
 
-Run `pnpm -C _site/site dev` from the repository root and open `/kit/`. The section links jump to examples, tokens and copy budgets. Compare the compact Automations flow with the paired editor capture and the full diagram below. Compare the homepage access map with the editor map. The editor kit is at `/demo/kit`. Switch the system colour scheme for the other look.
+Run `pnpm -C _site/site dev` from the repository root and open `/kit/`. The section links jump to examples, tokens and copy budgets. Compare the compact Automations flow with the paired editor capture and the full diagram below. Compare the homepage access map with the editor map. The editor kit is at `/demo/kit`. Change the import in `look.css` to see another look.
 
 The route exists only during development. The production build gets no paths for the kit.
 
@@ -238,6 +246,6 @@ The trust claims are `trustClaims` in `site-content/src/about.ts`, one wording e
 - [ ] There is one clear next step where needed. Ornament marks at most one exhibit.
 - [ ] Keyboard and touch reach the same details. Focus stays visible and Escape dismisses overlays.
 - [ ] The figure makes sense with motion reduced and with scripts off.
-- [ ] Compare both themes at 1440, 768 and 390px. Check reflow at 320px and enlarged text at 200%.
+- [ ] Compare 1440, 768 and 390px, and measure the words that stand on the picture. Check reflow at 320px and enlarged text at 200%.
 
-Keep the [landing blueprint](../../docs/marketing/landing-blueprint.md) for the hero, navigation and temple imagery. Keep long-form documentation readable. Apply copy budgets only to the kit's slots.
+Keep the [landing blueprint](../../docs/marketing/landing-blueprint.md) for the hero and navigation. Keep long-form documentation readable. Apply copy budgets only to the kit's slots.

@@ -1,0 +1,14 @@
+/* THE LOOK THE SITE WEARS. This file is the only place that says so: the page's preloads, its theme colour, the product shots
+   and the sharing cards all read it (src/lib/look/look.ts).
+
+   One look for everybody, as the app opens in Sunset whatever the reader's system says:
+
+       @import "./looks/sunset.css";
+
+   or one by day and one by night, each named for its scheme:
+
+       @import "./looks/sanctum.css" (prefers-color-scheme: dark);
+       @import "./looks/paper.css" (prefers-color-scheme: light);
+
+   looks/README.md says what a new look needs. */
+@import "./looks/sunset.css";

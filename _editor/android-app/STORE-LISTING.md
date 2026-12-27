@@ -81,7 +81,7 @@ intentic is open source: https://github.com/intentic/intentic
 | Phone screenshots, 2 to 8 | made 2026-12-23 from the `bench` build's preview screens (README, Commands), at 1080 × 2160 and density 490 |
 
 The console asks which images were made or edited with AI and labels those in the store. The feature graphic is labelled:
-the temple artwork behind it (`_site/site/src/assets/plate/temple-master.png`) came from an image model, which its
+the temple artwork behind it (`_site/site/src/assets/plate/sanctum.png`) came from an image model, which its
 embedded content credentials say. The icon and the screenshots are not. A graphic without that artwork needs no label.
 
 ## App content

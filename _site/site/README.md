@@ -6,6 +6,7 @@ The words come from [site-content](../site-content), the build integrations from
 
 ## Rules
 
+- One line of [src/styles/look.css](src/styles/look.css) says which look the site wears, and no colour is written outside [src/styles/looks](src/styles/looks/README.md).
 - [DESIGN.md](DESIGN.md) is the design system. Compare real examples at `/kit/` in development.
 - A deploy under any Worker name other than `intentic` never reaches the live site.
 - `/<verb>/<arg>` install links run a script with the argument written into it. The verbs and their patterns are in `@intentic/constants` (`one-liner.ts`), shared with the app that hands them out.

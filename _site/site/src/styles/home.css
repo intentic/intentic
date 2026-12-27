@@ -155,7 +155,7 @@
 .home .plate-foot::after {
     background:
         var(--role-plate-foot),
-        rgb(var(--role-scrim) / 0.14);
+        rgb(var(--role-scrim) / var(--role-plate-foot-dim));
 }
 
 /* ── Below the columns break ─────────────────────────── */

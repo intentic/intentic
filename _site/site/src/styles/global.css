@@ -1,68 +1,47 @@
 @import "tailwindcss";
-/* House metals stay shared with the app entry screens and Sanctum skin. */
+/* House metals stay shared with the app's entry screens and its Sanctum skin. */
 @import "../../../../_shared/entry-css/house.css";
-/* The light skin. Ordered first because it cannot lose: its selector outscores the `:root` Tailwind emits. */
-@import "./desk.css" (prefers-color-scheme: light);
+/* The design system's scales, and the materials every look derives the same way (DESIGN.md). */
+@import "./system.css";
+/* The look the site wears. After system.css, so what a look answers wins over what is derived. */
+@import "./look.css";
 /* Every face the site serves, self-hosted. Regenerate with `node _tools/scripts/fonts.mjs`. */
 @import "./faces.css";
-/* The design system's own tokens: motion, display steps, rhythm, niches, the lamp, the Tip, figures (DESIGN.md). */
-@import "./system.css";
 /* The same figure roles on SVG shapes, for a drawing whose lines bend (DESIGN.md, "Figure grammar"). */
 @import "./figure.css";
 
-/* Site tokens and components use the shared carved-stone vocabulary. */
+/* THIS FILE HOLDS NO COLOUR. It says what a thing is made of, by role; a look (looks/) says what the role is. A colour
+   written here, or in a component, is one the next look cannot answer: scripts/check-looks.mjs refuses it. */
 
 @theme {
     --color-*: initial;
     --font-*: initial;
 
-/* The site uses gold and bright-gold metal tones. */
-    --color-gold: #c9a05c;
-    --color-gold-bright: #e5c489;
-/* THE ONE SIGNAL COLOUR (_editor/ui/README.md): where you are, what is picked or on, where focus is. It is the gold, and
-   the app's Sanctum accent is the same gold, so a tab or a current row looks the same here and in the product. The
-   ember ramp below is ornament and the pointer's warmth, never a state. */
-    --color-accent: var(--color-gold);
-
-/* The ember ramp. */
-    --color-primary-200: #fbdcb8;
-    --color-primary-300: #f8c288;
-    --color-primary-400: #f59b3f;
-    --color-primary-500: #e07b27;
-    --color-primary-600: #c26619;
-    --color-primary-700: #9c5013;
-
-    /* THE GROUND IS THE APP'S SANCTUM STONE (_editor/web/src/skins/sanctum.css): the warm-grey ramp the editor's dark look
-       is built on (_editor/ui/src/styles/primitive-colors.css, neutral 950/900/800), so a band of the site and a column of
-       the app are the same material. The site's ground, under the footer, is Sanctum's own shadow step. */
-    --color-canvas: #0f0d0a; /* neutral-950 */
-    --color-card: #201c19; /* neutral-900 */
-    --color-overlay: #2b2723; /* 800 at 93% over 900: Sanctum's overlay */
-    --color-ground: #0b0a08; /* Sanctum's shadow: 950 at 90% with black */
-
-/* Panels are plates, not washes: the card's own fill, lit by the elevation tokens below. Kept as names so a component
-   that asks for a panel gets the app's surface in both schemes. */
-    --wash-panel: linear-gradient(var(--color-card), var(--color-card));
-    --wash-ember: linear-gradient(180deg, color-mix(in oklab, var(--color-primary-500) 7%, var(--color-card)), var(--color-card));
-
-/* Rules are rare and soft where they remain: Sanctum's gold at a low alpha. Elevation is light, not lines. */
-    --color-line: rgba(201, 160, 92, 0.1);
-    --color-line-strong: rgba(201, 160, 92, 0.2);
-    --color-line-bright: rgba(201, 160, 92, 0.34);
-
-    /* Ink is Sanctum's: cream, with small print in the lower-contrast muted tone. */
-    --color-content: #efe3cd;
-    --color-muted: #b7a68d;
-    --color-subtle: #9c8b73;
-    --color-link: var(--color-gold-bright);
-
-    /* Status, as Sanctum inks it. */
-    --color-success: oklch(68% 0.062 148);
-    --color-warning: oklch(78% 0.075 82);
-    --color-danger: oklch(66% 0.095 30);
-
-    --color-white: #fff;
-    --color-black: #000;
+    /* THE COLOURS A UTILITY CAN NAME (`bg-card`, `text-muted`). Names only: the look answers every one, so the value here is
+       never painted. */
+    --color-canvas: transparent; /* the page */
+    --color-card: transparent; /* a raised plate on it */
+    --color-overlay: transparent; /* a menu, a Tip, inline code */
+    --color-ground: transparent; /* under the page: the footer */
+    --color-line: transparent; /* a quiet rule */
+    --color-line-strong: transparent; /* a rule that bounds something */
+    --color-line-bright: transparent; /* a rule under the pointer */
+    --color-content: transparent; /* ink, in descending order of emphasis */
+    --color-muted: transparent;
+    --color-subtle: transparent;
+    --color-link: transparent;
+    --color-gold: transparent; /* the metal, and its lit step */
+    --color-gold-bright: transparent;
+    --color-accent: transparent; /* the one signal colour: picked, on, focused, where you are */
+    --color-primary-200: transparent; /* the ember ramp: ornament, never a state */
+    --color-primary-300: transparent;
+    --color-primary-400: transparent;
+    --color-primary-500: transparent;
+    --color-primary-600: transparent;
+    --color-primary-700: transparent;
+    --color-success: transparent;
+    --color-warning: transparent;
+    --color-danger: transparent;
 
     --font-sans: "Public Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
     /* The wordmark's face, and only the wordmark's: the app sets "Baloo 2" in AppBrand alone. */
@@ -87,175 +66,8 @@
     --radius-xl: 1rem;
     --radius-2xl: 1.25rem;
 
-
-    /* Bar height tracks the plate's bottom filigree (72/1600), not the full 90-unit mat. */
+    /* The bar's height follows the window, as the picture behind it does. */
     --bar-height: clamp(2.72rem, 4.5vw, 5.68rem);
-}
-
-/* WEIGHT, PER SKIN — the rule the app keeps in _editor/ui/src/styles/tokens.css and this file did not.
-   Light type on a dark ground blooms, so the same number reads heavier there; the app answers by writing a step
-   lighter in dark mode and the two then LOOK like the same weight. The site's dark skin was using the full scale,
-   which is why its `font-semibold` came out at 600 where the app would have drawn 500.
-
-   html:root outranks the defaults Tailwind emits on :root. */
-@media (prefers-color-scheme: dark) {
-    html:root {
-        color-scheme: dark;
-        --font-weight-normal: 300;
-        --font-weight-medium: 400;
-        --font-weight-semibold: 500;
-    }
-}
-@media (prefers-color-scheme: light) {
-    html:root {
-        color-scheme: light;
-        --font-weight-normal: 400;
-        --font-weight-medium: 500;
-        --font-weight-semibold: 600;
-    }
-}
-
-/* THE DARK SCHEME'S MATERIALS the colours that live inside a component rule rather than in the Tailwind namespace
-   above. They are named here for one reason: the desk skin (styles/desk.css) cannot relight a literal. Everything a
-   utility can already reach — canvas, content, line, the ember ramp — stays in `@theme` and is overridden there.
-   Values are exactly what the rules below used to spell out. */
-:root {
-    /* ELEVATION IS LIGHT, NOT LINES — the app's rule (_editor/ui/src/styles/semantic-colors.css), in Sanctum's warmth
-       (_editor/web/src/skins/sanctum.css). A raised surface catches one lit lip along its top, a hairline of light stands
-       in for a drawn border, and it casts a soft, wide drop in the room's own black. desk.css answers each in daylight. */
-    --ui-radius: 0.875rem; /* a card: Sanctum's */
-    --ui-lip: inset 0 1px 0 rgb(255 246 228 / 0.06);
-    --ui-lip-bright: inset 0 1px 0 rgb(255 246 228 / 0.1);
-    --ui-edge: 0 0 0 1px rgb(255 240 210 / 0.045);
-    --ui-edge-line: rgb(255 240 210 / 0.07);
-    --ui-drop-sm: 0 1px 2px rgb(6 4 2 / 0.4), 0 3px 8px -4px rgb(6 4 2 / 0.5);
-    --ui-drop: 0 1px 2px rgb(6 4 2 / 0.35), 0 12px 28px -14px rgb(6 4 2 / 0.7);
-    --ui-drop-lg: 0 2px 6px rgb(6 4 2 / 0.35), 0 28px 64px -20px rgb(6 4 2 / 0.85);
-    --ui-card-shadow: inset 0 1px 0 rgb(255 240 210 / 0.05), 0 1px 2px rgb(6 4 2 / 0.4), 0 12px 28px -14px rgb(6 4 2 / 0.7);
-    /* What a card a reader can press shows under the pointer: its lip a step brighter and its drop a step deeper. */
-    --ui-card-shadow-lit: inset 0 1px 0 rgb(255 240 210 / 0.09), 0 0 0 1px rgb(255 240 210 / 0.06), 0 2px 4px rgb(6 4 2 / 0.4),
-        0 18px 36px -16px rgb(6 4 2 / 0.8);
-    /* A field or a command: a soft well cut into the stone. */
-    --ui-well: color-mix(in oklab, var(--color-canvas) 78%, black);
-    --ui-well-shadow: inset 0 1px 2px rgb(6 4 2 / 0.35);
-    /* The plate a picked thing stands on: the stone a breath lighter, lit along its top, never gold. */
-    --ui-plate: linear-gradient(180deg, rgb(255 246 228 / 0.06), rgb(255 246 228 / 0.038));
-    --ui-plate-shadow: inset 0 1px 0 rgb(255 240 210 / 0.045), 0 1px 2px rgb(6 4 2 / 0.3), 0 2px 8px -3px rgb(6 4 2 / 0.42);
-    /* Hover is a breath of light, not a colour: gold is for what is picked. */
-    --ui-hover-wash: rgb(255 246 228 / 0.035);
-    /* The room's light on a plate, Sanctum's to the value: fixed to the window, so it falls across every card alike. */
-    --ui-room-light: radial-gradient(1400px 900px at 0% 0%, rgb(236 200 140 / 0.075), rgb(236 200 140 / 0.02) 55%, transparent 85%);
-    /* THE WINDOW'S GROUND, Sanctum's body (_editor/web/src/skins/sanctum.css): the canvas, the one light from the top
-       left, and a whisper of tooth. The light scheme's body is the plain canvas, as the app's is (desk.css). */
-    --role-window-light: radial-gradient(90% 70% at 0% 0%, rgb(229 196 137 / 0.07), transparent 62%);
-    --role-window-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='480'%3E%3Cdefs%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006' numOctaves='3' seed='37' stitchTiles='stitch' result='macro'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' seed='19' stitchTiles='stitch' result='fine'/%3E%3CfeComposite in='fine' in2='macro' operator='arithmetic' k1='0.35' k2='0.65' k3='0' k4='-0.06' result='grain'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.55 0 0 0 0 0.52 0 0 0 0 0.48 0.04 0 0 0 -0.012'/%3E%3C/filter%3E%3C/defs%3E%3Crect width='480' height='480' filter='url(%23f)'/%3E%3C/svg%3E");
-    /* An overlay (a menu, a Tip) is a slab held up to the light, a step above the cards it covers. */
-    --ui-overlay-fill: color-mix(in oklab, var(--color-card) 50%, var(--color-overlay));
-    --ui-overlay-line: rgb(255 240 210 / 0.08);
-    --ui-overlay-shadow: inset 0 1px 0 rgb(255 246 228 / 0.06), 0 2px 6px rgb(6 4 2 / 0.35), 0 28px 64px -20px rgb(6 4 2 / 0.85);
-
-/* THE HEADLINE'S INK: the stone's paler ink, crisp, which is what Sanctum prints its chrome headings in. */
-    --role-display-ink: #f8f6f3;
-
-    /* Selection, and the search palette's hit highlight: the accent's wash at the same weight, as the app's Sanctum draws both. */
-    --role-selection: rgba(201, 160, 92, 0.32);
-    --role-mark-fill: rgba(201, 160, 92, 0.28);
-    /* An ember hairline: the border a live part of a figure wears. */
-    --role-ember-line: rgba(224, 123, 39, 0.3);
-    --role-ember-line-strong: rgba(224, 123, 39, 0.5);
-    /* What a live panel in a figure throws: a halo, not a shadow. */
-    --role-ember-glow: var(--ui-card-shadow);
-    --role-ember-glow-lit: var(--ui-card-shadow-lit);
-
-    /* The cartouche button: its face, the wash that fades in under the pointer, and the label that brightens. */
-
-    /* Frames, cards, windows and their furniture. */
-    --role-frame-fill: var(--color-card);
-    --role-window-fill: var(--color-canvas);
-    --role-window-shadow: var(--ui-edge), var(--ui-drop-lg);
-    --role-rail-fill: var(--color-card);
-    /* The screenshot window's top bar: the app's icon rail as the dark shots paint it, so the bar and the rail in the
-       picture are one frame round the page. The page casts its shade up onto it. */
-    --role-shot-bar: #171411;
-    --role-shot-bar-cast: rgb(0 0 0 / 0.3);
-    --role-plinth-fill: color-mix(in oklab, var(--color-card) 55%, transparent);
-    /* What a picked plate is ringed in (the app's selection edge), and the ink on a solid accent. */
-    --role-picked-ring: color-mix(in oklab, var(--color-gold) 60%, transparent);
-    --role-on-accent: var(--color-canvas);
-    /* The wall's light, and a chip's tint. */
-    --role-wall-light: rgb(229 196 137 / 0.06);
-    --role-chip-fill: color-mix(in oklab, var(--color-gold) 12%, transparent);
-    --role-code-fill: #100f0d;
-
-    /* The chat figure's surfaces, reused by the product shots. */
-    --role-decision-fill: rgba(224, 123, 39, 0.1);
-
-    /* The drawn figures (the worksite above all) and the API playground under /api. */
-    --role-figure-panel: var(--color-card);
-    --role-figure-row-on: rgba(60, 36, 16, 0.6);
-    --role-figure-terminal: rgba(10, 8, 6, 0.5);
-    /* The openings in the worksite's buildings. */
-    --role-figure-doorway: rgba(9, 7, 5, 0.82);
-    --role-figure-halo: rgba(224, 123, 39, 0.18);
-    --role-playground-fill: var(--ui-well);
-    --role-playground-tab: color-mix(in oklab, var(--color-gold) 12%, transparent);
-    --role-playground-tab-on: color-mix(in oklab, var(--color-gold) 22%, transparent);
-    /* The strip the worker un-hides when something is down. */
-    --role-notice-ground: color-mix(in oklab, var(--color-card) 96%, transparent);
-
-    /* The hover wash a nav row takes under the pointer or focus (`.nav-wash`). */
-    --role-nav-wash: linear-gradient(var(--ui-hover-wash), var(--ui-hover-wash));
-    /* THE MENU IS THE APP'S OVERLAY: a slab a step above the page, its edge a hairline of light, dropped deep. The
-       names are older than the look: "lacquer" is the fill, "gilt edge" the hairline, "sheen" nothing any more. */
-    --role-nav-lacquer: linear-gradient(var(--ui-overlay-fill), var(--ui-overlay-fill));
-    --role-nav-sheen: linear-gradient(transparent, transparent);
-    --role-nav-gilt-edge: linear-gradient(var(--ui-overlay-line), var(--ui-overlay-line));
-    --role-nav-shadow: drop-shadow(0 2px 6px rgb(6 4 2 / 0.35)) drop-shadow(0 22px 32px rgb(6 4 2 / 0.55));
-    /* The wash a row takes under the pointer. */
-    --role-nav-row: var(--ui-hover-wash);
-    /* THE BAR'S MENUS ARE GLASS: the bar's own translucent material, a step denser, so the sheet reads as the bar
-       hanging down rather than a slab laid over it. Dense enough that the page behind is colour, never words. */
-    --role-nav-glass: linear-gradient(180deg, rgb(255 246 228 / 0.03), transparent 45%),
-        color-mix(in oklab, var(--ui-overlay-fill) 58%, transparent);
-    --role-nav-glass-blur: blur(20px) saturate(1.7);
-    --role-nav-glass-edge: rgb(255 240 210 / 0.1);
-    --role-nav-glass-shadow: inset 0 0 0 1px var(--role-nav-glass-edge), inset 0 1px 0 rgb(255 246 228 / 0.07),
-        0 2px 6px rgb(6 4 2 / 0.3), 0 30px 60px -18px rgb(6 4 2 / 0.75);
-    /* What marks the page you are on in a menu, and the section you are in on the bar: a flat wash a step over the
-       hover's, never a raised plate, so the sheet keeps one level. */
-    --role-nav-pick: rgb(255 246 228 / 0.06);
-    /* A menu glyph at rest: the accent, quietened. It takes the bright accent under the pointer and on your page. */
-    --role-nav-ink: color-mix(in oklab, var(--color-gold) 50%, var(--color-muted));
-    /* The bar once lifted: the canvas, translucent, blurred by the bar itself. */
-    --role-bar-fill: color-mix(in oklab, var(--color-canvas) 82%, transparent);
-    --role-bar-glow: none;
-
-    /* WHAT DARKENS THE PHOTOGRAPH — three near-blacks, as bare RGB triples because every stop below sets its own
-       alpha. The plate's well is deeper than the page's own black, and the phone crop sits between them. */
-    --role-scrim: 15 13 10;
-    --role-scrim-well: 11 10 8;
-    --role-scrim-crop: 13 11 9;
-    /* The art on the plate, at the rung this width wants. */
-    --role-plate-art: url("/assets/plate/temple-1600.avif");
-    /* How much of the photograph survives, and the flat tint laid over whatever does. */
-    --role-plate-dim: 1;
-    --role-plate-tint: 0.05;
-    /* ONE KNOB OVER EVERY SCRIM STOP BELOW. The dark skin needs the full weight: it is darkening a photograph far
-       enough that cream type can sit on it. A skin whose art is already pale needs a fraction of it, and without a
-       multiplier each of those fourteen alphas would have to be tokenised on its own. */
-    --role-plate-veil: 1;
-    /* The hero plate's well only — `.plate::after`'s three gradients. Kept separate so inner pages can stay heavy. */
-    --role-plate-well-veil: 0.4;
-
-    /* The home page's own furniture: the stage's frame shadow, the veil over the demo figure that lifts its play
-       button, the hero's subtitle, the ember rule under the closing "forever", and the plate's foot. */
-    --role-stage-shadow: var(--ui-edge), var(--ui-drop-lg);
-    --role-play-veil: rgba(10, 7, 5, 0.06);
-    --role-play-veil-on: rgba(10, 7, 5, 0.42);
-    --role-play-content-on: #fff6e6;
-    --role-hero-sub: #c2a077;
-    --role-ember-rule: linear-gradient(90deg, transparent, rgba(224, 123, 39, 0.9) 18%, rgba(224, 123, 39, 0.9) 82%, transparent);
-    --role-plate-foot: linear-gradient(180deg, var(--color-canvas) 0%, rgba(10, 7, 5, 0.6) 34%, rgba(10, 7, 5, 0.42) 68%, rgba(10, 7, 5, 0.78) 100%);
 }
 
 @layer base {
@@ -276,17 +88,9 @@
         background-repeat: no-repeat, repeat;
         background-size: auto, 480px 480px;
         background-attachment: fixed;
-    }
-/* GREYSCALE AA BELONGS ONLY WHERE THE HALATION IS, which is the rule the app keeps in
-       _editor/ui/src/styles/base.css and the site did not. Light type on a dark ground blooms and reads heavier than
-       the same type dark-on-light; greyscale antialiasing thins it back. Applied to BOTH skins — which is what this
-       was doing — it thins the light one too, where there is no bloom to correct and the strokes were already the
-       thing being complained about. */
-    @media (prefers-color-scheme: dark) {
-        html:root body {
-            -webkit-font-smoothing: antialiased;
-            -moz-osx-font-smoothing: grayscale;
-        }
+        /* Strokes are thinned only where light type blooms on a dark ground, which is the look's to say. */
+        -webkit-font-smoothing: var(--role-smoothing);
+        -moz-osx-font-smoothing: var(--role-smoothing-moz);
     }
     /* Borders degrade to the line token, never to white. */
     *,
@@ -389,20 +193,24 @@
         text-decoration: none;
         white-space: nowrap;
 
-        border: 1px solid color-mix(in srgb, var(--color-content) 16%, transparent);
+        border: 1px solid var(--role-btn-line);
         border-radius: var(--radius-md);
-        background-color: color-mix(in srgb, var(--color-content) 8%, transparent);
+        background-color: var(--role-btn-fill);
+        background-image: var(--role-btn-face);
+        box-shadow: var(--role-btn-shadow);
         transition:
             background-color var(--motion-quick) var(--ease-smooth),
             border-color var(--motion-quick) var(--ease-smooth),
             box-shadow var(--motion-quick) var(--ease-smooth);
     }
     .btn:hover {
-        border-color: color-mix(in srgb, var(--color-content) 26%, transparent);
-        background-color: color-mix(in srgb, var(--color-content) 14%, transparent);
+        border-color: var(--role-btn-line-hover);
+        background-color: var(--role-btn-fill-hover);
+        box-shadow: var(--role-btn-shadow-hover);
     }
     .btn:active {
-        background-color: color-mix(in srgb, var(--color-content) 18%, transparent);
+        background-color: var(--role-btn-fill-press);
+        box-shadow: var(--role-btn-shadow-press);
     }
 
 /* An icon inside a control is a FLEX ITEM, not a letter: `block` so it stops sitting on the text baseline with a descender's worth of space under it. */
@@ -418,7 +226,7 @@
     }
 
     /* THE LOUD TIER is the house's cast bronze (house.css), as the app casts its gilded loud button: the metal's body,
-       bevel and grain, and a sheen that crosses it under the pointer. Sanctum adds its cut corners below. */
+       bevel and grain, and a sheen that crosses it under the pointer. A dark look cuts its corners (looks/night.css). */
     .btn-primary {
         isolation: isolate;
         overflow: hidden;
@@ -430,8 +238,8 @@
         background-image: var(--house-bronze-sweep), var(--house-bronze-grain), var(--house-bronze-body);
         background-size: 100% 100%;
         background-repeat: no-repeat;
-        border-color: rgb(122 78 24 / 0.55);
-        box-shadow: var(--house-bronze-bevel), 0 1px 2px rgb(60 32 6 / 0.28);
+        border-color: var(--role-loud-line);
+        box-shadow: var(--role-loud-shadow);
     }
     .btn-primary::after {
         content: "";
@@ -450,11 +258,8 @@
     .btn-primary:focus-visible {
         color: var(--house-bronze-ink);
         background-color: var(--house-bronze-fill);
-        border-color: rgb(122 78 24 / 0.7);
-        box-shadow:
-            var(--house-bronze-bevel-lit),
-            0 0 0 3px rgb(206 156 80 / 0.16),
-            0 6px 18px -6px rgb(206 156 80 / 0.6);
+        border-color: var(--role-loud-line-hover);
+        box-shadow: var(--role-loud-shadow-hover);
     }
     .btn-primary:hover::after,
     .btn-primary:focus-visible::after {
@@ -472,66 +277,6 @@
     .btn-primary:active::after {
         opacity: 0;
     }
-    /* In Sanctum the loud button keeps the cartouche's cut corners: the one ornament the app leaves, for the one action
-       that moves things (sanctum.css, `.ui-button-loud`). */
-    @media (prefers-color-scheme: dark) {
-        .btn-primary {
-            --cut: 5.6px;
-            border-radius: 0;
-            border-color: transparent;
-            border-image-source: var(--house-cartouche-bronze);
-            border-image-slice: 13;
-            border-image-width: 10px;
-            border-image-repeat: stretch;
-            box-shadow: var(--house-bronze-bevel);
-            clip-path: polygon(
-                var(--cut) 0,
-                calc(100% - var(--cut)) 0,
-                100% var(--cut),
-                100% calc(100% - var(--cut)),
-                calc(100% - var(--cut)) 100%,
-                var(--cut) 100%,
-                0 calc(100% - var(--cut)),
-                0 var(--cut)
-            );
-        }
-        .btn-primary:hover,
-        .btn-primary:focus-visible {
-            border-color: transparent;
-            border-image-source: var(--house-cartouche-bronze-lit);
-            box-shadow: var(--house-bronze-bevel-lit);
-        }
-        .btn-primary:active {
-            box-shadow: var(--house-bronze-bevel-pressed);
-        }
-        .btn-sm.btn-primary {
-            --cut: 4.5px;
-            border-image-width: 8px;
-        }
-        /* THE BORING TIER IS BASALT in Sanctum: a smooth dark plate lit along its top, the limestone's darker sibling. */
-        .btn:not(.btn-primary) {
-            border-color: rgb(6 4 2 / 0.55);
-            background-color: #37312a;
-            background-image: linear-gradient(180deg, rgb(255 246 228 / 0.06), transparent 60%);
-            box-shadow:
-                inset 0 1px 0 rgb(255 246 228 / 0.08),
-                var(--ui-drop-sm);
-        }
-        .btn:not(.btn-primary):hover {
-            border-color: rgb(6 4 2 / 0.55);
-            background-color: #423b33;
-            box-shadow:
-                inset 0 1px 0 rgb(255 246 228 / 0.12),
-                var(--ui-drop-sm);
-        }
-        .btn:not(.btn-primary):active {
-            background-color: #2c2721;
-            box-shadow:
-                inset 0 1px 2px rgb(6 4 2 / 0.45),
-                0 1px 0 rgb(255 250 238 / 0.03);
-        }
-    }
-
     /* The boring tier, named for the call sites that say so. */
     .btn-secondary {
         color: var(--color-content);
@@ -778,12 +523,6 @@
         overflow-x: auto;
         background: transparent !important;
     }
-    /* A two-theme <Code> writes the DEFAULT theme's colour inline but moves its font style into a custom property, so
-       the italic a comment used to get has to be read back. desk.css reads the light half of the same pair. */
-    :is(.astro-code, .astro-code span) {
-        font-style: var(--shiki-dark-font-style, inherit);
-    }
-
     /* A link in running copy: gold, going ember under the pointer. */
     .link {
         color: var(--color-gold-bright);
@@ -835,16 +574,16 @@
         scrollbar-color: var(--color-line-strong) transparent;
     }
     [data-rail-scroll][data-overflow-top][data-overflow-bottom] {
-        -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 2rem, #000 calc(100% - 2.5rem), transparent 100%);
-        mask-image: linear-gradient(to bottom, transparent 0, #000 2rem, #000 calc(100% - 2.5rem), transparent 100%);
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 2rem, black calc(100% - 2.5rem), transparent 100%);
+        mask-image: linear-gradient(to bottom, transparent 0, black 2rem, black calc(100% - 2.5rem), transparent 100%);
     }
     [data-rail-scroll][data-overflow-top]:not([data-overflow-bottom]) {
-        -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 2rem);
-        mask-image: linear-gradient(to bottom, transparent 0, #000 2rem);
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 2rem);
+        mask-image: linear-gradient(to bottom, transparent 0, black 2rem);
     }
     [data-rail-scroll][data-overflow-bottom]:not([data-overflow-top]) {
-        -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent 100%);
-        mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent 100%);
+        -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 2.5rem), transparent 100%);
+        mask-image: linear-gradient(to bottom, black calc(100% - 2.5rem), transparent 100%);
     }
 
     /* ── Docs: the page's answer under its lead (.docs-gist, DocsLayout's "In short") ─────────── */
@@ -1140,17 +879,14 @@
     }
 }
 
-/* THE PLATE The photographed temple wall. */
+/* THE PLATE: the look's picture, behind a page's first screen and the home page's last band. The look gives the art, its
+   shape and how much of it survives (`--role-plate-*`); the well and the washes below are the same shapes in every look. */
 .plate {
-    /* `--plate-dim` — how much of the photograph survives at all. */
-    --plate-dim: var(--role-plate-dim);
-    --plate-scrim: var(--role-plate-tint);
-
     position: absolute;
     inset: 0;
     overflow: hidden;
     pointer-events: none;
-/* What shows below the plaque on a hero taller than the art. */
+    /* What shows below the art on a hero taller than it. */
     background: var(--color-canvas);
 }
 .plate-img {
@@ -1158,22 +894,21 @@
     top: 0;
     right: 0;
     left: 0;
-/* THE BOX IS THE ART'S OWN SHAPE. */
-    aspect-ratio: 16 / 9;
+    aspect-ratio: var(--role-plate-ratio);
     background-image: var(--role-plate-art);
     background-position: 50% 0%;
     background-size: cover;
     background-repeat: no-repeat;
-    opacity: var(--plate-dim);
+    opacity: var(--role-plate-dim);
 }
-/* THE CUT EDGE. */
+/* The art's foot dissolves into the canvas. */
 .plate-img::after {
     content: "";
     position: absolute;
     right: 0;
     bottom: 0;
     left: 0;
-    height: 38%;
+    height: var(--role-plate-dissolve);
     background: linear-gradient(180deg, transparent 0%, rgb(var(--role-scrim) / calc(0.55 * var(--role-plate-veil))) 52%, var(--color-canvas) 100%);
 }
 /* THE SCRIM IS A WELL, not a ramp, and the symmetry of the art is why. */
@@ -1184,24 +919,24 @@
     background:
         radial-gradient(
             58% 46% at 50% 30%,
-            rgb(var(--role-scrim-well) / calc(0.74 * var(--role-plate-well-veil, var(--role-plate-veil)))) 0%,
-            rgb(var(--role-scrim-well) / calc(0.6 * var(--role-plate-well-veil, var(--role-plate-veil)))) 42%,
-            rgb(var(--role-scrim-well) / calc(0.28 * var(--role-plate-well-veil, var(--role-plate-veil)))) 72%,
+            rgb(var(--role-scrim-well) / calc(0.74 * var(--role-plate-well-veil))) 0%,
+            rgb(var(--role-scrim-well) / calc(0.6 * var(--role-plate-well-veil))) 42%,
+            rgb(var(--role-scrim-well) / calc(0.28 * var(--role-plate-well-veil))) 72%,
             transparent 100%
         ),
         linear-gradient(
             0deg,
-            rgb(var(--role-scrim-well) / calc(0.72 * var(--role-plate-well-veil, var(--role-plate-veil)))) 0%,
-            rgb(var(--role-scrim-well) / calc(0.42 * var(--role-plate-well-veil, var(--role-plate-veil)))) 18%,
-            rgb(var(--role-scrim-well) / calc(0.12 * var(--role-plate-well-veil, var(--role-plate-veil)))) 38%,
+            rgb(var(--role-scrim-well) / calc(0.72 * var(--role-plate-well-veil))) 0%,
+            rgb(var(--role-scrim-well) / calc(0.42 * var(--role-plate-well-veil))) 18%,
+            rgb(var(--role-scrim-well) / calc(0.12 * var(--role-plate-well-veil))) 38%,
             transparent 58%
         ),
         radial-gradient(
             128% 108% at 50% 40%,
             transparent 46%,
-            rgb(var(--role-scrim-well) / calc(0.52 * var(--role-plate-well-veil, var(--role-plate-veil)))) 100%
+            rgb(var(--role-scrim-well) / calc(0.52 * var(--role-plate-well-veil))) 100%
         ),
-        rgb(var(--role-scrim) / var(--plate-scrim));
+        rgb(var(--role-scrim) / var(--role-plate-tint));
 }
 /* THE BAND EVERY PAGE OPENS ON. */
 .page-backdrop {
@@ -1209,74 +944,52 @@
     top: 0;
     right: 0;
     left: 0;
-/* The home page hero's own height, so the scrim's gradients — which are sized to their box — darken the art the same way here as they do there. */
-    height: 77vw;
+    height: var(--role-plate-reach);
     overflow: hidden;
     pointer-events: none;
     z-index: -1;
 }
 
-/* The home page's hero is composed against this art: the copy sits in the plaque's deliberately empty middle, the product frames cover its lower half. */
+/* Every page but the home page stands its heading and lede on the backdrop with no card under them, so the look says how
+   the art gets out of the way where the words are. The home page draws its own plate, composed against its copy. */
 .page-backdrop-veil {
     position: absolute;
     inset: 0;
-    background: linear-gradient(
-        180deg,
-        transparent 0,
-        transparent var(--bar-height),
-        rgb(var(--role-scrim) / calc(0.62 * var(--role-plate-veil))) calc(var(--bar-height) + 5rem),
-        rgb(var(--role-scrim) / calc(0.82 * var(--role-plate-veil))) calc(var(--bar-height) + 14rem),
-        rgb(var(--role-scrim) / calc(0.82 * var(--role-plate-veil))) 100%
-    );
+    background: var(--role-page-veil);
 }
 
-/* The seam at the foot of a plated band: the photograph does not stop, it dissolves into the canvas. */
+/* The seam at the foot of a plated band: the picture does not stop, it dissolves into the canvas. */
 .plate-fade {
     position: absolute;
     right: 0;
     bottom: 0;
     left: 0;
     height: 7rem;
-    background: linear-gradient(180deg, transparent, rgb(var(--role-scrim) / calc(0.6 * var(--role-plate-veil))) 55%, var(--color-canvas) 96%);
+    background: var(--role-plate-fade);
     pointer-events: none;
 }
-/* Mobile artwork keeps both figures within the landscape frame. */
 @media (max-width: 48rem) {
     :root {
         --bar-height: 4rem;
-        --role-plate-art: url("/assets/plate/temple-900.avif");
-        --role-plate-dim: 0.85;
-        --role-plate-well-veil: 0.6;
     }
     .btn {
         max-width: 100%;
         white-space: normal;
         text-align: center;
     }
-    .plate-img::after {
-        height: 65%;
-    }
     /* Full-width copy requires an even veil across the artwork. */
     .plate::after {
         background:
             linear-gradient(
                 180deg,
-                rgb(var(--role-scrim-crop) / calc(0.62 * var(--role-plate-well-veil, var(--role-plate-veil)))) 0%,
-                rgb(var(--role-scrim-crop) / calc(0.5 * var(--role-plate-well-veil, var(--role-plate-veil)))) 40%,
-                rgb(var(--role-scrim-crop) / calc(0.52 * var(--role-plate-well-veil, var(--role-plate-veil)))) 66%,
-                rgb(var(--role-scrim-crop) / calc(0.86 * var(--role-plate-well-veil, var(--role-plate-veil)))) 100%
+                rgb(var(--role-scrim-crop) / calc(0.62 * var(--role-plate-well-veil))) 0%,
+                rgb(var(--role-scrim-crop) / calc(0.5 * var(--role-plate-well-veil))) 40%,
+                rgb(var(--role-scrim-crop) / calc(0.52 * var(--role-plate-well-veil))) 66%,
+                rgb(var(--role-scrim-crop) / calc(0.86 * var(--role-plate-well-veil))) 100%
             ),
-            rgb(var(--role-scrim) / var(--plate-scrim));
+            rgb(var(--role-scrim) / var(--role-plate-tint));
     }
 }
-@media (min-width: 100rem) {
-    :root {
-        --role-plate-art: url("/assets/plate/temple-2400.avif");
-    }
-    .plate-img {
-    }
-}
-
 /* MOTION */
 
 /* Scroll reveal. The observer that adds `.visible` is in BaseLayout, so a band only has to wear the class. */
@@ -1309,15 +1022,10 @@
     }
 }
 
-/* THE TWO COPIES OF EVERY PRODUCT SHOT (ProductShot.astro). Each skin hides the copy that is not its own and never
-   touches the other, so the visible image keeps whatever display its own classes gave it — several of these are
-   absolutely positioned frames in the hero's stack. A hidden, lazy <img> is not fetched, so a reader pays for one
-   of the pair, not both.
-
-   UNLAYERED ON PURPOSE, and the specificity is counted rather than guessed. home.css is unlayered, so its
-   `.home .stage-shot { display: block }` beats anything in `@layer components` however specific — which is exactly
-   what happened: four dark screenshots went on painting on the light pages because this pair lived in a layer.
-   Out here the fight is decided on specificity, and `html:root .shot-*` (0,2,1) outscores it (0,2,0). */
+/* TWO COPIES OF A PRODUCT SHOT, only on a site that wears one look by day and another by night (look.css, ProductShot.astro):
+   each scheme hides the copy that is not its own and never touches the other, so the visible image keeps whatever display
+   its own classes gave it. A hidden, lazy <img> is not fetched. Unlayered, and `html:root` outscores home.css's
+   `.home .stage-shot { display: block }`. */
 @media (prefers-color-scheme: dark) {
     html:root .shot-light {
         display: none;

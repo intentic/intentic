@@ -9,12 +9,30 @@ import { DEMO_SANDBOX } from "../fixtures/demo-pages.ts";
 
 const DEMO_DIR = join(repoRoot(import.meta.url), "_site/site/public/demo");
 
-// Capture paired dark/light site shots (--light) with Mist wallpaper; use the quiet showcase recording for code-workspace scenes.
-// --desk captures the light-only document workspace as desk-* files. Catalogues and _site/site/src/lib/shots.ts define the site pairing.
+// A set of shots per look of the site (_site/site/src/styles/looks): `--look paper` writes src/assets/product/paper/, and with no
+// flag the set is Sunset's, the look the app opens in. Use the quiet showcase recording for code-workspace scenes.
+// --desk captures the light-only document workspace as desk-* files into Paper's set.
 // Remove obsolete image files with their catalogue entries: shots.ts globs directories and would keep serving stale pictures.
 const DESK = process.argv.includes("--desk");
-const LIGHT = process.argv.includes("--light") || DESK;
-const OUT_DIR = join(repoRoot(import.meta.url), `_site/site/src/assets/${LIGHT ? "product-light" : "product"}`);
+/** What the app wears for each look of the site: its scheme, its skin and the picture behind the board. */
+const LOOKS = {
+    sunset: { scheme: "dark", skin: "sanctum-sunset", wallpaper: "sunset" },
+    sanctum: { scheme: "dark", skin: "sanctum", wallpaper: "mist" },
+    paper: { scheme: "light", skin: "none", wallpaper: "mist" },
+} as const;
+type Look = keyof typeof LOOKS;
+/** The set the others copy their frames from, so a page keeps its layout whichever look it wears. */
+const FRAMED_BY: Look = "sunset";
+const isLook = (name: string | undefined): name is Look => name !== undefined && Object.hasOwn(LOOKS, name);
+const lookAt = process.argv.indexOf("--look");
+const wantedLook = DESK ? "paper" : lookAt === -1 ? FRAMED_BY : process.argv[lookAt + 1];
+if (!isLook(wantedLook)) {
+    throw new Error(`No look "${wantedLook ?? ""}": ${Object.keys(LOOKS).join(", ")}`);
+}
+const LOOK: Look = wantedLook;
+const LIGHT = LOOKS[LOOK].scheme === "light";
+const SETS_DIR = join(repoRoot(import.meta.url), "_site/site/src/assets/product");
+const OUT_DIR = join(SETS_DIR, LOOK);
 const PORT = 47_147;
 const ORIGIN = `http://localhost:${PORT}`;
 /* Serve the demo under its configured /demo base. */
@@ -277,6 +295,8 @@ const SHOTS: Shot[] = [
         waitFor: "text=614 GiB of",
         settleMs: 1400,
         storage: CHAT_TUCKED,
+        // Narrow enough that the machine folds its sandboxes into two rows: the page draws this picture in half a column.
+        viewport: { width: 1088, height: 900 },
         region: ['div:has(> .ui-card:has-text("614 GiB of"))'],
     },
 
@@ -716,19 +736,19 @@ const contentFrame = async (page: Page, band: { left: number; floorY: number; fl
     );
 
 /**
- * The dark twin's box, in CSS pixels, read from its PNG header.
+ * The box of the same shot in the set that frames the others, in CSS pixels, read from its PNG header.
  *
- * The two sets are pairs: the site lays out from the dark shot's dimensions and swaps the light one in underneath,
- * so a reader changing skin must not see the page reflow. Measuring the light run independently does not give that
+ * The sets are twins: a page keeps one layout whichever look it wears, and a site that follows the reader's system swaps
+ * one for the other in place. Measuring each run independently does not give that
  * — `composerLeft` locates the workspace/chat split by finding the composer, and when it cannot it silently falls
  * back to the whole viewport, which framed the first light run 800px wider than its pair. Framing from the twin is
  * right whether or not that measurement works, so it is what decides the box.
  */
 const twinBox = (shot: Shot): { width: number; height: number } | undefined => {
-    if (!LIGHT) {
+    if (LOOK === FRAMED_BY) {
         return undefined;
     }
-    const twin = join(repoRoot(import.meta.url), "_site/site/src/assets/product", `${shot.name}.png`);
+    const twin = join(SETS_DIR, FRAMED_BY, `${shot.name}.png`);
     if (!existsSync(twin)) {
         return undefined;
     }
@@ -751,7 +771,7 @@ interface Clip {
     height: number;
 }
 
-/** A light shot's frame, copied from its dark twin. `full` is a twin that filled its window, i.e. was not clipped. */
+/** A shot's frame, copied from its twin. `full` is a twin that filled its window, i.e. was not clipped. */
 const twinClip = (shot: Shot): Clip | "full" | undefined => {
     // A region is found by its own elements in either look, so it needs no twin to tell it where it is.
     if (shot.region !== undefined) {
@@ -884,16 +904,15 @@ const restPointer = async (page: Page): Promise<void> => {
 /** A browser context with everything the app reads before it boots already in place: look, audience, mode, rail. */
 const openContext = async (browser: Browser, shot: Shot): Promise<BrowserContext> => {
     const context = await browser.newContext(contextOptions(shot));
-    // Set scheme and ui-skin before boot: dark uses Sanctum; light must clear that dark-only skin.
+    // Set scheme and ui-skin before boot.
     // Let preferences apply data-mode/data-skin; a whole-document MutationObserver previously stalled chat mounting and broke shots.
-    // Both schemes select Mist, whose dark/light image follows the scheme preference.
     await context.addInitScript(
         ({ scheme, skin, wallpaper }: { scheme: string; skin: string; wallpaper: string }) => {
             window.localStorage.setItem(`ui-color-scheme`, scheme);
             window.localStorage.setItem(`ui-skin`, skin);
             window.localStorage.setItem(`ui-wallpaper`, wallpaper);
         },
-        { ...(LIGHT ? { scheme: `light`, skin: `none` } : { scheme: `dark`, skin: `sanctum` }), wallpaper: `mist` },
+        LOOKS[LOOK],
     );
     // The shot's own layout preferences: where the chat docks and how wide it is, read by the app at boot like the look.
     if (shot.storage !== undefined) {
@@ -992,7 +1011,7 @@ const shoot = async (browser: Browser, shot: Shot): Promise<boolean> => {
 };
 
 const run = async (): Promise<void> => {
-    const only = process.argv.slice(2).filter((argument) => !argument.startsWith(`--`));
+    const only = process.argv.slice(2).filter((argument, at, all) => !argument.startsWith(`--`) && all[at - 1] !== `--look`);
     const catalogue = DESK ? DESK_SHOTS : SHOTS;
     const wanted = only.length === 0 ? catalogue : catalogue.filter((shot) => only.includes(shot.name));
     if (wanted.length === 0) {
@@ -1019,7 +1038,7 @@ const run = async (): Promise<void> => {
         await browser.close();
         server.close();
     }
-    console.log(`${wanted.length - failed}/${wanted.length} ${DESK ? `desk` : LIGHT ? `light` : `dark`} shots written to ${OUT_DIR}`);
+    console.log(`${wanted.length - failed}/${wanted.length} ${DESK ? `desk` : LOOK} shots written to ${OUT_DIR}`);
 };
 
 await run();

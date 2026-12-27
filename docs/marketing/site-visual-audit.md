@@ -1,5 +1,8 @@
 # intentic.dev: section grounds and figures, audited
 
+> The site has worn Sunset since 2026-12-27 ([looks](../../_site/site/src/styles/looks/README.md)). The colours below are the two
+> looks it wore before, kept as `sanctum.css` and `paper.css`; the rules about grounds still hold.
+
 Audit of the 18 December 2026 checkout, after the site moved onto the editor's materials (`banner-cxgj`). It covers 77 routes, including every docs page, in both schemes at 1440px. For each one it records the computed background of every section-level element and every large painted panel, samples the painted gutters pixel by pixel, and captures every figure (55 per scheme). The rules that came out of it are in [DESIGN.md](../../_site/site/DESIGN.md) under "Grounds" and "Figure grammar".
 
 ## The grounds in use
@@ -47,7 +50,7 @@ Kept on purpose: the hero's own lamp behind the live demo (`focused-hero.css`), 
 
 ## How it stays unified
 
-- **One vocabulary.** The figure roles (`--role-node-*`, `--role-group-*`, `--role-edge*`, `--series-*`) in `system.css`, answered for daylight in `desk.css`. The same names reach SVG through `figure.css` (`.fig-svg`, `.fig-wire`, `.fig-node`, `.fig-lane`, `.fig-text*`).
+- **One vocabulary.** The figure roles (`--role-node-*`, `--role-group-*`, `--role-edge*`, `--series-*`) in `system.css`, answered for daylight in `looks/paper.css`. The same names reach SVG through `figure.css` (`.fig-svg`, `.fig-wire`, `.fig-node`, `.fig-lane`, `.fig-text*`).
 - **One set of parts.** `DocsFigure`, `FigureNode`, `FigureBox`, `FigureGroup`, `FigureWire`, `Flow`, `DiagramGlyph`, `SandboxMark`. DESIGN.md's "Figure grammar" table maps each meaning to its part. The migration added what the scenes kept inventing: a `lit` node for "yours", a `lit` group on any ground, and `.wire-run` with `.wire-words` for a labelled wire. In daylight the zone is mixed from ink, because the overlay mix did not show on paper. The design kit (`/kit/`, in development only) shows each part once.
 
 ## Left for later

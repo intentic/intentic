@@ -154,7 +154,7 @@ this page.
 **The building site is retired 2026-12-22 (`#build`, `TempleFigure.astro`, `temple.ts`).** It drew what you
 bring as stone, agents as a crew and your software as the temple going up. Before that it was a car engine
 for a day. The lesson from both: a stranger who has just seen the app does not need a metaphor for it. The
-drawing is in git history. The temple photograph behind the first and last screens is untouched.
+drawing is in git history. The temple photograph behind the first and last screens stayed until 2026-12-27, when the dusk took its place.
 
 **The camp lives in the docs, and only there (2026-09-15, recorded decision).** The Machines page (`/docs/machines/`, "One machine, up close") explains
 machine, sandbox, agent, role and project as a building camp: the camp is the machine, each bay in it is a
@@ -175,20 +175,18 @@ definitions, and do not delete it from the docs as a rule violation.
   `#measured` in `benchmarks.ts`.
 - Structure: `_site/site/src/components/Landing.astro` renders the `LandingContent`;
   `_site/site/src/pages/index.astro` is the single entry.
-- **The look is the whole site's, not this page's.** The carved-stone treatment: a photographed temple
-  wall behind the first screen, engraved serif display type, gold rules and turned corners, lotus
-  bullets: was tried out on its own URL first and is now the design system every page here is built
-  from: `_site/site/src/styles/global.css` holds the metals, the type tiers and the shared recipes, and
-  `styles/home.css` holds only this page's own arrangement. There is no second dress on a second URL any
-  more, and there is still **no `SITE_VARIANT`, no `/preview` route, and no a/b/c variants**. A second
-  set of **words** is the thing that stays retired.
+- **The look is the whole site's, not this page's.** It wears Sunset, the look the app opens in, since
+  2026-12-27. `_site/site/src/styles/looks/` holds each look's colours and its README says how to change the one worn,
+  `global.css` holds the type tiers and the shared recipes, and `styles/home.css` only this page's own arrangement.
+  There is **no `SITE_VARIANT`, no `/preview` route, and no a/b/c variants**. A second set of **words** is the thing
+  that stays retired.
   Its rules (copy budgets, grounds, materials, glyphs, the Tip, motion, figures, band compositions) are
   written down in [`_site/site/DESIGN.md`](../../_site/site/DESIGN.md), and the components that hold them
   are the kit in `_site/site/src/components/kit/`.
 - Meta: title/description come from `_site/site-content/src/page-meta.ts` /
   `_site/site-content/src/site.ts` (ORG_DESCRIPTION): one page, one set of strings.
-- Screenshots: `_site/site/src/assets/product/`, all written by one harness:
-  `node --experimental-strip-types _tools/e2e/shots/capture.mts` after
+- Screenshots: `_site/site/src/assets/product/<look>/`, all written by one harness:
+  `node --experimental-strip-types _tools/e2e/shots/capture.mts` (one set per look, `--look <name>`) after
   `pnpm --filter @intentic/demo build`. It drives the DEMO build of the real app (the recorded
   "acme-shop" workspace the live demo runs on), so the site, the demo and the shots tell one story and a
   re-shoot needs no database, API or tunnel. Whole surfaces are captured; a page that wants a detail crops
@@ -304,7 +302,7 @@ the table at the top of this file and in the comment that opens `Landing.astro`.
    creator's name, then rows of evidence (self-hosted, open source, it builds itself) and the sentence
    that says it is new. Copy in `about.ts`, shared with `/about/` so the two cannot drift. (P1, P4)
 8. **FAQ (`#faq`)**: see below.
-9. **Where should your agents live? (`#connect`)**: the close, on the temple plate. Three doors: this
+9. **Where should your agents live? (`#connect`)**: the close, on the look's picture. Three doors: this
    computer, our machine in your browser, your server. Each says what it costs, what it starts from (the
    systems, the address, the command) and the one fact that separates them after a page about working
    nights: whether it goes on with the laptop shut. Prices and that fact are read from `runOptions` in

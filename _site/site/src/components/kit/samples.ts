@@ -19,7 +19,7 @@ export const sections = {
     tokens: {
         eyebrow: "Tokens",
         heading: "What every component reads.",
-        lede: "Type, inks, metals, series, materials, grounds, rhythm and motion, from system.css and global.css.",
+        lede: "Type, inks, metals, series, materials, grounds, rhythm and motion, from system.css and the look.",
     },
     budgets: {
         eyebrow: "Words",

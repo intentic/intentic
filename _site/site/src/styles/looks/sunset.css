@@ -1,0 +1,113 @@
+/* SUNSET: slate, cream and gold in front of a quiet dusk, the look the app opens in (_editor/web/src/skins/sunset.css). The
+   metal, the ember and the shapes are the night's (night.css); this file answers the stone, the light and the picture.
+
+   The light is the sky's, not a lamp's: cool along an edge, with no gold falling across the page and no warm hairline round
+   a plate, which read as a dirty edge on slate. The horizon's orange is kept for the picture and the one lamp a page has. */
+@import "./night.css";
+
+:root {
+    /* ── The slate, the app's ramp and materials to the value (scripts/check-looks.mjs) ─ */
+    --sunset-800: oklch(29.8% 0.032 267);
+    --sunset-900: #171c29;
+    --sunset-950: oklch(15.6% 0.02 267);
+
+    --night-light: 214 224 255;
+    --night-edge: 196 208 245;
+
+    --color-canvas: var(--sunset-950);
+    --color-card: var(--sunset-900);
+    --color-overlay: color-mix(in oklab, var(--sunset-800) 93%, var(--sunset-900));
+    --color-ground: color-mix(in oklab, var(--sunset-950) 90%, black);
+    --role-code-fill: oklch(15.1% 0.021 267);
+    --color-line: rgb(var(--night-edge) / 0.08);
+    --color-line-strong: rgb(var(--night-edge) / 0.15);
+    --color-line-bright: rgb(var(--night-edge) / 0.26);
+    --color-subtle: #a8977c;
+    --color-danger: oklch(70% 0.095 30);
+    --role-btn-fill: oklch(30.2% 0.034 267);
+    --role-btn-fill-hover: oklch(34.7% 0.034 267);
+    --role-btn-fill-press: oklch(26.2% 0.03 267);
+
+    /* A tint of the gold turns olive on slate, so what gold washes on stone is the same slate in more light: a chip, the card the
+       reader should find first. Its ring and its ink stay gold. */
+    --role-chip-fill: rgb(206 216 250 / 0.08);
+    --role-niche-glow: rgb(206 216 250 / 0.08);
+    --role-picked-fill: color-mix(in oklab, rgb(206 216 250) 7%, var(--color-card));
+    --role-node-active-fill: color-mix(in oklab, rgb(206 216 250) 9%, var(--color-card));
+
+    --ui-lip: inset 0 1px 0 rgb(214 224 255 / 0.055);
+    --ui-lip-bright: inset 0 1px 0 rgb(214 224 255 / 0.09);
+    --ui-edge: 0 0 0 1px rgb(196 208 245 / 0.04);
+    --ui-room-light: none;
+    --ui-plate: linear-gradient(180deg, rgb(206 216 250 / 0.075), rgb(206 216 250 / 0.05));
+    --ui-plate-shadow: inset 0 1px 0 rgb(214 224 255 / 0.05), 0 1px 2px rgb(6 4 2 / 0.3), 0 2px 8px -3px rgb(6 4 2 / 0.42);
+    --ui-card-shadow: inset 0 1px 0 rgb(214 224 255 / 0.05), 0 1px 2px rgb(6 4 2 / 0.4), 0 12px 28px -14px rgb(6 4 2 / 0.7);
+
+    /* ── The room ─────────────────────────────────────────────────────────────────────── */
+    --role-window-light: none;
+    --role-window-grain: none;
+    /* The app's icon rail, so a shot's bar and the rail in it are one frame. */
+    --role-shot-bar: #0f131d;
+    /* A lit band is the sky an hour later: a breath of violet, never a warm pool. */
+    --role-wall-light: rgb(142 138 214 / 0.12);
+    /* The lamp is the last of the sun behind the hills. */
+    --role-lamp-core: rgb(226 128 84 / 0.17);
+    --role-lamp-mid: rgb(150 92 128 / 0.09);
+
+    /* ── The picture: hills in the mist after sundown, dark enough at the top for cream type to stand on it as it is ── */
+    --role-plate-art: url("/assets/plate/sunset-wide.avif");
+    --role-plate-ratio: 16 / 9;
+    --role-plate-dim: 1;
+    --role-plate-hero-dim: 1;
+    --role-plate-hero-filter: none;
+    --role-plate-foot-dim: 0;
+    /* The canvas, resolved: what the picture dissolves into. */
+    --role-scrim: 9 12 21;
+    --role-scrim-well: 7 10 24;
+    --role-scrim-crop: 8 11 24;
+    --role-plate-tint: 0.05;
+    --role-plate-veil: 1;
+    --role-plate-well-veil: 0.4;
+    --role-plate-hero-well-veil: 0.55;
+    /* An inner page keeps the sky and the glow behind its title, and is on the canvas by the time its content starts. */
+    --role-page-veil: linear-gradient(
+        180deg,
+        transparent 0,
+        rgb(var(--role-scrim) / 0.3) calc(var(--bar-height) + 4rem),
+        rgb(var(--role-scrim) / 0.62) calc(var(--bar-height) + 14rem),
+        rgb(var(--role-scrim) / 0.9) calc(var(--bar-height) + 26rem),
+        var(--color-canvas) calc(var(--bar-height) + 36rem)
+    );
+    --role-plate-fade: linear-gradient(180deg, transparent, rgb(var(--role-scrim) / 0.6) 55%, var(--color-canvas) 96%);
+    /* The close stands its words on the glow itself, so a well sits behind them and the horizon keeps its colour either side. */
+    --role-plate-foot: radial-gradient(46% 34% at 50% 30%, rgb(var(--role-scrim-well) / 0.5), rgb(var(--role-scrim-well) / 0.36) 55%, transparent 100%),
+        linear-gradient(
+            180deg,
+            var(--color-canvas) 0%,
+            rgb(var(--role-scrim-well) / 0.42) 30%,
+            rgb(var(--role-scrim-well) / 0.3) 68%,
+            var(--color-canvas) 100%
+        );
+
+    /* The menus open over the picture, whose glow a thin glass takes on: denser here, so small print keeps its ground. */
+    --role-nav-glass: linear-gradient(180deg, rgb(var(--night-light) / 0.03), transparent 45%), color-mix(in oklab, var(--ui-overlay-fill) 78%, transparent);
+    --role-nav-glass-blur: blur(24px) saturate(1.3);
+
+    /* ── The home page's first screen ─────────────────────────────────────────────────── */
+    --role-hero-sub: #e6dccb;
+    --role-hero-sub-strong: #fff6e6;
+    --role-hero-chip: rgb(9 12 26 / 0.62);
+    --role-hero-lamp-core: rgb(240 178 120 / 0.12);
+    --role-hero-lamp-mid: rgb(214 122 86 / 0.05);
+    --role-hero-frame-glow: 0 -1.5rem 5rem -2.5rem rgb(226 142 96 / 0.4);
+}
+@media (max-width: 48rem) {
+    :root {
+        /* A portrait cut, so a phone's first screen is the picture and not a strip of it. */
+        --role-plate-art: url("/assets/plate/sunset-phone.avif");
+        --role-plate-ratio: 4 / 5;
+        --role-plate-reach: 125vw;
+        --role-plate-well-veil: 0.6;
+        --role-plate-hero-well-veil: 0.8;
+    }
+}

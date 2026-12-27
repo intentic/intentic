@@ -21,7 +21,7 @@ const FACES = [
     font("JetBrains Mono", "jetbrains-mono-100-800-latin.woff2", "100 800"),
 ].join("\n");
 
-// The site's two skins, resolved to the handful of roles a picture needs (global.css is dark, desk.css is light).
+// The site's two skins, resolved to the handful of roles a picture needs (src/styles/looks: sanctum.css is dark, paper.css is light).
 const TOKENS = {
     dark: `
         --ink: #efe3cd; --muted: #b7a68d; --subtle: #8f7f69;
@@ -143,7 +143,7 @@ const SCENES = [
         name: "hero",
         format: "jpeg",
         build: async ({ look, rawDir }) => {
-            const plate = pathToFileURL(join(PLATES, look === "dark" ? "temple-master.png" : "temple-desk-master.png")).href;
+            const plate = pathToFileURL(join(PLATES, look === "dark" ? "sanctum.png" : "paper.png")).href;
             const vignette =
                 look === "dark"
                     ? "radial-gradient(120% 95% at 50% 38%, transparent 52%, rgba(5, 3, 2, 0.6))"
@@ -169,7 +169,7 @@ const SCENES = [
         format: "jpeg",
         resize: { width: 1280, height: 640 },
         build: ({ look, rawDir }) => {
-            const plate = pathToFileURL(join(PLATES, look === "dark" ? "temple-master.png" : "temple-desk-master.png")).href;
+            const plate = pathToFileURL(join(PLATES, look === "dark" ? "sanctum.png" : "paper.png")).href;
             const css = `
               .card { position: relative; width: 1280px; height: 640px; overflow: hidden; }
               .card .plate { position: absolute; inset: 0; background: url("${plate}") center bottom / cover no-repeat;

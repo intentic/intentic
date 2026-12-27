@@ -71,7 +71,7 @@
             <path
                 class="shared-agent-sparkle"
                 d="M0 -4.4Q0.55 -0.55 4.4 0Q0.55 0.55 0 4.4Q-0.55 0.55 -4.4 0Q-0.55 -0.55 0 -4.4Z"
-                fill="var(--color-white)"
+                fill="white"
             />
         </g>
         <!-- Three layers so the moves never fight: the gaze slides, the joy squeezes on hover, each eye blinks. -->
@@ -95,15 +95,9 @@
         overflow: visible;
     }
 
-    /* A soft halo, as if the metal were lit from within. Only the dark skin gets it: on paper a blur reads as a smudge. */
+    /* A soft halo, as if the metal were lit from within. A look that is paper answers it with 0: there a blur is a smudge. */
     .shared-agent-glow {
-        opacity: 0.45;
-    }
-
-    @media (prefers-color-scheme: light) {
-        .shared-agent-glow {
-            opacity: 0;
-        }
+        opacity: calc(0.45 * var(--role-emblem-glow));
     }
 
     /* Scales and turns pivot on a shape's own bottom centre: the flame on its stem, the eyes on their lids' line. */
@@ -159,11 +153,6 @@
         }
         .shared-agent-glow {
             animation: shared-agent-breathe 3.6s ease-in-out infinite alternate;
-        }
-        @media (prefers-color-scheme: light) {
-            .shared-agent-glow {
-                animation: none;
-            }
         }
     }
 
@@ -313,10 +302,10 @@
 
     @keyframes shared-agent-breathe {
         from {
-            opacity: 0.3;
+            opacity: calc(0.3 * var(--role-emblem-glow));
         }
         to {
-            opacity: 0.6;
+            opacity: calc(0.6 * var(--role-emblem-glow));
         }
     }
 

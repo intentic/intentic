@@ -1,10 +1,11 @@
 ---
-/* global.css selects one screenshot from the pair using the system colour scheme. */
+/* The shot in the look the site wears. A site with one look by day and another by night ships both, and global.css hides the
+   copy that is not the reader's. */
 import { Image } from "astro:assets";
-import { shotPair, SHOT_WIDTHS } from "../lib/shots";
+import { shotCopies, SHOT_WIDTHS } from "../lib/shots";
 
 interface Props {
-    /** The filename both sets share. */
+    /** The filename every look's set shares. */
     name: string;
     alt: string;
     /** How wide the page paints this shot, so the browser can pick a rung of its srcset. */
@@ -13,23 +14,26 @@ interface Props {
     /** The hero is the page's LCP; everything below it waits until it is scrolled near. */
     priority?: boolean;
     widths?: number[];
-    /** Anything else — `data-screen`, `style`, `aria-hidden` — lands on both copies, since either may be the live one. */
+    /** Anything else — `data-screen`, `style`, `aria-hidden` — lands on every copy, since any may be the live one. */
     [attribute: string]: unknown;
 }
 
 const { name, alt, sizes, class: className = "", priority = false, widths = SHOT_WIDTHS, ...rest } = Astro.props;
-const shot = shotPair(name);
+const copies = shotCopies(name);
 ---
 
-<Image
-    src={shot.dark}
-    alt={alt}
-    widths={widths}
-    sizes={sizes}
-    loading={priority ? "eager" : "lazy"}
-    fetchpriority={priority ? "high" : undefined}
-    decoding="async"
-    class:list={["shot-dark", className]}
-    {...rest}
-/>
-<Image src={shot.light} alt={alt} widths={widths} sizes={sizes} loading="lazy" decoding="async" class:list={["shot-light", className]} {...rest} />
+{
+    copies.map(({ image, scheme }, at) => (
+        <Image
+            src={image}
+            alt={alt}
+            widths={widths}
+            sizes={sizes}
+            loading={priority && at === 0 ? "eager" : "lazy"}
+            fetchpriority={priority && at === 0 ? "high" : undefined}
+            decoding="async"
+            class:list={[scheme !== undefined && `shot-${scheme}`, className]}
+            {...rest}
+        />
+    ))
+}

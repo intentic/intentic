@@ -9,6 +9,7 @@ import { lastModForUrl, ogImageUrl } from "@intentic/astro-integrations";
 import VisitorChat from "../components/VisitorChat.astro";
 import LiveNotice from "../components/LiveNotice.astro";
 import PageBackdrop from "../components/PageBackdrop.astro";
+import { PLATE_CUTS, SITE_LOOKS } from "../lib/look/worn";
 
 interface Props {
     lang?: string;
@@ -26,7 +27,7 @@ interface Props {
     faq?: FaqEntry[];
     extraJsonLd?: Record<string, unknown>[];
     noindex?: boolean;
-/** Whether the page receives the shared temple backdrop. */
+    /** Whether the page receives the look's picture behind its first screen. */
     backdrop?: boolean;
 }
 
@@ -119,23 +120,18 @@ const cfBeaconToken = import.meta.env.CF_BEACON_TOKEN;
         <meta name="twitter:image" content={ogImage.href} />
         <meta name="twitter:image:alt" content={title} />
 
-        <meta name="theme-color" content="#0c0907" media="(prefers-color-scheme: dark)" />
-        <meta name="theme-color" content="#f5ede7" media="(prefers-color-scheme: light)" />
-        {/* Fetch only the background the stylesheet will use, even before CSS or scripts load. */}
+        {SITE_LOOKS.map(({ themeColour, media }) => <meta name="theme-color" content={themeColour} media={media} />)}
+        {/* Fetch only the picture the stylesheet will use, even before CSS or scripts load. */}
         {
-            ["dark", "light"].map((scheme) =>
-                [
-                    { width: 900, media: "(width <= 48rem)" },
-                    { width: 1600, media: "(48rem < width < 100rem)" },
-                    { width: 2400, media: "(width >= 100rem)" },
-                ].map(({ width, media }) => (
+            SITE_LOOKS.flatMap(({ look, media: scheme }) =>
+                PLATE_CUTS.map(({ cut, media }) => (
                     <link
                         rel="preload"
                         as="image"
                         type="image/avif"
                         fetchpriority="high"
-                        media={`(prefers-color-scheme: ${scheme}) and ${media}`}
-                        href={`/assets/plate/temple${scheme === "light" ? "-desk" : ""}-${width}.avif`}
+                        media={scheme === undefined ? media : `${scheme} and ${media}`}
+                        href={`/assets/plate/${look}-${cut}.avif`}
                     />
                 )),
             )

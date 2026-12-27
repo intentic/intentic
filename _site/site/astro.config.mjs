@@ -14,6 +14,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 import { createReadStream, existsSync } from "node:fs";
 import { DESKTOP_ROUTES, RELEASES_URL } from "./src/lib/desktop-downloads";
+import { siteCode } from "./src/lib/shiki-theme";
 import { ogCard, ogFonts } from "./scripts/og-template.mjs";
 import { postPaths } from "./scripts/post-slugs.mjs";
 import { sourceFirstWorkspace } from "./scripts/source-first.mjs";
@@ -88,6 +89,7 @@ export default defineConfig({
         // so pages asking at once share one read instead of a second one getting nothing.
         concurrency: 4,
     },
+    markdown: { shikiConfig: { theme: siteCode } },
     vite: {
         plugins: [sourceFirstWorkspace(), tailwindcss(), desktopDevRoutes, demoDevServer({ port: DEMO_DEV_PORT })],
         define: {

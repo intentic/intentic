@@ -3,7 +3,7 @@ import { act, ask, closing, type HomeStory, opening, said, say, text } from "./s
 
 // THE SHOP'S HOME: the owner asks for the checkout to be checked, and the agent walks it in the browser, finds Germany
 // shipping free, fixes the rate table, tests it, pays with a test card and puts the fix live once the owner says so.
-// It opens where the landing page's poster stops (_site/site/src/assets/product/hero-home.png): the first two rows are
+// It opens where the landing page's poster stops (_site/site/src/assets/product/sunset/hero-home.png): the first two rows are
 // the history, the last two the turn this plays, and the work starts a moment after the poster's last line.
 
 export const SHIPPING_PATH = `web/src/checkout/shipping.ts`;

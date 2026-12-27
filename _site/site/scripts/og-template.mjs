@@ -3,13 +3,14 @@
 // PNG -- belongs to `ogImages` in @intentic/astro-integrations. A plain satori element tree, `{ type, props }`, not JSX:
 // no toolchain needed for one file.
 //
-// The card wears the site's LIGHT skin, not the dark one the site defaults to. A social feed and a directory listing
-// are both mostly white, and a near-black card reads there as a hole rather than a product. The colours below are the
-// desk palette's oklch tokens resolved to sRGB (scripts/check-desk-palette.mjs owns the tokens themselves).
+// The card wears the site's own look (scripts/look.mjs): its sky behind the words, its board below them. Nothing here says
+// which look that is, so a card changes with the page it is of.
 
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ORG_HEADLINE, ORG_PITCH } from "@intentic/site-content/site";
+import sharp from "sharp";
+import { colour, PLATE, shotFile, wash } from "./look.mjs";
 import { BENCH_CARD, benchCard } from "./og-bench.mjs";
 
 // Resolved from this file, not process.cwd(), so the assets are found however the build was invoked.
@@ -20,27 +21,28 @@ const BOLD = fileURLToPath(new URL("./fonts/Inter-Bold.ttf", import.meta.url));
 // satori reads neither WOFF2 nor a variable font's axes.
 const LORA = fileURLToPath(new URL("./fonts/Lora-Regular.ttf", import.meta.url));
 const LORA_MEDIUM = fileURLToPath(new URL("./fonts/Lora-Medium.ttf", import.meta.url));
-const BOARD = fileURLToPath(new URL("./og/board-light.png", import.meta.url));
 const MARK = fileURLToPath(new URL("./og/mark.png", import.meta.url));
 
-// The desk skin, resolved. `CANVAS` is the same value BaseLayout ships as the light `theme-color`.
-const CANVAS = "#f5ede7";
-const LINE = "#e9dfd8";
-const INK = "#29201a";
-const MUTED = "#62564e";
-const GOLD = "#84390d";
+const INK = colour("--color-content");
+const HEADLINE = colour("--role-display-ink");
+// The lede stands on the sky, where the home page's own steps up from the muted ink.
+const LEDE = colour("--role-hero-sub");
+const LABEL = colour("--color-gold-bright");
+const SCRIM = colour("--color-canvas");
+const EDGE = wash("--color-content", 0.12);
 
-// The board shot is 1500x560, the top of the light `stage-run` capture scaled down; re-cut it when that shot changes:
-//   magick src/assets/product-light/stage-run.png -crop 2880x1075+0+0 +repage -resize '1500x560!' scripts/og/board-light.png
-// Drawn at this width it lands on 1072x400, and the window crops the last 60px so the
-// picture runs off the bottom edge instead of stopping short of it.
+const WIDTH = 1200;
+const HEIGHT = 628;
+
+// The board is the top of the look's own `stage-run`, drawn 1072x400; the window crops the last 60px, so the picture runs off
+// the bottom edge instead of stopping short of it.
 const SHOT_W = 1072;
 const SHOT_H = 400;
 const WINDOW_H = 340;
 
-// The window's drop shadow, and how far past the window's edges the baked layer reaches (`windowShadow`). The deep
+// The window's drop shadow, and how far past the window's edges the baked sheet reaches (`windowSheet`). The deep
 // shadow's 56px blur fades out about 84px from the edge it is cast from; 128 keeps the whole of it.
-const WINDOW_SHADOW = "0 4px 10px rgba(61, 40, 22, 0.08), 0 24px 56px -12px rgba(61, 40, 22, 0.26)";
+const WINDOW_SHADOW = "0 4px 10px rgba(0, 0, 0, 0.3), 0 24px 56px -12px rgba(0, 0, 0, 0.7)";
 const SHADOW_BLEED = 128;
 
 /**
@@ -80,9 +82,49 @@ function dataUri(file) {
     return existsSync(file) ? `data:image/png;base64,${readFileSync(file).toString("base64")}` : undefined;
 }
 
-// Read once per build, not once per card: every card carries the same two pictures.
-/** @type {{ board: string | undefined, mark: string | undefined } | undefined} */
+/**
+ * The look's picture at the card's size, with a veil of the canvas baked over it: `top` behind the words, `foot` where the
+ * card ends. Undefined for a missing picture, like any other.
+ * @param {number} top
+ * @param {number} foot
+ */
+async function sky(top, foot) {
+    if (!existsSync(PLATE)) {
+        return undefined;
+    }
+    const veil = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}"><linearGradient id="v" x2="0" y2="1"><stop stop-color="${SCRIM}" stop-opacity="${top}"/><stop offset="1" stop-color="${SCRIM}" stop-opacity="${foot}"/></linearGradient><rect width="100%" height="100%" fill="url(#v)"/></svg>`;
+    const jpeg = await sharp(PLATE)
+        .resize(WIDTH, HEIGHT, { fit: "cover", position: "top" })
+        .composite([{ input: Buffer.from(veil) }])
+        .jpeg({ quality: 90, chromaSubsampling: "4:4:4" })
+        .toBuffer();
+    return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
+}
+
+/** The head of the board, cropped from the shot the site ships, so a card never shows an older app than the page. */
+async function boardPicture() {
+    const file = shotFile("stage-run");
+    if (!existsSync(file)) {
+        return undefined;
+    }
+    const { width = 0 } = await sharp(file).metadata();
+    const png = await sharp(file)
+        .extract({ left: 0, top: 0, width, height: Math.round((width * SHOT_H) / SHOT_W) })
+        .resize(1500)
+        .png()
+        .toBuffer();
+    return `data:image/png;base64,${png.toString("base64")}`;
+}
+
+// Drawn once per build, not once per card: every card carries the same pictures.
+/** @type {Promise<{ window: string | undefined, mark: string | undefined, dusk: string | undefined, dim: string | undefined }> | undefined} */
 let pictures;
+
+/** @param {OgTools} tools */
+async function drawPictures(tools) {
+    const [board, dusk, dim] = await Promise.all([boardPicture(), sky(0.42, 0.1), sky(0.72, 0.86)]);
+    return { window: board === undefined ? undefined : await windowSheet(board, tools), mark: dataUri(MARK), dusk, dim };
+}
 
 /**
  * The route, with nothing around it: no leading slash, no trailing slash, no `index.html`. Astro hands the hook a
@@ -152,25 +194,37 @@ function headlineSize(title) {
 }
 
 /**
- * The window's drop shadow alone, on a transparent sheet reaching SHADOW_BLEED past the window on every side.
+ * The window the board stands in, finished: its shadow, its round corners, its hairline and the board, on a transparent
+ * sheet reaching SHADOW_BLEED past it on every side.
  *
- * Drawn once per build and laid under each card's window as a picture, because resvg spent ~620 of the ~690 ms a card
- * took blurring this shadow: satori sizes a blur's filter region at several times the box it shadows, so the deep
- * shadow was a 56px blur over ~5 megapixels, redone for every page. The layer is the same satori shadow on the same box,
- * so a card differs from one that blurs its own only by rounding in the soft edge (at most 6 of 255 on one channel).
+ * Drawn once per build and laid on each card at its own size, because a card is a page's build time: resvg spent ~620 ms a
+ * card blurring the shadow (satori sizes a blur's filter region at several times the box it shadows) and ~150 more
+ * resampling the board, both the same on every page.
+ * @param {string} board
  * @param {OgTools} tools
  */
-function windowShadow({ rasterize }) {
+async function windowSheet(board, { rasterize }) {
     const width = SHOT_W + 2 * SHADOW_BLEED;
     const height = WINDOW_H + 2 * SHADOW_BLEED;
-    const sheet = box({ display: "flex", width, height, padding: SHADOW_BLEED }, [
-        box({ display: "flex", width: SHOT_W, height: WINDOW_H, borderRadius: "14px 14px 0 0", boxShadow: WINDOW_SHADOW }, []),
+    const frame = { display: "flex", width: SHOT_W, height: WINDOW_H, borderRadius: "14px 14px 0 0" };
+    const sheet = box({ display: "flex", position: "relative", width, height, padding: SHADOW_BLEED }, [
+        box({ ...frame, boxShadow: WINDOW_SHADOW }, []),
+        box(
+            {
+                ...frame,
+                position: "absolute",
+                left: SHADOW_BLEED,
+                top: SHADOW_BLEED,
+                border: `1px solid ${EDGE}`,
+                borderBottom: "none",
+                overflow: "hidden",
+            },
+            [img(board, { width: SHOT_W, height: SHOT_H })],
+        ),
     ]);
-    return rasterize(sheet, { width, height }).then((png) => `data:image/png;base64,${png.toString("base64")}`);
+    const png = await rasterize(sheet, { width, height });
+    return `data:image/png;base64,${png.toString("base64")}`;
 }
-
-/** @type {Promise<string> | undefined} */
-let shadow;
 
 /**
  * @param {OgPage} page
@@ -178,10 +232,10 @@ let shadow;
  * @returns {Promise<OgNode>}
  */
 export async function ogCard({ pathname, title, description, card }, tools) {
-    pictures ??= { board: dataUri(BOARD), mark: dataUri(MARK) };
+    const { window, mark, dusk, dim } = await (pictures ??= drawPictures(tools));
     // A page that hands over its figures (the benchmark pages) is shared as those figures, not as the product shot.
     if (card !== undefined) {
-        return benchCard(BENCH_CARD.parse(card), pictures.mark);
+        return benchCard(BENCH_CARD.parse(card), { mark, sky: dim });
     }
     const landing = routeOf(pathname) === "";
     // The platform renders the page title as the link's own heading, directly under this picture. Repeating it here
@@ -189,59 +243,60 @@ export async function ogCard({ pathname, title, description, card }, tools) {
     // the page itself does: its headline, then its pitch.
     const headline = landing ? ORG_HEADLINE : title;
     const sub = landing ? ORG_PITCH : description;
-    const { board, mark } = pictures;
-    const windowShadowLayer = board === undefined ? undefined : await (shadow ??= windowShadow(tools));
 
     return box(
         {
-            width: 1200,
-            height: 628,
+            position: "relative",
+            width: WIDTH,
+            height: HEIGHT,
             display: "flex",
             flexDirection: "column",
-            background: CANVAS,
+            background: SCRIM,
             padding: "56px 64px 0 64px",
             color: INK,
             fontFamily: "Inter",
             overflow: "hidden",
         },
         [
+            ...(dusk === undefined ? [] : [img(dusk, { position: "absolute", left: 0, top: 0, width: WIDTH, height: HEIGHT })]),
             box({ display: "flex", alignItems: "center", width: "100%" }, [
                 ...(mark === undefined ? [] : [img(mark, { width: 40, height: 40, borderRadius: 10, marginRight: 14 })]),
                 box({ fontSize: 30, fontWeight: 700, letterSpacing: -0.4 }, "intentic"),
                 box(
-                    { marginLeft: "auto", fontSize: 19, color: GOLD, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase" },
+                    { marginLeft: "auto", fontSize: 19, color: LABEL, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase" },
                     eyebrowFor(pathname),
                 ),
             ]),
-            box({ fontSize: headlineSize(headline), fontWeight: 700, marginTop: 34, lineHeight: 1.12, letterSpacing: -1, maxWidth: 980 }, headline),
+            box(
+                {
+                    flexShrink: 0,
+                    fontSize: headlineSize(headline),
+                    fontWeight: 700,
+                    color: HEADLINE,
+                    marginTop: 34,
+                    lineHeight: 1.12,
+                    letterSpacing: -1,
+                    maxWidth: 980,
+                },
+                headline,
+            ),
             // A page whose description repeats its title arrives without one; drop the block, don't repeat the sentence.
-            ...(sub === undefined ? [] : [box({ fontSize: 24, color: MUTED, marginTop: 18, lineHeight: 1.35, maxWidth: 880 }, sub)]),
-            // `marginTop: auto` pins the window to the bottom, so a three-line title eats the gap above the picture
-            // rather than pushing it off the card. The shadow layer comes first so the window is drawn over it, as
-            // a box is drawn over its own shadow.
-            ...(board === undefined || windowShadowLayer === undefined
+            ...(sub === undefined
+                ? []
+                : [box({ flexShrink: 0, fontSize: 24, color: LEDE, marginTop: 18, marginBottom: 24, lineHeight: 1.35, maxWidth: 880 }, sub)]),
+            // `marginTop: auto` pins the window to the bottom, and a title too long for the gap above it pushes it down rather
+            // than running its last line into it: the window is cropped by the card's foot either way.
+            ...(window === undefined
                 ? []
                 : [
-                      box({ display: "flex", position: "relative", marginTop: "auto", width: SHOT_W, height: WINDOW_H }, [
-                          img(windowShadowLayer, {
+                      box({ display: "flex", position: "relative", flexShrink: 0, marginTop: "auto", width: SHOT_W, height: WINDOW_H }, [
+                          img(window, {
                               position: "absolute",
                               left: -SHADOW_BLEED,
                               top: -SHADOW_BLEED,
                               width: SHOT_W + 2 * SHADOW_BLEED,
                               height: WINDOW_H + 2 * SHADOW_BLEED,
                           }),
-                          box(
-                              {
-                                  display: "flex",
-                                  width: SHOT_W,
-                                  height: WINDOW_H,
-                                  borderRadius: "14px 14px 0 0",
-                                  border: `1px solid ${LINE}`,
-                                  borderBottom: "none",
-                                  overflow: "hidden",
-                              },
-                              [img(board, { width: SHOT_W, height: SHOT_H })],
-                          ),
                       ]),
                   ]),
         ],

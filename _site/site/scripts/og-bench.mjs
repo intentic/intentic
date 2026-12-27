@@ -3,12 +3,13 @@
 // signature that says whose numbers these are. Drawn from the figures the page hands over in its `intentic:og-card`
 // meta (site-content/benchmarks.ts, `BenchCard`), so the card can only say what the page says.
 //
-// It wears the light skin like every other card (og-template.mjs says why), with the site's own display face for the
-// claim and the chart's marks the page uses: intentic in ember, Claude Code alone in lapis with its rule down the plot,
+// It wears the site's look like every other card (scripts/look.mjs), its sky dimmed under the figures, with a display face for
+// the claim and the chart's marks the page uses: intentic in ember, Claude Code alone in lapis with its rule down the plot,
 // the field in stone. A thumbnail in a feed is about 500px wide, so the figure and the lit bar carry the card at that
 // size, and the names and values are for the reader who opens it.
 
 import { z } from "zod";
+import { colour, wash } from "./look.mjs";
 
 /**
  * @typedef {import("@intentic/astro-integrations/og-images").OgNode} OgNode
@@ -35,16 +36,16 @@ export const BENCH_CARD = z.object({
     signature: z.object({ url: z.string(), note: z.string() }),
 });
 
-// The desk skin, resolved to sRGB from the tokens the page's chart reads (FieldChart.astro, desk.css).
-const CANVAS = "#f5ede7";
-const LINE = "#e2d8d0";
-const INK = "#29201a";
-const MUTED = "#62564e";
-const GOLD = "#84390d";
-const EMBER = "#c25600";
-const LAPIS = "#1f6a96";
-const STONE = "#8a786d";
-const OURS_WASH = "rgba(194, 86, 0, 0.09)";
+// The tokens the page's own chart reads (FieldChart.astro).
+const CANVAS = colour("--color-canvas");
+const LINE = colour("--color-line-strong");
+const INK = colour("--color-content");
+const MUTED = colour("--color-muted");
+const GOLD = colour("--color-gold-bright");
+const EMBER = colour("--color-primary-500");
+const LAPIS = colour("--series-4");
+const STONE = colour("--color-subtle");
+const OURS_WASH = wash("--color-primary-500", 0.09);
 
 const WIDTH = 1200;
 const HEIGHT = 628;
@@ -92,10 +93,27 @@ function chartNode(chart) {
             [
                 box({ display: "flex", width: NAME_W, paddingLeft: 6, color: lit ? INK : MUTED, fontWeight: lit ? 700 : 400 }, bar.name),
                 box({ display: "flex", width: TRACK_W, marginLeft: CELL_GAP, height: ROW_H, alignItems: "center" }, [
-                    box({ display: "flex", width: Math.max(2, bar.share * TRACK_W), height: bar.kind === "ours" ? 13 : 9, background: MARK[bar.kind], opacity: bar.kind === "field" ? 0.8 : 1 }, []),
+                    box(
+                        {
+                            display: "flex",
+                            width: Math.max(2, bar.share * TRACK_W),
+                            height: bar.kind === "ours" ? 13 : 9,
+                            background: MARK[bar.kind],
+                            opacity: bar.kind === "field" ? 0.8 : 1,
+                        },
+                        [],
+                    ),
                 ]),
                 box(
-                    { display: "flex", justifyContent: "flex-end", width: VALUE_W, marginLeft: CELL_GAP, paddingRight: 6, color: lit ? INK : MUTED, fontWeight: lit ? 700 : 400 },
+                    {
+                        display: "flex",
+                        justifyContent: "flex-end",
+                        width: VALUE_W,
+                        marginLeft: CELL_GAP,
+                        paddingRight: 6,
+                        color: lit ? INK : MUTED,
+                        fontWeight: lit ? 700 : 400,
+                    },
                     bar.value,
                 ),
             ],
@@ -141,12 +159,13 @@ function claimNode(card) {
 
 /**
  * @param {BenchCard} card
- * @param {string | undefined} mark the lotus, as a data URI
+ * @param {{ mark: string | undefined, sky: string | undefined }} pictures the lotus and the dimmed sky, as data URIs
  * @returns {OgNode}
  */
-export function benchCard(card, mark) {
+export function benchCard(card, { mark, sky }) {
     return box(
         {
+            position: "relative",
             width: WIDTH,
             height: HEIGHT,
             display: "flex",
@@ -157,6 +176,7 @@ export function benchCard(card, mark) {
             fontFamily: "Inter",
         },
         [
+            ...(sky === undefined ? [] : [img(sky, { position: "absolute", left: 0, top: 0, width: WIDTH, height: HEIGHT })]),
             box({ display: "flex", alignItems: "center", width: "100%" }, [
                 ...(mark === undefined ? [] : [img(mark, { width: 36, height: 36, borderRadius: 9, marginRight: 13 })]),
                 box({ fontSize: 28, fontWeight: 700, letterSpacing: -0.4 }, "intentic"),

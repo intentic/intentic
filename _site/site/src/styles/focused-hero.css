@@ -1,37 +1,5 @@
-/* THE FIRST SCREEN'S INKS (2026-11-26). Side by side with other agent products' first screens, this one lost on
-   reading, not on character: the headline was the temple's stone (#ab8c6c, 5.6:1 on the canvas) and the subhead a tan
-   at 7:1, both over a plate drawn at full strength. The words are now ivory and parchment, and the plate steps back
-   behind them, so the gold is left to the things that are gold: the marks, the stop, the lamp and the frame. */
-.home.home-focused {
-    /* The page's other display headings take the same lift, so the hero is not the only line that reads. */
-    --role-display-ink: #e9dbc1;
-    --hero-ink-top: #f7eedd;
-    --hero-ink-foot: #dcc49c;
-    --hero-sub-ink: #d3c3a8;
-    --hero-sub-strong: #f3e7d1;
-    --hero-mark: var(--color-gold-bright);
-    --hero-chip-fill: rgb(14 10 7 / 0.66);
-    --hero-lamp-core: rgb(240 200 130 / 0.3);
-    --hero-lamp-mid: rgb(224 123 39 / 0.11);
-    --hero-horizon: rgb(244 214 160 / 0.95);
-    --hero-frame-glow: 0 -1.5rem 5rem -2.5rem rgb(229 176 100 / 0.45);
-}
-@media (prefers-color-scheme: light) {
-    html:root .home.home-focused {
-        --role-display-ink: var(--color-content);
-        --hero-ink-top: color-mix(in oklab, var(--color-content) 92%, black);
-        --hero-ink-foot: color-mix(in oklab, var(--color-content) 80%, var(--color-primary-700));
-        --hero-sub-ink: color-mix(in oklab, var(--color-content) 74%, var(--color-muted));
-        --hero-sub-strong: var(--color-content);
-        --hero-mark: var(--color-primary-600);
-        --hero-chip-fill: color-mix(in oklab, var(--color-canvas) 82%, transparent);
-        --hero-lamp-core: rgb(245 155 63 / 0.26);
-        --hero-lamp-mid: rgb(245 155 63 / 0.08);
-        --hero-horizon: rgb(194 102 25 / 0.75);
-        --hero-frame-glow: 0 -1.5rem 5rem -2.5rem rgb(224 123 39 / 0.35);
-    }
-}
-
+/* THE FIRST SCREEN. Its inks, its lamp and how far the picture steps back are the look's (`--role-hero-*`,
+   `--role-plate-hero-*`): the words lead, and the gold is left to the things that are gold. */
 .home.home-focused .hero-grid {
     padding-top: calc(var(--bar-height) + 2.75rem);
 }
@@ -50,10 +18,10 @@
     padding: 4px 0.85rem 4px 4px;
     font-size: 0.8125rem;
     line-height: 1.2;
-    color: var(--hero-sub-ink);
+    color: var(--role-hero-sub);
     text-decoration: none;
     border-radius: 999px;
-    background-color: var(--hero-chip-fill);
+    background-color: var(--role-hero-chip);
     backdrop-filter: blur(10px);
     box-shadow: var(--ui-lip), var(--ui-edge), var(--ui-drop-sm);
     transition:
@@ -63,7 +31,7 @@
 .home.home-focused .hero-chip:hover,
 .home.home-focused .hero-chip:focus-visible {
     box-shadow: var(--ui-lip-bright), 0 0 0 1px var(--ui-edge-line), var(--ui-drop-sm);
-    color: var(--hero-sub-strong);
+    color: var(--role-hero-sub-strong);
 }
 .home.home-focused .hero-chip:focus-visible {
     outline: 2px solid var(--color-accent);
@@ -99,17 +67,17 @@
 .home.home-focused .hero-chip-platform svg {
     width: 0.9rem;
     height: 0.9rem;
-    color: var(--hero-mark);
+    color: var(--role-hero-mark);
 }
 .home.home-focused .hero-chip .hero-chip-sep {
-    color: var(--hero-sub-ink);
+    color: var(--role-hero-sub);
     opacity: 0.5;
 }
 .home.home-focused .hero-chip-go {
     width: 0.85rem;
     height: 0.85rem;
     margin-left: 0.55rem;
-    color: var(--hero-mark);
+    color: var(--role-hero-mark);
     opacity: 0.7;
     transition: transform 0.22s ease, opacity 0.22s ease;
 }
@@ -148,8 +116,8 @@
 .home.home-focused .headline .display {
     font-weight: var(--font-weight-semibold);
     letter-spacing: -0.03em;
-    color: var(--hero-ink-top);
-    background: linear-gradient(180deg, var(--hero-ink-top) 30%, var(--hero-ink-foot) 100%);
+    color: var(--role-hero-ink-top);
+    background: linear-gradient(180deg, var(--role-hero-ink-top) 30%, var(--role-hero-ink-foot) 100%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -159,13 +127,13 @@
     margin-block-end: calc(-1 * var(--descender));
 }
 
-/* THE SUBHEAD: parchment, read at a reading size, with each plan it runs on drawn as its own mark. */
+/* THE SUBHEAD, read at a reading size, with each plan it runs on drawn as its own mark. */
 .home.home-focused .hero-sub {
     max-width: 37rem;
     margin-top: 1.35rem;
     font-size: clamp(1.0625rem, 1.45vw, 1.3rem);
     line-height: 1.6;
-    color: var(--hero-sub-ink);
+    color: var(--role-hero-sub);
 }
 .home.home-focused .hero-provider-run {
     white-space: nowrap;
@@ -175,14 +143,14 @@
     gap: 0.32em;
     align-items: baseline;
     font-weight: var(--font-weight-semibold);
-    color: var(--hero-sub-strong);
+    color: var(--role-hero-sub-strong);
     white-space: nowrap;
 }
 .home.home-focused .hero-provider svg {
     align-self: center;
     width: 0.92em;
     height: 0.92em;
-    color: var(--hero-mark);
+    color: var(--role-hero-mark);
 }
 
 /* THE TWO DOORS: the install in the loud tier, the browser beside it in the boring one, so one is plainly first. */
@@ -210,18 +178,13 @@
     max-width: 78rem;
 }
 
-/* THE PLATE STEPS BACK: the figures stay at the edges, where they frame the words instead of standing beside them. */
+/* THE PLATE STEPS BACK behind the words, as far as the look asks. */
 .home.home-focused .hero {
-    --role-plate-well-veil: 0.95;
+    --role-plate-well-veil: var(--role-plate-hero-well-veil);
 }
 .home.home-focused .hero .plate-img {
-    opacity: 0.7;
-    filter: saturate(0.8);
-}
-@media (prefers-color-scheme: light) {
-    html:root .home.home-focused .hero .plate-img {
-        opacity: 0.55;
-    }
+    opacity: var(--role-plate-hero-dim);
+    filter: var(--role-plate-hero-filter);
 }
 
 /* THE LAMPLIGHT: a warm pool up the wall behind the words, behind the window, never over it. */
@@ -232,14 +195,14 @@
     z-index: 0;
     width: min(70rem, 100%);
     height: 34rem;
-    background: radial-gradient(closest-side, var(--hero-lamp-core), var(--hero-lamp-mid) 52%, transparent 100%);
+    background: radial-gradient(closest-side, var(--role-hero-lamp-core), var(--role-hero-lamp-mid) 52%, transparent 100%);
     transform: translate(-50%, -50%);
     pointer-events: none;
 }
 /* The whole stack's width: the app's 1792px (live-demo.ts) drawn into 78rem, zoomed out so its board keeps three lanes. */
 .home.home-focused .window-app {
     width: 100%;
-    box-shadow: var(--hero-frame-glow), var(--role-stage-shadow);
+    box-shadow: var(--role-hero-frame-glow), var(--role-stage-shadow);
 }
 .home.home-focused .window-crop-app {
     aspect-ratio: 16 / 9;
@@ -301,7 +264,7 @@
     pointer-events: auto;
 }
 .home.home-focused .live-stage::backdrop {
-    background: rgb(0 0 0 / 0.6);
+    background: var(--role-modal-veil);
 }
 .home.home-focused .live[data-expanded] .live-stage iframe {
     flex: 1;

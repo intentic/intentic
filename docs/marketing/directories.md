@@ -344,6 +344,9 @@ Preparation only. Nothing was filed: see "What the owner has to do" for why.
 
 ## Done 2026-09-17: the card every share renders
 
+> Since 2026-12-27 the card wears the site's own look, Sunset: its dusk behind the words, the top of the current
+> `stage-run` shot under them, cropped at build. The notes below are the light card it replaced.
+
 The old OG card was a black rectangle with the page title set in it, and the page title is what the platform
 already prints underneath the picture. It spent its whole area repeating a sentence the reader was being shown
 anyway, and showed nothing of the product. Owner's verdict: "very ugly", and not something to put on social.
@@ -362,4 +365,4 @@ Rewrote `_site/site/scripts/og-template.mjs`:
 Checked at 1200px, at 500px (feed size) and at 320px: the headline, the sub and the wordmark all hold, and the
 screenshot reads as a dense working app even where its text does not resolve. Route matching is covered by a
 throwaway check over `""`, `/`, `index.html`, `desk`, `desk/`, `/desk/` and `desk/index.html`, all of which
-have to land on the landing card; `oxlint`, `prettier` and `check-desk-palette.mjs` all pass.
+have to land on the landing card; `oxlint`, `prettier` and the palette check all pass.

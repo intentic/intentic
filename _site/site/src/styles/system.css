@@ -1,13 +1,15 @@
 /* THE SITE'S DESIGN SYSTEM, AS TOKENS (_site/site/DESIGN.md says what each one is for and when to reach for it).
 
-   Three kinds of value live here and nowhere else:
+   Four kinds of value live here and nowhere else:
      · the app's own numbers the site was spelling out by hand (motion, the glyph grammar's stroke), so a hover on
        intentic.dev and a hover in the product take the same time and the same curve;
      · the steps every band is built from (display sizes, band rhythm, niche sizes), so two pages cannot drift apart
        by a rem here and a clamp there;
-     · the materials the kit adds (the lamp, the Tip's lacquer, a figure's edges and pulse, the chart series).
+     · the materials the kit adds (the lamp, the Tip, a figure's edges and pulse, the chart series);
+     · every material that is the same recipe in every look, over the colours the look gives.
 
-   Dark values are here; the desk skin relights the colours in desk.css, as it does every other role. */
+   No colour is written here: a recipe names the look's own (`var(--color-card)`), so a new look gets all of these for nothing
+   and answers one again only where its own light asks for another (looks/paper.css does, for daylight). */
 
 @theme {
     /* ── Motion curves. `ease-smooth` is the app's (_editor/ui/src/styles/motion.css): every UI transition. ─────── */
@@ -71,7 +73,6 @@
 
     /* ── Glyphs: the app's grammar (24-unit grid, square caps, mitred joins, cut corners, lozenge joints). ─────── */
     --glyph-stroke: 2; /* the line rendering, at text size: the app's Icon.vue */
-    --glyph-gilt-stroke: 1.6; /* kept for a drawing that still sets gold leaf */
     --glyph-niche-stroke: 1.75; /* a glyph on a tile's plate, a size up from text */
     /* A tile's plate: its glyph in the accent's ink, brighter and over the accent's tint when its row is lit. */
     --role-niche-ink: var(--color-gold);
@@ -85,16 +86,30 @@
     --niche-lg: 4.25rem;
     --niche-lg-glyph: 2.5rem;
 
+    /* ── Surfaces built from the look's own. ──────────────────────────────────────────────────────────────────── */
+    --role-window-fill: var(--color-canvas);
+    --role-rail-fill: var(--color-card);
+    --role-stage-shadow: var(--ui-edge), var(--ui-drop-lg);
+    --role-on-accent: var(--color-canvas);
+    /* A row under the pointer, and the menus' solid slab where a browser has no glass to give. */
+    --role-nav-wash: linear-gradient(var(--ui-hover-wash), var(--ui-hover-wash));
+    --role-nav-row: var(--ui-hover-wash);
+    --role-nav-sheet: linear-gradient(var(--ui-overlay-fill), var(--ui-overlay-fill));
+    /* A menu glyph at rest: the accent, quietened. It takes the bright accent under the pointer and on your page. */
+    --role-nav-ink: color-mix(in oklab, var(--color-gold) 50%, var(--color-muted));
+
+    /* ── The picture's box. How far an inner page's backdrop reaches down (the home hero's own height), and how much of the
+          art's foot is spent dissolving. ─────────────────────────────────────────────────────────────────────────── */
+    --role-plate-reach: 77vw;
+    --role-plate-dissolve: 38%;
+
     /* ── Grounds. The plate, the wall and the plinth are in global.css; the lamp is the one this system adds. ──── */
-    /* THE LAMP: a warm pool of light behind the one thing a band wants looked at. Ember at its heart, gold at its
-       edge, nothing at its rim. One per band, and never on a band that already has the plate. */
-    --role-lamp-core: rgb(240 200 130 / 0.16);
-    --role-lamp-mid: rgb(224 123 39 / 0.07);
+    /* THE LAMP: a warm pool of light behind the one thing a band wants looked at, nothing at its rim. One per band, and never
+       on a band that already has the plate. Its two colours are the look's. */
     --role-lamp: radial-gradient(ellipse 52% 46% at 50% 42%, var(--role-lamp-core) 0%, var(--role-lamp-mid) 46%, transparent 74%);
 
-    /* ── The Tip: the app's hover card, in the nav panel's lacquer. ───────────────────────────────────────────── */
-    --role-tip-fill: var(--role-nav-lacquer);
-    --role-tip-edge: var(--role-nav-gilt-edge);
+    /* ── The Tip: the app's hover card, in the menus' slab. ───────────────────────────────────────────────────── */
+    --role-tip-fill: var(--role-nav-sheet);
     --role-tip-line: var(--color-line-strong);
     --role-tip-shadow: var(--ui-overlay-shadow);
     --role-tip-ink: var(--color-content);
@@ -129,7 +144,7 @@
     --role-edge-weight-lit: 1.5px;
     --role-edge-dash: 5 4;
     --role-pulse: var(--color-primary-400); /* the thing it carries */
-    --role-pulse-glow: 0 0 10px 2px rgb(245 155 63 / 0.55);
+    --role-pulse-glow: 0 0 10px 2px color-mix(in oklab, var(--color-primary-400) 55%, transparent);
 
     /* A day's drawing (DayFigure): an agent at work, and the hours nobody is there. The one filled bar in the grammar, for
        the one thing that lasts; the review's marked word borrows it. The night is the app's lapis, cool under the ember. */
@@ -143,15 +158,14 @@
     );
     --role-night-ink: color-mix(in oklab, var(--series-4) 70%, var(--color-content));
 
-    /* ── Chart series, in the order a chart reaches for them. Gold and ember are the brand; verdigris and lapis
-          are the app's Sanctum success and info, so a chart beside a screenshot shares its hues; stone is "the rest". */
+    /* ── Chart series, in the order a chart reaches for them. Gold and ember are the brand; the third and fourth are the
+          look's verdigris and lapis, the app's success and info hues, so a chart beside a screenshot shares them; the
+          fifth is "the rest". ─────────────────────────────────────────────────────────────────────────────────── */
     --series-1: var(--color-gold);
     --series-2: var(--color-primary-500);
-    --series-3: oklch(70% 0.075 160);
-    --series-4: oklch(70% 0.065 240);
     --series-5: var(--color-subtle);
     /* A meter's empty track. */
-    --role-track: rgb(239 227 205 / 0.08);
+    --role-track: color-mix(in oklab, var(--color-content) 8%, transparent);
 
     /* ── A plate the reader should find first: the comparison's verdict, the reader's own machine. The app's picked
           session card (sanctum.css, `.session-card-on`): a tint of the accent and its ring, never an ember wash. ──── */

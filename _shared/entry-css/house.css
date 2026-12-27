@@ -9,16 +9,15 @@
     --house-bronze-ink: #241507;
     --house-bronze-ink-lip: 0 1px 0 rgb(255 237 191 / 0.22);
     /* Broad halos cannot replace the metal's edge lighting. */
-    --house-bronze-bevel:
-        inset 0 1px 0 rgb(255 232 181 / 0.65),
-        inset 0 -2px 0 rgb(79 43 9 / 0.34),
-        inset 1px 0 0 rgb(255 226 165 / 0.2),
-        inset -1px 0 0 rgb(79 43 9 / 0.18);
-    --house-bronze-bevel-lit:
-        inset 0 1px 0 rgb(255 239 206 / 0.85),
-        inset 0 -2px 0 rgb(79 43 9 / 0.38),
-        inset 1px 0 0 rgb(255 226 165 / 0.3),
-        inset -1px 0 0 rgb(79 43 9 / 0.2);
+    /* The bevel in its parts, for a button cut in two: each half wears the rails and its own outer side. */
+    --house-bronze-rails: inset 0 1px 0 rgb(255 232 181 / 0.65), inset 0 -2px 0 rgb(79 43 9 / 0.34);
+    --house-bronze-rails-lit: inset 0 1px 0 rgb(255 239 206 / 0.85), inset 0 -2px 0 rgb(79 43 9 / 0.38);
+    --house-bronze-start: inset 1px 0 0 rgb(255 226 165 / 0.2);
+    --house-bronze-start-lit: inset 1px 0 0 rgb(255 226 165 / 0.3);
+    --house-bronze-end: inset -1px 0 0 rgb(79 43 9 / 0.18);
+    --house-bronze-end-lit: inset -1px 0 0 rgb(79 43 9 / 0.2);
+    --house-bronze-bevel: var(--house-bronze-rails), var(--house-bronze-start), var(--house-bronze-end);
+    --house-bronze-bevel-lit: var(--house-bronze-rails-lit), var(--house-bronze-start-lit), var(--house-bronze-end-lit);
     --house-bronze-bevel-pressed: inset 0 2px 3px rgb(79 43 9 / 0.32), inset 0 -1px 0 rgb(255 232 181 / 0.4);
     --house-bronze-sheen: linear-gradient(110deg, transparent 36%, rgb(255 244 209 / 0.28) 49%, rgb(255 244 209 / 0.08) 54%, transparent 66%);
 

@@ -1,34 +1,29 @@
 import type { ImageMetadata } from "astro";
+import type { Scheme } from "./look/look";
+import { SITE_LOOKS } from "./look/worn";
 
-// Shots from capture.mts, in src/assets/ not public/, so astro:assets emits a hashed, right-sized WebP ladder.
-// There are two sets, one per skin, paired by filename: the dark set is the app wearing the Sanctum skin (the
-// site's warm stone and gold), the light set is the app unskinned in its light scheme.
-// Sanctum cannot be light; its own README says turning it on forces the dark scheme.
-const files = import.meta.glob<{ default: ImageMetadata }>("../assets/product/*.png", { eager: true });
-const lightFiles = import.meta.glob<{ default: ImageMetadata }>("../assets/product-light/*.png", { eager: true });
+// Shots from _tools/e2e/shots/capture.mts, in src/assets/ not public/, so astro:assets emits a hashed, right-sized WebP
+// ladder. One set per look of the site, in the app's own twin of that look, paired by filename.
+const files = import.meta.glob<{ default: ImageMetadata }>("../assets/product/*/*.png", { eager: true });
 
-function shotAsset(name: string): ImageMetadata {
-    const file = files[`../assets/product/${name}.png`];
-    if (file === undefined) {
-        throw new Error(`No screenshot named "${name}": capture.mts writes them to src/assets/product/.`);
-    }
-    return file.default;
+export interface ShotCopy {
+    readonly image: ImageMetadata;
+    /** The scheme this copy is for, on a site that wears a look for each; absent when there is one copy for everybody. */
+    readonly scheme: Scheme | undefined;
 }
 
-/** Both skins' copies of one shot. Every shot needs both; a missing twin is a capture run that did not finish. */
-export function shotPair(name: string): { dark: ImageMetadata; light: ImageMetadata } {
-    return { dark: shotAsset(name), light: lightShot(name) };
-}
-
-function lightShot(name: string): ImageMetadata {
-    const light = lightFiles[`../assets/product-light/${name}.png`];
-    if (light === undefined) {
-        throw new Error(
-            `No light screenshot named "${name}". Write it with:\n` +
-                `  node --experimental-strip-types _tools/e2e/shots/capture.mts ${name.startsWith(`desk-`) ? `--desk` : `--light`} ${name}`,
-        );
-    }
-    return light.default;
+/** A shot in every look the site wears. */
+export function shotCopies(name: string): readonly ShotCopy[] {
+    return SITE_LOOKS.map(({ look, scheme, media }) => {
+        const file = files[`../assets/product/${look}/${name}.png`];
+        if (file === undefined) {
+            throw new Error(
+                `No screenshot named "${name}" in the look "${look}". Take it with:\n` +
+                    `  node --experimental-strip-types _tools/e2e/shots/capture.mts --look ${look} ${name}`,
+            );
+        }
+        return { image: file.default, scheme: media === undefined ? undefined : scheme };
+    });
 }
 
 // Srcset rungs, spaced to avoid wasted variants; top rung matches capture.mts's own max width, never upscaled.
