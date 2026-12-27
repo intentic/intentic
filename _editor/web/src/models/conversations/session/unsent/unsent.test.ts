@@ -6,6 +6,7 @@ import { AsyncIteratorClass } from "@orpc/client";
 import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
 import type { SandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
+import { providerAccounts } from "../../../providers/providerAccounts";
 import { turnDefaults } from "../../run/turnDefaults";
 import { departureOf } from "../runPhase";
 
@@ -107,6 +108,7 @@ beforeEach(() => {
 
 afterEach(() => {
     unstubAllGlobals();
+    providerAccounts.value = { ...providerAccounts.value, claude: [] };
     for (const procedure of [run, attach, stop, queueRemove, rerouteTurn, pick]) {
         procedure.mockReset();
     }
@@ -143,6 +145,20 @@ describe(`a stop before anything was sent`, () => {
         // Nothing stopped stands here to carry on.
         expect(chat.turn.cutShort.value).toBe(false);
         expect(chat.turn.back.calledBack.value).toEqual({ provider: `claude`, here: true });
+    });
+
+    it(`leaves the chat on no account once the conversation went with its words, so the next send is placed afresh`, async () => {
+        providerAccounts.value = { ...providerAccounts.value, claude: [{ id: `home`, label: `home`, connectedAt: 1 }] };
+        const { chat, streams, sent, messageId } = await preparing();
+        expect([run.mock.calls[0]![0].account, chat.selection.account.value]).toEqual([`home`, `home`]);
+        stop.mockImplementation(async () => ({ stopped: true, unsent: { messages: [messageId], queue: returned(messageId) } }));
+        queueRemove.mockImplementation(async () => ({ items: [], revision: 5, unopened: true }));
+        chat.turn.stop();
+        streams.r1.drop();
+        streams.r1.fact({ kind: `unsent` });
+        streams.r1.end();
+        await sent;
+        await waitFor(() => expect(chat.selection.account.value).toBeUndefined());
     });
 
     it(`gives the files back with the words they went with`, async () => {

@@ -9,12 +9,17 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import { IconStub } from "@intentic/ui/testing";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { computed, createApp, h, nextTick, ref, shallowRef } from "vue";
+import { computed, createApp, effectScope, h, nextTick, ref, shallowRef } from "vue";
+import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
 import { signInOn } from "../../../../../models/conversations/accounts/signInPick";
 import { spentUntilOf } from "../../../../../models/conversations/accounts/runServing";
 import { conversationView } from "../../../../../models/conversations/panel/useChat-view";
 import { Conversation } from "../../../../../models/conversations/session/conversation";
+import { conversations } from "../../../../../models/conversations/tabs/useChat-tabs";
 import type { SessionRef } from "../../../../../models/conversations/run/turnRequest";
+import { followHeardPicks } from "../../../../../models/fleet/presses/heardPicks";
+import { fleet } from "../../../../../models/fleet/useAgents-fleet";
+import { setAgents } from "../../../../../models/fleet/useAgents-registry";
 import { accountFacts, accountState } from "../../../../../models/providers/usage/usageStatus";
 import { placementKey } from "../../../../../models/providers/capacity/daemonPlacement";
 import { providerAccounts } from "../../../../../models/providers/providerAccounts";
@@ -25,7 +30,10 @@ import { inSetup } from "../../../../../testing/inSetup";
 import { fakeSandboxRpc } from "../../../../../testing/sandboxRpcFake";
 import { inputHistoryFor } from "../../../drafts/inputHistory";
 
-jest.doMock(`../../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc() }));
+jest.doMock(`../../../../../client/sandbox/sandboxRpc`, () => ({
+    // A chat on the board has its record read, which nothing here is about.
+    sandboxRpc: fakeSandboxRpc({ agents: { transcript: () => new Promise<never>(() => undefined) } }),
+}));
 const { default: PickerAccounts } = await import(`../../../accounts/PickerAccounts.vue`);
 const { useComposerSend } = await import(`../composerSend`);
 
@@ -192,5 +200,59 @@ describe(`the one account a chat is on`, () => {
             `other`,
             { accounts: { picker: `other`, usageLeft: `other`, notices: `other` }, send: { books: false, anyway: false, goes: `idle` } },
         ]);
+    });
+
+    // 2026-12-27: a chat's first turn, still being prepared, stood on one account on its card and on another in the picker.
+    // The turn went out on the account shown, the sandbox counted it there, and so placed the NEXT unnamed turn elsewhere,
+    // which is what the picker went on asking until the session named the account a quarter of a minute later.
+    describe(`once its first turn went out`, () => {
+        const placedOn = (chat: Conversation, id: string): void => {
+            queryClient.setQueryData(placementKey(`claude`, chat.selection.model.value, `claude-code`), { account: id, judgedAt: Date.now(), narrowed: true });
+        };
+        const says = (id: string) => ({ picker: id, usageLeft: id, notices: id });
+        let rev = 0;
+        // The sandbox's card for the chat, and the account the board reads off it.
+        const card = async (id: string | undefined): Promise<string | undefined> => {
+            const held = id === undefined ? {} : { account: id };
+            setAgents([{ id: `c-one`, status: `running`, provider: `claude`, harness: `native`, updatedAt: 1, attention: NO_ATTENTION, ...held }], (rev += 1));
+            await nextTick();
+            return fleet.value.find((agent) => agent.id === `c-one`)?.account;
+        };
+        const fresh = async () => {
+            setDaemonRoutes([`usage.placement`, `agent.switchAccount`]);
+            const opened = chatOn(`nothing yet`, `ready`, `ready`);
+            // Its words went out with the turn.
+            opened.chat.draft.value = ``;
+            conversations.value = [opened.chat];
+            const following = effectScope();
+            following.run(followHeardPicks);
+            cleanups.push(() => following.stop());
+            await nextTick();
+            return opened;
+        };
+
+        it(`is the account that turn named, on its card and every surface, wherever the next turn would be placed`, async () => {
+            const { chat, surfaces } = await fresh();
+            placedOn(chat, `mine`);
+            const named = chat.selection.turnSettings().account;
+            chat.selection.apply({ kind: `sent`, account: named });
+            placedOn(chat, `other`);
+            await nextTick();
+            expect([named, surfaces().accounts]).toEqual([`mine`, says(`mine`)]);
+
+            expect(await card(named)).toBe(`mine`);
+            expect(surfaces().accounts).toEqual(says(`mine`));
+        });
+
+        it(`is the account its card names, for a turn the sandbox placed or moved before any session said so`, async () => {
+            const { chat, surfaces } = await fresh();
+            placedOn(chat, `other`);
+            chat.selection.apply({ kind: `sent` });
+            expect(await card(undefined)).toBeUndefined();
+            for (const on of [`mine`, `other`]) {
+                expect(await card(on)).toBe(on);
+                expect(surfaces().accounts).toEqual(says(on));
+            }
+        });
     });
 });

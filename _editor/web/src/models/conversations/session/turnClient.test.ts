@@ -136,6 +136,8 @@ const clientOf = (settings: TurnSettings = SETTINGS, selection: Partial<Composer
             return transcript;
         },
         selection: unstubbed<ComposerSelection>(`selection`, {
+            neverTaken: jest.fn(),
+            unplace: jest.fn(),
             turnSettings: () => settings,
             apply: jest.fn(),
             mode: computed(() => `default` as const),
@@ -285,6 +287,8 @@ describe(`a run's lifecycle`, () => {
         expect(host.attachments.value).toEqual([{ id: expect.any(String), name: FILE.name, path: FILE.path, status: `done`, progress: 100 }]);
         expect(host.transcript.messages.value).toEqual([]);
         expect(host.error.value).toBe(`${REFUSAL} Your message is back in the composer.`);
+        // The account it named is given up with it: nothing ran there.
+        expect(host.selection.neverTaken).toHaveBeenCalledTimes(1);
     });
 
     // The composer's Start fresh belongs to one message: it leaves with the words and comes back with them, so the next

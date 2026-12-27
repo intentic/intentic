@@ -448,6 +448,52 @@ describe(`a turn's own moments`, () => {
         });
     });
 
+    describe(`the account its turn went out on`, () => {
+        const PLACED: Selection = { ...SEEDED, account: `first`, recorded: { provider: `claude`, account: `first` } };
+        const heard = (selection: Selection, account: string | undefined, world = WORLD, provider: Selection["provider"] = `claude`): Selection =>
+            reduceSelection(selection, { kind: `recordHeard`, on: { provider, account } }, world).selection;
+
+        it(`is held from the press on a chat on auto, and not over an account it already has`, () => {
+            const sent = (selection: Selection) => reduceSelection(selection, { kind: `sent`, account: `first` }, WORLD).selection;
+            expect(sent(SEEDED)).toEqual({ ...PLACED, sent: { ...SENT_ON_CLAUDE, account: `first` }, modelSeeded: false });
+            expect(sent({ ...SEEDED, account: `second` })).toMatchObject({ account: `second`, recorded: undefined });
+            expect(sent({ ...SEEDED, pickedAccount: `second` })).toMatchObject({ account: undefined, pickedAccount: `second`, recorded: undefined });
+        });
+
+        it(`goes where the sandbox's record goes, for a chat standing where that stood`, () => {
+            expect(heard(SEEDED, `first`)).toEqual(PLACED);
+            expect(heard(PLACED, `second`)).toMatchObject({ account: `second`, recorded: { provider: `claude`, account: `second` } });
+            // A chat opened on its session alone, moved since with no turn running.
+            expect(heard({ ...SEEDED, account: `claude-account` }, `second`, { ...WORLD, session: CLAUDE_SESSION }).account).toBe(`second`);
+        });
+
+        it(`stays on an account written for the next turn, a person's pick and another provider's, and on a record naming none`, () => {
+            expect(heard({ ...PLACED, account: `pinned` }, `second`).account).toBe(`pinned`);
+            expect(accountOf(heard({ ...PLACED, pickedAccount: `picked` }, `second`))).toBe(`picked`);
+            expect(heard({ ...SEEDED, provider: `codex` }, `second`).account).toBeUndefined();
+            expect(heard(PLACED, undefined).account).toBe(`first`);
+        });
+
+        it(`has a divider drawn meanwhile measured again once the session says the move its card said first`, () => {
+            const bind = (account: string, world: PickWorld) => reduceSelection(PLACED, { kind: `bindSession`, session: { ...CLAUDE_SESSION, account } }, world).effects.divider;
+            expect(bind(`first`, { ...WORLD, session: CLAUDE_SESSION })).toBe(`refresh`);
+            expect(bind(`first`, { ...WORLD, session: { ...CLAUDE_SESSION, account: `first` } })).toBeUndefined();
+            expect(bind(`first`, WORLD)).toBeUndefined();
+        });
+
+        it(`is shown again on the way back from another provider, before any session said it`, () => {
+            const away = reduceSelection(PLACED, { kind: `selectProvider`, provider: `codex` }, WORLD).selection;
+            expect(away.account).toBeUndefined();
+            expect(reduceSelection(away, { kind: `selectProvider`, provider: `claude` }, WORLD).selection.account).toBe(`first`);
+        });
+
+        it(`goes back to auto when the sandbox holds nothing of the chat, on the provider it was placed on`, () => {
+            const placed = { provider: `claude`, recorded: undefined } as const;
+            expect(reduceSelection(PLACED, { kind: `unplaced`, placed }, WORLD).selection).toEqual(SEEDED);
+            expect(reduceSelection({ ...PLACED, provider: `cursor`, account: `theirs` }, { kind: `unplaced`, placed }, WORLD).selection).toMatchObject({ account: `theirs`, recorded: undefined });
+        });
+    });
+
     it(`remembers where a held turn ran again, but not a model, which the sandbox may have kept`, () => {
         const world: PickWorld = { ...WORLD, session: CLAUDE_SESSION };
         const picked: Selection = { ...SEEDED, pickedAccount: `second` };

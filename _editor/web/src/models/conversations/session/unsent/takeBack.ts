@@ -205,6 +205,7 @@ export class TakeBack {
         host.registered.value = false;
         host.standing.value = undefined;
         host.title.value = null;
+        host.selection.unplace();
         // The conversation it opens next counts its queue from the start, so a revision kept from this one would read
         // every change to that queue as older than what this window holds (newerQueue).
         host.queue.value = undefined;

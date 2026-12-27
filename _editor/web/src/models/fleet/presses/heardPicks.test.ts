@@ -11,7 +11,7 @@ import { setAgents } from "../useAgents-registry";
 // A pick made in another window, or before this one opened, as the card carries it to every composer on the chat.
 
 let rev = 0;
-const board = async (picked: HeldPick | undefined): Promise<void> => {
+const board = async (picked: HeldPick | undefined, account?: string): Promise<void> => {
     const card: AgentSummary = {
         id: `c-1`,
         status: `landed`,
@@ -20,6 +20,7 @@ const board = async (picked: HeldPick | undefined): Promise<void> => {
         updatedAt: 1_000,
         attention: NO_ATTENTION,
         ...(picked === undefined ? {} : { picked }),
+        ...(account === undefined ? {} : { account }),
     };
     setAgents([card], (rev += 1));
     await nextTick();
@@ -78,4 +79,17 @@ it(`takes a spent hand pick down once the turn that ran on it has begun`, async 
     await board({ agent: `claude`, harness: `native`, model: `opus`, account: `work` });
     await board(undefined);
     expect(conversation.selection.accountPicked.value).toBe(false);
+});
+
+// The board draws the account off the card, so the composer of the same chat stands on it too, no turn or session between.
+it(`moves the composer with the account its card runs on, but not off a pin written since for the next turn`, async () => {
+    const conversation = open();
+    await board(undefined, `home`);
+    await board(undefined, `work`);
+    expect(standsAt(conversation)).toEqual({ provider: `claude`, model: `opus`, account: `work` });
+    expect(conversation.selection.accountPicked.value).toBe(false);
+
+    conversation.selection.apply({ kind: `set`, picks: { account: `spare` } });
+    await board(undefined, `home`);
+    expect(conversation.selection.account.value).toBe(`spare`);
 });

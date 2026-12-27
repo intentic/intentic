@@ -13,7 +13,7 @@ import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
 import { queryClient } from "../../../lib/queryPersistence";
 import { modelLabelFor } from "../../providers/providerCatalog";
 import { turnDefaults } from "../run/turnDefaults";
-import type { SessionRef } from "../run/turnRequest";
+import { accountIntent, type SessionRef } from "../run/turnRequest";
 import { ComposerSelection, modelSwitchText, segmentSwitchText, type SwitchPoint } from "./composerSelection";
 import { type TranscriptHost, TranscriptView } from "./transcriptView";
 
@@ -329,6 +329,39 @@ describe(`the account the next turn runs on`, () => {
 
             expect(selection.servingAccount.value).toEqual({ id: `personal`, byAllowance: true });
             expect(selection.turnSettings().account).toBe(`personal`);
+        });
+
+        // Said back to the sandbox, an account it already has the chat on would be a person's pick of it, which pins the chat there.
+        it(`stays the account the first turn named, and no turn or pick after it names it again`, () => {
+            const { selection, host } = selectionOf();
+            const placed = (id: string): unknown =>
+                queryClient.setQueryData(placementKey(`claude`, selection.model.value, `claude-code`), { account: id, judgedAt: Date.now() });
+            placed(`personal`);
+            const settings = selection.turnSettings();
+            expect(accountIntent(settings, { registered: false, session: undefined })).toBe(`personal`);
+            selection.apply({ kind: `sent`, account: settings.account });
+            host.registered.value = true;
+            placed(`spare`);
+
+            expect(selection.servingAccount.value).toEqual({ id: `personal`, byAllowance: false });
+            expect(selection.followRouting.value.account).toBeUndefined();
+            expect(accountIntent(selection.turnSettings(), { registered: true, session: undefined })).toBeUndefined();
+            // An account written for the next turn is still named.
+            selection.apply({ kind: `set`, picks: { account: `spare` } });
+            expect(accountIntent(selection.turnSettings(), { registered: true, session: undefined })).toBe(`spare`);
+        });
+
+        it(`is asked afresh after a first turn the sandbox never took`, () => {
+            const { selection } = selectionOf();
+            const placed = (id: string): unknown =>
+                queryClient.setQueryData(placementKey(`claude`, selection.model.value, `claude-code`), { account: id, judgedAt: Date.now() });
+            placed(`personal`);
+            selection.apply({ kind: `sent`, account: selection.turnSettings().account });
+            selection.neverTaken();
+            placed(`spare`);
+
+            expect(selection.servingAccount.value).toEqual({ id: `spare`, byAllowance: true });
+            expect(selection.turnSettings().account).toBe(`spare`);
         });
 
         it(`is predicted here while the answer is on its way, and the turn then names none, for the daemon to place`, () => {

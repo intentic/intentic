@@ -22,6 +22,9 @@ export interface SentTurn {
     readonly over: SessionRef | undefined;
 }
 
+/** What a conversation runs on as the sandbox's record has it: what its card names, on every board. No account while the sandbox has not placed it. */
+export type RecordedRun = Pick<SessionRef, "provider" | "account">;
+
 /** What the sandbox holds of a person's pick, until a turn begins on it (AgentSummary.picked). */
 export type HeldPick = NonNullable<AgentSummary["picked"]>;
 
@@ -30,8 +33,13 @@ export interface Selection {
     readonly provider: AgentProvider;
     readonly harness: AgentHarness;
     // Where the conversation runs, as the daemon reports it (bindSession) or as a tab, a route or a card wrote it.
-    // Undefined is auto: never a seeded guess, so a fresh chat's first turn is placed by the daemon's serviceability pick.
+    // Undefined is auto: never a seeded guess, so a fresh chat's first turn is placed by the daemon's serviceability pick,
+    // and from the press on it is the account that turn named (`sent`), or the one the sandbox put it on (`recordHeard`).
     readonly account: string | undefined;
+    // Where the sandbox's record last stood, as this window sent it there or heard it off the card. It decides nothing of
+    // what is shown (`account` does); it tells an account the sandbox already has the conversation on, which a turn does not
+    // name back to it (accountIntent), from one written here for the next turn.
+    readonly recorded: RecordedRun | undefined;
     // The account a person picked by hand, while no turn has run on it. It stands over `account` (accountOf) and is kept
     // apart from it, so a report of where the conversation RAN (the parked turn the pick was made under, a record read
     // before the pick reached the sandbox) never takes it back. Every turn and press names it until one starts
@@ -72,10 +80,14 @@ export interface Selection {
 }
 
 // The picks a caller may set outright; the two divider facts move only with the turns that decide them.
-export type Picks = Omit<Selection, "sent" | "switchedMidTurn" | "pickedAccount" | "modelSeeded">;
+export type Picks = Omit<Selection, "sent" | "switchedMidTurn" | "pickedAccount" | "modelSeeded" | "recorded">;
 
 /** The account the next turn runs on: the person's pick while one stands, else where the conversation runs. */
 export const accountOf = (selection: Pick<Selection, "account" | "pickedAccount">): string | undefined => selection.pickedAccount ?? selection.account;
+
+/** Whether the account the next turn runs on is the one the sandbox's record already has the conversation on. */
+export const onRecord = (selection: Pick<Selection, "account" | "pickedAccount" | "provider" | "recorded">): boolean =>
+    selection.recorded?.provider === selection.provider && selection.recorded.account !== undefined && selection.recorded.account === accountOf(selection);
 
 /** The model the last sent turn went out under, on the provider and loop still picked: what a model swap is measured against. */
 export const sentModelOf = ({ sent, provider, harness }: Pick<Selection, "sent" | "provider" | "harness">): string | undefined =>
@@ -155,6 +167,9 @@ export interface PickWorld {
     readonly modelOnKeySignIn: (from: AgentProvider, to: AgentProvider, model: string) => string | undefined;
 }
 
+/** A send that put a chat on auto onto the account it named: the provider it was on, and the record heard before it. */
+export type PlacedSend = Pick<Selection, "provider" | "recorded">;
+
 export type PickAction =
     | { readonly kind: `seed` }
     // The reader's own provider switch, remembered for the next new chat; mid-chat it lands at the next send.
@@ -186,6 +201,8 @@ export type PickAction =
     // The pick the sandbox says it holds for this conversation (its card's `picked`), made in another window or on another
     // device; undefined once a turn has begun on it.
     | { readonly kind: `pickHeard`; readonly picked: HeldPick | undefined }
+    // What the sandbox's card says the conversation runs on, when that changes (heardPicks.ts).
+    | { readonly kind: `recordHeard`; readonly on: RecordedRun }
     // A turn or a press naming `account` started at the daemon, which is where a pick it carried is honoured.
     | { readonly kind: `accountTaken`; readonly account: string | undefined }
     | { readonly kind: `selectHarness`; readonly harness: AgentHarness }
@@ -198,8 +215,8 @@ export type PickAction =
     // Picks written outright, with no rule of their own: a restored tab, a route's or a role's answer. `seededModel`
     // says the model written was a seed in the chat it came from (a restored draft nobody named one in), not a pick.
     | { readonly kind: `set`; readonly picks: Partial<Picks>; readonly seededModel?: boolean }
-    // A turn went out, a held turn re-ran, a turn settled, a turn took its settings.
-    | { readonly kind: `sent` }
+    // A turn went out, on `account` where it named one; a held turn re-ran, a turn settled, a turn took its settings.
+    | { readonly kind: `sent`; readonly account?: string | undefined }
     | { readonly kind: `rerun` }
     | { readonly kind: `settled` }
     | { readonly kind: `settingsTaken` }
@@ -207,7 +224,9 @@ export type PickAction =
     | { readonly kind: `moved` }
     // The turn that went out was called back unsent: a switch is measured from where it was before (`sent`), and the
     // account pick the turn spent (`spent`) stands again.
-    | { readonly kind: `calledBack`; readonly sent: SentTurn | undefined; readonly spent: string | undefined };
+    | { readonly kind: `calledBack`; readonly sent: SentTurn | undefined; readonly spent: string | undefined }
+    // The sandbox never took the send that put a chat on auto onto an account, or let the whole conversation go with it.
+    | { readonly kind: `unplaced`; readonly placed: PlacedSend };
 
 // What a pick asks of the world beyond the selection, carried out by ComposerSelection.
 export interface PickEffects {
@@ -246,6 +265,7 @@ export const UNPICKED: Selection = {
     provider: `claude`,
     harness: `native`,
     account: undefined,
+    recorded: undefined,
     pickedAccount: undefined,
     model: ``,
     modelSeeded: false,
@@ -281,9 +301,10 @@ const pointAt = (selection: Selection, next: AgentProvider, world: PickWorld): S
         ...selection,
         switchedMidTurn: selection.switchedMidTurn || world.unspent,
         provider: next,
-        // Switching back to the session's own runtime shows its account again, the one the daemon runs it on. A pick
-        // made on the provider being left names none of the next one's accounts: another provider starts on auto.
-        account: next === world.session?.provider ? world.session.account : undefined,
+        // Switching back to the session's own runtime shows its account again, the one the daemon runs it on, or before any
+        // session, the record's. A pick made on the provider being left names none of the next one's accounts: another
+        // provider starts on auto.
+        account: [world.session, selection.recorded].find((ran) => ran?.provider === next)?.account,
         pickedAccount: undefined,
         model: world.rememberedModel(next),
         modelSeeded: true,
@@ -300,6 +321,13 @@ const pointed = (selection: Selection, next: AgentProvider, world: PickWorld): {
 
 // A turn ran on the person's pick, which is then where the conversation runs.
 const taken = (selection: Selection): PickOutcome => ({ selection: { ...selection, account: accountOf(selection), pickedAccount: undefined }, effects: {} });
+
+// The chat on the account its turn went out naming: from the press that is where it runs, as its card says too. Left on
+// auto until the session named the account, the picker went on asking where a turn naming none would go NOW, which moves as
+// soon as this one counts on its account: it ticked another account than the card's for as long as the turn was being
+// prepared (2026-12-27).
+const placedOn = (selection: Selection, account: string | undefined): Selection =>
+    account === undefined || accountOf(selection) !== undefined ? selection : { ...selection, account, recorded: { provider: selection.provider, account } };
 
 const sentOn = (selection: Selection, model: string | undefined, world: PickWorld): SentTurn => ({
     provider: selection.provider,
@@ -329,6 +357,7 @@ const REDUCERS: Reducers = {
                 harness: defaults.harness,
                 // Auto: the daemon places the first turn by serviceability.
                 account: undefined,
+                recorded: undefined,
                 pickedAccount: undefined,
                 model: world.rememberedModel(provider),
                 modelSeeded: true,
@@ -475,6 +504,15 @@ const REDUCERS: Reducers = {
         };
         return { selection: next, effects: cut ? { segmentCut: true, divider: `refresh` } : { divider: `refresh` } };
     },
+    // A chat standing where the record stood goes where the record goes; an account written here for the next turn (a role's
+    // pin, a run button's) stays, and so does a person's pick. Draws no divider: a move the sandbox makes it says itself, and
+    // one a person made elsewhere is heard as their pick (pickHeard).
+    recordHeard: (selection, { on }, world) => {
+        const before = selection.recorded ?? world.session;
+        const stood = selection.account === undefined || (before?.provider === selection.provider && before.account === selection.account);
+        const follows = stood && on.provider === selection.provider && on.account !== undefined;
+        return { selection: { ...selection, account: follows ? on.account : selection.account, recorded: on }, effects: {} };
+    },
     // The pick is honoured once a turn naming it runs; a pick made since (another account) still waits for its own.
     accountTaken: (selection, { account }) => (selection.pickedAccount !== undefined && selection.pickedAccount === account ? taken(selection) : unchanged(selection)),
     // Meaningful only where the provider offers a choice of loop (harnessChoosable). A retired session takes its prompt
@@ -526,7 +564,9 @@ const REDUCERS: Reducers = {
         }
         const ranOnPick = session.account === selection.pickedAccount && session.id !== world.session?.id;
         if (session.account === selection.account && !ranOnPick) {
-            return { selection, effects: { session } };
+            // The card said so first (recordHeard), without a divider: one drawn since against the session before this is measured again.
+            const offAnother = world.session !== undefined && world.session.account !== session.account;
+            return { selection, effects: offAnother ? { session, divider: `refresh` } : { session } };
         }
         const bound: Selection = { ...selection, account: session.account, pickedAccount: ranOnPick ? undefined : selection.pickedAccount };
         return { selection: bound, effects: accountOf(bound) === accountOf(selection) ? { session } : { session, divider: `refresh` } };
@@ -557,6 +597,7 @@ const REDUCERS: Reducers = {
             provider: `claude`,
             harness: `native`,
             account: undefined,
+            recorded: undefined,
             pickedAccount: undefined,
             model: world.rememberedModel(`claude`),
             modelSeeded: true,
@@ -581,7 +622,10 @@ const REDUCERS: Reducers = {
         effects: ROUTING_PICKS.some((pick) => pick in picks) ? { divider: `refresh` } : {},
     }),
     // The divider, if any, is frozen into the record by the segment cut, and this turn is what a swap is measured by.
-    sent: (selection, _action, world) => ({ selection: { ...selection, sent: sentOn(selection, selection.model, world), modelSeeded: false }, effects: { divider: `freeze` } }),
+    sent: (selection, { account }, world) => {
+        const placed = placedOn(selection, account);
+        return { selection: { ...placed, sent: sentOn(placed, placed.model, world), modelSeeded: false }, effects: { divider: `freeze` } };
+    },
     // Which model a held turn runs again on is the daemon's to say, so a swap is still measured from the last one sent.
     rerun: (selection, _action, world) => ({ selection: { ...selection, sent: sentOn(selection, sentModelOf(selection), world) }, effects: { divider: `freeze` } }),
     settled: (selection) => ({ selection: { ...selection, switchedMidTurn: false }, effects: { divider: { settle: selection.switchedMidTurn } } }),
@@ -589,6 +633,11 @@ const REDUCERS: Reducers = {
     // A pick made since the turn spent one stands instead.
     calledBack: (selection, { sent, spent }) => ({
         selection: { ...selection, sent, pickedAccount: selection.pickedAccount ?? (spent === selection.account ? spent : undefined) },
+        effects: {},
+    }),
+    // Back to auto, so its next send is placed afresh; on another provider since, only the record it stood on goes.
+    unplaced: (selection, { placed }) => ({
+        selection: { ...selection, account: placed.provider === selection.provider ? undefined : selection.account, recorded: placed.recorded },
         effects: {},
     }),
     // Spends Auto's one-turn mark. Not the account pick: settings taken are not a turn run (words queued behind a card go

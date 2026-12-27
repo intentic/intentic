@@ -368,6 +368,7 @@ export class TurnClient {
     // Ends a turn this window opened before any of it left: its bubble goes.
     private takeBack(opened: OpenedTurn): void {
         this.host.transcript.dropLocal(opened.bubble);
+        this.host.selection.neverTaken();
         this.endTurn();
     }
 
@@ -379,7 +380,7 @@ export class TurnClient {
         // Whether the turn goes on in this session is the daemon's to say (routing.ts); a new session it names on the
         // session frame is what cuts the segment here (turnFacts.ts).
         const session = this.host.session.value;
-        this.host.selection.apply({ kind: `sent` });
+        this.host.selection.apply({ kind: `sent`, account: settings.account });
         // The user's bubble, drawn now so the send reads as sent, replaced once the daemon's row arrives, same id.
         const bubble = this.host.transcript.append(sentBubble(text, attachments, how.editorContext));
         // This turn starts from the user's pick; the previous turn's live posture is history by the time this runs.
@@ -447,6 +448,7 @@ export class TurnClient {
             const receipt = await this.post(body, controller.signal);
             if (receipt instanceof SandboxHttpError) {
                 this.turnedAway(receipt, userMessageId, sent, messageId);
+                host.selection.neverTaken();
                 return;
             }
             // The ack means the words are the daemon's, whatever this tab does next; a fork's rows are already copied.
@@ -597,6 +599,7 @@ export class TurnClient {
             }
             this.host.transcript.dropLocal(bubble);
             this.words.giveBack(sent, unsent.messageId);
+            this.host.selection.neverTaken();
             this.host.error.value = null;
             return;
         }
@@ -966,6 +969,9 @@ export class TurnClient {
         const sent: SentMessage = { text: entry.text, attachments: entry.attachments };
         if (receipt instanceof SandboxHttpError) {
             this.turnedAway(receipt, bubble, sent, entry.messageId);
+            if (!this.host.registered.value) {
+                this.host.selection.unplace();
+            }
             return;
         }
         if (entry.body.forkOf !== undefined) {

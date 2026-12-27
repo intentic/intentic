@@ -32,6 +32,9 @@ export interface TurnSettings {
     // `account` is a hand pick no turn has run on yet (Selection.pickedAccount), so the turn names it even where the
     // daemon's record already does (accountIntent).
     readonly accountPicked?: boolean;
+    // `account` is where the sandbox's record already has the conversation (selectionReducer.ts onRecord), heard from its
+    // card or sent there, which no session here may have said yet: nothing to name (accountIntent).
+    readonly accountRecorded?: boolean;
     // Role id the turn acts as; undefined means an ordinary chat with every connected account reachable.
     readonly actsAs: string | undefined;
     // The folder the conversation opens in (the project it belongs to); undefined means the workspace root. The daemon
@@ -108,12 +111,15 @@ export const resumedSessionId = (
 // it, not another hold, and its answer lifts the daemon's mark. A press made past a spent or blocked reading (Send now,
 // Try now, Continue) arrives as such a pick, so it runs on the account it was shown on (composerSelection.ts `insist`).
 export const accountIntent = (
-    settings: Pick<TurnSettings, "agent" | "account" | "accountPicked">,
+    settings: Pick<TurnSettings, "agent" | "account" | "accountPicked" | "accountRecorded">,
     facts: { readonly registered: boolean; readonly session: SessionRef | undefined },
 ): string | undefined => {
     const { session } = facts;
     if (settings.accountPicked === true) {
         return settings.account;
+    }
+    if (facts.registered && settings.accountRecorded === true) {
+        return undefined;
     }
     const recorded = facts.registered && session !== undefined && session.provider === settings.agent;
     return recorded && (settings.account === undefined || settings.account === session.account) ? undefined : settings.account;

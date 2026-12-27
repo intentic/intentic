@@ -22,9 +22,11 @@ import type { Conversation } from "./conversation";
 import {
     accountOf,
     ECHOED_PICKS,
+    onRecord,
     type PickAction,
     type PickEffects,
     type PickWorld,
+    type PlacedSend,
     reduceSelection,
     type Selection,
     sentModelOf,
@@ -154,6 +156,8 @@ export class ComposerSelection {
     readonly account = computed(() => accountOf(this.state.value));
     // The account is a person's pick no turn has run on, so the next turn names it and says so (pickedByHand).
     readonly accountPicked = computed(() => this.state.value.pickedAccount !== undefined);
+    // The account is where the sandbox's record already has the chat, so neither a turn nor a pick names it (accountIntent).
+    private readonly accountRecorded = computed(() => onRecord(this.state.value));
     readonly model = computed(() => this.state.value.model);
     readonly sentModel = computed(() => sentModelOf(this.state.value));
     readonly modelSeeded = computed(() => this.state.value.modelSeeded);
@@ -229,7 +233,10 @@ export class ComposerSelection {
     // holds, and the account only where a send would name one (accountIntent), else the daemon's.
     readonly followRouting = computed((): ResumeRouting => {
         const { provider, model } = this.state.value;
-        const named = accountIntent({ agent: provider, account: this.account.value, accountPicked: this.accountPicked.value }, { registered: true, session: this.host.session.value });
+        const named = accountIntent(
+            { agent: provider, account: this.account.value, accountPicked: this.accountPicked.value, accountRecorded: this.accountRecorded.value },
+            { registered: true, session: this.host.session.value },
+        );
         const effort = this.effort.value;
         const routing: ResumeRouting = { agent: provider, harness: this.harness.value };
         if (model !== ``) {
@@ -250,6 +257,9 @@ export class ComposerSelection {
     // Where the turn this window opened last left from, for one called back before it was sent: what a switch was measured
     // against, and the account pick the turn spent. Until that turn settles.
     private before: { readonly sent: SentTurn | undefined; readonly spent?: string } | undefined;
+
+    // What the last send put a chat on auto onto an account from (selectionReducer.ts placedOn); undefined for one that did not.
+    private placed: PlacedSend | undefined;
 
     // Tells the sandbox each pick made here (agent.pick).
     readonly teller: PickTeller;
@@ -332,9 +342,25 @@ export class ComposerSelection {
         this.apply({ kind: `calledBack`, sent: before.sent, spent: before.spent });
     }
 
+    /** The sandbox never took the turn this window sent (refused at the door, stopped before it answered): as if it had not gone. */
+    neverTaken(): void {
+        this.unsend();
+        this.unplace();
+    }
+
+    /** The sandbox has nothing of this chat: a send that put it on an account no longer holds it there. */
+    unplace(): void {
+        const { placed } = this;
+        this.placed = undefined;
+        if (placed !== undefined) {
+            this.apply({ kind: `unplaced`, placed });
+        }
+    }
+
     private keepBefore(action: PickAction, was: Selection, is: Selection): void {
         if (action.kind === `sent`) {
             this.before = { sent: was.sent };
+            this.placed = is.account === was.account ? undefined : { provider: was.provider, recorded: was.recorded };
         } else if (action.kind === `settled`) {
             this.before = undefined;
         } else if (this.before !== undefined && was.pickedAccount !== undefined && is.pickedAccount === undefined && is.account === was.pickedAccount) {
@@ -364,6 +390,7 @@ export class ComposerSelection {
             fast: state.value.fast && this.fastOffered.value,
             ...(state.value.autoPicked ? { autoPicked: true } : {}),
             accountPicked: tried !== undefined || this.accountPicked.value,
+            ...(this.accountRecorded.value ? { accountRecorded: true } : {}),
         };
         this.apply({ kind: `settingsTaken` });
         return settings;
@@ -381,8 +408,9 @@ export class ComposerSelection {
        a selection on auto names the account the picker ticks (servingAccount, by the daemon's own rule over the same
        facts), rather than leaving the daemon to place it again a moment later on readings refreshed in between. Before
        2026-11-15 the first turn named none: the picker ticked one account as "Auto" and the daemon ran the turn on
-       another, and a person saw which only after it ran. Once a turn has run the conversation's record holds the
-       account, and a turn naming none runs there; the daemon's own rules may still move one nobody pressed for, or one
+       another, and a person saw which only after it ran. The chat then stays on the account its send named
+       (selectionReducer.ts placedOn). Once a turn has run the conversation's record holds the account, and a turn naming
+       none runs there; the daemon's own rules may still move one nobody pressed for, or one
        whose account it learnt is spent before this window did, each said in the chat as it happens: so
        only a turn nothing went out before on this provider is placed here (`sentModel`),
        on a chat with no record (nothing registered, no session held: a session from the history menu is resumed on its
