@@ -66,6 +66,9 @@ struct Held {
     window: Window,
     /// Everything in the window, laid by [`lay`].
     all: Panel,
+    /// What shows behind a page while its native view catches up with a resize. Kept separate from the page's own
+    /// default background, which a site with no stylesheet still needs to be white.
+    ground: u32,
     /// What holds the window's own page: down to the end of the window, or only as far as something hangs.
     over: Panel,
     /// Longer than that by as much as it leaves out, so the page in it stays as large as the window.
@@ -580,6 +583,7 @@ fn opened(made: &Made, window: &mut Window) {
             Held {
                 window: window.clone(),
                 all,
+                ground: made.ground,
                 over,
                 whole: whole.clone(),
                 own: None,
@@ -832,6 +836,12 @@ pub fn page(window: String, id: u32, profile: Profile, ground: u32, keeps: Optio
             },
         );
     });
+    let fill = shell(|shell| {
+        shell
+            .windows
+            .get(&window)
+            .map_or(ground, |held| held.ground)
+    });
     profiles::with(profile, move |context| {
         // Closed again before its profile was read.
         if !shell(|shell| shell.pages.contains_key(&id)) {
@@ -840,6 +850,9 @@ pub fn page(window: String, id: u32, profile: Profile, ground: u32, keeps: Optio
         let Some(view) = client::view(Who::Page(id), client::BLANK, ground, context) else {
             return;
         };
+        // The document keeps its own base color (`ground`); only the native view exposed by a split resize wears the
+        // window's canvas. A stylesheet-less page therefore stays black-on-white while the divider never flashes white.
+        view.set_background_color(fill);
         let Some(holds) = panel_create(None) else {
             return;
         };
