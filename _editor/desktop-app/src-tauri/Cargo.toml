@@ -134,7 +134,7 @@ ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 # deep-link 2.6.2 constructs ParseOption with two fields. rust-ini 0.21.2/3 added required fields in a patch
 # release; keep its last compatible patch until the plugin uses ..Default::default().
 rust-ini = "=0.21.1"
-zbus = { version = "6.0.0", default-features = false, features = ["tokio"] }
+zbus = { version = "6.9.0", default-features = false, features = ["tokio"] }
 # Mesa asked through EGL whether OpenGL renders in software here (src/rendering.rs), loaded at runtime as WebKit loads
 # it. The version tray-icon's appindicator already loads its library with, so this names what is already compiled.
 libloading = "=0.7.4"
