@@ -1,6 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import { oneLine } from "@intentic/base/one-line";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
+import { endsTurn } from "@intentic/sandbox-contract/policy/failure-codes";
 import { updateBrief } from "@intentic/sandbox-contract/briefs/extension-update-brief";
 import type { ExtensionUpdate } from "@intentic/sandbox-contract/schemas/extension-updates";
 import { REVIEW_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
@@ -42,7 +43,7 @@ const readUpdate = async (services: Services, turn: AgentTurn & { conversationId
     }
     let failure: string | undefined;
     for await (const event of run.frames()) {
-        if (event.kind === "error") {
+        if (event.kind === "error" && endsTurn(event.code)) {
             failure = event.message;
         }
     }

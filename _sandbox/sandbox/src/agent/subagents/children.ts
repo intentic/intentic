@@ -4,6 +4,7 @@ import type { WorkPlace } from "../../workload/resource-budget.js";
 import { worktreeOf } from "../../conversations/registry/agents-store.js";
 import { parentOfActor } from "../../auth/principal.js";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
+import { endsTurn } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { SubagentWait } from "@intentic/sandbox-contract/schemas/subagent-wait";
 import type { AgentHarness, AgentProvider, FreshOf } from "@intentic/sandbox-contract/schemas/agent";
@@ -489,7 +490,9 @@ const takeChildFrame = (services: Services, childId: string, kid: ChildRecord, t
             noteSpawnedChild(services.conversations, childId, { status: "running" });
             return;
         case "error":
-            takeFailure(kid, turn, event);
+            if (endsTurn(event.code)) {
+                takeFailure(kid, turn, event);
+            }
             return;
         default:
             takeParked(services, childId, kid, turn, event);

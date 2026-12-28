@@ -1,5 +1,6 @@
 import { type ServiceStanding, serviceStanding } from "../../access/service-standing.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { endsTurn } from "@intentic/sandbox-contract/policy/failure-codes";
 import { type AutomationApproval, automationJob, type Trigger } from "@intentic/sandbox-contract/schemas/automations";
 import type { Services } from "../../composition.js";
 import { sessionStart, startsUnder } from "../../guard/actions.js";
@@ -512,7 +513,7 @@ export const runFire = async (
                 if (event.kind === "session") {
                     runtimeSessionId = event.sessionId;
                 }
-                if (event.kind === "error") {
+                if (event.kind === "error" && endsTurn(event.code)) {
                     failure = event.message;
                     refusal = refusalOf(event);
                 }

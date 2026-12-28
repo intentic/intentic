@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
+import { endsTurn, failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { breakArmed, RETRY_LADDER_TRIES, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
@@ -143,8 +143,8 @@ export type FailureWrite =
 export interface FailurePlan {
     readonly frame: ErrorFrame;
     readonly writes: readonly FailureWrite[];
-    // An unclassified failure logs at `error`; an already-filed refusal at `warn`.
-    readonly log: { readonly level: "error" | "warn"; readonly message: "turn failed" | "turn refused"; readonly fields: Record<string, unknown> };
+    // An unclassified failure logs at `error`; an already-filed refusal, and a warning the turn went on past, at `warn`.
+    readonly log: { readonly level: "error" | "warn"; readonly message: "turn failed" | "turn refused" | "turn warned"; readonly fields: Record<string, unknown> };
     // What the turn is held as for a press or the resume pass; the frame promises exactly this hold.
     readonly held: HeldTurn | undefined;
 }
@@ -235,11 +235,16 @@ const filedWrites = (event: ErrorFrame, context: FailureContext, reopening: Reop
     return [...refusalWrites(event, context, reopening, gateway), ...planRefusal, ...seatRefusal];
 };
 
+const logLineOf = (code: ErrorFrame["code"]): Pick<FailurePlan["log"], "level" | "message"> => {
+    if (!endsTurn(code)) {
+        return { level: "warn", message: "turn warned" };
+    }
+    return code === undefined || !HANDLED_FAILURE_CODES.has(code) ? { level: "error", message: "turn failed" } : { level: "warn", message: "turn refused" };
+};
+
 const logOf = (event: ErrorFrame, context: FailureContext): FailurePlan["log"] => {
-    const failed = event.code === undefined || !HANDLED_FAILURE_CODES.has(event.code);
     return {
-        level: failed ? "error" : "warn",
-        message: failed ? "turn failed" : "turn refused",
+        ...logLineOf(event.code),
         fields: {
             turnId: context.turnId,
             ...opt("run", context.run),

@@ -161,6 +161,13 @@ export const failureCourseOf = (code: string | undefined): FailureCourse => {
     return failureTraitsOf(code)?.course ?? "bare";
 };
 
+/**
+ * Whether an error frame is how its turn ended. An advisory (the `note` course) rides the same frame for a turn that went
+ * on, so whatever judges a turn by its frames asks this rather than the frame's kind: a hands-off sandbox left finished
+ * work waiting for Accept over Codex's "couldn't save diagnostic logs" (2026-12-28).
+ */
+export const endsTurn = (code: string | undefined): boolean => failureCourseOf(code) !== "note";
+
 /* THE REFUSALS THAT TURN A WHOLE TURN AWAY AT THE DOOR: refused before the model saw a word, so nothing ran and the
    message is still owed to somebody — the conversation's queue, held, for words a person sent, or the sandbox that
    started the turn itself. Which codes those are is the failure table's to say (failure-codes.ts, the `door` course). */

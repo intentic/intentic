@@ -1,4 +1,5 @@
 import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
+import { endsTurn } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { ActivityEvent } from "@intentic/sandbox-contract/schemas/activity";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type AgentProvider, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
@@ -30,7 +31,7 @@ const activityOf = (event: AgentEvent): TurnActivity | undefined => {
     if (event.kind === "plan") {
         return { type: "turn.plan", content: event.text, extra: { requestId: event.requestId } };
     }
-    return event.kind === "error" ? { type: "turn.error", outcome: "error", error: event.message } : undefined;
+    return event.kind === "error" && endsTurn(event.code) ? { type: "turn.error", outcome: "error", error: event.message } : undefined;
 };
 
 // The writes a frame causes beside its own way out: the account reading it carried, filed so every open window's rings

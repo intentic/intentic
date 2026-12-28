@@ -1,4 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { endsTurn } from "@intentic/sandbox-contract/policy/failure-codes";
 import { inGitCallerPart, withGitCallerPart } from "@intentic/base/git";
 import { type FreshSession, profileOf } from "@intentic/sandbox-contract/schemas/agent";
 import { spokenByPerson } from "@intentic/sandbox-contract/schemas/speaker";
@@ -79,7 +80,7 @@ export const heldBeforeOpening = <Refusal>(
 const isAbort = (error: unknown): boolean => typeof error === "object" && error !== null && (error as { name?: string }).name === "AbortError";
 
 // The conversation's lifecycle around one placed turn the caller has begun: every body frame sent to its actor, an
-// error frame or a thrown error marking it failed, a thrown one sent and rethrown, and the turn's close run in its one
+// error frame that ends it or a thrown error marking it failed, a thrown one sent and rethrown, and the turn's close run in its one
 // order (turn-close.ts): hushed and its wakes armed once, whatever way it ended, before a clean turn's land; then the
 // placement's books, the settle, and the one announcement of how it ended.
 export async function* placedTurn(
@@ -108,7 +109,7 @@ export async function* placedTurn(
         const body = yield* inGitCallerPart("turn.open", placement.open());
         for await (const event of body) {
             conversations.send(conversationId, { kind: "frame", frame: event });
-            failed ||= event.kind === "error";
+            failed ||= event.kind === "error" && endsTurn(event.code);
             yield event;
         }
         wake = await armOnce();

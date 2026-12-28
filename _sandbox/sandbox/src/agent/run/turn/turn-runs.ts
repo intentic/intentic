@@ -1,4 +1,5 @@
 import { type AgentEvent, isTurnFact, type TurnFact } from "@intentic/sandbox-contract/events/agent-events";
+import { endsTurn } from "@intentic/sandbox-contract/policy/failure-codes";
 import { isParkKind, type ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { isRestorableRequest, type ParkedRequest } from "@intentic/sandbox-contract/events/requests";
 import type { TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
@@ -535,7 +536,7 @@ export function startTurnRun(
                 if (event.kind === "session") {
                     sessionId = event.sessionId;
                 }
-                if (event.kind === "error") {
+                if (event.kind === "error" && endsTurn(event.code)) {
                     failure = event.message;
                     rerun = bookedRerun(event) ?? (again ? {} : undefined);
                 }

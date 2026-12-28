@@ -295,6 +295,13 @@ describe("a refused credential", () => {
     });
 });
 
+test("an advisory is filed nowhere, holds nothing, and is logged as a warning, not a failure", async () => {
+    const advisory = { kind: "error", code: "codex-advisory", message: "Codex couldn't save diagnostic logs to its local database." } as const;
+    const plan = await classify(advisory);
+    expect(plan).toMatchObject({ frame: advisory, writes: [], log: { level: "warn", message: "turn warned" } });
+    expect(plan.held).toBeUndefined();
+});
+
 describe("an uncoded death", () => {
     test("is held as stopped and logged as a failure, offered when the conversation waits", async () => {
         const plan = await classify(died);

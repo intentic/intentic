@@ -1,4 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { endsTurn } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { onRerunGone } from "../agent/run/turn/holds/rerun-gone.js";
 import { sumUsage, type UsageFrame } from "../agent/run/turn/turn-usage.js";
@@ -39,7 +40,7 @@ const follow = async (run: Pick<LiveRun, "frames">): Promise<IterationOutcome & 
         if (event.kind === "session") {
             sessionId = event.sessionId;
         }
-        if (event.kind === "error") {
+        if (event.kind === "error" && endsTurn(event.code)) {
             failure = event.message;
             again = goesAgain(event);
         }

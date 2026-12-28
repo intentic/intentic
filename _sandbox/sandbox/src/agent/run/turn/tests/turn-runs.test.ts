@@ -285,6 +285,15 @@ describe("how a run ends", () => {
             { conversationId: "c-settle", run: run.id, ...from, failure: "usage limit reached", closing: "Ported all 12 tests." },
         ]);
     });
+
+    it("settles a turn its runtime only warned about as one that did not fail", async () => {
+        const heard: DomainEventMap["run.settled"][] = [];
+        const unsubscribe = deps.events.subscribe("run.settled", (settled) => heard.push(settled));
+        await start("c-warned").ends({ kind: "error", code: "codex-advisory", message: "Codex couldn't save diagnostic logs to its local database." }, delta("Done."));
+        unsubscribe();
+        expect(heard).toMatchObject([{ conversationId: "c-warned", closing: "Done." }]);
+        expect(heard[0]?.failure).toBeUndefined();
+    });
 });
 
 describe("the record", () => {

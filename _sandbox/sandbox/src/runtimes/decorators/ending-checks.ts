@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
+import { endsTurn } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { TURN_CHECKS_SOURCE } from "@intentic/sandbox-contract/events/agent-ui";
 import type { AgentRequest } from "../../agent/providers/agent-request.js";
@@ -41,7 +42,7 @@ const pathsOf = (frame: ToolFrame): string[] => [
 
 const take = (reading: RunReading, event: AgentEvent): void => {
     if (event.kind === "error") {
-        reading.failed = true;
+        reading.failed ||= endsTurn(event.code);
     } else if (event.kind === "session") {
         reading.sessionId = event.sessionId;
     } else if (event.kind === "tool_call" && event.category === "edit") {

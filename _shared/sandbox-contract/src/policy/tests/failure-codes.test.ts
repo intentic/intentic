@@ -1,6 +1,6 @@
 import { AgentErrorCodeSchema } from "../../events/agent-events.js";
 import { isPrivacyRefusal } from "../../schemas/privacy-egress.js";
-import { failureCourseOf, failureFingerprint, failureTraitsOf, repeatsUntilRepaired } from "../failure-codes.js";
+import { endsTurn, failureCourseOf, failureFingerprint, failureTraitsOf, repeatsUntilRepaired } from "../failure-codes.js";
 
 test("every refusal the privacy shield names, and no other code, is the privacy kind, turned away at the door", () => {
     const privacy = AgentErrorCodeSchema.options.filter(isPrivacyRefusal);
@@ -15,6 +15,11 @@ test("a failure nothing coded is carried on, and a code this build does not know
     for (const code of ["a-newer-sandbox-code", "constructor"]) {
         expect([failureCourseOf(code), failureTraitsOf(code), repeatsUntilRepaired(code)]).toEqual(["bare", undefined, false]);
     }
+});
+
+test("only a runtime's warning about a turn that went on is not its ending", () => {
+    expect(AgentErrorCodeSchema.options.filter((code) => !endsTurn(code))).toEqual(["codex-advisory"]);
+    expect([endsTurn(undefined), endsTurn("a-newer-sandbox-code")]).toEqual([true, true]);
 });
 
 // The user's own failure, twice: bwrap opened other descriptors the second time, and the sentence is still one failure.

@@ -39,6 +39,7 @@ test("a frame's writes: the reading it carried, a pre-group daemon's too, and a 
         { kind: "account_usage", windows: [{ kind: "five_hour", utilization: 42, gates: "all" }] },
         { kind: "plan", requestId: "r-1", text: "1. go" },
         { kind: "delta", text: "no row" },
+        { kind: "error", code: "codex-advisory", message: "no row: the turn went on" },
         { kind: "error", code: "rate_limit", message: "spent" },
     ];
     for (const frame of frames) {

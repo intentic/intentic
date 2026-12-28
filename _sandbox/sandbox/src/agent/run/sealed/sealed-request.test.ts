@@ -97,6 +97,16 @@ async function* saying(...texts: string[]): AsyncGenerator<AgentEvent> {
     yield { kind: "done" };
 }
 
+test("answers past a warning its loop went on from, and files no refusal for it", async () => {
+    const { adapter } = arm(async function* () {
+        yield { kind: "error", code: "codex-advisory", message: "Codex couldn't save diagnostic logs to its local database." };
+        yield* saying("fix: tighten the tree truncation");
+    });
+    const { fake, refusals } = services(adapter);
+    await expect(runSealedRequest(fake, ask())).resolves.toBe("fix: tighten the tree truncation");
+    expect(refusals.record).not.toHaveBeenCalled();
+});
+
 test("plans a sealed request on the runtime's own arm and answers with what its loop said", async () => {
     const { adapter, planned } = arm(async function* () {
         yield* saying("fix: tighten ", "the tree truncation\n");

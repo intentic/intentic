@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { endsTurn } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { AgentHarness, AgentProvider, RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { capabilitiesOf, sendableThinking } from "@intentic/sandbox-contract/models/agent-catalog";
 import { decideEffort } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
@@ -266,7 +267,7 @@ const runOnce = async (
         } else if (event.kind === "provider_retry" && (event.nextAttemptAt ?? 0) - Date.now() > MAX_RETRY_WAIT_MS) {
             stop();
             throw new Error(`the model did not answer (retry deferred ${Math.round(((event.nextAttemptAt ?? 0) - Date.now()) / 1000)}s)`);
-        } else if (event.kind === "error") {
+        } else if (event.kind === "error" && endsTurn(event.code)) {
             // Coded by its words as a turn's frame is at stream-agent's door (codedFailure): an ACP agent's spent allowance
             // (Devin's "weekly usage quota has been exhausted") arrives uncoded, and uncoded it was neither filed against
             // the account nor retried on a sibling, so the next turn went to the same spent account (2026-10-29).

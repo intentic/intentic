@@ -1292,6 +1292,13 @@ describe("on a box short of memory", () => {
         expect((await services.resources.snapshot()).reservedBytes).toBe(0);
     });
 
+    it("reports a child its runtime only warned about as finished", async () => {
+        const advisory: AgentEvent = { kind: "error", code: "codex-advisory", message: "Codex couldn't save diagnostic logs to its local database." };
+        const id = await spawned(daemon(runtime([], () => [advisory, ...says("Ported.")])), go);
+        expect(await settled(id)).toMatchObject({ matched: { status: "completed" } });
+        expect(rowOf(id)?.error).toBeUndefined();
+    });
+
     // netd's lines for the processes it killed (memory-records.ts MEMORY_KILLS_FILE), and the kernel's own count. Any kill
     // of the last few minutes used to make a child's dead runtime memory's: a runaway killed elsewhere says nothing of it.
     const SIGKILLED = "Claude Code process terminated by signal SIGKILL";

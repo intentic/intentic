@@ -68,6 +68,7 @@ const placed = async (steps: unknown[][], conversations: Pick<ConversationActors
 };
 
 const DONE: AgentEvent = { kind: "done" };
+const ADVISORY: AgentEvent = { kind: "error", code: "codex-advisory", message: "Codex couldn't save diagnostic logs to its local database." };
 
 describe("a placed turn", () => {
     test("observes only its body's frames, lands after a clean body, and always closes, settles and announces", async () => {
@@ -90,6 +91,14 @@ describe("a placed turn", () => {
             "none",
             [["land", true, "none"], ["close", true], ["settle", "c"], ["settled", "failed"]],
             [{ kind: "error", message: "died" }, DONE],
+        ],
+        [
+            "was warned by its runtime and went on: not failed, so its work lands by itself",
+            [ADVISORY, DONE],
+            undefined,
+            "none",
+            [["land", false, "none"], ["close", false], ["settle", "c"], ["settled", "finished"]],
+            [ADVISORY, DONE],
         ],
         // What it left running is judged and its wakes armed all the same, once, before its books close.
         ["threw: failed in the error's own words, and never landed", [], crashed, "none", [["close", true], ["settle", "c"], ["settled", "failed"]], [{ kind: "error", message: "the harness crashed" }]],

@@ -80,6 +80,13 @@ test("a run that failed, a turn that was stopped, and checks that pass send noth
     await quiet(done, undefined);
 });
 
+test("a run its runtime only warned about still hears its checks", async () => {
+    const { told, turnEnding } = ending("turn-end");
+    const advisory: AgentEvent = { kind: "error", code: "codex-advisory", message: "Codex couldn't save diagnostic logs to its local database." };
+    await drain(withEndingChecks(request({ turnChecks: checks("✗ a.ts: 1 finding") }), frames(advisory, { kind: "delta", text: "done" }), turnEnding));
+    expect(told).toHaveLength(1);
+});
+
 test("a loop with no hook after a call hears the edit checks on the files its edits touched, resolved where it ran", async () => {
     const seen: string[] = [];
     const reviewer: EditReviewer = async (file) => {
