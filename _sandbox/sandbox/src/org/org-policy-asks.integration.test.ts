@@ -71,18 +71,23 @@ test("a bound sandbox keeps one ask held open, and takes what an admin changes t
 });
 
 test("nothing spins: not a personal sandbox, an older platform, a hold that comes straight back, nor a platform that is down", async () => {
-    const asks = async (fetch: (count: number) => Awaited<ReturnType<OrgPolicyFetch>>): Promise<number> => {
+    // Waited for however slow the machine is, then watched a while longer, since one ask too many is what is looked for.
+    const asksOnly = async (expected: number, fetch: (count: number) => Awaited<ReturnType<OrgPolicyFetch>>): Promise<void> => {
         let count = 0;
         const orgPolicy = holderOf(async () => fetch((count += 1)));
         orgPolicy.start();
-        await new Promise((resolve) => setTimeout(resolve, 60));
-        orgPolicy.stop();
-        return count;
+        try {
+            await until(() => count >= expected);
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            expect(count).toBe(expected);
+        } finally {
+            orgPolicy.stop();
+        }
     };
-    expect(await asks(() => ({ policy: null }))).toBe(1);
-    expect(await asks(() => ({ policy: base }))).toBe(1);
-    expect(await asks(() => ({ policy: base, tag: "a" }))).toBe(2);
-    expect(await asks((count) => (count === 1 ? { policy: base, tag: "a" } : undefined))).toBe(2);
+    await asksOnly(1, () => ({ policy: null }));
+    await asksOnly(1, () => ({ policy: base }));
+    await asksOnly(2, () => ({ policy: base, tag: "a" }));
+    await asksOnly(2, (count) => (count === 1 ? { policy: base, tag: "a" } : undefined));
 });
 
 test("a sandbox added to an organisation is held to it as soon as anything here asks, and hears it live from then on", async () => {
