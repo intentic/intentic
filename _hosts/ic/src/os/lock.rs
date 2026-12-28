@@ -289,6 +289,7 @@ fn store_pin(paths: &Paths, pin: &[u8]) -> Result<()> {
 
 /// Fails a command that came from an agent.
 fn owners_alone() -> Result<()> {
+    #[cfg(target_os = "linux")]
     if super::screen::from_an_agent() {
         bail!("The screen PIN is the owner's alone to set or take away, at the machine. Nothing was changed.");
     }
