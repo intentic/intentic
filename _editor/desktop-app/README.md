@@ -16,6 +16,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - What is pressed is what moves: a tab dragged onto another and rested there joins it, one pulled out of its pair leaves alone, and the seam between two moves both. A double-click on the seam, or on the divider between the pages, separates them. Where a tab comes is `_editor/web/src/features/browsers/strip/stripPlace.ts`.
 - Opening something never takes the page away to ask what: the + and its keys only ask the strip's page to list it (`Ask::NewTab`), and an act says where it goes (`beside`).
 - On Intentic OS every open thing is a tab: no window floats but the app's cards and a program's own dialogs, which stay over its tab (`shell/programs.rs`). Each monitor has its own strip.
+- There is no This computer there: the main window shows one page at a time, in a tab (`TAB_PAGES` in `windows.rs`), and the PC's sandboxes are in System settings. Repair must open with every sandbox broken.
 - The Print Screen key is Intentic OS's alone: sway names the press (`sway.conf`), `shell/capture.rs` takes the screen, `src/capture` draws. Its windows lie on a layer of the compositor's, so nothing under them moves or loses the keyboard.
 - What a page has on the browser's bar (`browser/bar.rs`) it says in words; the browser draws it. A page never draws there.
 - A tab sleeps (`browser/rest.rs`) only if it can come back as it was.

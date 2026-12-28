@@ -412,6 +412,14 @@ export interface LocalMachineHost {
     remove(slug: string): Promise<void>;
 }
 
+/** The tab the app's main window stands in on Intentic OS's screen (the app's windows.rs `own_tab_shows`). */
+export interface LocalTabHost {
+    /** What this window shows now, for the tab's glyph and words: the page, by the first word of its route, and its name. */
+    shows(page: string, title: string): void;
+    /** The page is done with, and the tab goes. */
+    done(): void;
+}
+
 /** Every verb rejects with a sentence written for the reader, shown where the press was. */
 export interface LocalHost {
     /** Whether this host reaches the app itself; the link-only host cannot read anything the app keeps. */
@@ -499,6 +507,8 @@ export interface LocalHost {
     readonly processes?: LocalProcessesHost;
     /** A new sandbox made from this window, as Home makes one in the workspace; absent where no app is behind the page. */
     readonly newSandbox?: LocalNewSandboxHost;
+    /** The tab this window stands in; absent but in the app's main window on Intentic OS. */
+    readonly tab?: LocalTabHost;
 }
 
 // The agents that run on this computer itself, as the app answers for them (localHost/localAgentsHost.ts).

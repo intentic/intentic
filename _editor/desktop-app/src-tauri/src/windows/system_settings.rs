@@ -1,7 +1,8 @@
 /* SYSTEM SETTINGS (2026-12-22): Intentic OS's own settings, in a window of the app's over whatever is on the screen. In
  * it is what still needs an answer with every sandbox stopped: the network, the sound, the screens, the keyboard and
- * pointer, the time zone, the screen lock, which sandboxes may open windows here, and the system itself (its version, its
- * updates, Restart and Shut down). Everything else is a sandbox's, or the account's Settings.
+ * pointer, the time zone, the screen lock, the sandboxes on this PC and which of them may open windows here, the drives, and
+ * the system itself (its version, its updates, Restart and Shut down). Everything else is a sandbox's, or the account's
+ * Settings.
  *
  * The page is the app's own bundle (index.html), which draws `src/systemSettings/SystemSettings.vue` when it is handed
  * `window.__INTENTIC_SYSTEM_SETTINGS__`: a card like the file picker's (picker_card.rs), over the app's window. Unlike the
@@ -12,9 +13,10 @@
  * a card of that one question, since a page from the web is never what a PIN is typed into.
  *
  * It opens at a section when one is named: a link of the page's, which such a panel has at its foot
- * (`intentic://shell?open=settings&at=sound`, setup_link.rs), Super+I (shell/places.rs), This device's button
- * ([`system_settings_open`]). Up already, it comes to the front and goes to that section. Its commands are the
- * `os_*` ones, granted to it alone but for the bar panels' few (capabilities/system-settings.json). */
+ * (`intentic://shell?open=settings&at=sound`, setup_link.rs), Super+I (shell/places.rs), a page of the app's own
+ * ([`system_settings_open`]), or whatever would have opened Devices (windows.rs `on_intentic_os`). Up already, it comes to
+ * the front and goes to that section. Its commands are the `os_*` ones, granted to it alone but for the bar panels' few, and
+ * what the sandboxes' rows press (capabilities/system-settings.json). */
 
 use super::bounds::{card_gutter, center_over};
 use super::close::{card_background, card_edge_script, own_shadow, owned_by};
@@ -37,8 +39,8 @@ const TITLE: &str = "System settings";
 /// The event the page hears a section asked for on, while it is up.
 const PAGE_EVENT: &str = "desktop://system-settings";
 
-/// The card: the sections beside the one open, wide enough for a row's words and its control on one line, and tall enough
-/// that the index never scrolls (ten sections and its foot).
+/// The card: the sections beside the one open, wide enough for a row's words and its control on one line, and tall enough for
+/// ten sections of the index and its foot. The rest scroll: all of them would be taller than many a screen.
 const CARD: (f64, f64) = (880.0, 772.0);
 
 /// The card that is up, or was last.
@@ -198,11 +200,35 @@ fn build(app: &AppHandle, parent: Option<&Window>, asked: Asked) -> Result<(), S
     Ok(())
 }
 
-/// This device's button for the system (device/intenticOs/SystemRow.vue): the settings, at a section when it names one.
+/// The way here from a page of the app's own: the settings, at a section when it names one.
 #[tauri::command]
 pub fn system_settings_open(webview: Webview, section: Option<String>) -> Result<(), String> {
     let section = SettingsSection::asked(section.as_deref())?;
     requested(webview.app_handle(), section);
+    Ok(())
+}
+
+/// The page of the app's own that System settings leads to as `to`, by the main window's route. Pure.
+fn led_to(to: &str) -> Option<&'static str> {
+    match to {
+        "repair" => Some("/repair"),
+        "new-sandbox" => Some("/sandbox-new"),
+        "terminal" => Some("/terminal"),
+        _ => None,
+    }
+}
+
+/// A press here that goes on in a tab of the app's own: Repair, a new sandbox, or this PC's terminal. The settings go with
+/// it, which would stand over that tab.
+#[tauri::command]
+pub fn system_settings_leads(webview: Webview, to: String) -> Result<(), String> {
+    let route = led_to(&to).ok_or_else(|| format!("The system settings lead to no page {to:?}"))?;
+    let app = webview.app_handle();
+    let press = super::present::Press::by(super::present::Asked::Shell);
+    super::show_home_route(app, press, route);
+    if let Some(window) = app.get_webview_window(SYSTEM_SETTINGS) {
+        let _ = window.close();
+    }
     Ok(())
 }
 
@@ -213,9 +239,19 @@ mod tests {
     /// The kiosk shell finds each window by its title.
     #[test]
     fn the_settings_are_never_titled_as_another_window() {
-        for other in [crate::browser::screen::STRIP, crate::frame::PLACE, "Link"] {
+        for other in [crate::browser::screen::STRIP, crate::frame::OWN, "Link"] {
             assert_ne!(TITLE, other);
         }
+    }
+
+    /// Each is a page of the main window's that has a tab there.
+    #[test]
+    fn the_settings_lead_to_pages_that_have_a_tab() {
+        for to in ["repair", "new-sandbox", "terminal"] {
+            let route = led_to(to).expect(to);
+            assert!(super::super::is_page_on_intentic_os(route), "{route}");
+        }
+        assert_eq!(led_to("files"), None);
     }
 
     /// Full size over a screen with room for it, and inside one without.

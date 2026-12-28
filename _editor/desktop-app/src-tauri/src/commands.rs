@@ -706,15 +706,24 @@ pub fn recreate_script(
 #[tauri::command]
 pub async fn sandbox_recreate(
     app: AppHandle,
+    webview: tauri::Webview,
     slug: String,
     hash: Option<String>,
     rollback: bool,
 ) -> CommandResult<()> {
     let run = recreate_script(&slug, hash.as_deref(), rollback, Host::current(), VERSION);
     let id = format!("recreate:{slug}");
-    tauri::async_runtime::spawn_blocking(move || run_sandbox_verb(&app, &id, run))
-        .await
-        .map_err(|error| error.to_string())?
+    let asked_in = webview.label().to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let ended = run_sandbox_verb(&app, &id, run);
+        // The page that asked says how it ended, while it is there: System settings may be closed by then.
+        if app.get_webview(&asked_in).is_none() {
+            crate::processes::end(&app, &id, ended.as_ref().err());
+        }
+        ended
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /* A SANDBOX'S SHAPE, as the resources form sends it: the sandbox contract's SandboxShape, whole. */

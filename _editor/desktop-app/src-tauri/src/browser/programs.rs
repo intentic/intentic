@@ -1,5 +1,5 @@
-//! WINDOWS THAT STAND IN TABS, on Intentic OS's screen (2026-12-26): a program's that a sandbox on this computer runs, This
-//! computer itself, and one of the app's on a folder. No page of the browser's can draw another program's window, but the
+//! WINDOWS THAT STAND IN TABS, on Intentic OS's screen (2026-12-26): a program's that a sandbox on this computer runs, the
+//! app's main window, on a page of the app's own, and one of the app's on a folder. No page of the browser's can draw another program's window, but the
 //! screen can put that window where the page would be (seams.rs `Screen::stands`, shell/programs.rs), so each is a tab as
 //! any other: in front it has the place under the strip, or its pane of a split; behind another it is out of sight.
 //!
@@ -22,6 +22,7 @@ use super::{changed, editor, focus_front, forget, moving, screen, Browser, Host}
 use crate::seams::Standing;
 use crate::setup_link::apps::Command;
 use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, Manager};
 
 /// A window the screen has, for a tab.
@@ -185,7 +186,7 @@ fn take(
     Some((label, Some(id)))
 }
 
-/// Puts `window` in a tab of `host` numbered `id`, in front where it was `asked` for or may be. Whether it is. Pure.
+/// Puts `window` in a tab of `host` numbered `id`, in front where it was `asked` for or may be. Whether it is.
 fn put(host: &mut Host, id: u32, window: &Window, asked: bool) -> bool {
     let tab = Tab {
         sandbox: window.sandbox.clone(),
@@ -202,6 +203,11 @@ fn put(host: &mut Host, id: u32, window: &Window, asked: bool) -> bool {
         }
         (Some(opener), _) => host.tabs.open_from(opener, tab, front),
         (None, _) => host.tabs.open(tab),
+    }
+    if let (Program::Own, Some(page)) = (window.program, &*own()) {
+        if let Some(tab) = host.tabs.get_mut(id) {
+            wears(tab, page);
+        }
     }
     if front {
         host.stage.turned();
@@ -303,6 +309,57 @@ pub fn asks(app: &AppHandle, window: i64) {
     };
     if may {
         select(app, window);
+    }
+}
+
+/* THE APP'S MAIN WINDOW (2026-12-28), whose tab is called after the page that is in it, and has that page's mark. */
+
+/// What that window last said it is on: its page, and what that is called. Said before the window has a tab too.
+static OWN: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+fn own() -> MutexGuard<'static, Option<(String, String)>> {
+    OWN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `tab`, which that window stands in, says so. Pure.
+fn wears(tab: &mut Tab, (page, title): &(String, String)) {
+    (tab.page, tab.title) = (Some(page.clone()), Some(title.clone()));
+}
+
+/// That window is on `page` now, which is called `title`.
+pub(super) fn own_shows(app: &AppHandle, page: &str, title: &str) {
+    let now = (page.to_string(), title.to_string());
+    *own() = Some(now.clone());
+    let label = {
+        let browser = app.state::<Browser>();
+        let mut hosts = browser.hosts();
+        hosts.iter_mut().find_map(|(label, host)| {
+            let id = own_tab(host)?;
+            wears(host.tabs.get_mut(id)?, &now);
+            Some(label.clone())
+        })
+    };
+    if let Some(label) = label {
+        super::tell(app, &label);
+    }
+}
+
+fn own_tab(host: &Host) -> Option<u32> {
+    let mut tabs = host.tabs.list().iter();
+    tabs.find(|tab| tab.program == Some(Program::Own))
+        .map(|tab| tab.id)
+}
+
+/// Its page is done with: its tab goes, where it has one.
+pub(super) fn own_done(app: &AppHandle) {
+    let there = {
+        let browser = app.state::<Browser>();
+        let hosts = browser.hosts();
+        let mut hosts = hosts.iter();
+        hosts.find_map(|(label, host)| Some((label.clone(), own_tab(host)?)))
+    };
+    if let Some((label, id)) = there {
+        super::act_on(app, &label, super::Act::Close { id });
     }
 }
 
@@ -649,12 +706,43 @@ mod tests {
         }
         assert_eq!(of("gimp", "box-a"), [], "it has none");
         assert_eq!(of("firefox-esr", "box-b"), [], "another sandbox's");
-        let computer = Tab {
+        let own = Tab {
             sandbox: Some("box-a".into()),
             app: Some("firefox-esr".into()),
-            ..Tab::standing(3, Program::Computer, 7, "This computer")
+            ..Tab::standing(3, Program::Own, 7, "Passwords")
         };
-        assert_eq!(commands_of(&computer, &apps), []);
+        assert_eq!(commands_of(&own, &apps), []);
+    }
+
+    /// What the screen knows the app's window by is never what its tab is called.
+    #[test]
+    fn the_apps_own_window_has_a_tab_that_is_called_after_its_page() {
+        *own() = Some(("passwords".into(), "Hasła".into()));
+        let window = Window {
+            window: 7,
+            program: Program::Own,
+            title: crate::frame::OWN.into(),
+            sandbox: None,
+            app: None,
+            tab: None,
+        };
+        let mut host = on("https://news.test/", None);
+        assert!(put(&mut host, 2, &window, true));
+        let id = own_tab(&host).expect("it has a tab");
+        let tab = host.tabs.get_mut(id).expect("it is there");
+        assert_eq!(
+            (tab.page.as_deref(), tab.title.as_deref()),
+            (Some("passwords"), Some("Hasła"))
+        );
+        wears(tab, &("repair".into(), "Naprawa".into()));
+        assert_eq!(tab.title.as_deref(), Some("Naprawa"));
+        // Anything else that stands in a tab goes by its own name.
+        assert!(put(&mut host, 3, &game(None), true));
+        let game = host.tabs.get(3).expect("it is there");
+        assert_eq!(
+            (game.page.as_deref(), game.title.as_deref()),
+            (None, Some("SuperTuxKart"))
+        );
     }
 
     #[test]

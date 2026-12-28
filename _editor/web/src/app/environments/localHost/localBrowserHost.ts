@@ -169,8 +169,10 @@ export interface LocalBrowserTab {
     /** Its part of the width against theirs; 1 when not said. */
     readonly share?: number;
     /** It has no page: what fills its place is a window the screen of Intentic OS puts there (its shell/programs.rs), an `app`
-     *  of a sandbox on this computer, This `computer` itself, or a `folder`'s. Its address names nothing to go to. */
-    readonly program?: `app` | `computer` | `folder`;
+     *  of a sandbox on this computer, the app's `own` main window, or a `folder`'s. Its address names nothing to go to. */
+    readonly program?: `app` | `own` | `folder`;
+    /** Which page of the app's stands in its `own` tab, by the first word of its route (localHost.ts `LocalTabHost`). */
+    readonly page?: string;
     /** A window of its app is on its way, and stands in it once it is there: a program's tab has none until then. */
     readonly awaits?: boolean;
 }

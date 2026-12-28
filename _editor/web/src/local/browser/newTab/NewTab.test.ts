@@ -30,6 +30,7 @@ const newTab = (roster: Partial<LocalBrowserRoster>) => {
     const went: string[] = [];
     const opened: string[] = [];
     const pinned: [sandbox: string, on: boolean][] = [];
+    const passwords: true[] = [];
     const place = mount(
         NewTab,
         {
@@ -37,6 +38,7 @@ const newTab = (roster: Partial<LocalBrowserRoster>) => {
             onGo: (path: string) => void went.push(path),
             onOpen: (url: string) => void opened.push(url),
             onPin: (sandbox: string, on: boolean) => void pinned.push([sandbox, on]),
+            onPasswords: () => void passwords.push(true),
         },
         { plugins: [(app) => app.use(PrimeVue, { unstyled: true })], provides: [NOTHING_VISITED] },
     );
@@ -44,7 +46,7 @@ const newTab = (roster: Partial<LocalBrowserRoster>) => {
         [...place.querySelectorAll<HTMLElement>(`button`)]
             .find((one) => one.ariaLabel === words || one.textContent?.includes(words) === true)
             ?.click();
-    return { place, went, opened, pinned, press };
+    return { place, went, opened, pinned, passwords, press };
 };
 
 it(`opens the sandbox pressed, and pins one without opening it`, () => {
@@ -95,9 +97,11 @@ const DOWNLOADS = `file:///var/home/intentic/Downloads/`;
 it(`is a way to files, sites and settings before there is a sandbox, an account or a site gone to`, () => {
     onIntenticOs();
     const nobody = newTab({ signedIn: false, downloads: DOWNLOADS });
-    expect(named(nobody.place).slice(0, 4)).toEqual([`Sign in`, `Downloads`, `Settings`, `Gmail`]);
+    expect(named(nobody.place).slice(0, 4)).toEqual([`Sign in`, `Downloads`, `Passwords`, `Settings`]);
     nobody.press(`Downloads`);
     nobody.press(`Wikipedia`);
+    nobody.press(`Passwords`);
+    expect(nobody.passwords).toHaveLength(1);
     expect(nobody.opened).toEqual([DOWNLOADS, `https://www.wikipedia.org/`]);
 });
 
@@ -105,7 +109,7 @@ it(`leads to this PC's files and apps, then the web, and last to an agent`, () =
     onIntenticOs();
     const tab = newTab({ downloads: DOWNLOADS, sandboxes: [OWN] });
     const all = named(tab.place);
-    expect(all.slice(0, 4)).toEqual([`Files`, `Downloads`, `Get apps`, `Settings`]);
+    expect(all.slice(0, 5)).toEqual([`Files`, `Downloads`, `Get apps`, `Passwords`, `Settings`]);
     expect(all.at(-1)).toBe(`Ask an agent to do something`);
     tab.press(`Files`);
     tab.press(`Get apps`);
@@ -131,7 +135,17 @@ it(`says how far this PC's sandbox is, and offers nothing of it that cannot be d
 it(`offers a person whose only sandbox is the one being made what needs none`, () => {
     onIntenticOs();
     const tab = newTab({ downloads: DOWNLOADS, sandboxes: [{ ...OWN, id: `own`, making: {} }] });
-    expect(named(tab.place)).toEqual([`Downloads`, `Settings`, `Gmail`, `YouTube`, `WhatsApp`, `Google Maps`, `Wikipedia`, `Google Drive`]);
+    expect(named(tab.place)).toEqual([
+        `Downloads`,
+        `Passwords`,
+        `Settings`,
+        `Gmail`,
+        `YouTube`,
+        `WhatsApp`,
+        `Google Maps`,
+        `Wikipedia`,
+        `Google Drive`,
+    ]);
 });
 
 it(`says why it stopped, and opens it to go on`, () => {

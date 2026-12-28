@@ -1341,7 +1341,7 @@ fn notice_key(device: &str) -> String {
     format!("os-drive:{device}")
 }
 
-/// The notification for a drive just plugged in: a press opens This device, where its card says where it can go. Pure.
+/// The notification for a drive just plugged in: a press opens Drives in the system settings, which says where it can go. Pure.
 fn notice_for(words: &DriveWords, drive: &Drive) -> NoticeArgs {
     let (named, plain) = match drive.kind {
         DriveKind::Usb => (&words.usb_named, &words.usb),
@@ -1357,7 +1357,7 @@ fn notice_for(words: &DriveWords, drive: &Drive) -> NoticeArgs {
         kind: NoticeKind::Asks,
         title,
         body: Some(words.body.clone()),
-        path: Some(crate::notice::THIS_DEVICE.to_string()),
+        path: Some(crate::notice::DRIVES.to_string()),
         silent: false,
     }
 }
@@ -2493,7 +2493,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drives_notification_names_it_in_the_readers_words_and_opens_this_device() {
+    fn a_drives_notification_names_it_in_the_readers_words_and_opens_drives() {
         let words = DriveWords::default();
         assert!(words.valid());
         let named = notice_for(
@@ -2508,7 +2508,7 @@ mod tests {
         assert_eq!(named.title, "USB drive KINGSTON plugged in");
         assert_eq!(named.body.as_deref(), Some("Choose where it goes"));
         assert_eq!(named.key, "os-drive:/dev/sda1");
-        assert_eq!(named.path.as_deref(), Some(crate::notice::THIS_DEVICE));
+        assert_eq!(named.path.as_deref(), Some(crate::notice::DRIVES));
         assert_eq!(named.kind, NoticeKind::Asks);
         // No label: its model; neither (or only blanks): what it is.
         assert_eq!(

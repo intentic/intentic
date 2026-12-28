@@ -442,8 +442,10 @@
                 "power": "Energie",
                 "clock": "Datum und Uhrzeit",
                 "lock": "Bildschirmsperre",
+                "sandboxes": "Sandboxes",
                 "windows": "Sandbox-Fenster",
                 "games": "Spiele",
+                "drives": "Laufwerke",
                 "system": "System"
             },
             "now": {
@@ -466,8 +468,16 @@
                     "off": "Priorität aus",
                     "fullscreen": "Vollbild hat Vorrang",
                     "front": "Vorderes Fenster hat Vorrang"
-                }
-            }
+                },
+                "running": "{count} aktiv",
+                "engineDown": "Läuft nicht"
+            },
+            "sandboxes": {
+                "add": "Sandbox hinzufügen",
+                "repair": "Reparatur",
+                "agent": "Maschinen-Agent"
+            },
+            "terminal": "Terminal auf diesem PC"
         },
         "edition": {
             "desktop": "Desktop-Edition",
@@ -606,7 +616,6 @@
             "off": "Aus",
             "didntChange": "Das wurde nicht geändert"
         },
-        "thisComputer": "Dieser Computer",
         "network": {
             "title": "Netzwerk",
             "wifiTo": "Verbunden mit {name}",
@@ -843,7 +852,6 @@
             "didntChange": "Die Zeitzone wurde nicht geändert"
         },
         "drives": {
-            "title": "USB-Laufwerke und Speicherkarten",
             "nothing": "Nichts angeschlossen",
             "count": "{count} Laufwerk angeschlossen | {count} Laufwerke angeschlossen",
             "none": "Schließen Sie ein USB-Laufwerk oder eine Speicherkarte an, um den Inhalt anzusehen oder in eine Sandbox zu kopieren.",

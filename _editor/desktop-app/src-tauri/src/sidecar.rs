@@ -207,6 +207,10 @@ fn spawn(app: &AppHandle, port: Option<u16>) -> Result<(Child, ChildStdin, Child
         .arg(&search_tools)
         .arg("--port")
         .arg(port.unwrap_or(0).to_string());
+    if crate::machine::kiosk() {
+        // On Intentic OS every agent works in a sandbox. The browser's own way to those stays.
+        command.arg("--no-agents");
+    }
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

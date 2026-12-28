@@ -442,8 +442,10 @@
                 "power": "Energía",
                 "clock": "Fecha y hora",
                 "lock": "Bloqueo de pantalla",
+                "sandboxes": "Sandboxes",
                 "windows": "Ventanas de sandboxes",
                 "games": "Juegos",
+                "drives": "Unidades",
                 "system": "Sistema"
             },
             "now": {
@@ -466,8 +468,16 @@
                     "off": "Prioridad desactivada",
                     "fullscreen": "Prioridad a pantalla completa",
                     "front": "Prioridad a la ventana activa"
-                }
-            }
+                },
+                "running": "En marcha: {count}",
+                "engineDown": "No está en marcha"
+            },
+            "sandboxes": {
+                "add": "Añadir un sandbox",
+                "repair": "Reparación",
+                "agent": "Agente del equipo"
+            },
+            "terminal": "Terminal en este PC"
         },
         "edition": {
             "desktop": "Edición de escritorio",
@@ -606,7 +616,6 @@
             "off": "Desactivado",
             "didntChange": "No ha cambiado nada"
         },
-        "thisComputer": "Este ordenador",
         "network": {
             "title": "Red",
             "wifiTo": "Conectado a {name}",
@@ -843,7 +852,6 @@
             "didntChange": "La zona horaria no ha cambiado"
         },
         "drives": {
-            "title": "Unidades USB y tarjetas de memoria",
             "nothing": "No hay nada conectado",
             "count": "{count} unidad conectada | {count} unidades conectadas",
             "none": "Conecta una unidad USB o una tarjeta de memoria para ver lo que contiene o copiarlo en un sandbox.",

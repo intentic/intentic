@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn the_pages_that_draw_the_strip_hear_it_and_no_other_window_does() {
-        assert!(hears(crate::windows::HOME));
+        assert!(!hears(crate::windows::HOME));
         assert!(hears(&format!("{}1", crate::browser::WINDOW)));
         assert!(!hears(crate::windows::WORKSPACE));
         assert!(!hears(&format!("{}1", crate::local::FILES)));

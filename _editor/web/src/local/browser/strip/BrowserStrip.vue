@@ -6,15 +6,15 @@
      one dragged to another goes there whole (split/useTabCarry.ts). Until then a tab taken out left its mark behind, which
      raised a window where every other tab switched the page.
      It is the window's title bar where the browser is all there is in it (controlsReserve.ts), and ON INTENTIC OS THE BAR OF
-     THE WHOLE SCREEN (systemEnd.ts), a bar to each monitor. What a sandbox there runs on this computer, and This computer
-     itself, are tabs of it as well, whose windows the app puts under it.
+     THE WHOLE SCREEN (systemEnd.ts), a bar to each monitor. What a sandbox there runs on this computer, and a page of the
+     app's own (Passwords, Repair), are tabs of it as well, whose windows the app puts under it.
      (2026-12-25, the owner: "stop showing all sandboxes person has on tabs"; until then every one stood at its left end.) -->
 <script setup lang="ts">
 import { writeClipboard } from "@intentic/ui/clipboard";
 import { oneLine } from "@intentic/base/one-line";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
-import { computed, inject, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, inject, shallowRef, useTemplateRef } from "vue";
 import type {
     LocalBrowserAct,
     LocalBrowserBeside,
@@ -81,7 +81,6 @@ const tabWords = computed(() => ({
     intentic: `Intentic`,
     runsHere: t(`local.browser.runsHere`),
     streamed: t(`local.browser.streamed`),
-    thisComputer: t(`sandbox.sandboxSwitcher.thisComputer`),
 }));
 const needing = (count: number): string => t(`home.otherSandboxes.needing`, { count }, count);
 // What waits in a sandbox is counted on its tab, but for one in front, whose own page says it.
@@ -102,16 +101,6 @@ const waitingUnopened = computed(() => {
 });
 const idOf = (tab: StripTab): number => Number(tab.id);
 const onTab = (verb: `select` | `close`, tab: StripTab): void => act({ do: verb, id: idOf(tab) });
-
-// From This computer back to the tab that was in front before it, or a new one where nothing else is open.
-const isComputer = computed(() => tabs.value.some((tab) => tab.id === front.value && tab.program === `computer`));
-let last: number | undefined;
-watch([front, isComputer], ([id, now]) => (last = now ? last : id), { immediate: true });
-const leaveComputer = (): void => {
-    const others = tabs.value.filter((tab) => tab.program !== `computer`);
-    const back = others.find((tab) => tab.id === last) ?? others.at(-1);
-    act(back === undefined ? { do: `open` } : { do: `select`, id: back.id });
-};
 
 // The private tabs of Intentic OS's screen are there and back by one press, while there are any.
 const privacy = computed(() => {
@@ -287,12 +276,10 @@ const menuOf = (tab: StripTab): MenuItem[] => {
         <StripEnd
             :roster="roster"
             :system="isBar ? systemEnd : undefined"
-            :computer="isComputer"
             :privacy="privacy"
             :panel="host.systemPanel"
             @go="(path) => act({ do: `sandbox`, path })"
             @passwords="host.openPasswords(`kept`)"
-            @leave-computer="leaveComputer"
             @private="act({ do: `private` })"
         />
         <OpenPanel

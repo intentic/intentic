@@ -8,7 +8,6 @@ import type {
     IntenticOsKeyboardStatus,
     IntenticOsNetworkStatus,
     IntenticOsScreenStatus,
-    IntenticOsSettingsSection,
     IntenticOsSoundInputs,
     IntenticOsSoundOutputs,
     IntenticOsSoundStatus,
@@ -29,13 +28,15 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /* INTENTIC OS'S OWN SETTINGS: the screen lock (src-tauri/src/shell/lock.rs) and the network, Bluetooth, sound, screens, keyboard,
    pointer, power, clock, games and drives (src-tauri/src/os_settings.rs), each a Tauri command running `ic os … --json`. The app gives
-   them to System settings (systemSettings/) and the few a bar panel changes to that, never to a page; the drives are This
-   device's. Beside desktop.ts rather than in it, which holds the app's other commands and is past the size a reader takes
+   them to System settings (systemSettings/) and the few a bar panel changes to that, never to a page. Beside desktop.ts rather than in it, which holds the app's other commands and is past the size a reader takes
    in at once. */
 
-/** System settings, at a section when one is named (src-tauri/src/windows/system_settings.rs): This device's way to them. */
-export const systemSettingsOpen = (section?: IntenticOsSettingsSection): Promise<void> =>
-    invoke(`system_settings_open`, { section: section ?? null });
+/** A page of the app's own that System settings lead to and close over (src-tauri/src/windows/system_settings.rs `led_to`). */
+export const systemSettingsLeads = (to: `repair` | `new-sandbox` | `terminal`): Promise<void> => invoke(`system_settings_leads`, { to });
+
+/** Whether this PC's own terminal, outside every sandbox, is on (src-tauri/src/terminals.rs); off, those open end. */
+export const ownTerminal = (): Promise<boolean> => invoke(`own_terminal`);
+export const ownTerminalSet = (on: boolean): Promise<void> => invoke(`own_terminal_set`, { on });
 
 export type OsLockStatus = IntenticOsLockStatus;
 

@@ -95,7 +95,7 @@ const place = computed(() => {
     }
     if (box.value === undefined) {
         // What fills the tab where that is no page goes by its own name: there is no address of it to read.
-        const name = tab.program === `computer` ? t(`sandbox.sandboxSwitcher.thisComputer`) : (tab.title ?? ``);
+        const name = tab.title ?? ``;
         return tab.program === undefined ? undefined : { name, image: null };
     }
     // Until its page is on screen its title is not the name of any page of it yet.

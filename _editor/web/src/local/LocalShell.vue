@@ -70,11 +70,6 @@ const { user } = useAccount();
 // The folder this window shows, as the editor knows it: the page is drawn anew for each (folderSwitch.ts).
 const { activeSandboxId, sandboxes } = useSandbox();
 const gridStyle = computed(() => railFrame());
-const { barred = false } = defineProps<{
-    /** Under the bars of a whole screen (shell/os/ComputerScreen.vue), which have the sandboxes and the account: the rail then
-     *  holds this window's own sections alone. */
-    barred?: boolean;
-}>();
 
 interface Tile {
     readonly section: string;
@@ -145,10 +140,6 @@ const agentsTile = computed<Tile | undefined>(() => {
 // says why that step went)._
 const loadLocalChat = () => import(`./agents/LocalChat.vue`);
 const LocalChat = defineAsyncComponent(() => loadChunk(loadLocalChat));
-// INTENTIC OS'S SCREEN WITH THIS COMPUTER IN FRONT AND NOTHING OPENED IN IT YET (shell/os/ComputerDesktop.vue): the rail
-// over the wallpaper, and no chat beside it until something is opened from the rail.
-const nothingOpen = computed(() => route.name === `local-desktop`);
-const chatBeside = computed(() => computerAgents.value && !nothingOpen.value);
 
 // THE SCREEN THIS WINDOW IS FIRST SEEN WITH (lib/windows/firstScreenDrawn.ts): the app swaps it in for the workspace once
 // its page says it is drawn, so what would otherwise come in a moment later is waited for first. The rail's sandboxes,
@@ -184,12 +175,12 @@ const layout = useLayout();
 const shellEl = ref<HTMLElement>();
 const chatColumn = computed(() => (chatTucked.value ? 0 : (layout.liveChatWidth.value ?? layout.chatFitWidth.value)));
 watchPostEffect(() => {
-    shellEl.value?.style.setProperty(`--side-width`, chatBeside.value ? uiLength(chatColumn.value) : `0px`);
+    shellEl.value?.style.setProperty(`--side-width`, computerAgents.value ? uiLength(chatColumn.value) : `0px`);
 });
 const tiles = computed<readonly Tile[]>(() => [
     ...(agentsTile.value === undefined ? [] : [agentsTile.value]),
     { section: `workspace`, to: localPath(`files`), label: t(`shared.files`) },
-    ...(host.browser === undefined || barred ? [] : [{ section: `browsers`, to: localPath(`browser`), label: t(`local.browser.title`) }]),
+    ...(host.browser === undefined ? [] : [{ section: `browsers`, to: localPath(`browser`), label: t(`local.browser.title`) }]),
     ...(host.terminals === undefined ? [] : [{ section: `terminal`, to: TERMINAL_PATH, label: t(`shared.terminal`) }]),
     ...(setupTile.value === undefined ? [] : [setupTile.value]),
     ...(repairTile.value === undefined ? [] : [repairTile.value]),
@@ -198,7 +189,7 @@ const tiles = computed<readonly Tile[]>(() => [
 // The chat covering the page, as in a sandbox's shell (chatPanelLayout.ts `chatFills`): the page hidden and inert under
 // it, its spine named by its tile (shell/side/PageSpine.vue), and any navigation giving it back, a press on the tile of the
 // page already on screen included.
-const pageCovered = computed(() => chatBeside.value && chatFills.value);
+const pageCovered = computed(() => computerAgents.value && chatFills.value);
 const pageMark = computed<PageMark | undefined>(() => {
     const tile = tiles.value.find((candidate) => isActive(candidate.to));
     return tile === undefined ? undefined : { title: tile.label, section: tile.section };
@@ -313,7 +304,7 @@ onMounted(() => {
     sectionCommands = [
         registerBuiltin(`view.previousSection`, () => cycleSection(-1)),
         registerBuiltin(`view.nextSection`, () => cycleSection(1)),
-        ...(barred ? [] : [registerBuiltin(`view.home`, toggleRail)]),
+        registerBuiltin(`view.home`, toggleRail),
         ...(host.terminals === undefined ? [] : [registerBuiltin(`terminal.toggle`, toggleTerminal)]),
     ];
 });
@@ -371,26 +362,23 @@ onUnmounted(() => stopTaking?.());
 </script>
 
 <template>
-    <div ref="shellEl" class="local-shell grid h-screen overflow-hidden bg-canvas text-content" :class="{ 'local-shell-barred': barred }" :style="gridStyle">
+    <div ref="shellEl" class="local-shell grid h-screen overflow-hidden bg-canvas text-content" :style="gridStyle">
         <SkipToContent />
         <nav
             ref="railNav"
             class="icon-rail icon-rail-frame flex flex-col items-center bg-card"
-            :data-rail="localRailUnrolled && !barred ? `unrolled` : `folded`"
+            :data-rail="localRailUnrolled ? `unrolled` : `folded`"
             data-area="rail"
             style="grid-area: rail"
         >
             <!-- Unrolled: This computer, then every sandbox, as the workspace's unrolled rail wears them. -->
-            <LocalMasterRail v-if="localRailUnrolled && !barred" />
+            <LocalMasterRail v-if="localRailUnrolled" />
             <template v-else>
                 <!-- Top of the rail, as the sandbox shell's: the place this window shows (a door to its own page), and the
-                     account's other sandboxes folded under it (other folders are Files' folder menu). Under a bar both
-                     are the bar's, and the rail starts at the sections. -->
-                <template v-if="!barred">
-                    <SandboxSwitcher />
-                    <OtherSandboxes />
-                    <span class="my-1 icon-rail-divider h-px bg-line"></span>
-                </template>
+                     account's other sandboxes folded under it (other folders are Files' folder menu). -->
+                <SandboxSwitcher />
+                <OtherSandboxes />
+                <span class="my-1 icon-rail-divider h-px bg-line"></span>
 
                 <div class="icon-rail-nav scrollbar-none flex flex-col items-center overflow-y-auto overscroll-contain">
                     <!-- The sandbox shell's corners, drawn the same: a badge for news, a spinning mark for work in flight. -->
@@ -414,11 +402,9 @@ onUnmounted(() => stopTaking?.());
             <!-- At the foot, where the sandbox shell keeps the account: the same control, or the sign-in that brings one;
                  above it while unrolled, the bookmark the sections went into. -->
             <div class="mt-auto flex flex-col items-center" style="gap: var(--icon-rail-gap)">
-                <LocalSectionPicker v-if="localRailUnrolled && !barred" :sections="tiles" :active="isActive" />
-                <template v-if="!barred">
-                    <AccountPanel v-if="user !== null" />
-                    <LocalAccountTile v-else />
-                </template>
+                <LocalSectionPicker v-if="localRailUnrolled" :sections="tiles" :active="isActive" />
+                <AccountPanel v-if="user !== null" />
+                <LocalAccountTile v-else />
             </div>
         </nav>
 
@@ -440,7 +426,7 @@ onUnmounted(() => stopTaking?.());
             </div>
         </main>
         <!-- The chat in the right-hand column, with its quick bar over the page while tucked: where agents run here. -->
-        <LocalChat v-if="chatBeside" />
+        <LocalChat v-if="computerAgents" />
         <!-- The window's close, held back for unsaved edits: asked over any screen, Files or not. -->
         <CloseGuardDialog :open="closeAsked" :question="closeQuestion" @cancel="keepWindow" @confirm="closeWindow" />
     </div>

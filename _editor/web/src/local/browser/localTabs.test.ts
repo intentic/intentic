@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import type { LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
 import { stripItems } from "../../features/browsers/stripTab";
-import { addressShown, fileIconOf, frequentSites, placeOnStrip, pressedOf, sandboxPressed, stripTabOf } from "./localTabs";
+import { addressShown, fileIconOf, frequentSites, placeOnStrip, pressedOf, programIconOf, sandboxPressed, stripTabOf } from "./localTabs";
 
 const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab => ({
     id,
@@ -82,7 +82,7 @@ it(`counts the sandboxes by the digit's key, whatever Alt makes of it on this ke
     ]);
 });
 
-const WORDS = { newTab: `New tab`, intentic: `Intentic`, runsHere: `Here`, streamed: `Streamed`, thisComputer: `Ten komputer` };
+const WORDS = { newTab: `New tab`, intentic: `Intentic`, runsHere: `Here`, streamed: `Streamed` };
 const SHOP = { id: `shop`, name: `Shop` };
 const EDITOR = tab(4, { drawn: `editor`, sandbox: `shop`, title: `Agents` });
 const BLENDER = tab(6, { drawn: `app`, sandbox: `shop`, title: `Blender` });
@@ -106,7 +106,7 @@ it.each([
     [`one that runs here`, named(BLENDER, { ...SHOP, here: true }), `Blender`, `Shop · Here`],
     [`one of a sandbox no longer listed`, named(BLENDER), `Blender`, undefined],
     [`a program's window, never by its address`, named(PROGRAM, SHOP), `Doom`, `Shop · Here`],
-    [`This computer`, named(tab(9, { url: `intentic-window:7`, program: `computer`, title: `This computer` })), `Ten komputer`, undefined],
+    [`a page of the app's own`, named(tab(9, { url: `intentic-window:7`, program: `own`, page: `passwords`, title: `Hasła` })), `Hasła`, undefined],
     [
         `a file under its whole address`,
         named(tab(1, { url: `file:///home/me/A%20scan.pdf`, title: `A scan.pdf` })),
@@ -120,6 +120,16 @@ it.each([
 it(`tells a folder of this computer from a file, and either from a site`, () => {
     expect(fileIconOf({ url: `file:///home/me/photos/`, title: `photos` })).toBe(`folder`);
     expect(fileIconOf({ url: `https://site1.example/a.pdf`, title: `a.pdf` })).toBeUndefined();
+});
+
+it(`draws a page of the app's own by its glyph on every rail, and one with none there as a thing of the app's`, () => {
+    const icons = [`passwords`, `repair`, `terminal`, `sandbox-new`, undefined].map((page) => programIconOf({ program: `own`, page }));
+    expect(icons).toEqual([`key`, `wrench`, `terminal`, `box`, `box`]);
+    expect([programIconOf({ program: `folder` }), programIconOf({ program: `app`, page: `repair` }), programIconOf({})]).toEqual([
+        `folder`,
+        `box`,
+        undefined,
+    ]);
 });
 
 it(`offers each site once on a new tab, by its best page, eight at most`, () => {

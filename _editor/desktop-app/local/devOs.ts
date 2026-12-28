@@ -246,14 +246,14 @@ export const osVerb = (command: string, args: InvokeArgs | undefined): (() => un
     return verb === undefined ? undefined : () => verb((args ?? {}) as Given);
 };
 
-/** `computer` is asked for This computer. */
-export const installDevOs = (computer: () => void): void => {
+/** `bar`: this page is the bar of that screen, the browser's strip. */
+export const installDevOs = (bar: boolean): void => {
     window.__INTENTIC_DESKTOP__ = {
         version: `0.0.0`,
         installId: `dev`,
         update: null,
         osScreen: true,
-        osShell: true,
+        osShell: bar,
         osSettings: true,
         frameless: true,
     };
@@ -265,9 +265,6 @@ export const installDevOs = (computer: () => void): void => {
         // Told when asked, as the app does.
         if (event.destination.url.includes(`status=hello`)) {
             tell();
-        }
-        if (event.destination.url.includes(`open=device`)) {
-            computer();
         }
     });
 };

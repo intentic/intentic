@@ -102,6 +102,9 @@ const COMMANDS: &[&str] = &[
     "terminal_attach",
     "terminal_say",
     "terminal_close",
+    // Whether there are any on Intentic OS, for the system settings.
+    "own_terminal",
+    "own_terminal_set",
     // The sandbox face's own commands, granted to the workspace window's bundled page alone (capabilities/machine-face.json).
     "machine_face",
     "machine_face_renew",
@@ -161,8 +164,10 @@ const COMMANDS: &[&str] = &[
     // The link card's strip on Intentic OS's screen (windows/link_card.rs): Back and Close, granted to the strip alone
     // (capabilities/link-card.json), never to the page under it.
     "link_card_act",
-    // The system settings opened from This device (windows/system_settings.rs), for the local windows.
+    // The system settings opened from a page of the app's own (windows/system_settings.rs), for the local windows, and the
+    // pages those lead to, for the settings alone.
     "system_settings_open",
+    "system_settings_leads",
     // The app's own file picker on Intentic OS (picker.rs): its card's three, granted to that card alone
     // (capabilities/picker.json), and a local window's own pick (Devices' sync folder).
     "picker_places",
@@ -183,6 +188,9 @@ const COMMANDS: &[&str] = &[
     // Which of the account's sandboxes are awake, as the workspace last said (presence.rs).
     "local_presence",
     "local_title",
+    // What the main window is on, for the tab it stands in on Intentic OS (windows.rs).
+    "own_tab_shows",
+    "own_tab_done",
     "account_relay",
     "project_preview",
     "project_create",

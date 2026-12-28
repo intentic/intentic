@@ -20,9 +20,9 @@ use crate::windows::{HOME, WORKSPACE};
 /// so nothing is granted to the frame as such.
 pub const FRAME: &str = "frame";
 
-/// What the frame is called on Intentic OS's screen, whatever it draws: the place of the two there it fills, which the shell
-/// knows its window by (shell/places.rs).
-pub const PLACE: &str = "This computer";
+/// What the frame is called on Intentic OS's screen, whatever it draws, which nobody reads there: the shell knows its window
+/// by it (shell/places.rs), and the tab that stands in is called after its page (windows.rs `own_tab_shows`).
+pub const OWN: &str = "Intentic page";
 
 /// The faces, by the label of their webview.
 const FACES: [&str; 2] = [WORKSPACE, HOME];
@@ -150,7 +150,7 @@ fn build(app: &AppHandle) -> Option<Window> {
     let screen = crate::windows::bounds::work_area(app);
     let (size, min) = crate::windows::bounds::opening_bounds(screen.map(|screen| screen.size));
     let title = if crate::machine::kiosk() {
-        PLACE
+        OWN
     } else {
         "Intentic"
     };
@@ -277,7 +277,7 @@ pub fn show(
     let title = title.filter(|_| !os);
     let (shown_face, held) = (face.clone(), frame.clone());
     SHOWS.fetch_add(1, Ordering::SeqCst);
-    crate::seams::screen().to_this_computer(app);
+    crate::seams::screen().to_own_window(app);
     on_main(app, move |_| {
         *SHOWN.lock().unwrap() = Some(label);
         // The one coming up first and the other after, in one turn of the main thread: nothing is drawn in between.

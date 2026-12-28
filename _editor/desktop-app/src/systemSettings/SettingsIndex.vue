@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { type IconName, type NavGroup, NavRail, Row, type RowTone, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, onMounted, useTemplateRef, watch } from "vue";
 import { bluetooth } from "../device/intenticOs/bluetooth";
 import { cityOf, clock } from "../device/intenticOs/clock";
+import { copying, drives } from "../device/intenticOs/drives/drives";
 import { games } from "../device/intenticOs/games";
 import { keyboardNameOf } from "../device/intenticOs/keyboardCard";
 import { onlineOf } from "../device/intenticOs/networkCard";
@@ -14,6 +15,7 @@ import { displays, keyboard, network, sound } from "../device/intenticOs/setting
 import { volumeIconOf } from "../device/intenticOs/soundCard";
 import { osState } from "../device/intenticOs/system";
 import { healthOf, waitingOf } from "../device/intenticOs/systemCard";
+import { engineListening, facts, read as machineRead, sandboxes } from "../device/machine";
 import { dragWindow } from "../dragWindow";
 import PowerFoot from "./PowerFoot.vue";
 import { sectionsHere, type SettingsSection } from "./systemSettings";
@@ -97,6 +99,24 @@ const powerNow = computed(() => {
           ? t(`desktop.os.settings.now.neverDark`)
           : t(`desktop.os.settings.now.darkAfter`, { count: minutes }, minutes);
 });
+const sandboxesNow = computed<Standing>(() => {
+    if (!machineRead.value) {
+        return { icon: `box` };
+    }
+    return engineListening.value === false && facts.value?.hostsSandboxes === true
+        ? { icon: `box`, now: t(`desktop.os.settings.now.engineDown`), tone: `warning` }
+        : { icon: `box`, now: t(`desktop.os.settings.now.running`, { count: sandboxes.value.filter((sandbox) => sandbox.running).length }) };
+});
+const drivesNow = computed<Standing>(() => {
+    const count = drives.value?.drives.length;
+    if (count === undefined) {
+        return { icon: `save` };
+    }
+    if (copying.value !== undefined) {
+        return { icon: `save`, now: t(`desktop.os.drives.copyingShort`), tone: `info` };
+    }
+    return { icon: `save`, now: count === 0 ? t(`desktop.os.drives.nothing`) : t(`desktop.os.drives.count`, { count }, count) };
+});
 const windowsNow = computed<Standing>(() => {
     if (screenStatus.value === undefined) {
         return { icon: `desktop` };
@@ -135,16 +155,24 @@ const standing = computed<Readonly<Record<SettingsSection, Standing>>>(() => ({
         icon: `lock`,
         now: lock.value === undefined ? undefined : lock.value.enabled ? t(`desktop.os.settings.now.lock`) : t(`desktop.os.settings.now.noLock`),
     },
+    sandboxes: sandboxesNow.value,
     windows: windowsNow.value,
     games: { icon: `gamepad`, now: games.value === undefined ? undefined : t(`desktop.os.settings.now.games.${games.value.first}`) },
+    drives: drivesNow.value,
     system: systemNow.value,
 }));
 
 const nameOf = (each: SettingsSection): string => t(`desktop.os.settings.section.${each}`);
+
+// The section asked for by name may be one further down than the index shows.
+const index = useTemplateRef<HTMLElement>(`index`);
+const reveal = (): void => index.value?.querySelector(`[data-section="${section}"]`)?.scrollIntoView({ block: `nearest` });
+onMounted(reveal);
+watch(() => section, reveal);
 </script>
 
 <template>
-    <div class="flex shrink-0 flex-col border-e border-line-subtle" :class="narrow ? `w-14` : `w-68`">
+    <div ref="index" class="flex shrink-0 flex-col border-e border-line-subtle" :class="narrow ? `w-14` : `w-68`">
         <!-- On one line with the open section's own header (the smaller words sit on the bigger ones' baseline), and as much
              of a title bar. -->
         <div class="flex h-15 shrink-0 items-center px-5 pt-1 select-none" @mousedown="dragWindow">

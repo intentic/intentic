@@ -442,8 +442,10 @@
                 "power": "Power",
                 "clock": "Date and time",
                 "lock": "Screen lock",
+                "sandboxes": "Sandboxes",
                 "windows": "Sandbox windows",
                 "games": "Games",
+                "drives": "Drives",
                 "system": "System"
             },
             "now": {
@@ -466,8 +468,16 @@
                     "off": "Priority off",
                     "fullscreen": "Full screen comes first",
                     "front": "Front window comes first"
-                }
-            }
+                },
+                "running": "{count} running",
+                "engineDown": "Not running"
+            },
+            "sandboxes": {
+                "add": "Add sandbox",
+                "repair": "Repair",
+                "agent": "Machine agent"
+            },
+            "terminal": "Terminal on this PC"
         },
         "edition": {
             "desktop": "Desktop edition",
@@ -606,7 +616,6 @@
             "off": "Off",
             "didntChange": "That didn't change"
         },
-        "thisComputer": "This computer",
         "network": {
             "title": "Network",
             "wifiTo": "Connected to {name}",
@@ -843,7 +852,6 @@
             "didntChange": "The time zone didn't change"
         },
         "drives": {
-            "title": "USB drives and memory cards",
             "nothing": "Nothing plugged in",
             "count": "{count} drive plugged in | {count} drives plugged in",
             "none": "Plug in a USB drive or a memory card to see what's on it, or copy it into a sandbox.",

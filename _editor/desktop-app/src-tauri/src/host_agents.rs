@@ -89,8 +89,20 @@ pub fn recovery_brief(home: &Path, slug: Option<&str>) -> String {
 }
 
 /// `intentic://agent-here[?slug=…]`: a window on Intentic's own folder of this computer, with the first message
-/// waiting in it. The window is the reader's to send from: nothing starts by itself.
+/// waiting in it. The window is the reader's to send from: nothing starts by itself. On Intentic OS no agent works outside
+/// a sandbox, and Repair looks at what is wrong.
 pub fn requested(app: &AppHandle, slug: Option<String>) {
+    if crate::machine::kiosk() {
+        let from = Some("agents".to_string());
+        return crate::repair::on_link(
+            app,
+            crate::setup_link::RepairLink {
+                slug,
+                from,
+                reason: None,
+            },
+        );
+    }
     let Some(home) = crate::repair::user_home() else {
         eprintln!("intentic: no home folder to open an agent in");
         return;

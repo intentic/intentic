@@ -1006,13 +1006,13 @@ const startWith = (): void => {
         setTabs([...state.tabs, { ...program, loading: false, back: false, forward: false }]);
     }
 };
-// This computer has one tab, made as it is first asked for.
-const openComputer = (): void => {
-    const there = state.tabs.find((tab) => tab.program === `computer`);
+// On Intentic OS a page of the app's own is a tab, made as it is first asked for.
+const openOwnPage = (page: string, title: string): void => {
+    const there = state.tabs.find((tab) => tab.program === `own`);
     const id = there?.id ?? next++;
     if (there === undefined) {
-        const computer = { id, url: `intentic-window:7`, title: `This computer`, program: `computer` } as const;
-        setTabs([...state.tabs, { ...computer, loading: false, back: false, forward: false }]);
+        const own = { id, url: `intentic-window:7`, title, page, program: `own` } as const;
+        setTabs([...state.tabs, { ...own, loading: false, back: false, forward: false }]);
     }
     act({ do: `select`, id });
 };
@@ -1062,7 +1062,7 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
     },
     browser_suggest: () => JSON.stringify([``, [`weather today`, `weather tomorrow`]]),
     browser_window: () => void window.open(`${import.meta.env.BASE_URL}browser${given.private ? `?private` : ``}`),
-    browser_passwords: () => undefined,
+    browser_passwords: () => (query.has(`os`) ? openOwnPage(`passwords`, `Passwords`) : undefined),
     browser_send: () => console.warn(`dev: the workspace would come forward on the page`, args),
 });
 
@@ -1089,7 +1089,7 @@ export const browserVerb = (command: string, args: InvokeArgs | undefined): (() 
 export const installDevBrowser = (): void => {
     isPrivate = new URLSearchParams(location.search).has(`private`);
     if (query.has(`os`)) {
-        installDevOs(openComputer);
+        installDevOs(true);
     }
     mockWindows(`browser-1`);
     mockIPC((command, args) => (browserVerb(command, args) ?? osVerb(command, args))?.(), { shouldMockEvents: true });

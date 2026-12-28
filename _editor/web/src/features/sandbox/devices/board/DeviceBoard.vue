@@ -12,6 +12,7 @@ import PlacementOutline from "../../placement/PlacementOutline.vue";
 import type { BoardView } from "../../../../models/sandbox/devices/deviceLinks";
 import { fleetCounts, type MachineRow, type MachineStatus, machineVerdict, ownMachineFirst, rowMatches, showFilter } from "../../../../models/sandbox/devices/deviceRows";
 import { desktopApp } from "../../../../app/environments/desktop";
+import { onOsScreen } from "../../../../app/environments/osScreen";
 import { useT } from "@intentic/ui/i18n";
 
 // The paired machines, one tile per PC however many environments it has, in a grid that fills the width it is given: a
@@ -92,8 +93,8 @@ const shown = computed<readonly MachineRow[]>(() =>
 );
 const statusWord = computed(() => statusOptions.value.find((option) => option.value === status.value)?.label.toLowerCase() ?? ``);
 
-// Desktop app reads its own device without a capability.
-const inDesktopApp = desktopApp() !== undefined;
+// Desktop app reads its own device without a capability. Intentic OS has no tray to find it in, and lists them in System settings.
+const inDesktopApp = desktopApp() !== undefined && !onOsScreen();
 </script>
 
 <template>

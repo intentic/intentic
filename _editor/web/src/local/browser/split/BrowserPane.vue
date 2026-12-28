@@ -113,6 +113,7 @@ defineExpose({
                 @open="go"
                 @go="(path) => act({ do: `sandbox`, path })"
                 @pin="(sandbox, pinned) => act({ do: `pinSandbox`, sandbox, pinned })"
+                @passwords="host.openPasswords(`kept`)"
             />
             <ReadingView v-else-if="drawn === `reading`" :host="host" :tab="tab" @open-tab="(url) => act({ do: `open`, url })" />
             <!-- A sandbox on its way has the wallpaper it was chosen on, which its own page goes on with while it wakes. -->

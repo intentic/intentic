@@ -7,7 +7,7 @@ import { desktopApp, openDesktopLink } from "./desktop";
 /** Whether this page is on Intentic OS's screen: the app is the whole of it, and there is no other program to go to. */
 export const onOsScreen = (): boolean => desktopApp()?.osScreen === true;
 
-/** Whether this page draws the bar of that screen: Intentic Browser's strip there, over the browser and This computer. */
+/** Whether this page draws the bar of that screen: Intentic Browser's strip there. */
 export const drawsOsBar = (): boolean => desktopApp()?.osShell === true;
 
 /** Whether the app has System settings (its windows/system_settings.rs): this computer's own, in a window of the app's over

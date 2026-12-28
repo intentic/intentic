@@ -102,6 +102,11 @@ const go = (path: string): void => {
     emit(`go`, path);
 };
 
+const toPasswords = (): void => {
+    isOpen.value = false;
+    void host.openPasswords(`kept`);
+};
+
 /* WHAT THERE IS. */
 const { history, refresh } = useBrowsingHistory(ref(OWN_BROWSING_PROFILE));
 const iconOf = useSiteIcon();
@@ -380,6 +385,7 @@ defineExpose({
                         :downloads="roster?.downloads"
                         @go="go"
                         @open="(url) => choose(siteThing(url, url, undefined), false)"
+                        @passwords="toPasswords"
                     />
                     <!-- Where the sandboxes would be. -->
                     <div v-if="roster && boxes.length === 0" class="flex flex-col items-center gap-3 py-6">

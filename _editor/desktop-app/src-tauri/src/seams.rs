@@ -5,7 +5,7 @@
 //! Each question's default answer is an app without that layer, so the desktop app stands on its own.
 
 use crate::setup_link::bar::Item;
-use crate::setup_link::WindowVerb;
+use crate::setup_link::{SettingsSection, WindowVerb};
 use crate::windows::prefs::Values;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -166,6 +166,12 @@ pub trait Browser: Sync {
 
     /// In front, at `path` of the editor's, or as it was left.
     fn show(&self, _app: &AppHandle, _path: Option<&str>) {}
+    /// In front, on the sandbox this computer came with, or on a new tab for a person who has none here.
+    fn show_own_sandbox(&self, _app: &AppHandle) {}
+    /// The tab the main window stands in is on `page`, which is called `title` (windows.rs `own_tab_shows`).
+    fn own_tab_shows(&self, _app: &AppHandle, _page: &str, _title: &str) {}
+    /// That tab goes.
+    fn own_tab_done(&self, _app: &AppHandle) {}
     /// The page that draws that window's strip.
     #[cfg(target_os = "linux")]
     fn strip(&self, _app: &AppHandle) -> Option<Box<dyn Page>> {
@@ -231,8 +237,10 @@ pub trait Screen: Sync {
     }
     /// The browser's window `label`, the strip of a monitor of its, comes to the front with the keyboard.
     fn to_strip(&self, _app: &AppHandle, _label: &str) {}
-    /// This computer does.
-    fn to_this_computer(&self, _app: &AppHandle) {}
+    /// The main window does, in a tab.
+    fn to_own_window(&self, _app: &AppHandle) {}
+    /// Its settings open, at `section`.
+    fn settings(&self, _app: &AppHandle, _section: SettingsSection) {}
     /// Which strips there are, and which monitor each is on, changed.
     fn strips_changed(&self, _app: &AppHandle) {}
     /// The strip of the monitor that is under a pointer which strip `label`'s page has `at` this place of it, outside of it.

@@ -379,6 +379,25 @@ fn put_away_later(app: &AppHandle, report: ProcessReport) {
     });
 }
 
+/// A run a page was reporting has ended with the page gone: its tile ends as the run did, rather than turning for ever.
+pub fn end(app: &AppHandle, id: &str, failure: Option<&String>) {
+    if let Some(held) = get(app, id).filter(live) {
+        report(app, ended(held, failure));
+    }
+}
+
+/// `held` as it stands once it is over. Pure.
+fn ended(held: ProcessReport, failure: Option<&String>) -> ProcessReport {
+    ProcessReport {
+        state: if failure.is_none() { "done" } else { "failed" }.to_string(),
+        failure: failure.cloned(),
+        actions: vec!["dismiss".to_string()],
+        waiting_for: None,
+        needs: Vec::new(),
+        ..held
+    }
+}
+
 /// A run gone from the list (ended and seen, ended well a moment ago, or given up).
 pub fn clear(app: &AppHandle, id: &str) {
     let taken = app.state::<Processes>().0.lock().unwrap().take(id);
@@ -864,6 +883,29 @@ mod tests {
                 "{state}"
             );
         }
+    }
+
+    /// System settings closed over an update it started: the tile ends as the update did.
+    #[test]
+    fn a_run_whose_page_is_gone_ends_as_the_run_did() {
+        let held = ProcessReport {
+            step: Some("update".into()),
+            waiting_for: Some("consent".into()),
+            ..ProcessReport::of("recreate", "shop", "running")
+        };
+        let done = ended(held.clone(), None);
+        assert_eq!(
+            (done.state.as_str(), done.failure.as_deref()),
+            ("done", None)
+        );
+        assert_eq!(
+            (done.step.as_deref(), done.waiting_for),
+            (Some("update"), None)
+        );
+        let failed = ended(held, Some(&"no room".to_string()));
+        assert!(asks(&failed) && !live(&failed));
+        assert_eq!(failed.failure.as_deref(), Some("no room"));
+        assert_eq!(failed.actions, ["dismiss"]);
     }
 
     /// Nothing ever moves: a reader looking is told by the tile, one elsewhere on screen by the taskbar, one not on

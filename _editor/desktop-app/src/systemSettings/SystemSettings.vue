@@ -4,14 +4,15 @@ import { useT } from "@intentic/ui/i18n";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type Component, computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { initAnalytics } from "../analytics";
 import { clearForCardShadow } from "../cardShadow";
-import { desktopInfo } from "../desktop";
-import { onOsRun, OS_STATUS_EVENT, osStatusOf } from "../desktopOs";
+import { OS_STATUS_EVENT, osStatusOf } from "../desktopOs";
+import DrivesCard from "../device/intenticOs/drives/DrivesCard.vue";
 import { restError } from "../device/intenticOs/power";
 import { takeBarReading, undoDisplay } from "../device/intenticOs/settings";
-import { hearOsRun, osQuestion, osRun } from "../device/intenticOs/system";
+import { agreed, osQuestion, osRun } from "../device/intenticOs/system";
 import { followRoster } from "../device/roster";
+import { askWith } from "../device/sandboxes";
+import { useDevice } from "../device/useDevice";
 import { dragWindow } from "../dragWindow";
 import BluetoothPane from "./BluetoothPane.vue";
 import ClockPane from "./ClockPane.vue";
@@ -22,6 +23,7 @@ import LockPane from "./LockPane.vue";
 import NetworkPane from "./NetworkPane.vue";
 import PowerFoot from "./PowerFoot.vue";
 import PowerPane from "./PowerPane.vue";
+import SandboxesPane from "./SandboxesPane.vue";
 import SettingFailure from "./SettingFailure.vue";
 import SettingsIndex from "./SettingsIndex.vue";
 import SoundPane from "./SoundPane.vue";
@@ -44,8 +46,10 @@ const PANES: Readonly<Record<SettingsSection, Component>> = {
     power: PowerPane,
     clock: ClockPane,
     lock: LockPane,
+    sandboxes: SandboxesPane,
     windows: WindowsPane,
     games: GamesPane,
+    drives: DrivesCard,
     system: SystemPane,
 };
 
@@ -101,7 +105,6 @@ onMounted(() => {
     window.addEventListener(`focus`, focused);
     listening.push(
         onSectionAsked((next) => (picked.value = next)),
-        onOsRun(hearOsRun),
         // However it is closed, the bar's own way included: a screen left on trial by nobody goes back first.
         getCurrentWindow().onCloseRequested(() => undoDisplay()),
     );
@@ -109,7 +112,11 @@ onMounted(() => {
         void load();
     }
     void followRoster();
-    desktopInfo().then(initAnalytics, (error) => console.error(`[system settings] the app could not say what it is:`, error));
+    // The store of This device: its sandboxes, its engine and the drives, and every run on them as its lines come.
+    askWith(agreed);
+    useDevice()
+        .startDevice({ takesWork: false })
+        .catch((error: unknown) => console.error(`[system settings] this computer could not be read:`, error));
 });
 onUnmounted(() => {
     window.removeEventListener(`keydown`, onKeyDown, { capture: true });
@@ -155,14 +162,14 @@ onUnmounted(() => {
                 <PowerFoot v-if="narrow" />
             </section>
 
-            <!-- What a press asks before it takes this computer down or changes what its next boot runs (system.ts). -->
+            <!-- What a press asks before it takes this computer or a sandbox down, or changes what its next boot runs (system.ts). -->
             <ConfirmDialog
                 v-if="card"
                 :open="osQuestion !== undefined"
                 :header="osQuestion?.title ?? ``"
                 :description="osQuestion?.body"
                 :confirm-label="osQuestion?.ok ?? ``"
-                :destructive="false"
+                :destructive="osQuestion?.destructive === true"
                 :append-to="card"
                 @confirm="osQuestion?.answer(true)"
                 @cancel="osQuestion?.answer(false)"

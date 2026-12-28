@@ -20,11 +20,11 @@ For several PCs, a stick can carry a [key file](../../_hosts/os/README.md#a-stic
 
 ## Work on the PC
 
-The first sign-in creates this PC's sandbox. [Copy apps and tools](copy-sandbox.md) from another sandbox to equip it.
+The first sign-in creates this PC's sandbox, which **Super+0** opens. It sees Downloads until you invite somebody. [Copy apps and tools](copy-sandbox.md) from another. **System settings ▸ Sandboxes** manages all.
 
-It sees Downloads until you invite somebody else. **Send to…** copies a download elsewhere; removing that copy leaves the original on the PC.
+**Send to…** copies a download elsewhere; removing that copy leaves the original.
 
-Five minutes alone, a closed lid or a short power press locks the screen. Sandboxes work on. The first person sets a PIN that no agent can enter or change. **Sleep** in **System settings** stops everything until you or a planned task wakes the PC.
+Five idle minutes, a closed lid or a short power press locks the screen, not the sandboxes. The first person sets a PIN no agent can enter or change. **Sleep** in **System settings** stops everything until you or a planned task wakes the PC.
 
 ## Update without losing your work
 

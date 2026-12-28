@@ -1,4 +1,4 @@
-// The strip on Intentic OS, where it is the bar of the whole screen, with This computer and the private tabs a press away.
+// The strip on Intentic OS, where it is the bar of the whole screen, with the private tabs a press away.
 import "@intentic/testing/dom";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
@@ -70,29 +70,8 @@ const mount = async (now: LocalBrowserState = state, whose = roster) => {
     await installI18n(app);
     app.mount(place);
     await waitFor(() => expect(place.textContent).toContain(`News`));
-    return { acts, place, shown, computer: () => place.querySelector<HTMLElement>(`[data-place="this-computer"]`) };
+    return { acts, place, shown };
 };
-
-it(`is the bar of the screen over the browser, with This computer a press away`, async () => {
-    const { computer } = await mount();
-    expect(computer()).not.toBeNull();
-    expect(computer()?.getAttribute(`aria-current`)).toBeNull();
-});
-
-it(`is a window's own strip in any other window of the browser's there`, async () => {
-    const { computer } = await mount({ ...state, screen: false });
-    expect(computer()).toBeNull();
-});
-
-it(`lights This computer while its tab is in front, and goes back from it to the one that was`, async () => {
-    const { acts, shown, computer } = await mount({ ...state, tabs: [{ ...news, id: 2 }, news, { ...news, id: 5, title: `Docs` }] });
-    const own = { ...news, id: 8, url: `intentic-window:7`, title: `This computer`, program: `computer` as const };
-    shown.value = { ...shown.value, tabs: [...shown.value.tabs, own], active: 8 };
-    await nextTick();
-    expect(computer()?.getAttribute(`aria-current`)).toBe(`page`);
-    computer()?.click();
-    expect(acts).toEqual([{ do: `select`, id: 3 }]);
-});
 
 it(`has the private tabs a press away while there are any, and the way back in them`, async () => {
     const { acts, place, shown } = await mount();
@@ -126,10 +105,15 @@ describe(`the machine's end of the bar`, () => {
         return { place, sign, panel: () => document.querySelector<HTMLElement>(`[data-os-panel]`) };
     };
 
-    it(`has This computer first of its signs, after every tab`, async () => {
+    it(`stands after every tab, and in no other window of the browser's there`, async () => {
         const { place } = await running();
-        const marks = [...place.querySelectorAll<HTMLElement>(`[role="tab"], [data-place], [data-os-sign]`)];
-        expect(marks.map((mark) => mark.dataset[`place`] ?? mark.dataset[`osSign`] ?? `tab`)).toEqual([`tab`, `this-computer`, `network`, `sound`]);
+        const marks = [...place.querySelectorAll<HTMLElement>(`[role="tab"], [data-os-sign]`)];
+        expect(marks.map((mark) => mark.dataset[`osSign`] ?? `tab`)).toEqual([`tab`, `network`, `sound`]);
+        app?.unmount();
+        const other = await mount({ ...state, screen: false });
+        window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: { network: wifi, sound: null, power: null, updateStaged: false } }));
+        await nextTick();
+        expect(other.place.querySelector(`[data-os-sign]`)).toBeNull();
     });
 
     it(`opens a sign's panel over the page, one at a time, and puts it away at the same sign or its own word`, async () => {

@@ -4,6 +4,7 @@ import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { isApplePlatform } from "@intentic/ui/keys";
 import { desktopApp } from "../../app/environments/desktop";
+import { inIntenticBrowser } from "../../app/environments/presence/intenticBrowser";
 import { ACCOUNT, AGENTS, BROWSERS, CHAT, GO_TO, MESSAGES, SANDBOX, SIDE_PANEL, TERMINAL, WORKSPACE } from "./categories";
 import { type CommandRegistration, commands, registerCommand } from "./useCommands";
 import { inAppWindow } from "./windowKind";
@@ -141,7 +142,8 @@ export const BUILTIN_COMMANDS = {
         category: SANDBOX,
         icon: `desktop`,
         keybinding: `Alt+0`,
-        offered: () => desktopApp() !== undefined,
+        // Intentic Browser's window would be left for another by it.
+        offered: () => desktopApp() !== undefined && !inIntenticBrowser(),
     },
 
     // The side panel's tabs (SidePanel.vue).

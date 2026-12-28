@@ -51,8 +51,8 @@ interface DesktopWebview {
     /* THIS APP IS THE WHOLE SCREEN OF AN INTENTIC OS MACHINE (the app's os.rs `kiosk`): there is no other program to go to
      * from it, and its windows are neither minimised nor maximised. */
     osScreen?: boolean;
-    /* THIS PAGE DRAWS THE BAR OF THAT SCREEN, and the app hides sway's own while it is up: Intentic Browser's strip and This
-     * computer's (osScreen.ts `drawsOsBar`). */
+    /* THIS PAGE DRAWS THE BAR OF THAT SCREEN, and the app hides sway's own while it is up: Intentic Browser's strip
+     * (osScreen.ts `drawsOsBar`). */
     osShell?: boolean;
     /* THIS BUILD HAS SYSTEM SETTINGS (2026-12-22, `intentic://shell?open=settings[&at=sound]`, the app's
      * windows/system_settings.rs): this computer's network, sound, screens, lock, updates and power in a window of its own

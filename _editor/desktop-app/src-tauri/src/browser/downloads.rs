@@ -291,7 +291,7 @@ fn beside(folder: &Path) -> PathBuf {
 
 /// `name` in `folder`, or with a number before its extension while that is taken. Pure but for `taken`.
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
-fn free_name(folder: &Path, name: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
+pub fn free_name(folder: &Path, name: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
     // A name a site gave, never a path: `../../.bashrc` lands in Downloads as `.bashrc`.
     let name = Path::new(name.file_name().unwrap_or_else(|| "download".as_ref()));
     let stem = name

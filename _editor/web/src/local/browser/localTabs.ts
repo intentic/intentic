@@ -2,6 +2,7 @@ import type { BrowserClosedTab, BrowserPage } from "@intentic/sandbox-contract/s
 import type { LocalBrowserAct, LocalBrowserListed, LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
 import type { StripTab } from "../../features/browsers/stripTab";
 import { type IconName, iconForEntry } from "@intentic/ui";
+import { sectionIcon } from "@intentic/ui/icons";
 import { primaryHeld } from "@intentic/ui/keys";
 
 // This computer's tabs, as the app keeps them, said in the words the sandbox browser's own parts draw (its strip, its address
@@ -29,10 +30,10 @@ export const addressShown = (url: string): string => {
 export const fileIconOf = ({ url, title }: Pick<LocalBrowserTab, `url` | `title`>): IconName | undefined =>
     url.startsWith(`file:`) ? iconForEntry(title ?? ``, url.endsWith(`/`) ? `dir` : `file`) : undefined;
 
-const PROGRAM_ICONS: Readonly<Record<NonNullable<LocalBrowserTab[`program`]>, IconName>> = { app: `box`, computer: `desktop`, folder: `folder` };
-/** What fills a tab that has no page; undefined for one that has. */
-export const programIconOf = ({ program }: Pick<LocalBrowserTab, `program`>): IconName | undefined =>
-    program === undefined ? undefined : PROGRAM_ICONS[program];
+const PROGRAM_ICONS: Readonly<Record<NonNullable<LocalBrowserTab[`program`]>, IconName>> = { app: `box`, own: `box`, folder: `folder` };
+/** What fills a tab that has no page; undefined for one that has. A page of the app's own goes by its glyph on every rail. */
+export const programIconOf = ({ program, page = `` }: Pick<LocalBrowserTab, `program` | `page`>): IconName | undefined =>
+    program === undefined ? undefined : sectionIcon(program === `own` ? page : ``, PROGRAM_ICONS[program]);
 
 export interface TabWords {
     readonly newTab: string;
@@ -41,8 +42,6 @@ export interface TabWords {
     /** Where what a sandbox's tab shows is run: here, or there and its picture sent. */
     readonly runsHere: string;
     readonly streamed: string;
-    /** The computer's own screen, in the reader's language: the app knows it by one name. */
-    readonly thisComputer: string;
 }
 
 const placeOf = (box: LocalBrowserListed | undefined): StripTab[`place`] =>
@@ -54,8 +53,7 @@ const madeOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed |
     const program = programIconOf(tab);
     if (program !== undefined) {
         const note = tab.program === `app` ? [box?.name, words.runsHere].filter((word) => word !== undefined).join(` · `) : undefined;
-        const label = tab.program === `computer` ? words.thisComputer : (tab.title ?? box?.name ?? ``);
-        return { label, note, icon: program, place: placeOf(box) };
+        return { label: tab.title ?? box?.name ?? ``, note, icon: program, place: placeOf(box) };
     }
     if (tab.drawn !== undefined) {
         const icon = tab.loading ? `spinner` : `box`;

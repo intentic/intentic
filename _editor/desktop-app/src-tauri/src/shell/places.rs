@@ -1,7 +1,7 @@
 //! INTENTIC OS'S SCREEN, AS SWAY HAS IT. Each monitor shows one window of Intentic Browser, whose strip is the monitor's bar
 //! (browser/screen.rs) and which fills a workspace of its own, known by the title that window wears. Everything else that is
-//! open stands in a tab of a strip, put over the tab's room or out of sight (programs.rs): This computer, which is the app's
-//! own window (frame.rs), the windows of the sandboxes' programs, and the app's on a folder. Only its cards float over all of
+//! open stands in a tab of a strip, put over the tab's room or out of sight (programs.rs): the app's main window (frame.rs),
+//! on a page of its own, the windows of the sandboxes' programs, and the app's on a folder. Only its cards float over all of
 //! it: the system settings, a link's, a question of its own.
 //!
 //! One thread hears sway and what the browser asks, and says to sway what follows, one command after another.
@@ -22,10 +22,9 @@ use crate::browser::programs::{self as tabs, Window};
 use crate::browser::screen::{self, Monitor};
 use crate::browser::Program;
 use crate::seams::Standing;
-use crate::setup_link::ShellTarget;
+use crate::setup_link::{SettingsSection, ShellTarget};
 use crate::state::AppState;
 use crate::sway as ipc;
-use crate::windows::present::{Asked, Press};
 use crate::windows::{HOME, WORKSPACE};
 
 /// How long after windows were told their sizes those are looked at, the last first: sway says nothing of one that stays
@@ -58,8 +57,8 @@ struct Seen {
     strips: Vec<Strip>,
     /// The workspaces on the monitors.
     workspaces: HashSet<String>,
-    /// Where This computer's window is on one.
-    computer: Option<String>,
+    /// Where the app's main window is on one.
+    own: Option<String>,
 }
 
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
@@ -75,7 +74,7 @@ pub(super) fn shows(label: &str) -> bool {
         return true;
     };
     if label == HOME || label == WORKSPACE {
-        return seen.computer.is_some();
+        return seen.own.is_some();
     }
     let strip = seen.strips.iter().find(|strip| strip.label == label);
     strip.is_none_or(|strip| seen.workspaces.contains(&strip.workspace))
@@ -133,7 +132,7 @@ enum Say {
     },
     Strips,
     ToStrip(String),
-    ToComputer,
+    ToOwn,
     KeyboardTo(i64),
     Ends {
         window: i64,
@@ -166,9 +165,9 @@ pub(super) fn to_strip(label: &str) {
     say(Say::ToStrip(label.to_string()));
 }
 
-/// This computer's window has a tab, in front, from when it is up.
-pub(super) fn computer_shown() {
-    say(Say::ToComputer);
+/// The app's main window has a tab, in front, from when it is up.
+pub(super) fn own_shown() {
+    say(Say::ToOwn);
 }
 
 pub(super) fn keyboard_to(window: i64) {
@@ -187,7 +186,7 @@ fn sway(command: &str) -> bool {
     said.is_ok()
 }
 
-/// What sway is told before the first window is up. Each strip's window opens on its own workspace; This computer's, and
+/// What sway is told before the first window is up. Each strip's window opens on its own workspace; the main one, and
 /// every window of a sandbox's, known by who sway says drew it whatever it calls itself, where nobody sees it until it has a
 /// tab; the app's others float. The commands of a rule are in quotes: sway ends a rule at a bare comma, and does what follows
 /// at once. Pure.
@@ -201,13 +200,13 @@ fn rules(pid: u32) -> String {
     let class = crate::browser::engine::CLASS;
     // The browser's own come through a socket too, that of the container it is in.
     let engine = crate::browser::engine::container::ENGINE;
-    let computer = crate::frame::PLACE;
+    let own = crate::frame::OWN;
     let floats = "\"floating enable, sticky enable\"";
     strips
         .chain([
-            format!("assign [pid={pid} title=\"^{computer}$\"] workspace \"{APART}\""),
+            format!("assign [pid={pid} title=\"^{own}$\"] workspace \"{APART}\""),
             format!("assign [sandbox_engine=\"^(?!{engine}$).+\"] workspace \"{APART}\""),
-            format!("for_window [pid={pid} title=\"^(?!({browser}( [0-9])?|{computer})$)\"] {floats}"),
+            format!("for_window [pid={pid} title=\"^(?!({browser}( [0-9])?|{own})$)\"] {floats}"),
             // A sign-in of a page's, which stands over the tab of that.
             format!("for_window [app_id=\"^{class}$\" title=\"^(?!{browser}( [0-9])?$)\"] \"floating enable\""),
             format!("for_window [app_id=\"^xdg-desktop-portal\"] {floats}"),
@@ -218,30 +217,14 @@ fn rules(pid: u32) -> String {
         .join("; ")
 }
 
-/* THIS COMPUTER, and what else is asked for by name. */
-
-/// This computer: its first visit opens nothing there yet, each one after finds it as it was left, and asked for while it
-/// is on the screen it is its devices.
-fn to_computer(app: &AppHandle) {
-    static VISITED: AtomicBool = AtomicBool::new(false);
-    let app = app.clone();
-    let _ = app.clone().run_on_main_thread(move || {
-        let press = Press::by(Asked::Shell);
-        let there = shows(HOME) && crate::frame::shown() == Some(HOME);
-        if there {
-            crate::windows::show_device(&app, press);
-        } else if VISITED.swap(true, Ordering::SeqCst) {
-            crate::windows::show_home(&app, press);
-        } else {
-            let route = crate::windows::THIS_COMPUTER_DESKTOP_ROUTE;
-            crate::windows::show_home_route(&app, press, route);
-        }
-    });
-}
+/* WHAT IS ASKED FOR BY NAME. */
 
 pub(super) fn open(app: &AppHandle, target: ShellTarget) {
     match target {
-        ShellTarget::Device => to_computer(app),
+        // This PC, to a page that would manage it: what is on it is its sandboxes.
+        ShellTarget::Device => {
+            crate::windows::system_settings::requested(app, Some(SettingsSection::Sandboxes));
+        }
         ShellTarget::Settings { section } => {
             crate::windows::system_settings::requested(app, section)
         }
@@ -269,7 +252,7 @@ pub(super) fn bring_here(title: &'static str) -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Key {
-    /// Super+0 to 9: This computer, and the sandboxes as the strip counts them.
+    /// Super+0 to 9: the sandbox this computer came with, and the others as the strip counts them.
     Place(u8),
     /// Super+Tab: the tab that was in front before this one.
     Back,
@@ -319,7 +302,7 @@ fn attention_binding(event: &Value) -> bool {
 
 fn pressed(app: &AppHandle, key: Key) {
     match key {
-        Key::Place(0) => to_computer(app),
+        Key::Place(0) => screen::show_own(app),
         Key::Place(digit) => screen::show_nth(app, digit),
         Key::Back => screen::turn(app, None),
         Key::Along(step) => screen::turn(app, Some(step)),
@@ -507,9 +490,9 @@ struct Shell {
     /// The strips' windows that were brought in sight on their monitors.
     in_sight: HashSet<i64>,
     local: Value,
-    /// This computer was asked for, whose window may not be up yet.
-    wants_computer: bool,
-    computer: Option<i64>,
+    /// The app's main window was asked for, which may not be up yet.
+    wants_own: bool,
+    own: Option<i64>,
     /// The windows that have a tab, or had one that was closed.
     offered: HashSet<i64>,
     /// Asked to end by their tab, which stays until they do.
@@ -528,8 +511,8 @@ impl Shell {
             ruled: HashMap::new(),
             in_sight: HashSet::new(),
             local: Value::Null,
-            wants_computer: false,
-            computer: None,
+            wants_own: false,
+            own: None,
             offered: HashSet::new(),
             ending: HashSet::new(),
             passing: Vec::new(),
@@ -599,8 +582,8 @@ impl Shell {
                 self.settle();
                 self.go_to(&label);
             }
-            Say::ToComputer => {
-                self.wants_computer = true;
+            Say::ToOwn => {
+                self.wants_own = true;
                 self.look();
             }
             Say::KeyboardTo(window) => {
@@ -648,8 +631,8 @@ impl Shell {
                 };
                 self.offered.remove(&window);
                 let was_asked = self.ending.remove(&window);
-                if self.computer == Some(window) {
-                    self.computer = None;
+                if self.own == Some(window) {
+                    self.own = None;
                 }
                 let passes = !was_asked && self.programs.passes(window);
                 let passes = self.programs.get(window).filter(|_| passes).cloned();
@@ -790,14 +773,14 @@ impl Shell {
         }
     }
 
-    /// What is no sandbox's: This computer once it is asked for, a folder's window, and a sign-in a page opened.
+    /// What is no sandbox's: the main window once it is asked for, a folder's window, and a sign-in a page opened.
     fn own(&mut self, id: i64, window: &Value) -> Option<()> {
         let title = window["name"].as_str().unwrap_or_default();
         let in_tab = Kind::Tab { fixed: false };
         if window["pid"].as_u64() == Some(u64::from(std::process::id())) {
-            if title == crate::frame::PLACE {
-                self.computer = Some(id);
-                let wanted = std::mem::take(&mut self.wants_computer);
+            if title == crate::frame::OWN {
+                self.own = Some(id);
+                let wanted = std::mem::take(&mut self.wants_own);
                 if wanted && self.offered.contains(&id) {
                     tabs::select(&self.app, id);
                 }
@@ -829,11 +812,11 @@ impl Shell {
         let new = tabs.filter(|(window, _)| !self.offered.contains(window));
         let new: Vec<(i64, Known)> = new.map(|(window, known)| (window, known.clone())).collect();
         for (window, known) in new {
-            let is_computer = self.computer == Some(window);
+            let is_own = self.own == Some(window);
             let sandbox = known.slug.as_deref().and_then(|slug| self.platform(slug));
             let program = match &known.slug {
                 Some(_) => Program::App,
-                None if is_computer => Program::Computer,
+                None if is_own => Program::Own,
                 None => Program::Folder,
             };
             let asked = program != Program::App;
@@ -992,13 +975,13 @@ impl Shell {
             let now = Instant::now();
             self.looks = LOOKS.map(|after| now + after).to_vec();
         }
-        let computer = self.computer.and_then(|window| self.programs.seen(window));
-        let computer = computer.map(|(workspace, _)| workspace.clone());
+        let own = self.own.and_then(|window| self.programs.seen(window));
+        let own = own.map(|(workspace, _)| workspace.clone());
         let is_news = {
             let mut seen = seen();
             let seen = seen.get_or_insert_with(Seen::default);
             seen.strips.clone_from(&self.strips);
-            std::mem::replace(&mut seen.computer, computer.clone()) != computer
+            std::mem::replace(&mut seen.own, own.clone()) != own
         };
         if is_news {
             crate::shown::place_changed(&self.app);
@@ -1202,7 +1185,7 @@ mod tests {
         for rule in [
             "assign [title=\"^Intentic Browser$\"] workspace \"1:Intentic Browser\"",
             "assign [title=\"^Intentic Browser 9$\"] workspace \"9:Intentic Browser\"",
-            "assign [pid=12 title=\"^This computer$\"] workspace \"99:Out of sight\"",
+            "assign [pid=12 title=\"^Intentic page$\"] workspace \"99:Out of sight\"",
             "assign [sandbox_engine=\"^(?!dev.intentic.browser$).+\"] workspace \"99:Out of sight\"",
         ] {
             assert!(rules.contains(rule), "{rule}");

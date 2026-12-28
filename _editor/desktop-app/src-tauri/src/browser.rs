@@ -1630,7 +1630,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             // A program's window is asked to go, and its tab goes with it: it may have something to ask first.
             Act::Close { id }
                 if host.tabs.get(id).is_some_and(|tab| {
-                    let is_programs = |program| program != Program::Computer;
+                    let is_programs = |program| program != Program::Own;
                     tab.window.is_some() && tab.program.is_some_and(is_programs)
                 }) =>
             {

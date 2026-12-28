@@ -442,8 +442,10 @@
                 "power": "Énergie",
                 "clock": "Date et heure",
                 "lock": "Verrouillage de l’écran",
+                "sandboxes": "Sandboxes",
                 "windows": "Fenêtres des sandboxes",
                 "games": "Jeux",
+                "drives": "Clés et cartes",
                 "system": "Système"
             },
             "now": {
@@ -466,8 +468,16 @@
                     "off": "Priorité désactivée",
                     "fullscreen": "Priorité au plein écran",
                     "front": "Priorité à la fenêtre active"
-                }
-            }
+                },
+                "running": "En marche : {count}",
+                "engineDown": "À l’arrêt"
+            },
+            "sandboxes": {
+                "add": "Ajouter un sandbox",
+                "repair": "Dépannage",
+                "agent": "Agent machine"
+            },
+            "terminal": "Terminal sur ce PC"
         },
         "edition": {
             "desktop": "Édition bureau",
@@ -606,7 +616,6 @@
             "off": "Désactivée",
             "didntChange": "Rien n’a changé"
         },
-        "thisComputer": "Cet ordinateur",
         "network": {
             "title": "Réseau",
             "wifiTo": "Connecté à {name}",
@@ -843,7 +852,6 @@
             "didntChange": "Le fuseau horaire n’a pas changé"
         },
         "drives": {
-            "title": "Clés USB et cartes mémoire",
             "nothing": "Rien de branché",
             "count": "{count} support branché | {count} supports branchés",
             "none": "Branchez une clé USB ou une carte mémoire pour voir son contenu ou le copier dans un sandbox.",

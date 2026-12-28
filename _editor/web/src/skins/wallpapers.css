@@ -178,9 +178,8 @@
     }
 }
 
-/* THE PICTURE ALONE, where nothing is opened yet: a new tab of Intentic Browser (local/browser/LocalBrowser.vue) and, on
-   Intentic OS, This computer beside its rail (shell/os/ComputerDesktop.vue). A page with content keeps its own canvas: the
-   picture is no backdrop to read through. */
+/* THE PICTURE ALONE, where nothing is opened yet: a new tab of Intentic Browser (local/browser/LocalBrowser.vue). A page
+   with content keeps its own canvas: the picture is no backdrop to read through. */
 html[data-wallpaper] {
     --os-desktop-veil: rgb(252 247 238 / 0.06);
 }

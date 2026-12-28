@@ -734,7 +734,7 @@ impl Rail {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShellTarget {
-    /// This computer.
+    /// This computer; on Intentic OS, which has none to go into, its sandboxes in the system settings.
     Device,
     /// The system settings, over whatever is on screen, at a section when `at` names it (`open=settings&at=sound`,
     /// windows/system_settings.rs). A page from before them asks for This device's card instead (`open=device&card=sound`),
@@ -766,6 +766,10 @@ pub enum SettingsSection {
     Games,
     /// The screen lock and its PIN.
     Lock,
+    /// The sandboxes on this PC, and the engine and the agent they need.
+    Sandboxes,
+    /// What is plugged in.
+    Drives,
     /// Which sandboxes may open windows on this screen, and how.
     Windows,
     /// The version, its updates, and Restart and Shut down.
@@ -773,7 +777,7 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    const ALL: [SettingsSection; 11] = [
+    const ALL: [SettingsSection; 13] = [
         SettingsSection::Network,
         SettingsSection::Bluetooth,
         SettingsSection::Sound,
@@ -783,6 +787,8 @@ impl SettingsSection {
         SettingsSection::Clock,
         SettingsSection::Games,
         SettingsSection::Lock,
+        SettingsSection::Sandboxes,
+        SettingsSection::Drives,
         SettingsSection::Windows,
         SettingsSection::System,
     ];
@@ -810,6 +816,8 @@ impl SettingsSection {
             SettingsSection::Clock => "clock",
             SettingsSection::Games => "games",
             SettingsSection::Lock => "lock",
+            SettingsSection::Sandboxes => "sandboxes",
+            SettingsSection::Drives => "drives",
             SettingsSection::Windows => "windows",
             SettingsSection::System => "system",
         }
@@ -1642,10 +1650,10 @@ mod tests {
         );
     }
 
-    /// This computer's own window draws the system bar on Intentic OS, so its presses are heard from it: they only move
-    /// the screen. A folder's window draws no such bar, and is still heard on nothing but its own bar and folder.
+    /// The main window stands on Intentic OS's screen and is heard on it, which only moves that. A folder's window is still
+    /// heard on nothing but its own bar and folder.
     #[test]
-    fn this_computers_window_presses_the_system_bar() {
+    fn the_main_window_moves_the_systems_screen() {
         let home = Source::Files {
             window: crate::windows::HOME,
         };
@@ -1674,7 +1682,7 @@ mod tests {
                 "{link}"
             );
         }
-        // Still nothing but the shell's own: a setup or a sign-in is not heard from it for being This computer.
+        // Still nothing but the shell's own: a setup or a sign-in is not heard from it for being the main one.
         assert_eq!(parse_link("intentic://signin", home), None);
     }
 

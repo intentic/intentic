@@ -21,9 +21,9 @@ pub(super) const BROWSER_ARGS: &str = concat!(
 pub(crate) enum PageIn {
     /// The workspace, a face of the app's own window.
     Frame { machine_face: bool },
-    /// A window of its own: a floating panel, or a folder's.
+    /// A window of its own: a floating panel, or a folder's; and This computer, a tab on Intentic OS as any other.
     Window,
-    /// The strip of Intentic Browser's window, and This computer, which draws one too on Intentic OS (browser/screen.rs).
+    /// The strip of Intentic Browser's window, which is the bar of Intentic OS's screen (browser/screen.rs).
     Strip,
     /// Intentic Browser's window, under its strip (browser/editor.rs).
     Browser,
@@ -32,7 +32,7 @@ pub(crate) enum PageIn {
 impl PageIn {
     /// Where the app's own page `label` stands, one that is no tab's.
     pub(crate) fn of(label: &str) -> Self {
-        if label == super::HOME || crate::labels::is_browser_window(label) {
+        if crate::labels::is_browser_window(label) {
             PageIn::Strip
         } else {
             PageIn::Window
@@ -285,7 +285,7 @@ mod tests {
             let script = workspace_init_script("install-1", None, at);
             assert!(script.contains(&told), "{at:?}");
         }
-        assert_eq!(PageIn::of(super::super::HOME), PageIn::Strip);
+        assert_eq!(PageIn::of(super::super::HOME), PageIn::Window);
         assert_eq!(PageIn::of("browser-1"), PageIn::Strip);
         assert_eq!(PageIn::of("files-1"), PageIn::Window);
     }

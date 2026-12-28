@@ -119,6 +119,10 @@ export type UpdateStage =
     | { kind: `installed` };
 
 export const desktopInfo = (): Promise<DesktopInfo> => invoke(`desktop_info`);
+
+/** What the main window shows, for the tab it stands in on Intentic OS's screen, and that it shows nothing more (windows.rs). */
+export const ownTabShows = (page: string, title: string): Promise<void> => invoke(`own_tab_shows`, { page, title });
+export const ownTabDone = (): Promise<void> => invoke(`own_tab_done`);
 // Whether a Docker daemon answers right now; false covers both not-installed and not-started, which the scripts
 // tell apart on their own. `docker info` on a stopped daemon can take tens of seconds, so this is its own call.
 export const dockerReady = (): Promise<boolean> => invoke(`docker_ready`);

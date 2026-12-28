@@ -1,5 +1,5 @@
 <!-- THIS PC, on a new tab of Intentic OS: the apps in the sandbox it came with, and beside them what a desktop always has, its
-     files, what was downloaded, the way to more apps and its settings. So there is something to do from the first minute,
+     files, what was downloaded, the way to more apps, its passwords and its settings. So there is something to do from the first minute,
      while that sandbox is still being made and for a person who has none here. Under them how far the making is, or why it
      stopped, and until there is an app, the way to have those of the sandbox the person uses. -->
 <script setup lang="ts">
@@ -26,12 +26,12 @@ const { box, band, like, others, downloads } = defineProps<{
     /** The address of this PC's Downloads. */
     downloads: string | undefined;
 }>();
-const emit = defineEmits<{ go: [path: string]; open: [url: string, newTab: boolean] }>();
+const emit = defineEmits<{ go: [path: string]; open: [url: string, newTab: boolean]; passwords: [] }>();
 
 const t = useT();
 const there = computed(() => (box?.making === undefined ? box : undefined));
 const width = computed(() => {
-    const places = [there.value, there.value, downloads, hasSystemSettings()].filter(Boolean);
+    const places = [there.value, there.value, downloads, hasSystemSettings(), true].filter(Boolean);
     return plateRowsWidth((there.value === undefined ? 0 : (band?.apps.length ?? 0)) + places.length);
 });
 </script>
@@ -58,6 +58,7 @@ const width = computed(() => {
                 @open="(newTab) => emit(`open`, downloads ?? ``, newTab)"
             />
             <PlaceOnTab v-if="there" icon="box-plus" :name="t(`run.apps.getApps`)" @open="emit(`go`, getAppsPath(there.id))" />
+            <PlaceOnTab icon="key" :name="t(`local.browser.passwords`)" @open="emit(`passwords`)" />
             <PlaceOnTab v-if="hasSystemSettings()" icon="cog" :name="t(`shared.settings`)" @open="openSystemSettings()" />
         </div>
         <Button

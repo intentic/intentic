@@ -442,8 +442,10 @@
                 "power": "Zasilanie",
                 "clock": "Data i godzina",
                 "lock": "Blokada ekranu",
+                "sandboxes": "Sandboxy",
                 "windows": "Okna sandboxów",
                 "games": "Gry",
+                "drives": "Dyski",
                 "system": "System"
             },
             "now": {
@@ -466,8 +468,16 @@
                     "off": "Priorytet wyłączony",
                     "fullscreen": "Pierwszeństwo pełnego ekranu",
                     "front": "Pierwszeństwo okna na wierzchu"
-                }
-            }
+                },
+                "running": "Działa: {count}",
+                "engineDown": "Nie działa"
+            },
+            "sandboxes": {
+                "add": "Dodaj sandbox",
+                "repair": "Naprawa",
+                "agent": "Agent maszyny"
+            },
+            "terminal": "Terminal na tym komputerze"
         },
         "edition": {
             "desktop": "Wydanie desktopowe",
@@ -606,7 +616,6 @@
             "off": "Wyłączone",
             "didntChange": "Nic się nie zmieniło"
         },
-        "thisComputer": "Ten komputer",
         "network": {
             "title": "Sieć",
             "wifiTo": "Połączono z {name}",
@@ -843,7 +852,6 @@
             "didntChange": "Strefa czasowa nie została zmieniona"
         },
         "drives": {
-            "title": "Dyski USB i karty pamięci",
             "nothing": "Nic nie jest podłączone",
             "count": "{count} podłączony nośnik | {count} podłączone nośniki | {count} podłączonych nośników",
             "none": "Podłącz dysk USB lub kartę pamięci, aby zobaczyć, co na nim jest, albo skopiować to do sandboxa.",

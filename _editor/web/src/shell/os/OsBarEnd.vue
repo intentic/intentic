@@ -1,5 +1,5 @@
-<!-- THE SYSTEM'S END OF THE BAR of Intentic OS's screen (local/browser/strip/systemEnd.ts): This computer (ThisComputer.vue)
-     with the signs of the system (OsSigns.vue), and its clock with what waits in every sandbox (OsInbox.vue). -->
+<!-- THE SYSTEM'S END OF THE BAR of Intentic OS's screen (local/browser/strip/systemEnd.ts): the signs of the system
+     (OsSigns.vue), and its clock with what waits in every sandbox (OsInbox.vue). -->
 <script setup lang="ts">
 import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import { type Component, computed } from "vue";
@@ -7,16 +7,13 @@ import type { LocalBrowserRoster } from "../../app/environments/localHost";
 import OsInbox, { type InboxPlace } from "./OsInbox.vue";
 import OsSigns from "./OsSigns.vue";
 import { useMinuteClock } from "./osStatus";
-import ThisComputer from "./ThisComputer.vue";
 
-const { roster, computer, panel } = defineProps<{
+const { roster, panel } = defineProps<{
     roster: LocalBrowserRoster | undefined;
-    /** This computer is what is in front. */
-    computer: boolean;
     /** What opens under one of the signs. */
     panel: Component | undefined;
 }>();
-const emit = defineEmits<{ go: [path: string]; leaveComputer: [] }>();
+const emit = defineEmits<{ go: [path: string] }>();
 
 const now = useMinuteClock();
 const toAgents = (id: string): void => emit(`go`, insidePath(id, page.agents()));
@@ -32,9 +29,6 @@ const places = computed<readonly InboxPlace[]>(() =>
 </script>
 
 <template>
-    <div class="flex items-center">
-        <ThisComputer :front="computer" @leave="emit(`leaveComputer`)" />
-        <OsSigns :panel="panel" />
-    </div>
+    <OsSigns :panel="panel" />
     <OsInbox :places="places" :now="now" @press="toAgents" />
 </template>

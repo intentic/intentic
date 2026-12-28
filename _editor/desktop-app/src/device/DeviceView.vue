@@ -3,14 +3,11 @@ import {
     agentLines,
     Button,
     DeviceAgentNotes,
-    DeviceDetail,
     DeviceEnvironmentRow,
     DeviceRunLog,
     Notice,
     Page,
     Section,
-    SandboxResourcesDialog,
-    SandboxVerbs,
     type Tip,
     ui,
     vAction,
@@ -19,7 +16,6 @@ import { useT } from "@intentic/ui/i18n";
 import { usePoll } from "@intentic/ui/async";
 import { computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
-import DockerCard from "../components/DockerCard.vue";
 import EngineCard from "../components/EngineCard.vue";
 import FixProgress from "../components/FixProgress.vue";
 import Requirements from "../components/Requirements.vue";
@@ -28,19 +24,18 @@ import { localPath } from "@intentic/sandbox-contract/app-routes";
 import { intoWorkspace } from "../account";
 import { openUrl, signIn } from "../desktop";
 import { folderSetups } from "./folderSetups";
-import DrivesCard from "./intenticOs/drives/DrivesCard.vue";
-import { drives, loadDrives } from "./intenticOs/drives/drives";
-import SystemRow from "./intenticOs/SystemRow.vue";
 import { followOnScreen, onScreen } from "../onScreen";
 import PcSetupCard from "./pcSetup/PcSetupCard.vue";
 import AppBuild from "./AppBuild.vue";
+import EngineTrouble from "./EngineTrouble.vue";
+import SandboxRows from "./SandboxRows.vue";
 import PasswordsOffer from "../passwords/PasswordsOffer.vue";
 import { pcCardShown, pcCarriesMove } from "./pcSetup/livePcCard";
 import { followRoster, signedIn as rosterSignedIn } from "./roster";
-import { DEVICES_PATH, DOCKER_DOCS, REFRESH_EVERY_MS, useDevice } from "./useDevice";
-import { engineBackgroundShown, engineDownSentence, engineEventful, engineQuiet, showMoveLog } from "./engine/engine";
+import { DEVICES_PATH, REFRESH_EVERY_MS, useDevice } from "./useDevice";
+import { engineEventful, engineQuiet, showMoveLog } from "./engine/engine";
 import BackgroundSection from "./engine/BackgroundSection.vue";
-import { agentSettled, openable, openSandbox, useMastheadMenu, workedOnIds } from "./face";
+import { agentSettled, useMastheadMenu } from "./face";
 
 // DEVICES, IN A LOCAL WINDOW: the page the app adds to a local window's rail (host.ts), where the launcher window's card used to be. It is the
 // workspace's Devices view opened on one machine, the one this window runs on: the same masthead (the kit's DeviceEnvironmentRow: the computer's
@@ -61,14 +56,8 @@ const {
     read,
     dockerReady,
     engineListening,
-    dockerStarting,
-    dockerReport,
-    dockerStartedAt,
     dockerCardShown,
-    startDocker,
-    openDocker,
     engineState,
-    onOurEngine,
     engineMoving,
     engineMoveEnd,
     engineMoveError,
@@ -82,13 +71,8 @@ const {
     removeEngineCopies,
     dismissEngineMove,
     engineOfferShown,
-    engine,
-    osState,
-    loadOs,
-    followOs,
     sandboxes,
     listError,
-    status,
     reportError,
     agentPanel,
     machineName,
@@ -99,19 +83,9 @@ const {
     agentRestartError,
     agentRestartOutcome,
     restartAgent,
-    sandboxRows,
     groups,
     agentsElsewhere,
     busy,
-    act,
-    busyVerb,
-    logOpen,
-    paneLines,
-    rowFailure,
-    resizing,
-    applyResources,
-    saveResources,
-    cancelResources,
     update,
     updateError,
     applyUpdate,
@@ -195,9 +169,6 @@ const mastheadErrands = computed(
 
 const mastheadMenu = useMastheadMenu(restartAgent);
 
-// The rows a verb, or the setup card above, is working on: their status glyphs spin (face.ts `workedOnIds`).
-const busyIds = computed(() => workedOnIds(groups.value, busy.value?.slug, activeRun.value === `setup` ? pending.value : undefined));
-
 /* The way back says where it goes, and that leaving this page does not stop a live setup. */
 const backTip = computed((): Tip => ({ title: t(`desktop.app.openWorkspace`), note: running.value ? t(`desktop.app.installKeepsRunning`) : `` }));
 
@@ -213,16 +184,12 @@ const reading = usePoll({
     check: async () => {
         await refresh();
         followEngine();
-        followOs();
     },
 });
 onMounted(() => {
     void followRoster();
     // The engine on opening, not on the timer: `ic engine status` asks WSL and docker, and changes only by a move.
     void loadEngine();
-    // This system on opening, and on the timer only now and then (system.ts `followOs`).
-    void loadOs();
-    void loadDrives();
     reading.start();
 });
 </script>
@@ -479,14 +446,6 @@ onMounted(() => {
                 </div>
             </section>
 
-            <!-- THIS COMPUTER, on Intentic OS: its system and the way to System settings, then the drives plugged into it. -->
-            <Section v-if="osState" :label="t(`desktop.os.thisComputer`)" :heading="2">
-                <div class="flex flex-col gap-3">
-                    <SystemRow />
-                    <DrivesCard v-if="drives" />
-                </div>
-            </Section>
-
             <!-- A PC WAITING FOR WINDOWS TO END THE SESSION, with the setup card put away: Docker cannot run until then, and
                  a "Docker wouldn't start" card here sent a reader pressing its "Check again" instead of restarting. -->
             <Notice v-if="!setupMode && sessionEndAwaited" tone="warning" icon="refresh" class="items-center">
@@ -508,39 +467,10 @@ onMounted(() => {
                     <span>{{ t(`desktop.requirements.runOnMachineWe`) }}</span>
                 </button>
             </Notice>
-            <!-- THE ENGINE, while the app is starting it and after a start that did not work out. It leads the sandboxes
-                 because a list drawn above a dead Docker is a list of things that are not there. A setup on screen owns
-                 the engine (`ic docker prepare` starts it as one of its steps), so the card stands down beside one. -->
+            <!-- THE ENGINE, where it is down (EngineTrouble.vue). A setup on screen owns it (`ic docker prepare` starts it as one
+                 of its steps), so this stands down beside one. -->
             <template v-else-if="dockerMatters && !setupMode">
-                <DockerCard
-                    v-if="dockerCardShown"
-                    :starting="dockerStarting"
-                    :started-at="dockerStartedAt"
-                    :limit-seconds="info?.engineLimitSeconds"
-                    :report="dockerReport"
-                    :os="info?.os"
-                    :ours="onOurEngine"
-                    @start="startDocker(`card`)"
-                    @open="openDocker"
-                    @install="openUrl(DOCKER_DOCS)"
-                />
-                <!-- Docker answered and refused, or never answered: its own words, and the press that asks again. -->
-                <Notice v-else-if="listError" tone="warning" class="items-start text-2xs">
-                    <span class="block font-medium">{{ t(`desktop.app.dockerDidntAnswer`) }}</span>
-                    <span class="mt-0.5 block font-mono break-words text-subtle">{{ listError }}</span>
-                    <Button class="mt-2" size="small" tier="accent" :label="t(`desktop.docker.checkAgain`)" :disabled="running" @click="refresh" />
-                </Notice>
-                <!-- Docker is down and nothing here started it on its own: the start is offered rather than taken (Runs in the background's, above). -->
-                <Notice v-else-if="engineListening === false && !engineBackgroundShown" tone="warning" icon="box" class="items-center">
-                    <span class="min-w-0 flex-1">{{ engineDownSentence }}</span>
-                    <Button
-                        class="ml-2 shrink-0"
-                        size="small"
-                        tier="accent"
-                        :label="onOurEngine ? t(`desktop.app.startEngine`) : t(`desktop.app.startDocker`)"
-                        @click="startDocker(`notice`)"
-                    />
-                </Notice>
+                <EngineTrouble />
                 <!-- WHICH ENGINE THE SANDBOXES RUN ON: Docker Desktop or Intentic's own, and the move to the other, ahead of
                      the sandboxes it would move. Quiet unless the move is worth making, runs, or has just ended. -->
                 <EngineCard
@@ -563,36 +493,8 @@ onMounted(() => {
                 />
             </template>
 
-            <!-- THE SANDBOXES, as the workspace's page lists them: one card per sandbox with its folder, ports, image and
-                 version, and one quiet ⋯ holding its verbs, done here through this computer's own ic. -->
             <Section v-if="groups.length > 0" :label="t(`ui.devicePage.sandboxes`)">
-                <DeviceDetail :pairings="status?.sync.pairings" :ports="status?.sync.ports" :sandboxes="sandboxRows" :busy="busyIds">
-                    <!-- No `busy`: the row's status glyph already spins (DeviceDetail `busy`). -->
-                    <template #actions="{ group }">
-                        <Button v-if="openable(group)" size="small" tier="boring" :label="t(`desktop.device.open`)" @click="void openSandbox(group)" />
-                        <SandboxVerbs
-                            v-if="group.sandbox"
-                            :compact="group.sandbox.running"
-                            :running="group.sandbox.running"
-                            :disabled="running || busy !== undefined"
-                            :logs-open="logOpen(group)"
-                            @act="(verb) => act(group, verb)"
-                        />
-                    </template>
-                    <!-- The machine's own output, while a row works and for as long as its log tail stays open. -->
-                    <template #footer="{ group }">
-                        <DeviceRunLog
-                            v-if="busyVerb(group) || logOpen(group)"
-                            :lines="paneLines(group)"
-                            :running="busyVerb(group) !== undefined"
-                            :empty="t(`desktop.app.startingOnDevice`)"
-                            :note="t(`desktop.app.runningOnDeviceKeeps`)"
-                        />
-                        <Notice v-if="rowFailure && rowFailure.slug === group.sandbox?.slug" tone="danger" class="text-2xs">
-                            {{ rowFailure.message }}
-                        </Notice>
-                    </template>
-                </DeviceDetail>
+                <SandboxRows />
             </Section>
 
             <!-- NO SANDBOX HERE YET: what one is for, where it can run, and the one step to it. Never while a setup or a sync is on the page, which
@@ -626,17 +528,5 @@ onMounted(() => {
             <PasswordsOffer />
             <AppBuild />
         </div>
-
-        <!-- The sandbox's shape as ic reports it (running and saved for the next restart) and this engine's size for the form's rails. -->
-        <SandboxResourcesDialog
-            :open="resizing !== undefined"
-            :name="resizing?.title ?? ``"
-            :current="resizing?.sandbox?.resources"
-            :engine="engine"
-            can-save
-            @cancel="cancelResources"
-            @apply="applyResources"
-            @save="saveResources"
-        />
     </Page>
 </template>

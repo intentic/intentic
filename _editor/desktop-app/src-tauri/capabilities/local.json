@@ -125,6 +125,8 @@
         "allow-local-roster",
         "allow-local-presence",
         "allow-local-title",
+        "allow-own-tab-shows",
+        "allow-own-tab-done",
         "allow-account-relay",
         "allow-project-preview",
         "allow-project-create",

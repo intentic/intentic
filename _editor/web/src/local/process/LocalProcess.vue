@@ -38,6 +38,10 @@ const answer = (act: ProcessAction, need?: string, on?: ProcessReport): void => 
     if (act === `open` && current.sandboxId !== undefined) {
         processes.act(current, `dismiss`);
         void host.openWorkspace(`/?sandbox=${encodeURIComponent(current.sandboxId)}`);
+        // On Intentic OS the sandbox is a tab beside this one, which has nothing more to say.
+        if (host.tab !== undefined) {
+            void router.replace(localPath(`files`));
+        }
         return;
     }
     processes.act(current, act, need);

@@ -39,8 +39,8 @@ pub enum Side {
 pub enum Program {
     /// Of an app that runs on this computer, in a sandbox.
     App,
-    /// This computer, the app's own.
-    Computer,
+    /// The app's main window, on a page of its own: Passwords, say, or Repair.
+    Own,
     /// The app's, on a folder.
     Folder,
 }
@@ -141,6 +141,9 @@ pub struct Tab {
     /// itself.
     #[serde(skip)]
     pub app: Option<String>,
+    /// Which of the app's own pages that window is on, by the word of its route, where it is the main one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
     /// A window of its app is on its way, and stands in it once it is there (programs.rs).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub awaits: bool,

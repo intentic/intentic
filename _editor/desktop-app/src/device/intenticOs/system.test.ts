@@ -98,27 +98,6 @@ it(`reads what this system is, nothing on a computer that is not Intentic OS, an
     expect(system.osState.value).toBeUndefined();
 });
 
-it(`reads again on the page's timer only once the status is old, or while the boot's health is still to be judged`, async () => {
-    const system = await load();
-    // Nothing to follow on a computer that is not Intentic OS.
-    status = null;
-    await system.loadOs();
-    system.followOs(Date.now() + system.OS_REREAD_MS);
-    expect(asked(`os_status`)).toHaveLength(1);
-
-    status = BOOTED;
-    await system.loadOs();
-    system.followOs();
-    expect(asked(`os_status`)).toHaveLength(2);
-    system.followOs(Date.now() + system.OS_REREAD_MS);
-    await waitFor(() => expect(asked(`os_status`)).toHaveLength(3));
-
-    status = { ...BOOTED, health: { verdict: `unknown`, failed: [] } };
-    await system.loadOs();
-    system.followOs();
-    await waitFor(() => expect(asked(`os_status`)).toHaveLength(5));
-});
-
 it(`restarts into a staged update only at the reader's yes, saying every sandbox restarts and its turns resume`, async () => {
     const system = await loadAnswered();
     status = STAGED;

@@ -3,6 +3,7 @@ import vue from "@vitejs/plugin-vue";
 import { defaultClientConditions, defineConfig } from "vite";
 import { appearance } from "../web/vite.appearance.ts";
 import { fileSelectors } from "../web/vite.selectors.ts";
+import { LOCAL_ALIASES } from "./vite.local.config.ts";
 
 // The launcher window's UI. Dev server port is pinned for tauri.conf.json's devUrl; the production
 // build is plain static files bundled into the app (frontendDist: ../dist).
@@ -16,6 +17,8 @@ export default defineConfig({
     resolve: {
         // Workspace libraries from source, as the editor's build reads them (../web/vite.shared.ts says why).
         conditions: [`@intentic/src`, ...defaultClientConditions],
+        // System settings keeps this PC's sandboxes with the modules of the local face's Devices (src/device).
+        alias: LOCAL_ALIASES,
     },
     clearScreen: false,
     server: {

@@ -12,6 +12,10 @@
 //! (local.rs `folder_of`): it starts there, and only a window on that folder lists, opens or ends it. A folder inside a
 //! WSL distro opens that distro's own shell. A document opened alone has no folder, so no terminals.
 //!
+//! ON INTENTIC OS (2026-12-28) no window shows a folder of the PC's, and work is in its sandboxes. A terminal on the PC itself
+//! starts in the person's home, once they turned it on in System settings ▸ System ([`own_terminal_set`]): until then there
+//! is none, whatever a page asks.
+//!
 //! HOW LONG THEY LIVE. Past the page and past the window, as a sandbox's do, until their program exits, their tab is
 //! closed, or the app quits, which ends every program they started ([`before_exit`]) and asks first while one is running
 //! something (windows/quit_card.rs).
@@ -183,7 +187,20 @@ fn variables() -> Vec<Value> {
 const NO_FOLDER: &str =
     "This window shows a document, which has no terminals. Open its folder first.";
 
+const OFF: &str = "The terminal on this PC is off. It is turned on in System settings ▸ System.";
+
+/// Where a terminal on the PC itself starts, on Intentic OS.
+fn own_home() -> Result<String, String> {
+    crate::repair::user_home()
+        .map(|home| home.to_string_lossy().into_owned())
+        .ok_or_else(|| "This PC names no home folder to start a terminal in.".to_string())
+}
+
 fn folder(app: &AppHandle, page: &Webview) -> Result<String, String> {
+    if crate::machine::kiosk() {
+        let is_on = app.state::<crate::state::AppState>().own_terminal();
+        return is_on.then(own_home).unwrap_or_else(|| Err(OFF.into()));
+    }
     crate::local::folder_of(app, page.label())
         .map(|folder| folder.to_string_lossy().into_owned())
         .ok_or_else(|| NO_FOLDER.to_string())
@@ -268,6 +285,32 @@ pub fn terminal_close(app: AppHandle, webview: Webview, state: State<'_, Termina
     }
 }
 
+/// Whether the terminal on this PC itself is on, for System settings.
+#[tauri::command]
+pub fn own_terminal(app: AppHandle) -> bool {
+    app.state::<crate::state::AppState>().own_terminal()
+}
+
+/// Turns it on or off. Off, those that are open end, with everything they started.
+#[tauri::command]
+pub fn own_terminal_set(app: AppHandle, state: State<'_, Terminals>, on: bool) {
+    app.state::<crate::state::AppState>()
+        .remember_own_terminal(on);
+    let (Some(shells), Ok(home)) = (state.opened().filter(|_| !on), own_home()) else {
+        return;
+    };
+    for name in names(&shells.list(&home)) {
+        shells.end(&json!({ "folder": home, "name": name }).to_string());
+    }
+}
+
+/// The names in what the library lists. Pure.
+fn names(listed: &[u8]) -> Vec<String> {
+    let listed: Vec<Value> = serde_json::from_slice(listed).unwrap_or_default();
+    let name = |each: &Value| each["name"].as_str().map(str::to_string);
+    listed.iter().filter_map(name).collect()
+}
+
 /// How many terminals are running something, which a quit would end: none at their prompts.
 pub fn running(app: &AppHandle) -> usize {
     app.state::<Terminals>()
@@ -285,6 +328,13 @@ pub fn before_exit(app: &AppHandle) {
 #[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_terminals_that_are_open_are_named_by_the_library() {
+        let listed = br#"[{"name":"1","running":false},{"name":"build","running":true}]"#;
+        assert_eq!(names(listed), ["1", "build"]);
+        assert!(names(b"[]").is_empty());
+    }
 
     #[test]
     fn a_shell_started_from_an_appimage_reads_none_of_the_images_files() {

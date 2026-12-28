@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 
-use crate::setup_link::NoticeArgs;
+use crate::setup_link::{NoticeArgs, SettingsSection};
 
 /* The page chooses notification timing/content/routes/sound; the app displays, removes settled asks, clears on return/exit and opens clicked routes.
  * Use system sounds for Do Not Disturb/Focus Assist; silent prevents duplication when the page plays its own chime.
@@ -203,6 +203,10 @@ pub fn clear_before_exit(app: &AppHandle) {
 /// route (setup_link.rs), which this is not.
 pub const THIS_DEVICE: &str = "intentic-app:device";
 
+/// Where a press on the notification for a drive just plugged in goes, on Intentic OS (os_settings.rs): Drives in the system
+/// settings. The app's own, as [`THIS_DEVICE`] is.
+pub const DRIVES: &str = "intentic-app:drives";
+
 /// Where a press on a notification about a folder's own sandbox goes (folder_setup.rs): the folder's window, opened or
 /// brought back, with the folder's path after the prefix. The app's own, as [`THIS_DEVICE`] is: never a page's.
 pub const FOLDER: &str = "intentic-app:folder:";
@@ -236,6 +240,9 @@ pub fn open(app: &AppHandle, token: &str) {
     }
     match posted.and_then(|posted| posted.path) {
         Some(path) if path == THIS_DEVICE => crate::windows::show_device(app, press),
+        Some(path) if path == DRIVES => {
+            crate::seams::screen().settings(app, SettingsSection::Drives)
+        }
         Some(path) if path == BROWSER => crate::seams::browser().asks(app),
         Some(path) if path.starts_with(FOLDER) => {
             crate::local::open_later(app, std::path::PathBuf::from(&path[FOLDER.len()..]));

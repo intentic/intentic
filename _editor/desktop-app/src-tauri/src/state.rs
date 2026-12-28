@@ -301,6 +301,9 @@ const RETIRED_PROJECTS: &str = "projects.json";
 /// background setting, and nothing asks again. The name is the file the first version of that question wrote.
 const QUIT_ENGINE_TOLD: &str = "quit-engine-told.json";
 
+/// Whether this PC's own terminal is let on Intentic OS ([`AppState::own_terminal`]).
+const OWN_TERMINAL: &str = "own-terminal.json";
+
 /// What a quit does about work under way without asking ([`QuitBusy`]).
 const QUIT_BUSY: &str = "quit-busy.json";
 
@@ -333,6 +336,7 @@ pub struct AppState {
     /// Whether the quit card has asked, once, what quitting does to the sandboxes on this computer, and been answered
     /// (windows/quit_card.rs).
     quit_engine_told: Mutex<bool>,
+    own_terminal: Mutex<bool>,
     /// The face a launch and the tray's "Open Intentic" open onto ([`opening`]).
     last_face: Mutex<Face>,
     /// Whether a sign-in has ever completed here (`intentic://auth`, auth.rs). What earns the tray its "Open
@@ -400,6 +404,7 @@ impl AppState {
         let hosts_sandboxes = read_json(&config_dir.join("hosts-sandboxes.json")).unwrap_or(false);
         let workspace_seen = read_json(&config_dir.join("workspace-seen.json")).unwrap_or(false);
         let quit_engine_told = read_json(&config_dir.join(QUIT_ENGINE_TOLD)).unwrap_or(false);
+        let own_terminal = read_json(&config_dir.join(OWN_TERMINAL)).unwrap_or(false);
         let last_face = face_or_first(read_json(&config_dir.join("last-face.json")));
         let account_seen = read_json(&config_dir.join("account-seen.json")).unwrap_or(false);
         let home_folder = read_json(&config_dir.join("home-folder.json"));
@@ -423,6 +428,7 @@ impl AppState {
             hosts_sandboxes: Mutex::new(hosts_sandboxes),
             workspace_seen: Mutex::new(workspace_seen),
             quit_engine_told: Mutex::new(quit_engine_told),
+            own_terminal: Mutex::new(own_terminal),
             last_face: Mutex::new(last_face),
             account_seen: Mutex::new(account_seen),
             lists: Mutex::new(()),
@@ -490,6 +496,18 @@ impl AppState {
         }
         *held = true;
         write_json(&self.config_dir.join(QUIT_ENGINE_TOLD), &true);
+    }
+
+    /// Whether a terminal on the PC itself may be opened on Intentic OS, where work is in sandboxes: not until somebody turns
+    /// it on, in System settings ▸ System (terminals.rs).
+    pub fn own_terminal(&self) -> bool {
+        *self.own_terminal.lock().unwrap()
+    }
+
+    pub fn remember_own_terminal(&self, on: bool) {
+        let mut held = self.own_terminal.lock().unwrap();
+        *held = on;
+        write_json(&self.config_dir.join(OWN_TERMINAL), &on);
     }
 
     /* THE FACE THE USER WAS LAST USING, and whether they have an account to go back to. */
@@ -912,6 +930,7 @@ mod tests {
             quit_engine_told: Mutex::new(
                 read_json(&config_dir.join(QUIT_ENGINE_TOLD)).unwrap_or(false),
             ),
+            own_terminal: Mutex::new(read_json(&config_dir.join(OWN_TERMINAL)).unwrap_or(false)),
             last_face: Mutex::new(face_or_first(read_json(&config_dir.join("last-face.json")))),
             account_seen: Mutex::new(
                 read_json(&config_dir.join("account-seen.json")).unwrap_or(false),

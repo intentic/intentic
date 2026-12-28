@@ -15,6 +15,7 @@ Before anything breaks, write the **recovery key** down: **System settings ▸ S
 | The screen stays dark or unreadable | Open the recovery menu and start with the settings the PC came with. |
 | It does not get as far as working | Turn it off and on. After three such starts the recovery menu opens by itself. |
 | The disk is full, and no sandbox starts | Restart: some room is kept back for that. Then delete what you can. |
+| Sandboxes fail, but the screen works | **System settings ▸ Sandboxes ▸ Repair** looks for the cause. |
 | It does not start at all | Repair it from the stick. |
 
 ## The recovery menu

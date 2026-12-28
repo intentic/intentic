@@ -1,7 +1,7 @@
 //! What the browser answers the layers under it (seams.rs), which know nothing of it.
 
 use super::{
-    agent_access, asking, bar, downloads, editor, looks, pinned, sandboxes, screen, view,
+    agent_access, asking, bar, downloads, editor, looks, pinned, programs, sandboxes, screen, view,
     view::View,
 };
 use crate::seams::Page;
@@ -29,6 +29,18 @@ impl crate::seams::Browser for Answers {
 
     fn own_sandbox_coming(&self, app: &AppHandle) {
         pinned::own_coming(app);
+    }
+
+    fn show_own_sandbox(&self, app: &AppHandle) {
+        screen::show_own(app);
+    }
+
+    fn own_tab_shows(&self, app: &AppHandle, page: &str, title: &str) {
+        programs::own_shows(app, page, title);
+    }
+
+    fn own_tab_done(&self, app: &AppHandle) {
+        programs::own_done(app);
     }
 
     fn own_sandbox_made(&self, app: &AppHandle) {

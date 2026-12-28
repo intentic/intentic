@@ -6,6 +6,7 @@ use self::hosted::{app_origin, page_webview, watch_leaving};
 use self::present::Press;
 use self::scripts::open_in_place;
 use self::warmth::WARM;
+use crate::setup_link::SettingsSection;
 use crate::state::{AppState, Face, Opening};
 use std::time::Duration;
 use tauri::{AppHandle, LogicalSize, Manager, Url, Webview, Window};
@@ -457,18 +458,14 @@ pub fn show_home(app: &AppHandle, press: Press) {
     show_home_at(app, press, None);
 }
 
-/// Devices, in the main window: the tray's agent row, a second press on This computer on Intentic OS, a notification about this
-/// computer, a page's way back to the work it handed over. Asked for by name, as every face is.
+/// Devices, in the main window: the tray's agent row, a notification about this computer, a page's way back to the work it
+/// handed over. Asked for by name, as every face is.
 pub fn show_device(app: &AppHandle, press: Press) {
     show_home_at(app, press, Some(DEVICE_ROUTE));
 }
 
 /// The route of This device in the local shell (the web's router, from the app's host view `device`).
 pub const DEVICE_ROUTE: &str = "/device";
-
-/// The route of This computer gone into with nothing opened yet, on Intentic OS's screen: its rail over the wallpaper
-/// (the web's local route `desktop`, shell/os/ComputerDesktop.vue).
-pub const THIS_COMPUTER_DESKTOP_ROUTE: &str = "/desktop";
 
 /// The route of the folder itself.
 pub const FILES_ROUTE: &str = "/workspace";
@@ -487,12 +484,85 @@ pub(crate) fn show_home_route(app: &AppHandle, press: Press, route: &str) {
     show_home_at(app, press, Some(route));
 }
 
+/* THE MAIN WINDOW ON INTENTIC OS (2026-12-28, the owner: "What's even the point of this computer?"). Such a PC starts with
+ * nothing on it outside its sandboxes, so there is no This computer to go into there: no files, agents or rail of it. Work
+ * is its own sandbox's, the PC itself is in System settings, and the window is only what neither can be: a tab on a page of
+ * the app's, called after that page (`own_tab_shows`). */
+
+/// Those pages, by the routes of the web's local shell (its router/localRoutes.ts `osRoutes`): Passwords and Repair, which
+/// are outside every sandbox, a run of the app's, a new sandbox, and the PC's own terminal where that is let (terminals.rs).
+const TAB_PAGES: [&str; 5] = [
+    "/passwords",
+    "/repair",
+    PROCESS_ROUTE,
+    "/sandbox-new",
+    "/terminal",
+];
+
+/// What a route of the main window is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnIntenticOs {
+    /// A page of its own, in a tab.
+    Page,
+    /// Devices: the sandboxes on this PC, in System settings.
+    Sandboxes,
+    /// The folder, its agents, or nothing named: the PC's own sandbox is where that is done.
+    Gone,
+}
+
+/// Pure.
+fn on_intentic_os(route: Option<&str>) -> OnIntenticOs {
+    let path = route.map(|route| route.split(['?', '#']).next().unwrap_or(route));
+    let is_at = |page: &str| {
+        path.and_then(|path| path.strip_prefix(page))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    if TAB_PAGES.into_iter().any(is_at) {
+        OnIntenticOs::Page
+    } else if is_at(DEVICE_ROUTE) {
+        OnIntenticOs::Sandboxes
+    } else {
+        OnIntenticOs::Gone
+    }
+}
+
+#[cfg(test)]
+fn is_page_on_intentic_os(route: &str) -> bool {
+    on_intentic_os(Some(route)) == OnIntenticOs::Page
+}
+
+/// The main window's page says what it shows, for the tab it stands in on Intentic OS's screen: `page`, the last word of its
+/// route, and what that is called. Heard nowhere else, where the window has a title of its own ([`crate::local::local_title`]).
+#[tauri::command]
+pub fn own_tab_shows(app: AppHandle, webview: Webview, page: String, title: String) {
+    if webview.label() == HOME && crate::machine::kiosk() {
+        crate::seams::browser().own_tab_shows(&app, &page, &title);
+    }
+}
+
+/// That page is done with: its tab goes, as it does on its ×.
+#[tauri::command]
+pub fn own_tab_done(app: AppHandle, webview: Webview) {
+    if webview.label() == HOME && crate::machine::kiosk() {
+        crate::seams::browser().own_tab_done(&app);
+    }
+}
+
 /// The main window in the workspace's place, at `route` when given: added to the frame on its folder the first time
 /// (local.rs `open_home`, which draws it once it is up), taken there and drawn every time after. Only a press takes it
 /// anywhere: a process says what it needs on its tile and leaves the screen the reader is on alone (present.rs).
 /// Taken there before it is drawn, so the page changes (its screen, the rail it arrives with) while still out of sight:
 /// drawn first, the reader watched the screen they had left it on turn into the one they asked for.
 fn show_home_at(app: &AppHandle, press: Press, route: Option<&str>) {
+    if crate::machine::kiosk() {
+        match on_intentic_os(route) {
+            OnIntenticOs::Page => {}
+            OnIntenticOs::Sandboxes => {
+                return crate::seams::screen().settings(app, SettingsSection::Sandboxes)
+            }
+            OnIntenticOs::Gone => return crate::seams::browser().show_own_sandbox(app),
+        }
+    }
     let Some(face) = crate::frame::face(app, HOME) else {
         crate::local::open_home_later(app, press, route.map(str::to_string));
         return;
@@ -608,5 +678,31 @@ mod tests {
         assert!(!is_folder_window(WORKSPACE));
         assert!(!is_folder_window("floating-chat"));
         assert!(!is_folder_window(CONFIRM_CLOSE));
+    }
+
+    #[test]
+    fn on_intentic_os_the_main_window_is_a_page_and_everything_else_is_elsewhere() {
+        for page in [
+            "/passwords?filter=bring-in",
+            "/repair",
+            "/repair?from=tray",
+            "/process/sandbox-setup%3Abox",
+            "/sandbox-new",
+            "/terminal",
+        ] {
+            assert_eq!(on_intentic_os(Some(page)), OnIntenticOs::Page, "{page}");
+        }
+        assert_eq!(on_intentic_os(Some(DEVICE_ROUTE)), OnIntenticOs::Sandboxes);
+        for gone in [
+            None,
+            Some(FILES_ROUTE),
+            Some("/workspace?rail=wide"),
+            Some(AGENTS_ROUTE),
+            Some("/desktop"),
+            Some("/passwords-of-mine"),
+            Some("/account/settings"),
+        ] {
+            assert_eq!(on_intentic_os(gone), OnIntenticOs::Gone, "{gone:?}");
+        }
     }
 }

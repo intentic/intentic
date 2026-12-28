@@ -20,10 +20,10 @@ import {
 import { endOf, foldRun, restartOf, startRun, waitingOf, waitingVersionOf, type OsRunProgress } from "./systemCard";
 
 // THIS SYSTEM (src-tauri/src/os.rs runs the OS's own `ic os`): what Intentic OS says of itself, read when a window
-// starts, when This device or System settings opens, now and then while This device is on screen, and after every change;
-// and the changes the reader makes in System settings (../../systemSettings/), each asked about first in the window itself
-// (`osQuestion`) where it takes this computer down or changes what its next boot runs. Every window hears every change's
-// lines (`desktop://os-run`), whichever started it. On a computer that is not Intentic OS there is nothing here.
+// starts, when System settings opens or gets the keyboard back, and after every change; and the changes the reader makes
+// there (../../systemSettings/), each asked about first in the window itself (`osQuestion`) where it takes this computer
+// down or changes what its next boot runs. Every window hears every change's lines (`desktop://os-run`), whichever started
+// it. On a computer that is not Intentic OS there is nothing here.
 
 /** What ic last said of this system; undefined on a computer that is not Intentic OS, and until ic has said. */
 export const osState = ref<IntenticOsStatus | undefined>(undefined);
@@ -44,7 +44,6 @@ export const showOsLog = (path: string): void => {
 
 /* Only the newest read writes: an answer from before a change ended would put the old state back on screen. */
 let reads = 0;
-let readAt = 0;
 
 /** Ask ic again what this system is. No answer (ic did not answer this once) leaves what was last known. */
 export const loadOs = async (): Promise<void> => {
@@ -60,20 +59,7 @@ export const loadOs = async (): Promise<void> => {
     if (read !== reads) {
         return;
     }
-    readAt = Date.now();
     osState.value = status ?? undefined;
-};
-
-/** How often the page's timer reads the status again: each read runs `ic os status`. */
-export const OS_REREAD_MS = 5 * 60_000;
-
-/** The page's timer: the status again once it is old, and at every tick while the boot's health is still to be judged
- *  (a new system's first start waits up to ten minutes for every sandbox to come back). Nothing on a computer that is not Intentic OS. */
-export const followOs = (now = Date.now()): void => {
-    const status = osState.value;
-    if (status !== undefined && osRun.value === undefined && (status.health.verdict === `unknown` || now - readAt >= OS_REREAD_MS)) {
-        void loadOs();
-    }
 };
 
 // The verb of this window's own change once its answer is in: what is still on its way of that run (its last lines, its
@@ -106,13 +92,15 @@ export interface OsQuestion {
     readonly body: string;
     /** The press that says yes, named for what it does. */
     readonly ok: string;
+    /** What it does cannot be undone from here. */
+    readonly destructive?: boolean;
     readonly answer: (yes: boolean) => void;
 }
 
 /** The question on screen, which System settings draws; none while nothing is asked. */
 export const osQuestion = shallowRef<OsQuestion | undefined>(undefined);
 
-/** Put a question up, and what the reader said to it (this file's, and power.ts's before a sleep). A second one asked meanwhile answers the first with a no. */
+/** Put a question up, and what the reader said to it (this file's, power.ts's before a sleep, and a sandbox's verbs'). A second one asked meanwhile answers the first with a no. */
 export const agreed = (question: Omit<OsQuestion, `answer`>): Promise<boolean> =>
     new Promise((resolve) => {
         osQuestion.value?.answer(false);

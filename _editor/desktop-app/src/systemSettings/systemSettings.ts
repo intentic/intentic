@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { loadBluetooth } from "../device/intenticOs/bluetooth";
 import { loadBrightness } from "../device/intenticOs/brightness";
 import { loadClock } from "../device/intenticOs/clock";
+import { loadDrives } from "../device/intenticOs/drives/drives";
 import { loadGames } from "../device/intenticOs/games";
 import { loadPointer } from "../device/intenticOs/pointer";
 import { loadPower } from "../device/intenticOs/power";
@@ -11,11 +12,12 @@ import { loadScreen } from "../device/intenticOs/screen/sandboxWindows";
 import { loadLock } from "../device/intenticOs/screen/security";
 import { loadDisplays, loadKeyboard, loadMicrophone, loadNetwork, loadSound } from "../device/intenticOs/settings";
 import { loadOs } from "../device/intenticOs/system";
+import { refresh } from "../device/machine";
 
 /* SYSTEM SETTINGS (2026-12-22): Intentic OS's own settings, in a window of the app's over whichever Space is on screen
    (src-tauri/src/windows/system_settings.rs says why it is one). What is in it is what still needs an answer with every
-   sandbox stopped: this computer's hardware, which sandbox gets its screen and devices, its lock, its updates and its
-   power. How sandboxes look, notify and work is theirs, or the account's Settings.
+   sandbox stopped: this computer's hardware, the sandboxes on it, which of them gets its screen and devices, the drives
+   plugged in, its lock, its updates and its power. How sandboxes look, notify and work is theirs, or the account's Settings.
 
    The app names the section to open at (`window.__INTENTIC_SYSTEM_SETTINGS__`, then `desktop://system-settings` while the
    window is up). Each section is read as it opens and as the window gets the keyboard back, and all of them once as it
@@ -57,10 +59,10 @@ export const onSectionAsked = (handler: (section: SettingsSection) => void): Pro
         }
     });
 
-/** The index, in blocks: the machine's hardware and clock, who may use its screen and what a game on it gets, the system itself. */
+/** The index, in blocks: the machine's hardware and clock, what is on it and may use its screen, the system itself. */
 export const SECTIONS: readonly (readonly SettingsSection[])[] = [
     [`network`, `bluetooth`, `sound`, `displays`, `input`, `power`, `clock`],
-    [`lock`, `windows`, `games`],
+    [`lock`, `sandboxes`, `windows`, `games`, `drives`],
     [`system`],
 ];
 
@@ -74,8 +76,10 @@ export const LOAD: Readonly<Record<SettingsSection, () => Promise<unknown>>> = {
     power: loadPower,
     clock: loadClock,
     lock: loadLock,
+    sandboxes: refresh,
     windows: loadScreen,
     games: loadGames,
+    drives: loadDrives,
     system: loadOs,
 };
 

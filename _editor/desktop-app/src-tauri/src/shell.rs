@@ -1,5 +1,6 @@
 //! Intentic OS's desktop shell. The compositor integration runs only in the Linux kiosk session.
 
+mod left_behind;
 pub mod lock;
 pub mod screen;
 pub mod status;
@@ -24,6 +25,7 @@ pub fn start(app: &tauri::AppHandle) {
     }
     #[cfg(target_os = "linux")]
     places::start(app);
+    left_behind::start(app);
     // The strip draws the system's signs, from what this reads for it.
     status::start(app);
 }
@@ -148,8 +150,12 @@ impl crate::seams::Screen for Answers {
     }
 
     #[cfg(target_os = "linux")]
-    fn to_this_computer(&self, _app: &tauri::AppHandle) {
-        places::computer_shown();
+    fn to_own_window(&self, _app: &tauri::AppHandle) {
+        places::own_shown();
+    }
+
+    fn settings(&self, app: &tauri::AppHandle, section: crate::setup_link::SettingsSection) {
+        crate::windows::system_settings::requested(app, Some(section));
     }
 
     #[cfg(target_os = "linux")]

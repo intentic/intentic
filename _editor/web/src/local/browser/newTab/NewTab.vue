@@ -1,7 +1,7 @@
 <!-- A NEW TAB: the wallpaper, and on it what the person can open. On Intentic OS it is the desktop, and what a person sees first
      once they have signed in: this PC (ThisPc.vue). Then the apps of the sandboxes they pinned, their sandboxes, every one
      of them since the strip shows only what is open (pressed, one takes this tab), and the sites this browser goes to most.
-     The address bar above has the keyboard, and finds the same sandboxes by name. The picture is the one Intentic OS's screen and This computer have (skins/wallpapers.css `.os-desktop`). -->
+     The address bar above has the keyboard, and finds the same sandboxes by name. The picture is the one Intentic OS's screen has (skins/wallpapers.css `.os-desktop`). -->
 <script setup lang="ts">
 import { OWN_BROWSING_PROFILE } from "@intentic/sandbox-contract/schemas/browsing";
 import { Button, Icon } from "@intentic/ui";
@@ -32,6 +32,7 @@ const emit = defineEmits<{
     go: [path: string];
     /** A sandbox at the strip's start on every computer the person signs in on, or no longer. */
     pin: [sandbox: string, on: boolean];
+    passwords: [];
 }>();
 
 const t = useT();
@@ -69,6 +70,7 @@ const width = computed(() => plateRowsWidth(tiles.value.length));
                 :downloads="roster?.downloads"
                 @go="(path) => emit(`go`, path)"
                 @open="(url, newTab) => emit(`open`, url, newTab)"
+                @passwords="emit(`passwords`)"
             />
             <PinnedApps v-for="band in otherBands" :key="band.box.id" :band="band" :copies-to="ownThere" @go="(path) => emit(`go`, path)" />
             <SitesOnTab v-if="isWebFirst" :sites="sites" @open="(url, newTab) => emit(`open`, url, newTab)" />

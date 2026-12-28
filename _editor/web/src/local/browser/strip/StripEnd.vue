@@ -10,18 +10,16 @@ import type { Component } from "vue";
 import type { LocalBrowserRoster } from "../../../app/environments/localHost";
 import BrowserYou from "./BrowserYou.vue";
 
-const { roster, system, computer, privacy, panel } = defineProps<{
+const { roster, system, privacy, panel } = defineProps<{
     roster: LocalBrowserRoster | undefined;
     /** The system's end, while the strip is the bar of a screen. */
     system: Component | undefined;
-    /** This computer is what is in front. */
-    computer: boolean;
     /** How many private tabs there are, and whether these are they; none where there are none. */
     privacy: { readonly count: number; readonly on: boolean } | undefined;
     /** What opens under one of the system's signs. */
     panel: Component | undefined;
 }>();
-const emit = defineEmits<{ go: [path: string]; passwords: []; leaveComputer: []; private: [] }>();
+const emit = defineEmits<{ go: [path: string]; passwords: []; private: [] }>();
 const t = useT();
 const go = (path: string): void => emit(`go`, path);
 </script>
@@ -47,7 +45,7 @@ const go = (path: string): void => emit(`go`, path);
             <Icon name="eye-slash" class="text-sm" aria-hidden="true" />
             <span class="tabular-nums" aria-hidden="true">{{ privacy.count }}</span>
         </button>
-        <component :is="system" v-if="system" :roster="roster" :computer="computer" :panel="panel" @go="go" @leave-computer="emit(`leaveComputer`)" />
+        <component :is="system" v-if="system" :roster="roster" :panel="panel" @go="go" />
         <BrowserYou v-if="roster" :roster="roster" @go="go" @passwords="emit(`passwords`)" />
     </div>
 </template>

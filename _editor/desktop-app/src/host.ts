@@ -1,6 +1,6 @@
 import { t } from "@intentic/ui/i18n";
 import { type LocalFace, localFace } from "@intentic/web/local";
-import type { LocalHost, LocalProjectHost, LocalSetupAction, LocalView } from "@intentic/web/local-host";
+import type { LocalHost, LocalProjectHost, LocalSetupAction, LocalTabHost, LocalView } from "@intentic/web/local-host";
 import { computed } from "vue";
 import { track } from "./analytics";
 import { readAccount, readDeviceAccounts, revokeAccount, signOutAccount, switchAccount, updateAccount } from "./account";
@@ -20,6 +20,8 @@ import {
     localPoint,
     localRecents,
     localRoster,
+    ownTabDone,
+    ownTabShows,
     projectCreate,
     projectPreview,
     sandboxList,
@@ -148,7 +150,15 @@ const PROJECT: LocalProjectHost = {
     detailsPath: `/${DEVICE_VIEW.path}`,
 };
 
-const nativeHost = (face: Pick<LocalFace, `file`>): LocalHost => ({
+// INTENTIC OS'S SCREEN HAS NO THIS COMPUTER (2026-12-28): the main window there is a tab of the browser's on one page at a
+// time, Passwords among them, and what Devices has is in System settings (systemSettings/).
+const OWN_TAB: LocalTabHost = {
+    shows: (page, title) => void ownTabShows(page, title),
+    done: () => void ownTabDone(),
+};
+const inOwnTab = (face: Pick<LocalFace, `home`>): boolean => face.home === true && window.__INTENTIC_DESKTOP__?.osScreen === true;
+
+const nativeHost = (face: Pick<LocalFace, `file` | `home`>): LocalHost => ({
     native: true,
     views: [DEVICE_VIEW, PASSWORDS_VIEW],
     facts: async () => {
@@ -193,6 +203,7 @@ const nativeHost = (face: Pick<LocalFace, `file`>): LocalHost => ({
         offers: () => newSandboxOffers(),
         create: (name, on) => newSandboxCreate(name, on),
     },
+    ...(inOwnTab(face) ? { views: [PASSWORDS_VIEW], tab: OWN_TAB } : {}),
 });
 
 /**

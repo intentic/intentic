@@ -38,7 +38,7 @@ it(`leaves the wallpaper to see round a program's window, which may be smaller t
 
 it.each<[string, Partial<LocalBrowserTab>]>([
     [`a page`, {}],
-    [`a window of the app's own, which fills it`, { url: `intentic-window:7`, program: `computer` }],
+    [`a window of the app's own, which fills it`, { url: `intentic-window:7`, program: `own` }],
 ])(`has the ground of what comes on it under %s`, (_what, tab) => {
     const place = placeOf(tab);
     expect([place.classList.contains(`os-desktop`), place.style.background]).toEqual([false, `rgb(1, 2, 3)`]);

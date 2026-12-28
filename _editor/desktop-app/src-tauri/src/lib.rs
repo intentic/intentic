@@ -251,6 +251,8 @@ pub fn run() {
             terminals::terminal_attach,
             terminals::terminal_say,
             terminals::terminal_close,
+            terminals::own_terminal,
+            terminals::own_terminal_set,
             machine_face::machine_face,
             machine_face::machine_face_renew,
             machine_face::machine_face_wake,
@@ -311,6 +313,9 @@ pub fn run() {
             windows::link_card::link_card_act,
             // The system settings' opening from This device.
             windows::system_settings::system_settings_open,
+            windows::system_settings::system_settings_leads,
+            windows::own_tab_shows,
+            windows::own_tab_done,
             // The app's own file picker on Intentic OS (picker.rs): its card's three, and a page's own pick.
             picker::picker_places,
             picker::picker_list,

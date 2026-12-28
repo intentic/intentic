@@ -24,25 +24,6 @@
     --ui-rail-face: linear-gradient(180deg, rgb(255 255 255 / 0.015), transparent 40%);
 }
 
-/* UNDER INTENTIC BROWSER'S BARS, as a tab of theirs on Intentic OS's screen (shell/os/ComputerScreen.vue), the rail goes on
-   from the toolbar over it: the ground of that in every look. */
-:root .local-shell-barred > .icon-rail {
-    --ui-tile-ground: var(--color-card);
-    background: var(--color-card);
-    box-shadow: none;
-}
-/* The side panel's hairline is a border like the page's, never an inset shadow: the chat's own paper covered the shadow,
-   and with no border to sit under it the chat stood a pixel above the page. */
-.local-shell-barred :is(.icon-rail-page, .side-panel) {
-    border-top: 1px solid var(--ui-seam-line);
-}
-.local-shell-barred .icon-rail-page {
-    box-shadow: var(--ui-rail-cast), var(--ui-bar-cast);
-}
-.local-shell-barred .side-panel:not(.side-fills) {
-    box-shadow: var(--ui-bar-cast);
-}
-
 .icon-rail {
     gap: var(--icon-rail-gap);
     padding-block: var(--icon-rail-padding);

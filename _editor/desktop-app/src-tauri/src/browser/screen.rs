@@ -1,6 +1,6 @@
 //! THE BROWSER AS THE SCREEN OF INTENTIC OS (2026-12-25). The computer starts with one window of the browser's on each
 //! monitor, which fills it and is there for as long as the monitor is: its strip is that monitor's bar (what is open there, the
-//! computer and whose it is), and everything on the monitor is a tab of it, This computer and the programs that run here
+//! computer and whose it is), and everything on the monitor is a tab of it, the app's own pages and the programs that run here
 //! too (programs.rs). So a strip says what is on its own monitor and nothing else, and no window lies over another.
 //!
 //! A monitor that is unplugged hands its tabs to a strip that is left, and has them back when it returns.
@@ -519,6 +519,14 @@ fn act(app: &AppHandle, act: Act) {
 pub fn show_sandbox(app: &AppHandle, path: &str) {
     let path = path.to_string();
     act(app, Act::Sandbox { path, beside: None });
+}
+
+/// The sandbox this computer came with, on its way or there; for a person who has none here, what a new tab can be.
+pub fn show_own(app: &AppHandle) {
+    match crate::own_sandbox::own(app) {
+        Some(own) => show_sandbox(app, &editor::path_of(&own.id)),
+        None => new_tab(app),
+    }
 }
 
 /// The person's `digit`th sandbox, as the strip counts them.

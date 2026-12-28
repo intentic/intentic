@@ -149,10 +149,23 @@ const promptFor = (verb: SandboxVerb, name: string, slug: string): SandboxVerbPr
 // knows start, stop and restart, and its rows never offer Sleep (SandboxVerbs `sleeps`).
 type RowChange = Exclude<SandboxVerb, `logs` | `resources` | `sleep`>;
 
+interface VerbQuestion {
+    readonly title: string;
+    readonly body: string;
+    readonly ok: string;
+    readonly destructive: boolean;
+}
+type Asks = (question: VerbQuestion) => Promise<boolean>;
+let asks: Asks = ({ title, body, ok }) => confirm(body, { title, kind: `warning`, okLabel: ok });
+/** A window with a question of its own asks in that (System settings on Intentic OS), not in the system's dialog. */
+export const askWith = (own: Asks): void => {
+    asks = own;
+};
+
 // A verb that asks first (stop, remove, rollback…) asks in the system's own dialog, worded as the web tab's.
 const agreed = async (verb: RowChange, group: DeviceSandboxGroup, slug: string): Promise<boolean> => {
     const asked = promptFor(verb, group.title, slug);
-    return asked === undefined || (await confirm(asked.body, { title: asked.header, kind: `warning`, okLabel: VERB_LABEL[verb] }));
+    return asked === undefined || (await asks({ title: asked.header, body: asked.body, ok: VERB_LABEL[verb], destructive: verb === `remove` }));
 };
 
 // A verb that changes the row, once it is agreed to.

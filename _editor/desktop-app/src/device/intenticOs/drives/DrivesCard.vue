@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { IntenticOsDrive } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { Button, lessMotion, Meter, Notice, Picker, StatusBadge, ui } from "@intentic/ui";
+import { Button, lessMotion, Meter, Notice, Picker, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -12,13 +12,12 @@ import { lastPartOf } from "./driveFiles";
 import { copyDrive, copyEnd, copyError, copyFrom, copying, dismissCopy, drives, ejected, ejectDrive, ejectError, ejecting, markSeen, stopCopy } from "./drives";
 import { copySaidOf, copyTargetsOf, driveNameOf, folderOf, folderRefused, placeOf, shareOf } from "./drivesCard";
 
-// THE DRIVES A PERSON PLUGS IN, on This computer when this computer runs Intentic OS (drives.ts holds them, the app's
+// THE DRIVES A PERSON PLUGS IN, a section of System settings on Intentic OS (drives.ts holds them, the app's
 // os_settings.rs watches `ic os drives`): each USB drive and memory card by its name and size, what is on it folder by
 // folder (DriveFiles.vue, opened read-only), a copy of everything on it, or of one folder or file, into one of the
 // sandboxes on this computer (into a folder of the reader's, or a new one in Imports), its progress for as long as it
-// takes, where it went, and Eject. A drive plugged in since the reader last looked is lit up, and This device brings the
-// card into view for it; once the card has been on screen a few seconds it is news no more, and the app takes its
-// notification down.
+// takes, where it went, and Eject. A drive plugged in since the reader last looked is lit up; once it has been on screen a
+// few seconds it is news no more, and the app takes its notification down.
 
 const t = useT();
 
@@ -37,7 +36,6 @@ const deviceName = (device: string): string => {
     const drive = list.value.find((each) => each.device === device);
     return drive === undefined ? t(`desktop.os.drives.kind.other`) : nameOf(drive);
 };
-const summary = computed(() => (list.value.length === 0 ? t(`desktop.os.drives.nothing`) : t(`desktop.os.drives.count`, { count: list.value.length }, list.value.length)));
 
 /* WHAT IS ON IT: one drive's files at a time, under its row; gone with the drive. */
 const browsing = ref<string | undefined>(undefined);
@@ -117,19 +115,13 @@ const showLog = async (path: string): Promise<void> => {
     }
 };
 
-/* WHAT IS NEW: brought into view as This device opens on it, and seen once it has been on screen a while. */
+/* WHAT IS NEW: seen once it has been on screen a while. */
 const root = ref<HTMLElement | null>(null);
 const inView = ref(false);
 let observer: IntersectionObserver | undefined;
 let seenTimer: ReturnType<typeof setTimeout> | undefined;
 
-const bringIntoView = (): void => {
-    if (fresh.value.length > 0 && onScreen.value) {
-        root.value?.scrollIntoView({ block: `start`, behavior: lessMotion() ? `auto` : `smooth` });
-    }
-};
 onMounted(() => {
-    bringIntoView();
     if (root.value !== null && `IntersectionObserver` in globalThis) {
         observer = new IntersectionObserver((entries) => (inView.value = entries.some((entry) => entry.isIntersecting)), { threshold: 0.5 });
         observer.observe(root.value);
@@ -139,8 +131,6 @@ onBeforeUnmount(() => {
     observer?.disconnect();
     clearTimeout(seenTimer);
 });
-// The window shown again (a press on the notification brings it up): the new drive comes into view.
-watch(onScreen, (shown) => shown && bringIntoView());
 watch(
     () => [inView.value && onScreen.value, fresh.value.join(`\n`)] as const,
     ([seeing]) => {
@@ -155,33 +145,21 @@ watch(
 </script>
 
 <template>
-    <section
-        ref="root"
-        class="flex scroll-mt-4 flex-col gap-3 rounded-xl p-4"
-        :class="fresh.length > 0 || copying ? `bg-card shadow-sm` : `border border-line`"
-        :aria-busy="copying !== undefined"
-        data-os-drives
-    >
-        <header class="flex items-start gap-2.5 text-sm">
-            <Icon :name="copying ? `spinner` : `save`" :spin="copying !== undefined" class="shrink-0 text-link" />
-            <div class="min-w-0 flex-1">
-                <h2 class="text-sm leading-tight font-semibold">{{ t(`desktop.os.drives.title`) }}</h2>
-                <p class="mt-1 text-xs text-muted">{{ summary }}</p>
-            </div>
-        </header>
+    <section ref="root" class="flex flex-col gap-4" :aria-busy="copying !== undefined" data-os-drives>
+        <RowGroup v-if="list.length === 0 && !copying">
+            <RowNote variant="empty">{{ t(`desktop.os.drives.none`) }}</RowNote>
+        </RowGroup>
 
-        <p v-if="list.length === 0 && !copying" class="text-2xs text-subtle">{{ t(`desktop.os.drives.none`) }}</p>
-
-        <ul v-else class="flex flex-col gap-2">
+        <ul v-else class="flex flex-col gap-3">
             <li
                 v-for="drive in list"
                 :key="drive.device"
-                class="flex flex-col gap-2 rounded-lg border p-3 transition-colors"
-                :class="fresh.includes(drive.device) ? `border-primary-500` : `border-line`"
+                class="flex flex-col gap-2 rounded-xl border bg-card p-4 transition-colors"
+                :class="fresh.includes(drive.device) ? `border-primary-500` : `border-transparent`"
             >
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
                     <Icon :name="drive.kind === `card` ? `camera` : `save`" class="shrink-0 text-subtle" />
-                    <div class="min-w-0 flex-1">
+                    <div class="min-w-32 flex-1">
                         <p class="flex items-center gap-2 text-xs font-medium text-content">
                             <span class="min-w-0 truncate">{{ nameOf(drive) }}</span>
                         </p>
@@ -190,37 +168,33 @@ watch(
                             <StatusBadge v-if="fresh.includes(drive.device)" size="xs" variant="primary" :label="t(`desktop.os.drives.new`)" />
                         </p>
                     </div>
-                    <Button
-                        size="small"
-                        tier="boring"
-                        :label="browsing === drive.device ? t(`desktop.os.drives.files.hide`) : t(`desktop.os.drives.files.show`)"
-                        :aria-expanded="browsing === drive.device"
-                        :disabled="ejecting === drive.device"
-                        @click="toggleFiles(drive.device)"
-                    >
-                        <template #icon><Icon :name="browsing === drive.device ? `folder-open` : `folder`" /></template>
-                    </Button>
-                    <template v-if="copying?.device !== drive.device && choosing !== drive.device">
+                    <div class="ms-auto flex flex-wrap items-center gap-2">
                         <Button
                             size="small"
-                            :tier="fresh.includes(drive.device) ? `accent` : `boring`"
-                            :label="t(`desktop.os.drives.copyInto`)"
-                            :disabled="copying !== undefined || ejecting !== undefined"
-                            @click="choose(drive.device)"
-                        >
-                            <template #icon><Icon name="download" /></template>
-                        </Button>
-                        <Button
-                            size="small"
-                            tier="quiet"
-                            :label="ejecting === drive.device ? t(`desktop.os.drives.ejecting`) : t(`desktop.os.drives.eject`)"
-                            :loading="ejecting === drive.device"
-                            :disabled="copying !== undefined || ejecting !== undefined"
-                            @click="eject(drive)"
-                        >
-                            <template #icon><Icon name="upload" /></template>
-                        </Button>
-                    </template>
+                            tier="boring"
+                            :label="browsing === drive.device ? t(`desktop.os.drives.files.hide`) : t(`desktop.os.drives.files.show`)"
+                            :aria-expanded="browsing === drive.device"
+                            :disabled="ejecting === drive.device"
+                            @click="toggleFiles(drive.device)"
+                        />
+                        <template v-if="copying?.device !== drive.device && choosing !== drive.device">
+                            <Button
+                                size="small"
+                                :tier="fresh.includes(drive.device) ? `accent` : `boring`"
+                                :label="t(`desktop.os.drives.copyInto`)"
+                                :disabled="copying !== undefined || ejecting !== undefined"
+                                @click="choose(drive.device)"
+                            />
+                            <Button
+                                size="small"
+                                tier="quiet"
+                                :label="ejecting === drive.device ? t(`desktop.os.drives.ejecting`) : t(`desktop.os.drives.eject`)"
+                                :loading="ejecting === drive.device"
+                                :disabled="copying !== undefined || ejecting !== undefined"
+                                @click="eject(drive)"
+                            />
+                        </template>
+                    </div>
                 </div>
 
                 <!-- WHAT IS ON IT, folder by folder, read-only. -->

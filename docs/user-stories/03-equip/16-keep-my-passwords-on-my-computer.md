@@ -5,9 +5,9 @@ computer and be saved as I use them, then handed to an agent only for a use I al
 router's admin page, the sites I sign in to, and the program that has no browser. Giving the agent hands on my machine
 should not mean giving it my passwords, and none of them should sit in a sandbox that runs other people's code all day.
 
-**Passwords** is an app of its own, on my computer: its own tile in the desktop app's rail, under This computer. It is
-the whole password manager. Its list has search, kinds (websites, apps, terminal, phone, notes), "Agents can use" by sandbox,
-and Attention (Just saved, Requests, Weak or reused). Each password shows its user, its value behind a Show or Copy that
+**Passwords** is an app of its own, on my computer: its own tile in the desktop app's rail, under This computer, or on
+Intentic OS a tab that a new tab opens. It is the whole password manager. Its list has search, kinds (websites, apps,
+terminal, phone, notes), "Agents can use" by sandbox, and Attention (Just saved, Requests, Weak or reused). Each password shows its user, its value behind a Show or Copy that
 asks me first, where it works, which agents may use it and how, what it was used for, and its earlier values. A sandbox
 has no Passwords of its own: it deals in secrets. Its Secrets view lists what my computers share with it beside every
 other secret, with "Open in Passwords", and what its agents asked for and wait on under Needs attention.
