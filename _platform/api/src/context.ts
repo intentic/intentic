@@ -35,8 +35,8 @@ const createdAtOf = (value: Date | string | undefined): { createdAt?: string } =
     return Number.isNaN(at) ? {} : { createdAt: new Date(at).toISOString() };
 };
 
-// A lane that builds a context only to learn who is calling (Repair, the upstream reads) hands no `wakeSignals`: none of
-// its work wakes a sandbox, and the hub it gets reaches nobody but itself.
+// A lane that builds a context only to learn who is calling (Repair) hands no `wakeSignals`: none of its work wakes a
+// sandbox, and the hub it gets reaches nobody but itself.
 export const buildOrpcContext = async (
     deps: { auth: Auth; prisma: PrismaClient; config: Config; logger: Logger; wakeSignals?: WakeSignals },
     headers: Headers,

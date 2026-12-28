@@ -13,7 +13,6 @@ import { crossSiteGuard } from "./http/cross-site-guard.js";
 import { type BunBindings, keepMachineChangesOpen } from "./http/machine-change.js";
 import { mountShares } from "./share/share-mount.js";
 import { shareDepsOf } from "./share/share-context.js";
-import { adminUpstreamRoutes } from "./admin/admin-upstream.routes.js";
 import { localHostname } from "@intentic/sandbox-contract/ids/hostnames";
 import { SANDBOX_ID } from "@intentic/sandbox-contract/ids/sandbox-id";
 import { acmeChallengeHolds, CloudflareTokenError, ensureLocalDnsRecord, setAcmeChallenge } from "./sandbox/cloudflare.js";
@@ -539,9 +538,6 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
 
     // The provisioning door: an account-scoped API token rather than a session; rows and claims only, never a hosted machine.
     app.route(`/fleet`, fleetHttpRoutes({ config, prisma }));
-
-    // A development lane: admin READS replayed against another deployment for a local panel; 404s unless both ADMIN_UPSTREAM_* are set.
-    app.route(`/upstream`, adminUpstreamRoutes({ config, prisma, auth }));
 
     // A request that waits on a machine keeps its connection however long the wait (MACHINE_CHANGE_PATHS above).
     app.use(`${API_BASE_PATH}/*`, keepMachineChangesOpen<AppEnv>());

@@ -146,7 +146,7 @@ describe("a wakes ask", () => {
 describe("ingressRefusalOf", () => {
     it("reads today's JSON refusal, a JSON message, and an older platform's text", () => {
         expect(ingressRefusalOf(`{"error":"unknown sandbox"}`)).toBe("unknown sandbox");
-        expect(ingressRefusalOf(`{"message":"the upstream lane mirrors reads only"}`)).toBe("the upstream lane mirrors reads only");
+        expect(ingressRefusalOf(`{"message":"already used on desk (windows)"}`)).toBe("already used on desk (windows)");
         expect(ingressRefusalOf("error: this sandbox was deleted")).toBe("this sandbox was deleted");
         expect(ingressRefusalOf("<html>502 Bad Gateway</html>")).toBe("<html>502 Bad Gateway</html>");
     });
