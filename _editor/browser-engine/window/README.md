@@ -12,6 +12,7 @@ The app starts it with one end of a [socket](../wire). A window is the app's own
 - A page ends when the panel holding it is let go. Asked to close, it takes its whole window along.
 - With `--picks` it sees none of the person's files (Intentic OS): the app picks what a page asks for, a page printed is a PDF in Downloads, and pages are told they cannot write to files (`WRITES` in `src/main.rs`).
 - A download ends with the browser it began in. So a page closed meanwhile stays, out of sight, blank and muted, until its last one is done.
+- Chrome opens windows of its own for a site's notification that is pressed once its page is gone, and for what the site's worker opens. `src/strays.rs` closes each before it is drawn and tells the app its address. Whoever shows the developer tools hands them `Tools`, or they are closed too.
 - A handler's method left out answers 0, which for some is a refusal: without `can_download` no link to a file did anything.
 - DevTools messages get no answer before a page has a document, so every page begins on `about:blank`.
 - Tests that need a screen are in [scripts/check/windows.ts](../scripts/check/windows.ts). `cargo test` covers only the sums.
@@ -22,5 +23,6 @@ The app starts it with one end of a [socket](../wire). A window is the app's own
 - [src/windows.rs](src/windows.rs): windows, pages, where they lie and who has the keyboard.
 - [src/client.rs](src/client.rs): what the engine says of a page.
 - [src/fetches.rs](src/fetches.rs): downloads, `.part` until they are whole.
+- [src/strays.rs](src/strays.rs): the windows the engine would open by itself.
 - [src/shades.rs](src/shades.rs): the app's colours, on a page's menu and its dialogs.
 - [src/assets.rs](src/assets.rs): the app's own page, served over the socket.

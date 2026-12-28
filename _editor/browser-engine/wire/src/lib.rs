@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 10;
+pub const SPEAKS: u32 = 11;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -458,6 +458,16 @@ pub enum Word {
         url: String,
         front: bool,
     },
+    /// A page out of sight is to be seen: its site's worker asks for it, once a notification of the site's was pressed.
+    Wants {
+        page: u32,
+    },
+    /// The engine was about to open a window of its own on `url`, which no page asked for: a site's notification was pressed
+    /// whose page is gone, or the site's worker opens it. An address of Chrome's own is where that has its settings.
+    Stray {
+        profile: Option<Profile>,
+        url: String,
+    },
     /// Files let go on a page that had no use for them: where each is.
     Dropped {
         page: u32,
@@ -586,7 +596,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (10, "aecfba90550feae0")
+            (11, "df1f8d37564e36c9")
         );
     }
 

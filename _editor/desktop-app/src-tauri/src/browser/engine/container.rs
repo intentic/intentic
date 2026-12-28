@@ -99,6 +99,9 @@ struct Rooms {
     writes: Vec<PathBuf>,
     /// What it reads and does not write: what the person picked for a page, the engine itself, and Cisco's decoder.
     reads: Vec<PathBuf>,
+    /// Where it leaves what lasts a moment, by the same name in there as out here: a notification's pictures are named to
+    /// who draws it, by their files.
+    scratch: PathBuf,
     runtime: PathBuf,
     /// Where this computer's graphics drivers are, which the system says as it starts.
     drivers: PathBuf,
@@ -169,7 +172,8 @@ fn rooms(app: &AppHandle, supply: &Supply) -> io::Result<Rooms> {
     let (lent, fetched) = (lent(app), super::fetches::folder(app));
     // What an earlier run was lent no page has any more, and what it was fetching nobody waits for.
     app.state::<Browser>().engine.fetches().clear();
-    for folder in [&lent, &fetched] {
+    let scratch = session.join("tmp");
+    for folder in [&lent, &fetched, &scratch] {
         let _ = std::fs::remove_dir_all(folder);
         std::fs::create_dir_all(folder)?;
     }
@@ -183,6 +187,7 @@ fn rooms(app: &AppHandle, supply: &Supply) -> io::Result<Rooms> {
         home,
         session,
         writes: vec![super::process::home(app), fetched],
+        scratch,
         runtime,
         drivers: std::fs::read_link(DRIVERS)?,
     })
@@ -292,10 +297,12 @@ fn arguments(
     }
     say(&[&"--perms", &"0700", &"--dir", &rooms.runtime]);
     say(&[&"--ro-bind", &rooms.session, &INSIDE]);
+    say(&[&"--bind", &rooms.scratch, &rooms.scratch]);
 
     let own = [
         ("HOME", rooms.home.as_os_str().to_owned()),
         ("XDG_RUNTIME_DIR", rooms.runtime.as_os_str().to_owned()),
+        ("TMPDIR", rooms.scratch.as_os_str().to_owned()),
         ("WAYLAND_DISPLAY", format!("{INSIDE}/wayland-0").into()),
         ("PULSE_SERVER", format!("unix:{INSIDE}/pulse").into()),
         (
@@ -366,6 +373,7 @@ mod tests {
                 "/var/home/me/p/engine-lent".into(),
                 "/nix/store/engine".into(),
             ],
+            scratch: "/run/user/1000/intentic-browser/tmp".into(),
             runtime: "/run/user/1000".into(),
             drivers: "/usr/lib/os/programs/gl".into(),
         };
@@ -398,7 +406,8 @@ mod tests {
             written,
             [
                 "/var/home/me/p/engine-profile",
-                "/var/home/me/p/engine-fetched"
+                "/var/home/me/p/engine-fetched",
+                "/run/user/1000/intentic-browser/tmp"
             ]
         );
         let paths: Vec<&str> = shown.iter().map(|(_, path)| *path).collect();
@@ -442,6 +451,12 @@ mod tests {
         };
         assert_eq!(var("WAYLAND_DISPLAY"), Some("/run/session/wayland-0"));
         assert_eq!(var("LANG"), Some("pl_PL.UTF-8"));
+        // What it leaves there is under the same name to whoever is told of it.
+        let scratch = "/run/user/1000/intentic-browser/tmp";
+        assert_eq!(var("TMPDIR"), Some(scratch));
+        assert!(told
+            .windows(3)
+            .any(|three| three == ["--bind", scratch, scratch]));
         assert!(is_kept("LC_TIME") && is_kept("PATH"));
         for apps in [
             "SWAYSOCK",

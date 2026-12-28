@@ -6,12 +6,13 @@ use crate::assets::{Answers, Given, is_own};
 use crate::fetches::{self, Downloads};
 use crate::menu;
 use crate::prints;
+use crate::strays::Tools;
 use crate::ui::{lent, on_ui, some, text};
 use crate::windows::{self, Who, born, died, who};
 use crate::wire::{About, Area, Press, Word, say, say_with};
 use cef::sys::cef_event_flags_t as flags;
 use cef::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError, RwLock};
@@ -979,6 +980,11 @@ fn press(event: &KeyEvent) -> Press {
     }
 }
 
+thread_local! {
+    /// The browser that was just said to be about to have the keyboard, for going to another address.
+    static ANNOUNCED: Cell<Option<i32>> = const { Cell::new(None) };
+}
+
 wrap_focus_handler! {
     struct Focuses;
 
@@ -986,7 +992,9 @@ wrap_focus_handler! {
         // A page that comes to another address asks for the keyboard, and has it from the one before it: never from one
         // that stands beside it, where the person may be writing.
         fn on_set_focus(&self, browser: Option<&mut Browser>, source: FocusSource) -> i32 {
-            i32::from(match browser.and_then(|browser| who(browser.identifier())) {
+            let browser = browser.map(|browser| browser.identifier());
+            ANNOUNCED.set(browser);
+            i32::from(match browser.and_then(who) {
                 Some(Who::Page(page)) => source == FocusSource::NAVIGATION && windows::is_typed_beside(page),
                 // One closed that still fetches something is seen nowhere, and what is typed there would be lost.
                 Some(Who::Gone) => true,
@@ -994,9 +1002,17 @@ wrap_focus_handler! {
             })
         }
 
+        // One out of sight that did not go anywhere is given it by its site's worker alone (`WindowClient.focus()`), which
+        // the engine lets it do as a notification of the site's is pressed.
         fn on_got_focus(&self, browser: Option<&mut Browser>) {
-            if let Some(Who::Page(page)) = browser.and_then(|browser| who(browser.identifier())) {
-                say(Word::Keyboard { page });
+            let browser = browser.map(|browser| browser.identifier());
+            let is_announced = ANNOUNCED.take() == browser;
+            if let Some(Who::Page(page)) = browser.and_then(who) {
+                say(if is_announced || windows::is_laid(page) {
+                    Word::Keyboard { page }
+                } else {
+                    Word::Wants { page }
+                });
             }
         }
     }
@@ -1078,6 +1094,6 @@ wrap_keyboard_handler! {
 /// The developer tools of what `browser` shows, on what is at this point of it.
 pub fn inspect(browser: &Browser, at: Option<Point>) {
     if let Some(host) = browser.host() {
-        host.show_dev_tools(None, None, None, at.as_ref());
+        host.show_dev_tools(None, Some(&mut Tools::new()), None, at.as_ref());
     }
 }

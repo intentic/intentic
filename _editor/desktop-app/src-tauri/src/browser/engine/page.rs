@@ -12,8 +12,8 @@ use super::super::{
 };
 use super::protocol::{bind, call, document, say, world, PAGE};
 use super::{
-    answer, answer_with, dangers, fetches, moved, protected, protocol, send, sharing, sheets,
-    window, with_page,
+    answer, answer_with, dangers, fetches, moved, notified, protected, protocol, send, sharing,
+    sheets, window, with_page,
 };
 use crate::setup_link::Source;
 use crate::state::AppState;
@@ -199,6 +199,7 @@ fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
         Kind::Web { private } => {
             begin_disguise(app, id, PAGE, private);
             protected::begin(app, id, PAGE);
+            notified::begin(app, id, PAGE);
             call(app, id, PAGE, "Security.enable", json!({}));
             // Not in the document it waits on, which would take what the first of its own is to be given back.
             if let Some(script) = looks::first(app, id, private) {
@@ -412,6 +413,7 @@ async fn world_in(app: &AppHandle, id: u32, name: &str) -> Result<Value, String>
 /// `frame` of `session` has a new document, or one that came before anybody listened.
 fn has_document(app: &AppHandle, id: u32, session: &str, frame: Value) {
     protected::hears(app, id, session);
+    notified::hears(app, id, session, frame.clone());
     hear_looks(app, id, session, frame);
 }
 
@@ -605,6 +607,7 @@ fn of(word: &Word) -> Option<u32> {
         | Word::Dropped { page, .. }
         | Word::Key { page, .. }
         | Word::Keyboard { page }
+        | Word::Wants { page }
         | Word::Found { page, .. }
         | Word::Chosen { page, .. }
         | Word::Copy { page, .. } => Some(*page),
@@ -613,6 +616,7 @@ fn of(word: &Word) -> Option<u32> {
         | Word::WindowGone { .. }
         | Word::WindowLink { .. }
         | Word::WindowDropped { .. }
+        | Word::Stray { .. }
         | Word::Fetched { .. }
         | Word::Ask { .. } => None,
     }
@@ -747,6 +751,7 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
             }
         }
         Word::Keyboard { page } => super::super::keys_in_pane(app, page),
+        Word::Wants { page } => notified::come(app, page),
         Word::Found {
             page,
             count,
@@ -789,6 +794,7 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
         | Word::WindowGone { .. }
         | Word::WindowLink { .. }
         | Word::WindowDropped { .. }
+        | Word::Stray { .. }
         | Word::Dropped { .. }
         | Word::Ask { .. } => {}
     }
@@ -951,6 +957,7 @@ fn said(app: &AppHandle, id: u32, session: &str, given: Value) {
             |code, is_page, then| come_to(app, id, session, &code, is_page, then),
         ),
         passwords::SAY => passwords::heard(app, id, text, back),
+        notified::SAY => notified::come(app, id),
         name if protected::heard(app, id, name) => {}
         name => {
             let hears = with_page(app, id, |page| page.hears.get(name).cloned());

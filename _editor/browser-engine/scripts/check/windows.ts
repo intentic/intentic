@@ -3,7 +3,7 @@
 //
 //   node scripts/check/windows.ts <program> <engine folder> x11|wayland
 //
-// Needs Xvfb and xdotool, or Weston: presses and what is seen are only checked on X11, where a test can do both. Run
+// Needs dbus-daemon, and Xvfb and xdotool, or Weston: presses and what is seen are only checked on X11, where a test can do both. Run
 // as root it starts the program as nobody, or the page sandbox would have to be off.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash, createPublicKey, type JsonWebKey, type KeyObject, verify, X509Certificate } from "node:crypto";
@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Duplex, Readable } from "node:stream";
 import { setTimeout as pause } from "node:timers/promises";
+import { BUS_CONFIG, Notices } from "./notices.ts";
 
 const [program = "", engine = "", screen = "x11"] = process.argv.slice(2);
 const ANSWER_MS = 15_000;
@@ -86,6 +87,7 @@ interface Word {
     readonly host?: string;
     readonly proxy?: boolean;
     readonly popup?: boolean;
+    readonly profile?: string;
     readonly wants?: readonly string[];
     readonly on?: boolean;
     readonly bytes: Buffer;
@@ -326,6 +328,13 @@ const STRIP = `<!doctype html><title>strip</title><style>${WORN}</style><style>h
 #tab button{width:100px;opacity:0}</style>
 <div id=app><div id=bar data-window-bar><div id=tabs><div id=tab data-tab-id=1><button></button></div></div></div></div><div id=menu></div><script>const call=(name)=>fetch("/__call/"+name,{method:"POST",body:"{}"});call("begun");addEventListener("mousedown",()=>call("pressed"));addEventListener("keydown",()=>call("typed"))</script>`;
 
+/** A site's worker, which asks for a page of the site's where a notification of its own is pressed, or opens the one that names. */
+const WORKER = `addEventListener("install", () => skipWaiting());
+addEventListener("activate", (event) => event.waitUntil(clients.claim()));
+addEventListener("notificationclick", (event) => event.waitUntil(
+    event.notification.data === "" ? clients.matchAll().then((all) => all.find(({ url }) => url.endsWith("/one")).focus()) : clients.openWindow(event.notification.data),
+));`;
+
 /** What `/file` is, sent as a site sends what is to be kept. */
 const FILE = "kept";
 
@@ -489,6 +498,11 @@ const site = createServer((request, response) => {
         const isLetIn = request.headers.authorization === `Basic ${Buffer.from("admin:right").toString("base64")}`;
         response.writeHead(isLetIn ? 200 : 401, { "content-type": "text/html", ...(isLetIn ? {} : { "www-authenticate": 'Basic realm="router"' }) });
         response.end(`<!doctype html><title>${isLetIn ? "in" : "out"}</title>`);
+        return;
+    }
+    if (request.url === "/worker.js") {
+        response.setHeader("content-type", "text/javascript");
+        response.end(WORKER);
         return;
     }
     if (request.url === "/till") {
@@ -1113,6 +1127,9 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await app.until("the last one's page", ({ say, page, url }) => say === "address" && page === 8 && url === `${at}/again4`);
         return (await app.run(8, "location.pathname")) === "/again4";
     });
+    await check("no page is said to be wanted, and no window to be the engine's own, that nobody pressed for", async () => {
+        return !app.words.some(({ say }) => say === "wants" || say === "stray");
+    });
     app.stop();
     app.send({ do: "quit" });
     const again = new App(env);
@@ -1138,9 +1155,8 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
     await again.ended;
 };
 
-/** The program as it is on Intentic OS, where it sees none of the person's files and no printer. */
-const apart = async (app: App, at: string, env: Record<string, string>): Promise<void> => {
-    writeFileSync(join(home, "Downloads", GIVEN), "of the person's");
+/** The program with its window up, and the strip in it. */
+const comesUp = async (app: App): Promise<void> => {
     await app.until("the engine", ({ say }) => say === "up");
     app.send({
         do: "open",
@@ -1152,6 +1168,67 @@ const apart = async (app: App, at: string, env: Record<string, string>): Promise
         ground: 0xff202020,
     });
     app.send({ do: "show", window: WINDOW, quiet: false });
+    await app.until("its strip", ({ command }) => command === "begun");
+};
+
+/** What comes of a site's notification that is pressed: never a window of Chrome's own beside the browser's. */
+const notified = async (app: App, at: string, notices: Notices): Promise<void> => {
+    await comesUp(app);
+    await app.open(1, `${at}/one`);
+    await app.open(2, `${at}/two`);
+    app.lay(2, true);
+    const by = (what: string): string => `Notification.requestPermission().then(async () => { ${what} })`;
+    const OWN_ONE = by(`await new Promise((done) => { globalThis.kept = new Notification("news", { body: "a line" }); kept.onshow = done; })`);
+    const workers = (data: string): string =>
+        by(
+            `await navigator.serviceWorker.register("/worker.js"); await (await navigator.serviceWorker.ready).showNotification("news", { data: "${data}" })`,
+        );
+    /** The app hears `say` once what page 1 put up with `shows` is pressed. */
+    const pressed = async (shows: string, say: string, action?: string): Promise<Word> => {
+        const before = notices.given.length;
+        await app.run(1, shows);
+        for (let tries = 0; tries < 100 && notices.given.length === before; tries += 1) {
+            await pause(50);
+        }
+        if (shows === OWN_ONE && action === undefined) {
+            app.send({ do: "step", page: 1, step: "reload" });
+            await pause(1000);
+        }
+        const from = app.words.length;
+        notices.press(notices.given.at(-1)?.id ?? 0, action);
+        return await app.until(`it to be said (${say})`, (word) => word.say === say && app.words.indexOf(word) >= from);
+    };
+    await check("a notification pressed when its page is gone is said to the app, by its site", async () => {
+        const { url, profile } = await pressed(OWN_ONE, "stray");
+        return url === `${at}/` && profile === "web" && notices.given.at(-1)?.title === "news";
+    });
+    await check(
+        "so is where its settings are",
+        async () => (await pressed(OWN_ONE, "stray", "settings")).url === "chrome://settings/content/notifications",
+    );
+    await check("and what a site's worker opens", async () => (await pressed(workers("/letter"), "stray")).url === `${at}/letter`);
+    await check(
+        "a page out of sight that a site's worker asks for is said to be wanted",
+        async () => (await pressed(workers(""), "wants")).page === 1,
+    );
+    await check("the developer tools are a window that stays", async () => {
+        const from = app.words.length;
+        app.send({ do: "inspect", page: 2, x: 5, y: 5 });
+        await pause(2000);
+        const { targetInfos = [] } = (await app.ask(2, "Target.getTargets", { filter: [{}] })) as { targetInfos?: { readonly url: string }[] };
+        return targetInfos.some(({ url }) => url.startsWith("devtools://")) && !app.words.slice(from).some(({ say }) => say === "stray");
+    });
+    await check("and nothing of all that keeps the program from its end", async () => {
+        app.send({ do: "quit" });
+        const code = await Promise.race([app.ended, pause(END_MS, "nothing", { ref: false })]);
+        return code === 0 && !readFileSync(log, "utf8").includes("ends without a page");
+    });
+};
+
+/** The program as it is on Intentic OS, where it sees none of the person's files and no printer. */
+const apart = async (app: App, at: string, env: Record<string, string>): Promise<void> => {
+    writeFileSync(join(home, "Downloads", GIVEN), "of the person's");
+    await comesUp(app);
     await app.open(1, `${at}/`);
     app.lay(1, true);
     await check("a file a page asks for is picked in the app", async () => {
@@ -1210,6 +1287,15 @@ try {
     const old = `--host-resolver-rules=MAP ${HTTP_ALONE}:80 127.0.0.1:${plain},MAP ${HTTP_ALONE}:443 127.0.0.1:${mute}`;
     await checks(new App(env, [old]), `http://127.0.0.1:${plain}`, `https://localhost:${secure}`, env);
     await apart(new App(env, ["--picks"]), `http://127.0.0.1:${plain}`, env);
+    const bus = join(home, "run/bus");
+    writeFileSync(join(home, "bus.conf"), BUS_CONFIG);
+    start("dbus-daemon", [`--config-file=${join(home, "bus.conf")}`, "--nofork", `--address=unix:path=${bus}`], {});
+    for (let tries = 0; tries < 100 && !existsSync(bus); tries += 1) {
+        await pause(50);
+    }
+    const notices = await Notices.on(bus);
+    await notified(new App({ ...env, DBUS_SESSION_BUS_ADDRESS: `unix:path=${bus}` }), `http://127.0.0.1:${plain}`, notices);
+    notices.end();
 } catch (error) {
     failures += 1;
     console.log(`FAIL  ${screen}  ${String(error)}`);

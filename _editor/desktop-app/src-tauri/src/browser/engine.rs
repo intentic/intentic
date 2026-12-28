@@ -23,6 +23,7 @@ pub mod dangers;
 mod door;
 mod fetches;
 mod moved;
+mod notified;
 pub mod openh264;
 mod page;
 mod picks;
@@ -440,6 +441,7 @@ fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
             let files = files.into_iter().map(Into::into).collect();
             drops::open(app, Onto::Host(window), files);
         }
+        Word::Stray { profile, url } => notified::stray(app, profile, &url),
         Word::Ask { ask, about } => asked(app, ask, about, bytes),
         word => page::heard(app, word, bytes),
     }

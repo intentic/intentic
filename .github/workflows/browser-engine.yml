@@ -195,7 +195,7 @@ jobs:
         run: |
           echo "sha256=$(sha256sum "engine-out/$NAME.tar.zst" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           mkdir engine && zstd -q -d --long=26 -c "engine-out/$NAME.tar.zst" | tar -xf - -C engine --strip-components=1
-          sudo apt-get update -q && sudo apt-get install -y -q ninja-build weston xdotool xvfb
+          sudo apt-get update -q && sudo apt-get install -y -q dbus-daemon ninja-build weston xdotool xvfb
           printf '%s\n' 'abi <abi/4.0>,' \
             'profile engine-check /tmp/engine-check/app/host flags=(unconfined) {' '  userns,' '}' \
             'profile intentic-browser /tmp/browser/intentic-browser flags=(unconfined) {' '  userns,' '}' > engine-check.apparmor

@@ -1082,6 +1082,21 @@ pub fn end() {
     ended();
 }
 
+/// Whether page `id` has a place in its window, seen or about to be.
+pub fn is_laid(id: u32) -> bool {
+    shell(|shell| {
+        let held = shell
+            .pages
+            .get(&id)
+            .and_then(|sheet| shell.windows.get(&sheet.window));
+        held.is_some_and(|held| {
+            let laid = held.laid.panes.iter().map(|pane| pane.page);
+            laid.chain(held.laid.keep.iter().copied())
+                .any(|laid| laid == id)
+        })
+    })
+}
+
 pub fn is_ending() -> bool {
     shell(|shell| shell.ending)
 }

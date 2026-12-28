@@ -16,6 +16,7 @@ mod popup;
 mod prints;
 mod profiles;
 mod shades;
+mod strays;
 mod ui;
 mod windows;
 mod wire;
@@ -145,6 +146,10 @@ wrap_browser_process_handler! {
             // The profile of nearly every page, so the first is not waited for.
             profiles::with(wire::Profile::Web, |_| ());
             decoder::fetch(&profiles::home());
+        }
+
+        fn default_client(&self) -> Option<Client> {
+            Some(strays::Strays::new())
         }
     }
 }

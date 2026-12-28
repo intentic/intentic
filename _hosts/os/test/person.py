@@ -3,10 +3,10 @@ import http.server, json, math, pathlib, struct, threading, time
 
 PAGE = b"""<!doctype html><meta charset=utf-8><title>probe</title>
 <body style="font:24px sans-serif;background:#123;color:#fff;margin:0;height:100vh;overflow:hidden"><pre id=out>press, click, listen</pre><script>
-const who = new URLSearchParams(location.search).get('who');
+const who = new URLSearchParams(location.search).get('who'), to = new URLSearchParams(location.search).get('to') ?? '';
 const say = (kind, value) => {
     out.textContent = (kind + ' ' + JSON.stringify(value) + '\\n' + out.textContent).slice(0, 900);
-    fetch('/seen', { method: 'POST', body: JSON.stringify({ who, kind, value }) });
+    fetch(to + '/seen', { method: 'POST', mode: 'no-cors', body: JSON.stringify({ who, kind, value }) });
 };
 let sound, moved = 0;
 addEventListener('keydown', e => {
@@ -14,9 +14,14 @@ addEventListener('keydown', e => {
     // D hands a file over to keep, U asks for some.
     if (e.key === 'd') Object.assign(document.createElement('a'), { download: 'kept.txt', href: URL.createObjectURL(new Blob(['from a page'])) }).click();
     if (e.key === 'u') asks.click();
+    // N puts up a notification, as long as somebody writes.
+    if (e.key === 'n') Notification.requestPermission().then(() => {
+        new Notification('Ada', { body: 'Are you coming tonight? Bring the blue folder with you.' }).onshow = () => say('told', 1);
+    });
 });
 const asks = Object.assign(document.createElement('input'), { type: 'file', multiple: true });
 asks.onchange = async () => say('given', await Promise.all([...asks.files].map(async file => [file.name, await file.text()])));
+document.addEventListener('visibilitychange', () => say('seen', !document.hidden));
 addEventListener('wheel', e => say('wheel', e.deltaY));
 addEventListener('contextmenu', e => { e.preventDefault(); say('right', 1); });
 addEventListener('mousemove', e => { if (Date.now() - moved > 60) { moved = Date.now(); say('move', [e.clientX, e.clientY]); } });

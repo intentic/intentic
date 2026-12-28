@@ -6,6 +6,7 @@
         "lib": ["ES2024", "DOM"],
         "noEmit": true,
         "erasableSyntaxOnly": true,
+        "allowImportingTsExtensions": true,
         "rootDir": ".",
         "tsBuildInfoFile": "./.cache/tsbuildinfo",
         "skipLibCheck": true

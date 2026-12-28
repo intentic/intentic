@@ -184,6 +184,18 @@ pub fn with(profile: Profile, then: impl FnOnce(&mut RequestContext) + 'static) 
     }
 }
 
+/// Whose `context` is.
+pub fn of(context: &RequestContext) -> Option<Profile> {
+    HELD.with_borrow(|held| {
+        held.iter().find_map(|(profile, held)| match held {
+            Held::Ready(theirs) => {
+                (context.is_same(Some(&mut theirs.clone())) == 1).then_some(*profile)
+            }
+            Held::Loading(_) => None,
+        })
+    })
+}
+
 /// The last page of `profile` closed, a private window's: nothing of what they had is left for the next.
 pub fn forget(profile: Profile) {
     HELD.with_borrow_mut(|held| held.remove(&profile));

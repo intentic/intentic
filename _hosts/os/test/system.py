@@ -1065,11 +1065,12 @@ def session(command):
     return owner(f"export PATH=/usr/bin:/usr/lib/os/programs/bin XDG_RUNTIME_DIR=/run/user/1000 SWAYSOCK=/run/user/1000/sway.sock WAYLAND_DISPLAY=wayland-1; {command}")
 
 
-def opens(vm, page, asked="who=owner"):
+def opens(vm, page, asked="who=owner", at=None):
     """The probe's page as a tab of Intentic Browser, the way another program of the owner's opens a link."""
+    at = at or f"http://10.0.2.2:{page.port}"
     # What the session gives its programs, from the oldest of them that has the app's name.
     given = 'tr "\\\\0" "\\\\n" < /proc/$(pgrep -o -f "[i]ntentic-desktop")/environ | grep -E "^(DBUS_SESSION_BUS_ADDRESS|WAYLAND_DISPLAY|INTENTIC_KIOSK|XDG_[A-Z_]*)="'
-    vm.run(session(f'export $({given}); intentic-desktop --browser "http://10.0.2.2:{page.port}/?{asked}"'), 60)
+    vm.run(session(f'export $({given}); intentic-desktop --browser "{at}/?{asked}"'), 60)
 
 
 def hears(path, what):
@@ -1246,6 +1247,95 @@ def test_apart():
         except Exception:
             picture(vm, "failed")
             print(vm.run(owner("ls -la ~/Downloads") + "; tail -n 20 /var/log/os/session.log", check=False))
+            raise
+        vm.os("off")
+        vm.ended()
+
+
+def noticed(vm, limit=20):
+    """How high the newest notification is, by its border down the right of the screen and two round corners, once two looks agree."""
+    until, before = time.time() + limit, 0
+    while time.time() < until:
+        # As in `drawn`: a picture that was sent half made stays so.
+        vm.run(f"{SWAY} reload", check=False)
+        time.sleep(0.4)
+        vm.qmp("screendump", filename=inside(vm.folder / "drawn.ppm"), format="ppm")
+        size, _, dots = (vm.folder / "drawn.ppm").read_bytes().removeprefix(b"P6\n").partition(b"\n255\n")
+        across = int(size.split()[0]) * 3
+        down = [dots[at : at + 3] == b"\xe5\xc4\x89" for at in range(across - 13 * 3, len(dots), across)]
+        high = down[down.index(True) :].index(False) + 24 if True in down else 0
+        if high and high == before:
+            return high
+        before = high
+    raise TimeoutError("no notification came up")
+
+
+def test_notified():
+    """On the desktop `desktop` installed: a site's notification says all it has to, and a press on it leads back to its tab."""
+    folder, page = work / "desktop", person.Page()
+    args = [*USB_ONLY, "-device", "usb-kbd,bus=xhci.0", "-device", "usb-mouse,bus=xhci.0"]
+    with VM(folder, [("main", folder / "disk.img", "nvme")], args=args) as vm:
+        vm.ready()
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        vm.until(f"{SWAY} -t get_tree | grep -q intentic", 90)
+        if vm.run("pgrep -x swaylock || true"):
+            vm.type("4711\n")
+            vm.until("! pgrep -x swaylock", 20)
+        # Only a site nobody on the way can change may notify, and the machine's own is one.
+        vm.run(f"mkdir -p /tmp/site; cat > /tmp/site/index.html << 'END'\n{person.PAGE.decode()}\nEND\nbusybox httpd -p 127.0.0.1:8099 -h /tmp/site")
+
+        def click(x, y):
+            vm.run(f"{SWAY} seat - cursor set {x} {y}")
+            person.move(vm, 2, 2)
+            person.click(vm)
+
+        def leaves():
+            """For the tab beside it, with the notification still up."""
+            person.press(vm, "ctrl", "shift", "tab")
+            page.wait("owner", "seen", lambda seen: not seen)
+            page.seen.clear()
+
+        try:
+            opens(vm, page, "who=another")
+            page.wait("another", "ready", timeout=60)
+            opens(vm, page, f"who=owner&to=http://10.0.2.2:{page.port}", "http://localhost:8099")
+            page.wait("owner", "ready", timeout=20)
+            time.sleep(2)
+            click(640, 500)
+            page.wait("owner", "down")
+            vm.type("n")
+            try:
+                page.wait("owner", "told", timeout=3)
+            except TimeoutError:
+                # Allow, at the end of the row under the address bar, unless an earlier run of this has.
+                click(1238, 106)
+                page.wait("owner", "told")
+            high = noticed(vm)
+            picture(vm, "notified")
+            assert high > 110, f"{high} px have no room for what it says"
+            leaves()
+            click(1100, 80)
+            page.wait("owner", "seen", lambda seen: seen)
+
+            # The page that put it up is gone, for all that the site still has its tab.
+            time.sleep(1)
+            click(640, 500)
+            vm.type("n")
+            page.wait("owner", "told")
+            noticed(vm)
+            page.seen.clear()
+            person.press(vm, "f5")
+            page.wait("owner", "ready")
+            leaves()
+            click(1100, 80)
+            page.wait("owner", "seen", lambda seen: seen)
+            time.sleep(1)
+            assert not any(said["kind"] == "ready" for said in page.seen), "the site has two tabs now"
+            others = [app for _, app, _ in windows(vm) if app and "chrom" in app.lower()]
+            assert not others, others
+        except Exception:
+            picture(vm, "failed")
+            print(vm.run("tail -n 20 /var/log/os/session.log", check=False))
             raise
         vm.os("off")
         vm.ended()
