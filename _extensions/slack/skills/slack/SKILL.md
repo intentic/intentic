@@ -1,6 +1,6 @@
 ---
 name: slack
-description: Read, post, react and search in the connected Slack workspace, and finish the app's setup. Use when the user asks to send a Slack message, list channels or users, read a thread, or install the app.
+description: Read, post, react and search in the connected Slack workspace, open files sent there, and set up the app. Use when asked to send a Slack message, read a thread, open a Slack file or list channels.
 ---
 
 # Slack (connected)
@@ -31,9 +31,14 @@ the card; no app-level token is needed. An app already on Socket Mode there keep
 to switch it, in its settings turn **Socket Mode** off, set the **Request URL** under **Event Subscriptions** and under
 **Interactivity & Shortcuts** to `requestUrl`, and paste its Signing Secret onto the card.
 
-An app made from an older manifest lacks two things the card's has: **Interactivity & Shortcuts** switched on
-(without it, the Stop button on a status card shows an error) and the `member_joined_channel` event (the hello
-when it is invited to a channel). Both are toggles on the app's dashboard; Socket Mode needs no request URL.
+An app made from an older manifest lacks three things the card's has: **Interactivity & Shortcuts** switched on
+(without it, the Stop button on a status card shows an error), the `member_joined_channel` event (the hello
+when it is invited to a channel) and the `files:read` scope (without it, no file can be opened). The first two are
+toggles on the app's dashboard; Socket Mode needs no request URL. A scope is added like this, by whoever manages the app:
+
+1. api.slack.com/apps → the app → **OAuth & Permissions → Scopes → Bot Token Scopes → Add an OAuth Scope**: `files:read`.
+2. **Install App → Reinstall to Workspace → Allow**. Slack grants a new scope only at this step.
+3. If Slack then shows a different `xoxb-` token, that one goes on the Slack card.
 
 Confirm it landed: `curl -s -H "Authorization: Bearer $SLACK_BOT_TOKEN" "$SLACK_API_URL/auth.test" | jq '{ok, team, user, user_id}'`
 
@@ -42,9 +47,9 @@ Confirm it landed: `curl -s -H "Authorization: Bearer $SLACK_BOT_TOKEN" "$SLACK_
 - List channels the workspace has (add `types=public_channel,private_channel` for private ones the bot is in):
   `curl -s -H "Authorization: Bearer $SLACK_BOT_TOKEN" "$SLACK_API_URL/conversations.list?limit=200" | jq '.channels[] | {id, name, is_member}'`
 - Read recent messages in a channel:
-  `curl -s -H "Authorization: Bearer $SLACK_BOT_TOKEN" "$SLACK_API_URL/conversations.history?channel=<CHANNEL_ID>&limit=20" | jq '.messages[] | {ts, user, text}'`
+  `curl -s -H "Authorization: Bearer $SLACK_BOT_TOKEN" "$SLACK_API_URL/conversations.history?channel=<CHANNEL_ID>&limit=20" | jq '.messages[] | {ts, user, text, files: [.files[]? | {id, name}]}'`
 - Read a thread (`<THREAD_TS>` is the parent message's `ts`):
-  `curl -s -H "Authorization: Bearer $SLACK_BOT_TOKEN" "$SLACK_API_URL/conversations.replies?channel=<CHANNEL_ID>&ts=<THREAD_TS>&limit=50" | jq '.messages[] | {ts, user, text}'`
+  `curl -s -H "Authorization: Bearer $SLACK_BOT_TOKEN" "$SLACK_API_URL/conversations.replies?channel=<CHANNEL_ID>&ts=<THREAD_TS>&limit=50" | jq '.messages[] | {ts, user, text, files: [.files[]? | {id, name}]}'`
 - Post a message (drop `thread_ts` to post at channel level):
   `curl -s -X POST -H "Authorization: Bearer $SLACK_BOT_TOKEN" -H "Content-Type: application/json; charset=utf-8" -d '{"channel":"<CHANNEL_ID>","thread_ts":"<THREAD_TS>","text":"hello"}' "$SLACK_API_URL/chat.postMessage"`
 - React to a message (a shortcode, no colons):
@@ -55,6 +60,32 @@ Confirm it landed: `curl -s -H "Authorization: Bearer $SLACK_BOT_TOKEN" "$SLACK_
   `curl -s -X POST -H "Authorization: Bearer $SLACK_BOT_TOKEN" -H "Content-Type: application/json" -d '{"users":"<USER_ID>"}' "$SLACK_API_URL/conversations.open" | jq '.channel.id'`
 - Link to a message (handy when reporting what you did):
   `curl -s -H "Authorization: Bearer $SLACK_BOT_TOKEN" "$SLACK_API_URL/chat.getPermalink?channel=<CHANNEL_ID>&message_ts=<TS>" | jq -r .permalink`
+
+## Opening a file someone sent
+
+A file is opened by its id: `extra.attachments[].id` on the event that woke you, `[file: <name>, id <FILE_ID>]` in its
+`history`, `files[].id` in the reads above. One without a name comes from a Slack Connect channel, which Slack describes
+only when asked. This asks what the file is, then fetches it:
+
+```sh
+id=<FILE_ID>
+info="/tmp/$id.json"
+curl -s -o "$info" -H "Authorization: Bearer $SLACK_BOT_TOKEN" "$SLACK_API_URL/files.info?file=$id"
+jq -c '{ok, error, needed, mimetype: .file.mimetype, size: .file.size}' "$info"
+url=$(jq -er '.file | .url_private_download // .url_private' "$info") &&
+  curl -s -o "/tmp/$id-$(jq -r .file.name "$info" | tr / _)" -w '%{http_code} %{size_download} %{filename_effective}\n' \
+    -H "Authorization: Bearer $SLACK_BOT_TOKEN" "$SLACK_FILES_URL${url#https://files.slack.com}"
+```
+
+The last line is the download's status, its bytes and where it was saved: `200` and the `size` above it, and that is the
+file. A refused download need not look like an error: Slack redirects, or answers `200` with its HTML sign-in page, and
+curl saves either under the file's name.
+
+- `"error":"missing_scope","needed":"files:read"`: the app was made before it asked to read files. Setup has the three
+  steps that add the scope; only someone who manages the app in Slack can take them.
+- `file_not_found` or `access_denied`: the app cannot see that file, as when it is not in the channel it was shared in.
+- A `url_private` on another host than `files.slack.com` is a file kept outside Slack: an ordinary link, which this
+  card's credential does not open.
 
 ## Writing for Slack
 
@@ -79,4 +110,4 @@ work arrives in the same turn. The event's `thread` field is the thread's root `
 thread with `thread_ts` set to it.
 
 Notes: `not_in_channel` means the bot hasn't been invited — ask the user to `/invite @intentic` there.
-`missing_scope` names the scope the app lacks; it needs a reinstall from the app dashboard to add one.
+`missing_scope` names the scope the app lacks (`needed`); Setup says how one is added.

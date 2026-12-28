@@ -15,6 +15,12 @@ export const AgentNextSchema = z.discriminatedUnion("kind", [
         kind: z.literal("rerun"),
         at: z.number().describe("When the held turn goes again, in milliseconds: its allowance's reopen, the next pass for a move, or the next try after an outage or a dead runtime. Already past means any moment now."),
         onto: z.string().optional().describe("The account the owner's answer to the limit is moving it to. Absent when it goes again where it was refused."),
+        // A modifier rather than a kind of its own, as `turn` is below: a window older than it still reads a turn that goes
+        // by itself, and says "any moment now" of it, since `at` is then past.
+        offline: z
+            .literal(true)
+            .optional()
+            .describe("Set when it waits for the sandbox's internet connection, which has no instant to name: `at` is then when the wait began."),
     }),
     z.object({ kind: z.literal("room") }).describe("A message, or a turn the sandbox kept, held because memory ran short: it goes once memory has stayed free a while."),
     z.object({

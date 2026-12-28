@@ -11,6 +11,9 @@ const agentToolSchema = z.object({
     token: z.string().optional(),
     // How long a client should wait on one call before giving up, where the runtime takes a per-server bound.
     timeoutMs: z.number().int().positive().optional(),
+    // A server the owner connected, whose `timeoutMs` only lets it take its time (mcp-oauth/mcp-call-deadline.ts): it does not
+    // say, as the daemon's own bounds do, that its calls run long. Codex places a server's tools by it (codex-runtime-config.ts).
+    connected: z.literal(true).optional(),
     // A server most turns never call, and what its tools are for: a Claude turn starts without it and lists it only when
     // its loader, `mcp__reach__<name>`, is called (run/harness/devices-on-demand.ts). An extension's says so in its manifest
     // (`contributes.tools.onDemand`); every other runtime mounts it as any other.

@@ -523,6 +523,14 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
             .describe(
                 "provider-outage only: the provider was rate-limiting requests, and nothing it said or the records hold showed an allowance spent. It waits on the provider's backoff like an outage, and nothing is held against an account.",
             ),
+        // provider-outage only: it was not the provider. A modifier rather than a code of its own, so a window older than it
+        // still holds the turn and offers its press, as for an outage, instead of reading a failure it does not know.
+        offline: z
+            .literal(true)
+            .optional()
+            .describe(
+                "provider-outage only: the sandbox had no internet connection, so nothing was held against the provider and no try was spent. The turn waits for the connection, not for the provider.",
+            ),
         // Laddered walls only (an outage, a stopped turn): how far the automatic re-runs have got.
         retries: RetryLadderSchema.optional(),
         // sandbox-memory-low only: the cgroup reading the refusal was decided on, so a client can offer to raise the

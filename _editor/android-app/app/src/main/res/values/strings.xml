@@ -368,6 +368,7 @@
     <string name="chat_turn_break_limit_status_kept">Limit reached · work kept</string>
     <string name="chat_turn_break_limit_status_refused">Limit reached · nothing ran</string>
     <string name="chat_turn_break_outage_status">Provider failed · work kept</string>
+    <string name="chat_turn_break_offline_status">No internet connection · work kept</string>
     <string name="chat_turn_break_stopped_status">Turn stopped short · work kept</string>
     <string name="chat_turn_break_flagged_status">Stopped by the model\'s safeguards before any work</string>
     <string name="chat_turn_break_flagged_status_kept">Stopped by the model\'s safeguards · work kept</string>

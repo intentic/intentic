@@ -156,6 +156,7 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow) -> bool {
             let word = match text(params, "reason").unwrap_or("") {
                 "auth" => &w::CHAT_SANDBOX_NOTICE_RESUMED_AUTH,
                 "outage" => &w::CHAT_SANDBOX_NOTICE_RESUMED_OUTAGE,
+                "offline" => &w::CHAT_SANDBOX_NOTICE_RESUMED_OFFLINE,
                 "restart" => &w::CHAT_SANDBOX_NOTICE_RESUMED_RESTART,
                 "stopped" => &w::CHAT_SANDBOX_NOTICE_RESUMED_STOPPED,
                 "memory" => &w::CHAT_SANDBOX_NOTICE_RESUMED_MEMORY,

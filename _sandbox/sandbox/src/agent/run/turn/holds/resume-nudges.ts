@@ -1,6 +1,7 @@
 import type { Services } from "../../../../composition.js";
 import type { ConversationEvent } from "../../../../conversations/actor/conversation-decide.js";
 import type { ConversationState } from "../../../../conversations/actor/conversation-state.js";
+import { onOwnLinkUp } from "../../../../system/listeners/own-link.js";
 import { onAccountReopened } from "../../../../usage/serviceability/state-log.js";
 import type { TurnResumeScheduler } from "../turn-resume.js";
 
@@ -57,6 +58,8 @@ export const nudgeResumesOn = (
         // held turn's model on the provider it read. Each pass reads every hold's records afresh, so neither asks more of
         // the pass than to run: until 2026-11-19 each also cleared the minute that paced its provider's holds' re-reads.
         services.headroom.onChange(nudge),
+        // The link to the edge back up is the internet back, for the turns held for it (turn-resume.ts runOfflineHold).
+        onOwnLinkUp(nudge),
     ];
     return () => {
         for (const unsubscribe of unsubscribes) {

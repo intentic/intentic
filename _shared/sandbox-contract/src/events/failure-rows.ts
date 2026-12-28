@@ -127,6 +127,14 @@ const retryClause = (event: ErrorFrame): { text: string; code: NoticeCode } | un
 export const errorRow = (event: ErrorFrame, ran: boolean): FailureRow => {
     const { message, code } = event;
     const said = failureOf(event);
+    if (event.offline === true) {
+        const press = event.autoResume !== "scheduled";
+        return {
+            role: "notice",
+            text: press ? `${message} Not retrying; the turn waits here.` : `${message} Continues by itself once it is back.`,
+            noticeCode: noticeCode({ code: "offlineWaiting", params: { ...said, press: press || undefined } }),
+        };
+    }
     if (code === "provider-outage") {
         const retry = retryClause(event);
         return retry === undefined

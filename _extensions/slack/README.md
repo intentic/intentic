@@ -12,6 +12,8 @@ signing secret (Request URLs). A skill teaches the agent Slack's Web API.
 - [app-manifest.json](app-manifest.json), the card's setup link and [src/app-manifest.ts](src/app-manifest.ts) must say
   the same thing. A test holds them.
 - Slack resends what is not acknowledged within three seconds. Acknowledge only once the message is kept.
+- A file reaches the agent as its id, and the skill says how to open it. That takes the `files:read` scope: the owner of
+  an app made without it is told once ([src/files-notice.ts](src/files-notice.ts)).
 - Posts from the app itself never start an agent, and nothing it posts can ping `@channel`.
 - The runnable gateway is only in the messaging image pack. The card is in every image.
 

@@ -206,6 +206,42 @@ test("a reaction dispatches with the message it points at as its content", async
     expect(dispatched[0]).toMatchObject({ type: "reaction_added", channelId: "C1", content: "please handle this", extra: { reaction: "robot_face", messageTs: "5.0" } });
 });
 
+test("a file reaches the agent by its id, one Slack sends with nothing else included, and words are said for a message that has none", async () => {
+    const { ctx, streamed } = fakeCtx();
+    const clip = { id: "F1", name: "audio_message.m4a", mimetype: "audio/mp4", url_private: "https://files.slack.com/files-pri/T1-F1/audio_message.m4a" };
+    // What an event carries of a file from a Slack Connect channel.
+    const unnamed = { id: "F2", mode: "file_access", file_access: "check_file_info", created: 0, timestamp: 0, user: "" };
+    const direct = { channel_type: "im", subtype: "file_share" };
+    listening(ctx, fakeConnection(), messageEvent({ ...direct, text: "", files: [clip, unnamed] }), messageEvent({ ...direct, ts: "1755102031.000100", text: "what does it say?", files: [clip] }));
+    await waitFor(() => expect(streamed).toHaveLength(2));
+    const opened = { name: "audio_message.m4a", id: "F1", mimeType: "audio/mp4", url: clip.url_private };
+    expect(streamed).toMatchObject([
+        { content: "[file: audio_message.m4a] [file: unnamed]", extra: { attachments: [opened, { id: "F2" }] } },
+        { content: "what does it say?", extra: { attachments: [opened] } },
+    ]);
+});
+
+test("a question asked below a file finds it in the thread's history, by its name and id", async () => {
+    const { ctx, streamed } = fakeCtx();
+    const files = [{ id: "F7", name: "q3.pdf", mimetype: "application/pdf" }];
+    const earlier = [
+        { user: "U1", text: "the numbers", ts: "1.0", files },
+        { user: "U1", text: "", ts: "1.1", files },
+    ];
+    const { connection } = recordingConnection({ conversations: { replies: async () => ({ messages: earlier }) } });
+    listening(ctx, connection, messageEvent({ thread_ts: "1.0", text: `<@${SELF}> sum these up` }));
+    await waitFor(() => expect(streamed).toHaveLength(1));
+    expect(streamed[0]).toMatchObject({ history: [{ content: "the numbers\n[file: q3.pdf, id F7]" }, { content: "[file: q3.pdf, id F7]" }] });
+});
+
+test("a reaction on a file brings the file along", async () => {
+    const { ctx, dispatched } = fakeCtx();
+    const connection = fakeConnection({ conversations: { history: async () => ({ messages: [{ user: "U1", text: "", ts: "5.0", files: [{ id: "F7", name: "q3.pdf" }] }] }) } });
+    listening(ctx, connection, { type: "reaction_added", user: "U2", reaction: "inbox_tray", item: { type: "message", channel: "C1", ts: "5.0" }, event_ts: "6.0" });
+    await waitFor(() => expect(dispatched).toHaveLength(1));
+    expect(dispatched[0]).toMatchObject({ content: "[file: q3.pdf]", extra: { reaction: "inbox_tray", attachments: [{ name: "q3.pdf", id: "F7" }] } });
+});
+
 test("⏹️ on a request whose turn is running stops it as the person who reacted, and wakes no automation", async () => {
     // The turn opens and its stream stays open, so it is still running when the reaction lands.
     const running = Promise.withResolvers<void>();

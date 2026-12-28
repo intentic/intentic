@@ -76,6 +76,7 @@ const LAND_WORDS = {
 const RESUMED = {
     auth: () => t(`chat.sandboxNotice.resumed.auth`),
     outage: () => t(`chat.sandboxNotice.resumed.outage`),
+    offline: () => t(`chat.sandboxNotice.resumed.offline`),
     restart: () => t(`chat.sandboxNotice.resumed.restart`),
     stopped: () => t(`chat.sandboxNotice.resumed.stopped`),
     memory: () => t(`chat.sandboxNotice.resumed.memory`),
@@ -135,6 +136,7 @@ type FailureNotice = Coded<
     | `retrying`
     | `retried`
     | `outageWaiting`
+    | `offlineWaiting`
     | `renewing`
     | `renewalWithdrawn`
     | `reconnect`
@@ -151,6 +153,7 @@ const FAILURE_CODES: ReadonlySet<SandboxNotice[`code`]> = new Set([
     `retrying`,
     `retried`,
     `outageWaiting`,
+    `offlineWaiting`,
     `renewing`,
     `renewalWithdrawn`,
     `reconnect`,
@@ -208,6 +211,11 @@ const failureLine = (notice: FailureNotice): string => {
             return t(`chat.sandboxNotice.retried`, { message, made: notice.params.made, of: notice.params.of });
         case `outageWaiting`:
             return t(`chat.sandboxNotice.outageWaiting`, { message });
+        case `offlineWaiting`: {
+            // Coded as its provider's outage, for what may be done about it; the line is the connection's.
+            const lost = t(`chat.failure.offline`);
+            return notice.params.press === true ? t(`chat.sandboxNotice.outageWaiting`, { message: lost }) : t(`chat.sandboxNotice.offlineWaiting`, { message: lost });
+        }
         case `renewing`:
             return t(`chat.sandboxNotice.renewing`, { message });
         case `renewalWithdrawn`:

@@ -6,7 +6,10 @@ import { forwardHeaders, REQUEST_REFRAMED, RESPONSE_REFRAMED } from "../../http/
 import type { CapabilitiesStore } from "../capabilities-store.js";
 import { createOpenCalls, credentialPrint, type OpenCall, type OpenCalls } from "../credentials/open-calls.js";
 import type { BearerOf } from "./mcp-renewal.js";
+import { REMOTE_SILENCE_MS, silenceLimit } from "./mcp-call-deadline.js";
 import { mcpSessionOf } from "./mcp-session.js";
+import { type CalledTool, failedCall, silentAnswers, type WaitedCall, waitedAnswer, wentSilent } from "./mcp-waited-answer.js";
+import { patientFetch } from "../../http/patient-fetch.js";
 import { changedAnswer } from "../../http/rpc-answers.js";
 import { isList, isRecord, isText, type Json, parseJson, patch } from "../../privacy/gateway/protocols/walk.js";
 import { resolveCallSecrets, type SecretAccess } from "../../secrets/secret-access.js";
@@ -20,6 +23,11 @@ import { hasSecretReferences } from "../../secrets/secret-registry.js";
 // (open-calls.ts: a GET's event stream in its own pool), holds a request body to MCP_BODY_MAX, and cuts an open call or
 // stream once its connection is removed, signed in again as someone else or pasted over, or the conversation's reach no
 // longer covers it.
+//
+// A tool call may run for as long as its server keeps talking (mcp-call-deadline.ts): it goes out with no limit but the
+// door's on silence, and is answered in words when that passes, as the last event of a stream that had begun
+// (mcp-waited-answer.ts). It holds the turn's watchdog from its first gate to the end of its answer, as every other
+// forwarded call does (turn-mounts.routes.ts held), or a loop's two minutes of silence would end the turn first.
 //
 // It is also where a `{{secret:…}}` reference in a tool call's arguments becomes its value, the one place every
 // runtime's call to the server passes (resolveCallSecrets): gated like a request to the server's host, so a secret whose
@@ -43,6 +51,8 @@ export interface RemoteDeps {
     // Whether the conversation may still spend this capability (credential-reach.ts); absent, nobody is limited.
     readonly reaches?: (conversationId: string | undefined, capability: string) => Promise<boolean>;
     readonly openCalls?: OpenCalls;
+    // How long a tool call's server may say nothing; REMOTE_SILENCE_MS unless a suite says less.
+    readonly silenceMs?: number;
 }
 
 // A JSON-RPC message or batch, held whole since a refused one is sent again; far past any real one.
@@ -97,13 +107,20 @@ export const createMcpRemoteEndpoint = (deps: RemoteDeps) => {
             pool: c.req.method === "GET" ? "stream" : "call",
             print: printOf(card.config),
         };
-        const admitted = openCalls.admit(opening, call.signal);
+        // What the call holds until its answer is read to the end, cancelled or cut.
+        const held: (() => void)[] = [];
+        const admitted = openCalls.admit(opening, call.signal, () => {
+            for (const letGo of held) {
+                letGo();
+            }
+        });
         if (admitted === undefined) {
             const what = opening.pool === "stream" ? "event streams" : "calls";
             return refusal(c, call.name, `too many ${what} to this sandbox's MCP servers are open at once; wait for one to finish`, 429);
         }
         try {
-            const answer = await forward(deps, target, card.config.url, c, { ...call, signal: admitted.signal }, stale, opening);
+            const untilEnded = (letGo: () => void): void => void held.push(letGo);
+            const answer = await forward(deps, target, card.config.url, c, { ...call, signal: admitted.signal, untilEnded }, stale, opening);
             return admitted.hold(answer);
         } catch (error) {
             admitted.release();
@@ -112,12 +129,15 @@ export const createMcpRemoteEndpoint = (deps: RemoteDeps) => {
     };
 };
 
+// `untilEnded` takes what to let go of once the answer has been read to its end, or will not be.
+type ForwardedCall = MountCall & { readonly untilEnded: (letGo: () => void) => void };
+
 const forward = async (
     deps: RemoteDeps,
     target: RemoteTarget,
     url: string,
     c: Context<AppEnv>,
-    call: MountCall,
+    call: ForwardedCall,
     stale: (call: OpenCall) => Promise<string | undefined>,
     opening: OpenCall,
 ): Promise<Response> => {
@@ -139,6 +159,12 @@ const forward = async (
         }
         body = new Uint8Array(read.value);
     }
+    const calls = body === null ? [] : toolCallsIn(body);
+    // A tool call is the one kind of request the turn waits on for long.
+    const release = calls.length === 0 ? undefined : call.hold?.();
+    if (release !== undefined) {
+        call.untilEnded(release);
+    }
     if (body !== null && deps.secrets !== undefined) {
         const prepared = await resolvedBody(deps.secrets, target, url, body, call);
         if ("refused" in prepared) {
@@ -146,29 +172,74 @@ const forward = async (
         }
         body = prepared.body;
     }
+    // Counted from here, past the gates: a card may have waited on a person for longer than any server is given.
+    const silenceMs = deps.silenceMs ?? REMOTE_SILENCE_MS;
+    const silence = calls.length === 0 ? undefined : silenceLimit(silenceMs);
+    if (silence !== undefined) {
+        call.untilEnded(silence.stop);
+    }
+    const waited: WaitedCall | undefined = silence === undefined ? undefined : { server: call.name, calls, silence, silenceMs, signal: call.signal };
+    const signal = silence === undefined ? call.signal : AbortSignal.any([call.signal, silence.signal]);
     const send = (bearer: string | undefined): Promise<Response> => {
         const headers = forwardHeaders(c.req.raw.headers, DROPPED);
         if (bearer !== undefined) {
             headers.set("authorization", `Bearer ${bearer}`);
         }
+        const { method } = c.req;
         // Redirects are the client's to follow: following one here would carry the bearer to wherever it points.
-        return (deps.fetch ?? fetch)(url, { method: c.req.method, headers, body, redirect: "manual", signal: call.signal });
+        return deps.fetch === undefined && waited !== undefined
+            ? patientFetch(url, { method, headers, body, signal })
+            : (deps.fetch ?? fetch)(url, { method, headers, body, redirect: "manual", signal });
     };
-    let upstream = await send(first.bearer);
+    try {
+        return await exchanged(deps, target, c, call.name, first.bearer, send, waited);
+    } catch (error) {
+        if (waited === undefined || !wentSilent(waited)) {
+            throw error;
+        }
+        const answers = silentAnswers(waited, calls);
+        return c.json(answers.length === 1 ? (answers[0] ?? null) : answers);
+    }
+};
+
+// The exchange with the server itself, sent again once if it refused a bearer that a renewal replaces.
+const exchanged = async (
+    deps: RemoteDeps,
+    target: RemoteTarget,
+    c: Context<AppEnv>,
+    name: string,
+    bearer: string | undefined,
+    send: (bearer: string | undefined) => Promise<Response>,
+    waited: WaitedCall | undefined,
+): Promise<Response> => {
+    let upstream = await send(bearer);
     if (upstream.status === 401) {
         const renewed = await deps.bearer(target.capability, { force: true });
         if ("signIn" in renewed) {
             await upstream.body?.cancel();
-            return refusal(c, call.name, renewed.signIn, 401);
+            return refusal(c, name, renewed.signIn, 401);
         }
-        if (renewed.bearer !== first.bearer) {
+        if (renewed.bearer !== bearer) {
             await upstream.body?.cancel();
+            waited?.silence.heard();
             upstream = await send(renewed.bearer);
         }
     }
     const headers = forwardHeaders(upstream.headers, RESPONSE_REFRAMED);
     // Every message of the answer masked, a JSON body whole and an event stream event by event (http/rpc-answers.ts).
-    return new Response(deps.mask === undefined ? upstream.body : await changedAnswer(upstream, deps.mask), { status: upstream.status, headers });
+    const body =
+        waited !== undefined ? await waitedAnswer(upstream, waited, deps.mask) : deps.mask === undefined ? upstream.body : await changedAnswer(upstream, deps.mask);
+    return new Response(body, { status: upstream.status, headers });
+};
+
+// The tool calls a request carries, each by its id and tool; none for any other message, or a body that is not JSON.
+const toolCallsIn = (body: Uint8Array): readonly CalledTool[] => {
+    const text = new TextDecoder().decode(body);
+    const parsed = text.includes("tools/call") ? parseJson(text) : undefined;
+    return (parsed === undefined ? [] : isList(parsed) ? parsed : [parsed]).flatMap((message): CalledTool[] => {
+        const params = isRecord(message) && message["method"] === "tools/call" ? message["params"] : undefined;
+        return isRecord(message) && isRecord(params) && isText(params["name"]) ? [{ id: message["id"] ?? null, tool: params["name"] }] : [];
+    });
 };
 
 // One JSON-RPC message, read off a body only through the guards that check its shape.
@@ -184,9 +255,6 @@ const toolCallOf = (message: Json): { readonly id: Json; readonly tool: string; 
     return args === undefined ? undefined : { id: message["id"] ?? null, tool: params["name"], args };
 };
 
-// A refused call answered as the tool's own error, the way a server says a call failed, so the model reads why.
-const refusedCall = (id: Json, why: string): Json => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: why }], isError: true } });
-
 const NOT_SENT = "Not sent: another call in the same batch was refused, so none of them went. Make the calls one at a time.";
 
 // The body to forward, every tools/call's references resolved, or the answer to give instead when any was refused: a
@@ -196,7 +264,7 @@ const resolvedBody = async (
     target: RemoteTarget,
     url: string,
     body: Uint8Array<ArrayBuffer>,
-    call: MountCall,
+    call: ForwardedCall,
 ): Promise<{ readonly body: Uint8Array<ArrayBuffer> } | { readonly refused: Json }> => {
     const text = new TextDecoder().decode(body);
     if (!hasSecretReferences(text)) {
@@ -208,34 +276,28 @@ const resolvedBody = async (
     }
     const messages = isList(parsed) ? parsed : [parsed];
     const secrets = secretsOf(call.conversationId, call.signal);
-    // A card may wait on a person here: the turn is waiting on the daemon, not on its vendor (turn-mounts.routes.ts held).
-    const release = call.hold?.();
     const outcomes: { readonly message: Json; readonly refused?: string }[] = [];
-    try {
-        for (const message of messages) {
-            const found = toolCallOf(message);
-            if (found === undefined) {
-                outcomes.push({ message });
-                continue;
-            }
-            const tool = `mcp__${call.name}__${found.tool}`;
-            const resolved = await resolveCallSecrets(found.args, secrets, { kind: "mcp", server: target.capability, url, tool });
-            if ("refusal" in resolved) {
-                outcomes.push({ message, refused: resolved.refusal });
-                continue;
-            }
-            const params = isRecord(message) ? message["params"] : undefined;
-            outcomes.push({
-                message: isRecord(message) && isRecord(params) ? patch(message, "params", patch(params, "arguments", resolved.arguments)) : message,
-            });
+    for (const message of messages) {
+        const found = toolCallOf(message);
+        if (found === undefined) {
+            outcomes.push({ message });
+            continue;
         }
-    } finally {
-        release?.();
+        const tool = `mcp__${call.name}__${found.tool}`;
+        const resolved = await resolveCallSecrets(found.args, secrets, { kind: "mcp", server: target.capability, url, tool });
+        if ("refusal" in resolved) {
+            outcomes.push({ message, refused: resolved.refusal });
+            continue;
+        }
+        const params = isRecord(message) ? message["params"] : undefined;
+        outcomes.push({
+            message: isRecord(message) && isRecord(params) ? patch(message, "params", patch(params, "arguments", resolved.arguments)) : message,
+        });
     }
     if (outcomes.some((outcome) => outcome.refused !== undefined)) {
         const answers = outcomes.flatMap(({ message, refused }): Json[] => {
             const id = isRecord(message) ? message["id"] : undefined;
-            return id === undefined ? [] : [refusedCall(id, refused ?? NOT_SENT)];
+            return id === undefined ? [] : [failedCall(id, refused ?? NOT_SENT)];
         });
         return { refused: isList(parsed) ? answers : (answers[0] ?? null) };
     }

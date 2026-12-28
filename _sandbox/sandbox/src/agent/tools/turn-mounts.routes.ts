@@ -27,8 +27,8 @@ export interface MountCall {
     readonly signal: AbortSignal;
     // The longest the turn's MCP client waits on one call, when its runtime cannot be told longer (LeaseOptions).
     readonly clientCeilingMs?: number;
-    // The turn's watchdog hold, for an endpoint that forwards the exchange whole and may wait on a person on the way (a
-    // remote server's call whose secret reference asks first, mcp-remote.ts).
+    // The turn's watchdog hold, for an endpoint that forwards the exchange whole and so takes it for a tool call itself (a
+    // remote server's, from a secret reference that asks a person first to the end of its answer, mcp-remote.ts).
     readonly hold?: TurnHold;
     // (2026-11-26) What the calling turn holds, for an endpoint that tells a call its turn's grants (an extension's
     // tools, extensions/turn/tool-grants.ts).

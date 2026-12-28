@@ -6,6 +6,7 @@ import { pino } from "pino";
 import type { Services } from "../../../../composition.js";
 import { beginTurn } from "../../../../conversations/actor/conversation-actors.testing.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
+import type { FleetStore } from "../../../../conversations/registry/agents-registry.js";
 import type { TurnInput } from "../../../../seams/turn-starter.js";
 import { createTurnResumeScheduler } from "../turn-resume.js";
 import type { HeldTurn } from "./held-turn.js";
@@ -21,6 +22,8 @@ interface FleetGiven {
     readonly usage?: Record<string, AccountUsage>;
     readonly refusals?: Record<string, readonly ProviderRefusal[]>;
     readonly over?: Partial<Services>;
+    // What the conversations are kept in, for a second fleet opened on it: the daemon after a restart.
+    readonly store?: FleetStore;
 }
 
 /**
@@ -28,14 +31,14 @@ interface FleetGiven {
  * `started` and every queue it lets go in `drained`; nothing runs. `answer` changes the settings as an owner does, heard
  * by the registry.
  */
-export const heldFleet = async ({ settings = {}, claude = [], gemini = [], usage = {}, refusals = {}, over = {} }: FleetGiven = {}) => {
+export const heldFleet = async ({ settings = {}, claude = [], gemini = [], usage = {}, refusals = {}, over = {}, store }: FleetGiven = {}) => {
     let current = SandboxSettingsSchema.parse(settings);
     const written = new Set<() => void>();
     const onSet = (listener: () => void): (() => void) => {
         written.add(listener);
         return () => written.delete(listener);
     };
-    const { agents, conversations } = memoryFleet(undefined, { settings: { get: async () => current, onSet } });
+    const { agents, conversations } = memoryFleet(store, { settings: { get: async () => current, onSet } });
     await agents.init();
     const started: TurnInput[] = [];
     const drained: string[] = [];

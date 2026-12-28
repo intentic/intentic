@@ -24,13 +24,15 @@ it(`orders Active: working newest started first, then what goes by itself as a t
         watch: { awaitingWake: true, watches: [{ id: `w`, note: `ci`, intervalSeconds: 60, deadlineAt: 5_000 }] },
         "room-old": room(100),
         soon: resend(2_000),
+        // Held for an internet connection, dated from when that dropped: no instant says when it goes.
+        offline: { status: `error`, updatedAt: 200, next: { kind: `rerun`, at: 1, offline: true } },
         "run-new": running(300),
         "land-new": land(300),
     };
     const lane = laneGroups(Object.entries(cards).map(([id, over]) => card(id, over))).active;
     expect(activeGroups(lane).map((group) => [group.phase, idsOf(group.cards)])).toEqual([
         [`working`, [`run-new`, `run-old`]],
-        [`next`, [`room-old`, `room-new`, `soon`, `watch`, `late`, `land-new`, `land-old`]],
+        [`next`, [`room-old`, `room-new`, `soon`, `watch`, `late`, `land-new`, `offline`, `land-old`]],
         [`draft`, [`draft-new`, `draft-old`]],
     ]);
 });

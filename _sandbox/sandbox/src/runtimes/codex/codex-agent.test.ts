@@ -380,6 +380,7 @@ describe("what a turn asks of Codex", () => {
                 remote: [
                     { name: "browser", url: "http://127.0.0.1:8787/mcp/browser", token: "bearer", timeoutMs: 120_000 },
                     { name: "saldeo", url: "https://saldeo.example/mcp" },
+                    { name: "linear", url: "http://127.0.0.1:8787/mcp/linear", token: "bearer", timeoutMs: 86_400_000, connected: true },
                 ],
             },
         });
@@ -393,6 +394,12 @@ describe("what a turn asks of Codex", () => {
                 omit_tools_from: ["code_mode"],
             },
             "mcp_servers.saldeo": { url: "https://saldeo.example/mcp" },
+            // A server the owner connected has its bound too, and keeps its place inside code mode.
+            "mcp_servers.linear": {
+                url: "http://127.0.0.1:8787/mcp/linear",
+                http_headers: { Authorization: "Bearer bearer" },
+                tool_timeout_sec: 86_400,
+            },
         });
     });
 

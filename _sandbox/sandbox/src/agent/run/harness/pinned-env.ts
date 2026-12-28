@@ -23,7 +23,15 @@ export const refusalEnv = (safeguardFallback: boolean): Readonly<Record<string, 
 // (withheld-tools.ts), so it costs the other turns nothing.
 const REVIEW_ENV = { CLAUDE_CODE_REPORT_FINDINGS: "1" } as const;
 
-export const PINNED_ENV = { ...CHECKLIST_ENV, ...REVIEW_ENV } as const;
+// How long a turn's first request waits for its MCP servers. Left alone, the CLI waits for every one until it connects or
+// fails, so one connected server that never answered held each turn of every conversation for its 30 s connect timeout
+// (2026-12-28, CLI 0.3.358). Three seconds is past what a healthy server takes, the daemon's own on loopback included: at a
+// load average of 70, twelve of those were in under a one-second wait. One that takes longer is not lost: the CLI goes on
+// connecting it, and names its tools to the model on the first request after (measured with one that took 8 s). The
+// in-process servers (`ui`, `subagents`…) keep a wait of their own whatever this says.
+const MCP_START_ENV = { CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "3000" } as const;
+
+export const PINNED_ENV = { ...CHECKLIST_ENV, ...REVIEW_ENV, ...MCP_START_ENV } as const;
 
 // The CLI's nudges to a person-facing session, off where no person reads along: a spawned child (TurnSpec.spawnDepth above
 // 0), whose parent reads only its final report, and an unattended turn (TurnPolicy.unattended: an automation, a loop, a

@@ -368,6 +368,7 @@
     <string name="chat_turn_break_limit_status_kept">Limit erreicht · Arbeit erhalten</string>
     <string name="chat_turn_break_limit_status_refused">Limit erreicht · nichts ist gelaufen</string>
     <string name="chat_turn_break_outage_status">Anbieter ausgefallen · Arbeit erhalten</string>
+    <string name="chat_turn_break_offline_status">Keine Internetverbindung · Arbeit erhalten</string>
     <string name="chat_turn_break_stopped_status">Zug vorzeitig angehalten · Arbeit erhalten</string>
     <string name="chat_turn_break_flagged_status">Von den Schutzmechanismen des Modells gestoppt, bevor Arbeit anfiel</string>
     <string name="chat_turn_break_flagged_status_kept">Von den Schutzmechanismen des Modells gestoppt · Arbeit behalten</string>

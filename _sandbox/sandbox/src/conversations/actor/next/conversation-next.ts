@@ -54,7 +54,7 @@ const rerunOf = ({ resume: { held }, queue }: ConversationState, answers: WallAn
         return { kind: "rerun", at: booking.at, ...opt("onto", booking.moving) };
     }
     const at = retryBooking(held, answers);
-    return at === undefined ? undefined : { kind: "rerun", at };
+    return at === undefined ? undefined : { kind: "rerun", at, ...opt("offline", held?.offline) };
 };
 
 // What a room refusal holds, sent once memory frees where the answer to the memory wall is to send it: the person's

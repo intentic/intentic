@@ -21,6 +21,12 @@ const parked = (flag: string, status: AgentStanding["status"] = `awaiting`): Age
 const SHUT = { failureCode: `rate_limit`, limitResetsAt: (NOW + 240 * MIN) / 1000 };
 const OPEN = { failureCode: `rate_limit`, limitResetsAt: (NOW - 60 * MIN) / 1000 };
 const MEMORY = { failureCode: `sandbox-memory-low`, failure: `Sandbox memory is low: 4.9 GiB resident` };
+const OFFLINE = {
+    failureCode: `provider-outage`,
+    failure: `The sandbox lost its internet connection.`,
+    failureOwn: true,
+    press: { kind: `continue`, ending: { reason: `outage`, offline: true, held: { ran: true } } },
+} as const;
 const booked = { kind: `send`, at: NOW + 180 * MIN, count: 1 } as const;
 const afterLand = { kind: `land`, after: `brave-otter`, count: 1 } as const;
 const landFailed = { landFailure: { reason: `Command failed: git apply --check\nerror: corrupt patch at line 7\n`, code: `git_refused`, at: 1 } };
@@ -162,6 +168,8 @@ describe(`why a card needs the reader`, () => {
             [card(`error`, { failureCode: `claude-not-entitled`, next: booked }), undefined],
             [card(`failed`, { failureCode: `claude-not-entitled` }), `Didn't start`],
             [{ ...parked(`question`, `error`), failureCode: `provider-outage` }, `Question`],
+            [card(`error`, { failureCode: `provider-outage` }), `Provider down`],
+            [card(`error`, OFFLINE), `No internet`],
             [atPrompt, `Needs input`],
         ];
         expect(reasons.map(([agent]) => attentionReason(agent))).toEqual(reasons.map(([, reason]) => reason));
@@ -202,6 +210,8 @@ describe(`what a card counts to`, () => {
         const moving = { ...spent, next: { kind: `rerun`, at: NOW, onto: `acct-2` } } as const;
         expect([says(moving, NOW, names), says(moving)]).toEqual([`moving to Work`, `moving to another account`]);
         expect(says(card(`error`, { ...MEMORY, next: { kind: `room` } }))).toBe(`sends when memory frees`);
+        // Its instant is when the wait began, which is no time to say: it goes once the connection is back.
+        expect(says(card(`idle`, { next: { kind: `rerun`, at: NOW - 60 * MIN, offline: true } }))).toBe(`sends when online`);
         const timed = card(`idle`, { next: booked });
         // An instant somebody chose is counted to the nearest minute, so the hour just booked never reads "61m".
         expect([says(timed, booked.at - 60 * MIN - 8_000), says(timed, booked.at - 5_000), says(timed, booked.at + 1)]).toEqual([`sends in 60m`, `sends in 1m`, `sends in a moment`]);
@@ -325,6 +335,7 @@ describe(`the failure on a card`, () => {
         expect(standingChip({ ...refused, ...parked(`question`, `error`), unread: false })?.hint).toBeUndefined();
         // The sandbox's own sentence is the line.
         expect(cardFailure(card(`error`, { failureCode: `agent-domain-refused`, failure: `Nothing ran.`, failureOwn: true }))?.gist).toBe(`Nothing ran`);
+        expect(cardFailure(card(`error`, OFFLINE))).toMatchObject({ title: `No internet`, gist: `The sandbox lost its internet connection` });
         // A git the turn died on is the turn's failure, not a land's.
         expect(cardFailure(card(`error`, { failure: landFailed.landFailure.reason }))?.gist).toBe(`The agent stopped on an error this app does not recognize`);
         expect([card(`error`, { ...SHUT, failure: `Limit reached.` }), card(`error`, MEMORY), card(`idle`)].map(cardFailure)).toEqual([undefined, undefined, undefined]);

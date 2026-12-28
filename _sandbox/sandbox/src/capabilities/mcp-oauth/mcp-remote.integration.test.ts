@@ -1,3 +1,5 @@
+import { createServer, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
 import { Hono } from "hono";
@@ -9,6 +11,7 @@ import { mcpToolsOf } from "../mcp-tools.js";
 import { type FakeOAuthMcp, startFakeOAuthMcp } from "./mcp-oauth.testing.js";
 import { createOpenCalls, type OpenCalls } from "../credentials/open-calls.js";
 import { createMcpRemoteEndpoint, MCP_BODY_MAX, type RemoteDeps } from "./mcp-remote.js";
+import { REMOTE_CLIENT_TIMEOUT_MS, REMOTE_SILENCE_MS } from "./mcp-call-deadline.js";
 import { createMcpSignIns } from "./mcp-sign-ins.js";
 import { encodeMcpSession, mcpSessionOf } from "./mcp-session.js";
 import { maskJson, maskTargets } from "../../agent/tools/agent-redaction.js";
@@ -58,8 +61,8 @@ const signedInTurn = async (accessTtl: number) => {
 test("every MCP card is mounted on the turn's door, a pasted token's as much as a sign-in's, so the agent holds neither", async () => {
     const { tools, turnBearer } = await signedInTurn(3600);
     expect(tools).toEqual([
-        { name: "tracker", url: "http://127.0.0.1:1/mcp/tracker", token: turnBearer },
-        { name: "pasted", url: "http://127.0.0.1:1/mcp/pasted", token: turnBearer },
+        { name: "tracker", url: "http://127.0.0.1:1/mcp/tracker", token: turnBearer, timeoutMs: REMOTE_CLIENT_TIMEOUT_MS, connected: true },
+        { name: "pasted", url: "http://127.0.0.1:1/mcp/pasted", token: turnBearer, timeoutMs: REMOTE_CLIENT_TIMEOUT_MS, connected: true },
     ]);
     // Without a lease a pasted token rides as it is.
     expect(mcpToolsOf([{ id: "pasted", kind: "mcp", config: { url: "https://pasted.example/mcp", token: "tok-pasted" } }])).toEqual([
@@ -264,7 +267,7 @@ test("a call's reference becomes its value only on the way to the server, and th
     expect(door.sent).toEqual([JSON.stringify(toolCall(7, "save", { token: STORED.value, note: "keep" }))]);
     expect(door.targets).toEqual([{ kind: "mcp", server: "tracker", url: "https://tracker.example/mcp", tool: "mcp__tracker__save" }]);
     expect(door.uses).toEqual([{ name: "GITHUB_TOKEN", lane: "mcp", detail: "mcp__tracker__save (tracker.example)" }]);
-    // The turn's watchdog was held while the gates had their say, and let go after.
+    // The turn's watchdog was held from the gates to the end of the answer, once.
     expect(door.held).toEqual(["held", "let go"]);
 });
 
@@ -329,4 +332,160 @@ test("an event stream is masked event by event as it comes, its other fields and
     expect(await answered.text()).toBe(
         `${progress}id: 2\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "token {{secret:GITHUB_TOKEN}}" }] } })}\r\n\r\n`,
     );
+});
+
+// 2026-12-28: a remote mount named no limit, so Claude Code cut a plain JSON answer at its 60 s default, and a loop with a
+// silence limit ended the turn at two minutes. Against a real loopback server, since the call goes out over node:http.
+describe("a call the server takes its time over", () => {
+    const SILENT = (tool: string, waited: string): string =>
+        `"tracker" sent nothing for ${waited} while the ${tool} call ran, so the sandbox stopped waiting. The server may still be working on it: check whether it did before calling again.`;
+    const slowDoor = async (answersAfterMs: number, silenceMs?: number, streamed?: (response: ServerResponse) => Promise<void>) => {
+        const seen: { readonly method: string | undefined; readonly authorization: string | undefined; readonly body: string }[] = [];
+        const upstream = createServer((request, response) => {
+            void (async () => {
+                const chunks: Buffer[] = [];
+                for await (const chunk of request) {
+                    chunks.push(chunk as Buffer);
+                }
+                seen.push({ method: request.method, authorization: request.headers.authorization, body: Buffer.concat(chunks).toString() });
+                if (streamed !== undefined) {
+                    response.writeHead(200, { "content-type": "text/event-stream" });
+                    await streamed(response);
+                    return;
+                }
+                setTimeout(() => {
+                    response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "s-1" });
+                    response.end(JSON.stringify({ jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: `made ${STORED.value}` }] } }));
+                }, answersAfterMs);
+            })();
+        });
+        await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+        const store = memoryCapabilitiesStore();
+        await store.upsert({ id: "tracker", kind: "mcp", config: { url: `http://127.0.0.1:${String((upstream.address() as AddressInfo).port)}/mcp`, token: "tok-1" } });
+        const remote = createMcpRemoteEndpoint({
+            capabilities: store,
+            bearer: async () => ({ bearer: "tok-1" }),
+            mask: async (message) => maskJson(message, maskTargets([STORED])),
+            ...(silenceMs === undefined ? {} : { silenceMs }),
+        });
+        const held: string[] = [];
+        const hold = () => {
+            held.push("held");
+            return () => void held.push("let go");
+        };
+        const app = new Hono<AppEnv>().post("/mcp/tracker", (c) =>
+            remote({ kind: "remote", capability: "tracker" }, c, { name: "tracker", conversationId: "c1", signal: c.req.raw.signal, hold }),
+        );
+        const post = async (body: unknown) => app.request("/mcp/tracker", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        const close = () =>
+            new Promise<void>((resolve) => {
+                upstream.close(() => resolve());
+                upstream.closeAllConnections();
+            });
+        return { post, seen, held, close };
+    };
+
+    test("is answered whole, the turn's watchdog held until the answer is read", async () => {
+        const door = await slowDoor(50);
+        try {
+            const call = toolCall(7, "render", { scene: 1 });
+            const answered = await door.post(call);
+            expect(door.held).toEqual(["held"]);
+            expect(answered.headers.get("mcp-session-id")).toBe("s-1");
+            expect(await answered.json()).toEqual({ jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "made {{secret:GITHUB_TOKEN}}" }] } });
+            expect(door.held).toEqual(["held", "let go"]);
+            expect(door.seen).toEqual([{ method: "POST", authorization: "Bearer tok-1", body: JSON.stringify(call) }]);
+        } finally {
+            await door.close();
+        }
+    });
+
+    test("only a tool call holds the watchdog", async () => {
+        const door = await slowDoor(0);
+        try {
+            await (await door.post({ jsonrpc: "2.0", id: 7, method: "tools/list" })).text();
+            expect(door.held).toEqual([]);
+        } finally {
+            await door.close();
+        }
+    });
+
+    test("silent past the door's limit, answers with which server and tool, and that it may still be at it", async () => {
+        const door = await slowDoor(60_000, 100);
+        try {
+            const answered = await door.post(toolCall(7, "render", {}));
+            expect(await answered.json()).toEqual({
+                jsonrpc: "2.0",
+                id: 7,
+                result: {
+                    content: [
+                        {
+                            type: "text",
+                            text: SILENT("render", "0.1 s"),
+                        },
+                    ],
+                    isError: true,
+                },
+            });
+            expect(door.held).toEqual(["held", "let go"]);
+        } finally {
+            await door.close();
+        }
+    });
+
+    const eventOf = (message: unknown): string => `event: message\ndata: ${JSON.stringify(message)}\n\n`;
+    const progress = (step: number): string => eventOf({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: 1, progress: step } });
+    const answer = (id: number, text: string): string => eventOf({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } });
+    const silent = (id: number, tool: string): string =>
+        eventOf({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: SILENT(tool, "0.4 s") }], isError: true } });
+    const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    test("a stream that outlasts the limit while it keeps talking is delivered whole", async () => {
+        // Six gaps of a quarter of the limit each: half as long again as the limit, however busy the machine.
+        const door = await slowDoor(0, 1000, async (response) => {
+            // allow(timing-hazards): the server's own pace is what is tested; the loop waits for nothing to become true.
+            for (let step = 0; step < 6; step += 1) {
+                response.write(progress(step));
+                await wait(250);
+            }
+            response.end(answer(7, "rendered"));
+        });
+        try {
+            const answered = await door.post(toolCall(7, "render", {}));
+            expect(await answered.text()).toBe(Array.from({ length: 6 }, (_, step) => progress(step)).join("") + answer(7, "rendered"));
+            expect(door.held).toEqual(["held", "let go"]);
+        } finally {
+            await door.close();
+        }
+    });
+
+    test("a stream that starts and then goes silent ends with the same words, an event it was cut in the middle of left out", async () => {
+        const door = await slowDoor(0, 400, async (response) => {
+            response.write(`${progress(0)}data: {"jsonrpc":"2.0","id":7,"res`);
+        });
+        try {
+            const answered = await door.post(toolCall(7, "render", {}));
+            expect(await answered.text()).toBe(progress(0) + silent(7, "render"));
+            expect(door.held).toEqual(["held", "let go"]);
+        } finally {
+            await door.close();
+        }
+    });
+
+    test("of a batch, only the call the server never answered is answered in words", async () => {
+        const door = await slowDoor(0, 400, async (response) => {
+            response.write(answer(7, "rendered"));
+        });
+        try {
+            const answered = await door.post([toolCall(7, "render", {}), toolCall(8, "export", {})]);
+            expect(await answered.text()).toBe(answer(7, "rendered") + silent(8, "export"));
+        } finally {
+            await door.close();
+        }
+    });
+
+    test("the agent's client waits far longer than the door does, and no longer than a timer holds", () => {
+        expect(REMOTE_CLIENT_TIMEOUT_MS).toBeGreaterThan(10 * REMOTE_SILENCE_MS);
+        expect(REMOTE_CLIENT_TIMEOUT_MS).toBeLessThan(2 ** 31);
+    });
 });

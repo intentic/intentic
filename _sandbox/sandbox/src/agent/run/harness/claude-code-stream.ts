@@ -4,6 +4,7 @@
 import type { Options, Query, SDKAssistantMessage, SDKMessage, SDKUserMessage, SlashCommand, TerminalReason } from "@anthropic-ai/claude-agent-sdk";
 import { within } from "@intentic/base/async";
 import type { SessionHandle } from "./devices-on-demand.js";
+import { missingServersNotice } from "./missing-servers.js";
 import { sdk } from "../../../engines/claude-sdk.js";
 import { isDeadKeyText } from "../../../engines/failure-sentences.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -47,6 +48,8 @@ export type AgentQuery = AsyncIterable<SDKMessage> & {
     readonly interrupt?: Query["interrupt"];
     // Adds or replaces MCP servers in the running session (devices-on-demand.ts); a fake stream has none.
     readonly setMcpServers?: Query["setMcpServers"];
+    // Where each of its MCP servers stands (missing-servers.ts); a fake stream has none.
+    readonly mcpServerStatus?: Query["mcpServerStatus"];
 };
 
 // The SDK `query` injected so tests can drive a fake message stream with no API calls and no bundled binary.
@@ -447,6 +450,7 @@ class TurnFold {
     private terminalSent = false;
     private terminalResurfaced = false;
     private agentSession: string | undefined;
+    private missingSaid = false;
     // Named once at the first browser call so the client can offer to watch; PreToolUse registers the session.
     private browserSent = false;
     private readonly bashToolIds = new Set<string>();
@@ -1013,6 +1017,12 @@ class TurnFold {
         const speed = this.fastModeChange(message.fast_mode_state, message.fast_mode_disabled_reason);
         if (speed !== undefined) {
             yield speed;
+        }
+        // Once: a steered stream comes by here at each of its results.
+        const missing = this.missingSaid ? undefined : await missingServersNotice(this.session, this.args.options.mcpServers);
+        if (missing !== undefined) {
+            this.missingSaid = true;
+            yield missing;
         }
         const ending = this.endingFrame(message);
         if (ending !== undefined) {

@@ -61,8 +61,9 @@ export class TurnFailures {
                 // A wait, not a crash: the card says the reset, the booking and the press.
                 return;
             case `outage`:
-                // Its attempts spent, nothing comes back by itself; until then the provider is being retried.
-                this.crashed.value = error.outage === undefined;
+                // Its attempts spent, nothing comes back by itself; until then the provider is being retried, or the turn
+                // waits for the internet connection.
+                this.crashed.value = error.outage === undefined && !(error.offline === true && error.autoResume === `scheduled`);
                 return;
             case `remint`:
                 // Almost always the daemon's own rotation, which it renews and re-runs by itself. No renewal booked means

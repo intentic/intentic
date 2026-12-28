@@ -1,7 +1,10 @@
+import { unstubbed } from "@intentic/testing";
+import type { Services } from "../../../../composition.js";
 import type { ConversationEvent } from "../../../../conversations/actor/conversation-decide.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
+import { noteOwnLink } from "../../../../system/listeners/own-link.js";
 import type { HeldTurn } from "./held-turn.js";
-import { holdsAnything, wakesResumePass } from "./resume-nudges.js";
+import { holdsAnything, nudgeResumesOn, wakesResumePass } from "./resume-nudges.js";
 
 // What wakes the pass is a hold it may now fire or a queue it may now let go, never its own acts on them. Read off real
 // actors through `observe`, as the daemon wires it.
@@ -72,4 +75,27 @@ describe("holdsAnything", () => {
         seen.push(holdsAnything(conversations));
         expect(seen).toEqual([false, true, true, false]);
     });
+});
+
+// The internet back is heard the moment this sandbox's link to its edge is, rather than at the pass's next look for it.
+test("the link to the edge coming up wakes the pass, until it is unwired", () => {
+    let nudges = 0;
+    const silent = () => () => undefined;
+    const unhear = nudgeResumesOn(
+        {
+            conversations: memoryFleet().conversations,
+            events: unstubbed<Services["events"]>("events", { subscribe: silent }),
+            sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { onSet: silent }),
+            headroom: unstubbed<Services["headroom"]>("headroom", { onChange: silent }),
+        },
+        { nudge: () => void (nudges += 1) },
+    );
+    noteOwnLink(false);
+    expect(nudges).toBe(0);
+    noteOwnLink(true);
+    expect(nudges).toBe(1);
+    unhear();
+    noteOwnLink(false);
+    noteOwnLink(true);
+    expect(nudges).toBe(1);
 });

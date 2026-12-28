@@ -44,6 +44,10 @@ const heldEnding = (held: HeldRecord, { next }: Pick<EndingFacts, "next">): NonN
 // pressOnly), but for a memory kill, whose count is why it waits for one.
 const retriesOf = (held: HeldRecord): TurnEnding["retries"] => {
     if (held.reason === "outage") {
+        // Waiting for the internet spends none of them.
+        if (held.offline === true) {
+            return undefined;
+        }
         const attempt = providerOutage(heldProvider(held))?.attempt ?? 0;
         return attempt > 0 ? { made: attempt, max: OUTAGE_MAX_ATTEMPTS } : undefined;
     }
@@ -65,6 +69,7 @@ const rerunOf = (card: Pick<EndingFacts, "next">, now: number): Pick<TurnEnding,
 // An outage's hold runs on nothing the reader weighs (it cost nothing, and its session goes on), so only its tries are said.
 const outageEnding = (card: Pick<EndingFacts, "next">, held: HeldRecord | undefined, now: number): TurnEnding => ({
     reason: "outage",
+    ...opt("offline", held?.offline),
     ...opt("retries", held?.reason === "outage" ? retriesOf(held) : undefined),
     ...rerunOf(card, now),
 });

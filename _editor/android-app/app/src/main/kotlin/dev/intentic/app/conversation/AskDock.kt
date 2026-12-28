@@ -131,6 +131,7 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
                 when (press.reason) {
                     EndingKind.Limit -> if (press.ran) R.string.chat_turn_break_limit_status_kept else R.string.chat_turn_break_limit_status_refused
                     EndingKind.Outage -> R.string.chat_turn_break_outage_status
+                    EndingKind.Offline -> R.string.chat_turn_break_offline_status
                     EndingKind.Flagged -> if (press.ran) R.string.chat_turn_break_flagged_status_kept else R.string.chat_turn_break_flagged_status
                     EndingKind.Stopped -> R.string.chat_turn_break_stopped_status
                 },

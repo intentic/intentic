@@ -34,6 +34,15 @@ export const ACK_DEADLINE_MS = 2_500;
 // Allowlist, not denylist: Slack keeps adding bookkeeping subtypes; third-party `bot_message` can trigger us.
 const WAKING_SUBTYPES = new Set(["file_share", "thread_broadcast", "bot_message"]);
 
+// One file on a message, narrowed to what an agent is told of it. An event for a file from a Slack Connect channel
+// carries the id alone (`file_access: "check_file_info"`): files.info answers the rest.
+interface SlackFile {
+    readonly id: string;
+    readonly name?: string;
+    readonly mimetype?: string;
+    readonly url_private?: string;
+}
+
 // One raw Slack message, in the shape both the event payload and the history APIs deliver it.
 export interface SlackMessage {
     readonly type?: string;
@@ -47,7 +56,7 @@ export interface SlackMessage {
     readonly ts: string;
     readonly thread_ts?: string;
     readonly team?: string;
-    readonly files?: ReadonlyArray<{ name?: string; url_private?: string }>;
+    readonly files?: readonly SlackFile[];
     readonly blocks?: ReadonlyArray<{ readonly block_id?: string }>;
 }
 
@@ -97,6 +106,36 @@ export interface SlackEnvelope {
 // A Slack `ts` ("1755102030.001900") is epoch seconds with a microsecond fraction.
 const tsToIso = (ts: string): string => new Date(Number(ts) * 1000).toISOString();
 
+const fileLabel = ({ name }: SlackFile): string => `file: ${name ?? "unnamed"}`;
+
+// The words of a message, or the files it is when it carries none: "[file: invoice.pdf]", so a voice clip sent on its
+// own doesn't read as empty. The files themselves travel in `extra.attachments`.
+const contentOf = (message: SlackMessage): string => {
+    const text = message.text ?? "";
+    return text === "" ? (message.files ?? []).map((file) => `[${fileLabel(file)}]`).join(" ") : text;
+};
+
+// (2026-12-28) The words of an earlier message, its files named among them with their ids: a history entry has no
+// `extra`, and a question about a file is most often asked below it, in its thread.
+const earlierContentOf = (message: SlackMessage): string =>
+    [message.text ?? "", ...(message.files ?? []).map((file) => `[${fileLabel(file)}, id ${file.id}]`)].filter((line) => line !== "").join("\n");
+
+// A file as `extra.attachments` carries it, by the id the Slack skill opens it with: every file has one, a link or not.
+interface SlackAttachment {
+    readonly name?: string;
+    readonly id: string;
+    readonly mimeType?: string;
+    readonly url?: string;
+}
+
+const attachmentsOf = (message: SlackMessage): SlackAttachment[] =>
+    (message.files ?? []).map(({ id, name, mimetype, url_private }) => ({
+        ...(name === undefined ? {} : { name }),
+        id,
+        ...(mimetype === undefined ? {} : { mimeType: mimetype }),
+        ...(url_private === undefined ? {} : { url: url_private }),
+    }));
+
 // Chronological history entries, flagging our own apps' posts so the model recognizes its prior replies. `order` says
 // which way the source API delivered them (history: newest-first, replies: oldest-first).
 const toHistory = (
@@ -109,7 +148,7 @@ const toHistory = (
         const id = message.user ?? message.bot_id ?? "";
         const entry: ListenerHistoryEntry = {
             author: { id, name: nameOf(message) },
-            content: message.text ?? "",
+            content: earlierContentOf(message),
             timestamp: tsToIso(message.ts),
         };
         if (selfIds.has(id)) {
@@ -145,7 +184,7 @@ interface Heard {
 }
 
 // What a Slack message carries beyond the common fields: where a reply goes, its workspace, and the files attached to it.
-type SlackExtra = { threadTs: string; teamId?: string; attachments?: Array<{ readonly name: string | undefined; readonly url: string | undefined }> };
+type SlackExtra = { threadTs: string; teamId?: string; attachments?: readonly SlackAttachment[] };
 
 // The normalized message the daemon dispatches on.
 const payloadOf = (
@@ -159,8 +198,9 @@ const payloadOf = (
     if (teamId !== undefined) {
         extra.teamId = teamId;
     }
-    if (message.files !== undefined && message.files.length > 0) {
-        extra.attachments = message.files.map(({ name, url_private }) => ({ name, url: url_private }));
+    const attachments = attachmentsOf(message);
+    if (attachments.length > 0) {
+        extra.attachments = attachments;
     }
     return {
         provider: "slack",
@@ -168,7 +208,7 @@ const payloadOf = (
         id: message.ts,
         channelId: message.channel,
         author: author ?? { id: message.bot_id ?? "unknown", name: message.username ?? "bot" },
-        content: message.text ?? "",
+        content: contentOf(message),
         timestamp: tsToIso(message.ts),
         extra,
         ...(heard.thread === undefined ? {} : { thread: heard.thread }),
@@ -464,6 +504,7 @@ export const createSlackListener = (
                 ctx.log.warn({ err: error }, "slack reaction target fetch failed");
                 return undefined;
             });
+        const attachments = target === undefined ? [] : attachmentsOf(target);
         await ctx.daemon.dispatch(
             {
                 provider: "slack",
@@ -471,9 +512,14 @@ export const createSlackListener = (
                 id: reaction.event_ts,
                 channelId: reaction.item.channel,
                 author: { id: reaction.user, name: await resolveName(connection, reaction.user) },
-                content: target?.text ?? "",
+                content: target === undefined ? "" : contentOf(target),
                 timestamp: tsToIso(reaction.event_ts),
-                extra: { reaction: reaction.reaction, threadTs: target?.thread_ts ?? reaction.item.ts, messageTs: reaction.item.ts },
+                extra: {
+                    reaction: reaction.reaction,
+                    threadTs: target?.thread_ts ?? reaction.item.ts,
+                    messageTs: reaction.item.ts,
+                    ...(attachments.length > 0 ? { attachments } : {}),
+                },
             },
             { onKept: kept },
         );

@@ -17,7 +17,7 @@ import { classified, type FailedTurn, unbooked } from "../frames/failed-turn.js"
    against an account list it does not have, gave up with "reconnect the account". */
 
 // The failure as the runner met it: what became of the turn there is dropped, a runner older than this one's included.
-const metThere = ({ held: _held, autoResume: _resume, nextAt: _next, retries: _tries, outage: _outage, ...met }: ErrorFrame): ErrorFrame => met;
+const metThere = ({ held: _held, autoResume: _resume, nextAt: _next, retries: _tries, outage: _outage, offline: _offline, ...met }: ErrorFrame): ErrorFrame => met;
 
 /* Whether the turn itself failed on the runner, told by its code or by the runner having had a turn to hold. A sentence
    with neither is the relay's own (the runner offline, its link lost, its copy of the workspace not brought level) or a

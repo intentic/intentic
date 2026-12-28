@@ -10,7 +10,8 @@ import { MAIN_TREE_OPENING_PREAMBLE } from "../../harness/route-fakes.testing.js
 import { codexConnectedProxy, recordingTurnStores, services, withTranslator } from "../../harness/route-services.testing.js";
 import type { ConversationEvent } from "../../conversations/actor/conversation-decide.js";
 import { notedFleet } from "../../conversations/registry/agents-registry.testing.js";
-import { recordProviderSuccess } from "../../usage/serviceability/provider-health.js";
+import { type Internet, provideInternet } from "../../system/listeners/internet.js";
+import { providerOutage, recordProviderSuccess } from "../../usage/serviceability/provider-health.js";
 import type { ConversationTurn } from "../../seams/turn-starter.js";
 import type { AgentRequest } from "../providers/agent-request.js";
 import { streamAgent } from "./stream-agent.js";
@@ -186,6 +187,76 @@ test("an outage goes out with the breaker's retry, and remembers the session for
     expect(error).toMatchObject({ code: "provider-outage", autoResume: "available", outage: { retryAt: expect.any(Number) }, retries: { made: 0 } });
     expect(held).toMatchObject([{ input, reason: "outage", sessionId: "s-outage", ran: false }]);
     expect(writes.providerRefusals).toStrictEqual([]);
+});
+
+/* WHAT A TURN ENDS ON WHEN THE INTERNET WENT (2026-12-28). Each runtime words it its own way, and the Pi and ACP ones code
+   nothing; a provider that answered, and a model on the owner's own hardware, are the provider's whatever the line does. */
+describe("a turn that failed while the sandbox has no internet connection", () => {
+    let asked = 0;
+    let undo = (): void => {};
+    const connection = (is: Internet): void => {
+        asked = 0;
+        undo = provideInternet({
+            ask: async () => {
+                asked += 1;
+                return is;
+            },
+            linkUpSince: () => undefined,
+        });
+    };
+    afterEach(() => undo());
+    const ending = (error: Omit<Extract<AgentEvent, { kind: "error" }>, "kind">): AgentEvent[] => [
+        { kind: "session", sessionId: "s-offline" },
+        { kind: "error", ...error },
+        { kind: "done" },
+    ];
+    const retrying = { sandboxSettings: { get: async () => SandboxSettingsSchema.parse({ workspaceMap: false, turnBreaks: { outage: "retry" } }) } };
+
+    test.each([
+        ["a gateway that could not reach the provider", { code: "provider-outage", message: "API Error: 502 upstream unreachable" }],
+        ["a runtime that codes nothing", { message: "Connection error." }],
+    ] as const)("%s waits for the connection, with nothing held against the provider", async (_, error) => {
+        connection("gone");
+        const input: ConversationTurn = { prompt: "keep going", conversationId: "frames-offline" };
+        const { error: frame, held } = await failedTurn(ending(error), input, retrying);
+        expect(frame).toEqual({
+            kind: "error",
+            code: "provider-outage",
+            message: "The sandbox lost its internet connection.",
+            own: true,
+            offline: true,
+            autoResume: "scheduled",
+            account: "default",
+        });
+        expect(held).toMatchObject([{ reason: "outage", offline: true, sessionId: "s-offline" }]);
+        expect(providerOutage("claude")).toBeUndefined();
+    });
+
+    test("is offered for a press where the conversation waits for one", async () => {
+        connection("gone");
+        const { error } = await failedTurn(ending({ code: "provider-outage", message: "Overloaded." }), { prompt: "go", conversationId: "frames-offline-wait" });
+        expect(error).toMatchObject({ offline: true, autoResume: "available" });
+    });
+
+    test.each(["online", "unclear"] as const)("is the provider's failure as before while the connection reads %s", async (is) => {
+        connection(is);
+        const { error, held } = await failedTurn(ending({ code: "provider-outage", message: "Overloaded." }), { prompt: "go", conversationId: "frames-online" }, retrying);
+        expect(error).toMatchObject({ code: "provider-outage", message: "Overloaded.", outage: { retryAt: expect.any(Number) } });
+        expect(error).not.toHaveProperty("offline");
+        expect(held[0]).not.toHaveProperty("offline");
+        expect(providerOutage("claude")?.attempt).toBe(0);
+    });
+
+    test.each([
+        ["a provider that throttled it", { code: "provider-outage", throttle: true, message: "Too many requests" }],
+        ["a refused model", { code: "model-unavailable", message: "No such model" }],
+        ["a runtime killed under it", { message: "Claude Code process terminated by signal SIGKILL" }],
+    ] as const)("asks nobody about %s", async (_, error) => {
+        connection("gone");
+        const { error: frame } = await failedTurn(ending(error), { prompt: "go", conversationId: "frames-answered" }, retrying);
+        expect(asked).toBe(0);
+        expect(frame).not.toHaveProperty("offline");
+    });
 });
 
 const refusedToken = (...before: AgentEvent[]): AgentEvent[] => [

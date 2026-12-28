@@ -122,6 +122,8 @@ describe(`a failure, by its code's course`, () => {
         for (const [error, crashed] of [
             [{ code: `provider-outage`, outage: { retryAt: 1_800_000_000 } }, false],
             [{ code: `provider-outage` }, true],
+            [{ code: `provider-outage`, offline: true, autoResume: `scheduled` }, false],
+            [{ code: `provider-outage`, offline: true, autoResume: `available` }, true],
             [{ code: `context-overflow`, autoResume: `scheduled` }, false],
             [{ code: `context-overflow` }, true],
         ] as const) {

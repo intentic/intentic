@@ -2,10 +2,10 @@ import type { CapabilityStatus, CliConfig } from "@intentic/sandbox-contract/sch
 import { envSuffix } from "@intentic/sandbox-contract/policy/capability-env";
 import { extensionRuntimeAbsent, RUNTIME_ABSENT_DETAIL } from "../extension-inventory/extension-readiness.js";
 import { listenerStatus } from "../status/listener-status.js";
-import { loadedSkillFile, removeLoadedSkill, writeLoadedSkill } from "../../store/loaded-skills.js";
+import { loadedSkillFile, removeLoadedSkill, skillWriterOf, stampSkill, writeLoadedSkill } from "../../store/loaded-skills.js";
 import { terminalExec } from "../../terminal/terminal-run.js";
 import { capabilityJobSession } from "../../terminal/terminal-session.js";
-import type { CapabilityHandler } from "../capability.js";
+import type { CapabilityCtx, CapabilityHandler } from "../capability.js";
 import {
     contributedSkill,
     contributionKey,
@@ -13,6 +13,7 @@ import {
     contributionSecretField,
     contributionSecretFields,
     hostOf,
+    type ResolvedContribution,
     validateContributionConfig,
 } from "../contributions.js";
 import { connectorLog, CORE_CONNECTOR_HOOKS } from "../cli/connector-hooks.js";
@@ -92,6 +93,52 @@ const withGatewayNote = (skill: string, spec: CapabilityContribution, config: Re
     return frontmatter === null ? `${note}\n${skill}` : `${frontmatter[0]}\n${note}${skill.slice(frontmatter[0].length)}`;
 };
 
+// The skill one card teaches its tool with, as this build says it: the connector's own text, its variables named for the
+// instance, under the gateway's note. Undefined where the extension's skill file cannot be read.
+const renderCliSkill = async (connector: ResolvedContribution, id: string, config: CliConfig): Promise<string | undefined> => {
+    const { spec } = connector;
+    const suffix = envSuffix(id);
+    // A broker's route variables are suffixed like the connector's own `env`, so they are rewritten with them.
+    const routeVars = (brokerOf(spec)?.routes ?? []).flatMap((route) => (route.env === undefined ? [] : [route.env]));
+    const keys = new Set(spec.kind === "cli" ? [...Object.keys(spec.env), ...routeVars] : []);
+    // No `${tools}` slot for cli: a connector's cheatsheet is only about its own tool.
+    const source = await contributedSkill(connector, id, "");
+    // Each variable read whole and once, so a name that begins another ($X_KEY in $X_KEY_SECRET) never rewrites it.
+    const named = source?.replaceAll(/\$([A-Za-z_]\w*)/g, (variable, key: string) => (keys.has(key) ? `${variable}_${suffix}` : variable));
+    return named === undefined ? undefined : withGatewayNote(named, spec, config, suffix);
+};
+
+/**
+ * (2026-12-28) Writes again each connected card's skill that this build says differently: only a save of the card wrote
+ * it until then, so a card connected before a release went on teaching the agent what it had said on the day it was
+ * connected. A skill that is missing, not stamped as this writer's, or whose extension cannot be read is left alone.
+ * Answers the cards whose skill it wrote; one that fails is logged and the rest go on.
+ */
+export const refreshCliSkills = async (ctx: CapabilityCtx): Promise<string[]> => {
+    const registry = await contributionRegistry(hostOf(ctx));
+    const written: string[] = [];
+    for (const card of await ctx.capabilities.list()) {
+        if (card.kind !== "cli") {
+            continue;
+        }
+        const connector = registry.get(contributionKey("cli", card.config.provider));
+        if (connector === undefined) {
+            continue;
+        }
+        try {
+            const standing = await ctx.files.read(loadedSkillFile(ctx.workspace.root, card.id));
+            const skill = standing !== undefined && skillWriterOf(standing) === "cli" ? await renderCliSkill(connector, card.id, card.config) : undefined;
+            if (skill !== undefined && stampSkill(skill, "cli") !== standing) {
+                await writeLoadedSkill(ctx.files, ctx.workspace.root, card.id, skill, "cli");
+                written.push(card.id);
+            }
+        } catch (error) {
+            ctx.logger.warn({ err: error, capabilityId: card.id }, "a connected card's skill could not be brought up to this version");
+        }
+    }
+    return written;
+};
+
 export const cliHandler: CapabilityHandler = {
     removal: () => "its environment variables leave the agent's shell and the skill file teaching this tool is deleted",
     secret: (config, connectors) => {
@@ -130,12 +177,7 @@ export const cliHandler: CapabilityHandler = {
         if (invalid !== undefined) {
             throw new Error(invalid);
         }
-        const suffix = envSuffix(id);
-        // A broker's route variables are suffixed like the connector's own `env`, so they are rewritten with them.
-        const routeVars = (brokerOf(connector.spec)?.routes ?? []).flatMap((route) => (route.env === undefined ? [] : [route.env]));
-        const keys = new Set(connector.spec.kind === "cli" ? [...Object.keys(connector.spec.env), ...routeVars] : []);
-        // No `${tools}` slot for cli: a connector's cheatsheet is only about its own tool.
-        let skill = await contributedSkill(connector, id, "");
+        const skill = await renderCliSkill(connector, id, cliConfig);
         if (skill === undefined) {
             // Unreadable for two reasons: a rotted checkout (reinstall fixes it), or an absent extension tree.
             if (await extensionRuntimeAbsent(connector.extension)) {
@@ -143,9 +185,6 @@ export const cliHandler: CapabilityHandler = {
             }
             throw new Error(`the extension declaring "${provider}" has no readable skill file: reinstall it`);
         }
-        // Each variable read whole and once, so a name that begins another ($X_KEY in $X_KEY_SECRET) never rewrites it.
-        skill = skill.replaceAll(/\$([A-Za-z_]\w*)/g, (variable, key: string) => (keys.has(key) ? `${variable}_${suffix}` : variable));
-        skill = withGatewayNote(skill, connector.spec, cliConfig, suffix);
         await writeLoadedSkill(ctx.files, ctx.workspace.root, id, skill, "cli");
         // Hook runs visibly in the job session only when it shells out; its return value is a non-fatal warning.
         const hook = CORE_CONNECTOR_HOOKS[provider];

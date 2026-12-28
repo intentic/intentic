@@ -15,7 +15,7 @@ export type HeldReason = "limit" | "stopped" | "overflow" | "door" | "outage" | 
 // turn's, and a booked move and a person's pick cannot both be where it goes. Each key another wall owns reads
 // `undefined` here, which is what it always was at run time, so a read needs no narrowing and a write that would make a
 // hold no wall makes does not compile. The stored copy stays one flat record (limit-hold.ts), rebuilt into this on boot.
-export type HeldTurn = LimitHeld | AuthHeld | FlaggedHeld | PlainHeld;
+export type HeldTurn = LimitHeld | AuthHeld | FlaggedHeld | OutageHeld | PlainHeld;
 
 // What every held turn carries, whatever wall it stopped at.
 interface HeldBase {
@@ -106,16 +106,24 @@ interface FlaggedOwn {
     readonly resumeAt?: string | undefined;
 }
 
+interface OutageOwn {
+    // Held for this sandbox's internet connection rather than for its provider (system/listeners/internet.ts): the pass
+    // sends it once the connection is back, on no tries and past the provider's hour (turn-resume.ts runOfflineHold).
+    readonly offline?: true | undefined;
+}
+
 /** The hold one wall makes, as a fixture or a reader narrowed to it builds one. */
 export type HeldOf<R extends HeldReason> = Extract<HeldTurn, { readonly reason: R }>;
 
 // The keys another wall owns, read as absent.
 type None<T> = { readonly [K in keyof T]?: undefined };
 
-export type LimitHeld = HeldBase & LimitOwn & LimitNext & None<AuthOwn> & None<FlaggedOwn> & { readonly reason: "limit" };
-type AuthHeld = HeldBase & AuthOwn & None<LimitOwn & { move: unknown; onto: unknown }> & None<FlaggedOwn> & { readonly reason: "auth" };
-type FlaggedHeld = HeldBase & FlaggedOwn & None<LimitOwn & { move: unknown; onto: unknown }> & None<AuthOwn> & { readonly reason: "flagged" };
+type NoLimit = None<LimitOwn & { move: unknown; onto: unknown }>;
+export type LimitHeld = HeldBase & LimitOwn & LimitNext & None<AuthOwn> & None<FlaggedOwn> & None<OutageOwn> & { readonly reason: "limit" };
+type AuthHeld = HeldBase & AuthOwn & NoLimit & None<FlaggedOwn> & None<OutageOwn> & { readonly reason: "auth" };
+type FlaggedHeld = HeldBase & FlaggedOwn & NoLimit & None<AuthOwn> & None<OutageOwn> & { readonly reason: "flagged" };
+type OutageHeld = HeldBase & OutageOwn & NoLimit & None<AuthOwn> & None<FlaggedOwn> & { readonly reason: "outage" };
 // One shape per plain wall, so each reason is a single discriminant a check narrows to.
 type PlainHeld = PlainReason extends infer R ? (R extends PlainReason ? PlainOf<R> : never) : never;
-type PlainReason = Exclude<HeldReason, "limit" | "auth" | "flagged">;
-type PlainOf<R extends PlainReason> = HeldBase & None<LimitOwn & { move: unknown; onto: unknown }> & None<AuthOwn> & None<FlaggedOwn> & { readonly reason: R };
+type PlainReason = Exclude<HeldReason, "limit" | "auth" | "flagged" | "outage">;
+type PlainOf<R extends PlainReason> = HeldBase & NoLimit & None<AuthOwn> & None<FlaggedOwn> & None<OutageOwn> & { readonly reason: R };

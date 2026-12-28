@@ -45,6 +45,7 @@ import { claudeLimitRefusal } from "../../../providers/claude/claude-usage.testi
 import { CHILDREN } from "../../../subagents/child-records.js";
 import { createTurnResumeScheduler, fireHeldResume, startConversationTurn } from "../turn-resume.js";
 import { resumeInterruptedTurns } from "../recovery/cut-turns.testing.js";
+import { provideInternet } from "../../../../system/listeners/internet.js";
 import { nudgeResumesOn } from "../holds/resume-nudges.js";
 import type { HeldOf, HeldTurn } from "../holds/held-turn.js";
 import { TurnRun } from "../turn-runs.js";
@@ -1650,6 +1651,27 @@ test("the resume pass runs nothing on an archived conversation and leaves it arc
     await fireHeldResume(driven, "c1");
     await settle(services, "c1");
     expect(turns).toHaveLength(1);
+});
+
+// The same of one that was waiting for the internet connection: filed away while the line was down, it stays there.
+test("the internet coming back runs nothing on a conversation archived meanwhile", async () => {
+    const fleet = memoryFleet();
+    const services: Services = { ...(await outageServices()), conversations: fleet.conversations, cards: parkedCards(fleet.conversations) };
+    await beginTurn(fleet.conversations, { conversationId: "c1", isolated: true, prompt: "ship the parser", profile: {} }, 1_000);
+    await fleet.conversations.send("c1", { kind: "settle" }, 2_000).settled;
+    hold(services, { reason: "outage", offline: true, input: input(), ran: true }, RECORDED);
+    await fleet.agents.setArchived(["c1"], 3_000);
+    const { turns, tick } = passing(services, "c1");
+    const undo = provideInternet({ ask: async () => "online", linkUpSince: () => undefined });
+    try {
+        await tick(RECORDED + 60_000);
+        await tick(RECORDED + 120_000);
+    } finally {
+        undo();
+    }
+    expect(turns).toEqual([]);
+    expect(heldTurn(services, "c1")).toBeUndefined();
+    expect(fleet.agents.entry("c1")?.archivedAt).toBe(3_000);
 });
 
 /* A SPENT ALLOWANCE'S HELD TURN AND THE CLOCK. When it goes, read against the records, is held-verdict.test.ts's. */

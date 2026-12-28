@@ -103,7 +103,7 @@ const heldWords = (to: string, held: HeldRecord | undefined): string | undefined
     if (held === undefined || held.fired) {
         return undefined;
     }
-    const retried = held.pressOnly === true ? undefined : RETRIED.get(held.reason);
+    const retried = held.pressOnly === true ? undefined : held.offline === true ? "once the internet connection is back" : RETRIED.get(held.reason);
     if (retried !== undefined) {
         return `It is held, and the sandbox sends it again by itself ${retried}. \`agents show ${to}\` says how that goes.`;
     }

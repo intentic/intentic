@@ -4,6 +4,7 @@ import {
     type HarnessProfile,
     type HarnessProfileFacts,
     type HarnessProfileSettings,
+    isLocalModelServer,
     parseEndpointHarness,
 } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
@@ -11,6 +12,7 @@ import { traitsOf } from "@intentic/sandbox-contract/policy/capabilities/capabil
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import type { Services } from "../../../composition.js";
 import { endpointConfigOf } from "../../../endpoints/local-model.js";
 import { opt } from "../../../opt.js";
 import type { SkillIndexCut } from "../../../store/loaded-skills.js";
@@ -70,6 +72,16 @@ export const harnessFactsOf = (
         toolCalls: row?.toolCalls,
         overrides: cardOverrides(capability, row?.id ?? model),
     };
+};
+
+/** Whether a provider's models run on the owner's own hardware or network, so a turn on one needs no internet to be answered. */
+export const onLocalServer = async ({ capabilities }: Pick<Services, "capabilities">, provider: AgentProvider): Promise<boolean> => {
+    // Only a connection can be one, so every other provider is answered without reading the manifest.
+    if (endpointIdOf(provider) === undefined) {
+        return false;
+    }
+    const { endpoint } = harnessFactsOf(provider, undefined, await capabilities.list(), undefined);
+    return endpoint !== undefined && (endpoint.managed === true || isLocalModelServer(endpoint.baseUrl));
 };
 
 /**

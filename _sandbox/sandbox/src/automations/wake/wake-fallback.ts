@@ -62,12 +62,13 @@ const untilHeld = async (conversations: Pick<Services["conversations"], "observe
 };
 
 /** What a wake's refusal frame said, as much of it as this needs: `moving` is the account a booked move takes it onto. */
-export type WakeRefusal = Pick<Extract<AgentEvent, { kind: "error" }>, "code" | "autoResume" | "nextAt"> & { readonly moving?: string };
+export type WakeRefusal = Pick<Extract<AgentEvent, { kind: "error" }>, "code" | "autoResume" | "nextAt" | "offline"> & { readonly moving?: string };
 
 export const refusalOf = (event: Extract<AgentEvent, { kind: "error" }>): WakeRefusal => ({
     ...opt("code", event.code),
     ...opt("autoResume", event.autoResume),
     ...opt("nextAt", event.nextAt),
+    ...opt("offline", event.offline),
     ...opt("moving", event.held?.moving),
 });
 
@@ -90,11 +91,12 @@ export const wakePostures = (sandboxLimit: LimitPolicy, accountNamed: boolean): 
 
 /**
  * The hold of a refusal the ladder answers, undefined for any other: an outage, or a spent allowance with no move onto
- * another account booked, and no resend booked, or one booked far off.
+ * another account booked, and no resend booked, or one booked far off. With no internet connection no rung behind is
+ * reachable either, so that one waits where it is.
  */
 export const movesOnward = (refusal: WakeRefusal | undefined, now: number): LadderHold | undefined => {
     if (refusal?.code === "provider-outage") {
-        return "outage";
+        return refusal.offline === true ? undefined : "outage";
     }
     const waits = refusal?.autoResume === "scheduled" && (refusal.nextAt === undefined || refusal.nextAt * 1000 - now <= WAIT_FOR_RESEND_MS);
     return refusal?.code === "rate_limit" && refusal.moving === undefined && !waits ? "limit" : undefined;
@@ -203,7 +205,8 @@ export const wakeEnding = async (
         return { run: { outcome: "carried", detail: `${failure} Goes again now on another ${wake.ran.provider} account, still on ${wake.ran.model}.` }, failed: false };
     }
     if (refusal?.autoResume === "scheduled") {
-        const reopens = refusal.code === "provider-outage" ? "once the provider is back" : "once the allowance reopens";
+        const back = refusal.offline === true ? "once the internet connection is back" : "once the provider is back";
+        const reopens = refusal.code === "provider-outage" ? back : "once the allowance reopens";
         const when = refusal.nextAt === undefined ? reopens : `at ${clock(refusal.nextAt)} UTC`;
         return { run: { outcome: "carried", detail: `${failure} Goes again ${when}.` }, failed: false };
     }

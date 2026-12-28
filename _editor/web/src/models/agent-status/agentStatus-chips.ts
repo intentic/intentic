@@ -4,7 +4,7 @@ import { formatWhen } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { useVocabulary } from "../../workbench/views/vocabulary";
 import { attentionReason, endingReason, landFailure } from "./agentStatus-attention";
-import { failureKind, failureTone, failureWord } from "./agentStatus-failure";
+import { endedOffline, endedWord, failureKind, failureTone, failureWord } from "./agentStatus-failure";
 import { failureView } from "./failureView";
 import { agentDisplayTitle } from "./agentStatus-meta";
 import { type AgentStanding, limited, memoryHeld } from "./agentStatus-standing";
@@ -166,8 +166,13 @@ export const cardFailure = (agent: AgentStanding): CardFailure | undefined => {
         return undefined;
     }
     const kind = failureKind(agent);
-    const title = kind === undefined ? (endingReason(agent.status) ?? t(`agents.agentStatus.error`)) : failureWord(kind);
+    const title = endedWord(agent) ?? endingReason(agent.status) ?? t(`agents.agentStatus.error`);
     const tone = failureTone(kind);
+    // The sandbox's own sentence, in the reader's language: nobody else said anything of it for the hover to quote.
+    if (endedOffline(agent)) {
+        const said = t(`chat.failure.offline`);
+        return { title, gist: said.replace(/\.$/u, ``), tone, tip: { title, tone, quote: said } };
+    }
     const gist = failureView({ message: words, error: agent.failureCode, own: agent.failureOwn }).line.replace(/\.$/u, ``);
     return { title, gist, tone, tip: { title, tone, quote: words } };
 };

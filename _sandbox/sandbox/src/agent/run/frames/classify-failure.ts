@@ -91,6 +91,8 @@ export interface FailureContext {
     readonly limitReset: number | undefined;
     // The breaker's state after recording this outage; undefined unless the frame is one on a conversation.
     readonly outage: OutageState | undefined;
+    // This sandbox has no internet, so the provider was never asked (failed-turn.ts): the turn waits for the connection.
+    readonly offline?: boolean | undefined;
     readonly standing: VerificationStanding;
     readonly checklist: readonly TodoItem[] | undefined;
     readonly contextTokens: number | undefined;
@@ -245,13 +247,14 @@ const logLineOf = (code: ErrorFrame["code"]): Pick<FailurePlan["log"], "level" |
 
 const logOf = (event: ErrorFrame, context: FailureContext): FailurePlan["log"] => {
     return {
-        ...logLineOf(event.code),
+        ...logLineOf(context.offline === true ? "provider-outage" : event.code),
         fields: {
             turnId: context.turnId,
             ...opt("run", context.run),
             provider: context.provider,
             harness: context.turn.harness,
             ...opt("code", event.code),
+            ...opt("offline", context.offline === true ? true : undefined),
             ...opt("model", context.model),
             ...context.attribution,
             ...opt("conversationId", context.turn.conversationId),
@@ -272,6 +275,17 @@ const outageFrame = (event: ErrorFrame, armed: boolean, outage: OutageState): Er
         outage: { retryAt },
         retries: { made: outage.attempt, max: OUTAGE_MAX_ATTEMPTS },
     };
+};
+
+const NO_INTERNET = "The sandbox lost its internet connection.";
+
+// A turn the lost connection ended, whatever its runtime made of that: held for the connection on the conversation's answer
+// to an outage, with no try counted and no instant named, since no clock knows when it is back. The sandbox's own words
+// stand in for the runtime's, which name a provider that was never reached; the log keeps those.
+const dressOffline = async (event: ErrorFrame, context: FailureContext, conversationId: string, queries: FailureQueries): Promise<Dressed> => {
+    const armed = breakArmed(await queries.breakPolicy(conversationId, "outage"));
+    const frame: ErrorFrame = { ...event, code: "provider-outage", message: NO_INTERNET, own: true, offline: true, autoResume: armed ? "scheduled" : "available" };
+    return { frame, held: { ...heldBase(context, conversationId), reason: "outage" as const, offline: true } };
 };
 
 // Who brings a held turn back: a booked move, the armed appointment, or an offer.
@@ -577,6 +591,9 @@ const dress = async (event: ErrorFrame, context: FailureContext, queries: Failur
     // Every other wall holds a turn only on a conversation.
     if (conversationId === undefined) {
         return bare(event);
+    }
+    if (context.offline === true) {
+        return dressOffline(event, context, conversationId, queries);
     }
     // The provider failed, not the workspace; past the attempt budget the frame goes out bare.
     if (context.outage !== undefined && context.outage.attempt < OUTAGE_MAX_ATTEMPTS) {

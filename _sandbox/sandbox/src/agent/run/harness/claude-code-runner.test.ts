@@ -321,6 +321,39 @@ describe("what the stream becomes", () => {
     });
 });
 
+describe("an MCP server that did not answer", () => {
+    const LINEAR = { name: "linear", url: "http://127.0.0.1:1/mcp/linear", token: "t" };
+    const NOTION = { name: "notion", url: "http://127.0.0.1:1/mcp/notion", token: "t" };
+    const noticesWith = async (statuses: () => Promise<readonly { readonly name: string; readonly status: string }[]>) => {
+        const queryFn: QueryFn = (args) =>
+            Object.assign(fakeQuery(INIT, SUCCESS)(args), { mcpServerStatus: statuses as unknown as NonNullable<AgentQuery["mcpServerStatus"]> });
+        const events = await collect({ ...request, tools: { ...request.tools, remote: [LINEAR, NOTION] } }, queryFn);
+        return events.filter((event) => event.kind === "agent_notice");
+    };
+
+    test.each([
+        [
+            "one still connecting is named",
+            { linear: "pending", notion: "connected" },
+            `The MCP server "linear" did not connect, so this turn ran without its tools.`,
+        ],
+        [
+            "two given up on are named together",
+            { linear: "failed", notion: "failed" },
+            `The MCP servers "linear", "notion" did not connect, so this turn ran without their tools.`,
+        ],
+        // A sign-in is asked for elsewhere, and what a settings file mounts is not the daemon's to speak for.
+        ["one that wants a sign-in, or that the turn did not mount, is not", { linear: "needs-auth", notion: "connected", theirs: "failed" }, undefined],
+    ])("as the turn ends, %s", async (_case, statuses, text) => {
+        const notices = await noticesWith(async () => Object.entries(statuses).map(([name, status]) => ({ name, status })));
+        expect(notices).toEqual(text === undefined ? [] : [{ kind: "agent_notice", level: "warning", text }]);
+    });
+
+    test("a CLI already gone says nothing, and costs the turn nothing", async () => {
+        expect(await noticesWith(() => Promise.reject(new Error("closed")))).toEqual([]);
+    });
+});
+
 describe("the CLI's commands", () => {
     // A fake whose stream is paired with a supportedCommands(), the shape the real SDK Query satisfies.
     const queryWithCommands =
@@ -445,6 +478,8 @@ describe("what the CLI is launched with", () => {
                 BASH_MAX_TIMEOUT_MS: "600000",
             },
         ],
+        // One connected server that never answered held every turn for the CLI's 30 s connect timeout (2026-12-28).
+        ["a turn starts a few seconds in, whichever server is still silent", {}, { CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "3000" }],
         // A turn that asked for a safeguard fallback (a benchmark, an automation set so) keeps the CLI's own switch.
         ["a turn holds for a person rather than switch models by itself", {}, { CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: "1" }],
         ["a turn that asked for the fallback keeps it", { policy: { safeguardFallback: true } }, { CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: undefined }],

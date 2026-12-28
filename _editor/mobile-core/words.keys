@@ -106,6 +106,7 @@ chat.sandboxNotice.developer.rebasedBetweenToolsOn
 chat.sandboxNotice.developer.rebaseBlocked
 chat.sandboxNotice.resumed.auth
 chat.sandboxNotice.resumed.outage
+chat.sandboxNotice.resumed.offline
 chat.sandboxNotice.resumed.restart
 chat.sandboxNotice.resumed.stopped
 chat.sandboxNotice.resumed.memory

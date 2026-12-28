@@ -19,6 +19,8 @@ export interface SlackConnection {
     readonly web: WebClient;
     // Bot's own user id (from auth.test); how the listener recognizes a mention and ignores its own posts.
     readonly selfUserId: string;
+    // (2026-12-28) What the app was granted, as Slack says it with auth.test's answer; undefined where it did not say.
+    readonly scopes: readonly string[] | undefined;
 }
 
 // Keyed by the card's id.
@@ -44,7 +46,7 @@ export const openSlackConnection = async (id: string, botToken: string, opening:
         throw new FatalSlackError("Slack accepted the bot token but returned no bot user: reinstall the app to your workspace");
     }
     const inbound: SlackInbound = opening.mode === "http" ? { mode: "http", signingSecret: opening.signingSecret } : { mode: "socket", socket: await openSocket(opening.appToken) };
-    const connection: SlackConnection = { id, inbound, web, selfUserId };
+    const connection: SlackConnection = { id, inbound, web, selfUserId, scopes: identity.response_metadata?.scopes };
     connections.set(id, connection);
     return connection;
 };

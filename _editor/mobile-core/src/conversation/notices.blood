@@ -49,6 +49,7 @@ priv fn resumed(reason: str) -> Option<mobile.words.Word> {
     match reason {
         "auth" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESUMED_AUTH),
         "outage" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESUMED_OUTAGE),
+        "offline" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESUMED_OFFLINE),
         "restart" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESUMED_RESTART),
         "stopped" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESUMED_STOPPED),
         "memory" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESUMED_MEMORY),

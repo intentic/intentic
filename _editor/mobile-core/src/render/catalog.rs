@@ -877,6 +877,15 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_OUTAGE: Word = Word([
     &[&[T("Dostawca znów działa; wrócono tam, gdzie przerwała.")]],
 ]);
 
+/// `chat.sandboxNotice.resumed.offline`
+pub const CHAT_SANDBOX_NOTICE_RESUMED_OFFLINE: Word = Word([
+    &[&[T("The internet connection came back; picked up where it left off.")]],
+    &[&[T("Die Internetverbindung ist zurück; dort weitergemacht, wo er aufhörte.")]],
+    &[&[T("La conexión a internet volvió; retomado donde se quedó.")]],
+    &[&[T("La connexion Internet est revenue ; repris là où il s'était arrêté.")]],
+    &[&[T("Połączenie z internetem wróciło; wrócono tam, gdzie przerwała.")]],
+]);
+
 /// `chat.sandboxNotice.resumed.restart`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_RESTART: Word = Word([
     &[&[T("Sandbox back; picked up where it left off. Its background jobs ended.")]],

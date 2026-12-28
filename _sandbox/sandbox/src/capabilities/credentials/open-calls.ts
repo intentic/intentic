@@ -57,8 +57,11 @@ export interface AdmittedCall {
 }
 
 export interface OpenCalls {
-    /** The call's slot, or undefined when its conversation or the door already carries as many of its kind as it may. */
-    readonly admit: (call: OpenCall, signal: AbortSignal) => AdmittedCall | undefined;
+    /**
+     * The call's slot, or undefined when its conversation or the door already carries as many of its kind as it may.
+     * `ended` is called once, as the slot frees.
+     */
+    readonly admit: (call: OpenCall, signal: AbortSignal, ended?: () => void) => AdmittedCall | undefined;
     /** Aborts every open call `matches` picks; their slots free as they unwind. */
     readonly cut: (matches: (call: OpenCall) => boolean, reason: string) => number;
     readonly size: (pool: CallPool) => number;
@@ -191,7 +194,7 @@ export const createOpenCalls = (limits: Readonly<Record<CallPool, CallLimits>> =
     const count = (pool: CallPool, conversationId?: string): number =>
         [...open].filter((slot) => slot.call.pool === pool && (conversationId === undefined || slot.call.conversationId === conversationId)).length;
 
-    const admit = (call: OpenCall, signal: AbortSignal): AdmittedCall | undefined => {
+    const admit = (call: OpenCall, signal: AbortSignal, ended?: () => void): AdmittedCall | undefined => {
         const limit = limits[call.pool];
         // A call no conversation speaks for (a peer's, a suite's) counts against the door alone.
         const forConversation = call.conversationId === undefined ? 0 : count(call.pool, call.conversationId);
@@ -210,6 +213,7 @@ export const createOpenCalls = (limits: Readonly<Record<CallPool, CallLimits>> =
                 if (open.size === 0) {
                     occupancyMoved();
                 }
+                ended?.();
             }
         };
         const both = AbortSignal.any([signal, slot.abort.signal]);

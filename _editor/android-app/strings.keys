@@ -348,6 +348,7 @@ chat.wayOut.tryAgain
 chat.turnBreak.limitStatusKept
 chat.turnBreak.limitStatusRefused
 chat.turnBreak.outageStatus
+chat.turnBreak.offlineStatus
 chat.turnBreak.stoppedStatus
 chat.turnBreak.flaggedStatus
 chat.turnBreak.flaggedStatusKept

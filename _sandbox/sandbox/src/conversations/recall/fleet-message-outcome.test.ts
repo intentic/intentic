@@ -68,6 +68,7 @@ describe("the sender of a message whose turn did not run", () => {
     test.each<[string, HeldTurn | undefined, { readonly at: number } | undefined, string, boolean]>([
         ["held for a press", { input, reason: "door", ran: false, run: "run-1" }, undefined, "`agents resume target` sends it again, and `--provider <id> --model <id>` moves it off claude", true],
         ["held by an outage", { input, reason: "outage", ran: true }, undefined, "the sandbox sends it again by itself once the provider answers again", false],
+        ["held without internet", { input, reason: "outage", offline: true, ran: true }, undefined, "the sandbox sends it again by itself once the internet connection is back", false],
         // A turn that reached its own ceiling is held for a press alone: no rung re-runs it.
         ["stopped, for a press alone", { input, reason: "stopped", ran: true, pressOnly: true }, undefined, "It is held there until somebody presses its Continue: `agents resume target` sends it again", true],
         ["stopped, on the ladder", { input, reason: "stopped", ran: true }, undefined, "the sandbox sends it again by itself a few times, since its runtime died under it", false],

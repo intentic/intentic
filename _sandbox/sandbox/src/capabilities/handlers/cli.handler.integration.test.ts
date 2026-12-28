@@ -32,7 +32,7 @@ import {
 import { stripNpmAuth, upsertNpmAuth } from "../cli/npm-access.js";
 import { fileSshKeyStore, type SshKeyStore } from "../ssh-key-store.js";
 import { linkSshHosts } from "../ssh-hosts.js";
-import { cliHandler } from "./cli.handler.js";
+import { cliHandler, refreshCliSkills } from "./cli.handler.js";
 
 // Real first-party connectors/discord extensions: every provider's fields/env/skill/fragment come from here.
 const EXTENSIONS_DIR = join(repoRoot(import.meta.url), "_extensions");
@@ -123,6 +123,36 @@ test("apply writes the connector's SKILL.md, and discord reads active: its voice
     expect(await cliHandler.status(ctx, "discord", discord.config)).toEqual({ state: "active" });
     setListenerStatus("discord", { connections: [] }, Date.now());
     expect(await cliHandler.status(ctx, "discord", discord.config)).toEqual({ state: "active" });
+});
+
+test("a card connected before a release has its skill brought up to it; one the owner wrote, a current one and one never written are left", async () => {
+    const slack: Capability = { id: "slack-team", kind: "cli", config: { provider: "slack", botToken: "xoxb-1" } };
+    const telegram: Capability = { id: "telegram", kind: "cli", config: { provider: "telegram", botToken: "tok-9" } };
+    const github: Capability = { id: "github", kind: "cli", config: { provider: "github", token: "tok-7" } };
+    const { ctx, root } = tempCtx([discord, slack, telegram, github]);
+    for (const card of [discord, slack, telegram]) {
+        await drain(cliHandler.apply(ctx, card.id, card.config));
+    }
+    const current = await readWorkspaceFile(skillPath(root, "slack-team"));
+    // What an older build wrote for the card, and an owner's own text where the card's would be.
+    const older = current?.replace(/## Opening a file[\s\S]*?(?=## Writing)/u, "");
+    expect(older).not.toBe(current);
+    await writeWorkspaceFile(skillPath(root, "slack-team"), older ?? "");
+    await writeWorkspaceFile(skillPath(root, "telegram"), "---\nname: telegram\ndescription: Mine.\n---\n\nMy own words.\n");
+
+    expect(await refreshCliSkills(ctx)).toEqual(["slack-team"]);
+    expect(await readWorkspaceFile(skillPath(root, "slack-team"))).toBe(current);
+    expect(await readWorkspaceFile(skillPath(root, "telegram"))).toContain("My own words.");
+    expect(existsSync(skillPath(root, "github"))).toBe(false);
+    expect(await refreshCliSkills(ctx)).toEqual([]);
+});
+
+test("the Slack skill's way to open a file goes through the card's own gateway addresses", async () => {
+    const { ctx, root } = tempCtx();
+    await drain(cliHandler.apply(ctx, "slack-team", { provider: "slack", botToken: "xoxb-1" }));
+    const skill = await readWorkspaceFile(skillPath(root, "slack-team"));
+    expect(skill).toContain('"$SLACK_API_URL_SLACK_TEAM/files.info?file=$id"');
+    expect(skill).toContain('"$SLACK_FILES_URL_SLACK_TEAM${url#https://files.slack.com}"');
 });
 
 const whatsapp: Capability = { id: "whatsapp", kind: "cli", config: { provider: "whatsapp", phoneNumber: "+49 151 12345678" } };

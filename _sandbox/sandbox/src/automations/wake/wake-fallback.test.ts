@@ -32,6 +32,8 @@ test("a wake on an account the sandbox picked moves a spent allowance onto anoth
 
 test("the ladder answers an outage, and a spent allowance with no resend booked or one booked far off, and nothing else", () => {
     expect(movesOnward({ code: "provider-outage", autoResume: "scheduled", nextAt: (NOW + 30_000) / 1000 }, NOW)).toBe("outage");
+    // Without the internet no other rung answers either, so the wake waits for that where it is.
+    expect(movesOnward({ code: "provider-outage", offline: true, autoResume: "scheduled" }, NOW)).toBeUndefined();
     expect(movesOnward({ code: "rate_limit" }, NOW)).toBe("limit");
     expect(movesOnward({ code: "rate_limit", autoResume: "available" }, NOW)).toBe("limit");
     expect(movesOnward({ code: "rate_limit", autoResume: "scheduled", nextAt: (NOW + 3 * 60_000) / 1000 }, NOW)).toBeUndefined();
@@ -110,6 +112,12 @@ test("an outage moves the held turn onto the next open rung, one on a provider b
         expect(await wakeEnding(alone, wake, "No capacity.", { code: "provider-outage", autoResume: "scheduled" })).toEqual({
             failed: false,
             run: { outcome: "carried", detail: "No capacity. Goes again once the provider is back." },
+        });
+        // One the lost connection ended is not moved, open rungs or not, and says what it waits for.
+        const cut = { code: "provider-outage", offline: true, autoResume: "scheduled" } as const;
+        expect(await wakeEnding(alone, wake, "The sandbox lost its internet connection.", cut)).toEqual({
+            failed: false,
+            run: { outcome: "carried", detail: "The sandbox lost its internet connection. Goes again once the internet connection is back." },
         });
     } finally {
         recordProviderSuccess("cursor");

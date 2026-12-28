@@ -121,6 +121,8 @@ pub enum EndingKind {
     Limit
     /// The provider refused it.
     Outage
+    /// The sandbox lost its internet connection under it.
+    Offline
     /// The provider's safety classifier stopped it partway.
     Flagged
 }

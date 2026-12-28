@@ -875,6 +875,15 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_OUTAGE: Word = Word {
     pl: "Dostawca znów działa; wrócono tam, gdzie przerwała."
 }
 
+/// `chat.sandboxNotice.resumed.offline`
+pub const CHAT_SANDBOX_NOTICE_RESUMED_OFFLINE: Word = Word {
+    en: "The internet connection came back; picked up where it left off."
+    de: "Die Internetverbindung ist zurück; dort weitergemacht, wo er aufhörte."
+    es: "La conexión a internet volvió; retomado donde se quedó."
+    fr: "La connexion Internet est revenue ; repris là où il s'était arrêté."
+    pl: "Połączenie z internetem wróciło; wrócono tam, gdzie przerwała."
+}
+
 /// `chat.sandboxNotice.resumed.restart`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_RESTART: Word = Word {
     en: "Sandbox back; picked up where it left off. Its background jobs ended."

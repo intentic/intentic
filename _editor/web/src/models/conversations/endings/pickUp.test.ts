@@ -44,6 +44,20 @@ describe(`pickUpOf`, () => {
     });
 });
 
+// The sandbox's own connection dropped (2026-12-28): the strip read "Provider failed" and counted tries down all evening.
+describe(`a turn waiting for the internet connection`, () => {
+    const lost = pickUpOf({ reason: `outage`, offline: true, held: { ran: true }, scheduled: true, nextAt: 1_700_000_000 });
+
+    it(`says the connection is what failed, and that the turn goes by itself once it is back`, () => {
+        expect(pickUpStatus(lost, NOW)).toBe(`No internet connection · work kept`);
+        expect(pickUpNext(lost, `retry`, NOW)).toBe(`Goes by itself once the internet is back`);
+    });
+
+    it(`promises nothing where the answer is to wait for the reader`, () => {
+        expect(pickUpNext(lost, `wait`, NOW)).toBeUndefined();
+    });
+});
+
 describe(`pickUpStatus`, () => {
     // Two shapes of the same wall: hit mid-flight, or spent before the first request. Claiming survival for both is
     // what makes the line untrustworthy.

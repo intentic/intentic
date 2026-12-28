@@ -205,10 +205,11 @@ pub fn is_request(row: &TranscriptRow) -> bool {
 }
 
 /// The notice codes that report a failure: drawn in the column as what went wrong, never counted away on a receipt.
-pub const FAILURE_CODES: [&str; 11] = [
+pub const FAILURE_CODES: [&str; 12] = [
     "retrying",
     "retried",
     "outageWaiting",
+    "offlineWaiting",
     "renewing",
     "renewalWithdrawn",
     "reconnect",

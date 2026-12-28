@@ -381,6 +381,7 @@
     <string name="chat_turn_break_limit_status_kept">Límite alcanzado · trabajo conservado</string>
     <string name="chat_turn_break_limit_status_refused">Límite alcanzado · no se ejecutó nada</string>
     <string name="chat_turn_break_outage_status">Falló el proveedor · trabajo conservado</string>
+    <string name="chat_turn_break_offline_status">Sin conexión a internet · trabajo conservado</string>
     <string name="chat_turn_break_stopped_status">El turno se cortó · trabajo conservado</string>
     <string name="chat_turn_break_flagged_status">Detenido por las salvaguardas del modelo antes de hacer nada</string>
     <string name="chat_turn_break_flagged_status_kept">Detenido por las salvaguardas del modelo · trabajo conservado</string>

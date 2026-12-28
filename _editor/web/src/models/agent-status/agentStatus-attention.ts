@@ -3,7 +3,7 @@ import type { AgentAttention, AgentStatus, LandFailure } from "@intentic/sandbox
 import { formatCount } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { useVocabulary } from "../../workbench/views/vocabulary";
-import { failureKind, failureWord } from "./agentStatus-failure";
+import { endedWord, failureKind } from "./agentStatus-failure";
 import {
     type AgentStanding,
     type ClientAgentStatus,
@@ -82,10 +82,8 @@ export const attentionReason = (agent: AgentStanding): string | undefined => {
         // A failure the daemon classified says what kind it was ("No access", "Provider down"), never the bare "Error" a
         // crash wears: the kind is what tells the reader whether to switch account, wait, or read what broke. The daemon
         // may know a code this build does not.
-        case `failure`: {
-            const kind = failureKind(agent);
-            return kind === undefined ? endingReason(agent.status) : failureWord(kind);
-        }
+        case `failure`:
+            return endedWord(agent) ?? endingReason(agent.status);
         case `error`:
         case `interrupted`:
         case `stopping`:

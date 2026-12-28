@@ -2,8 +2,11 @@ import { readableProviderText } from "../../../engines/provider-error-text.js";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import type { RoutedTurn } from "../../../seams/turn-starter.js";
-import { recordProviderFailure } from "../../../usage/serviceability/provider-health.js";
+import { internetNow } from "../../../system/listeners/internet.js";
+import { forgetProviderFailures, recordProviderFailure } from "../../../usage/serviceability/provider-health.js";
+import { runtimeKilled } from "../../subagents/child-death.js";
 import { childRerunHorizonMs } from "../../subagents/child-records.js";
+import { onLocalServer } from "../decide/harness-profile.js";
 import { breakPolicyFor } from "../turn/break-policy.js";
 import { stopResumeAt } from "../turn/turn-resume.js";
 import { continueCappedTurn } from "./cap-continuation.js";
@@ -75,6 +78,21 @@ export const unbooked = (frame: ErrorFrame): ErrorFrame => {
 const relayed = (met: ErrorFrame, decided: ErrorFrame): ErrorFrame =>
     unbooked(decided.held?.memoryKill === true ? decided : { ...decided, message: met.message });
 
+/* WHETHER THE INTERNET WENT, NOT THE PROVIDER. No runtime says which. Most end a turn the connection dropped under on
+   `provider-outage`: the gateway's 502 (Claude Code), a transport failure (Codex, OpenCode, Cursor, Muse), or plain silence
+   the watchdogs ended. Pi and the agents behind ACP leave it uncoded ("Connection error."), which sent it up the stop
+   ladder, three tries within a minute. So both are asked about, and the uncoded one whatever its words: any turn ended while
+   there is no internet would only end again if it went before there is. Three are not: a provider that throttled a
+   request did answer it, a runtime killed under the turn goes by its own rule (memory-death.ts), and a model on the
+   owner's own hardware needs no internet to answer. A runner's mirror leaves it to its parent, as everything else. */
+const lostInternet = async (services: Services, event: ErrorFrame, turn: FailedTurn): Promise<boolean> => {
+    const suspect = event.code === "provider-outage" ? event.throttle !== true : event.code === undefined && !runtimeKilled(event.message);
+    if (!suspect || turn.input.conversationId === undefined || turn.elsewhere?.memoryKilled === true || (await onLocalServer(services, turn.provider))) {
+        return false;
+    }
+    return (await internetNow()) === "gone";
+};
+
 /**
  * A failure frame as the window reads it: a throttle re-coded an outage, counted against the provider's breaker (as the
  * throttle it is, where it is one) on a conversation, classified, logged, its records written and its hold taken.
@@ -86,7 +104,12 @@ export const classified = async (services: Services, raw: ErrorFrame, turn: Fail
     const mirror = services.runnerParent.current !== undefined;
     const queries = queriesOf(services, turn, readings.openedAt, mirror);
     const event = throttleAsOutage(raw, { provider, model, turn: input, door: turn.door }, queries.gatewayRefused);
-    const outage = event.code === "provider-outage" ? recordProviderFailure(provider, Date.now(), event.throttle === true ? "throttle" : "outage") : undefined;
+    const offline = !mirror && (await lostInternet(services, event, turn));
+    if (offline) {
+        forgetProviderFailures(provider);
+    }
+    const outage =
+        event.code === "provider-outage" && !offline ? recordProviderFailure(provider, Date.now(), event.throttle === true ? "throttle" : "outage") : undefined;
     const failure = await classifyFailure(
         event,
         {
@@ -107,6 +130,7 @@ export const classified = async (services: Services, raw: ErrorFrame, turn: Fail
             remint: turn.remint(),
             limitReset: readings.limitReset,
             outage,
+            offline,
             standing: frames.verification.standing(),
             checklist: readings.checklist,
             contextTokens: readings.context?.tokens,

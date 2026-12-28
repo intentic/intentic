@@ -505,6 +505,7 @@ fn press(summary: &AgentSummary) -> Option<SessionPress> {
         Some(AgentPress::Continue { ending }) => Some(SessionPress {
             reason: match ending.reason {
                 EndingReason::Limit => EndingKind::Limit,
+                EndingReason::Outage if ending.offline == Some(true) => EndingKind::Offline,
                 EndingReason::Outage => EndingKind::Outage,
                 EndingReason::Flagged => EndingKind::Flagged,
                 _ => EndingKind::Stopped,

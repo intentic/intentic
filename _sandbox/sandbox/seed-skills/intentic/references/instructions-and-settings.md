@@ -115,7 +115,8 @@ Overview, Agent page, moon and a conversation's menu show the answers and link h
 
 **When a turn breaks** (Agent ▸ Finishing, Advanced): a turn cut short by a spent usage limit, a provider outage or a
 stop follows the mode. Hands-off sends it on by itself (once at the limit's reset, a few tries at most after an outage
-or a stop). Hands-on waits for the owner. The owner can set any of the three apart from the mode (settings
+or a stop). A turn the sandbox's own internet connection dropped under follows the outage's answer: it spends no tries
+and goes once the connection is back, within three days. Hands-on waits for the owner. The owner can set any of the three apart from the mode (settings
 `turnBreaks`, e.g. `{ "limit": "wait" }`). One conversation's own answer from its chat or card still wins.
 
 **Carrying on past a large context** (Agent ▸ Finishing, `contextContinues`, 0 by default): a turn that ends saying it

@@ -11,11 +11,16 @@
 // The public route Slack's Request URLs name (`contributes.publicRoutes`, `wakes: true`): events and interactivity alike.
 export const EVENTS_ROUTE = "events";
 
+// (2026-12-28) What Slack asks for before it hands over a file's bytes or answers files.info. An app made from an older
+// manifest was never granted it, and Slack grants a new scope only when the app is installed again (files-notice.ts).
+export const FILES_SCOPE = "files:read";
+
 const BOT_SCOPES = [
     "app_mentions:read",
     "channels:history",
     "channels:read",
     "chat:write",
+    FILES_SCOPE,
     "groups:history",
     "groups:read",
     "im:history",
@@ -77,3 +82,10 @@ export const socketModeAsleepNotice = (requestUrl: string): string =>
         `To answer while it sleeps, in the app's settings on api.slack.com/apps turn Socket Mode off, set the Request URL under Event Subscriptions and under Interactivity & Shortcuts to ${requestUrl} , then paste the app's Signing Secret (Basic Information) on the Slack card.`,
         `Or create a new app already set up that way: ${createAppLink(slackAppManifest(requestUrl))}`,
     ].join(" ");
+
+/** What the owner of an app that was never granted FILES_SCOPE is told once: what it keeps from the agent, and how to grant it. */
+export const FILES_UNREADABLE_NOTICE = [
+    `This Slack app was never given the ${FILES_SCOPE} permission, so the agent cannot open a file or a voice clip people send it in Slack: it sees only the name. Everything else keeps working.`,
+    `To allow it, open the app on api.slack.com/apps, add ${FILES_SCOPE} under OAuth & Permissions → Scopes → Bot Token Scopes → Add an OAuth Scope, then press Reinstall to Workspace under Install App and allow it.`,
+    "If Slack then shows a different xoxb- token, paste that one on the Slack card.",
+].join(" ");

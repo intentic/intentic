@@ -1,3 +1,4 @@
+import { fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentReply, ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { type AgentTurn, profileOf, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
@@ -15,7 +16,8 @@ import { anotherRerunEarned, rerunsSpentWhy } from "./recovery/rerun-budget.js";
 import { pageWords, permissionAnswer, restoreParkedCard } from "./recovery/restored-offers.js";
 import { POST_PLAN_MODE } from "../harness/claude-code-runner.js";
 import { formatAnswers } from "../../../sessions/vocabulary/question-answers.js";
-import { outageRetryDue, outageRetryFired } from "../../../usage/serviceability/provider-health.js";
+import { internetBackSince, internetNow } from "../../../system/listeners/internet.js";
+import { forgetProviderFailures, outageRetryDue, outageRetryFired, providerOutage } from "../../../usage/serviceability/provider-health.js";
 import { sessionFor } from "../../../conversations/registry/routing.js";
 import { handoffFor, pressed, routingAsked, sameRuntime } from "./holds/handoff-way.js";
 import { consumeEntry, type JournalledTurn, parkedRestoreSpent, resumeBars, spendAttempt } from "../../../store/journals/turn-journal.js";
@@ -48,6 +50,7 @@ import { holdCutForMemory } from "./recovery/memory-restart.js";
 import { heldVerdict } from "./holds/held-verdict.js";
 import type { HeldReason, HeldTurn } from "./holds/held-turn.js";
 import { breakPolicyFor } from "./break-policy.js";
+import { onLocalServer } from "../decide/harness-profile.js";
 import { keepStandingTrue } from "./holds/held-standing.js";
 import { releaseBooked } from "./booked-release.js";
 import { holdsAnything } from "./holds/resume-nudges.js";
@@ -153,7 +156,7 @@ const rerunNote = (held: HeldTurn, routing: ResumeRouting | undefined): RerunNot
             if (retiresSession(held.input, routing)) {
                 return { reason: held.ran ? "stopped" : "door", fresh: true, restate: true };
             }
-            return { reason: "outage", ...retiredNote(held.input, held.ran) };
+            return { reason: held.offline === true ? "offline" : "outage", ...retiredNote(held.input, held.ran) };
         case "auth":
             return { reason: "auth", ...retiredNote(held.input, held.ran) };
         // Its own session never saw it, and stays unless the press moved runtimes; so for a spent allowance's door.
@@ -346,6 +349,25 @@ export interface TurnResumeScheduler {
 // The attempt budget spends in under an hour; past this a resume is worse than staying dead.
 const OUTAGE_STALE_AFTER_MS = 60 * 60_000;
 
+/* HOW LONG A TURN WAITS FOR THE INTERNET. The provider's hour does not fit: nothing is spent while there is no connection,
+   and what cut it is mostly a night or a weekend away from the computer. Three days cover a line that drops on Friday
+   evening and is back on Monday morning (about 64 hours) with some to spare. Past that the request is likelier overtaken
+   than still wanted: the repository moved, somebody did it by hand, and a turn that starts then spends the allowance and
+   changes files unasked. So it is left for a press, whole. (2026-12-28) */
+const OFFLINE_STALE_AFTER_MS = 72 * 60 * 60_000;
+const OFFLINE_GAVE_UP = "There was no internet connection for three days, so this turn was not picked up by itself. Continue carries it on.";
+
+// How often the pass looks for the connection while a turn waits for it. The link to the edge coming back wakes the pass
+// sooner (resume-nudges.ts); this is for a sandbox without one.
+export const INTERNET_LOOK_MS = 15_000;
+
+/* The turns that waited for the connection go within half a minute of its return, each at its own moment of it, read off its
+   conversation's id so a pass that runs again, or a daemon that restarted, finds the same one. The provider's own wait
+   lets one turn through per window and the rest behind its success, which suits a provider nobody knows to be back; here
+   the connection is known to be, and twenty turns in single file would take twenty first answers. */
+export const INTERNET_SPREAD_MS = 30_000;
+export const goesOnceBack = (conversationId: string, backSince: number): number => backSince + (Number.parseInt(fnvDigest(conversationId), 36) % INTERNET_SPREAD_MS);
+
 // A ladder that stops without a word reads as one still climbing, so it says so and names the count it spent.
 const STOP_LADDER_GAVE_UP = `This turn was picked back up ${RETRY_LADDER_TRIES} times and got nowhere each time, so nothing more is sent automatically. Send again to carry on.`;
 
@@ -409,6 +431,19 @@ const fireBooking = async (services: Services, held: HeldRecord, turn: Conversat
     });
 };
 
+// An outage's dispatch, `taken` run once the hold is its own. Dropped with it: a turn on its way from the drop, which takes
+// the card's `resuming` with it (held-decide.ts onDropped), until the re-run begins.
+const fireDropped = async (services: Services, held: HeldRecord, taken: () => void = () => {}): Promise<void> => {
+    const { conversationId } = held.input;
+    await carryingOn(services.conversations, conversationId, "held-rerun", async () => {
+        if (services.conversations.send(conversationId, { kind: "held-fired", ladder: false, judged: held }).reply) {
+            taken();
+            services.conversations.send(conversationId, { kind: "resume-dropped" });
+            await rerun(services, held);
+        }
+    });
+};
+
 // A door hold has no rung: whether a turn goes past the wall that stopped it is a person's call, not a clock's. The one
 // door a moment's wait clears by itself, low memory, is let go on its own answer once there is room (releaseRoomHolds).
 // A refused credential's goes its own way, its minute counted from when its run is over (holds/auth-hold.ts).
@@ -430,18 +465,8 @@ const RUNGS: { readonly [R in HeldReason]?: Rung } = {
             return retryAt === undefined || retryAt <= now ? staleAt : Math.min(retryAt, staleAt);
         },
         spent: "resume-dropped",
-        // Counted and dropped at dispatch, so the breaker's window closes even if starting conflicts; a turn on its way
-        // from the drop, which takes the card's `resuming` with it (held-decide.ts onDropped), until the re-run begins.
-        fire: async (services, held, now) => {
-            const { conversationId } = held.input;
-            await carryingOn(services.conversations, conversationId, "held-rerun", async () => {
-                if (services.conversations.send(conversationId, { kind: "held-fired", ladder: false, judged: held }).reply) {
-                    outageRetryFired(heldProvider(held), now);
-                    services.conversations.send(conversationId, { kind: "resume-dropped" });
-                    await rerun(services, held);
-                }
-            });
-        },
+        // Counted at dispatch, so the breaker's window closes even if starting conflicts.
+        fire: (services, held, now) => fireDropped(services, held, () => outageRetryFired(heldProvider(held), now)),
     },
     // A bounded ladder, since it fires repeatedly: spent, it stands down and says so, leaving the hold for a press. A hold
     // for a press alone (a turn that reached its own ceiling, held-turn.ts pressOnly) is never on it, whatever the answer:
@@ -465,7 +490,8 @@ const RUNGS: { readonly [R in HeldReason]?: Rung } = {
     // At once for real since the pass is nudged by the hold being recorded (createTurnResumeScheduler, 2026-10-20); it
     // used to wait for the next five-second beat.
     overflow: { verdict: () => ({}), spent: "resume-dropped", fire: dispatch(false) },
-    // A spent allowance's has no rung here: it goes by the rule its card states (runLimitHold).
+    // A spent allowance's has no rung here: it goes by the rule its card states (runLimitHold). Nor has one held for the
+    // internet connection rather than for its provider (runOfflineHold).
 };
 
 /* NOTHING THE PASS SENDS GOES INTO AN ALLOWANCE THE RECORDS CALL SPENT. Every hold the pass fires is sent with nobody
@@ -553,6 +579,64 @@ const giveUp = async (
     }
 };
 
+// A turn held for the internet connection: sent again once it is back, at its own moment of that half minute, and left for a
+// press past its limit. Where the conversation's answer is to wait for that press anyway, nobody asks whether it is back.
+const runOfflineHold = async (services: Services, conversationId: string, held: HeldRecord, now: number, pass: PassNotes): Promise<void> => {
+    if (!breakArmed(await breakPolicyFor(services, conversationId, "outage"))) {
+        return;
+    }
+    if (now - held.recordedAt > OFFLINE_STALE_AFTER_MS) {
+        // Stood down rather than dropped, as a spent ladder is: often the connection was gone before the model read a word
+        // of the request, and only the hold still has it for the press.
+        await giveUp(services, conversationId, held, { reason: OFFLINE_GAVE_UP, spent: "ladder-spent" }, now);
+        return;
+    }
+    const internet = await internetNow(now);
+    const backSince = internetBackSince();
+    if (internet !== "online" || backSince === undefined) {
+        pass.due(now + INTERNET_LOOK_MS);
+        return;
+    }
+    const goesAt = goesOnceBack(conversationId, backSince);
+    if (goesAt > now) {
+        pass.due(goesAt);
+        return;
+    }
+    // The provider has failed a turn since the connection came back, so this one waits on its breaker with the others.
+    if (providerOutage(heldProvider(held)) !== undefined) {
+        services.conversations.send(conversationId, { kind: "held-offline", judged: held, offline: false }, now);
+        return;
+    }
+    if (!(await heldForAllowance(services, conversationId, held, now, pass))) {
+        await fireDropped(services, held);
+    }
+};
+
+// Whether the allowance a due hold would go on is spent: then it waits for the reopen, said once.
+const heldForAllowance = async (services: Services, conversationId: string, held: HeldRecord, now: number, pass: PassNotes): Promise<boolean> => {
+    const until = await spentUntil(services, held.input, now);
+    if (until === undefined) {
+        return false;
+    }
+    heldBehind(services, pass.told, conversationId, held, until);
+    pass.due(until);
+    return true;
+};
+
+/* AN OUTAGE'S TRY IS ASKED ABOUT BEFORE IT GOES. A provider can be down as the connection drops, and a link that died is up
+   for its first seconds (internet.ts); either way the turn was held for the provider, and every try sent offline is one
+   the provider never saw. Six of them were a night's worth of waiting, spent in 38 minutes. Answers whether it now waits
+   for the connection instead. */
+const heldForInternet = async (services: Services, conversationId: string, held: HeldRecord, now: number): Promise<boolean> => {
+    const provider = heldProvider(held);
+    if (held.reason !== "outage" || (await onLocalServer(services, provider)) || (await internetNow(now)) !== "gone") {
+        return false;
+    }
+    forgetProviderFailures(provider);
+    services.logger.info({ conversationId, provider }, "resume pass: there is no internet connection, so a turn held for its provider waits for that instead");
+    return services.conversations.send(conversationId, { kind: "held-offline", judged: held, offline: true }, now).reply;
+};
+
 const runRung = async (services: Services, conversationId: string, held: HeldRecord, now: number, pass: PassNotes): Promise<"waiting" | void> => {
     if (droppedForHalt(services, conversationId, held)) {
         return;
@@ -572,6 +656,9 @@ const runRung = async (services: Services, conversationId: string, held: HeldRec
     if (held.fired || rung === undefined || (held.reason !== "overflow" && personTimed(services, conversationId))) {
         return;
     }
+    if (held.reason === "outage" && held.offline === true) {
+        return runOfflineHold(services, conversationId, held, now, pass);
+    }
     const nextAt = rung.nextAt?.(held, now);
     if (nextAt !== undefined && nextAt > now) {
         pass.due(nextAt);
@@ -584,13 +671,9 @@ const runRung = async (services: Services, conversationId: string, held: HeldRec
         return;
     }
     if (verdict.gaveUp === undefined) {
-        const until = await spentUntil(services, held.input, now);
-        if (until !== undefined) {
-            heldBehind(services, pass.told, conversationId, held, until);
-            pass.due(until);
-            return;
+        if (!(await heldForAllowance(services, conversationId, held, now, pass)) && !(await heldForInternet(services, conversationId, held, now))) {
+            await rung.fire(services, held, now);
         }
-        await rung.fire(services, held, now);
         return;
     }
     await giveUp(services, conversationId, held, { reason: verdict.gaveUp, spent: rung.spent }, now);

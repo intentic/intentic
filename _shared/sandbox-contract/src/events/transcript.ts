@@ -572,6 +572,10 @@ export const TurnEndingSchema = z.object({
         .describe(
             "When the booked send actually fires, in epoch seconds. Present only with `scheduled`; absent for a booking that fires on the next pass, which is 'now' to a reader.",
         ),
+    offline: z
+        .literal(true)
+        .optional()
+        .describe("An outage only: the sandbox had no internet connection, so the turn waits for that rather than for its provider. Absent for a provider that is down."),
     retries: RetryLadderSchema.optional().describe(
         "How many automatic re-runs a stopped turn has already had, of how many. Absent before its first; equal counts mean the ladder is spent and only a press sends it again.",
     ),

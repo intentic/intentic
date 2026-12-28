@@ -274,6 +274,8 @@ pub struct PressEnding {
     @jsonx.Json(omit: true) pub next_at: Option<Secs> = .None
     @jsonx.Json(omit: true) pub retries: Option<std.json.Value> = .None
     @jsonx.Json(omit: true) pub scheduled: Option<bool> = .None
+    /// An outage that was the sandbox's own internet connection rather than its provider.
+    @jsonx.Json(omit: true) pub offline: Option<bool> = .None
 }
 
 /// A Stop or a daemon killed under the turn, a spent allowance, a provider that refused it, its safety classifier.

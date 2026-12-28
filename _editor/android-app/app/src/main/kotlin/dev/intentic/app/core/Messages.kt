@@ -1078,6 +1078,9 @@ enum class EndingKind(val string: String) {
 	/// The provider refused it.
 	@SerialName("Outage")
 	Outage("Outage"),
+	/// The sandbox lost its internet connection under it.
+	@SerialName("Offline")
+	Offline("Offline"),
 	/// The provider's safety classifier stopped it partway.
 	@SerialName("Flagged")
 	Flagged("Flagged"),

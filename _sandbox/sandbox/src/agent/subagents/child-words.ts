@@ -41,6 +41,7 @@ export const carryOnWords = (from: ChildSpawnSpec, to: ChildSpawnSpec, failure: 
 const RERUN_WHY = {
     auth: "its Claude sign-in was renewed",
     outage: "its model provider came back",
+    offline: "the sandbox's internet connection came back",
     restart: "the sandbox restarted in the middle of its turn",
     stopped: "its last turn stopped short",
     memory: "the sandbox ran out of memory and killed its last turn, and memory has since stayed free",

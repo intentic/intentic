@@ -52,6 +52,7 @@ const failure = {
 const ResumeNoticeReasonSchema = z.enum([
     "auth",
     "outage",
+    "offline",
     "restart",
     "stopped",
     "memory",
@@ -95,6 +96,9 @@ export const SandboxNoticeSchema = z.discriminatedUnion("code", [
     z.object({ code: z.literal("retrying"), params: z.object({ ...failure, attempt: count, of: count }) }),
     z.object({ code: z.literal("retried"), params: z.object({ ...failure, made: count, of: count }) }),
     z.object({ code: z.literal("outageWaiting"), params: z.object(failure) }),
+    // No internet connection: the turn goes on by itself once it is back, or where `press` waits for one, as the
+    // conversation's answer to an outage says.
+    z.object({ code: z.literal("offlineWaiting"), params: z.object({ ...failure, press: z.boolean().optional() }) }),
     z.object({ code: z.literal("renewing"), params: z.object(failure) }),
     z.object({ code: z.literal("renewalWithdrawn"), params: z.object(failure) }),
     z.object({ code: z.literal("reconnect"), params: z.object(failure) }),

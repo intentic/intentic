@@ -18,6 +18,9 @@ import { provideCapacityPorts } from "../usage/serviceability/capacity-feed.js";
 import { LOAD_AWARE_PLACEMENT } from "../agent/providers/accounts/placement.js";
 import { placementAsked } from "../agent/run/placement/remembered-account.js";
 import { providerDegraded } from "../usage/serviceability/provider-health.js";
+import { askSites, provideInternet } from "../system/listeners/internet.js";
+import { ownLinkUpSince } from "../system/listeners/own-link.js";
+import { isLocalHost } from "../system/tls/local-tls.js";
 import { adoptChildTurn, childKillNote, childMovingOn } from "../agent/subagents/children.js";
 import { createProjectDelivery, type ProjectDeliveryDeps } from "../conversations/land/project-delivery.js";
 import { followProjectArrival } from "../git/remote/project-arrival.js";
@@ -387,8 +390,18 @@ const historyChanges = (changed: () => void): (() => void) => {
     };
 };
 
+// Whether this sandbox has the internet, for the turns a dropped connection cuts (system/listeners/internet.ts). An edge on
+// this very computer, a development one, answers whether or not the internet is there, so its link says nothing of it.
+const wireInternet = ({ config, shutdown }: Pick<BootPhase, "config" | "shutdown">): void => {
+    const edge = URL.parse(config.ingress.url);
+    const across = edge !== null && !isLocalHost(edge.hostname);
+    shutdown.push(provideInternet({ ask: askSites, linkUpSince: () => (across ? ownLinkUpSince() : undefined) }));
+};
+
 // Each scheduler registers its stop whether or not this role starts it, so every role unwinds cleanly.
-export const startBootSchedulers = ({ role, services, logger, shutdown, traits }: BootPhase): void => {
+export const startBootSchedulers = ({ role, services, config, logger, shutdown, traits }: BootPhase): void => {
+    // Before anything here or in boot-resumes.ts can start a turn that ends on it.
+    wireInternet({ config, shutdown });
     startResidentAutomation({ role, services, logger, shutdown, traits });
     wireRoomWakes(services, logger, shutdown);
 

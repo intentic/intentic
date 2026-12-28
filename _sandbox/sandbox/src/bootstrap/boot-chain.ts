@@ -8,6 +8,8 @@ import { unmaskableSecrets } from "../agent/tools/agent-redaction.js";
 import { ensureApprovalsSkill } from "../approvals/approvals-store.js";
 import { writeAgentToken } from "../auth/tokens/agent-token.js";
 import { DOCKER_PANEL_KEY, localModelPanelKey } from "../ports/panel-keys.js";
+import { capabilityCtx } from "../capabilities/capability.js";
+import { refreshCliSkills } from "../capabilities/handlers/cli.handler.js";
 import { adoptLegacySshKeys, linkSshHosts } from "../capabilities/ssh-hosts.js";
 import type { Services } from "../composition.js";
 import { ensureProjectRepo } from "../git/remote/project-repo.js";
@@ -118,12 +120,17 @@ const seedDefinition = async ({ config, logger, services, runnerEnv }: BootRun):
     logger.info({ report }, "sandbox definition seeded; its needsAction list is the owner's arrival checklist");
 };
 
-// The approvals skill and the baked-tool skills settings name, then the skills a release retired (to the trash), before
-// the baseline commit; an owner's own skill file is never created or deleted here.
+// The approvals skill, the baked-tool skills settings name and the connected cards' own, each as this build says it, then
+// the skills a release retired (to the trash), before the baseline commit; an owner's own skill file is never created or
+// deleted here.
 const convergeSkills = async (run: BootRun): Promise<void> => {
     const { logger, services } = run;
     await ensureApprovalsSkill(services).catch((error: unknown) => logger.warn({ err: error }, "approvals skill not converged"));
     await reconcileSkills(run);
+    await refreshCliSkills(capabilityCtx(services)).then(
+        (written) => (written.length > 0 ? logger.info({ written }, "skills: connected cards' skills brought up to this version") : undefined),
+        (error: unknown) => logger.warn({ err: error }, "skills: the connected cards' skills stay as they were written"),
+    );
     try {
         const pass = await retireSkills(services, run.config.historyRoot);
         if (pass.trashed.length > 0 || pass.skipped.length > 0) {

@@ -24,6 +24,7 @@ The first two wait for you, even overnight. To have the sandbox carry on after t
 | Memory is short | Holds your message until there is room. Send again to start anyway |
 | Many tests or builds start at once | Runs two at a time and queues the rest |
 | The disk is nearly full | Warns you, and may hold a new conversation until you send again |
+| The internet drops | Stops and keeps the work. Set to carry on, it does when the internet returns |
 | The sandbox restarts | Picks the turn up again. Its background jobs are lost |
 
 A sandbox we run stays awake while an agent works, until the plan's hours run out.

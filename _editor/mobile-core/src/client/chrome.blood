@@ -76,7 +76,7 @@ priv fn press(summary: mobile.wire.AgentSummary) -> Option<mobile.bridge.Session
     .Some(mobile.bridge.SessionPress {
         reason: match ending.reason {
             .Limit => .Limit
-            .Outage => .Outage
+            .Outage => if ending.offline is .Some(true) { .Offline } else { .Outage }
             .Flagged => .Flagged
             _ => .Stopped
         }

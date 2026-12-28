@@ -50,14 +50,16 @@ export const limitBack = (clock: LimitClock): string =>
  * sandbox derives from what the conversation holds by the rules its movers act by, so this corner, the lane and the chat
  * cannot disagree about whether or when. The chip beside the title says why it waits (Usage limit, Memory low,
  * Scheduled); this corner, in the date's seat, says what goes and when: a held turn's re-run ("⟳ 02:00") or move
- * ("moving to …"), a memory hold's send once memory frees, messages booked for a time or another agent's land. Nothing
- * carries it on: a spent allowance's corner says when it is back, for the press the card still owes.
+ * ("moving to …"), a memory hold's send once memory frees, one held for the internet once that is back, messages booked
+ * for a time or another agent's land. Nothing carries it on: a spent allowance's corner says when it is back, for the
+ * press the card still owes.
  */
 export type SelfStart =
     | { readonly kind: `moving`; readonly text: string; readonly account: string | undefined }
     | { readonly kind: `resend`; readonly text: string; readonly clock?: LimitClock }
     | { readonly kind: `back`; readonly text: string; readonly clock: LimitClock }
     | { readonly kind: `room`; readonly text: string }
+    | { readonly kind: `online`; readonly text: string }
     | { readonly kind: `send`; readonly text: string; readonly count: number; readonly clock?: LimitClock; readonly after?: string; readonly turn?: true };
 
 /** The names a corner says in place of the ids `next` carries: another agent's title, and an account of the card's provider. */
@@ -75,6 +77,10 @@ const cornerTitle = (title: string): string => (title.length > CORNER_TITLE ? `$
 // alone ("in 62m", "02:00"): the corner draws it beside the card's own Send again glyph (AgentCardClock), which says
 // "resends" in the room "resends " took from a tight card, and its hover names it.
 const rerunCorner = (next: Extract<AgentNext, { kind: `rerun` }>, now: number, accountOf: CornerNames[`accountOf`]): SelfStart => {
+    // Its instant is when the wait began: what it waits for is the connection, which no clock counts to.
+    if (next.offline === true) {
+        return { kind: `online`, text: t(`agents.agentCard.sendsWhenOnline`) };
+    }
     if (next.onto !== undefined) {
         const account = accountOf?.(next.onto);
         return { kind: `moving`, account, text: account === undefined ? t(`agents.agentCard.movingToAnother`) : t(`agents.agentCard.movingTo`, { account }) };
@@ -127,7 +133,7 @@ export const selfStartTicks = (agent: AgentStanding, now: number = Date.now()): 
 // The glyph says what goes, where the card has a glyph for it, so the words can be only when: a resend wears the card's
 // own Send again glyph ("⟳ in 62m", rerunCorner), a move the arrow its "Moved to" line wears. Everything else counts on
 // a clock, its verb in its words ("back in 27m", "sends 14:05"). The card's closing row and a tray's child row alike.
-export const SELF_START_GLYPHS = { resend: `refresh`, moving: `arrow-right`, back: `clock`, room: `clock`, send: `clock` } as const satisfies Record<
+export const SELF_START_GLYPHS = { resend: `refresh`, moving: `arrow-right`, back: `clock`, room: `clock`, online: `clock`, send: `clock` } as const satisfies Record<
     SelfStart[`kind`],
     IconName
 >;
@@ -159,6 +165,9 @@ export const selfStartTip = (corner: SelfStart, now: number, provider: string): 
     const noPress = t(`agents.agentCard.noPressNeeded`);
     if (corner.kind === `room`) {
         return { title: t(`agents.agentStatus.heldMemory`), tone: `info`, note: noPress };
+    }
+    if (corner.kind === `online`) {
+        return { title: t(`agents.agentStatus.noInternet`), tone: `info`, note: noPress };
     }
     if (corner.kind === `send`) {
         const clockWhen = corner.clock === undefined ? corner.text : formatWhen(corner.clock.at, now);

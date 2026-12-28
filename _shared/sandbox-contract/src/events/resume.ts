@@ -11,6 +11,9 @@ const REPEATED =
 export const RESUME_NOTES = {
     auth: `The Claude credential that interrupted this conversation has been renewed, and this turn resumed automatically. ${REPEATED}`,
     outage: `The model provider was briefly unavailable and interrupted this conversation; this turn resumed automatically. ${REPEATED}`,
+    // The internet was gone, not the provider (2026-12-28). Its own note rather than `outage`: "briefly" was untrue of a
+    // connection that was out all night, and the work may have gone stale meanwhile, which only the hours say.
+    offline: `The sandbox's internet connection dropped and interrupted this conversation, possibly hours ago, and this turn has been sent again. ${REPEATED}`,
     restart: `The sandbox restarted while this turn was running, which stopped it, and this turn resumed automatically once it came back. ${REPEATED}`,
     // Anything that killed a turn with no remedy of its own: a runtime that hung, a harness that crashed.
     stopped: `The previous attempt at this request stopped before it finished, and it has been sent again. ${REPEATED}`,
@@ -104,6 +107,7 @@ const notice = (reason: ResumeNoticeReason, text: string): ResumeDisclosure => (
 const RESUME_DISCLOSURES: Record<ResumeReason, ResumeDisclosure> = {
     auth: notice("auth", "Sign-in renewed; picked up where it left off."),
     outage: notice("outage", "The provider came back; picked up where it left off."),
+    offline: notice("offline", "The internet connection came back; picked up where it left off."),
     // Says what a restart costs a turn, since the turn re-runs as if nothing changed and finds its servers gone.
     restart: notice("restart", "Sandbox back; picked up where it left off. Its background jobs ended."),
     stopped: notice("stopped", "Sent again after the turn stopped short."),

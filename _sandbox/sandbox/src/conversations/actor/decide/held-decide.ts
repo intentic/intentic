@@ -45,6 +45,19 @@ export const onHeldRead = (state: ConversationState, event: Extract<Conversation
     return { state: withResume(state, { held: { ...held, reading: event.reading } }), effects: BROADCAST, reply: true };
 };
 
+// An outage's hold as the resume pass now knows it: waiting for the internet connection, or for its provider once that is
+// back. The wait for the connection counts from when the turn was first held; the provider's hour starts here, since
+// nobody could ask it anything before.
+export const onHeldOffline = (state: ConversationState, event: Extract<ConversationEvent, { kind: "held-offline" }>, now: number): Decision<boolean> => {
+    const { held } = state.resume;
+    if (held === undefined || held !== event.judged || held.fired || held.reason !== "outage") {
+        return unchanged(state, false);
+    }
+    const { offline: _was, ...rest } = held;
+    const next: HeldRecord = event.offline ? { ...rest, offline: true } : { ...rest, recordedAt: now };
+    return { state: withResume(state, { held: next }), effects: BROADCAST, reply: true };
+};
+
 const READING_KEYS = ["at", "reopensAt", "openSince", "moveTo"] as const satisfies readonly (keyof HeldReading)[];
 
 const sameReading = (was: HeldReading | undefined, is: HeldReading): boolean =>

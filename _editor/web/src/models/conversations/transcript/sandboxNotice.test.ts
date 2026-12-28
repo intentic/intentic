@@ -40,6 +40,8 @@ const FOLDED: readonly TranscriptRow[] = [
     ...turn([{ kind: `error`, code: `provider-outage`, message: `Anthropic is down.`, autoResume: `scheduled`, retries: { made: 1, max: 6 } }]),
     ...turn([{ kind: `error`, message: `Timed out.`, autoResume: `available`, retries: { made: 3, max: 3 } }]),
     ...turn([{ kind: `error`, code: `provider-outage`, message: `Anthropic is down.`, autoResume: `available` }]),
+    ...turn([{ kind: `error`, code: `provider-outage`, message: `The sandbox lost its internet connection.`, own: true, offline: true, autoResume: `scheduled` }]),
+    ...turn([{ kind: `error`, code: `provider-outage`, message: `The sandbox lost its internet connection.`, own: true, offline: true, autoResume: `available` }]),
     ...turn([refused]),
     ...turn([refused, { kind: `error`, message: `401.` }]),
     ...turn([{ kind: `error`, code: `claude-token-refused`, message: `Token refused.` }]),

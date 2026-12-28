@@ -258,6 +258,21 @@ describe("a brokered send", () => {
             error: "channel_not_found",
         });
     });
+
+    test("opening a file is recorded as file.read, asked about and downloaded alike, each on its own host with the credential attached", async () => {
+        const card = slack();
+        const { gateway, sent, row } = harness(card);
+        await gateway(new Request(`${await addressOf(card, "SLACK_API_URL")}/files.info?file=F1`));
+        await gateway(new Request(`${await addressOf(card, "SLACK_FILES_URL")}/files-pri/T1-F1/download/report.pdf`));
+        expect(sent).toMatchObject([
+            { url: "https://slack.com/api/files.info?file=F1", authorization: `Bearer ${SLACK_TOKEN}` },
+            { url: "https://files.slack.com/files-pri/T1-F1/download/report.pdf", authorization: `Bearer ${SLACK_TOKEN}` },
+        ]);
+        expect([(await row()).call, (await row()).call]).toEqual([
+            { provider: "slack", type: "file.read", method: "GET", endpoint: "/files.info" },
+            { provider: "slack", type: "file.read", method: "GET", endpoint: "/files-pri/T1-F1/download/report.pdf" },
+        ]);
+    });
 });
 
 describe("a brokered send the guardrails queue for the owner", () => {

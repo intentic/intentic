@@ -1,5 +1,6 @@
 import { runConnectorGateway } from "@intentic/connector-runtime";
 import { closeSlackConnection, FatalSlackError, openSlackConnection, type SlackConnection, slackConnection, slackConnections } from "./client.js";
+import { tellFilesUnreadable } from "./files-notice.js";
 import { createSlackHttpIntake, GATEWAY_EVENTS_PATH } from "./http.js";
 import { createSlackListener, deliverToChannel } from "./listener.js";
 import { isHostedSandbox, slackModeOf } from "./mode.js";
@@ -75,12 +76,19 @@ void runConnectorGateway<SlackConnectorConfig, string>({
                         "The Slack card holds no way for Slack to reach the sandbox: paste the app's Signing Secret (Request URLs) or its app-level xapp- token (Socket Mode)",
                     );
                 }
+                const appToken = config.appToken ?? "";
+                const connection = await openSlackConnection(
+                    id,
+                    config.botToken,
+                    mode === "http" ? { mode, signingSecret: config.signingSecret ?? "" } : { mode, appToken },
+                );
+                // An app made before the manifest asked to read files works on without them; its owner is told how to allow it.
+                tellFilesUnreadable(ctx, config.botToken, connection.scopes).catch((error: Error) =>
+                    ctx.log.warn({ err: error }, `slack: telling the owner about the files permission failed: ${error.message}`),
+                );
                 if (mode === "http") {
-                    await openSlackConnection(id, config.botToken, { mode, signingSecret: config.signingSecret ?? "" });
                     return id;
                 }
-                const appToken = config.appToken ?? "";
-                const connection = await openSlackConnection(id, config.botToken, { mode, appToken });
                 if (connection.inbound.mode === "socket") {
                     connection.inbound.socket.on("slack_event", (envelope) => listener.onEvent(connection, envelope));
                 }

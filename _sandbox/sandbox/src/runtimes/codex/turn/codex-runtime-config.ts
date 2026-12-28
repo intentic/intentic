@@ -15,17 +15,20 @@ import { sealedConfig } from "./codex-sealed.js";
 // nothing, and the agent had decided the opposite rule itself 62 s after asking (lively-cedar-3nsa). Offered directly,
 // the call is the model's function call and `tool_timeout_sec` bounds it: checked against 0.166.0 with a 75 s call,
 // answered whole. OpenCode's mounts turn its code mode off for the same reason (opencode-mcp.ts). The gate's tools are
-// hooks' to call, not the model's, and stay as they are.
+// hooks' to call, not the model's, and stay as they are. So does a server the owner connected (AgentTool.connected): its bound
+// is there so that a slow call is not cut, and says nothing of how long its calls run. Its tools have always been offered
+// inside code mode, the 30 s hand-back included; every schema of every connected server on the model's own list has a
+// price nobody has measured.
 const CODE_MODE_SURFACE = "code_mode";
 const codexMcpConfig = (tools: Pick<TurnTools, "remote">): Record<string, JsonValue> => {
     const config: Record<string, JsonValue> = {};
     for (const tool of tools.remote ?? []) {
-        const long = tool.timeoutMs !== undefined && tool.name !== GATE_SERVER;
+        const direct = tool.timeoutMs !== undefined && tool.connected !== true && tool.name !== GATE_SERVER;
         config[`mcp_servers.${tool.name}`] = {
             url: tool.url,
             ...(tool.token === undefined ? {} : { http_headers: { Authorization: `Bearer ${tool.token}` } }),
             ...(tool.timeoutMs === undefined ? {} : { tool_timeout_sec: Math.ceil(tool.timeoutMs / 1_000) }),
-            ...(long ? { omit_tools_from: [CODE_MODE_SURFACE] } : {}),
+            ...(direct ? { omit_tools_from: [CODE_MODE_SURFACE] } : {}),
         };
     }
     return config;

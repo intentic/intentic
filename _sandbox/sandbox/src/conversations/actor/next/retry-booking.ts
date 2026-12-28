@@ -20,8 +20,12 @@ export const stopRungAt = (recordedAt: number, tries: number): number | undefine
 /** Whether a stopped hold climbs the ladder at all: not one only a press sends, nor a memory kill, which goes by room. */
 export const climbsLadder = (held: HeldRecord): boolean => held.reason === "stopped" && held.pressOnly !== true && held.memoryKill === undefined;
 
-/** When the provider is asked again for an outage's hold: its breaker's window, at once where it has answered since. */
+/** When the provider is asked again for an outage's hold: its breaker's window, at once where it has answered since. One
+ *  held for the internet connection waits on no breaker: it goes when that is back, which no clock can name, so from when it was held. */
 export const outageRetryAt = (held: HeldRecord): number | undefined => {
+    if (held.offline === true) {
+        return held.recordedAt;
+    }
     const outage = providerOutage(heldProvider(held));
     if (outage === undefined) {
         return held.recordedAt;

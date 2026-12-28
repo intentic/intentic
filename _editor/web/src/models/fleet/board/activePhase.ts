@@ -44,11 +44,12 @@ const activePhase = (agent: PhaseFacts): ActivePhase => {
 export const ANY_MOMENT = 0;
 
 // The soonest instant the card goes again by itself: a resend or booked message's own time, ANY_MOMENT for a memory
-// hold, or the deadline a watch wakes it by at the latest. Infinity for a land it waits on, which no clock answers.
+// hold, or the deadline a watch wakes it by at the latest. Infinity for a land it waits on, or an internet connection to
+// come back, which no clock answers.
 const goesAt = (agent: Pick<FleetAgent, "next" | "watches">): number => {
     const next = agent.next;
-    const own =
-        next?.kind === `room` ? ANY_MOMENT : next !== undefined && (next.kind === `rerun` || next.kind === `send`) ? next.at : Number.POSITIVE_INFINITY;
+    const timed = next !== undefined && ((next.kind === `rerun` && next.offline !== true) || next.kind === `send`);
+    const own = next?.kind === `room` ? ANY_MOMENT : timed ? next.at : Number.POSITIVE_INFINITY;
     return Math.min(own, ...(agent.watches ?? []).map((watch) => watch.deadlineAt));
 };
 

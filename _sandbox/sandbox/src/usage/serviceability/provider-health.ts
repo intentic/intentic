@@ -66,6 +66,9 @@ export const recordProviderSuccess = (provider: string): void => {
     }
 };
 
+/** Forgets the provider's outage once it turns out this sandbox has no internet: what was counted may be the connection's, and says nothing of the provider. */
+export const forgetProviderFailures = recordProviderSuccess;
+
 // The provider's standing outage, for the client frame and the scheduler's gate; absent means healthy.
 export const providerOutage = (provider: string): OutageState | undefined => outages.get(provider);
 

@@ -341,6 +341,9 @@ pub struct PressEnding {
     pub retries: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduled: Option<bool>,
+    /// An outage that was the sandbox's own internet connection rather than its provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offline: Option<bool>,
 }
 
 open_enum! {

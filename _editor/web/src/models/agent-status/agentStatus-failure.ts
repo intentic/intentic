@@ -41,6 +41,21 @@ const kindWords = () =>
     }) as const satisfies Record<FailureKind, string>;
 export const failureWord = (kind: FailureKind): string => kindWords()[kind];
 
+/** Whether what ended an `error` card's turn was the sandbox's own internet connection, which is coded as its provider's outage. */
+export const endedOffline = (agent: Pick<AgentStanding, "status" | "chat" | "press">): boolean => {
+    const ending = agent.chat?.ending ?? (agent.press?.kind === `continue` ? agent.press.ending : undefined);
+    return agent.status === `error` && ending?.offline === true;
+};
+
+/** The corner's word for what ended an `error` card's turn; undefined for a failure nothing classified. */
+export const endedWord = (agent: AgentStanding): string | undefined => {
+    if (endedOffline(agent)) {
+        return t(`agents.agentStatus.noInternet`);
+    }
+    const kind = failureKind(agent);
+    return kind === undefined ? undefined : failureWord(kind);
+};
+
 // The ink of the card's failure glyph: a fault reads as one, a refusal or a wait as something to decide.
 export const failureTone = (kind: FailureKind | undefined): `danger` | `warning` =>
     kind === undefined || kind === `cutShort` ? `danger` : `warning`;

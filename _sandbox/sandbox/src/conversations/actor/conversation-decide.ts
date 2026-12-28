@@ -21,7 +21,7 @@ import { BROADCAST, queueWrites, unchanged, withQueue, withResume } from "./deci
 import { onClaim, onRewindLeased, onRewindReleased, onRunEnded, refusesArchived, settledPhase } from "./decide/holder-decide.js";
 import { onGrantTaken } from "./decide/grant-decide.js";
 import { onSteerCaptured, onSteerReserved } from "./decide/steer-decide.js";
-import { onDropped, onHandoffChosen, onHeldFired, onHeldRead, onHeldRepointed, onKeepWarmArmed, onKeepWarmEnded, onKeepWarmRefreshed } from "./decide/held-decide.js";
+import { onDropped, onHandoffChosen, onHeldFired, onHeldOffline, onHeldRead, onHeldRepointed, onKeepWarmArmed, onKeepWarmEnded, onKeepWarmRefreshed } from "./decide/held-decide.js";
 import {
     type Booking,
     edited,
@@ -194,6 +194,9 @@ export type ConversationEvent =
     // What the resume pass read about where the spent allowance's hold `judged` can go (held-verdict.ts readHeld): the
     // only write of a hold's reading. Taken only by that very record (held-decide.ts onHeldRead).
     | { readonly kind: "held-read"; readonly judged: HeldRecord; readonly reading: HeldReading }
+    // The resume pass found an outage's hold `judged` waiting for the other thing than it said: the internet connection
+    // (`offline`), or the provider again once that is back. Taken only by that very record (held-decide.ts onHeldOffline).
+    | { readonly kind: "held-offline"; readonly judged: HeldRecord; readonly offline: boolean }
     // A person picked how a spent allowance's held turn continues once it is sent again; answers whether the hold took it.
     | { readonly kind: "handoff-chosen"; readonly handoff: HandoffMode }
     // A person's words reached the live turn.
@@ -308,6 +311,7 @@ interface Replies {
     readonly "held-fired": boolean;
     readonly "held-repointed": boolean;
     readonly "held-read": boolean;
+    readonly "held-offline": boolean;
     readonly "handoff-chosen": boolean;
     readonly "steer-reserved": number | undefined;
     readonly "steers-taken": readonly (TurnCheckpoint | undefined)[];
@@ -707,6 +711,7 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
             : unchanged(state, undefined),
     "held-repointed": (state, event) => onHeldRepointed(state, event),
     "held-read": (state, event) => onHeldRead(state, event),
+    "held-offline": (state, event, now) => onHeldOffline(state, event, now),
     "handoff-chosen": (state, event) => onHandoffChosen(state, event),
     "ladder-spent": (state) =>
         unchanged(withResume(state, { held: state.resume.held && { ...state.resume.held, fired: true }, stopTries: 0 }), undefined),

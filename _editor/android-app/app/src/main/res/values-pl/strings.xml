@@ -394,6 +394,7 @@
     <string name="chat_turn_break_limit_status_kept">Limit osiągnięty · praca zachowana</string>
     <string name="chat_turn_break_limit_status_refused">Limit osiągnięty · nic się nie wykonało</string>
     <string name="chat_turn_break_outage_status">Dostawca zawiódł · praca zachowana</string>
+    <string name="chat_turn_break_offline_status">Brak połączenia z internetem · praca zachowana</string>
     <string name="chat_turn_break_stopped_status">Tura przerwana · praca zachowana</string>
     <string name="chat_turn_break_flagged_status">Zatrzymane przez zabezpieczenia modelu przed jakąkolwiek pracą</string>
     <string name="chat_turn_break_flagged_status_kept">Zatrzymane przez zabezpieczenia modelu · praca zachowana</string>

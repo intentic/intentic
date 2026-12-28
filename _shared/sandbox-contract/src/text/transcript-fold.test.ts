@@ -1010,6 +1010,7 @@ describe(`the code beside a notice's words`, () => {
             [{ kind: `landed`, landed: false, into: `p1`, conflicts: [] }],
             [{ kind: `landed`, landed: true, held: true }],
             [{ kind: `error`, code: `provider-outage`, message: `Down.`, autoResume: `available` }],
+            [{ kind: `error`, code: `provider-outage`, message: `No internet.`, offline: true, autoResume: `scheduled` }],
             [lowMemory],
             [{ ...lowMemory, held: { ran: false } }],
             [{ kind: `error`, code: `claude-token-refused`, message: `Token refused.`, autoResume: `scheduled` }, { kind: `error`, message: `401.` }],
@@ -1017,7 +1018,7 @@ describe(`the code beside a notice's words`, () => {
         const rows = events.flatMap((turn) => foldTurn(openingOf(`go`), turn, `stopped`)).filter((row) => row.noticeCode !== undefined);
         expect(rows.filter((row) => sandboxNoticeOf(row) === undefined)).toEqual([]);
         expect(new Set(rows.map((row) => row.noticeCode?.code))).toEqual(
-            new Set([`synced`, `compacted`, `intoParent`, `intoParentClash`, `landHeld`, `outageWaiting`, `memoryHeld`, `kept`, `renewalWithdrawn`, `failed`, `stopped`]),
+            new Set([`synced`, `compacted`, `intoParent`, `intoParentClash`, `landHeld`, `outageWaiting`, `offlineWaiting`, `memoryHeld`, `kept`, `renewalWithdrawn`, `failed`, `stopped`]),
         );
     });
 

@@ -30,6 +30,8 @@ export interface PickUp {
      * when, and one past or never named goes on the next pass.
      */
     readonly booked?: true;
+    /** An outage that is this sandbox's own: its internet connection dropped, so the turn waits for that and not for its provider. */
+    readonly offline?: true;
     /** How far a laddered wall's automatic re-runs have got (an outage's breaker, a stopped turn's rungs). */
     readonly retries?: RetryLadder;
     // The daemon is holding the turn itself, so the press re-runs it rather than sending a message. `ran` says whether
@@ -116,6 +118,7 @@ export const pickUpOf = (ending: TurnEnding): PickUp => {
         reason: ending.reason,
         ...(ending.resetsAt === undefined ? {} : { readyAt: ending.resetsAt * 1_000 }),
         ...(ending.nextAt === undefined ? {} : { nextAt: ending.nextAt * 1_000 }),
+        ...(ending.offline === undefined ? {} : { offline: ending.offline }),
         ...(ending.retries === undefined ? {} : { retries: ending.retries }),
         ...(ending.held === undefined ? {} : { held: ending.held }),
     };
@@ -259,6 +262,9 @@ const originStatus = (pickUp: PickUp): string => {
     if (pickUp.reason === `flagged`) {
         return survived(pickUp) ? t(`chat.turnBreak.flaggedStatusKept`) : t(`chat.turnBreak.flaggedStatus`);
     }
+    if (pickUp.offline === true) {
+        return t(`chat.turnBreak.offlineStatus`);
+    }
     if (pickUp.reason === `outage`) {
         return `${t(`chat.turnBreak.outageStatus`)}${retriedSoFar(pickUp)}`;
     }
@@ -300,6 +306,10 @@ export const pickUpNext = (pickUp: PickUp, policy: TurnBreakPolicy, now: number 
     // capped by the daemon (MEMORY_KILL_RERUNS), which holds the one past the cap for a press and says so on the frame.
     if (memoryKilled(pickUp)) {
         return t(`chat.turnBreak.goesWhenRoom`);
+    }
+    // A lost connection has no instant to name either, and spends no tries: the turn goes once it is back.
+    if (pickUp.offline === true) {
+        return t(`chat.turnBreak.goesWhenOnline`);
     }
     const at = pickUp.nextAt ?? pickUp.readyAt;
     // A laddered retry counts its tries; an allowance reopening is a one-shot appointment, with nothing to count.

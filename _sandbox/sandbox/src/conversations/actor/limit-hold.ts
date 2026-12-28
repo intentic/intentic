@@ -62,6 +62,9 @@ export const StoredLimitHoldSchema = z.object({
             culpritChild: z.string().optional(),
         })
         .optional(),
+    // An outage's hold that waits for the internet connection (held-turn.ts offline): a computer that restarted offline has
+    // to go on waiting for it, not start on the provider's tries and give up within the hour.
+    offline: z.literal(true).optional(),
     // What the provider refused of an `overflow` hold's session (held-turn.ts refusedInput), which its re-run is told.
     refusedInput: z.string().optional(),
     // A flagged turn's session entry before the stopped response (refusal-fork.ts), where a press resumes it.
@@ -147,7 +150,7 @@ export const restoredLimitHold = (entry: PersistedAgent | undefined): HeldRecord
         return undefined;
     }
     const { standing, input, run, sessionId, reason: _reason, tries, forkAt: _forkAt, reopensAt: _reopensAt, move: _move, onto: _onto, ...rest } = stored;
-    const { carryRefused: _carryRefused, turnedAway: _turnedAway, handoff: _handoff, ...shared } = rest;
+    const { carryRefused: _carryRefused, turnedAway: _turnedAway, handoff: _handoff, offline: _offline, ...shared } = rest;
     const { speaker, actor, unseenRuns, resume, resumeAt, ...turn } = input;
     const base = {
         ...shared,
@@ -186,6 +189,8 @@ const wallOf = (stored: StoredLimitHold) => {
         }
         case "flagged":
             return { reason: "flagged" as const, ...opt("resumeAt", stored.forkAt) };
+        case "outage":
+            return { reason: "outage" as const, ...opt("offline", stored.offline) };
         default:
             return { reason: stored.reason };
     }
