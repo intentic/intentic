@@ -139,6 +139,23 @@ it(`opens its cursor on the picked model, and on the best match while searching`
     expect(cursor()).toContain(`Sonnet`);
 });
 
+it(`puts the current SWE Flash above the older Slow model for an equal search match`, async () => {
+    providerAccounts.value = { ...providerAccounts.value, devin: [{ id: `devin-1`, label: `Devin`, connectedAt: 0 }] };
+    providerModels.value = {
+        ...providerModels.value,
+        devin: [
+            { value: `swe-1.6-slow`, label: `SWE-1.6 Slow` },
+            { value: `swe-2-flash-medium`, label: `SWE-2 Flash Medium` },
+        ],
+    };
+    const element = await open({ provider: `devin`, model: `swe-2-flash-medium` });
+
+    await search(element, `swe`);
+
+    expect(names(element)).toEqual([`SWE-2 Flash Medium, current model`, `SWE-1.6 Slow`]);
+    expect(element.querySelector(`[role="option"].ui-row-cursor`)?.getAttribute(`aria-label`)).toContain(`SWE-2 Flash Medium`);
+});
+
 // Google meters its Claude, its Neon and its Flash apart. The lane opened on every model with nothing left, above the ones
 // that ran, and a press on one of those waits for its allowance.
 describe(`a provider whose models run out apart`, () => {

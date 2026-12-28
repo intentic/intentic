@@ -124,6 +124,7 @@ const TIER_RANK: Readonly<Record<string, number>> = {
     lite: 2,
     nano: 2,
     fast: 2,
+    slow: 2,
     small: 2,
 };
 

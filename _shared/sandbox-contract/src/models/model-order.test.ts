@@ -7,6 +7,7 @@ import { compareModelIds, compareUnrankedModelIds, familyOf, FRONTIER_LINES, isF
 test.each<[string, string[]]>([
     ["the frontier line above the cheap one, newest release first, a release's named tiers strongest first", ["gpt-5.7", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.1-codex", "gpt-5.4-mini"]],
     ["Gemini's tier words, the rightmost deciding", ["gemini-3-pro", "gemini-3-flash", "gemini-3-flash-lite"]],
+    ["Devin's current Flash above its older slow rung", ["swe-2-flash-medium", "swe-1.6-slow"]],
     ["Grok's, its 4.20 read as 4.2", ["grok-4.7", "grok-4.3", "grok-4.20-0309-reasoning", "grok-4", "grok-4-fast", "grok-code-fast-1"]],
     ["another vendor's .20 as its twentieth minor", ["gpt-5.20", "gpt-5.6"]],
     [
