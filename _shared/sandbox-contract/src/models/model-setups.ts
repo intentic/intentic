@@ -113,7 +113,8 @@ interface PresetSeat {
    spend what costs nothing first (ProviderAccess `free`: Devin and Google), then the subscriptions, cheapest line first.
 
    Read off the owner's sandbox, which had run this way for a fortnight: of 907 helper calls 41 failed, and nearly all went
-   to Devin's free SWE-1.6 Slow, whose slower answers came at 4s in the median. Google is second on Low and first on Medium
+   to Devin's free SWE-1.6 Slow. Since 2026-12-28 Devin's seat on Low is SWE-2 Flash Medium too, the owner's pick: as
+   free, and in his use the better one on Low as well. Google is second on Low and first on Medium
    because its whole Gemini family draws on one weekly allowance: titles spent on Flash-Lite are Helium turns gone. On Medium
    the free models run at the most effort they have, since it costs nothing. Kimi is
    last on both, having mostly missed the 20s deadline of the helper jobs that reached it; High keeps it behind Claude and
@@ -125,7 +126,7 @@ interface PresetSeat {
    xAI's one current line, at $14.89 a task. */
 const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
     low: [
-        { provider: "devin" },
+        { provider: "devin", line: "swe-flash-medium" },
         { provider: "gemini", line: "gemini-flash-lite", effort: "minimal" },
         { provider: "meta", line: "muse-ember", effort: "low" },
         { provider: "codex", line: "gpt-luna", effort: "low" },
@@ -185,16 +186,14 @@ const newestOnRung = (models: readonly string[], rung: number): string | undefin
     return onRung.find((model) => model.split(/[-_]/)[0] === own) ?? onRung[0];
 };
 
-// What one provider is suggested on a preset: its seat's line, else its newest model on the rung. A slow model never
-// stands in for a stronger one (a Devin account with nothing else once had its small slow model suggested as High); on Low
-// it is taken where the provider offers nothing quicker, since the jobs there are short and it is free.
+// What one provider is suggested on a preset: its seat's line, else its newest model on the rung. A slow model is never
+// suggested, on Low either: a Devin account with nothing else once had its small slow one suggested as High.
 const suggestedModel = (preset: PresetSetup, seat: PresetSeat | undefined, models: readonly string[]): string | undefined => {
     const quick = models.filter((model) => !SLOW.test(model));
     return (
         (seat?.exact === undefined ? undefined : models.find((model) => model === seat.exact)) ??
         (seat?.line === undefined ? undefined : latestInLine(models, seat.line)) ??
-        newestOnRung(quick, PRESET_RUNG[preset]) ??
-        (preset === "low" ? models.filter((model) => SLOW.test(model)).toSorted(compareModelIds)[0] : undefined)
+        newestOnRung(quick, PRESET_RUNG[preset])
     );
 };
 

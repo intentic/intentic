@@ -46,7 +46,7 @@ describe(`a preset worked out from what is connected`, () => {
             `everything: free sign-ins first on the cheap rungs, the strongest subscriptions first on High, five at most`,
             [...EVERYTHING, GROK],
             {
-                low: [`swe-1-6-slow`, `gemini-3.1-flash-lite`, `gpt-6-luna`, `claude-haiku-5-5`, `kimi-k2.6`],
+                low: [`swe-2-flash-medium`, `gemini-3.1-flash-lite`, `gpt-6-luna`, `claude-haiku-5-5`, `kimi-k2.6`],
                 medium: [`gemini-helium`, `swe-2-flash-medium`, `gpt-6.1-terra`, `claude-sonnet-5-6`, `kimi-k3.1-pro`],
                 high: [`claude-opus-5-6`, `gpt-6.3-astra`, `kimi-k3.1-pro`, `gemini-4-neon-xhigh`],
             },
@@ -56,7 +56,7 @@ describe(`a preset worked out from what is connected`, () => {
             [source(`codex`, `gpt-5.2-codex`, `gpt-5.6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5-mini`)],
             { low: [`gpt-5.6-luna`], medium: [`gpt-5.6-terra`], high: [`gpt-5.6-sol`] },
         ],
-        [`free sign-ins alone: High steps down to the everyday models, never to a slow one`, [DEVIN], { low: [`swe-1-6-slow`], medium: [`swe-2-flash-medium`], high: [`swe-2-flash-medium`] }],
+        [`free sign-ins alone: High steps down to the everyday models, never to a slow one`, [DEVIN], { low: [`swe-2-flash-medium`], medium: [`swe-2-flash-medium`], high: [`swe-2-flash-medium`] }],
         // 2026-12-21: with no tier word in their ids, these were suggested for High beside Opus on scores below Terra's.
         [
             `makers behind the frontier: off High beside a frontier subscription`,
@@ -75,8 +75,9 @@ describe(`a preset worked out from what is connected`, () => {
         expect({ low: suggested(`low`, sources), medium: suggested(`medium`, sources), high: suggested(`high`, sources) }).toEqual(presets);
     });
 
-    test(`a slow model is taken on Low only where nothing quicker is offered`, () => {
+    test(`a slow model is never suggested, on Low either`, () => {
         expect(suggested(`low`, [source(`devin`, `swe-1-6-slow`, `swe-1-6-fast`)])).toEqual([`swe-1-6-fast`]);
+        expect(suggested(`low`, [source(`devin`, `swe-1-6-slow`)])).toEqual([]);
     });
 
     test(`every entry follows its line at an effort its model publishes, but a release seated by name`, () => {
