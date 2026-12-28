@@ -1,0 +1,33 @@
+{
+    "id": "inkscape",
+    "name": "Inkscape",
+    "summary": "Vector graphics for illustrations, diagrams and SVG",
+    "category": "design",
+    "publisher": "The Inkscape Project",
+    "homepage": "https://inkscape.org",
+    "mark": { "slug": "inkscape", "color": "#000000" },
+    "builds": {
+        "linux": {
+            "debian": "inkscape",
+            "flatpak": "org.inkscape.Inkscape",
+            "desktop": ["org.inkscape.Inkscape"],
+            "data": { "folders": ["config/inkscape"], "signIn": "none" },
+            "checked": [
+                {
+                    "at": "2026-12-21",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "works",
+                    "note": "Its first start shows a welcome dialog before the drawing window.",
+                    "facts": [
+                        { "label": "Opens its window", "state": "works" },
+                        { "label": "Draws and fills a shape", "state": "works" }
+                    ],
+                    "shots": ["images/inkscape-window.jpg"]
+                }
+            ]
+        },
+        "windows": { "winget": "Inkscape.Inkscape" },
+        "macos": { "brew": "inkscape" }
+    }
+}

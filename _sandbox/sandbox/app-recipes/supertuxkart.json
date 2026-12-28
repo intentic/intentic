@@ -1,0 +1,20 @@
+{
+    "id": "supertuxkart",
+    "name": "SuperTuxKart",
+    "summary": "3D kart racing with Tux and friends",
+    "category": "games",
+    "publisher": "The SuperTuxKart team",
+    "homepage": "https://supertuxkart.net",
+    "mark": { "color": "#D04A1E" },
+    "builds": {
+        "linux": {
+            "debian": "supertuxkart",
+            "flatpak": "net.supertuxkart.SuperTuxKart",
+            "desktop": ["supertuxkart"],
+            "needs": ["gpu"],
+            "data": { "folders": ["config/supertuxkart", "data/supertuxkart"], "signIn": "none" }
+        },
+        "windows": { "winget": "SuperTuxKart.SuperTuxKart" },
+        "macos": { "brew": "supertuxkart" }
+    }
+}

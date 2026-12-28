@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import type { RecipeData } from "@intentic/sandbox-contract/schemas/app-recipe";
 import type { CopyNext } from "@intentic/sandbox-contract/schemas/sandbox-copies";
 import { z } from "zod";
 import { APPIMAGE_PLACES, removeUnpacked } from "../../../native-apps/debian/appimage.js";
@@ -8,7 +9,7 @@ import { knownProgram } from "../../../native-apps/debian/system.js";
 import { opt } from "../../../opt.js";
 import type { ListedItem, Placed, Placing } from "../../kind.js";
 import type { Kept } from "../kept.js";
-import { appFolders, type AppNames, KNOWN_APPS, type KnownApp } from "./app-folders.js";
+import { appFolders, type AppNames } from "./app-folders.js";
 import { type AppFamily, UNTOLD } from "./family.js";
 import {
     HomePieceSchema,
@@ -93,7 +94,6 @@ export type LinuxBefore = z.infer<typeof LinuxBeforeSchema>;
 // Programs the image brings for itself, which happen to come with a launcher entry.
 const IMAGE_TOOLS = /^(python3?|vim|gvim|openbox|xfreerdp|freerdp|wine|winetricks|debian-|lstopo|display-im)/u;
 
-const knownOf = (held: HeldApp): KnownApp | undefined => (held.listing === undefined ? undefined : KNOWN_APPS[held.listing.id]);
 const idOf = (held: HeldApp): string => `app:${held.listing?.id ?? held.entry.id}`;
 
 const namesOf = (held: HeldApp): AppNames => {
@@ -109,12 +109,17 @@ const namesOf = (held: HeldApp): AppNames => {
 
 interface Found {
     readonly held: HeldApp;
-    readonly known: KnownApp | undefined;
+    // What its recipe says of its settings and its sign-in.
+    readonly known: RecipeData | undefined;
     readonly pieces: readonly HomePiece[];
     readonly whole: readonly string[];
 }
 
-const signsIn = ({ known, pieces }: Found): boolean => known?.signsIn !== false && pieces.length > 0;
+const signsIn = ({ known, pieces }: Found): boolean => known?.signIn !== "none" && pieces.length > 0;
+// Why its sign-in belongs to one computer, where it does.
+const onePlaceOf = ({ known }: Found): string | undefined => (typeof known?.signIn === "object" ? known.signIn.onePlace : undefined);
+// What the app downloads again by itself.
+const fetchedOf = ({ known }: Found): RegExp | undefined => (known?.fetched === undefined ? undefined : new RegExp(known.fetched, "u"));
 
 const GONE = "This app is no longer installed there.";
 
@@ -124,12 +129,13 @@ export const linuxApps = (deps: LinuxAppsDeps): AppFamily => {
     const found = async (): Promise<Map<string, Found>> => {
         const [held, standing] = await Promise.all([linux.held(), standingIn(places)]);
         const apps = held.map((app): readonly [string, Found] => {
-            const folders = appFolders(namesOf(app), standing);
+            const known = app.listing?.sandbox?.data;
+            const folders = appFolders(namesOf(app), known, standing);
             return [
                 idOf(app),
                 {
                     held: app,
-                    known: knownOf(app),
+                    known,
                     pieces: piecesOf(folders, standing),
                     whole: folders.filter(({ names }) => names === "all").map(({ home }) => home),
                 },
@@ -153,7 +159,7 @@ export const linuxApps = (deps: LinuxAppsDeps): AppFamily => {
     };
 
     const again = async (app: Found): Promise<boolean> =>
-        signsIn(app) && (app.known?.onePlace !== undefined || app.known?.signInAgain === true || (await locked(app)));
+        signsIn(app) && (onePlaceOf(app) !== undefined || app.known?.signIn === "again" || (await locked(app)));
 
     const stepsFor = async ({ owner, listing, entry }: HeldApp): Promise<AppSteps | undefined> =>
         await deps.steps.of([owner, listing?.id, entry.id].filter((name) => name !== undefined));
@@ -189,9 +195,9 @@ export const linuxApps = (deps: LinuxAppsDeps): AppFamily => {
     };
 
     const documentOf = async (app: Found, credentials: boolean): Promise<LinuxDocument> => {
-        const { held, known, pieces, whole } = app;
+        const { held, pieces, whole } = app;
         const secret = signsIn(app);
-        const alone = secret ? known?.onePlace : undefined;
+        const alone = secret ? onePlaceOf(app) : undefined;
         const stays = secret && (!credentials || alone !== undefined);
         const program = linuxProgramOf(held, await readFile(held.file, "utf8"), await deps.declared());
         // Only where nothing else brings it: what goes by its name or as its file is installed here, and stays.
@@ -282,8 +288,8 @@ export const linuxApps = (deps: LinuxAppsDeps): AppFamily => {
         },
         measure: async (id, { fingerprint }) => {
             const app = await wanted(id);
-            const travels = app.known?.onePlace === undefined ? app.pieces : [];
-            const state = await measured(await rootsOf(places, travels, app.known?.fetched), fingerprint, id);
+            const travels = onePlaceOf(app) === undefined ? app.pieces : [];
+            const state = await measured(await rootsOf(places, travels, fetchedOf(app)), fingerprint, id);
             const program = linuxProgramOf(app.held, "", await deps.declared());
             // A package made again is a little under half of what it is unpacked: Discord's is, and an Electron app's.
             const kept = program.how === "deb" ? await linux.keptDeb(program.name, program.version) : undefined;
@@ -299,7 +305,7 @@ export const linuxApps = (deps: LinuxAppsDeps): AppFamily => {
             const app = await wanted(id);
             const document = await documentOf(app, credentials);
             const program = await packLinuxProgram(document.program, { linux, repack: deps.repack, scratch, signal });
-            const state = await packPieces(places, document.pieces, { scratch, fetched: app.known?.fetched, signal });
+            const state = await packPieces(places, document.pieces, { scratch, fetched: fetchedOf(app), signal });
             return { document, trees: [...program, ...state] };
         },
         // The end of a live build puts dpkg's list of the build in place of this sandbox's, and an app installed by then is

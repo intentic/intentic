@@ -1,0 +1,19 @@
+{
+    "id": "firefox",
+    "name": "Firefox",
+    "summary": "Mozilla's web browser",
+    "category": "tools",
+    "publisher": "Mozilla",
+    "homepage": "https://www.mozilla.org/firefox/",
+    "mark": { "slug": "firefoxbrowser", "color": "#FF7139" },
+    "builds": {
+        "linux": {
+            "debian": "firefox-esr",
+            "flatpak": "org.mozilla.firefox",
+            "desktop": ["firefox-esr", "firefox"],
+            "data": { "folders": ["mozilla", "config/mozilla"] }
+        },
+        "windows": { "winget": "Mozilla.Firefox" },
+        "macos": { "brew": "firefox" }
+    }
+}

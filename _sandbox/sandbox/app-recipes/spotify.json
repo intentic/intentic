@@ -1,0 +1,28 @@
+{
+    "id": "spotify",
+    "name": "Spotify",
+    "summary": "Music and podcast streaming",
+    "category": "media",
+    "publisher": "Spotify AB",
+    "homepage": "https://www.spotify.com",
+    "mark": { "slug": "spotify", "color": "#1ED760", "dark": true },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "spotify-client",
+                "from": {
+                    "kind": "apt",
+                    "key": "https://download.spotify.com/debian/pubkey_5384CE82BA52C83A.gpg",
+                    "source": "https://repository.spotify.com stable non-free",
+                    "folder": "/usr/share/desktop-directories"
+                }
+            },
+            "flatpak": "com.spotify.Client",
+            "desktop": ["spotify"],
+            "args": ["--disable-dev-shm-usage"],
+            "data": { "folders": ["config/spotify"], "signIn": "again" }
+        },
+        "windows": { "winget": "Spotify.Spotify" },
+        "macos": { "brew": "spotify" }
+    }
+}

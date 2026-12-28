@@ -1,0 +1,19 @@
+{
+    "id": "qbittorrent",
+    "name": "qBittorrent",
+    "summary": "BitTorrent client without ads",
+    "category": "tools",
+    "publisher": "The qBittorrent project",
+    "homepage": "https://www.qbittorrent.org",
+    "mark": { "slug": "qbittorrent", "color": "#2F67BA" },
+    "builds": {
+        "linux": {
+            "debian": "qbittorrent",
+            "flatpak": "org.qbittorrent.qBittorrent",
+            "desktop": ["org.qbittorrent.qBittorrent"],
+            "data": { "folders": ["config/qBittorrent", "data/qBittorrent"] }
+        },
+        "windows": { "winget": "qBittorrent.qBittorrent" },
+        "macos": {}
+    }
+}

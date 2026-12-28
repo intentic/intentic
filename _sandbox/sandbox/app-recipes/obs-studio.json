@@ -1,0 +1,14 @@
+{
+    "id": "obs-studio",
+    "name": "OBS Studio",
+    "summary": "Screen recording and live streaming",
+    "category": "media",
+    "publisher": "The OBS Project",
+    "homepage": "https://obsproject.com",
+    "mark": { "slug": "obsstudio", "color": "#302E31" },
+    "builds": {
+        "linux": { "debian": "obs-studio", "flatpak": "com.obsproject.Studio", "desktop": ["com.obsproject.Studio"] },
+        "windows": { "winget": "OBSProject.OBSStudio" },
+        "macos": { "brew": "obs" }
+    }
+}

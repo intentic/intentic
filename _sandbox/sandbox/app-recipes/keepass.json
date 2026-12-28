@@ -1,0 +1,13 @@
+{
+    "id": "keepass",
+    "name": "KeePass",
+    "summary": "Password manager with one encrypted database file",
+    "category": "tools",
+    "publisher": "Dominik Reichl",
+    "homepage": "https://keepass.info",
+    "mark": { "color": "#43A047" },
+    "builds": {
+        "linux": { "debian": "keepass2", "desktop": ["keepass2"], "data": { "folders": ["config/KeePass"] } },
+        "windows": { "winget": "DominikReichl.KeePass" }
+    }
+}

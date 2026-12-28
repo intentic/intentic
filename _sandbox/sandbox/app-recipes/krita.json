@@ -1,0 +1,22 @@
+{
+    "id": "krita",
+    "name": "Krita",
+    "summary": "Digital painting for illustrators and concept artists",
+    "category": "design",
+    "publisher": "KDE",
+    "homepage": "https://krita.org",
+    "mark": { "slug": "krita", "color": "#3BABFF" },
+    "builds": {
+        "linux": {
+            "debian": "krita",
+            "flatpak": "org.kde.krita",
+            "desktop": ["org.kde.krita"],
+            "data": {
+                "folders": ["config/kritarc", "config/kritadisplayrc", "config/kritashortcutsrc", "data/krita", "data/krita.log"],
+                "signIn": "none"
+            }
+        },
+        "windows": { "winget": "KDE.Krita" },
+        "macos": { "brew": "krita" }
+    }
+}

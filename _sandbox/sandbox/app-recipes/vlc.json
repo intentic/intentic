@@ -1,0 +1,29 @@
+{
+    "id": "vlc",
+    "name": "VLC media player",
+    "summary": "Plays almost any video, audio file or stream",
+    "category": "media",
+    "publisher": "VideoLAN",
+    "homepage": "https://www.videolan.org/vlc/",
+    "mark": { "slug": "vlcmediaplayer", "color": "#FF8800" },
+    "builds": {
+        "linux": {
+            "debian": "vlc",
+            "flatpak": "org.videolan.VLC",
+            "desktop": ["vlc"],
+            "data": { "folders": ["config/vlc", "data/vlc"], "signIn": "none" },
+            "checked": [
+                {
+                    "at": "2026-12-21",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "broken",
+                    "note": "VLC refuses to run as root, and every app in a sandbox runs as root: it ends as it starts.",
+                    "facts": [{ "label": "Opens its window", "state": "broken" }]
+                }
+            ]
+        },
+        "windows": { "winget": "VideoLAN.VLC" },
+        "macos": { "brew": "vlc" }
+    }
+}

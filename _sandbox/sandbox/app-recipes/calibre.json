@@ -1,0 +1,18 @@
+{
+    "id": "calibre",
+    "name": "calibre",
+    "summary": "E-book library, reader and converter",
+    "category": "office",
+    "publisher": "Kovid Goyal",
+    "homepage": "https://calibre-ebook.com",
+    "mark": { "color": "#6B4A2B" },
+    "builds": {
+        "linux": {
+            "debian": "calibre",
+            "flatpak": "com.calibre_ebook.calibre",
+            "desktop": ["calibre-gui", "calibre-ebook-viewer", "calibre-ebook-edit", "calibre-lrfviewer"]
+        },
+        "windows": { "winget": "calibre.calibre" },
+        "macos": { "brew": "calibre" }
+    }
+}

@@ -1,0 +1,27 @@
+{
+    "id": "vscodium",
+    "name": "VSCodium",
+    "summary": "Visual Studio Code's open-source build, without telemetry",
+    "category": "tools",
+    "publisher": "VSCodium",
+    "homepage": "https://vscodium.com",
+    "mark": { "slug": "vscodium", "color": "#2F80ED" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "codium",
+                "from": {
+                    "kind": "github",
+                    "repository": "VSCodium/vscodium",
+                    "url": "https://github.com/VSCodium/vscodium/releases/download/{version}/codium_{version}_amd64.deb"
+                }
+            },
+            "flatpak": "com.vscodium.codium",
+            "desktop": ["com.visualstudio.CodeOSS", "codium"],
+            "args": ["--no-sandbox", "--user-data-dir=/root/.config/VSCodium", "--disable-dev-shm-usage"],
+            "data": { "folders": ["config/VSCodium", "vscode-oss"] }
+        },
+        "windows": { "winget": "VSCodium.VSCodium" },
+        "macos": { "brew": "vscodium" }
+    }
+}

@@ -1,0 +1,14 @@
+{
+    "id": "postman",
+    "name": "Postman",
+    "summary": "Build, send and test HTTP API requests",
+    "category": "tools",
+    "publisher": "Postman",
+    "homepage": "https://www.postman.com",
+    "mark": { "slug": "postman", "color": "#FF6C37" },
+    "builds": {
+        "linux": { "flatpak": "com.getpostman.Postman" },
+        "windows": { "winget": "Postman.Postman" },
+        "macos": { "brew": "postman" }
+    }
+}

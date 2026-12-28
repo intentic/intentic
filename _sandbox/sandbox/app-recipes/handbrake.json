@@ -1,0 +1,19 @@
+{
+    "id": "handbrake",
+    "name": "HandBrake",
+    "summary": "Converts video from nearly any format",
+    "category": "media",
+    "publisher": "The HandBrake Team",
+    "homepage": "https://handbrake.fr",
+    "mark": { "color": "#C4501B" },
+    "builds": {
+        "linux": {
+            "debian": "handbrake",
+            "flatpak": "fr.handbrake.ghb",
+            "desktop": ["fr.handbrake.ghb"],
+            "data": { "folders": ["config/ghb"], "signIn": "none" }
+        },
+        "windows": { "winget": "HandBrake.HandBrake" },
+        "macos": { "brew": "handbrake-app" }
+    }
+}

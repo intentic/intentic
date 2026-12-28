@@ -1,0 +1,23 @@
+{
+    "id": "vscode",
+    "name": "Visual Studio Code",
+    "summary": "Code editor with debugging, Git and extensions",
+    "category": "tools",
+    "publisher": "Microsoft",
+    "homepage": "https://code.visualstudio.com",
+    "mark": { "color": "#007ACC" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "code",
+                "from": { "kind": "url", "url": "https://code.visualstudio.com/sha/download?build=stable&os=linux-deb-x64" }
+            },
+            "flatpak": "com.visualstudio.code",
+            "desktop": ["com.microsoft.VSCode", "code"],
+            "args": ["--no-sandbox", "--user-data-dir=/root/.config/Code", "--disable-dev-shm-usage"],
+            "data": { "folders": ["config/Code", "vscode"] }
+        },
+        "windows": { "winget": "Microsoft.VisualStudioCode" },
+        "macos": { "brew": "visual-studio-code" }
+    }
+}

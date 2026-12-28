@@ -2,31 +2,29 @@ import type { AppFit } from "@intentic/sandbox-contract/schemas/native-apps";
 import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import { vendorBuildsFor } from "../../../bin/vendor-packages.mjs";
 import { opt } from "../../opt.js";
-import type { CatalogApp } from "./linux-catalog.js";
-import { SANDBOX_CHECKS } from "./checked.js";
+import { type CatalogApp, checkOf } from "./linux-catalog.js";
 import { SOURCE } from "./jobs.js";
 
 /* HOW A LISTING WOULD RUN IN THIS SANDBOX (2026-12-21): as its Debian package, or its maker's own, with what a run on a sandbox's
-   desktop showed of it (checked.ts), or `untested` when nobody ran it. A 3D game is blocked while the sandbox draws on
+   desktop showed of it (its recipe's `checked`), or `untested` when nobody ran it. A 3D game is blocked while the sandbox draws on
    its CPU, and lending it a GPU lifts that. Most makers build their package for amd64 alone, so on an ARM sandbox it is
    blocked and says so. */
 
 // Said by its maker where Debian does not carry it: "Package from Discord Inc.".
 const howOf = (listing: CatalogApp): string => (listing.packages.debian === undefined ? `Package from ${listing.publisher ?? "its maker"}` : "Debian package");
 
-const CHECKED_ON = "Debian trixie";
 export const GPU_NOTE = "Needs a GPU: this sandbox draws on its CPU, where a 3D game is too slow to play.";
 
 /** Why a listing's package cannot be installed on this sandbox's processor; undefined when it can. Pure. */
 export const archProblem = (listing: CatalogApp, arch: string): string | undefined =>
-    listing.packages.debian === undefined && !vendorBuildsFor(listing.sandbox?.vendor ?? "", arch)
+    listing.packages.debian === undefined && !vendorBuildsFor(listing.sandbox?.vendor?.package ?? "", arch)
         ? `${listing.publisher ?? "Its maker"} builds it for Intel and AMD processors only, and this sandbox runs on ${arch}.`
         : undefined;
 
 export const fitFor = (listing: CatalogApp, here: { readonly gpu: boolean; readonly arch: string }, size: number | undefined): AppFit => {
-    const blocked = listing.sandbox?.gpu === true && !here.gpu;
+    const blocked = listing.sandbox?.needs?.includes("gpu") === true && !here.gpu;
     const wrongArch = archProblem(listing, here.arch);
-    const check = SANDBOX_CHECKS[listing.id];
+    const check = checkOf(listing);
     const base = {
         listing: listing.id,
         place: SANDBOX_PLACE,
@@ -47,10 +45,11 @@ export const fitFor = (listing: CatalogApp, here: { readonly gpu: boolean; reado
     }
     return {
         ...base,
-        verdict: check.verdict,
+        // Nothing lifts what a run saw refuse to start here.
+        verdict: check.verdict === "broken" ? "blocked" : check.verdict,
         ...opt("note", check.note),
-        facts: [...check.facts],
-        checked: { at: check.at, on: CHECKED_ON },
-        shots: [...check.shots],
+        facts: check.facts ?? [],
+        checked: { at: check.at, on: check.on },
+        shots: check.shots ?? [],
     };
 };

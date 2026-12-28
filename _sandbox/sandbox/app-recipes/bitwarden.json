@@ -1,0 +1,23 @@
+{
+    "id": "bitwarden",
+    "name": "Bitwarden",
+    "summary": "Password manager that syncs across your devices",
+    "category": "tools",
+    "publisher": "Bitwarden Inc.",
+    "homepage": "https://bitwarden.com",
+    "mark": { "slug": "bitwarden", "color": "#175DDC" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "bitwarden",
+                "from": { "kind": "url", "url": "https://vault.bitwarden.com/download/?app=desktop&platform=linux&variant=deb" },
+                "also": ["libgtk-3-0t64"]
+            },
+            "flatpak": "com.bitwarden.desktop",
+            "desktop": ["bitwarden"],
+            "args": ["--disable-dev-shm-usage"]
+        },
+        "windows": { "winget": "Bitwarden.Bitwarden" },
+        "macos": { "brew": "bitwarden" }
+    }
+}

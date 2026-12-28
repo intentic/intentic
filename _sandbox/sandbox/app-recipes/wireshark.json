@@ -1,0 +1,19 @@
+{
+    "id": "wireshark",
+    "name": "Wireshark",
+    "summary": "Captures and inspects network traffic",
+    "category": "tools",
+    "publisher": "Wireshark Foundation",
+    "homepage": "https://www.wireshark.org",
+    "mark": { "slug": "wireshark", "color": "#1679A7" },
+    "builds": {
+        "linux": {
+            "debian": "wireshark",
+            "flatpak": "org.wireshark.Wireshark",
+            "desktop": ["org.wireshark.Wireshark"],
+            "data": { "folders": ["config/wireshark"], "signIn": "none" }
+        },
+        "windows": { "winget": "WiresharkFoundation.Wireshark" },
+        "macos": { "brew": "wireshark-app" }
+    }
+}

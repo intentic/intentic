@@ -1,0 +1,19 @@
+{
+    "id": "xournalpp",
+    "name": "Xournal++",
+    "summary": "Handwritten notes and PDF annotation",
+    "category": "office",
+    "publisher": "The Xournal++ team",
+    "homepage": "https://xournalpp.github.io",
+    "mark": { "color": "#2E5D9F" },
+    "builds": {
+        "linux": {
+            "debian": "xournalpp",
+            "flatpak": "com.github.xournalpp.xournalpp",
+            "desktop": ["com.github.xournalpp.xournalpp"],
+            "data": { "folders": ["config/xournalpp"], "signIn": "none" }
+        },
+        "windows": { "winget": "Xournal++.Xournal++" },
+        "macos": {}
+    }
+}

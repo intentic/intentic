@@ -1,0 +1,19 @@
+{
+    "id": "chromium",
+    "name": "Chromium",
+    "summary": "The open-source browser Google Chrome is built on",
+    "category": "tools",
+    "publisher": "The Chromium Authors",
+    "homepage": "https://www.chromium.org",
+    "mark": { "color": "#1A73E8" },
+    "builds": {
+        "linux": {
+            "debian": "chromium",
+            "flatpak": "org.chromium.Chromium",
+            "desktop": ["chromium"],
+            "args": ["--disable-dev-shm-usage"]
+        },
+        "windows": {},
+        "macos": {}
+    }
+}

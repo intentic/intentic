@@ -1,0 +1,41 @@
+{
+    "id": "filmcraft",
+    "name": "FilmCraft",
+    "summary": "Video editing with colour and effects",
+    "category": "media",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/filmcraft",
+    "mark": { "color": "#8B5CF6", "image": "images/filmcraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "filmcraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/filmcraft",
+                    "url": "https://github.com/storytold/filmcraft/releases/download/v{version}/filmcraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.filmcraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters.",
+                    "facts": [
+                        { "label": "Opens its window", "state": "works" },
+                        { "label": "Imports a video", "state": "works" },
+                        { "label": "Plays sound", "state": "works" },
+                        { "label": "Exports a video", "state": "untested" }
+                    ]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.FilmCraft" },
+        "macos": { "brew": "filmcraft" }
+    }
+}

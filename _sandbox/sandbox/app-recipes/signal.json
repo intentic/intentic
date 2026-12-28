@@ -1,0 +1,30 @@
+{
+    "id": "signal",
+    "name": "Signal",
+    "summary": "End-to-end encrypted messages and calls",
+    "category": "chat",
+    "publisher": "Signal Foundation",
+    "homepage": "https://signal.org",
+    "mark": { "slug": "signal", "color": "#3B45FD" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "signal-desktop",
+                "from": {
+                    "kind": "apt",
+                    "key": "https://updates.signal.org/desktop/apt/keys.asc",
+                    "source": "https://updates.signal.org/desktop/apt xenial main"
+                }
+            },
+            "flatpak": "org.signal.Signal",
+            "desktop": ["signal-desktop"],
+            "args": ["--disable-dev-shm-usage"],
+            "data": {
+                "folders": ["config/Signal"],
+                "signIn": { "onePlace": "Signal links each computer by itself, with a code you scan on your phone." }
+            }
+        },
+        "windows": { "winget": "OpenWhisperSystems.Signal" },
+        "macos": { "brew": "signal" }
+    }
+}

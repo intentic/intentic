@@ -1,0 +1,26 @@
+{
+    "id": "obsidian",
+    "name": "Obsidian",
+    "summary": "Notes in plain Markdown files, linked together",
+    "category": "office",
+    "publisher": "Dynalist Inc.",
+    "homepage": "https://obsidian.md",
+    "mark": { "slug": "obsidian", "color": "#7C3AED" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "obsidian",
+                "from": {
+                    "kind": "github",
+                    "repository": "obsidianmd/obsidian-releases",
+                    "url": "https://github.com/obsidianmd/obsidian-releases/releases/download/v{version}/obsidian_{version}_amd64.deb"
+                }
+            },
+            "flatpak": "md.obsidian.Obsidian",
+            "desktop": ["md.obsidian.Obsidian", "obsidian"],
+            "args": ["--disable-dev-shm-usage"]
+        },
+        "windows": { "winget": "Obsidian.Obsidian" },
+        "macos": { "brew": "obsidian" }
+    }
+}

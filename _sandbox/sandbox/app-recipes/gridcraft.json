@@ -1,0 +1,41 @@
+{
+    "id": "gridcraft",
+    "name": "GridCraft",
+    "summary": "Spreadsheets that open and save Excel files",
+    "category": "office",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/gridcraft",
+    "mark": { "color": "#1F9D55", "image": "images/gridcraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "gridcraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/gridcraft",
+                    "url": "https://github.com/storytold/gridcraft/releases/download/v{version}/gridcraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.gridcraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters.",
+                    "facts": [
+                        { "label": "Opens its window", "state": "works" },
+                        { "label": "Opens an Excel file", "state": "works" },
+                        { "label": "Calculates a formula", "state": "works" }
+                    ],
+                    "shots": ["images/gridcraft-window.jpg"]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.GridCraft" },
+        "macos": { "brew": "gridcraft" }
+    }
+}

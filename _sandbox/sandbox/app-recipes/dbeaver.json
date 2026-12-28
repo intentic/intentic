@@ -1,0 +1,23 @@
+{
+    "id": "dbeaver",
+    "name": "DBeaver",
+    "summary": "SQL editor and browser for most databases",
+    "category": "tools",
+    "publisher": "DBeaver Corp",
+    "homepage": "https://dbeaver.io",
+    "mark": { "slug": "dbeaver", "color": "#382923" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "dbeaver-ce",
+                "from": { "kind": "url", "url": "https://dbeaver.io/files/dbeaver-ce_latest_amd64.deb" },
+                "also": ["libgtk-3-0t64"]
+            },
+            "flatpak": "io.dbeaver.DBeaverCommunity",
+            "desktop": ["dbeaver-ce"],
+            "data": { "folders": ["data/DBeaverData"] }
+        },
+        "windows": { "winget": "DBeaver.DBeaver.Community" },
+        "macos": { "brew": "dbeaver-community" }
+    }
+}

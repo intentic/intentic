@@ -1,0 +1,36 @@
+{
+    "id": "effectcraft",
+    "name": "EffectCraft",
+    "summary": "Motion graphics and visual effects in layers",
+    "category": "media",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/effectcraft",
+    "mark": { "color": "#E0368F", "image": "images/effectcraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "effectcraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/effectcraft",
+                    "url": "https://github.com/storytold/effectcraft/releases/download/v{version}/effectcraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.effectcraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters.",
+                    "facts": [{ "label": "Opens its window", "state": "works" }]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.EffectCraft" },
+        "macos": { "brew": "effectcraft" }
+    }
+}

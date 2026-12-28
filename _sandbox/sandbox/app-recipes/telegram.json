@@ -1,0 +1,20 @@
+{
+    "id": "telegram",
+    "name": "Telegram",
+    "summary": "Fast cloud messaging with groups and channels",
+    "category": "chat",
+    "publisher": "Telegram FZ-LLC",
+    "homepage": "https://desktop.telegram.org",
+    "mark": { "slug": "telegram", "color": "#26A5E4" },
+    "builds": {
+        "linux": {
+            "flatpak": "org.telegram.desktop",
+            "data": {
+                "folders": ["data/TelegramDesktop"],
+                "signIn": { "onePlace": "Telegram signs out a session used from two computers." }
+            }
+        },
+        "windows": { "winget": "Telegram.TelegramDesktop" },
+        "macos": { "brew": "telegram-desktop" }
+    }
+}

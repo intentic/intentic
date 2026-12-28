@@ -1,0 +1,23 @@
+{
+    "id": "xnview-mp",
+    "name": "XnView MP",
+    "summary": "Image viewer, browser and batch converter",
+    "category": "media",
+    "publisher": "XnSoft",
+    "homepage": "https://www.xnview.com/en/xnviewmp/",
+    "mark": { "color": "#43A047" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "xnview",
+                "from": { "kind": "url", "url": "https://download.xnview.com/XnViewMP-linux-x64.deb" },
+                "also": ["libxcb-icccm4", "libxcb-keysyms1"]
+            },
+            "flatpak": "com.xnview.XnViewMP",
+            "desktop": ["XnView"],
+            "data": { "folders": ["config/xnviewmp"], "signIn": "none" }
+        },
+        "windows": { "winget": "XnSoft.XnViewMP" },
+        "macos": { "brew": "xnviewmp" }
+    }
+}

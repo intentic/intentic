@@ -1,0 +1,18 @@
+{
+    "id": "luanti",
+    "name": "Luanti",
+    "summary": "Block-building voxel games, formerly Minetest",
+    "category": "games",
+    "publisher": "The Luanti team",
+    "homepage": "https://www.luanti.org",
+    "mark": { "slug": "minetest", "color": "#53AC56" },
+    "builds": {
+        "linux": {
+            "debian": "luanti",
+            "flatpak": "org.luanti.luanti",
+            "desktop": ["net.minetest.minetest", "org.luanti.luanti"]
+        },
+        "windows": { "winget": "LuantiTeam.Luanti" },
+        "macos": { "brew": "luanti" }
+    }
+}

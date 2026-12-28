@@ -1,0 +1,22 @@
+{
+    "id": "steam",
+    "name": "Steam",
+    "summary": "Valve's games store and launcher",
+    "category": "games",
+    "publisher": "Valve",
+    "homepage": "https://store.steampowered.com",
+    "mark": { "slug": "steam", "color": "#1B2838" },
+    "builds": {
+        "linux": {
+            "flatpak": "com.valvesoftware.Steam",
+            "desktop": ["steam"],
+            "data": {
+                "folders": ["data/Steam", "steam"],
+                "signIn": "again",
+                "fetched": "/(steamapps|appcache|package|ubuntu12_32|ubuntu12_64|steamrt64|logs|depotcache)$"
+            }
+        },
+        "windows": { "winget": "Valve.Steam" },
+        "macos": { "brew": "steam" }
+    }
+}

@@ -1,0 +1,26 @@
+{
+    "id": "discord",
+    "name": "Discord",
+    "summary": "Voice, video and text chat for friends and communities",
+    "category": "chat",
+    "publisher": "Discord Inc.",
+    "homepage": "https://discord.com",
+    "mark": { "slug": "discord", "color": "#5865F2" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "discord",
+                "from": { "kind": "url", "url": "https://discord.com/api/download?platform=linux&format=deb" }
+            },
+            "flatpak": "com.discordapp.Discord",
+            "desktop": ["discord"],
+            "args": ["--disable-dev-shm-usage"],
+            "data": {
+                "folders": ["config/discord"],
+                "fetched": "^discord/(app-[^/]+|\\d+(\\.\\d+)+|Discord|install-state|installer\\.db|module_data|updater_launcher\\.log)$"
+            }
+        },
+        "windows": { "winget": "Discord.Discord" },
+        "macos": { "brew": "discord" }
+    }
+}

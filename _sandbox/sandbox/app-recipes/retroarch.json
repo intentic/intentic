@@ -1,0 +1,14 @@
+{
+    "id": "retroarch",
+    "name": "RetroArch",
+    "summary": "One front end for emulators and game engines",
+    "category": "games",
+    "publisher": "Libretro",
+    "homepage": "https://www.retroarch.com",
+    "mark": { "slug": "retroarch", "color": "#000000" },
+    "builds": {
+        "linux": { "debian": "retroarch", "flatpak": "org.libretro.RetroArch", "desktop": ["com.libretro.RetroArch"] },
+        "windows": { "winget": "Libretro.RetroArch" },
+        "macos": { "brew": "retroarch" }
+    }
+}

@@ -2,7 +2,7 @@ import type { AppFixInput, AppFixStarted, AppInstallFile, AppJob, AppPlaceInfo, 
 import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import { quit } from "../quit.js";
 import type { AppSource, FixStarter } from "../source.js";
-import { type CatalogApp, LINUX_CATALOG, listingOf, packageHere } from "./linux-catalog.js";
+import { type CatalogApp, linuxCatalog, listingOf, packageHere } from "./linux-catalog.js";
 import { createDock } from "./dock.js";
 import { fitFor } from "./fits.js";
 import { install, installFile, installNamed, installUnpacked, type UnpackedApp } from "./installs.js";
@@ -48,7 +48,7 @@ export interface LinuxApps extends AppSource {
 
 const ACTIVE: ReadonlySet<AppJob["phase"]> = new Set(["queued", "download", "setup", "install", "waiting"]);
 
-export const createLinuxApps = (system: LinuxAppsSystem, catalog: readonly CatalogApp[] = LINUX_CATALOG): LinuxApps => {
+export const createLinuxApps = (system: LinuxAppsSystem, catalog: readonly CatalogApp[] = linuxCatalog()): LinuxApps => {
     const sizes = createSizes(system, catalog, () => jobs.list().some((job) => ACTIVE.has(job.phase)));
     const jobs = createJobs({ apt: system.apt, command: system.command, download: system.download, publish: system.publish, hold: system.hold, ended: () => sizes.forget() });
     const core: LinuxAppsCore = { system, catalog, jobs, dock: createDock(system, catalog) };

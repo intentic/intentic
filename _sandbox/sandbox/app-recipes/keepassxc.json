@@ -1,0 +1,32 @@
+{
+    "id": "keepassxc",
+    "name": "KeePassXC",
+    "summary": "Password manager whose database stays on your disk",
+    "category": "tools",
+    "publisher": "KeePassXC Team",
+    "homepage": "https://keepassxc.org",
+    "mark": { "slug": "keepassxc", "color": "#6CAC4D" },
+    "builds": {
+        "linux": {
+            "debian": "keepassxc-full",
+            "flatpak": "org.keepassxc.KeePassXC",
+            "desktop": ["org.keepassxc.KeePassXC"],
+            "checked": [
+                {
+                    "at": "2026-12-21",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "works",
+                    "facts": [
+                        { "label": "Opens its window", "state": "works" },
+                        { "label": "Generates a password", "state": "works" },
+                        { "label": "Creates a database", "state": "untested" }
+                    ],
+                    "shots": ["images/keepassxc-window.jpg"]
+                }
+            ]
+        },
+        "windows": { "winget": "KeePassXCTeam.KeePassXC" },
+        "macos": { "brew": "keepassxc" }
+    }
+}

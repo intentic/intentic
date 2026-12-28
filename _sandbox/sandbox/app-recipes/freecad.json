@@ -1,0 +1,19 @@
+{
+    "id": "freecad",
+    "name": "FreeCAD",
+    "summary": "Parametric 3D CAD for product design and engineering",
+    "category": "design",
+    "publisher": "The FreeCAD project",
+    "homepage": "https://www.freecad.org",
+    "mark": { "slug": "freecad", "color": "#729FCF" },
+    "builds": {
+        "linux": {
+            "debian": "freecad",
+            "flatpak": "org.freecad.FreeCAD",
+            "desktop": ["org.freecad.FreeCAD"],
+            "data": { "folders": ["config/FreeCAD", "data/FreeCAD"], "signIn": "none" }
+        },
+        "windows": { "winget": "FreeCAD.FreeCAD" },
+        "macos": { "brew": "freecad" }
+    }
+}

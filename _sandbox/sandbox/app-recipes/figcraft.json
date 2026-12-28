@@ -1,0 +1,36 @@
+{
+    "id": "figcraft",
+    "name": "FigCraft",
+    "summary": "Interface design with components and prototypes",
+    "category": "design",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/figcraft",
+    "mark": { "color": "#02DA96", "image": "images/figcraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "figcraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/figcraft",
+                    "url": "https://github.com/storytold/figcraft/releases/download/v{version}/figcraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.figcraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters.",
+                    "facts": [{ "label": "Opens its window", "state": "works" }, { "label": "Opens an SVG", "state": "works" }]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.FigCraft" },
+        "macos": { "brew": "figcraft" }
+    }
+}

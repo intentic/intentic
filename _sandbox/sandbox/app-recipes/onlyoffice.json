@@ -1,0 +1,26 @@
+{
+    "id": "onlyoffice",
+    "name": "ONLYOFFICE Desktop Editors",
+    "summary": "Documents, sheets and slides that keep Microsoft Office formats",
+    "category": "office",
+    "publisher": "Ascensio System",
+    "homepage": "https://www.onlyoffice.com",
+    "mark": { "slug": "onlyoffice", "color": "#444444" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "onlyoffice-desktopeditors",
+                "from": {
+                    "kind": "url",
+                    "url": "https://github.com/ONLYOFFICE/DesktopEditors/releases/latest/download/onlyoffice-desktopeditors_amd64.deb"
+                }
+            },
+            "flatpak": "org.onlyoffice.desktopeditors",
+            "desktop": ["onlyoffice-desktopeditors"],
+            "asUser": true,
+            "data": { "folders": ["config/onlyoffice", "data/onlyoffice"] }
+        },
+        "windows": { "winget": "ONLYOFFICE.DesktopEditors" },
+        "macos": { "brew": "onlyoffice" }
+    }
+}

@@ -1,0 +1,19 @@
+{
+    "id": "blender",
+    "name": "Blender",
+    "summary": "3D modelling, animation, rendering and video editing",
+    "category": "design",
+    "publisher": "Blender Foundation",
+    "homepage": "https://www.blender.org",
+    "mark": { "slug": "blender", "color": "#E87D0D" },
+    "builds": {
+        "linux": {
+            "debian": "blender",
+            "flatpak": "org.blender.Blender",
+            "desktop": ["blender"],
+            "data": { "folders": ["config/blender"], "signIn": "none" }
+        },
+        "windows": { "winget": "BlenderFoundation.Blender" },
+        "macos": { "brew": "blender" }
+    }
+}

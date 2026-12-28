@@ -1,0 +1,41 @@
+{
+    "id": "soundcraft",
+    "name": "SoundCraft",
+    "summary": "Records, edits and mixes audio and MIDI on many tracks",
+    "category": "media",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/soundcraft",
+    "mark": { "color": "#14A9C4", "image": "images/soundcraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "soundcraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/soundcraft",
+                    "url": "https://github.com/storytold/soundcraft/releases/download/v{version}/soundcraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.soundcraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters.",
+                    "facts": [
+                        { "label": "Opens its window", "state": "works" },
+                        { "label": "Imports a recording", "state": "works" },
+                        { "label": "Plays sound", "state": "works" },
+                        { "label": "Records from a microphone", "state": "untested" }
+                    ]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.SoundCraft" },
+        "macos": { "brew": "soundcraft" }
+    }
+}

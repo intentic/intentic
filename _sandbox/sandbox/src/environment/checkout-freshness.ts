@@ -15,8 +15,8 @@ import { runCheck } from "../workload/run-check.js";
 // (`dev-restart.sh`), or needs a full image rebuild (`pnpm rebuild:sandbox`), read entirely inside the container from
 // the mounted checkout (`/opt/sandbox/dev-checkout`), the mounted `dist` trees and the baked image files beside them.
 //
-// Image-only artifacts (`Dockerfile`, `docker-entrypoint.sh`, `image-packs`, `bin`, `seed-skills`, `claude-policy`,
-// output-cleaners CLIs) are compared byte-for-byte against the copies baked into the image, and daemon third-party
+// Image-only artifacts (`Dockerfile`, `docker-entrypoint.sh`, `image-packs`, `bin`, `app-recipes`, `seed-skills`,
+// `claude-policy`, output-cleaners CLIs) are compared byte-for-byte against the copies baked into the image, and daemon third-party
 // runtime dependencies are compared against `/opt/sandbox/pnpm-lock.yaml` (the same closure check dev-image-drift.mjs
 // uses). Code and `netd` freshness are compared against this process's `bootedAt` and each package's compiled `dist`.
 
@@ -223,7 +223,7 @@ const fileDiffers = async (bakedPath: string, checkoutPath: string): Promise<boo
     return checkout === undefined || !baked.equals(checkout);
 };
 
-// Byte-for-byte recursive comparison of two small baked trees (image-packs, bin, seed-skills, claude-policy).
+// Byte-for-byte recursive comparison of two small baked trees (image-packs, bin, app-recipes, seed-skills, claude-policy).
 const treeDiffers = async (bakedDir: string, checkoutDir: string): Promise<boolean> => {
     const [bakedEntries, checkoutEntries] = await Promise.all([
         readdir(bakedDir, { withFileTypes: true }).catch(undefinedIfMissing),
@@ -509,6 +509,7 @@ export const readCheckoutFreshness = async (options: CheckoutFreshnessOptions = 
         entrypointChanged,
         packsChanged,
         binChanged,
+        recipesChanged,
         cleanersChanged,
         skillsChanged,
         policyChanged,
@@ -522,6 +523,7 @@ export const readCheckoutFreshness = async (options: CheckoutFreshnessOptions = 
         fileDiffers(join(sandboxRoot, "docker-entrypoint.sh"), join(checkoutSandbox, "docker-entrypoint.sh")),
         treeDiffers(join(sandboxRoot, "image-packs"), join(checkoutSandbox, "image-packs")),
         treeDiffers(join(sandboxRoot, "bin"), join(checkoutSandbox, "bin")),
+        treeDiffers(join(sandboxRoot, "app-recipes"), join(checkoutSandbox, "app-recipes")),
         outputCleanersDiffer(localBinDir, checkoutDir),
         treeDiffers(join(sandboxRoot, "seed-skills"), join(checkoutSandbox, "seed-skills")),
         treeDiffers(join(sandboxRoot, "claude-policy"), join(checkoutSandbox, "claude-policy")),
@@ -555,7 +557,8 @@ export const readCheckoutFreshness = async (options: CheckoutFreshnessOptions = 
             missingDeps = combined.slice(0, MAX_MISSING_DEPS);
         }
     }
-    if (binChanged || cleanersChanged) {
+    // What the commands and the daemon read from the image beside them.
+    if (binChanged || recipesChanged || cleanersChanged) {
         rebuildChanges.push("bins");
     }
     if (skillsChanged) {

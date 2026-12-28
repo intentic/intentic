@@ -1,0 +1,28 @@
+{
+    "id": "slack",
+    "name": "Slack",
+    "summary": "Team messaging in channels, with calls and huddles",
+    "category": "chat",
+    "publisher": "Slack Technologies",
+    "homepage": "https://slack.com",
+    "mark": { "slug": "slack", "color": "#4A154B" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "slack-desktop",
+                "from": {
+                    "kind": "page",
+                    "page": "https://slack.com/downloads/instructions/linux?ddl=1&build=deb",
+                    "link": "https://downloads[.]slack-edge[.]com/[^\"]+[.]deb"
+                }
+            },
+            "flatpak": "com.slack.Slack",
+            "desktop": ["slack"],
+            "args": ["--disable-dev-shm-usage"],
+            "asUser": true,
+            "data": { "folders": ["config/Slack"] }
+        },
+        "windows": { "winget": "SlackTechnologies.Slack" },
+        "macos": { "brew": "slack" }
+    }
+}

@@ -1,0 +1,32 @@
+{
+    "id": "gimp",
+    "name": "GIMP",
+    "summary": "Photo retouching, image editing and painting",
+    "category": "design",
+    "publisher": "The GIMP Team",
+    "homepage": "https://www.gimp.org",
+    "mark": { "slug": "gimp", "color": "#5C5543" },
+    "builds": {
+        "linux": {
+            "debian": "gimp",
+            "flatpak": "org.gimp.GIMP",
+            "desktop": ["gimp"],
+            "data": { "folders": ["config/GIMP"], "signIn": "none" },
+            "checked": [
+                {
+                    "at": "2026-12-21",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "works",
+                    "facts": [
+                        { "label": "Opens its window", "state": "works" },
+                        { "label": "Paints on a new image", "state": "works" }
+                    ],
+                    "shots": ["images/gimp-window.jpg"]
+                }
+            ]
+        },
+        "windows": { "winget": "GIMP.GIMP.3" },
+        "macos": { "brew": "gimp" }
+    }
+}

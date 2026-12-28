@@ -1,0 +1,39 @@
+{
+    "id": "lightcraft",
+    "name": "LightCraft",
+    "summary": "Photo library that also develops raw files",
+    "category": "design",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/lightcraft",
+    "mark": { "color": "#F2A516", "image": "images/lightcraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "lightcraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/lightcraft",
+                    "url": "https://github.com/storytold/lightcraft/releases/download/v{version}/lightcraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.lightcraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters. Without a graphics chip it can use, it says so when it opens and works more slowly.",
+                    "facts": [
+                        { "label": "Opens its window", "state": "works" },
+                        { "label": "Imports a photo", "state": "works" }
+                    ]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.LightCraft" },
+        "macos": { "brew": "lightcraft" }
+    }
+}

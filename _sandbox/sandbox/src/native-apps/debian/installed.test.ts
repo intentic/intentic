@@ -10,7 +10,7 @@ const listing = (id: string, name: string, debian: string, desktop: readonly str
     mark: { slug: id, color: "#123456" },
     builds: ["linux"],
     packages: { debian, ...(flatpak === undefined ? {} : { flatpak }) },
-    sandbox: { desktop },
+    sandbox: { desktop: [...desktop] },
 });
 
 const CATALOG: readonly CatalogApp[] = [

@@ -1,0 +1,19 @@
+{
+    "id": "zoom",
+    "name": "Zoom",
+    "summary": "Video meetings, webinars and team chat",
+    "category": "chat",
+    "publisher": "Zoom Communications",
+    "homepage": "https://zoom.us",
+    "mark": { "slug": "zoom", "color": "#0B5CFF" },
+    "builds": {
+        "linux": {
+            "vendor": { "package": "zoom", "from": { "kind": "url", "url": "https://zoom.us/client/latest/zoom_amd64.deb" } },
+            "flatpak": "us.zoom.Zoom",
+            "desktop": ["Zoom"],
+            "data": { "folders": ["zoom", "config/zoom.conf", "config/zoomus.conf"] }
+        },
+        "windows": { "winget": "Zoom.Zoom" },
+        "macos": { "brew": "zoom" }
+    }
+}

@@ -7,8 +7,7 @@ import { debPath, vendorBuildsFor, vendorOf } from "../../../bin/vendor-packages
 import { opt } from "../../opt.js";
 import { AppRefusal } from "../source.js";
 import { installAppImage, packFolder, putUnpacked, removeAppImage, removeUnpacked } from "./appimage.js";
-import { type CatalogApp, packageHere } from "./linux-catalog.js";
-import { SANDBOX_CHECKS } from "./checked.js";
+import { type CatalogApp, checkOf, packageHere } from "./linux-catalog.js";
 import { archProblem, GPU_NOTE } from "./fits.js";
 import type { HeldApp } from "./installed.js";
 import { fetchPackage, fetchVendor, installPackage, removePackages } from "./install-work.js";
@@ -156,11 +155,11 @@ const packageOf = (core: LinuxAppsCore, input: AppInstall): { readonly listing: 
     if (wrongArch !== undefined) {
         throw new AppRefusal("refused", wrongArch);
     }
-    if (listing.sandbox?.gpu === true && !core.system.gpu()) {
+    if (listing.sandbox?.needs?.includes("gpu") === true && !core.system.gpu()) {
         throw new AppRefusal("refused", GPU_NOTE);
     }
-    const check = SANDBOX_CHECKS[listing.id];
-    if (check?.verdict === "blocked") {
+    const check = checkOf(listing);
+    if (check?.verdict === "broken") {
         throw new AppRefusal("refused", check.note ?? `${listing.name} does not start in a sandbox.`);
     }
     return { listing, name };

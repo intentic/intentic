@@ -1,0 +1,36 @@
+{
+    "id": "craft-anything",
+    "name": "Craft Anything",
+    "summary": "Takes websites, apps and files apart to show how they work",
+    "category": "tools",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/craft-anything",
+    "mark": { "color": "#4E7BFB", "image": "images/craft-anything.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "craft-anything",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/craft-anything",
+                    "url": "https://github.com/storytold/craft-anything/releases/download/v{version}/craft-anything-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.craft-anything"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters.",
+                    "facts": [{ "label": "Opens its window", "state": "works" }]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.CraftAnything" },
+        "macos": { "brew": "craft-anything" }
+    }
+}

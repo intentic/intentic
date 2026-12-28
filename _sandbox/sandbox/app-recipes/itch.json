@@ -1,0 +1,10 @@
+{
+    "id": "itch",
+    "name": "itch",
+    "summary": "itch.io's app for buying and playing indie games",
+    "category": "games",
+    "publisher": "itch corp",
+    "homepage": "https://itch.io/app",
+    "mark": { "slug": "itchdotio", "color": "#FA5C5C" },
+    "builds": { "linux": { "flatpak": "io.itch.itch" }, "windows": { "winget": "ItchIo.Itch" }, "macos": { "brew": "itch" } }
+}

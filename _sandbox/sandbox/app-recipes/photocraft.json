@@ -1,0 +1,36 @@
+{
+    "id": "photocraft",
+    "name": "PhotoCraft",
+    "summary": "Image editing with layers, masks and brushes",
+    "category": "design",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/photocraft",
+    "mark": { "color": "#3E7DE2", "image": "images/photocraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "photocraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/photocraft",
+                    "url": "https://github.com/storytold/photocraft/releases/download/v{version}/photocraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.photocraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters. Without a graphics chip it can use, it says so when it opens and works more slowly.",
+                    "facts": [{ "label": "Opens its window", "state": "works" }, { "label": "Opens an image", "state": "works" }]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.PhotoCraft" },
+        "macos": { "brew": "photocraft" }
+    }
+}

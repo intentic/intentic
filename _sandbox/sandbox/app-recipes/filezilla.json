@@ -1,0 +1,19 @@
+{
+    "id": "filezilla",
+    "name": "FileZilla",
+    "summary": "FTP, FTPS and SFTP file transfers",
+    "category": "tools",
+    "publisher": "Tim Kosse",
+    "homepage": "https://filezilla-project.org",
+    "mark": { "slug": "filezilla", "color": "#BF0000" },
+    "builds": {
+        "linux": {
+            "debian": "filezilla",
+            "flatpak": "org.filezillaproject.Filezilla",
+            "desktop": ["filezilla"],
+            "data": { "folders": ["config/filezilla"] }
+        },
+        "windows": {},
+        "macos": {}
+    }
+}

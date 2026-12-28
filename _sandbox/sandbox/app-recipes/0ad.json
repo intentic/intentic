@@ -1,0 +1,20 @@
+{
+    "id": "0ad",
+    "name": "0 A.D.",
+    "summary": "Real-time strategy across ancient civilisations",
+    "category": "games",
+    "publisher": "Wildfire Games",
+    "homepage": "https://play0ad.com",
+    "mark": { "color": "#7A1F1F" },
+    "builds": {
+        "linux": {
+            "debian": "0ad",
+            "flatpak": "com.play0ad.zeroad",
+            "desktop": ["0ad"],
+            "needs": ["gpu"],
+            "data": { "folders": ["config/0ad", "data/0ad"], "signIn": "none" }
+        },
+        "windows": { "winget": "WildfireGames.0AD" },
+        "macos": { "brew": "0-ad" }
+    }
+}

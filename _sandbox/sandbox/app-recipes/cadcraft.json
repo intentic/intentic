@@ -1,0 +1,39 @@
+{
+    "id": "cadcraft",
+    "name": "CADCraft",
+    "summary": "2D drafting that opens DXF drawings",
+    "category": "design",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/cadcraft",
+    "mark": { "color": "#14A2C6", "image": "images/cadcraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "cadcraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/cadcraft",
+                    "url": "https://github.com/storytold/cadcraft/releases/download/v{version}/cadcraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.cadcraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters.",
+                    "facts": [
+                        { "label": "Opens its window", "state": "works" },
+                        { "label": "Opens a DXF drawing", "state": "works" }
+                    ]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.CadCraft" },
+        "macos": { "brew": "cadcraft" }
+    }
+}

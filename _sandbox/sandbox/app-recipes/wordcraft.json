@@ -1,0 +1,40 @@
+{
+    "id": "wordcraft",
+    "name": "WordCraft",
+    "summary": "Word processor that reads and writes Word documents",
+    "category": "office",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/wordcraft",
+    "mark": { "color": "#3B5BDB", "image": "images/wordcraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "wordcraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/wordcraft",
+                    "url": "https://github.com/storytold/wordcraft/releases/download/v{version}/wordcraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.wordcraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters.",
+                    "facts": [
+                        { "label": "Opens its window", "state": "works" },
+                        { "label": "Edits and saves a Word document", "state": "works" }
+                    ],
+                    "shots": ["images/wordcraft-window.jpg"]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.WordCraft" },
+        "macos": { "brew": "wordcraft" }
+    }
+}

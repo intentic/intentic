@@ -1,0 +1,19 @@
+{
+    "id": "kdenlive",
+    "name": "Kdenlive",
+    "summary": "Video editing on a multi-track timeline",
+    "category": "media",
+    "publisher": "KDE",
+    "homepage": "https://kdenlive.org",
+    "mark": { "slug": "kdenlive", "color": "#527EB2" },
+    "builds": {
+        "linux": {
+            "debian": "kdenlive",
+            "flatpak": "org.kde.kdenlive",
+            "desktop": ["org.kde.kdenlive"],
+            "data": { "folders": ["config/kdenliverc", "config/kdenlive-layoutsrc", "data/kdenlive"], "signIn": "none" }
+        },
+        "windows": { "winget": "KDE.Kdenlive" },
+        "macos": { "brew": "kdenlive" }
+    }
+}

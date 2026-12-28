@@ -1,0 +1,36 @@
+{
+    "id": "materialcraft",
+    "name": "MaterialCraft",
+    "summary": "Builds materials for 3D models from a graph of nodes",
+    "category": "design",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/materialcraft",
+    "mark": { "color": "#178A9C", "image": "images/materialcraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "materialcraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/materialcraft",
+                    "url": "https://github.com/storytold/materialcraft/releases/download/v{version}/materialcraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.materialcraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters.",
+                    "facts": [{ "label": "Opens its window", "state": "works" }]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.MaterialCraft" },
+        "macos": { "brew": "materialcraft" }
+    }
+}

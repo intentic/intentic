@@ -1,0 +1,26 @@
+{
+    "id": "joplin",
+    "name": "Joplin",
+    "summary": "Notes and to-dos that sync, with end-to-end encryption",
+    "category": "office",
+    "publisher": "Joplin",
+    "homepage": "https://joplinapp.org",
+    "mark": { "slug": "joplin", "color": "#1071D3" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "joplin",
+                "from": {
+                    "kind": "github",
+                    "repository": "laurent22/joplin",
+                    "url": "https://github.com/laurent22/joplin/releases/download/v{version}/Joplin-{version}.deb"
+                }
+            },
+            "flatpak": "net.cozic.joplin_desktop",
+            "desktop": ["appimagekit-joplin"],
+            "data": { "folders": ["config/Joplin", "config/joplin-desktop"] }
+        },
+        "windows": { "winget": "Joplin.Joplin" },
+        "macos": { "brew": "joplin" }
+    }
+}

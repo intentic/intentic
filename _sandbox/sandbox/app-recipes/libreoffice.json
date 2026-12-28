@@ -1,0 +1,19 @@
+{
+    "id": "libreoffice",
+    "name": "LibreOffice",
+    "summary": "Documents, spreadsheets and presentations",
+    "category": "office",
+    "publisher": "The Document Foundation",
+    "homepage": "https://www.libreoffice.org",
+    "mark": { "slug": "libreoffice", "color": "#18A303" },
+    "builds": {
+        "linux": {
+            "debian": "libreoffice",
+            "flatpak": "org.libreoffice.LibreOffice",
+            "desktop": ["libreoffice-startcenter"],
+            "data": { "folders": ["config/libreoffice"], "signIn": "none" }
+        },
+        "windows": { "winget": "TheDocumentFoundation.LibreOffice" },
+        "macos": { "brew": "libreoffice" }
+    }
+}

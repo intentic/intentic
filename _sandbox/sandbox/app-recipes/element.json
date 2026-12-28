@@ -1,0 +1,31 @@
+{
+    "id": "element",
+    "name": "Element",
+    "summary": "Secure chat and calls on the Matrix network",
+    "category": "chat",
+    "publisher": "Element",
+    "homepage": "https://element.io",
+    "mark": { "slug": "element", "color": "#0DBD8B" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "element-desktop",
+                "from": {
+                    "kind": "apt",
+                    "key": "https://packages.element.io/debian/element-io-archive-keyring.gpg",
+                    "source": "https://packages.element.io/debian default main"
+                }
+            },
+            "flatpak": "im.riot.Riot",
+            "desktop": ["element-desktop"],
+            "args": ["--disable-dev-shm-usage", "--storage-mode=allow-plaintext"],
+            "asUser": true,
+            "data": {
+                "folders": ["config/Element"],
+                "signIn": { "onePlace": "Matrix gives each device its own keys, so a copy could not read your messages." }
+            }
+        },
+        "windows": { "winget": "Element.Element" },
+        "macos": { "brew": "element" }
+    }
+}

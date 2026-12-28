@@ -1,0 +1,40 @@
+{
+    "id": "deckcraft",
+    "name": "DeckCraft",
+    "summary": "Slide shows that open and save PowerPoint files",
+    "category": "office",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/deckcraft",
+    "mark": { "color": "#F26B1D", "image": "images/deckcraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "deckcraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/deckcraft",
+                    "url": "https://github.com/storytold/deckcraft/releases/download/v{version}/deckcraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.deckcraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters.",
+                    "facts": [
+                        { "label": "Opens its window", "state": "works" },
+                        { "label": "Opens a PowerPoint file", "state": "works" },
+                        { "label": "Presents a slide show", "state": "untested" }
+                    ]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.DeckCraft" },
+        "macos": { "brew": "deckcraft" }
+    }
+}

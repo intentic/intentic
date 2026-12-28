@@ -25,7 +25,7 @@ import type { LinuxAppsCore } from "./linux-system.js";
 const openOnDesktop = async (core: LinuxAppsCore, held: HeldApp, key: string): Promise<AppOpened> => {
     const opened = await core.system.openOnDesktop(commandOf(held.entry.argv, held.listing), {
         name: held.app.name,
-        gpu: held.listing?.sandbox?.gpu === true,
+        gpu: held.listing?.sandbox?.needs?.includes("gpu") === true,
         exited: () => core.dock.exited(key, opened.group),
         ownsWindow: (pid) => core.dock.ownsWindow(key, pid),
     });

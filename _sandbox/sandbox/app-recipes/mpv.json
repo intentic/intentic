@@ -1,0 +1,19 @@
+{
+    "id": "mpv",
+    "name": "mpv",
+    "summary": "A small media player driven from the keyboard",
+    "category": "media",
+    "publisher": "The mpv project",
+    "homepage": "https://mpv.io",
+    "mark": { "slug": "mpv", "color": "#691F69" },
+    "builds": {
+        "linux": {
+            "debian": "mpv",
+            "flatpak": "io.mpv.Mpv",
+            "desktop": ["mpv"],
+            "data": { "folders": ["config/mpv"], "signIn": "none" }
+        },
+        "windows": {},
+        "macos": {}
+    }
+}

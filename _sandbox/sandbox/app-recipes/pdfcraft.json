@@ -1,0 +1,40 @@
+{
+    "id": "pdfcraft",
+    "name": "PdfCraft",
+    "summary": "Reads, edits, combines, signs and protects PDF files",
+    "category": "office",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/pdfcraft",
+    "mark": { "color": "#B70228", "image": "images/pdfcraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "pdfcraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/pdfcraft",
+                    "url": "https://github.com/storytold/pdfcraft/releases/download/v{version}/pdfcraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.pdfcraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters.",
+                    "facts": [
+                        { "label": "Opens its window", "state": "works" },
+                        { "label": "Opens a PDF", "state": "works" },
+                        { "label": "Edits or signs a PDF", "state": "untested" }
+                    ]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.PdfCraft" },
+        "macos": { "brew": "pdfcraft" }
+    }
+}

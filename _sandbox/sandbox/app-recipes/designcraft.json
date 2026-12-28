@@ -1,0 +1,36 @@
+{
+    "id": "designcraft",
+    "name": "DesignCraft",
+    "summary": "Page layout for books, magazines and brochures",
+    "category": "design",
+    "publisher": "ArtCraft",
+    "homepage": "https://getartcraft.com/apps/designcraft",
+    "mark": { "color": "#7BB51C", "image": "images/designcraft.png" },
+    "builds": {
+        "linux": {
+            "vendor": {
+                "package": "designcraft",
+                "from": {
+                    "kind": "github",
+                    "repository": "storytold/designcraft",
+                    "url": "https://github.com/storytold/designcraft/releases/download/v{version}/designcraft-{version}-linux-{machine}.deb"
+                },
+                "arch": ["amd64", "arm64"],
+                "leaves": ["/etc/apt/sources.list.d/artcraft.sources", "/etc/apt/keyrings/artcraft.gpg"]
+            },
+            "desktop": ["ai.storyteller.designcraft"],
+            "checked": [
+                {
+                    "at": "2026-12-27",
+                    "on": "Debian trixie",
+                    "host": "cpu",
+                    "verdict": "issues",
+                    "note": "Early software, by its maker's own word: keep a copy of any file that matters.",
+                    "facts": [{ "label": "Opens its window", "state": "works" }]
+                }
+            ]
+        },
+        "windows": { "winget": "ArtCraft.DesignCraft" },
+        "macos": { "brew": "designcraft" }
+    }
+}

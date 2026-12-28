@@ -1,0 +1,13 @@
+{
+    "id": "putty",
+    "name": "PuTTY",
+    "summary": "SSH, Telnet and serial client",
+    "category": "tools",
+    "publisher": "Simon Tatham",
+    "homepage": "https://www.chiark.greenend.org.uk/~sgtatham/putty/",
+    "mark": { "color": "#43B02A" },
+    "builds": {
+        "linux": { "debian": "putty", "desktop": ["putty"], "data": { "folders": ["putty"] } },
+        "windows": { "winget": "PuTTY.PuTTY" }
+    }
+}

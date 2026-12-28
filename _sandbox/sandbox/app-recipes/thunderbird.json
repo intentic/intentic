@@ -1,0 +1,19 @@
+{
+    "id": "thunderbird",
+    "name": "Thunderbird",
+    "summary": "Email, calendars and contacts",
+    "category": "chat",
+    "publisher": "MZLA Technologies",
+    "homepage": "https://www.thunderbird.net",
+    "mark": { "slug": "thunderbird", "color": "#0A84FF" },
+    "builds": {
+        "linux": {
+            "debian": "thunderbird",
+            "flatpak": "org.mozilla.Thunderbird",
+            "desktop": ["thunderbird"],
+            "data": { "folders": ["thunderbird"] }
+        },
+        "windows": { "winget": "Mozilla.Thunderbird" },
+        "macos": { "brew": "thunderbird" }
+    }
+}

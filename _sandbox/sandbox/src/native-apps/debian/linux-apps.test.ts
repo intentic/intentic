@@ -23,15 +23,16 @@ const listing = (id: string, name: string, debian: string | undefined, sandbox: 
     sandbox,
 });
 
-// gimp and vlc carry the run's checks (checked.ts); the rest are this test's own.
+const ran = (verdict: "works" | "broken"): CatalogApp["sandbox"] => ({ checked: [{ at: "2026-12-21", on: "Debian trixie", host: "cpu", verdict }] });
+
 const CATALOG: readonly CatalogApp[] = [
-    listing("gimp", "GIMP", "gimp"),
-    listing("vlc", "VLC media player", "vlc"),
-    listing("racer", "Racer", "racer", { desktop: ["racer"], gpu: true }),
+    listing("gimp", "GIMP", "gimp", { desktop: ["gimp"], ...ran("works") }),
+    listing("vlc", "VLC media player", "vlc", { desktop: ["vlc"], ...ran("broken") }),
+    listing("racer", "Racer", "racer", { desktop: ["racer"], needs: ["gpu"] }),
     listing("notes", "Notes", "notes"),
     listing("chatty", "Chatty", undefined),
-    // Its maker's own package, by a name the vendor table has.
-    listing("discord", "Discord", undefined, { desktop: ["discord"], vendor: "discord", args: ["--small"] }),
+    // Its maker's own package, by a name a recipe has.
+    listing("discord", "Discord", undefined, { desktop: ["discord"], vendor: { package: "discord", from: { kind: "url", url: "https://discord.com/api/download" } }, args: ["--small"] }),
 ];
 
 const entry = (id: string, name: string): ReadApp => ({

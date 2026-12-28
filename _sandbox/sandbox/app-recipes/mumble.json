@@ -1,0 +1,19 @@
+{
+    "id": "mumble",
+    "name": "Mumble",
+    "summary": "Low-latency voice chat for groups and gaming",
+    "category": "chat",
+    "publisher": "The Mumble project",
+    "homepage": "https://www.mumble.info",
+    "mark": { "slug": "mumble", "color": "#000000" },
+    "builds": {
+        "linux": {
+            "debian": "mumble",
+            "flatpak": "info.mumble.Mumble",
+            "desktop": ["info.mumble.Mumble"],
+            "data": { "folders": ["config/Mumble", "data/Mumble"] }
+        },
+        "windows": { "winget": "Mumble.Mumble.Client" },
+        "macos": {}
+    }
+}

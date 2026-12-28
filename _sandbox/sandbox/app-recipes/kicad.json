@@ -1,0 +1,26 @@
+{
+    "id": "kicad",
+    "name": "KiCad",
+    "summary": "Schematics and circuit board design",
+    "category": "design",
+    "publisher": "KiCad",
+    "homepage": "https://www.kicad.org",
+    "mark": { "slug": "kicad", "color": "#314CB0" },
+    "builds": {
+        "linux": {
+            "debian": "kicad",
+            "flatpak": "org.kicad.KiCad",
+            "desktop": [
+                "org.kicad.kicad",
+                "org.kicad.eeschema",
+                "org.kicad.pcbnew",
+                "org.kicad.gerbview",
+                "org.kicad.bitmap2component",
+                "org.kicad.pcbcalculator"
+            ],
+            "data": { "folders": ["config/kicad", "data/kicad"], "signIn": "none" }
+        },
+        "windows": { "winget": "KiCad.KiCad" },
+        "macos": { "brew": "kicad" }
+    }
+}
