@@ -15,7 +15,7 @@ import { DEMO_SCREENS, demoPage, requestsOut, settled, visitDemo } from "../fixt
 //   2. ROW: words of one face, size and leading that stand side by side in a flex row share a baseline.
 //
 //   pnpm -C _tools/e2e e2e:alignment                       # starts a demo of its own, about a minute once it answers
-//   … --origin=http://127.0.0.1:<port>                     # a demo already running
+//   … --origin=http://127.0.0.1:<port>                     # a demo already running, started with INTENTIC_DEV_UNBUNDLED=1
 //   … --path=s/demo/agents                                 # one screen, its address under /demo/
 //   … --sizes=compact,large                                # the text sizes to measure at (useTextSize.ts)
 
@@ -270,7 +270,8 @@ const ownDemo = async (): Promise<{ origin: string; stop: () => void }> => {
     const origin = `http://127.0.0.1:${OWN_PORT}`;
     const server = spawn(`corepack`, [`pnpm`, `-C`, `_site/demo`, `dev`, `--port`, String(OWN_PORT), `--strictPort`], {
         cwd: repoRoot(import.meta.url),
-        env: { ...process.env, INTENTIC_PREVIEW_DIRECT: `1` },
+        // Module by module: `landWork` asks for one of the page's own modules, and a bundle has none to give.
+        env: { ...process.env, INTENTIC_PREVIEW_DIRECT: `1`, INTENTIC_DEV_UNBUNDLED: `1` },
         stdio: `ignore`,
         detached: true,
     });

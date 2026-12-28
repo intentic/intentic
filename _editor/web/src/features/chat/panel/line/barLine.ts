@@ -1,3 +1,4 @@
+import { afterResize } from "@intentic/ui";
 import { computed, type InjectionKey, inject, onScopeDispose, provide, type Ref, ref, shallowRef, watch } from "vue";
 import { watchLine } from "../../transcript/promptPins";
 
@@ -121,13 +122,16 @@ export const provideBarLine = (shares: () => boolean): BarLine => {
     };
 
     // On the next frame, not in the observer's own callback: what it decides lays the transcript out anew, which inside the
-    // observers' turn makes the browser drop the rest of the frame's notifications (as ChatPanel's own width).
+    // observers' turn makes the browser drop the rest of the frame's notifications (as ChatPanel's own width). And once the
+    // hand rests while a resize handle is dragged (resizeGesture.ts): read on every frame, it drew the panel and its turns
+    // again on each.
     let frame = 0;
+    let waits = (): void => {};
     const later = (): void => {
         if (frame === 0) {
             frame = requestAnimationFrame(() => {
                 frame = 0;
-                measure();
+                waits = afterResize(measure);
             });
         }
     };
@@ -135,6 +139,7 @@ export const provideBarLine = (shares: () => boolean): BarLine => {
     onScopeDispose(() => {
         sizes?.disconnect();
         cancelAnimationFrame(frame);
+        waits();
     });
     // Both have just been drawn, or the panel has just split or come back to one chat: read at once, so nothing is painted
     // in the other arrangement first.

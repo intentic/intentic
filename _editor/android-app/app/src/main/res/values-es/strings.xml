@@ -250,7 +250,7 @@
     <string name="agents_agents_view_whose_sessions">De quién son las conversaciones</string>
     <string name="agents_agents_view_open_archive">Abrir el archivo (%1$s)</string>
     <string name="shared_archived">Archivados</string>
-    <string name="agents_agents_view_archive_every_finished_agent">Archivar todos los agentes terminados</string>
+    <string name="agents_agents_view_archive_every_finished_agent">Archivar todos los agentes terminados de este tablero</string>
     <string name="ui_action_close">Cerrar</string>
     <string name="ui_action_clear_filter">Vaciar el filtro</string>
     <plurals name="workspace_workspace_search_results_match_count">

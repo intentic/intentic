@@ -1,4 +1,5 @@
 import "@intentic/testing/dom";
+import { beginResizeGesture } from "@intentic/ui";
 import { createApp, nextTick } from "vue";
 import { type BarLine, holdsLine, placeLine, provideBarLine } from "./barLine";
 
@@ -91,5 +92,57 @@ describe(`the column moving without resizing`, () => {
 
         content.remove();
         app.unmount();
+    });
+});
+
+describe(`the panel dragged wider`, () => {
+    it(`is read once the hand lets go, not on every frame of the drag`, async () => {
+        let resized = (): void => {};
+        const [observer, frame] = [globalThis.ResizeObserver, globalThis.requestAnimationFrame];
+        globalThis.ResizeObserver = class {
+            constructor(told: () => void) {
+                resized = told;
+            }
+            observe(): void {}
+            unobserve(): void {}
+            disconnect(): void {}
+        } as unknown as typeof ResizeObserver;
+        globalThis.requestAnimationFrame = (run) => {
+            run(0);
+            return 0;
+        };
+        try {
+            let width = 700;
+            let line: BarLine | undefined;
+            const boxed = (left: number, wide: () => number): HTMLElement => {
+                const element = document.createElement(`div`);
+                element.getBoundingClientRect = () => DOMRect.fromRect({ x: left, y: 0, width: wide(), height: 40 });
+                return element;
+            };
+            const app = createApp({
+                setup: () => {
+                    line = provideBarLine(() => true);
+                    return () => undefined;
+                },
+            });
+            app.mount(document.createElement(`div`));
+            line?.bar(boxed(0, () => 1000), boxed(930, () => 70));
+            line?.seat(boxed(0, () => width));
+            await nextTick();
+            const before = line?.place.value;
+
+            const letGo = beginResizeGesture();
+            width = 800;
+            resized();
+            expect(line?.place.value).toBe(before);
+            letGo();
+            await nextTick();
+            await nextTick();
+            expect(line?.place.value?.free).toBeGreaterThan(before?.free ?? 0);
+            app.unmount();
+        } finally {
+            globalThis.ResizeObserver = observer;
+            globalThis.requestAnimationFrame = frame;
+        }
     });
 });

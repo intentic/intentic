@@ -470,7 +470,13 @@ test("every fire opens an isolated conversation of its own, named after its auto
 
 test(`a requireApproval fire waits for a person with its provenance kept; "approval" clears the gate but not the guard, "both" clears both`, async () => {
     const daemon = automationDaemon();
-    await daemon.save("gated", { requireApproval: true, holdForSeconds: 1, guard: `test "$AUTOMATION_PAYLOAD" = "help"` });
+    // On no schedule: the pass below looks ahead, and over the turn of a minute it would fire a scheduled one itself.
+    await daemon.save("gated", {
+        trigger: { kind: "event" },
+        requireApproval: true,
+        holdForSeconds: 1,
+        guard: `test "$AUTOMATION_PAYLOAD" = "help"`,
+    });
     const origin = { automationId: "gated", provider: "webchat", channelId: "v-7", author: "visitor" };
     await daemon.fire("gated", { payload: "help", origin, title: "visitor: help" });
     const [held] = await daemon.services.heldWakes.list();

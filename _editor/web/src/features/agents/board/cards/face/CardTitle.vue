@@ -25,7 +25,9 @@ const emit = defineEmits<{ open: [event: MouseEvent]; enter: [] }>();
 
 const t = useT();
 // `break-words` because a clamp only ellipsises a VERTICAL overrun: one long token (a path, a branch) ran past the edge.
-const CLAMP = { 1: `truncate`, 2: `line-clamp-2 break-words leading-snug`, 3: `line-clamp-3 break-words leading-snug` } as const;
+// Of two lines, the first stands in the middle of the 5.5 that the mark before it and the corner after it are tall, whether or
+// not there is a second. As margins, since a clamp shows the line after its last one in any padding.
+const CLAMP = { 1: `truncate`, 2: `my-[calc((var(--spacing)*5.5-1lh)/2)] line-clamp-2 break-words leading-snug`, 3: `line-clamp-3 break-words leading-snug` } as const;
 </script>
 
 <template>

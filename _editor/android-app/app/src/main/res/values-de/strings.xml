@@ -241,7 +241,7 @@
     <string name="agents_agents_view_whose_sessions">Wessen Unterhaltungen</string>
     <string name="agents_agents_view_open_archive">Archiv öffnen (%1$s)</string>
     <string name="shared_archived">Archiviert</string>
-    <string name="agents_agents_view_archive_every_finished_agent">Jeden fertigen Agenten archivieren</string>
+    <string name="agents_agents_view_archive_every_finished_agent">Jeden fertigen Agenten auf diesem Board archivieren</string>
     <string name="ui_action_close">Schließen</string>
     <string name="ui_action_clear_filter">Filter leeren</string>
     <plurals name="workspace_workspace_search_results_match_count">

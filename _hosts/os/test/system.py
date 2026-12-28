@@ -115,8 +115,7 @@ def test_drives():
         vm.run(owner("ic os drives eject /dev/sda"))
         vm.until("! test -e /sys/block/sda", 5)
         assert vm.os("drives")["Drives"]["drives"] == [] and not vm.run(f"ls -d {at} 2> /dev/null || true")
-        vm.os("off")
-        vm.ended()
+        off(vm)
     usb.unlink()
 
 
@@ -327,6 +326,7 @@ def test_settings():
         # The key is the machine's to show and not the owner's programs' to read.
         assert vm.run(owner("os recovery-key")) == '"Done"'
         assert (folder / "recovery").read_text() in vm.run("cat /dev/vcs1")
+        worked(vm)
         # The power button stops the machine in order.
         vm.qmp("system_powerdown")
         vm.ended()
@@ -409,8 +409,7 @@ def test_wifi():
         vm.os("wifi", "forget", "Kawiarnia Ł")
         vm.os("wifi", "forget", "earlier")
         assert "network=" not in vm.run("cat /var/lib/os/wifi.conf")
-        vm.os("off")
-        vm.ended()
+        off(vm)
 
 
 def test_stuck_wifi():
@@ -477,8 +476,7 @@ def test_microvm():
         except RuntimeError as e:
             raise RuntimeError(f"{e}\n" + vm.run("docker inspect -f '{{.RestartCount}} {{json .State}}' broken; ps -o pid,stat,args | grep -E '[k]ata|[m]icrovm|[t]ail /dev/zero'; free -m; tail -n 20 /var/log/os/containerd.log /var/log/os/engine.log; dmesg | tail -n 20", check=False)) from e
         vm.run("docker rm -f broken", 240)
-        vm.os("off")
-        vm.ended()
+        off(vm)
 
 
 def screen(vm, terminal=1):
@@ -548,8 +546,7 @@ def test_programs():
         vm.until(f"p=$(pgrep -f '[s]leep 4711') && [ $p != {last} ]", 2)
         vm.run(f"rm {entry}")
         vm.until("! pgrep -f '[s]leep 4711'", 10)
-        vm.os("off")
-        vm.ended()
+        off(vm)
 
 
 def stick_with(folder, *files, image="one"):
@@ -760,8 +757,7 @@ def test_attest():
         (work / "proof" / "proof.json").write_text(json.dumps(proof))
         (work / "proof" / "nonce").write_text(nonce)
         shutil.copy(images / "one" / "kernel.efi", work / "proof" / "kernel.efi")
-        vm.os("off")
-        vm.ended()
+        off(vm)
 
 
 def picture(vm, name):
@@ -1776,6 +1772,18 @@ def started(vm, *timeout):
     return took
 
 
+def off(vm):
+    """Off in order, once this start counts as one that worked. The tests share a disk, and three starts in a row that ended
+    before that bring up the recovery menu, where the next test finds nothing running."""
+    worked(vm)
+    vm.os("off")
+    vm.ended()
+
+
+def worked(vm):
+    vm.until("test -e /run/os/works", 60)
+
+
 def test_disk():
     """The installed disk starts by itself, with what was kept on it."""
     folder = work / "stick"
@@ -1791,8 +1799,7 @@ def test_disk():
         print(say(vm))
         vm.os("restart")
         note("restart to a shell, from the firmware", vm.restarted())
-        vm.os("off")
-        vm.ended()
+        off(vm)
 
 
 MARKED = "docker run --rm -v intentic-workspace-box:/w tiny /bin/busybox"
@@ -2124,8 +2131,7 @@ def test_update():
         vm.os("restart")
         vm.restarted()
         assert version(vm) != old
-        vm.os("off")
-        vm.ended()
+        off(vm)
 
 
 OURS = "cd /sys/firmware/efi/efivars; for f in Boot0*; do tr -d '\\0' < $f | grep -qi 'EFI.intentic.[ab].efi' && echo $f; done; true"
@@ -2161,8 +2167,7 @@ def failing(name, patience):
         note(f"back from {name}", time.time() - began)
         assert version(vm) == good, version(vm)
         assert vm.os("status")["Status"]["failed"]
-        vm.os("off")
-        vm.ended()
+        off(vm)
 
 
 def owner(command):
@@ -2201,8 +2206,7 @@ def test_fetched():
         assert s["health"]["verdict"] == "green" and s["rollback"]["version"] == "2026.12.1.0", s
         vm.run(owner("ic os rollback"))
         assert json.loads(vm.run(owner("ic os status --json 2> /dev/null")))["rollbackQueued"]
-        vm.os("off")
-        vm.ended()
+        off(vm)
 
 
 def test_early():
@@ -2219,8 +2223,7 @@ def test_early():
         vm.os("restart")
         vm.restarted()
         assert version(vm) == good
-        vm.os("off")
-        vm.ended()
+        off(vm)
 
 
 def test_nvidia():
@@ -2250,8 +2253,7 @@ def test_nvidia():
         vm.run(f"mkdir -p /run/cdi; echo '{json.dumps(spec)}' > /run/cdi/nvidia.json")
         said = vm.run("docker run --rm --gpus=all tiny /bin/busybox ls -l /dev/fuse /usr/lib64/libcuda.so.1 2>&1")
         assert "/dev/fuse" in said and "/usr/lib64/libcuda.so.1" in said and "No such" not in said, said
-        vm.os("off")
-        vm.ended()
+        off(vm)
 
 
 def test_bad():
