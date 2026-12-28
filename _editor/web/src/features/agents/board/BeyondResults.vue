@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { Button, fillClock, nextStep, useDevice } from "@intentic/ui";
+import { Button, fillClock, nextStep, ResizeSeam, useDevice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import type { BoardSnippet } from "./useAgentFilter";
 import { useAuth } from "../../../client/auth/useAuth";
 import { presenceOthers } from "../../../workbench/presence/usePresence";
@@ -16,6 +16,7 @@ import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import type { ChatSession } from "../../../models/conversations/run/useChat-sessions";
 import type { IdMatch } from "./idMatch";
 import { byDay, filedAt, newestFirst, togetherFirst } from "./beyondDays";
+import { useBeyondHeight } from "./view/beyondHeight";
 
 // What the board's filter found OFF the board, docked under the lanes: the archive's hits and conversations no agent
 // carries. Open from the first letters, since that is where a search is nearly always headed. A search result list, not a
@@ -66,6 +67,16 @@ const { user } = useAuth();
 // Only the day names follow it ("Today" turning into "Yesterday" at midnight), never what the rows hold.
 const now = useNow(true, 60_000);
 
+// Docked, its top edge is dragged as the terminal's is, down into its bar and back out of it.
+const docked = computed(() => !props.fill && !props.flow);
+const height = useBeyondHeight({
+    panel: useTemplateRef<HTMLElement>(`panel`),
+    docked: () => docked.value,
+    open: () => props.open,
+    setOpen: () => emit(`toggle`),
+});
+const { seam, min: seamMin, max: seamMax, style: heightStyle } = height;
+
 // A page at a time. Drawn whole, a broad query ("test") put 1,733 rows and 35,000 nodes on screen in one 4-second task;
 // the reader scans the first screenful and refines the words, so the rest waits behind one press. A new query starts
 // over at one page.
@@ -77,7 +88,7 @@ const shown = ref(PAGE);
 const LEAST_ROW_PX = 34;
 const ROW_PX = 52;
 const STEP_MOST = 16;
-const rowsInSight = (): number => Math.ceil((globalThis.innerHeight * (props.fill || props.flow ? 1 : 0.6)) / LEAST_ROW_PX);
+const rowsInSight = (): number => Math.ceil(height.inSight() / LEAST_ROW_PX);
 const drawn = ref(rowsInSight());
 let size = STEP_MOST / 2;
 const clock = fillClock(() => {
@@ -203,16 +214,30 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
 
 <template>
     <div
+        ref="panel"
+        :style="heightStyle"
         :class="
             flow
                 ? 'contents'
                 : [
                       'board-plate relative flex flex-col border-t border-line bg-card/70 backdrop-blur-xl backdrop-saturate-150 motion-safe:animate-[ui-fade-in_0.15s_ease-out]',
-                      fill ? 'min-h-0 flex-1' : 'max-h-[60%] shrink-0 shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.35)]',
+                      fill ? 'min-h-0 flex-1' : 'shrink-0 shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.35)]',
                   ]
         "
         data-beyond
     >
+        <ResizeSeam
+            v-if="docked"
+            v-model="seam"
+            axis="y"
+            place="edge"
+            pane="after"
+            :min="seamMin"
+            :max="seamMax"
+            :title="t(`ui.resizeSeam.doubleClickResets`)"
+            @dblclick="height.reset"
+            @keydown.enter.prevent="height.reset"
+        />
         <div v-if="fill" :class="[BAR, flow ? 'border-t border-line bg-card' : '']">
             <Icon name="search" class="shrink-0 text-subtle" />
             <span class="min-w-0 flex-1 truncate font-medium text-content">{{ label }}</span>
