@@ -205,6 +205,7 @@ export function useRunItem(at: { readonly place: () => string; readonly item: ()
     return {
         item,
         place,
+        device,
         job,
         inSandbox,
         row,

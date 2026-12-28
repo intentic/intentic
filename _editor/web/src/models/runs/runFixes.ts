@@ -1,4 +1,4 @@
-import { RUN_TARGETS_FILE } from "@intentic/sandbox-contract/schemas/run-targets";
+import { RUN_TARGETS_FILE, SANDBOX_JOB_DEVICE } from "@intentic/sandbox-contract/schemas/run-targets";
 import type { AgentFix } from "../fixes/agentFix";
 
 // What a Fix with agent press asks about a run that would not start or did not stay up (agentFix.ts): a preview's dev
@@ -47,18 +47,25 @@ interface FailedRun {
     readonly title: string;
 }
 
-/** A job (a command that does its work on one of the owner's computers from here, and ends) that failed. */
-export const jobFix = (failure: FailedRun): AgentFix => ({
-    title: failure.title,
-    repo: failure.repo,
-    command: failure.command,
-    output: failure.log,
-    facts: [`The job \`${failure.target}\` runs in the sandbox and does its work on my computer \`${failure.device}\`. It exited with code ${failure.exitCode}.`],
-    goal:
-        `Find out from its log why it failed and fix the cause: in the repository if it is the code or its build, or on \`${failure.device}\` through its own tools if it is that machine. ` +
-        `Then run it again with \`devices run ${failure.target}\` and confirm it ends well.`,
-    tree: `shared`,
-});
+/** A job (a command that runs here and ends, its work on one of the owner's computers or on none) that failed. */
+export const jobFix = (failure: FailedRun): AgentFix => {
+    const base = { title: failure.title, repo: failure.repo, command: failure.command, output: failure.log, tree: `shared` } as const;
+    // Not run again by the agent: what such a job does is out in the world (it publishes something), and the press is mine.
+    if (failure.device === SANDBOX_JOB_DEVICE) {
+        return {
+            ...base,
+            facts: [`The job \`${failure.target}\` runs in the sandbox. It exited with code ${failure.exitCode}.`],
+            goal: `Find out from its log why it failed and fix the cause. Do not run the job again yourself: say when it is ready, and I press Run.`,
+        };
+    }
+    return {
+        ...base,
+        facts: [`The job \`${failure.target}\` runs in the sandbox and does its work on my computer \`${failure.device}\`. It exited with code ${failure.exitCode}.`],
+        goal:
+            `Find out from its log why it failed and fix the cause: in the repository if it is the code or its build, or on \`${failure.device}\` through its own tools if it is that machine. ` +
+            `Then run it again with \`devices run ${failure.target}\` and confirm it ends well.`,
+    };
+};
 
 /** A run on one of the owner's computers that ended with a failing exit code. */
 export const computerRunFix = (failure: FailedRun): AgentFix => ({

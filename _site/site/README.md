@@ -10,7 +10,7 @@ The words come from [site-content](../site-content), the build integrations from
 - [DESIGN.md](DESIGN.md) is the design system. Compare real examples at `/kit/` in development.
 - A deploy under any Worker name other than `intentic` never reaches the live site.
 - Cloudflare builds the site only when this folder or one it is made from changes. The list is in the Worker's build settings, so a new source folder has to be added there.
-- When Cloudflare's monthly build minutes run out the site stops updating. `gh workflow run site-publish.yml` builds it on GitHub and uploads it instead.
+- When Cloudflare's monthly build minutes run out the site stops updating. Run **site-publish** in Apps: it builds main's site on GitHub and uploads it. From a shell it is `gh workflow run site-publish.yml`. It needs the Actions secret `CLOUDFLARE_API_TOKEN`, a token that can edit Workers.
 - `/<verb>/<arg>` install links run a script with the argument written into it. The verbs and their patterns are in `@intentic/constants` (`one-liner.ts`), shared with the app that hands them out.
 - The page counter and the AI-reader counter need `POSTHOG_KEY` (and `WIRE_SALT` for pages). Without the key nothing is counted.
 - `scripts/shots/` takes every picture of the app, here and on the repository's front page. The nightly pipeline runs it and commits what changed, so nobody retakes one by hand. `catalogue.mjs` is the list.

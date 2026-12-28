@@ -27,7 +27,7 @@ const { place, block, item, showRepo } = defineProps<{
 const actions = inject(RUN_ACTIONS)!;
 const { mobile } = useDevice();
 const it = useRunItem({ place: () => place, item: () => item }, actions);
-const { row, job, inSandbox, name, state, built, line, up, again, sandboxBusy, pending, stopping, stoppable, canRun, hasTerminal } = it;
+const { device, row, job, inSandbox, name, state, built, line, up, again, sandboxBusy, pending, stopping, stoppable, canRun, hasTerminal } = it;
 const { sandboxStoppable, runOnComputer, stopOnComputer, openTerminal, open, opens } = it;
 
 // What the lane's computer cannot take now; a job takes nothing of it.
@@ -132,7 +132,7 @@ const POINT = `absolute top-1/2 left-0 size-1.5 -translate-y-1/2 rounded-full`;
                 <Button
                     v-if="stoppable"
                     :label="t(`ui.action.stop`)"
-                    :aria-label="t(`run.view.stopOn`, { target: name, device: place })"
+                    :aria-label="t(`run.view.stopOn`, { target: name, device })"
                     :title="job ? undefined : t(`run.view.stopTip`, { device: place })"
                     tier="quiet"
                     size="small"
@@ -146,7 +146,7 @@ const POINT = `absolute top-1/2 left-0 size-1.5 -translate-y-1/2 rounded-full`;
                 <Button
                     v-if="canRun"
                     :label="again ? t(`run.view.restart`) : t(`run.view.run`)"
-                    :aria-label="again ? t(`run.view.restartOn`, { target: name, device: place }) : t(`run.view.runOn`, { target: name, device: place })"
+                    :aria-label="again ? t(`run.view.restartOn`, { target: name, device }) : t(`run.view.runOn`, { target: name, device })"
                     :title="job ? undefined : again ? t(`run.view.restartTip`, { device: place }) : t(`run.view.runTip`, { device: place })"
                     :tier="up && built?.warns !== undefined ? `accent` : `quiet`"
                     size="small"

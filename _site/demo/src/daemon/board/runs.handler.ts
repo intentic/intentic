@@ -83,6 +83,19 @@ const demoRuns = (): DeviceRun[] => [
         repo: `web`,
         ports: [],
     },
+    // Its work is on no computer: on the sandbox's lane.
+    {
+        device: `sandbox`,
+        id: `job-help`,
+        name: `help-pages`,
+        state: `ended`,
+        said: `41 pages published`,
+        exitCode: 0,
+        startedAt: new Date(AT - 900_000).toISOString(),
+        endedAt: new Date(AT - 600_000).toISOString(),
+        repo: `web`,
+        ports: [],
+    },
 ];
 
 const TERMINALS: Readonly<Record<string, RunTerminal[]>> = {

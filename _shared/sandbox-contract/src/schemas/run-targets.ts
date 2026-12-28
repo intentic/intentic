@@ -15,7 +15,8 @@ import { ArtifactNameSchema } from "./device-artifacts.js";
 //   computer by a way of its own (installing a system on it over the network) and ends; its exit code says how it went. It
 //   runs in a terminal, with no PORT and no preview, and needs no agent on the computer. `devices run <name>` is it in a
 //   shell. From the Apps view it holds the run's grant for that computer (`devices reach`, `copy`, `exec`), and is listed on
-//   that computer's lane: what it does now, or how it ended.
+//   that computer's lane: what it does now, or how it ended. One whose work is on no computer (it starts a CI run, it
+//   publishes something) names the SANDBOX_JOB_DEVICE, and is on the sandbox's lane.
 // Declaring one never starts it automatically.
 
 export const RUN_TARGETS_FILE = `${STATE_DIR}/run.json`;
@@ -89,6 +90,11 @@ export const RunTargetSchema = z
         `a target that runs in the sandbox names its preview address: lowercase letters, digits and dashes, starting with a letter`,
     );
 export type RunTarget = z.infer<typeof RunTargetSchema>;
+
+// The `device` of a job that works on none of the owner's computers. A word rather than a field of its own, because a
+// sandbox older than it reads the file too: this schema is strict, so a new key would cost that sandbox every target in
+// the file, where a computer it does not know is already listed on the sandbox's lane.
+export const SANDBOX_JOB_DEVICE = "sandbox";
 
 export const isRunJob = (target: Pick<RunTarget, "command" | "device" | "artifact">): boolean =>
     target.command !== undefined && target.device !== undefined && target.artifact === undefined;

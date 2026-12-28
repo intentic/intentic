@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
-import { type DeviceRun, RUN_TARGETS_FILE } from "@intentic/sandbox-contract/schemas/run-targets";
+import { type DeviceRun, RUN_TARGETS_FILE, SANDBOX_JOB_DEVICE } from "@intentic/sandbox-contract/schemas/run-targets";
 import type { Services } from "../../composition.js";
 import type { TerminalRunner, TerminalRunOptions } from "../../terminal/terminal-run.js";
 import { createRunGrants } from "../device-door.js";
@@ -83,6 +83,8 @@ const routes = (
     createRunsRoutes(
         {
             workspace: { root },
+            config: { sandbox: { port: 8787 } },
+            panelToken: "panel-secret",
             terminalRun,
             logger: { warn: () => {} },
             runGrants: grants,
@@ -94,7 +96,7 @@ const routes = (
                 ],
             },
             hostHub: { state: (id: string) => ({ online: online && id === "rog", facts: { features } }) },
-        } as unknown as Pick<Services, "capabilities" | "hostHub" | "runGrants" | "deviceRuns" | "workspace" | "logger" | "terminalRun">,
+        } as unknown as Pick<Services, "capabilities" | "config" | "hostHub" | "panelToken" | "runGrants" | "deviceRuns" | "workspace" | "logger" | "terminalRun">,
         terminal,
     );
 
@@ -295,4 +297,26 @@ test("a job runs in a terminal with its computer's grant, is listed there as it 
     expect(await call(runs.stop, { ...input, id: failed?.id })).toEqual({ stopped: [{ id: expect.any(String), text: "Stopped install." }] });
     expect(aborted).toEqual([session]);
     expect((await listed()).runs).toEqual([]);
+});
+
+// It calls this daemon as an app of the same file does, whose door Start hands out: that is how a job starts a CI run
+// through the sandbox's own connection. What is carried to a computer never holds it.
+test("a job is handed the daemon's address and its token, also one whose work is on no computer; a build for a computer is not", async () => {
+    const root = workspace();
+    mkdirSync(join(root, "quiet", STATE_DIR));
+    writeFileSync(join(root, "quiet", RUN_TARGETS_FILE), JSON.stringify({ targets: [{ name: "publish", command: "node publish.mjs", device: SANDBOX_JOB_DEVICE }] }));
+    const handed: (Readonly<Record<string, string>> | undefined)[] = [];
+    const { fake } = runner();
+    const spy: TerminalRunner = { ...fake, tryRun: (session, command, options) => (handed.push(options.env), fake.tryRun(session, command, options)) };
+    const runs = routes(root, true, ["programs"], spy);
+
+    const { session } = await call<{ session: string }>(runs.start, { repo: "quiet", target: "publish", device: SANDBOX_JOB_DEVICE });
+    expect(handed[0]).toMatchObject({ INTENTIC_DAEMON: "http://127.0.0.1:8787", INTENTIC_PANEL_TOKEN: "panel-secret", INTENTIC_RUN_REPO: "quiet" });
+    expect(await call(runs.active, { device: SANDBOX_JOB_DEVICE })).toMatchObject({
+        runs: [{ name: "publish", state: "running" }],
+        terminals: [{ repo: "quiet", target: "publish", session }],
+    });
+
+    await call(runs.start, { repo: "app", target: "desktop", device: "rog" });
+    expect(Object.keys(handed[1] ?? {}).toSorted()).toEqual(["INTENTIC_RUN_GRANT", "INTENTIC_RUN_REPO"]);
 });

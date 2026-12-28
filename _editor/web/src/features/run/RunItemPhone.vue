@@ -21,7 +21,7 @@ const { of, block, showRepo } = defineProps<{
 }>();
 
 const actions = inject(RUN_ACTIONS)!;
-const { item, place, job, inSandbox, row, name, state, built, line, up, again, sandboxBusy, pending, stopping, stoppable, canRun, hasTerminal } = of;
+const { item, place, device, job, inSandbox, row, name, state, built, line, up, again, sandboxBusy, pending, stopping, stoppable, canRun, hasTerminal } = of;
 const { sandboxStoppable, runOnComputer, stopOnComputer, openTerminal, open, opens, address, ports, share } = of;
 
 interface Press extends ActionItem {
@@ -57,7 +57,7 @@ const computerPresses = computed((): Press[] => {
     if (block !== undefined && !job.value) {
         return [];
     }
-    const on = { target: name.value, device: place.value };
+    const on = { target: name.value, device: device.value };
     const behind = up.value && built.value?.warns !== undefined;
     const start: Press[] = canRun.value
         ? [

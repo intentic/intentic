@@ -589,6 +589,12 @@ export const WEB_RUN_JSON = `{
             "description": "Copies the product photos to the laptop.",
             "device": "ada-air",
             "command": "bash ops/backup-photos.sh ada-air"
+        },
+        {
+            "name": "help-pages",
+            "description": "Puts the help pages on the shop's website.",
+            "device": "sandbox",
+            "command": "node ops/help-pages.mjs"
         }
     ]
 }

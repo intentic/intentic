@@ -17,7 +17,7 @@ import { createRunJobs } from "./run-jobs.js";
 // on the one computer it was started for is a grant minted for that computer, which ends with the run (device-door.ts).
 // A job is started the same way; how it goes is this sandbox's to say, not the computer's (run-jobs.ts).
 
-type RunsServices = Pick<Services, "capabilities" | "hostHub" | "runGrants" | "deviceRuns" | "workspace" | "logger" | "terminalRun">;
+type RunsServices = Pick<Services, "capabilities" | "config" | "hostHub" | "panelToken" | "runGrants" | "deviceRuns" | "workspace" | "logger" | "terminalRun">;
 
 // A run's terminal while it lasts: what it runs, what ends it (Stop, or Run pressed again), and its end.
 interface LiveRun {
@@ -63,6 +63,10 @@ const RUN_VIEW_STOP = "the Apps view's Stop";
 const createRunTerminals = (services: RunsServices, runner: TerminalRunner) => {
     const live = new Map<string, LiveRun>();
     const jobs = createRunJobs();
+    // What an app the repository declares is handed to call this daemon by (panels.routes.ts), and so a job: the same
+    // file's command, started by the same press. It is how one starts a CI run through the sandbox's own connection. A
+    // build carried to a computer gets none: what it leaves running is not this sandbox's.
+    const daemonDoor = { INTENTIC_DAEMON: `http://127.0.0.1:${services.config.sandbox.port}`, INTENTIC_PANEL_TOKEN: services.panelToken };
 
     // Ends a run's terminal: `devices run` building, pushing or following its program. The program itself is the
     // computer's to stop (deviceRuns); a terminal still building has none yet.
@@ -88,7 +92,7 @@ const createRunTerminals = (services: RunsServices, runner: TerminalRunner) => {
                 .tryRun(session, command, {
                     cwd: repoDirOf(services.workspace.root, input.repo),
                     window: input.target,
-                    env: { INTENTIC_RUN_GRANT: grant, INTENTIC_RUN_REPO: input.repo },
+                    env: { INTENTIC_RUN_GRANT: grant, INTENTIC_RUN_REPO: input.repo, ...(job ? daemonDoor : {}) },
                     signal: abort.signal,
                     onStarted: done,
                 })

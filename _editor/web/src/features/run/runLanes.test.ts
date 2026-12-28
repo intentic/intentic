@@ -1,5 +1,5 @@
 import type { DeviceRun, RepoRunTargets } from "@intentic/sandbox-contract/schemas/run-targets";
-import { RunTargetsFileSchema } from "@intentic/sandbox-contract/schemas/run-targets";
+import { RunTargetsFileSchema, SANDBOX_JOB_DEVICE } from "@intentic/sandbox-contract/schemas/run-targets";
 import { appTargets, runnerPortTarget } from "../../models/preview/previewModel";
 import { hiddenActive, narrowLanes, type RunDevice, runLanesOf, runningCount } from "./runLanes";
 import { isQuiet } from "./runIndex";
@@ -201,4 +201,13 @@ test(`a job is on its computer's lane, asleep or not: at work, then what it came
     // Its computer is none this sandbox knows: with the sandbox's own, since no lane would have it.
     const [sandbox] = lanes(ended(1), []);
     expect([sandbox!.place, sandbox!.active.map((item) => [item.key, item.state])]).toEqual([SANDBOX, [[`os/install`, `failed`]]]);
+});
+
+test(`a job whose work is on no computer is on the sandbox's lane, whichever computers there are`, () => {
+    const jobs = declared(`site`, [{ name: `publish`, command: `node publish.mjs`, device: SANDBOX_JOB_DEVICE }]);
+    const ended = run({ device: SANDBOX_JOB_DEVICE, id: `j1`, name: `publish`, repo: `site`, state: `ended`, said: `published`, exitCode: 0 });
+    const lanes = runLanesOf(
+        input({ repos: [{ repo: `site`, declared: jobs, panel: undefined }], devices: [ready(`rog`)], lists: { [SANDBOX_JOB_DEVICE]: { runs: [ended], terminals: [] } } }),
+    );
+    expect(lanes.map((lane) => [lane.place, lane.idle.map((item) => [item.key, item.state, item.run?.said])])).toEqual([[SANDBOX, [[`site/publish`, `done`, `published`]]]]);
 });

@@ -38,7 +38,8 @@ Each entry of `targets` is one app.
   line it printed, so make that line say what came of it. It gets no `PORT` and no preview, and must not wait to be
   stopped. `devices run <name>` runs it in a shell and ends with its exit code. Its row is on that computer's lane,
   whether its agent answers or not. Started from Apps, the command may use `devices reach`, `copy` and `exec` on that
-  one computer.
+  one computer. A job whose work is on none of them (it publishes something, it starts a CI run) says
+  `"device": "sandbox"` and is on the sandbox's lane.
 - **`artifact`: the app runs on one of the owner's computers**: `build` here, carry the artifact, start it there (the
   device skill; `devices run <target>` is the same run an agent types). Running it again stops the run already going
   there; the computer's lane in Apps shows its state with Stop, Restart and its log, and `devices stop <target>` ends
@@ -131,7 +132,7 @@ lane, under its port, until it stops.
 ## Talking to the daemon from an app
 
 An app's own backend can call the sandbox daemon (workspace files, git, inventory, …) without any browser
-login: the daemon injects two env vars into every process Start runs:
+login: the daemon injects two env vars into every process Start runs, and into a job started from Apps:
 
 - `INTENTIC_DAEMON`: the daemon base URL (e.g. `http://127.0.0.1:8787`).
 - `INTENTIC_PANEL_TOKEN`: send it as the `x-intentic-panel` request header; the daemon accepts it in place of

@@ -6,6 +6,12 @@
             "command": "pnpm -C _site/demo dev"
         },
         {
+            "name": "site-publish",
+            "description": "Puts main's website on intentic.dev, built on GitHub instead of Cloudflare: for when Cloudflare's monthly build minutes have run out. About ten minutes.",
+            "device": "sandbox",
+            "command": "node _tools/scripts/platform/publish-site.mjs"
+        },
+        {
             "name": "desktop",
             "description": "The Intentic desktop app for Windows: cross-built here, laid out as its installer would lay it out, started on the computer.",
             "device": "omen",
