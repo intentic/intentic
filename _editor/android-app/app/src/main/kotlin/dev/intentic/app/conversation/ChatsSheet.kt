@@ -91,7 +91,7 @@ class ChatsSheet(private val activity: Activity, private val current: String?, p
         val chip = CardWords.chip(activity, card, words)
         val stands = chip?.text ?: CardWords.status(activity, card, words)
         val said = SpannableStringBuilder(stands).apply {
-            setSpan(ForegroundColorSpan(ui.color(chip?.ink ?: R.color.subtle)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(ui.color(chip?.tag?.words ?: R.color.subtle)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             append(" · ").append(age)
         }
         return ui.row(ring, ui.column(title, ui.text(said, Ui.Type.META, R.color.subtle)).apply {

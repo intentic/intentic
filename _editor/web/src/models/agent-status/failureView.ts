@@ -4,6 +4,7 @@ import type { FailureSaid } from "@intentic/sandbox-contract/events/sandbox-noti
 import { t } from "@intentic/ui/i18n";
 import { type FailureKind, kindOfCode } from "./agentStatus-failure";
 import { memoryShare } from "./memoryTip";
+import { FAILURES } from "./standings";
 
 /* Shared chat/board failure summary: use sandbox-authored (`own`) wording, otherwise localize the kind and keep provider text in details.
  * Continuing warnings keep their own words. Uncoded failures use safeguard detection or a short/provider sentence before falling back to unknown.
@@ -17,24 +18,6 @@ export interface FailureView {
     /** Whether the turn ended on it: every failure does but a warning the runtime went on past. */
     readonly ends: boolean;
 }
-
-// The line a provider's words are led by, per kind. A warning has none: its own words are its line.
-const KIND_LINES = {
-    access: () => t(`chat.failure.access`),
-    signedOut: () => t(`chat.failure.signedOut`),
-    key: () => t(`chat.failure.key`),
-    outage: () => t(`chat.failure.outage`),
-    model: () => t(`chat.failure.model`),
-    settings: () => t(`chat.failure.settings`),
-    contextFull: () => t(`chat.failure.contextFull`),
-    update: () => t(`chat.failure.update`),
-    flagged: () => t(`chat.failure.flagged`),
-    limit: () => t(`chat.failure.limit`),
-    privacy: () => t(`chat.failure.privacy`),
-    held: () => t(`chat.failure.held`),
-    cutShort: () => t(`chat.failure.cutShort`),
-    command: () => t(`chat.failure.command`),
-} as const satisfies Record<Exclude<FailureKind, `advisory`>, () => string>;
 
 // The sandbox's own sentences this build says in the reader's language rather than the sandbox's English: a memory hold
 // keeps its figures, in a few characters; the free trial, which has ended, is one short line (failure-codes.ts trialSpentCode).
@@ -78,7 +61,7 @@ export const failureView = ({ message, error, own }: FailureSaid): FailureView =
         return { ...(spoken(message) ?? { line: message }), ends };
     }
     if (kind !== undefined) {
-        return { line: KIND_LINES[kind](), said: message, ends };
+        return { line: FAILURES[kind].line(), said: message, ends };
     }
     // A code this build does not know (a newer sandbox's) is the unclassified kind: its words were coded, so the
     // sandbox that coded them had something to say beyond them.
@@ -232,7 +215,7 @@ const ownLine = (said: string, kind: FailureKind | undefined): Pick<FailureView,
     if (HAS_WORD.test(claim) || kind === undefined || kind === `advisory`) {
         return { line: claim, said };
     }
-    return { line: KIND_LINES[kind](), said };
+    return { line: FAILURES[kind].line(), said };
 };
 
 // A command of the sandbox's own that failed under the turn (its git, most often): the command line and the tool's English
@@ -243,7 +226,7 @@ const COMMAND_FAILED = /^Command failed: /;
 // A failure nothing coded: a safeguard flag by the CLI's words for one, else what its words say, else unclassified.
 const uncoded = (said: string): Pick<FailureView, `line` | `said`> => {
     if (SAFEGUARD.test(said)) {
-        return { line: KIND_LINES.flagged(), said };
+        return { line: FAILURES.flagged.line(), said };
     }
     return COMMAND_FAILED.test(said) ? unclassified(said) : (spoken(said) ?? unclassified(said));
 };

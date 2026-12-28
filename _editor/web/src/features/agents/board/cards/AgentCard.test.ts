@@ -126,13 +126,23 @@ describe(`what a waiting card asks`, () => {
     });
 
     // (2026-12-25) The question was quoted on the card, and its press was a button on one card and a link on the next, by
-    // what the corner happened to say.
+    // what the corner happened to say; until 2026-12-28 a phone's compact card had a "Needs you" tag and no press.
     it(`is one press in one look, never the words of the question, whatever else holds the card`, () => {
         const [onReview, limited] = [jest.fn(), { status: `error`, failureCode: `rate_limit`, next: { kind: `rerun`, at: Date.now() + 26 * 60_000 } } as const];
-        const faces = [mount(card(waiting), { onReview }), mount(card({ ...waiting, ...limited })), mount(card({ ...waiting, status: `ready` }))];
-        expect(faces.map((el) => [asks(el), corner(el)])).toEqual([[[`Answer`], undefined], [[`Answer`], `Limit`], [[`Answer`], undefined]]);
+        const faces = [
+            mount(card(waiting), { onReview }),
+            mount(card({ ...waiting, ...limited })),
+            mount(card({ ...waiting, status: `ready` })),
+            mount(card(waiting), { fit: `compact` }),
+        ];
+        expect(faces.map((el) => [asks(el), corner(el)])).toEqual([
+            [[`Answer`], undefined],
+            [[`Answer`], `Limit`],
+            [[`Answer`], undefined],
+            [[`Answer`], undefined],
+        ]);
         expect(new Set(faces.map((el) => el.querySelector(`[data-card-ask]`)?.className)).size).toBe(1);
-        expect(faces.map((el) => el.textContent?.includes(`Drop the old column?`))).toEqual([false, false, false]);
+        expect(faces.map((el) => el.textContent?.includes(`Drop the old column?`))).toEqual([false, false, false, false]);
         pressNamed(faces[0]!, `Answer`)!.click();
         expect(onReview).toHaveBeenCalledTimes(1);
     });

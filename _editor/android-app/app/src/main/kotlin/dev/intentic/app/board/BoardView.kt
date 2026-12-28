@@ -600,6 +600,11 @@ class BoardView(
         }
     }
 
+    override fun review(card: BoardCard) {
+        hold.release()?.let(::send)
+        WebActivity.open(activity, WebActivity.onSandbox("/agents/${Uri.encode(card.id)}?view=changes", snapshot.open), card.title.orEmpty())
+    }
+
     override fun carryOn(card: BoardCard) = carry(card, Request.Continue(RequestContinueInner(card.id)))
 
     override fun sendBooked(card: BoardCard) = carry(card, Request.SendBooked(RequestSendBookedInner(card.id)))

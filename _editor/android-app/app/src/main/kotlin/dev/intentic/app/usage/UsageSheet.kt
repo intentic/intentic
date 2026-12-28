@@ -136,7 +136,7 @@ class UsageSheet(private val activity: Activity, private val ui: Ui) {
             setPadding(ui.dp(20), ui.dp(if (name == null) 0 else 10), ui.dp(12), 0)
             // The sign-in is the web's page: its provider's own window, with the account named.
             if (account.state == AccountStanding.SignIn || account.state == AccountStanding.Verify) {
-                addView(ui.button(activity.getString(R.string.ui_action_reconnect), Ui.Tier.BORING) {
+                addView(ui.button(activity.getString(R.string.ui_action_reconnect), Ui.Tier.ACCENT) {
                     WebActivity.open(activity, WebActivity.onSandbox("/sandbox/models", AppState.snapshot.open), activity.getString(R.string.shared_models))
                 }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(12) } })
             }

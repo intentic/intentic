@@ -71,7 +71,6 @@ sandbox.signInWall.passkeyNotAdded
 shell.pushMenuRow.getNotifiedAgentNeeds
 shell.pushMenuRow.notificationsBlockedApp
 
-
 # The conversation.
 ui.action.back
 chat.words.askAnything
@@ -80,7 +79,6 @@ chat.composerIntent.hintSteer
 chat.composerIntent.stopTurn
 chat.words.newAgent
 chat.words.newAgentAsk
-shell.mobileRail.showTabs
 ui.action.approve
 sandbox.environmentCard.reject
 chat.chatMessageView.allowOnce
@@ -101,7 +99,6 @@ sandbox.words.devicesSection
 shared.browsers
 shared.changes
 browsers.browsers.more
-shell.appDownloads.downloaded
 ui.action.open
 
 # Phase 4's notification summary, here now so the plural path ships exercised in every language.
@@ -138,6 +135,10 @@ agents.agentStatus.interrupted
 agents.agentStatus.stopping2
 agents.agentStatus.stopped
 agents.agentStatus.waitingOn
+agents.agentStatus.seeWhatItNeeds
+agents.agentStatus.seeRequest
+agents.words.setUp
+agents.agentCard.skip
 agents.agentStatus.couldntLandChip
 agents.agentStatus.couldntLand
 agents.agentActions.landCouldntReach
@@ -275,29 +276,18 @@ chat.words.searchChatsEllipsis
 chat.pastChatList.noMatchingChats
 agents.agentStatus.draft
 agents.agentStatus.seeWhatBlocked
-agents.agentSessionMenu.agentStillWritingYoull
-agents.agentSessionMenu.appliesChangeSTo
-agents.agentSessionMenu.appliesWhatAgentWritten
 views.vocabulary.landWhileAgentWorking
 views.vocabulary.agentStillWritingLanding
 views.vocabulary.landAnyway
 agents.agentSessionMenu.tryLandAgain
 agents.agentSessionMenu.landsIfConflictsGone
 agents.agentSessionMenu.proceedWithoutAsking
-agents.agentSessionMenu.proceedHint
 agents.agentSessionMenu.tellWhenDone
 agents.agentSessionMenu.notifyLabel
 agents.agentSessionMenu.notifyAll
-agents.agentSessionMenu.notifyAllHint
 agents.agentSessionMenu.notifyAsks
-agents.agentSessionMenu.notifyAsksHint
 agents.agentSessionMenu.notifyNone
-agents.agentSessionMenu.notifyNoneHint
-agents.agentSessionMenu.archive
-agents.agentSessionMenu.branchDiffConversationKept
-agents.agentSessionMenu.putsBackOnBoard
 agents.agentSessionMenu.dropsAgentsBranchWorktree
-agents.words.waitAgentTurnTo
 ui.action.discard
 views.vocabulary.discardAgentsWork
 views.vocabulary.deleteAgentsBranchWorktree
@@ -306,7 +296,6 @@ agents.agentDetail.discardBody
 chat.askDock.waitingOnYou
 chat.askDock.showInChat
 chat.askDock.fold
-chat.askDock.unfold
 chat.askDock.approveWithNotes
 chat.askDock.keepPlanning
 chat.askDock.openPage
@@ -370,7 +359,6 @@ chat.chatLeftRunning.leftForYou
 chat.chatLeftRunning.stuckAtPrompt
 chat.chatLeftRunning.running
 chat.chatLeftRunning.atPrompt
-chat.chatLeftRunning.endNow
 chat.chatLeftRunning.stopFailed
 chat.chatPane.editingMessage
 chat.chatPane.belowReplacedSend
@@ -388,18 +376,7 @@ chat.chatForkCut.newChatEverythingFar
 chat.chatForkCut.waitForTurn
 chat.chatForkCut.rewindFailed
 chat.messageMenu.selectText
-chat.messageMenu.tapAgainDrops
-workspace.results.share
 ui.action.moreActions
-chat.messageReport.action
-chat.messageReport.title
-chat.messageReport.sends
-chat.messageReport.offensive
-chat.messageReport.sexual
-chat.messageReport.dangerous
-chat.messageReport.other
-chat.messageReport.sent
-chat.messageReport.failed
 chat.transcriptView.wentBackDropped
 chat.transcriptView.editedDropped
 chat.readAloud.read
@@ -429,14 +406,12 @@ chat.chatPane.landsWhenDone
 chat.chatPane.holdsOnBranch
 chat.chatFileChip.removeAttachment
 chat.chatAttachmentStrip.uploadFailed
-chat.chatAttachmentStrip.photos
 sandbox.deviceCamera.title
 shared.files
 chat.composerIntent.refusedUploading
 chat.composerIntent.refusalUploading
 chat.composerIntent.refusalUploadFailed
 chat.chatMessageView.waitingToSend
-chat.composerVoice.dictate
 chat.composerVoice.failed
 shared.model
 chat.modelPicker.searchModels
@@ -555,7 +530,6 @@ chat.pictureViewer.position
 chat.chatTabs.previous
 ui.action.next
 capabilities.capabilities.recommendedTitle
-chat.transcriptView.newBelow
 chat.transcriptView.toNewest
 
 # Redesign area 3 (shell): the bottom bar, the board's top bar and search, the account and sandbox sheets, More.
@@ -563,8 +537,6 @@ ui.searchBar.search
 shell.words.account
 shell.shellDesktop.moreSections
 ui.action.add
-agents.agentsView.waitingInSandbox
-agents.agentsView.waitingInSandboxes
 agents.agentsView.showThem
 
 # A long lane's foot: what it folds, and the way back.
@@ -585,7 +557,6 @@ sandbox.sandboxAttention.ciDiskStopped
 sandbox.sandboxAttention.ciDiskFailing
 sandbox.sandboxAttention.ciDiskShort
 sandbox.sandboxAttention.ciDiskHeld
-workspace.backup.notBackedUp
 sandbox.sandboxAttention.noAiAccountConnected
 sandbox.sandboxAttention.rebuildNeededToFinish
 sandbox.sandboxAttention.applyToFinish
@@ -618,15 +589,6 @@ chat.cardStatus.denied
 
 # Redesign area 7 (notifications): the answers a notification offers, what it says once answered or not, its two
 # channels and group summary, and This phone's Notifications row. (Deny and the card statuses are area 5's, above.)
-shell.phoneNotifications.reply
-shell.phoneNotifications.readPlan
-shell.phoneNotifications.answeredWith
-shell.phoneNotifications.sentWith
-shell.phoneNotifications.readyToLand
-shell.phoneNotifications.waitingChannel
-shell.phoneNotifications.waitingChannelHint
-shell.phoneNotifications.newsChannel
-shell.phoneNotifications.newsChannelHint
 chat.seal.asks.failed
 agents.agentCard.couldntSendLandRequest
 sandbox.messages.composer.failed
@@ -635,7 +597,6 @@ chat.chatQuickBar.agentWaitingForYou
 shell.desktopSignal.finished
 
 # Redesign area 6 (new agent): the sheet's staged file line, and the launcher's Dictate shortcut.
-chat.chatAttachmentStrip.sharedFrom
 chat.composerVoice.dictateNewAgent
 # The New agent sheet: a fork's own first message, the way to a first model, and the computers a sandbox can run it on.
 chat.chatForkLine.forked
@@ -647,19 +608,19 @@ sandbox.sandboxOverview.runsOn
 agents.boardAway.leave
 agents.boardAway.left
 agents.boardAway.lit
-agents.boardAway.whenSkips
-agents.boardAway.whenBack
+agents.boardAway.keepGoing
 agents.boardAway.whenLeft
-agents.boardAway.decide
-agents.boardAway.defer
-agents.boardAway.stillAsks
+agents.boardAway.questions
+agents.boardAway.agentsDecide
+agents.boardAway.savedForYou
+agents.boardAway.permissions
+agents.boardAway.waitForYou
 agents.boardAway.allSettings
 agents.boardAway.stay
 sandbox.deviceBoard.liveCount
 
 # This phone as a sandbox's tool (the :device library, device/IntenticPhone.kt): More's This phone row and the word it
 # says the phone stands at.
-shell.mobileMenu.agentOnPhone
 settings.accessMap.notConnected
 sandbox.deviceScreen.connecting
 shared.connected
@@ -671,10 +632,6 @@ agents.sessionKind.home
 chat.chatPane.plain.startConversation
 chat.chatTranscriptSkeleton.loadingConversation
 phoneRules.page.yours
-
-# Signing out on a phone somebody else manages (shell/SignOut.kt).
-phoneRules.signedIn.title
-phoneRules.signedIn.note
 
 # The frame around a web screen: a page still loading, or one that did not (web/WebCover.kt).
 sandbox.wait.late
@@ -692,8 +649,6 @@ sandbox.words.access
 chat.chatCapacityRail.allowanceLeft
 chat.chatCapacityRail.backAt
 chat.chatCapacityRail.resets
-chat.chatCapacityRail.rateLimited
-chat.chatCapacityRail.lastReadAge
 chat.chatCapacity.noPublishedLimits
 chat.chatCapacity.noReadingYet
 chat.usageStatus.fiveHourSession
@@ -720,17 +675,8 @@ chat.pickerAccounts.apiKey
 chat.pickerAccounts.billedPerToken
 
 # Words kept and not sent: the composer's Draft, and the board's drafts.
-chat.drafts.keep
-chat.drafts.kept
-chat.drafts.discarded
 agents.activeGroups.drafts
 common.matchLine.draft
-
-# Pinned sandbox shortcuts on Android.
-shell.mobileMenu.pinSandbox
-shell.mobileMenu.shortcutName
-shell.mobileMenu.pinFailed
-shell.mobileMenu.sandboxUnavailable
 
 # The plain words a hands-off sandbox says in place of git's (state/Vocabulary.kt, the web's `maker` column); the few it
 # shares with other surfaces stand with those, above.
@@ -757,3 +703,48 @@ chat.composerIntent.plain.placeholderEdit
 chat.composerIntent.plain.hintSteer
 chat.composerMore.plain.mode
 chat.composerMore.plain.modeNote
+
+# ONLY THE APP SAYS THESE: a word of its own, for something the web has no view of. Every word above is said by a web
+# view too, and the i18n-keys check says so when one stops: the app then follows what the web says instead.
+shell.mobileRail.showTabs
+shell.appDownloads.downloaded
+chat.askDock.unfold
+chat.messageMenu.tapAgainDrops
+workspace.results.share
+chat.messageReport.action
+chat.messageReport.title
+chat.messageReport.sends
+chat.messageReport.offensive
+chat.messageReport.sexual
+chat.messageReport.dangerous
+chat.messageReport.other
+chat.messageReport.sent
+chat.messageReport.failed
+chat.chatAttachmentStrip.photos
+chat.composerVoice.dictate
+chat.transcriptView.newBelow
+agents.agentsView.waitingInSandbox
+agents.agentsView.waitingInSandboxes
+workspace.backup.notBackedUp
+shell.phoneNotifications.reply
+shell.phoneNotifications.readPlan
+shell.phoneNotifications.answeredWith
+shell.phoneNotifications.sentWith
+shell.phoneNotifications.readyToLand
+shell.phoneNotifications.waitingChannel
+shell.phoneNotifications.waitingChannelHint
+shell.phoneNotifications.newsChannel
+shell.phoneNotifications.newsChannelHint
+chat.chatAttachmentStrip.sharedFrom
+shell.mobileMenu.agentOnPhone
+phoneRules.signedIn.title
+phoneRules.signedIn.note
+chat.chatCapacityRail.rateLimited
+chat.chatCapacityRail.lastReadAge
+chat.drafts.keep
+chat.drafts.kept
+chat.drafts.discarded
+shell.mobileMenu.pinSandbox
+shell.mobileMenu.shortcutName
+shell.mobileMenu.pinFailed
+shell.mobileMenu.sandboxUnavailable

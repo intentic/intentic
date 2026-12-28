@@ -56,6 +56,11 @@
     <color name="button_boring_content">#FFEFE3CD</color>
     <color name="button_boring_line">#8C060402</color>
     <color name="button_boring_lip">#14FFF6E4</color>
+    <color name="button_warning">#FF423A30</color>
+    <color name="button_warning_sheen">#0FFFF6E4</color>
+    <color name="button_warning_content">#FFD0B380</color>
+    <color name="button_warning_line">#8C060402</color>
+    <color name="button_warning_lip">#14FFF6E4</color>
     <color name="land">#FFA4B89E</color>
     <color name="land_sheen">#2EFFFCF4</color>
     <color name="land_shade">#0D000000</color>

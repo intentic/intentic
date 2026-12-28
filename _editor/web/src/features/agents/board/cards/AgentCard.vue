@@ -177,10 +177,8 @@ const resendable = computed(
 // the park it leads with ("Answer", "Review plan"). What was asked is the chat's to say, one press away: quoted here it cost
 // each waiting card a line, on the tightest surface there is. A card that asks nothing draws no press: "Open chat" and "View
 // error" only named where a click on the card goes, as links beside the other cards' buttons. Nor does one that takes the
-// answer itself (`answeredHere`), or whose seat Send again holds. Desktop only: a phone's corner says it, and a tap opens it.
-const ask = computed(() =>
-    mobile.value || lane.value !== `attention` || resendable.value || answeredHere.value ? undefined : parkVerb(props.agent),
-);
+// answer itself (`answeredHere`), or whose seat Send again holds. The same on a phone, here and in the phone app (CardAsk.kt).
+const ask = computed(() => (lane.value !== `attention` || resendable.value || answeredHere.value ? undefined : parkVerb(props.agent)));
 
 // Asks laneDrop the same question the drag already answers, so a second reading can't disagree with it on the same
 // card.
@@ -490,7 +488,7 @@ const pad = computed(() => {
     }
     return SLIM_PAD[fit.value];
 });
-// The settled card's way forward stays on a compact card, since it is the press the card is there to ask for: answer the
+// The settled card's way forward stays on a compact card, since it is the press the card is there to ask for: its ask, the
 // permission, land, resolve, retry the land, send again. Everything else it offers is in its menu.
 const retryable = computed(() => canShip.value && props.agent.archivedAt === undefined && retryLand(props.agent));
 // The compact card's clock, on a line of its own whatever it reads.
@@ -830,7 +828,9 @@ const grab = (event: PointerEvent): void => {
                 <CardStamps :stamps="stamps" :quiet="receipt" bare class="text-base" />
                 <span class="ml-auto flex min-w-0 items-center gap-1.5 empty:hidden">
                     <CardTouchPresses v-if="!hoverBar && menuFolds" :actions="[]" menu :title="displayTitle" @menu="openMenu" />
-                    <CardStanding :chip="chip" />
+                    <CardStanding v-if="!pressSays" :chip="chip" />
+                    <!-- In the standing's own seat, so what a card asks costs it no line. -->
+                    <CardAsk v-if="ask !== undefined" :verb="ask" @open="reviewCard" />
                 </span>
             </div>
             <CardFailure v-if="failure !== undefined" :failure="failure" />

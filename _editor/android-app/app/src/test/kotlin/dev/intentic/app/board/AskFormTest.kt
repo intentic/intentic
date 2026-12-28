@@ -72,11 +72,22 @@ class AskFormTest {
     fun aCardThatDoesNotItselfWaitCarriesNoAnswer() {
         assertNull(askForm(waiting(null, Standing.Error), fits = always))
         assertNull(askForm(waiting(null, null), fits = always))
-        // What its last turn asked as it closed keeps it in Attention, and is answered in its chat.
-        assertNull(askForm(waiting(null, Standing.LeftOpen), fits = always))
         // Its rider calls the reader through it: the rider's own row answers.
         assertNull(askForm(waiting(null, Standing.Permission).copy(familyCalls = 1u), fits = always))
         assertNull(askForm(waiting(question(true, option("A")), Standing.Question).copy(archived = true), fits = always))
+    }
+
+    @Test
+    fun aCardWhoseTurnIsOverStillHasThePressTheWebsCardHas() {
+        // What its last turn asked as it closed is answered in its chat; a refused land is read in the changes.
+        val closed = waiting(null, Standing.LeftOpen).copy(asked = "Retire deleted users after 30 days?")
+        assertEquals(AskForm.Other("Retire deleted users after 30 days?"), askForm(closed, fits = always))
+        assertEquals(AskForm.Report, askForm(waiting(null, Standing.LandConflict), fits = always))
+        assertEquals(AskForm.Report, askForm(waiting(null, Standing.Edits), fits = always))
+        // None of them is in the sheet's queue, which reads the asks of a turn that waits.
+        assertFalse(waits(closed))
+        assertNull(askForm(closed.copy(archived = true), fits = always))
+        assertNull(askForm(closed.copy(familyCalls = 1u), fits = always))
     }
 
     @Test
@@ -146,9 +157,11 @@ class AskFormTest {
         val asking = waiting(question(true, option("A")))
         assertFalse(shown(asking, askForm(asking, fits = always)))
         assertFalse(shown(asking, AskForm.Sheet("Which checkout?")))
-        // No words yet: the chip is all that says what it waits for. An offer's words do not name themselves one.
-        assertTrue(shown(asking, AskForm.Sheet(null)))
-        assertTrue(shown(waiting(null, Standing.SetupNeeded), AskForm.Other("Use the Stripe test account")))
+        // The press names what it waits for: Answer, Set up. What blocked a land does not say it clashed, and a hand-off has none.
+        assertFalse(shown(asking, AskForm.Sheet(null)))
+        assertFalse(shown(waiting(null, Standing.SetupNeeded), AskForm.Other("Use the Stripe test account")))
+        assertTrue(shown(waiting(null, Standing.LandConflict), AskForm.Report))
+        assertTrue(shown(waiting(null, Standing.WaitingOn), AskForm.Other(null)))
         // Pressed here: over, before the core says so. What its family asks still stands.
         assertFalse(shown(asking, settled = true))
         assertTrue(shown(asking.copy(familyCalls = 1u), settled = true))

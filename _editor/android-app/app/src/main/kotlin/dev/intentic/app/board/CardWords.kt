@@ -2,7 +2,6 @@ package dev.intentic.app.board
 
 import android.content.Context
 import android.icu.text.ListFormatter
-import androidx.annotation.ColorRes
 import androidx.annotation.StringRes
 import dev.intentic.app.R
 import dev.intentic.app.core.BoardCard
@@ -12,9 +11,10 @@ import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.OutcomeLandRefusedInner
 import dev.intentic.app.core.Standing
 import dev.intentic.app.state.Vocabulary
+import dev.intentic.app.ui.Tag
 
-/** A card's corner pill: its word, and the ink and wash it wears (`agentStatus-chips.ts` tones). */
-data class Chip(val text: String, @ColorRes val ink: Int, @ColorRes val wash: Int, val family: Boolean)
+/** A card's corner: its word, how its [tag] says it, and whether the ask is of the agents it started ([family]). */
+data class Chip(val text: String, val tag: Tag, val family: Boolean)
 
 /** A card's failure line: what it says, and whether its glyph is a fault (danger) or a decision to make (warning). */
 data class FailureLine(val text: String, val danger: Boolean)
@@ -35,28 +35,22 @@ object CardWords {
                 card.familyCalls.toInt(),
                 card.familyCalls.toInt(),
             )
-            else -> word(context, standing, card.failureKind, words)
+            else -> context.getString(word(standing, card.failureKind, words))
         }
-        val family = card.familyCalls > 0u
-        return when (standing) {
-            // A spent allowance and a booked send are facts, not faults: the corner's quiet ink.
-            Standing.Limit, Standing.Scheduled -> Chip(word, R.color.muted, R.color.overlay, family)
-            Standing.New, Standing.Updated -> Chip(word, R.color.link, R.color.primary_tint, family)
-            else -> Chip(word, R.color.warning, R.color.warning_tint, family)
-        }
+        return Chip(word, lookOf(standing).tag, family = card.familyCalls > 0u)
     }
 
     /**
      * Whether the chip is worth drawing on the card itself: not where the card says the same under it, in the ask it
-     * carries ([form]) or the sentence it failed on, nor once the reader has [settled] it here. TalkBack hears it always.
+     * carries ([form]), whose press may name it (the web's `verbNamesReason`), or the sentence it failed on, nor once the
+     * reader has [settled] it here. TalkBack hears it always.
      */
     fun chipShown(card: BoardCard, form: AskForm?, settled: Boolean): Boolean {
         if (card.familyCalls > 0u) return true
         if (settled) return false
         return when (form) {
             is AskForm.Choices, is AskForm.Plan, is AskForm.Permission -> false
-            is AskForm.Sheet -> form.text.isNullOrBlank()
-            is AskForm.Other -> true
+            is AskForm.Sheet, is AskForm.Other, AskForm.Report -> card.standing?.let(::lookOf)?.press?.says != true
             null -> card.standing !in FAILED || card.failure.isNullOrBlank()
         }
     }
@@ -64,73 +58,13 @@ object CardWords {
     // Endings whose sentence says the word again; a land's needs its chip, which its line goes on from ([failure]).
     private val FAILED = setOf(Standing.Error, Standing.Failure, Standing.Held, Standing.Limit)
 
-    private fun word(context: Context, standing: Standing, kind: FailureKind?, words: Vocabulary): String =
-        context.getString(
-            when (standing) {
-                Standing.Limit -> R.string.agents_agent_status_limit
-                Standing.Held -> R.string.agents_agent_status_held
-                Standing.ApprovalNeeded -> R.string.agents_agent_status_approval_needed
-                Standing.SetupNeeded -> R.string.agents_agent_status_setup_needed
-                Standing.NeedsYou, Standing.LeftOpen -> R.string.agents_agent_status_needs_you
-                Standing.ReleaseNeeded -> R.string.agents_agent_status_release_needed
-                Standing.Question -> R.string.agents_agent_status_question
-                Standing.Permission -> R.string.agents_agent_status_permission
-                Standing.LandConflict -> R.string.agents_agent_status_land_conflict
-                Standing.Edits -> R.string.agents_agent_status_edits
-                Standing.CouldntLand -> words.couldntLand
-                Standing.NeedsInput -> R.string.agents_agent_status_needs_input
-                Standing.Failure -> kind?.let(::kindWord) ?: R.string.agents_agent_status_error
-                Standing.Error -> R.string.agents_agent_status_error
-                Standing.Interrupted -> R.string.agents_agent_status_interrupted
-                Standing.Stopping -> R.string.agents_agent_status_stopping2
-                Standing.Stopped -> R.string.agents_agent_status_stopped
-                Standing.WaitingOn -> R.string.agents_agent_status_waiting_on
-                Standing.Scheduled -> R.string.chat_chat_held_scheduled
-                Standing.New -> R.string.agents_words_new
-                Standing.Updated -> R.string.agents_agent_status_updated
-            },
-        )
-
-    // `agentStatus-failure.ts` failureWord.
+    // The table's word ([lookOf]); the two it leaves to more than the reason are a failure's, by its kind, and a broken
+    // land's, by the sandbox's words.
     @StringRes
-    private fun kindWord(kind: FailureKind): Int =
-        when (kind) {
-            FailureKind.Access -> R.string.agents_agent_status_no_access
-            FailureKind.SignedOut -> R.string.agents_agent_status_signed_out
-            FailureKind.Key -> R.string.agents_agent_status_key_refused
-            FailureKind.Outage -> R.string.agents_agent_status_provider_down
-            FailureKind.Model -> R.string.agents_agent_status_model_unavailable
-            FailureKind.Settings -> R.string.agents_agent_status_settings_refused
-            FailureKind.ContextFull -> R.string.agents_agent_status_context_full
-            FailureKind.Update -> R.string.agents_agent_status_update_needed
-            FailureKind.Flagged -> R.string.agents_agent_status_flagged
-            FailureKind.Limit -> R.string.agents_agent_status_usage_limit
-            FailureKind.Privacy -> R.string.agents_agent_status_privacy_hold
-            FailureKind.Held -> R.string.agents_agent_status_held
-            FailureKind.CutShort -> R.string.agents_agent_status_cut_short
-            FailureKind.Command -> R.string.agents_agent_status_unknown_command
-            FailureKind.Advisory -> R.string.agents_agent_status_warned
-        }
-
-    // The chat's line for each kind (`failureView.ts` KIND_LINES); an advisory has none and says its own words.
-    @StringRes
-    private fun kindLine(kind: FailureKind): Int? =
-        when (kind) {
-            FailureKind.Access -> R.string.chat_failure_access
-            FailureKind.SignedOut -> R.string.chat_failure_signed_out
-            FailureKind.Key -> R.string.chat_failure_key
-            FailureKind.Outage -> R.string.chat_failure_outage
-            FailureKind.Model -> R.string.chat_failure_model
-            FailureKind.Settings -> R.string.chat_failure_settings
-            FailureKind.ContextFull -> R.string.chat_failure_context_full
-            FailureKind.Update -> R.string.chat_failure_update
-            FailureKind.Flagged -> R.string.chat_failure_flagged
-            FailureKind.Limit -> R.string.chat_failure_limit
-            FailureKind.Privacy -> R.string.chat_failure_privacy
-            FailureKind.Held -> R.string.chat_failure_held
-            FailureKind.CutShort -> R.string.chat_failure_cut_short
-            FailureKind.Command -> R.string.chat_failure_command
-            FailureKind.Advisory -> null
+    private fun word(standing: Standing, kind: FailureKind?, words: Vocabulary): Int =
+        lookOf(standing).word ?: when (standing) {
+            Standing.CouldntLand -> words.couldntLand
+            else -> kind?.let(::lookOf)?.word ?: R.string.agents_agent_status_error
         }
 
     // `agentStatus-attention.ts` landWords; the sandbox's own sentence is said as it came.
@@ -158,7 +92,7 @@ object CardWords {
         }
         val said = card.failure?.takeIf { it.isNotBlank() } ?: return null
         val kind = card.failureKind
-        val line = if (card.failureOwn || kind == null) said else kindLine(kind)?.let(context::getString)?.removeSuffix(".") ?: said
+        val line = if (card.failureOwn || kind == null) said else lookOf(kind).line?.let(context::getString)?.removeSuffix(".") ?: said
         return FailureLine(line, danger = kind == null || kind == FailureKind.CutShort)
     }
 

@@ -395,6 +395,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
     // the near edge where a transcript is open beside the card.
     private fun foot(vararg views: View) {
         val near = callbacks.openChat?.let { open ->
+            // allow(app-buttons): the way out of the sheet, not an answer
             ui.button(context.getString(R.string.agents_agent_status_open_chat), Ui.Tier.QUIET) { open() }.apply { translationX = -ui.px(8f) }
         } ?: callbacks.showInChat?.let { show ->
             ui.button(context.getString(R.string.chat_ask_dock_show_in_chat), Ui.Tier.QUIET) { show(ask) }.apply { setPadding(0, 0, ui.dp(8), 0) }

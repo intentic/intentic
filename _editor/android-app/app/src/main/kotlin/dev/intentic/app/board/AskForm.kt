@@ -20,17 +20,23 @@ sealed interface AskForm {
     /** A question whose choices fit on the card: each a button, the recommended one ([accent]) the accent, then Other…. */
     data class Choices(val request: String, val question: String, val options: List<CardOption>, val accent: Int?) : AskForm
 
-    /** A question that does not fit, or an ask the board has not read yet: its words, if known, and Answer (the sheet). */
+    /** A question that does not fit, or an ask the board has not read yet: its words, if known, and its press (the sheet). */
     data class Sheet(val text: String?) : AskForm
 
     /** A plan: its first steps, Review plan (the sheet) and Approve. */
     data class Plan(val request: String, val steps: List<String>) : AskForm
 
-    /** A permission: what it would do and its command, Deny and Allow once. */
+    /** A permission: what it would do and its command, Skip and Allow once. */
     data class Permission(val request: String, val title: String, val program: String?) : AskForm
 
-    /** A hand-off, an offer or a page: its words, when read, and Answer, which opens the conversation at its deck. */
+    /**
+     * A hand-off, an offer, a page, or what the last turn asked as it closed: its words, when known, and its press, which
+     * opens the conversation at its deck.
+     */
     data class Other(val words: String?) : AskForm
+
+    /** A land that was refused: its press opens the changes, where the report says what stands in the way. */
+    data object Report : AskForm
 }
 
 /** Standings that wait on the reader for a plan, a question or a permission: the sheet answers them. */
@@ -38,6 +44,9 @@ private val SHEET_STANDINGS = setOf(Standing.Question, Standing.Permission, Stan
 
 /** Standings that wait on the reader for anything else: a hand-off, an offer, a page. The conversation answers them. */
 private val OTHER_STANDINGS = setOf(Standing.SetupNeeded, Standing.NeedsYou, Standing.ReleaseNeeded, Standing.WaitingOn)
+
+/** Standings of a land that was refused, by a clash or by the reader's own edits. */
+private val REFUSED_LANDS = setOf(Standing.LandConflict, Standing.Edits)
 
 /**
  * Whether [card] itself waits on the reader (its family's calls are its riders' own). [answered] is the request the
@@ -52,11 +61,12 @@ fun waits(card: BoardCard, answered: String? = null): Boolean {
 }
 
 /**
- * The form [card]'s answer takes on the board, or null where it waits on nothing ([waits]). [words] is what a read of
- * its asks said (an ask the compact one does not cover); [fits] says whether a question's choices sit on one row.
+ * The form [card]'s answer takes on the board, or null where it asks for nothing: it waits on the reader ([waits]), its
+ * last turn closed on a question, or its land was refused. [words] is what a read of its asks said (an ask the compact one
+ * does not cover); [fits] says whether a question's choices sit on one row.
  */
 fun askForm(card: BoardCard, answered: String? = null, words: String? = null, fits: (BoardAsk) -> Boolean): AskForm? {
-    if (!waits(card, answered)) return null
+    if (!waits(card, answered)) return if (card.archived || answered != null || card.familyCalls > 0u) null else afterwards(card)
     val ask = card.ask ?: return if (card.standing in OTHER_STANDINGS) AskForm.Other(words) else AskForm.Sheet(words)
     return when (ask.kind) {
         CardRowKind.Question ->
@@ -69,6 +79,13 @@ fun askForm(card: BoardCard, answered: String? = null, words: String? = null, fi
         CardRowKind.Permission -> AskForm.Permission(ask.requestId, ask.title, ask.program)
         else -> AskForm.Other(ask.title)
     }
+}
+
+// What a card asks for with no turn of its own waiting mid-way: nothing a read of its asks would find.
+private fun afterwards(card: BoardCard): AskForm? = when (card.standing) {
+    Standing.LeftOpen -> AskForm.Other(card.asked)
+    in REFUSED_LANDS -> AskForm.Report
+    else -> null
 }
 
 /** The choice the accent goes to: the first the card recommends; none when it recommends none, as no step is the one. */
@@ -119,8 +136,8 @@ class AnswerHold(private val window: Long) {
 }
 
 /**
- * The answer a card's own press sends: a choice picked, a plan approved, a permission allowed once or denied. Deny is the
- * web's Skip ([AskCardView.SKIP_FEEDBACK]): it refuses that one call and the turn goes on, as the notification's Deny
+ * The answer a card's own press sends: a choice picked, a plan approved, a permission allowed once or skipped. Skip is
+ * the web's ([AskCardView.SKIP_FEEDBACK]): it refuses that one call and the turn goes on, as the notification's Deny
  * does; ending the turn is the conversation's Stop.
  */
 object Answers {

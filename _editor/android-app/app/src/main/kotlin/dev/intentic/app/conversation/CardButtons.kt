@@ -43,16 +43,12 @@ class CardButtons(private val ui: Ui, private val actions: CardActions) {
         if (page || card?.kind == CardRowKind.PageAsk) {
             into.addView(
                 if (pageId != null) row(ui.button(context.getString(R.string.ui_action_open), Ui.Tier.ACCENT) { actions.openPage(pageId) })
-                else row(ui.button(context.getString(R.string.auth_desktop_auth_open_in_browser), Ui.Tier.BORING) { actions.openOnWeb() }),
+                else row(ui.button(context.getString(R.string.auth_desktop_auth_open_in_browser), Ui.Tier.ACCENT) { actions.openOnWeb() }),
             )
             return
         }
         if (card == null || !card.pending) return
-        val answer = ui.button(context.getString(R.string.ui_action_answer), Ui.Tier.BORING) { actions.showAsk(card.requestId) }.apply {
-            // At its label's size: the drawable's own 24dp stood over the words.
-            setCompoundDrawablesRelative(ui.icon(R.drawable.ic_answer_down, R.color.button_boring_content).apply { setBounds(0, 0, ui.dp(14), ui.dp(14)) }, null, null, null)
-            compoundDrawablePadding = ui.dp(6)
-        }
+        val answer = ui.button(context.getString(R.string.ui_action_answer), Ui.Tier.QUIET, glyph = R.drawable.ic_answer_down) { actions.showAsk(card.requestId) }
         into.addView(ui.row(answer).apply {
             gravity = android.view.Gravity.END
             setPadding(0, ui.dp(8), 0, 0)

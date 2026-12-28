@@ -13,7 +13,8 @@ Phone access for agents comes from the library in [_devices/android](../../_devi
 - Keep `android_status` on `draft` until the app is first published. Play refuses anything else.
 - A new foreground service type needs its declaration in Play Console before release.
 - The session secret is wrapped by the Keystore and never backed up, so a restored phone opens signed out.
-- Colours, strings, glyphs, icons and Sunset's pictures are generated from the web. Never edit the outputs.
+- Colours, strings, glyphs, icons, a board card's words and presses, and Sunset's pictures are generated from the web. Never edit the outputs.
+- A button that says one of the web's words wears the web's tier, and a word the web drops leaves the app. The `app-buttons`, `app-words` and `app-copies` checks in `_tools/checks` find what differs.
 - Sunset, the default look, has its own colours in `values-mcc998-night`. The other dark looks share `values-night`.
 
 ## Commands
@@ -25,7 +26,7 @@ node _editor/android-app/scripts/screens.mjs board 'conversation --es state runn
 node _editor/android-app/scripts/screens.mjs board --then 'tap New agent' --then 'type Fix the login' --looks light,dark
 bash _editor/android-app/scripts/gradle.sh :app:testPlayDebugUnitTest :app:testDirectDebugUnitTest
 bash _editor/android-app/scripts/gradle.sh :app:assemblePlayRelease :app:assembleDirectRelease
-node _editor/android-app/scripts/theme.mjs      # also strings, glyphs, icons and conversation-ids.mjs; --check fails when stale
+node _editor/android-app/scripts/theme.mjs      # also strings, glyphs, icons, standings and conversation-ids.mjs; --check fails when stale
 pnpm --filter @intentic/web wallpaper:art dusk      # Sunset's pictures
 node --test '_editor/android-app/scripts/**/*.test.mjs'
 adb shell am start -n dev.intentic.app.debug/dev.intentic.app.PreviewBoard   # debug build: the board from a fixture

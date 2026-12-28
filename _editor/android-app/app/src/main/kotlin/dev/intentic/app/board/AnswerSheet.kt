@@ -260,6 +260,7 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
     private fun page(item: SheetItem): ScrollView {
         val content: View = item.ask?.let { ask -> AskCardView(ui, ask, callbacks(item)) } ?: ui.column(
             ui.text(item.card.ask?.title ?: titleOf(item.card), Ui.Type.QUESTION).apply { ViewCompat.setAccessibilityHeading(this, true) },
+            // allow(app-buttons): the way out of the sheet, not a step it offers
             ui.row(ui.button(context.getString(R.string.agents_agent_status_open_chat), Ui.Tier.QUIET) { openChat(item.card) }.apply {
                 translationX = -ui.px(8f)
             }),

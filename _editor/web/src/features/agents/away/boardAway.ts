@@ -10,6 +10,6 @@ import { t } from "@intentic/ui/i18n";
 export const awayTip = ({ carryOn, afterMinutes, leftAt }: WhenAway): Tip => {
     const wait = { label: t(`agents.boardAway.carryOn`), value: carryOn ? t(`agents.boardAway.after`, { minutes: afterMinutes }) : t(`agents.boardAway.off`) };
     return leftAt === undefined
-        ? { title: t(`agents.boardAway.leave`), rows: [wait], note: t(`agents.boardAway.tipNote`) }
+        ? { title: t(`agents.boardAway.leave`), rows: [wait], note: t(`agents.boardAway.keepGoing`) }
         : { title: t(`agents.boardAway.left`), rows: [{ label: t(`agents.boardAway.since`), value: formatClock(leftAt) }, wait] };
 };

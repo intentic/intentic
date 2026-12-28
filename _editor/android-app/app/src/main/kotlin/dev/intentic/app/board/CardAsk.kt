@@ -17,9 +17,9 @@ import dev.intentic.app.ui.Ui
 /**
  * A waiting card's fastest answer, under its head (the approved mock's `.ask`, `.plan` and `.acts`): a question's
  * choices as buttons (the recommended one the accent) and Other…; a plan's first steps with Review plan and Approve; a
- * permission's words and command with Deny and Allow once; or the ask's words and Answer. Made once per card view, the
- * first time it shows a waiting card, and bound from the [AskForm] the board worked out: a bind sets words and
- * visibilities and measures nothing.
+ * permission's words and command with Skip and Allow once; or the ask's words and one press, in the web's verb and its
+ * amber ([lookOf], `CardAsk.vue`). Made once per card view, the first time it shows a waiting card, and bound from the
+ * [AskForm] the board worked out: a bind sets words and visibilities and measures nothing.
  */
 @SuppressLint("ViewConstructor")
 class CardAsk(private val ui: Ui, private val acts: CardActs) : LinearLayout(ui.context) {
@@ -43,14 +43,14 @@ class CardAsk(private val ui: Ui, private val acts: CardActs) : LinearLayout(ui.
     }
     private val options = List(OPTIONS) { Choice() }
     private val other = quiet("${context.getString(R.string.chat_chat_question_card_other)}…")
-    private val answer = ui.button(context.getString(R.string.ui_action_answer), Ui.Tier.BORING) {}
+    private val one = ui.button("", Ui.Tier.ACCENT, warns = true) {}
     private val review = quiet(context.getString(R.string.agents_agent_status_review_plan))
-    private val approve = ui.button(context.getString(R.string.ui_action_approve), Ui.Tier.ACCENT) {}
-    private val deny = ui.button(context.getString(R.string.processes_action_deny), Ui.Tier.BORING) {}
-    private val allow = ui.button(context.getString(R.string.chat_chat_message_view_allow_once), Ui.Tier.ACCENT) {}
+    private val approve = ui.button(context.getString(R.string.ui_action_approve), Ui.Tier.ACCENT, glyph = R.drawable.ic_check) {}
+    private val skip = ui.button(context.getString(R.string.agents_agent_card_skip), Ui.Tier.QUIET) {}
+    private val allow = ui.button(context.getString(R.string.chat_chat_message_view_allow_once), Ui.Tier.ACCENT, glyph = R.drawable.ic_check) {}
     private val presses = ui.row().apply {
         for (choice in options) addView(choice.view)
-        for (view in listOf(other, answer, review, deny, approve, allow)) addView(view)
+        for (view in listOf(other, one, review, skip, approve, allow)) addView(view)
         for (index in 0 until childCount) {
             getChildAt(index).layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
         }
@@ -76,7 +76,7 @@ class CardAsk(private val ui: Ui, private val acts: CardActs) : LinearLayout(ui.
     private fun quiet(label: String): TextView = ui.button(label, Ui.Tier.QUIET) {}
 
     fun bind(card: BoardCard, form: AskForm) {
-        for (view in listOf(other, answer, review, deny, approve, allow)) view.visibility = GONE
+        for (view in listOf(other, one, review, skip, approve, allow)) view.visibility = GONE
         options.forEach { it.view.visibility = GONE }
         steps.visibility = GONE
         program.visibility = GONE
@@ -96,12 +96,13 @@ class CardAsk(private val ui: Ui, private val acts: CardActs) : LinearLayout(ui.
             }
             is AskForm.Sheet -> {
                 say(form.text)
-                show(answer) { acts.sheet(card) }
+                press(card) { acts.sheet(card) }
             }
             is AskForm.Other -> {
-                say(form.words)
-                show(answer) { acts.open(card) }
+                say(form.words?.replace("`", ""))
+                press(card) { acts.open(card) }
             }
+            is AskForm.Report -> press(card) { acts.review(card) }
             is AskForm.Plan -> {
                 steps.text = numbered(form.steps)
                 steps.visibility = if (form.steps.isEmpty()) GONE else VISIBLE
@@ -118,7 +119,7 @@ class CardAsk(private val ui: Ui, private val acts: CardActs) : LinearLayout(ui.
                 }
                 spoken = listOfNotNull(form.title.takeIf(String::isNotBlank), form.program).joinToString(", ")
                 presses.gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                show(deny) { acts.answer(card, form.request, Answers.permission(form.request, allow = false), R.string.chat_card_status_denied) }
+                show(skip) { acts.answer(card, form.request, Answers.permission(form.request, allow = false), R.string.chat_card_status_denied) }
                 show(allow) { acts.answer(card, form.request, Answers.permission(form.request, allow = true), R.string.chat_card_status_allowed) }
             }
         }
@@ -130,6 +131,15 @@ class CardAsk(private val ui: Ui, private val acts: CardActs) : LinearLayout(ui.
             (view.layoutParams as LayoutParams).marginStart = if (first) 0 else ui.dp(8)
             first = false
         }
+    }
+
+    // The one press of a card that is not answered in place: the verb the web's card has for what holds it. A hand-off to a
+    // browser or a terminal has none there: the card itself is the way in.
+    private fun press(card: BoardCard, onClick: () -> Unit) {
+        presses.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        val verb = card.standing?.let(::lookOf)?.press?.verb ?: if (card.ask == null) return else R.string.ui_action_answer
+        one.setText(verb)
+        show(one, onClick)
     }
 
     private fun say(text: String?) {

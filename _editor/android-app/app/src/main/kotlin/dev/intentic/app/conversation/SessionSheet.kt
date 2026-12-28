@@ -79,21 +79,15 @@ class SessionSheet(
             sheet.row(R.drawable.ic_session_code, activity.getString(R.string.agents_agents_view_copy_session_name), name, mono = true, onClick = press { copy(name) })
         }
         if (drives && facts.archived) {
-            sheet.row(R.drawable.ic_msg_rewind, activity.getString(R.string.ui_action_restore), activity.getString(R.string.agents_agent_session_menu_puts_back_on_board),
+            sheet.row(R.drawable.ic_msg_rewind, activity.getString(R.string.ui_action_restore),
                 tint = R.color.link, ink = R.color.link, onClick = press { send(Request.Restore(RequestRestoreInner(listOf(agent)))) })
         } else if (drives) {
-            sheet.row(R.drawable.ic_session_archive, activity.getString(R.string.agents_agent_session_menu_archive),
-                when {
-                    live -> activity.getString(R.string.agents_words_wait_agent_turn_to)
-                    // The web says nothing under it; what is kept is git's to name, for those it means something to.
-                    words.plain -> null
-                    else -> activity.getString(R.string.agents_agent_session_menu_branch_diff_conversation_kept)
-                },
+            sheet.row(R.drawable.ic_session_archive, activity.getString(R.string.agents_agents_view_archive),
                 enabled = !live, onClick = press { send(Request.Archive(RequestArchiveInner(listOf(agent)))) })
         }
         if (ships) {
             sheet.row(R.drawable.ic_session_discard, activity.getString(R.string.ui_action_discard),
-                activity.getString(if (live) R.string.agents_words_wait_agent_turn_to else R.string.agents_agent_session_menu_drops_agents_branch_worktree),
+                activity.getString(R.string.agents_agent_session_menu_drops_agents_branch_worktree),
                 tint = R.color.danger, ink = R.color.danger, enabled = !live, onClick = press { confirmDiscard(facts.diffFiles?.toInt() ?: 0) })
         }
         sheet.show()
@@ -107,12 +101,7 @@ class SessionSheet(
             sheet.row(
                 R.drawable.ic_check,
                 activity.getString(if (again) R.string.agents_agent_session_menu_try_land_again else words.land),
-                when {
-                    facts.writing -> activity.getString(R.string.agents_agent_session_menu_agent_still_writing_youll)
-                    again -> activity.getString(R.string.agents_agent_session_menu_lands_if_conflicts_gone)
-                    live -> activity.getString(R.string.agents_agent_session_menu_applies_what_agent_written)
-                    else -> activity.getString(R.string.agents_agent_session_menu_applies_change_s_to, pending.toString())
-                },
+                if (again) activity.getString(R.string.agents_agent_session_menu_lands_if_conflicts_gone) else null,
                 tint = R.color.success,
                 onClick = press { if (facts.writing) confirmLand() else land() },
             )
@@ -145,7 +134,7 @@ class SessionSheet(
             }
         }
         if (drives) {
-            sheet.toggle(R.drawable.glyph_play, activity.getString(R.string.agents_agent_session_menu_proceed_without_asking), activity.getString(R.string.agents_agent_session_menu_proceed_hint),
+            sheet.toggle(R.drawable.glyph_play, activity.getString(R.string.agents_agent_session_menu_proceed_without_asking), null,
                 on = facts.proceed ?: defaults?.proceedsByDefault ?: false) { on, back ->
                 set(Request.SetProceed(RequestSetProceedInner(agent, own(on, defaults?.proceedsByDefault))), back)
             }
@@ -165,7 +154,7 @@ class SessionSheet(
             }
         }
         facts.notify?.let { level ->
-            sheet.value(R.drawable.ic_session_bell, activity.getString(R.string.agents_agent_session_menu_notify_label), activity.getString(NOTIFY.first { it.first == level }.second.first),
+            sheet.value(R.drawable.ic_session_bell, activity.getString(R.string.agents_agent_session_menu_notify_label), activity.getString(NOTIFY.getValue(level)),
                 onClick = press { pickNotify(level, facts.notifyDefault) })
         }
     }
@@ -174,7 +163,7 @@ class SessionSheet(
     private fun pickNotify(level: NotifyLevel, default: NotifyLevel) {
         val sheet = Sheet(activity, activity.getString(R.string.agents_agent_session_menu_notify_label))
         for ((each, words) in NOTIFY) {
-            sheet.row(null, activity.getString(words.first), activity.getString(words.second), checked = level == each) {
+            sheet.row(null, activity.getString(words), checked = level == each) {
                 sheet.dismiss()
                 if (each != level) send(Request.Notify(RequestNotifyInner(agent, each.takeIf { it != default })))
             }
@@ -305,10 +294,10 @@ class SessionSheet(
     private companion object {
         val STANDING = listOf("👍", "👎")
         val PICKS = listOf("🎉", "❤️", "🚀", "👀", "😄", "🙏", "✅", "🔥")
-        val NOTIFY = listOf(
-            NotifyLevel.All to (R.string.agents_agent_session_menu_notify_all to R.string.agents_agent_session_menu_notify_all_hint),
-            NotifyLevel.Asks to (R.string.agents_agent_session_menu_notify_asks to R.string.agents_agent_session_menu_notify_asks_hint),
-            NotifyLevel.Nothing to (R.string.agents_agent_session_menu_notify_none to R.string.agents_agent_session_menu_notify_none_hint),
+        val NOTIFY = mapOf(
+            NotifyLevel.All to R.string.agents_agent_session_menu_notify_all,
+            NotifyLevel.Asks to R.string.agents_agent_session_menu_notify_asks,
+            NotifyLevel.Nothing to R.string.agents_agent_session_menu_notify_none,
         )
     }
 }

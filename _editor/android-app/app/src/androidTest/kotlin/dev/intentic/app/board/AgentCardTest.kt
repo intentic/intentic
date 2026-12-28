@@ -43,6 +43,8 @@ class AgentCardTest {
 
         override fun sheet(card: BoardCard, ownWords: Boolean) = Unit
 
+        override fun review(card: BoardCard) = Unit
+
         override fun carryOn(card: BoardCard) = Unit
 
         override fun sendBooked(card: BoardCard) = Unit

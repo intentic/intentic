@@ -1,4 +1,4 @@
-import type { IconName, StatusVariant, Tip } from "@intentic/ui";
+import type { IconName, Tip } from "@intentic/ui";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { formatWhen } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
@@ -8,6 +8,7 @@ import { endedOffline, endedWord, failureKind, failureTone, failureWord } from "
 import { failureView } from "./failureView";
 import { agentDisplayTitle } from "./agentStatus-meta";
 import { type AgentStanding, limited, memoryHeld } from "./agentStatus-standing";
+import { LIMIT_TAG, REASON_TAG, SCHEDULED_TAG, STANDINGS, type StandingTag, UNREAD_TAG } from "./standings";
 
 // "New" (never opened) vs. "Updated" (opened, then worked on since); the marker lives on the daemon entry so
 // opening it anywhere clears it everywhere. `seenAt` is returned raw for the caller to format; this module owns no
@@ -16,33 +17,21 @@ export const unreadBadge = (agent: { unread: boolean; seenAt?: number }): { labe
     !agent.unread
         ? undefined
         : agent.seenAt === undefined
-          ? { label: t(`agents.words.new`) }
-          : { label: t(`agents.agentStatus.updated`), seenAt: agent.seenAt };
+          ? { label: STANDINGS.new.word() }
+          : { label: STANDINGS.updated.word(), seenAt: agent.seenAt };
 
 // A CARD'S CORNER IS A WORD, NOT A GLYPH, AND THE SAME WORD EVERYWHERE. "Usage limit" and "Stopped" are what the
 // reader needs; a triangle in the corner names neither, and the rail and the board each used to decide the word, the
 // tint and the seat for themselves. This decides all three once: what it says, how its tag says it, and (by returning
 // nothing) when the resting status glyph may have the corner back.
-export interface StandingChip {
+export interface StandingChip extends StandingTag {
     readonly label: string;
-    // How its tag (StatusBadge) says it. `loud` lights its dot, for what waits on the reader, and a card wears one at most;
-    // `icon` is a glyph of the thing itself (a pause for a spent allowance), else the tone's own mark.
-    readonly variant: StatusVariant;
-    readonly loud: boolean;
-    readonly icon?: IconName;
     // When the reader last opened it, raw, for a host with a clock to phrase; absent on every reason chip.
     readonly seenAt?: number;
     // What the one word stands for, where it stands for more than itself: when a scheduled card's messages go, or the
     // words a failure the word names came with (cardFailure).
     readonly hint?: Tip;
 }
-
-// Quiet for a spent allowance, and for messages booked to go: each waits on a clock rather than on the reader, and
-// nothing is wrong and nothing is lost. A reason that needs the reader is the card's one lit tag; news is said quietly.
-const LIMIT_TAG = { variant: `neutral`, loud: false, icon: `pause` } as const;
-const SCHEDULED_TAG = { variant: `neutral`, loud: false, icon: `clock` } as const;
-const REASON_TAG = { variant: `warning`, loud: true } as const;
-const UNREAD_TAG = { variant: `primary`, loud: false } as const;
 
 // Whether a tag says no more than that the card waits to go by itself, which a clock beside it says with the time.
 export const tagsWait = (chip: StandingChip): boolean => chip.icon === LIMIT_TAG.icon || chip.icon === SCHEDULED_TAG.icon;
@@ -63,9 +52,9 @@ export const standingChip = (
     const scheduled = scheduledWhen(agent, titleOf);
     if (scheduled !== undefined) {
         return {
-            label: t(`chat.chatHeld.scheduled`),
+            label: STANDINGS.scheduled.word(),
             ...SCHEDULED_TAG,
-            hint: { title: t(`chat.chatHeld.scheduled`), rows: [{ label: t(`chat.composerIntent.sendsAt`), value: scheduled }] },
+            hint: { title: STANDINGS.scheduled.word(), rows: [{ label: t(`chat.composerIntent.sendsAt`), value: scheduled }] },
         };
     }
     // Never both at once: "needs you" outranks "there is news".

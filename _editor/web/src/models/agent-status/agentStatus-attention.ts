@@ -13,40 +13,7 @@ import {
     turnWorking,
     unregistered,
 } from "./agentStatus-standing";
-
-// One table for the chip word and the press's verb per attention flag, in the contract's rank (leadingPark), so the two can't
-// drift apart as they did before. `satisfies Record<keyof AgentAttention, …>` makes a new wire flag a build error until
-// both words exist. Kept short: the chip is `shrink-0` beside the title, so every character taken grows at the
-// agent name's expense; and the verb is the card's one press (CardAsk), which never shrinks beside the card's facts, so it
-// names what it opens ("What it needs") without a "see" in front.
-const attentionWords = () =>
-    ({
-        plan: { chip: t(`agents.agentStatus.approvalNeeded`), verb: t(`agents.agentStatus.reviewPlan`) },
-        // Outranks a question: parked on a setup only the user can do. Verb names the work, since this click leads into a
-        // flow rather than a one-press approval.
-        capability: { chip: t(`agents.agentStatus.setupNeeded`), verb: t(`agents.words.setUp`) },
-        // Waits for an exact list of addresses the owner named; the daemon refuses everybody else
-        // (secrets/credential-gate.ts). Ranked above a question, below setup: it blocks outright like a setup but is a
-        // yes/no rather than a decision to read. Verb names the destination, not the action ("Release" would promise
-        // something the reader may be unable to do).
-        credential: { chip: t(`agents.agentStatus.releaseNeeded`), verb: t(`agents.agentStatus.seeRequest`) },
-        // Something the agent asked a person for that outlives the turn (a connection, a secret, reach, a tool): ranked
-        // with a setup, since it is one, and worded for what the reader does, which is answer it where it is drawn.
-        need: { chip: t(`agents.agentStatus.needsYou`), verb: t(`agents.agentStatus.seeWhatItNeeds`) },
-        // "Question" alone, as "Permission" below: "Question for you" pushed a lane-width title onto a second line, and the
-        // Answer press beside it already says whose it is. The chat's waiting bar, which has the room, keeps it whole.
-        question: { chip: t(`agents.agentStatus.question`), verb: t(`ui.action.answer`) },
-        // Ranked last, the most routine and cheapest park to clear: a plan, a spend or a setup wants reading first. Chip
-        // reads "Permission" alone, not "Approval needed" (a plan's word) or "Permission needed" (too long at the card's
-        // lane width, and the only thing naming the state on mobile where the press doesn't render).
-        permission: { chip: t(`agents.agentStatus.permission`), verb: t(`ui.action.approve`) },
-        // Verb names the report, not the fix: where the agent can make the fix, its own button takes the press's place
-        // (AgentCard `answeredHere`).
-        conflict: { chip: t(`agents.agentStatus.landConflict`), verb: t(`agents.agentStatus.seeWhatBlocked`) },
-        // What its last turn's closing words asked, or left for a person to do (AgentSummary.leftOpen): ranked last, since
-        // nothing waits mid-turn. What it asked is read in the chat (ChatLeftOpen).
-        leftOpen: { chip: t(`agents.agentStatus.needsYou`), verb: t(`ui.action.answer`) },
-    }) as const satisfies Record<keyof AgentAttention, { chip: string; verb: string }>;
+import { STANDINGS, type StandingPress } from "./standings";
 
 // The one refusal whose chip reads "Your edits": the card leads with a land conflict only the reader's own uncommitted
 // edits stand in. What a surface that names the Sandbox pages behind such a refusal keys off (settingsChip), never the
@@ -60,25 +27,8 @@ export const attentionReason = (agent: AgentStanding): string | undefined => {
     switch (why) {
         case `none`:
             return undefined;
-        // "Limit": the vendor's own word, not "allowance" which reads as jargon. Naming the condition here is the whole fix;
-        // the card's body is left to say what the card is rather than what happened to it. One word, since the chip is
-        // `shrink-0` beside the agent's name and every letter it takes comes out of the title; the hovers that have room
-        // say "Usage limit" whole.
-        case `limit`:
-            return t(`agents.agentStatus.limit`);
-        // The word the reader acts on ("send anyway"): "error" sent people hunting a fault.
-        case `held`:
-            return t(`agents.agentStatus.held`);
-        // Same length as the generic word it replaces, and it names the half of the report the reader can act on:
-        // "Land conflict" beside a button only they can press read as the agent's problem.
-        case `edits`:
-            return t(`agents.agentStatus.edits`);
         case `couldntLand`:
             return useVocabulary().value.couldntLand;
-        // Its own short word, since a chip beside the name has no room for "Waiting for input": the readout says that, with
-        // the clock.
-        case `needsInput`:
-            return t(`agents.agentStatus.needsInput`);
         // A failure the daemon classified says what kind it was ("No access", "Provider down"), never the bare "Error" a
         // crash wears: the kind is what tells the reader whether to switch account, wait, or read what broke. The daemon
         // may know a code this build does not.
@@ -89,11 +39,9 @@ export const attentionReason = (agent: AgentStanding): string | undefined => {
         case `stopping`:
         case `stopped`:
             return endingReason(agent.status);
-        case `waitingOn`:
-            return t(`agents.agentStatus.waitingOn`);
         default:
             // The `?.` is unreachable by types but kept: a newer sandbox can send a reason this build has no word for.
-            return attentionWords()[why]?.chip ?? t(`agents.agentStatus.needsYou`);
+            return STANDINGS[why]?.word() ?? t(`agents.agentStatus.needsYou`);
     }
 };
 
@@ -134,33 +82,30 @@ export const endingReason = (status: AgentStanding["status"]): string | undefine
 // The endings, tabled rather than chained since a sixth condition (`limited`) has to be checked ahead of them.
 // Absent means the card isn't in Attention for a reason worth a chip.
 const endingReasons = (): Partial<Record<AgentStatus | ClientAgentStatus, string>> => ({
-    error: t(`agents.agentStatus.error`),
+    error: STANDINGS.error.word(),
     // Names the whole of what happened, in the right tense: not "failed" (nothing ran) or "error" (no agent to have
     // erred). Stops the card reading as a live agent at all.
     failed: t(`agents.agentStatus.didntStart`),
-    // The turn didn't fail or finish, its daemon went away. Sending a message starts a fresh turn on the same session.
-    interrupted: t(`agents.agentStatus.interrupted`),
-    // The user's own decision, so the chip reports it rather than addressing them ("Stopped", not "Stopped by you").
-    // `stopping` is the same ending a beat earlier, in the tense it's actually in: still unwinding.
-    stopping: t(`agents.agentStatus.stopping2`),
-    stopped: t(`agents.agentStatus.stopped`),
+    interrupted: STANDINGS.interrupted.word(),
+    stopping: STANDINGS.stopping.word(),
+    stopped: STANDINGS.stopped.word(),
 });
 
-// THE VERB SAYS THE NOUN (2026-12-21): "Answer" is only ever said of something asked, so a
-// card whose footer press is its park's verb needn't name the park again in its corner; the press wears the tone instead
-// (AgentCard). Not the two parks whose verb leaves the noun out: "See the request" never says a release is needed, nor
-// "What blocked it" that the land conflicted (or that your edits did). Nor a park a spent allowance or a held message
-// outranks in the corner, where the verb is the park's and the word is not.
-const VERB_LEAVES_OUT: ReadonlySet<keyof AgentAttention> = new Set([`credential`, `conflict`]);
+// The press of the park a card leads with (STANDINGS). `satisfies` in that table and this type make a new wire flag a
+// build error until it has one.
+const pressOf = (park: keyof AgentAttention): StandingPress => STANDINGS[park].press;
+
+/** Whether the card's press names its park (StandingPress `says`), so its corner says nothing it would only repeat. Not a
+ *  park a spent allowance or a held message outranks there, where the verb is the park's and the word is not. */
 export const verbNamesReason = (agent: AgentStanding): boolean => {
     const park = leadingPark(agent);
-    return park !== undefined && !VERB_LEAVES_OUT.has(park) && attentionReason(agent) === attentionWords()[park].chip;
+    return park !== undefined && pressOf(park).says && attentionReason(agent) === STANDINGS[park].word();
 };
 
 /** The verb of the park a card leads with ("Answer", "Review plan"); undefined for a card that asks nothing. */
 export const parkVerb = (agent: AgentStanding): string | undefined => {
     const park = leadingPark(agent);
-    return park === undefined ? undefined : attentionWords()[park].verb;
+    return park === undefined ? undefined : pressOf(park).verb();
 };
 
 // Where a card's press, or a double-click on a child's row, leads. The review page (/agents/:id on a desktop) draws the

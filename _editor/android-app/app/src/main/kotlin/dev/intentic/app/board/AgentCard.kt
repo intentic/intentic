@@ -48,6 +48,9 @@ interface CardActs {
     /** Opens the answer sheet on [card]'s ask; for a question answered in the reader's [ownWords], on its field. */
     fun sheet(card: BoardCard, ownWords: Boolean = false)
 
+    /** Opens [card]'s changes, with the report of a land that was refused. */
+    fun review(card: BoardCard)
+
     /** Carries [card]'s last turn on from where it stopped short (`BoardCard.continues`). */
     fun carryOn(card: BoardCard)
 
@@ -88,8 +91,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         fontFeatureSettings = "tnum"
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
     }
-    private val chip = ui.chip().apply {
-        compoundDrawablePadding = ui.dp(4)
+    private val chip = ui.tag().apply {
         // A language's longest word for a standing leaves the title most of the line.
         maxWidth = ui.dp(132)
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
@@ -157,15 +159,16 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     private val carryOn = ui.button(context.getString(R.string.ui_action_continue), Ui.Tier.ACCENT) { card?.let(acts::carryOn) }.apply {
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { setMargins(pad, 0, pad, 0) }
     }
-    // Nothing is asked of the reader where it goes by itself: a plain plate, not the accent.
-    private val sendNow = ui.button(context.getString(R.string.chat_chat_queue_send_now), Ui.Tier.BORING) { card?.let(acts::sendBooked) }
+    // Nothing is asked of the reader where it goes by itself: words with no plate, as the web's (`CardSendNow.vue`).
+    private val sendNow = ui.button(context.getString(R.string.chat_chat_queue_send_now), Ui.Tier.QUIET, glyph = R.drawable.ic_send) { card?.let(acts::sendBooked) }
     private val goes = ui.text("", Ui.Type.META, R.color.muted).apply {
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(10) }
     }
     private val booked = ui.row(sendNow, goes).apply {
-        setPadding(pad, 0, pad, 0)
+        // Its words on the card's edge, past the press's own room.
+        setPadding(pad - ui.dp(8), 0, pad, 0)
         clipChildren = false
         clipToPadding = false
     }
@@ -335,16 +338,11 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         val chipped = CardWords.chip(context, card, words)?.takeIf { CardWords.chipShown(card, row.ask, row.settled) }
         chip.visibility = if (chipped == null) GONE else VISIBLE
         if (chipped != null) {
-            chip.text = chipped.text
-            ui.tone(chip, chipped.ink, chipped.wash)
-            chip.setCompoundDrawablesRelative(if (chipped.family) small(R.drawable.ic_board_subagents, chipped.ink, 12) else null, null, null, null)
+            ui.say(chip, chipped.text, chipped.tag, glyph = if (chipped.family) R.drawable.ic_board_subagents else chipped.tag.glyph)
         }
         val line = if (row.settled) null else CardWords.failure(context, card)
-        // What its last reply asks of the reader, answered in the chat a press opens.
-        val asked = card.asked?.takeIf { line == null && !row.settled }?.replace("`", "")
-        failed.visibility = if (line == null && asked == null) GONE else VISIBLE
-        failed.text = line?.text ?: asked
-        failed.setTextColor(ui.color(if (asked == null) R.color.muted else R.color.content))
+        failed.visibility = if (line == null) GONE else VISIBLE
+        failed.text = line?.text
         failed.setCompoundDrawablesRelative(line?.let { small(R.drawable.ic_board_alert, if (it.danger) R.color.danger else R.color.warning) }, null, null, null)
         if (running != card.working) {
             running = card.working
@@ -488,9 +486,8 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(8) }
         }
         val chipped = CardWords.chip(context, child, words)
-        val corner = ui.chip().apply {
-            text = chipped?.text ?: clockOf(child, System.currentTimeMillis())
-            ui.tone(this, chipped?.ink ?: if (child.working) R.color.accent else R.color.muted, chipped?.wash ?: android.R.color.transparent)
+        val corner = ui.tag().apply {
+            ui.say(this, chipped?.text ?: clockOf(child, System.currentTimeMillis()), chipped?.tag, ink = if (child.working) R.color.accent else R.color.muted)
             if (chipped == null) riderClocks += child to this
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
         }

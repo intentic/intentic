@@ -10,6 +10,8 @@ import { evaluate, layers, rule, shadows, stops } from "./css.mjs";
 // The kit's button tiers (_editor/ui primeng.css), in the selectors it writes them with.
 const KIT_TONE = `.p-button:where(:not(.p-button-secondary, .p-button-info, .p-button-contrast, .p-button-text, .p-button-outlined, .p-button-link))`;
 const KIT_ACCENT_DAY = `:root:not([data-mode="dark"]) .p-button:where(:not(.p-button-secondary, .p-button-info, .p-button-contrast, .p-button-text, .p-button-outlined, .p-button-link, .p-button-success, .p-button-warn, .p-button-danger))`;
+const KIT_WARN = `.p-button-warn`;
+const KIT_WARN_DAY = `:root:not([data-mode="dark"]) .p-button-warn`;
 const KIT_SUCCESS = `.p-button-success`;
 const KIT_SUCCESS_DAY = `:root:not([data-mode="dark"]) .p-button-success`;
 const KIT_PLATE = `.p-button:where(:not(.p-button-text, .p-button-link, .p-button-outlined))`;
@@ -103,6 +105,13 @@ export const faceColours = (sheets, values) => {
         [`button_boring_content`, day.rule(kit, KIT_BORING, `color`), night.rule(kit, KIT_BORING, `color`)],
         [`button_boring_line`, day.colour(border(kit, KIT_BORING)), night.rule(skin, SKIN_BORING, `border-color`)],
         [`button_boring_lip`, day.ruleShadow(kit, KIT_PLATE, `box-shadow`, 0), night.ruleShadow(skin, SKIN_BORING, `box-shadow`, 0)],
+        // THE ACCENT TIER IN THE WARNING TONE, a waiting card's one press (CardAsk.vue): the warning tint with its ink by day;
+        // by night the tone's ink on basalt, which Sanctum's skin makes of every toned button but a success.
+        [`button_warning`, day.rule(kit, KIT_WARN_DAY, `--ui-button-wash`), night.rule(skin, SKIN_BORING, `background-color`, rule(kit, KIT_WARN))],
+        [`button_warning_sheen`, TRANSPARENT, night.ruleStop(skin, SKIN_BORING, `background-image`, 0)],
+        [`button_warning_content`, day.rule(kit, KIT_WARN_DAY, `--ui-button-ink`), night.rule(kit, KIT_WARN, `--ui-button-tone`)],
+        [`button_warning_line`, day.rule(kit, KIT_TONE, `border-color`, rule(kit, KIT_WARN)), night.rule(skin, SKIN_BORING, `border-color`)],
+        [`button_warning_lip`, day.ruleShadow(kit, KIT_PLATE, `box-shadow`, 0), night.ruleShadow(skin, SKIN_BORING, `box-shadow`, 0)],
         // LAND NOW is the accent tier in the success tone (CardLandPresses): the success tint with a green edge by day,
         // the verdigris plate with dark ink by night.
         [`land`, day.rule(kit, KIT_SUCCESS_DAY, `--ui-button-wash`), night.rule(skin, SKIN_SUCCESS, `background-color`)],

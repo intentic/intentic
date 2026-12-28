@@ -1,6 +1,7 @@
 import { type FailureKind, failureTraitsOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import { t } from "@intentic/ui/i18n";
 import type { AgentStanding } from "./agentStatus-standing";
+import { FAILURES } from "./standings";
 
 // WHAT KIND OF FAILURE ENDED A TURN, as the reader acts on it, for every surface that says one: the board's corner names
 // the kind, and the chat's notice leads a provider's words with the kind's own line (failureView.ts). The daemon codes
@@ -19,27 +20,8 @@ export const kindOfCode = (code: string | undefined): FailureKind | undefined =>
 export const failureKind = (agent: Pick<AgentStanding, "status" | "failureCode">): FailureKind | undefined =>
     agent.status === `error` ? kindOfCode(agent.failureCode) : undefined;
 
-// The corner's word for each kind. Short, since the chip is `shrink-0` beside the agent's name: no longer than the
-// longest word the corner already wears ("Question for you").
-const kindWords = () =>
-    ({
-        access: t(`agents.agentStatus.noAccess`),
-        signedOut: t(`agents.agentStatus.signedOut`),
-        key: t(`agents.agentStatus.keyRefused`),
-        outage: t(`agents.agentStatus.providerDown`),
-        model: t(`agents.agentStatus.modelUnavailable`),
-        settings: t(`agents.agentStatus.settingsRefused`),
-        contextFull: t(`agents.agentStatus.contextFull`),
-        update: t(`agents.agentStatus.updateNeeded`),
-        flagged: t(`agents.agentStatus.flagged`),
-        limit: t(`agents.agentStatus.usageLimit`),
-        privacy: t(`agents.agentStatus.privacyHold`),
-        held: t(`agents.agentStatus.held`),
-        cutShort: t(`agents.agentStatus.cutShort`),
-        command: t(`agents.agentStatus.unknownCommand`),
-        advisory: t(`agents.agentStatus.warned`),
-    }) as const satisfies Record<FailureKind, string>;
-export const failureWord = (kind: FailureKind): string => kindWords()[kind];
+/** The corner's word for each kind (standings.ts, which the phone app's words are generated from). */
+export const failureWord = (kind: FailureKind): string => FAILURES[kind].word();
 
 /** Whether what ended an `error` card's turn was the sandbox's own internet connection, which is coded as its provider's outage. */
 export const endedOffline = (agent: Pick<AgentStanding, "status" | "chat" | "press">): boolean => {

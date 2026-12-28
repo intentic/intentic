@@ -4,8 +4,8 @@
 
      Quiet at rest: a bare moon, no box and no word, so a board with plenty on it gains one glyph. Pressed, it fills and
      says so until its reader is gone. On the browser's bar (`carried`, workbench/bar/barControls.ts) it is said there and
-     its panel hangs from under it. Its panel says what leaving does before anyone presses it, since it decides things in
-     the owner's name, and holds the switch and the wait, changed where they are read. -->
+     its panel hangs from under it. Its panel shows who answers what then, before anyone presses it, since it decides things
+     in the owner's name (AwayFigure), and holds the switch and the wait, changed where they are read. -->
 <script setup lang="ts">
 import { leaving, returned, type ServedWhenAway, type WhenAway } from "@intentic/sandbox-contract/schemas/when-away";
 import { Button, Notice, ResponsiveOverlay, type Tip, ToggleSwitch } from "@intentic/ui";
@@ -22,6 +22,7 @@ import type { BrowserBarUnder } from "../../../app/environments/presence/intenti
 import BarAnchor from "../../../workbench/bar/BarAnchor.vue";
 import { useBarControls } from "../../../workbench/bar/barControls";
 import { settingHash } from "../../../workbench/hub/hubSearch";
+import AwayFigure from "./AwayFigure.vue";
 import { awayTip } from "./boardAway";
 
 const { carried = false } = defineProps<{ carried?: boolean }>();
@@ -39,17 +40,9 @@ const open = ref(false);
 
 const under = ref<BrowserBarUnder>();
 
-const left = computed(() => away.value?.leftAt !== undefined);
+const since = computed(() => away.value?.leftAt);
+const left = computed(() => since.value !== undefined);
 const heading = computed(() => (left.value ? t(`agents.boardAway.left`) : t(`agents.boardAway.leave`)));
-const when = computed(() => {
-    const since = away.value?.leftAt;
-    if (since !== undefined) {
-        return t(`agents.boardAway.whenLeft`, { since: formatClock(since) });
-    }
-    return away.value?.carryOn === true ? t(`agents.boardAway.whenSkips`, { minutes: away.value.afterMinutes }) : t(`agents.boardAway.whenBack`);
-});
-// What a question gets then, in the words of the guardrails' answer, which is where it is changed.
-const effect = computed(() => (questions.value === `defer` ? t(`agents.boardAway.defer`) : t(`agents.boardAway.decide`)));
 // While the panel is open it says all of it, so no card covers it.
 const tip = computed((): Tip | undefined => (open.value || away.value === undefined ? undefined : awayTip(away.value)));
 
@@ -116,20 +109,17 @@ const toSettings = (): void => {
         <ResponsiveOverlay v-model="open" :anchor="anchor" side="bottom" cross="end" panel-class="w-72 max-w-[calc(100vw-2rem)]">
             <section data-panel="away" class="flex flex-col gap-3 p-3 text-xs" :aria-label="heading">
                 <header class="flex flex-col gap-0.5">
-                    <h3 class="font-medium text-content">{{ heading }}</h3>
-                    <p class="text-subtle">{{ when }}</p>
+                    <h3 class="font-medium text-content">{{ t(`agents.boardAway.keepGoing`) }}</h3>
+                    <p v-if="since !== undefined" class="text-subtle">{{ t(`agents.boardAway.whenLeft`, { since: formatClock(since) }) }}</p>
                 </header>
-                <div class="flex flex-col gap-1">
-                    <p class="text-muted">{{ effect }}</p>
-                    <p class="text-2xs text-subtle">{{ t(`agents.boardAway.stillAsks`) }}</p>
-                    <RouterLink
-                        :to="here(page.sandboxSettings(`guardrails`))"
-                        class="self-start text-2xs text-link hover:underline"
-                        @click="open = false"
-                    >
-                        {{ t(`sandbox.agentProceed.changeInGuardrails`) }}
-                    </RouterLink>
-                </div>
+                <AwayFigure :questions="questions" />
+                <RouterLink
+                    :to="here(page.sandboxSettings(`guardrails`))"
+                    class="self-center text-2xs text-link hover:underline"
+                    @click="open = false"
+                >
+                    {{ t(`sandbox.agentProceed.changeInGuardrails`) }}
+                </RouterLink>
                 <div class="flex flex-col gap-2 border-t border-line pt-3">
                     <label class="flex cursor-pointer items-center justify-between gap-2">
                         <span class="font-medium text-content">{{ t(`agents.boardAway.carryOn`) }}</span>

@@ -240,11 +240,12 @@ class Ui(val context: Context) {
 
     /**
      * A button of [tier]: its plate 32dp tall inside the 48dp target a finger is promised (44dp for a [wide] one, which
-     * fills its row: the sign-in screen's ways in), its label at the web's 12.1. A quiet one is its words alone.
+     * fills its row: the sign-in screen's ways in), its label at the web's 12.1, after its [glyph] where it has one. A
+     * quiet one is its words alone. [warns] is the accent tier in the warning tone, a waiting card's one press.
      */
-    fun button(text: CharSequence, tier: Tier, wide: Boolean = false, onClick: () -> Unit): TextView {
+    fun button(text: CharSequence, tier: Tier, wide: Boolean = false, warns: Boolean = false, glyph: Int? = null, onClick: () -> Unit): TextView {
         val ink = when (tier) {
-            Tier.ACCENT -> R.color.button_accent_content
+            Tier.ACCENT -> if (warns) R.color.button_warning_content else R.color.button_accent_content
             Tier.BORING -> R.color.button_boring_content
             Tier.QUIET -> R.color.muted
         }
@@ -253,7 +254,7 @@ class Ui(val context: Context) {
             gravity = Gravity.CENTER
             maxLines = 1
             height = dp(48)
-            background = press(if (tier == Tier.QUIET) null else buttonFace(tier, wide), radius = if (wide) WIDE_RADIUS else BUTTON_RADIUS, insetY = (48 - if (wide) 44 else 32) / 2)
+            background = press(if (tier == Tier.QUIET) null else buttonFace(tier, wide, warns = warns), radius = if (wide) WIDE_RADIUS else BUTTON_RADIUS, insetY = (48 - if (wide) 44 else 32) / 2)
             val side = if (tier == Tier.QUIET && !wide) 8 else if (wide) 16 else 14
             setPadding(dp(side), 0, dp(side), 0)
             if (wide) {
@@ -264,6 +265,10 @@ class Ui(val context: Context) {
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(dp(side), dp(8), dp(side), dp(8))
             }
+            glyph?.let {
+                setCompoundDrawablesRelative(icon(it, ink).apply { setBounds(0, 0, dp(14), dp(14)) }, null, null, null)
+                compoundDrawablePadding = dp(6)
+            }
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
@@ -271,13 +276,14 @@ class Ui(val context: Context) {
     }
 
     /** A tier's plate alone, for a press shaped otherwise (the composer's send, a split button's halves). */
-    fun buttonFace(tier: Tier, wide: Boolean = false, corners: FloatArray? = null): Plate {
+    fun buttonFace(tier: Tier, wide: Boolean = false, corners: FloatArray? = null, warns: Boolean = false): Plate {
         val radius = if (wide) WIDE_RADIUS else BUTTON_RADIUS
         val shape = corners ?: FloatArray(4) { px(radius) }
-        return when (tier) {
-            Tier.ACCENT -> plate(shape, R.color.button_accent, R.color.button_accent_sheen, R.color.button_accent_shade, 0.55f, R.color.button_accent_line, R.color.button_accent_lip, Lift.COMMIT, radius)
+        return when {
+            warns -> plate(shape, R.color.button_warning, R.color.button_warning_sheen, null, 0.6f, R.color.button_warning_line, R.color.button_warning_lip, Lift.BUTTON, radius)
+            tier == Tier.ACCENT -> plate(shape, R.color.button_accent, R.color.button_accent_sheen, R.color.button_accent_shade, 0.55f, R.color.button_accent_line, R.color.button_accent_lip, Lift.COMMIT, radius)
             // A quiet button has no plate of its own; asked for one, it is the boring tier's.
-            Tier.BORING, Tier.QUIET -> plate(shape, R.color.button_boring, R.color.button_boring_sheen, null, 0.6f, R.color.button_boring_line, R.color.button_boring_lip, Lift.BUTTON, radius)
+            else -> plate(shape, R.color.button_boring, R.color.button_boring_sheen, null, 0.6f, R.color.button_boring_line, R.color.button_boring_lip, Lift.BUTTON, radius)
         }
     }
 
@@ -378,18 +384,24 @@ class Ui(val context: Context) {
         )
     }
 
-    /** A standing chip: a pill of the tone's tint with its word in the tone's ink, 12.1 semibold, 1 by 9 dp round it. */
-    fun chip(): TextView = text("", Type.LABEL, R.color.warning).apply {
+    /** A tag to say a state in ([say]): one line at 12.1, medium where it asks, with no box round it (`StatusBadge.vue`). */
+    fun tag(): TextView = text("", Type.META).apply {
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
-        setPadding(dp(9), dp(1), dp(9), dp(1))
-        background = GradientDrawable().apply { cornerRadius = px(999f) }
+        compoundDrawablePadding = dp(5)
     }
 
-    /** Repaints a [chip] in a tone, without making it anew: a card's chip as the card binds. */
-    fun tone(chip: TextView, @ColorRes ink: Int, @ColorRes wash: Int) {
-        chip.setTextColor(color(ink))
-        (chip.background as? GradientDrawable)?.setColor(color(wash))
+    /** Says [words] in [view] (a [tag]) as [tag] does, or in plain [ink] with none; [glyph] in the tag's own one's place. */
+    fun say(view: TextView, words: String, tag: Tag?, glyph: Int? = tag?.glyph, @ColorRes ink: Int = R.color.muted) {
+        view.text = words.replaceFirstChar { it.titlecase(view.textLocale) }
+        style(view, if (tag?.loud == true) Type.META.weighted(500) else Type.META)
+        view.setTextColor(color(tag?.words ?: ink))
+        val mark = when {
+            tag == null -> null
+            glyph != null -> icon(glyph, tag.tone.ink).apply { setBounds(0, 0, dp(12), dp(12)) }
+            else -> Lamp(color(tag.tone.ink), px(6f), lit = tag.loud && night).apply { setBounds(0, 0, dp(6), dp(6)) }
+        }
+        view.setCompoundDrawablesRelative(mark, null, null, null)
     }
 
     /** The composer's tray: radius 22, the overlay (by night with the face's light falling down it), the strong rule, a lip and a drop. */
