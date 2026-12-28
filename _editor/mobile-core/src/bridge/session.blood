@@ -38,6 +38,22 @@ pub struct SessionFacts {
     /// What its last reply left for the person, answered with [`Request::AnswerLeft`]; absent while a turn writes, whose own
     /// reply says it anew.
     pub left: Option<LeftOver> = .None
+    /// What else waits on the person, each answered where it stands: no turn here waits for one.
+    pub elsewhere: Vec<AskElsewhere>
+    /// Whether this reader's answers may carry secrets: the sandbox keeps them, and their tier may give one.
+    pub secrets: bool
+}
+
+/// An ask whose card is not in this conversation's rows: a need raised without waiting for it, or a card in another
+/// conversation (a child's, or one the last reply pointed at).
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct AskElsewhere {
+    /// The conversation it stands in.
+    pub agent: str
+    /// The need, which the web answers at `/ext/asks?ask=need:<id>`; absent where the conversation itself is opened.
+    pub need: Option<str> = .None
+    /// What the need asks, or that conversation's title, where it has one.
+    pub title: Option<str> = .None
 }
 
 /// What a reply asked of the person and offered to do besides (the web's `ChatLeftOpen`).
@@ -54,6 +70,8 @@ pub struct LeftItem {
     pub id: str
     pub text: str
     pub kind: LeftKind
+    /// Its own-words field opens as a secret's, for a reader who may give one.
+    pub secret: bool
 }
 
 /// What an item wants of the person, which says the answers one press gives.
@@ -65,16 +83,20 @@ pub enum LeftKind {
     Open
     /// A step only the person can take: Done, or You do it.
     Errand
+    /// A password, a key or a code from the person: its field, or Skip.
+    Secret
     /// Work it offers: Do it, or Skip. Nobody has to answer it.
     Offer
 }
 
-/// The answer to one item: a press, the person's own words, or both.
+/// The answer to one item: a press, the person's own words or a secret, or a press with either.
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)
 pub struct LeftAnswer {
     pub id: str
     pub pick: Option<LeftPick> = .None
     @jsonx.Json(default: true) pub words: str = ""
+    /// A value given as a secret: kept in the sandbox's store first, and answered as its reference.
+    pub secret: Option<str> = .None
 }
 
 @derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)

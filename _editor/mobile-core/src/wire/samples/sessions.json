@@ -420,6 +420,18 @@
       ]
     }
   },
+  "SecretAnswerInputSchema": {
+    "a password, for what the reply asked": {
+      "conversationId": "cnv_session",
+      "asked": "Give the database password.",
+      "value": "not one"
+    }
+  },
+  "SecretAnswerSchema": {
+    "kept under a name of its own": {
+      "name": "DATABASE_PASSWORD"
+    }
+  },
   "AgentSetAsideLeftOpenSchema": {
     "a question answered and an offer skipped": {
       "id": "cnv_session",

@@ -346,6 +346,11 @@
         <item quantity="other">Enviar %1$s respuestas</item>
     </plurals>
     <string name="chat_chat_left_open_own_words">Con tus palabras</string>
+    <string name="chat_answer_as_secret">Dar como secreto</string>
+    <string name="chat_answer_secret_placeholder">No aparece en el chat</string>
+    <string name="chat_answer_could_not_keep">No se pudo guardar el secreto</string>
+    <string name="capabilities_secret_field_show_value">Mostrar el valor</string>
+    <string name="capabilities_words_hide_value">Ocultar el valor</string>
     <string name="chat_ask_dock_kind_plan">Plan</string>
     <string name="chat_ask_dock_kind_question">Pregunta</string>
     <string name="chat_ask_dock_kind_permission">Permiso</string>

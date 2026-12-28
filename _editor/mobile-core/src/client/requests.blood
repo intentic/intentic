@@ -94,7 +94,7 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .AnswerLeft { agent, answers, options } => return answer_left(core, agent, answers, options, errand)?
         .Continue { agent } => carry_on(core, agent, errand)?
         .SendBooked { agent } => return send_booked(core, agent, errand)?
-        .Asks { agent } => return .Asks { asks: asks_open(core, agent) ?? [] }
+        .Asks { agent } => return .Asks { asks: asks_open(core, agent) ?? [], secrets: if (try open_sandbox(core)) is .Ok(sandbox) { takes_secrets(core, sandbox) } else { false } }
         .MessageActions { agent, index } => return .MessageActions { actions: message_actions(core, agent, index) }
         .Rewind { agent, message_id } => rewind(core, agent, message_id, errand)?
         .ReportMessage { reason, text } => report_message(core, reason, text, errand)?

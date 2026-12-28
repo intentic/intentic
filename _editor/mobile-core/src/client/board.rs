@@ -415,7 +415,8 @@ impl AgentSummary {
             && self.failure_code.as_deref() == Some("sandbox-memory-low")
     }
 
-    fn awaiting_user(&self) -> bool {
+    /// Literally waiting on an answer; a dead end wants looking at, and owes nobody one.
+    pub(super) fn awaiting_user(&self) -> bool {
         let ask = &self.attention;
         ask.plan
             || ask.question

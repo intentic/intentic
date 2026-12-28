@@ -317,6 +317,11 @@ chat.chatLeftOpen.skipAll
 chat.chatLeftOpen.skipCount
 chat.chatLeftOpen.send
 chat.chatLeftOpen.ownWords
+chat.answer.asSecret
+chat.answer.secretPlaceholder
+chat.answer.couldNotKeep
+capabilities.secretField.showValue
+capabilities.words.hideValue
 chat.askDock.kind.plan
 chat.askDock.kind.question
 chat.askDock.kind.permission

@@ -3709,6 +3709,14 @@
             "wait": "vorerst pausiert",
             "plan": "nicht im Tarif"
         },
+        "answer": {
+            "asSecret": "Als Geheimnis angeben",
+            "asSecretTip": "Als Geheimnis",
+            "secretPlaceholder": "Kommt nicht in den Chat",
+            "keeping": "Geheimnis wird gespeichert",
+            "couldNotKeep": "Das Geheimnis konnte nicht gespeichert werden",
+            "next": "Weiter"
+        },
         "cardStatus": {
             "allowed": "Erlaubt",
             "alwaysAllowed": "Immer erlaubt",

@@ -35,6 +35,8 @@ export const needsDoors = {
         broadcastRoster();
         return need;
     },
+    // A value typed as an answer, kept under a name of its own; the demo keeps nothing of it.
+    keepSecret: () => ({ name: `DEMO_SECRET` }),
     grants: () => demoGrants(),
     revokeGrant: (grant) => {
         revokeDemoGrant(grant);

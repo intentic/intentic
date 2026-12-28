@@ -5,7 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import ChatDockSeats from "../dock/ChatDockSeats.vue";
 import { useDock } from "../dock/dockSeats";
 import { useAskDock } from "./askDock";
-import ChatAskList from "./ChatAskList.vue";
+import NeedsYouList from "../needsYou/NeedsYouList.vue";
 
 const t = useT();
 
@@ -19,7 +19,7 @@ const lines = useDock();
 <template>
     <!-- `-my-1`: the presses stand over the header's padding rather than growing it, centred on a wrapped title's first line. -->
     <span v-if="dock" class="-my-1 flex shrink-0 items-center gap-1 self-start">
-        <ChatAskList />
+        <NeedsYouList />
         <ChatDockSeats v-if="alone && lines?.several.value" />
         <button
             type="button"

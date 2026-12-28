@@ -133,7 +133,7 @@ pub struct BoardAsk {
     pub title: str
     /// A single-select question's choices, the first three.
     pub options: Vec<CardOption>
-    /// The card can answer it in place: one single-select question of at most three short choices.
+    /// The card can answer it in place: one single-select question of at most three short choices, for no secret.
     pub inline: bool
     /// A plan's first three steps, as plain lines, each `code` run kept in its backticks.
     pub steps: Vec<str>

@@ -112,7 +112,8 @@ pub enum Request {
     },
     /// Answers the card a turn is parked on. `sandbox` absent means the open one; named, it answers in that sandbox
     /// with no conversation open, from a core a notification started too (redesign area 2). The card's ask on the
-    /// board clears at once, and comes back if the daemon refuses the answer.
+    /// board clears at once, and comes back if the daemon refuses the answer. Failed with code `SECRET_NOT_KEPT`, and nothing
+    /// answered, when a secret in it could not be stored.
     Answer {
         answer: CardAnswer,
         #[serde(default)]
@@ -244,7 +245,7 @@ pub enum Request {
     },
     /// Answers what `agent`'s last reply left for the person (`SessionFacts.left`) with one message that sets each answer beside
     /// what it answers. What was only turned down comes off the record and sends nothing: answered with [`Outcome::Sent`] or
-    /// Done.
+    /// Done. Failed with code `SECRET_NOT_KEPT`, and nothing sent or taken off, when a secret in it could not be stored.
     AnswerLeft {
         agent: String,
         /// Those answered; a question left out is said to have none yet, and an offer left out stays on offer.
@@ -633,6 +634,7 @@ pub enum CardAnswer {
         request_id: String,
         answers: std::collections::HashMap<String, Vec<String>>,
         cancelled: bool,
+        secrets: Option<GivenSecrets>,
     },
     #[serde(rename_all = "camelCase")]
     Permission {
@@ -707,6 +709,9 @@ pub struct CardQuestion {
     pub header: Option<String>,
     pub multi_select: bool,
     pub options: Vec<CardOption>,
+    /// It asks for a password, a key or a code: its own-words field opens as a secret's.
+    #[serde(default)]
+    pub secret: bool,
 }
 
 #[typeshare]
@@ -723,6 +728,16 @@ pub struct CardOption {
     /// The card recommends this one.
     #[serde(default)]
     pub recommended: Option<bool>,
+}
+
+/// Values given as secrets to a question card: each is kept in the sandbox's store first, and answered as its reference.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GivenSecrets {
+    /// The conversation that asked.
+    pub agent: String,
+    /// By each question's text.
+    pub values: std::collections::HashMap<String, String>,
 }
 
 #[typeshare]
@@ -973,6 +988,8 @@ pub enum Outcome {
     },
     Asks {
         asks: Vec<AskCard>,
+        /// Whether this reader's answers there may carry secrets, as in `SessionFacts`.
+        secrets: bool,
     },
     MessageActions {
         actions: Option<MessageActions>,
@@ -1272,7 +1289,7 @@ pub struct BoardAsk {
     pub title: String,
     /// A single-select question's choices, the first three.
     pub options: Vec<CardOption>,
-    /// The card can answer it in place: one single-select question of at most three short choices.
+    /// The card can answer it in place: one single-select question of at most three short choices, for no secret.
     pub inline: bool,
     /// A plan's first three steps, as plain lines, each `code` run kept in its backticks.
     pub steps: Vec<String>,
@@ -1668,6 +1685,23 @@ pub struct SessionFacts {
     /// What its last reply left for the person, answered with [`Request::AnswerLeft`]; absent while a turn writes, whose own
     /// reply says it anew.
     pub left: Option<LeftOver>,
+    /// What else waits on the person, each answered where it stands: no turn here waits for one.
+    pub elsewhere: Vec<AskElsewhere>,
+    /// Whether this reader's answers may carry secrets: the sandbox keeps them, and their tier may give one.
+    pub secrets: bool,
+}
+
+/// An ask whose card is not in this conversation's rows: a need raised without waiting for it, or a card in another
+/// conversation (a child's, or one the last reply pointed at).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AskElsewhere {
+    /// The conversation it stands in.
+    pub agent: String,
+    /// The need, which the web answers at `/ext/asks?ask=need:<id>`; absent where the conversation itself is opened.
+    pub need: Option<String>,
+    /// What the need asks, or that conversation's title, where it has one.
+    pub title: Option<String>,
 }
 
 /// What a reply asked of the person and offered to do besides (the web's `ChatLeftOpen`).
@@ -1686,6 +1720,8 @@ pub struct LeftItem {
     pub id: String,
     pub text: String,
     pub kind: LeftKind,
+    /// Its own-words field opens as a secret's, for a reader who may give one.
+    pub secret: bool,
 }
 
 /// What an item wants of the person, which says the answers one press gives.
@@ -1698,11 +1734,13 @@ pub enum LeftKind {
     Open,
     /// A step only the person can take: Done, or You do it.
     Errand,
+    /// A password, a key or a code from the person: its field, or Skip.
+    Secret,
     /// Work it offers: Do it, or Skip. Nobody has to answer it.
     Offer,
 }
 
-/// The answer to one item: a press, the person's own words, or both.
+/// The answer to one item: a press, the person's own words or a secret, or a press with either.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LeftAnswer {
@@ -1710,6 +1748,8 @@ pub struct LeftAnswer {
     pub pick: Option<LeftPick>,
     #[serde(default)]
     pub words: String,
+    /// A value given as a secret: kept in the sandbox's store first, and answered as its reference.
+    pub secret: Option<String>,
 }
 
 #[typeshare]

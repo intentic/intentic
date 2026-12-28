@@ -233,6 +233,7 @@ async fn answers_and_lands_from_the_board_in_any_sandbox() {
                 vec!["Yes (Recommended)".into()],
             )]),
             cancelled: false,
+            secrets: None,
         },
         sandbox: Some(open.clone()),
     });
@@ -251,7 +252,7 @@ async fn answers_and_lands_from_the_board_in_any_sandbox() {
         agent: "cnv_plan".into(),
     });
     let Event::Reply {
-        outcome: Outcome::Asks { asks },
+        outcome: Outcome::Asks { asks, .. },
         ..
     } = until(
         &events,

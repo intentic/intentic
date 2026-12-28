@@ -12,6 +12,7 @@ mod conversations;
 mod counts;
 mod daemon;
 mod drafts;
+mod elsewhere;
 mod google;
 mod id_words;
 mod left;
@@ -25,6 +26,7 @@ mod passkey;
 mod pickers;
 mod picture;
 mod push;
+mod secrets;
 mod title;
 mod usage;
 mod visit;
@@ -65,6 +67,9 @@ const SANDBOXES: &str = "sandboxes";
 const SANDBOXES_IDENTITY: &str = "sandboxes-identity";
 const OPEN: &str = "open";
 
+/// The code of a call that reached nobody.
+const NO_CONNECTION: &str = "NO_CONNECTION";
+
 fn failed(error: SessionError) -> Outcome {
     // A refusal's body names its case: Better Auth's `{code, message}` and oRPC's `{code, message, ...}` alike.
     let code = match &error {
@@ -77,7 +82,7 @@ fn failed(error: SessionError) -> Outcome {
         }
         // Nothing answered: the app says so in the reader's own language.
         SessionError::Http(crate::net::HttpError::Network(_) | crate::net::HttpError::Idle) => {
-            Some("NO_CONNECTION".to_owned())
+            Some(NO_CONNECTION.to_owned())
         }
         _ => None,
     };
@@ -228,6 +233,8 @@ pub(crate) struct Client {
     drafts: Mutex<drafts::Drafts>,
     /// Payment cards read for their yes, and the owner's wallets as last read (wallet.rs).
     wallet: Mutex<wallet::Wallet>,
+    /// Values stored for an answer that has not gone yet (secrets.rs).
+    secrets: Mutex<Vec<secrets::KeptSecret>>,
 }
 
 impl Client {
@@ -257,6 +264,7 @@ impl Client {
             usage: Mutex::new(usage::Usage::default()),
             drafts: Mutex::new(drafts::Drafts::default()),
             wallet: Mutex::new(wallet::Wallet::default()),
+            secrets: Mutex::default(),
         }
     }
 
@@ -1070,6 +1078,7 @@ impl Client {
         self.forget_sessions();
         self.forget_overlay();
         self.forget_wallet();
+        self.forget_secrets();
         self.forget_google_ask();
         self.forget_counts();
         self.forget_usage();

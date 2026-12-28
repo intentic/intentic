@@ -29,13 +29,13 @@ priv fn kinds(left: Option<mobile.bridge.LeftOver>) -> Vec<(str, mobile.bridge.L
 }
 
 test "what waits on the person comes first, and what it offers after" {
-    assert kinds(left_over(asked()?, [])) == [("merge", .YesNo), ("name", .Open), ("key", .Errand), ("docs", .Offer), ("tests", .Offer)]
+    assert kinds(left_over(asked()?, [], true)) == [("merge", .YesNo), ("name", .Open), ("key", .Errand), ("docs", .Offer), ("tests", .Offer)]
     // A turn that writes says it anew at its end.
-    assert left_over(card("running", [item("docs", "Write the docs", "work", "")])?, []) is .None
+    assert left_over(card("running", [item("docs", "Write the docs", "work", "")])?, [], true) is .None
     // A message on its way that names one answers it.
-    assert kinds(left_over(asked()?, ["Do this too:\n- Write the docs"])) == [("merge", .YesNo), ("name", .Open), ("key", .Errand), ("tests", .Offer)]
+    assert kinds(left_over(asked()?, ["Do this too:\n- Write the docs"], true)) == [("merge", .YesNo), ("name", .Open), ("key", .Errand), ("tests", .Offer)]
     // An older sandbox does not say which of the person's items are questions.
-    assert kinds(left_over(card("idle", [item("q", "Keep it?", "owner", "")])?, [])) == [("q", .Open)]
+    assert kinds(left_over(card("idle", [item("q", "Keep it?", "owner", "")])?, [], true)) == [("q", .Open)]
 }
 
 priv fn answer(id: str, move pick: Option<mobile.bridge.LeftPick>, words: str) -> mobile.bridge.LeftAnswer {
@@ -43,7 +43,7 @@ priv fn answer(id: str, move pick: Option<mobile.bridge.LeftPick>, words: str) -
 }
 
 priv fn answered_as(answers: [mobile.bridge.LeftAnswer]) -> Answered fails { jsonx.Bad } {
-    let left = left_over(asked()?, [])
+    let left = left_over(asked()?, [], true)
     if left is .Some(left) && answered("a", left, answers, .En) is .Some(said) { return said }
     Answered { message: .Some("nothing"), set_aside: mobile.wire.AgentSetAsideLeftOpen { id: "", items: [], answers: std.BTreeMap.new() } }
 }
@@ -63,13 +63,54 @@ test "what is only turned down sends no message" {
 }
 
 test "an answer to nothing that is left is none" {
-    let .Some(left) = left_over(asked()?, []) else { assert false }
+    let .Some(left) = left_over(asked()?, [], true) else { assert false }
     assert answered("a", left, [answer("gone", .Some(.Yes), "")], .En) is .None
     assert answered("a", left, [answer("merge", .None, "  ")], .En) is .None
 }
 
 test "the answers are in the reader's language" {
-    let .Some(left) = left_over(card("idle", [item("m", "Scalić teraz?", "owner", "yes-no")])?, []) else { assert false }
+    let .Some(left) = left_over(card("idle", [item("m", "Scalić teraz?", "owner", "yes-no")])?, [], true) else { assert false }
     let .Some(said) = answered("a", left, [answer("m", .Some(.Yes), "")], .Pl) else { assert false }
     assert said.message == .Some("Scalić teraz?\n→ Tak.")
+}
+
+/// An item as `item` writes it, with more of its fields.
+priv fn more(id: str, text: str, kind: str, extra: str) -> str { "{\"id\":\"$id\",\"text\":\"$text\",\"kind\":\"$kind\",$extra}" }
+
+priv fn secret_items() -> mobile.wire.AgentSummary fails { jsonx.Bad } {
+    card("landed", [
+        more("pass", "Give the database password", "owner", "\"asks\":\"open\",\"secret\":true")
+        more("rotate", "Rotate the key", "work", "\"secret\":true")
+        more("card", "answer the release chat's approval card", "owner", "\"card\":{\"conversationId\":\"b\",\"need\":\"n1\"}")
+    ])?
+}
+
+test "a secret asked for is one to give, and an item that names a card is that card's" {
+    assert kinds(left_over(secret_items()?, [], true)) == [("pass", .Secret), ("rotate", .Offer)]
+    let .Some(left) = left_over(secret_items()?, [], true) else { assert false }
+    assert left.items[0].secret && left.items[1].secret
+    // A reader who may not give one answers it as any other step or question.
+    assert kinds(left_over(secret_items()?, [], false)) == [("pass", .Open), ("rotate", .Offer)]
+    let .Some(theirs) = left_over(secret_items()?, [], false) else { assert false }
+    assert !theirs.items[0].secret && !theirs.items[1].secret
+}
+
+test "what is stored before the answers go" {
+    let .Some(left) = left_over(secret_items()?, [], true) else { assert false }
+    let given = mobile.bridge.LeftAnswer { id: "pass", secret: .Some(" not one ") }
+    let taken_up = mobile.bridge.LeftAnswer { id: "rotate", pick: .Some(.Do), words: " In staging: ", secret: .Some("nor this") }
+    let answers: [mobile.bridge.LeftAnswer; 2] = [given, taken_up]
+    let secrets = secrets_in(left, answers)
+    assert [(one.at, one.asked.clone(), one.value.clone()) for one in secrets] == [(0, "Give the database password", " not one "), (1, "Rotate the key", "nor this")]
+    // Turned down, left blank, or of an item that is gone: nothing to store.
+    let none: [mobile.bridge.LeftAnswer; 3] = [
+        mobile.bridge.LeftAnswer { id: "pass", pick: .Some(.Skip), secret: .Some("not one") }
+        mobile.bridge.LeftAnswer { id: "rotate", secret: .Some("  ") }
+        mobile.bridge.LeftAnswer { id: "gone", secret: .Some("not one") }
+    ]
+    assert secrets_in(left, none).is_empty()
+    // The message carries what names it, after the person's own words.
+    let sent: [mobile.bridge.LeftAnswer; 2] = [with_reference(answers[0], "<A>"), with_reference(answers[1], "<B>")]
+    let .Some(said) = answered("a", left, sent, .En) else { assert false }
+    assert said.message == .Some("Give the database password\n→ <A>\n\nDo this too:\n- Rotate the key → In staging: <B>")
 }

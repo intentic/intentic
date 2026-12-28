@@ -291,6 +291,7 @@ const pairedRoutes = (services: Services) => ({
 const needsRoutes = (services: Services) =>
     createNeedsRoutes({
         needs: services.needs,
+        keepSecret: services.secretAnswer,
         grants: {
             grants: services.grants,
             revokeHookSet: (digest) => revokeHookSet(services.config.historyRoot, digest),

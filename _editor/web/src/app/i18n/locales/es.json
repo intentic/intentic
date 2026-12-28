@@ -3709,6 +3709,14 @@
             "wait": "en pausa por ahora",
             "plan": "fuera del plan"
         },
+        "answer": {
+            "asSecret": "Dar como secreto",
+            "asSecretTip": "Como secreto",
+            "secretPlaceholder": "No aparece en el chat",
+            "keeping": "Guardando el secreto",
+            "couldNotKeep": "No se pudo guardar el secreto",
+            "next": "Siguiente"
+        },
         "cardStatus": {
             "allowed": "Permitido",
             "alwaysAllowed": "Siempre permitido",

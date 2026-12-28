@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { LeftOpen, LeftOpenAnswer, LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
+import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { type App, computed, defineComponent, effectScope, h, nextTick, ref } from "vue";
 import { conversationView, PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
 import { Conversation } from "../../../../models/conversations/session/conversation";
@@ -8,6 +9,7 @@ import { CHAT_SURFACE } from "../../../../models/conversations/tools/chatToolSur
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import { provided } from "../../../../testing/inSetup";
 import { mounting } from "../../../../testing/mounting";
+import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 
 // What a closing asked and offered is answered one question at a time on one line, or in any order in its list, and sent
 // as one message.
@@ -17,6 +19,7 @@ const WHICH: LeftOpenItem = { id: `q2`, kind: `owner`, asks: `open`, text: `Whic
 const SIGN: LeftOpenItem = { id: `q3`, kind: `owner`, text: `Sign in to the registry` };
 const EXCEL: LeftOpenItem = { id: `w1`, kind: `work`, text: `Stream the Excel export` };
 const PROGRESS: LeftOpenItem = { id: `w2`, kind: `work`, text: `Show progress` };
+const SUDO: LeftOpenItem = { id: `s1`, kind: `owner`, secret: true, text: `Give the sudo password for the worker` };
 const APPROVAL: LeftOpenItem = { id: `q4`, kind: `owner`, asks: `open`, text: `answer fawn-8r92's approval card for deleting its leftover test files on jurek` };
 
 const card = ref<Partial<FleetAgent>>({});
@@ -26,9 +29,14 @@ jest.doMock("../../../../models/fleet/useAgents", () => ({
 }));
 jest.doMock("../../../../models/sandbox/useSandboxSettings", () => ({ useSandboxSettings: () => ({ settings: computed(() => undefined) }) }));
 
+// The store, which names each value it is given after the question that asked for it.
+const keepSecret = jest.fn(async (_given: { conversationId: string; asked: string; value: string }) => ({ name: `SUDO_PASSWORD` }));
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ needs: { keepSecret } }) }));
+
 const { default: ChatLeftOpen } = await import("./ChatLeftOpen.vue");
 const { default: ChatDock } = await import("../dock/ChatDock.vue");
 const { provideDock } = await import("../dock/dockSeats");
+const { provideNeedsYou } = await import("../needsYou/needsYou");
 const { forgetLeftAnswers, isAnswered, leftAnswer } = await import("./leftAnswers");
 
 const mount = mounting();
@@ -63,11 +71,19 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
     };
     const draftMessage = (words: string): void => void (chat.draft.value = words);
     let dock!: ReturnType<typeof provideDock>;
+    // The pane's half, which its dock's lines share (ChatPaneDock).
+    const Lines = defineComponent(() => {
+        const needs = provideNeedsYou(
+            () => true,
+            () => undefined,
+        );
+        return () => h(ChatDock, () => h(ChatLeftOpen, { needs }));
+    });
     const Host = defineComponent(() => {
         dock = provideDock(() => `c1:${run}`);
-        return () => h(ChatDock, () => h(ChatLeftOpen));
+        return () => h(Lines);
     });
-    const element = mount(Host, {}, { provides: [provided(PANE_VIEW, view), provided(CHAT_SURFACE, { imageUrl: () => undefined, draftMessage })], plugins: [counting] });
+    const element = mount(Host, {}, { provides: [provided(PANE_VIEW, view), provided(CHAT_SURFACE, { imageUrl: () => undefined, draftMessage })], plugins: [counting, (app) => app.use(VueQueryPlugin, { queryClient: new QueryClient() })] });
     const named = (button: HTMLButtonElement): string => (button.textContent?.trim() || button.getAttribute(`aria-label`)) ?? ``;
     const buttons = (within: Element = element) => [...within.querySelectorAll(`button`)];
     const list = (): Element => element.querySelector(`[data-left-open-list]`)!;
@@ -101,18 +117,36 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
         listedButton: (label: string) => buttons(list()).find((button) => named(button) === label),
         pick: (item: LeftOpenItem, label: string) => pressIn(rowOf(item), label),
         fields: () => [...list().querySelectorAll(`textarea`)],
+        /** The field that is up on the line or in the list, typed into as a reader does. */
+        type: async (field: HTMLInputElement | HTMLTextAreaElement | null, typed: string): Promise<void> => {
+            field!.value = typed;
+            field!.dispatchEvent(new Event(`input`, { bubbles: true }));
+            await nextTick();
+        },
+        masked: () => element.querySelector<HTMLInputElement>(`[data-answer-secret] input`),
         /** What an empty message box says under the line. */
         placeholder: () => dock.shown.value?.reply,
         /** A message from the box, as it goes out. */
-        carried: (message: string): string => dock.lines.value.find((line) => line.along !== undefined)?.along?.carry(message) ?? message,
+        carried: (message: string): string => dock.lines.value.find((line) => line.along !== undefined)?.along?.carry(message).text ?? message,
+        /** Stores the secrets such a message takes with it first; undefined where it takes none. */
+        stores: async (): Promise<boolean | undefined> => dock.shown.value?.along?.store?.(),
         carryHint: () => dock.shown.value?.along?.hint,
         dock: () => dock,
     };
 };
 
+/** Whatever a press set off has run its course. */
+const settled = async (): Promise<void> => {
+    for (let turn = 0; turn < 5; turn += 1) {
+        await new Promise((done) => setTimeout(done, 0));
+    }
+};
+
 beforeEach(() => {
     setAsideLeftOpen.mockClear();
-    forgetLeftAnswers(`c1`, [DROP, WHICH, SIGN, EXCEL, PROGRESS, APPROVAL]);
+    forgetLeftAnswers(`c1`, [DROP, WHICH, SIGN, EXCEL, PROGRESS, SUDO, APPROVAL]);
+    keepSecret.mockClear();
+    localStorage.clear();
 });
 
 describe(`offers alone`, () => {
@@ -357,6 +391,119 @@ describe(`with something asked`, () => {
         await pick(DROP, `Yes`);
         expect(isAnswered(leftAnswer(`c1`, DROP))).toBe(false);
         expect(words()).toContain(DROP.text);
+    });
+});
+
+// 2026-12-28: "provide the sudo password" had a Done and a You do it, and was answered "I'll give that as secret".
+describe(`where a secret is the answer`, () => {
+    const REFERENCE = [`{{`, `secret:SUDO_PASSWORD}}`].join(``);
+
+    it(`takes it masked on the line, stores it, and sends its reference alone`, async () => {
+        const { chat, sent, aside, masked, placeholder, type, press, button } = draw([SUDO]);
+        // What is typed into the message box is a message.
+        expect(placeholder()).toBeUndefined();
+        expect([masked()?.type, button(`Done`), button(`You do it`), button(`Send answer`)?.disabled]).toEqual([`password`, undefined, undefined, true]);
+        await type(masked(), ` hunter2 `);
+        expect(Object.values({ ...localStorage }).join(` `)).not.toContain(`hunter2`);
+        await press(`Send answer`);
+        await settled();
+        expect(keepSecret.mock.calls.map(([given]) => given)).toEqual([{ conversationId: `c1`, asked: SUDO.text, value: `hunter2` }]);
+        expect([sent(), aside(), chat.draft.value]).toEqual([[`${SUDO.text}\n→ ${REFERENCE}`], [[`s1`]], ``]);
+    });
+
+    it(`keeps one of several for the one message, and says none of it on the line`, async () => {
+        const { sent, words, masked, type, press } = draw([SUDO, DROP]);
+        await type(masked(), `hunter2`);
+        // Typed is not given: the next question comes with the press.
+        expect(words()).toContain(SUDO.text);
+        await press(`Next`);
+        expect(words()).toContain(DROP.text);
+        await press(`Yes`);
+        expect(words()).toMatch(/^All answered\s*•••• · Yes/u);
+        expect(keepSecret).not.toHaveBeenCalled();
+        await press(`Send 2 answers`);
+        await settled();
+        expect(sent()).toEqual([`${SUDO.text}\n→ ${REFERENCE}\n\n${DROP.text}\n→ Yes.`]);
+    });
+
+    it(`sends nothing when it cannot be stored, says why, and stores it on the next press`, async () => {
+        keepSecret.mockRejectedValueOnce(new Error(`the store is read-only`));
+        const { sent, aside, masked, type, press, words } = draw([SUDO]);
+        await type(masked(), `hunter2`);
+        await press(`Send answer`);
+        await settled();
+        expect([sent(), aside(), masked()?.value]).toEqual([[], [], `hunter2`]);
+        expect(words()).toContain(`Couldn't store the secret`);
+        await press(`Send answer`);
+        await settled();
+        expect(sent()).toEqual([`${SUDO.text}\n→ ${REFERENCE}`]);
+    });
+
+    it(`says on the line why one of several could not be stored, with every answer still there`, async () => {
+        keepSecret.mockRejectedValueOnce(new Error(`the store is read-only`));
+        const { sent, words, masked, type, press } = draw([SUDO, DROP, EXCEL]);
+        await type(masked(), `hunter2`);
+        await press(`Next`);
+        await press(`Yes`);
+        await press(`Send 2 answers`);
+        await settled();
+        expect(sent()).toEqual([]);
+        expect(words()).toMatch(/^All answered\s*•••• · Yes.*Couldn't store the secret/u);
+        await press(`Send 2 answers`);
+        await settled();
+        expect(sent()).toHaveLength(1);
+    });
+
+    it(`goes along with another message once it is stored, as its reference`, async () => {
+        const { type, masked, press, carried, stores, words, answered } = draw([SUDO, DROP]);
+        await type(masked(), `hunter2`);
+        await press(`Next`);
+        keepSecret.mockRejectedValueOnce(new Error(`the store is full`));
+        expect(await stores()).toBe(false);
+        await nextTick();
+        // The next question is up, so the line itself says why nothing went.
+        expect(words()).toContain(`Couldn't store the secret`);
+        expect(await stores()).toBe(true);
+        expect(await stores()).toBeUndefined();
+        const message = carried(`do the docs too`);
+        expect(message).toBe(`${SUDO.text}\n→ ${REFERENCE}\n\ndo the docs too`);
+        expect(JSON.stringify(answered())).not.toContain(`hunter2`);
+    });
+
+    // The question leaves with the turn, and what was typed for it would have gone with it.
+    it(`goes along typed and not pressed too, with no other question quoted as the one the message is about`, async () => {
+        const { type, masked, carried, stores } = draw([SUDO, DROP, WHICH]);
+        await type(masked(), `hunter2`);
+        expect(await stores()).toBe(true);
+        expect(carried(`the staging one`)).toBe(`${SUDO.text}\n→ ${REFERENCE}\n\nthe staging one`);
+        // Spent by going out: the next message is under the first question still held, with no answer before it.
+        expect(carried(`and the docs`)).toBe(`> ${SUDO.text}\n\nand the docs`);
+    });
+
+    it(`keeps one half typed on the line in its row as the list opens`, async () => {
+        const { masked, type, open } = draw([SUDO, DROP]);
+        await type(masked(), `hunt`);
+        await open();
+        expect(masked()?.value).toBe(`hunt`);
+    });
+
+    it(`takes one for a question asked in words, by the key on its line or on its row`, async () => {
+        const line = draw([WHICH]);
+        expect(line.masked()).toBeNull();
+        await line.press(`Give as secret`);
+        await line.type(line.masked(), `hunter2`);
+        await line.press(`Send answer`);
+        await settled();
+        expect(line.sent()).toEqual([`${WHICH.text}\n→ ${REFERENCE}`]);
+
+        const list = draw([DROP, WHICH]);
+        await list.open();
+        await list.pick(WHICH, `Give as secret`);
+        await list.type(list.masked(), `hunter2`);
+        await list.pick(DROP, `Yes`);
+        await list.pressListed(`Send 2 answers`);
+        await settled();
+        expect(list.sent()).toEqual([`${DROP.text}\n→ Yes.\n\n${WHICH.text}\n→ ${REFERENCE}`]);
     });
 });
 

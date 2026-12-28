@@ -123,7 +123,7 @@ class PreviewAssistant : Activity() {
                 Outcome.Sent(OutcomeSentInner(agent = HOME, queued = false))
             }
             is Request.OpenSandbox -> Outcome.Done.also { AppState.apply(Event.Sandboxes(EventSandboxesInner(AppState.snapshot.sandboxes, request.content.sandbox))) }
-            is Request.SessionFacts -> Outcome.SessionFacts(OutcomeSessionFactsInner(SessionFacts(status = "idle", writing = false, archived = false, reactions = emptyList(), notifyDefault = NotifyLevel.All, jobs = emptyList())))
+            is Request.SessionFacts -> Outcome.SessionFacts(OutcomeSessionFactsInner(SessionFacts(status = "idle", writing = false, archived = false, reactions = emptyList(), notifyDefault = NotifyLevel.All, jobs = emptyList(), elsewhere = emptyList(), secrets = false)))
             is Request.Commands -> Outcome.Commands(OutcomeCommandsInner(emptyList()))
             is Request.Draft -> Outcome.Draft(OutcomeDraftInner(DraftWords("", emptyList())))
             is Request.KeepDraft -> Outcome.Done

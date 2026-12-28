@@ -64,6 +64,8 @@ export interface DomainEventMap {
     // A card a conversation's run parked on settled, however: answered, a standing yes, an abort. The run unparks without
     // a stored move, which whatever reads its parking hears here (links/link-tasks.ts noteLinkCardSettled).
     readonly "card.settled": { readonly conversationId: string; readonly requestId: string };
+    // A need stopped waiting, however: met, declined, withdrawn. A gate's is announced as `card.settled` too.
+    readonly "need.settled": { readonly conversationId: string; readonly need: string };
     // What a person's browser held here was revoked because their grant changed or went (auth/members/revoke-held.ts);
     // the wake secret a contact of a person now off the roster was handed is replaced on it (s2s/s2s-slice.ts).
     readonly "access.revoked": { readonly email: string };
@@ -121,6 +123,7 @@ export const createDomainEvents = (failed: (name: DomainEventName, error: unknow
         "run.began": new Set(),
         "turn.awaiting": new Set(),
         "card.settled": new Set(),
+        "need.settled": new Set(),
         "access.revoked": new Set(),
         "turn.finished": new Set(),
         "tree.changed": new Set(),

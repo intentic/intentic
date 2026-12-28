@@ -48,6 +48,9 @@ interface SheetHost {
     /** Every ask waiting on the board, in lane order, as it stands now. */
     fun items(): List<SheetItem>
 
+    /** Whether an answer may be the value of a secret, which the first read of any ask says. */
+    val secrets: Boolean
+
     /** Reads [card]'s asks ahead, so the sheet finds them in when it comes to them. */
     fun want(card: BoardCard)
 
@@ -89,7 +92,12 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
     // The card whose question is to open on Other's field, until its ask is read and does.
     private var ownWordsOf: String? = null
 
-    private class Built(val item: SheetItem, val view: ScrollView)
+    // An answer is on its way: its ask stays up until that is over, with what was typed, which a refusal hands back.
+    private var going = false
+
+    private class Built(val item: SheetItem, val view: ScrollView) {
+        val card: AskCardView? get() = view.getChildAt(0) as? AskCardView
+    }
 
     private val ring = RingView(activity).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(8) }
@@ -169,7 +177,8 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
 
     /** The board moved, or a read came in, while the sheet shows: what waits now, the ask on screen kept on screen. */
     fun refresh() {
-        if (!dialog.isShowing || pager.moving) return
+        if (!dialog.isShowing || pager.moving || going) return
+        built.values.forEach { it.card?.keyed() }
         val at = items.getOrNull(index)
         val now = host.items().filter { it.key !in gone }
         if (now.isEmpty()) {
@@ -197,6 +206,7 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
     // not made yet are made once the main thread is idle.
     private fun draw() {
         built.keys.retainAll(items.mapTo(HashSet()) { it.key })
+        built.values.forEach { it.card?.keyed() }
         val item = items[index]
         ring.show(item.card.ring, quiet = item.card.archived, children = 0)
         from.text = titleOf(item.card)
@@ -213,12 +223,13 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
         pager.hold(page, items.getOrNull(index - 1)?.let(::madeOf), items.getOrNull(index + 1)?.let(::madeOf))
         if (item.ask != null && item.card.id == ownWordsOf) {
             ownWordsOf = null
-            (page.getChildAt(0) as? AskCardView)?.ownWords()
+            built[item.key]?.card?.ownWords()
         }
         ahead()
     }
 
-    private fun madeOf(item: SheetItem): ScrollView? = built[item.key]?.takeIf { it.item == item }?.view
+    // A card that only moved on the board keeps the page of its ask, with what was typed there.
+    private fun madeOf(item: SheetItem): ScrollView? = built[item.key]?.takeIf { it.item == item || item.ask != null && it.item.ask == item.ask }?.view
 
     // The page for [item], made now if no idle moment made it yet.
     private fun viewOf(item: SheetItem): ScrollView {
@@ -256,6 +267,8 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             clipToPadding = false
+            // A picked choice's plate reaches into the sides; the pager keeps the page to its own bounds.
+            clipChildren = false
             addView(content)
             setPadding(ui.dp(16), ui.dp(4), ui.dp(16), 0)
             // The keyboard took of its height: the box being written in stays, and what stands just over it.
@@ -268,11 +281,14 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
 
     private fun callbacks(item: SheetItem): AskCallbacks =
         object : AskCallbacks {
-            override fun answer(answer: CardAnswer, done: (failed: String?) -> Unit) =
+            override fun answer(answer: CardAnswer, done: (failed: String?) -> Unit) {
+                going = true
                 host.answer(item, answer) { failed ->
+                    going = false
                     done(failed)
                     if (failed == null) answered(item.key)
                 }
+            }
 
             override fun openPage(pageId: String) = host.openPage(item.card, pageId)
 
@@ -283,6 +299,8 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
             override val sheet: Boolean get() = true
 
             override val openChat: (() -> Unit) = { openChat(item.card) }
+
+            override val secretsOf: String? get() = item.card.id.takeIf { host.secrets }
         }
 
     private fun openChat(card: BoardCard) {

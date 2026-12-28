@@ -11,6 +11,8 @@ import {
     NeedSecretInputSchema,
     NeedsListSchema,
     NeedsQuerySchema,
+    SecretAnswerInputSchema,
+    SecretAnswerSchema,
 } from "../schemas/needs.js";
 import { GrantRevokeSchema, StandingGrantsSchema } from "../schemas/standing-grants.js";
 
@@ -110,6 +112,17 @@ export const needsContract = {
         .meta({ panel: false, extension: false })
         .input(NeedSecretInputSchema)
         .output(NeedSchema),
+    keepSecret: answerRoute
+        .route({
+            method: "POST",
+            path: "/needs/secrets",
+            summary: "Answer a question with a secret",
+            description:
+                "Stores a value given as the answer to a question under a name of its own, never over one that is stored, and answers that name: the answer sent carries `{{secret:NAME}}` in the value's place. Its host guard starts on with no hosts, so every use asks a person first. The value goes to the sandbox's secret store and nowhere else.",
+        })
+        .meta({ panel: false, extension: false })
+        .input(SecretAnswerInputSchema)
+        .output(SecretAnswerSchema),
     grants: answerRoute
         .route({
             method: "GET",

@@ -34,5 +34,7 @@ pub use messages::{BarCounts, BoardAsk, CardPick, SandboxWaiting};
 pub use messages::{NeedsKind, NeedsRow};
 // Redesign area 3b (shell): the board's moon.
 pub use messages::WhenAway;
-// What a reply left for the person, and the answers to it.
-pub use messages::{LeftAnswer, LeftItem, LeftKind, LeftOver, LeftPick};
+// What a reply left for the person, the answers to it, what waits elsewhere, and secrets given in an answer.
+pub use messages::{
+    AskElsewhere, GivenSecrets, LeftAnswer, LeftItem, LeftKind, LeftOver, LeftPick,
+};

@@ -263,7 +263,7 @@ async fn a_payments_yes_takes_the_owners_approval_from_the_platform() {
         sandbox: Some(OTHER.into()),
         agent: "cnv_pay".into(),
     });
-    let Outcome::Asks { asks } = reply(&events, asked) else {
+    let Outcome::Asks { asks, .. } = reply(&events, asked) else {
         panic!("the asks did not come")
     };
     assert_eq!(asks.len(), 6);

@@ -49,6 +49,8 @@ pub struct Tally {
     pub tasks: bool
     /// The daemon judges "Needs you" itself (its hello lists `GET /system/needs-you`).
     pub judges: bool
+    /// The daemon keeps a secret given as an answer (its hello lists `needs.keepSecret`).
+    pub secrets: bool
     /// Reads asked for and not made yet; a round under way takes them when it is done with its own.
     pub pending: u32
     pub reading: bool

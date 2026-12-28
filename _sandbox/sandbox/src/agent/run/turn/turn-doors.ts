@@ -8,7 +8,7 @@ import type { TurnStarter } from "../../../seams/turn-starter.js";
 import { cutTurnOnPick } from "../../../conversations/registry/pick/standing-pick.js";
 import { createAdmission } from "./turn-admission.js";
 import { type Admitted, CarriedWords, wordsSaid } from "./unsent/carried-words.js";
-import { applyReply, steerComposed } from "./turn-interactions.js";
+import { applyReply, steerComposed, withSecretsKept } from "./turn-interactions.js";
 import { conversationRun } from "./conversation-run.js";
 import { fireHeldResume, startConversationTurn } from "./turn-resume.js";
 import { routeTurn } from "./turn-routing.js";
@@ -146,7 +146,10 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
             return steered;
         },
         // A person's answer to a gate's ask comes through their own door (agent.routes.ts), never from a runner or a link.
-        reply: async (reply) => (isNeedId(reply.requestId) ? "missing" : applyReply(services(), reply)),
+        reply: async (reply) => {
+            const daemon = services();
+            return isNeedId(reply.requestId) ? "missing" : applyReply(daemon, await withSecretsKept(daemon, daemon.cards.conversationOf(reply.requestId), reply));
+        },
         stop: (target) => stopTurn(services(), admission, target),
         reroute: (move) => rerouteTurn(services(), admission, move),
         // A person's message, one at a time per conversation.

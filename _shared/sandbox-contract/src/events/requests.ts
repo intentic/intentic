@@ -20,6 +20,11 @@ export const AskQuestionSchema = z.object({
     header: z.string().describe("A short label for the question."),
     multiSelect: z.boolean().describe("Whether more than one answer can be picked."),
     options: z.array(AskOptionSchema).describe("The choices offered. A free-text answer is always possible as well."),
+    // (2026-12-28) Codex says so of a question; before, the sandbox refused it, since a card's answers are recorded.
+    secret: z
+        .literal(true)
+        .optional()
+        .describe("Its answer is a password, a key, a token or a code. The value is given through needs.keepSecret and the answer carries its reference; one sent as plain words is stored the same way before anything records it."),
 });
 export type AskQuestion = z.infer<typeof AskQuestionSchema>;
 

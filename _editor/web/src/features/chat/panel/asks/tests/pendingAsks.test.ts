@@ -19,7 +19,7 @@ const SECRET = needOf(`n1`, { kind: `secret`, name: `NPM_TOKEN`, where: `the pub
 const TOOL = needOf(`n2`, { kind: `environment`, tool: `ffmpeg`, steps: `RUN apt-get install -y ffmpeg` }, { createdAt: 5 });
 
 const asksOf = (messages: readonly ChatMessage[], sources: Partial<AskSources> = {}) =>
-    pendingAsksReader()(messages, { ended: false, needs: [], needById: () => undefined, children: [], waitsOn: undefined, ...sources });
+    pendingAsksReader()(messages, { ended: false, needs: [], needById: () => undefined, children: [], elsewhere: { needs: [], chats: [] }, waitsOn: undefined, ...sources });
 const keys = (messages: readonly ChatMessage[], sources?: Partial<AskSources>): string =>
     asksOf(messages, sources)
         .map((ask) => ask.key)
@@ -64,6 +64,16 @@ it(`lists a child only for what only a person can answer`, () => {
     expect(asksOf([], { children: [child(`k1`, { permission: true }), child(`k2`, { question: true })] })).toEqual([
         expect.objectContaining({ key: `child:k1`, kind: `permission`, label: `Child k1` }),
     ]);
+});
+
+// A reply asking the reader to answer another chat's card: until 2026-12-28 that was words of its own beside a Done, with
+// the card a chat away, and stayed there once the card was answered.
+it(`ends with the cards of other chats its reply asked for: the need itself, or the way to the chat, and neither once answered`, () => {
+    const [gate, met] = [needOf(`n7`, TOOL.subject, { conversationId: `c7` }), needOf(`n8`, TOOL.subject, { conversationId: `c8`, status: `met` })];
+    const other: ChildStanding = { id: `c9`, title: `Clean up`, status: `idle`, attention: NO_ATTENTION };
+    const asks = asksOf(ROWS, { needs: [SECRET], elsewhere: { needs: [gate, met, SECRET], chats: [other] } });
+    expect(asks.map(({ key }) => key)).toEqual([`card:r1`, `need:n1`, `card:q1`, `need:n7`, `child:c9`]);
+    expect(asks.at(-1)).toMatchObject({ kind: `permission`, label: `Clean up`, icon: `comments` });
 });
 
 it(`names each ask by the few words a person would use, and docks every card but a plan's`, () => {

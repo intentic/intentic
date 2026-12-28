@@ -9,6 +9,7 @@ import { opt } from "../opt.js";
 import { provenTurnOrRefuse } from "../auth/scope/proven-turn.js";
 import { NeedRefusal } from "../seams/gates/need-refusal.js";
 import type { Needs } from "./needs.js";
+import type { KeepSecretAnswer } from "./secret-answer.js";
 import { revokeGrant, standingGrants, type StandingGrantsDeps } from "./standing-grants.js";
 
 // The needs door: the agent's CLIs raise and withdraw on the agent token, naming their
@@ -18,6 +19,8 @@ import { revokeGrant, standingGrants, type StandingGrantsDeps } from "./standing
 
 export interface NeedsRoutesDeps {
     readonly needs: Needs;
+    // Stores a value given as an answer, under a name read off what was asked (secret-answer.ts).
+    readonly keepSecret: KeepSecretAnswer;
     // The yeses those needs left standing, reviewed and taken back from Needs you.
     readonly grants: StandingGrantsDeps;
     // Whether this caller may see a conversation, by the fleet's own rule (auth/fleet-scope.ts).
@@ -49,7 +52,7 @@ const answered = async <T>(work: Promise<T>): Promise<T> => {
     }
 };
 
-export const createNeedsRoutes = ({ needs, grants, visible, maintains, keepsSecrets }: NeedsRoutesDeps) => {
+export const createNeedsRoutes = ({ needs, keepSecret, grants, visible, maintains, keepsSecrets }: NeedsRoutesDeps) => {
     const i = implement(needsContract).$context<OrpcContext>();
     const conversationOf = (context: OrpcContext): string | undefined => provenTurnOrRefuse(context.headers);
     // Another conversation's needs are not a stamp-less shell's to read or take back, the one live turn's included.
@@ -119,6 +122,12 @@ export const createNeedsRoutes = ({ needs, grants, visible, maintains, keepsSecr
         provideSecret: i.provideSecret.handler(async ({ input, context }) => {
             await seen(input.id, context);
             return answered(needs.provide(input.id, input.value, { email: context.identity?.email }, { keepOn: input.keepOn, hosts: input.hosts }));
+        }),
+        keepSecret: i.keepSecret.handler(async ({ input, context }) => {
+            if (!visible(context.identity, input.conversationId)) {
+                throw new ORPCError("NOT_FOUND", { message: `No conversation is named "${input.conversationId}".` });
+            }
+            return { name: await keepSecret(input) };
         }),
         // As visible as the conversations they widened, like the needs that made them; the sandbox's own have no
         // conversation to be hidden with, so the route's floor is their gate.

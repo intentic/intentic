@@ -3,7 +3,20 @@ import type { LeftOpenHeld, PersistedAgent } from "../registry/agents-store.js";
 import { conversationEntry, isolatedAgent } from "../registry/agents-store.testing.js";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import { leftOpenId } from "./left-open-read.js";
-import { answered, type LeftOpenDeps, onRunSettled, onRunStarted, SORT_ANSWER, type SortAsk, type Sorted, sortPrompt, stillOpen, whatHappened } from "./left-open.js";
+import {
+    answered,
+    cardAnswered,
+    type LeftOpenDeps,
+    onRunSettled,
+    onRunStarted,
+    SORT_ANSWER,
+    type SortAsk,
+    type Sorted,
+    sortPrompt,
+    stillOpen,
+    type WaitingCard,
+    whatHappened,
+} from "./left-open.js";
 
 const CLOSING = [
     "Fixed the refusal notice on the Desktop toggles.",
@@ -31,7 +44,12 @@ const item = (text: string, kind?: LeftOpenItem["kind"], asks?: LeftOpenItem["as
 });
 const PERSON = { kind: "person", email: "ann@example.test" } as const;
 
-const harness = (entry: PersistedAgent, sorted: Sorted | undefined, { landed = false, goesOn = false, meanwhile = (held: LeftOpenHeld): LeftOpenHeld => held } = {}) => {
+const harness = (
+    entry: PersistedAgent,
+    sorted: Sorted | undefined,
+    { landed = false, goesOn = false, meanwhile = (held: LeftOpenHeld): LeftOpenHeld => held, cards = [[]] as (readonly WaitingCard[])[] } = {},
+) => {
+    let read = 0;
     const asked: SortAsk[] = [];
     const recorded: (LeftOpen | undefined)[] = [];
     const stale: boolean[] = [];
@@ -41,6 +59,8 @@ const harness = (entry: PersistedAgent, sorted: Sorted | undefined, { landed = f
         looped: () => false,
         landed: () => landed,
         goesOn: () => goesOn,
+        // What waits as the closing is read, then what still does once the sort answered.
+        cards: async () => cards[Math.min(read++, cards.length - 1)] ?? [],
         sort: async (_id, ask) => {
             asked.push(ask);
             held = meanwhile(held);
@@ -414,6 +434,60 @@ test("answering another agent's card is an errand, however the sort filed it", (
     }
 });
 
+// 2026-12-28: "answer fawn-8r92's approval card" was a row with Done and You do it, while the card itself stood elsewhere.
+describe("a card that waits", () => {
+    const fawn = { words: "Delete the leftover test files (fawn-8r92)", elsewhere: { conversationId: "fawn-8r92", need: "k2x9f" } };
+    const own = { words: "The NPM_TOKEN secret" };
+    const cardOf = (card: typeof fawn): LeftOpenItem => ({ ...item(card.words, "owner"), card: card.elsewhere });
+
+    test("is told to the sort by number, and only where one waits", () => {
+        const told = sortPrompt({ closing: "Done.", earlier: [], goesOn: false, cards: [own, fawn] });
+        expect([told.includes("2. Delete the leftover test files (fawn-8r92)"), told.includes("card: <number>")]).toEqual([true, true]);
+        expect(sortPrompt({ closing: "Done.", earlier: [], goesOn: false })).not.toContain("card: <number>");
+    });
+
+    test("of another conversation is kept as that card; this one's own is over its message box already", () => {
+        expect(stillOpen(undefined, [], [{ card: 2 }, { card: 1 }, { card: 9 }], [own, fawn])).toEqual([cardOf(fawn)]);
+    });
+
+    test("is that card where the sort wrote its answering out as an errand", () => {
+        const errand = [{ kind: "owner", text: "answer fawn-8r92's approval card for deleting its leftover test files on jurek" }] as const;
+        expect(stillOpen(undefined, [], errand, [own, fawn])).toEqual([cardOf(fawn)]);
+        expect(stillOpen(undefined, [], [{ kind: "owner", text: "Answer the secret card above" }], [own])).toEqual([]);
+        // Two wait and neither is named: the words stand, since nobody can say which is meant.
+        expect(stillOpen(undefined, [], [{ kind: "owner", text: "Answer the card above" }], [own, own])).toEqual([item("Answer the card above", "owner")]);
+    });
+
+    test("comes off once it is answered, and only it", () => {
+        const held: LeftOpen = { at: 1, run: "run-1", items: [cardOf(fawn), item("Sign in", "owner")] };
+        expect(cardAnswered(held, { conversationId: "fawn-8r92", need: "other" })).toBe(held);
+        expect(cardAnswered(held, { conversationId: "fawn-8r92", need: "k2x9f" })?.items).toEqual([item("Sign in", "owner")]);
+    });
+
+    test("answered while the closing was read is not kept", async () => {
+        const standing = harness(conversationEntry(), [{ card: 1 }], { cards: [[fawn]] });
+        await onRunSettled(standing.deps, settledOf());
+        expect(standing.recorded[0]?.items).toEqual([cardOf(fawn)]);
+        const gone = harness(conversationEntry(), [{ card: 1 }], { cards: [[fawn], []] });
+        await onRunSettled(gone.deps, settledOf());
+        expect(gone.recorded).toEqual([undefined]);
+    });
+});
+
+// 2026-12-28: "Provide sudo password" stood with a text field, whose words go out as a chat message.
+test("an item that takes a secret says so, asked for or needed by work the agent offers", () => {
+    const [asked, offered, remark] = stillOpen(undefined, [], [
+        { kind: "secret", text: "Sudo password for radarsu-worker" },
+        { kind: "work", text: "Clear the old CI leftovers, which needs your sudo password" },
+        { kind: "work", text: "Rotate the signing key" },
+    ]);
+    expect([asked, offered, remark]).toEqual([
+        { ...item("Sudo password for radarsu-worker", "owner"), secret: true },
+        { ...item("Clear the old CI leftovers, which needs your sudo password", "work"), secret: true },
+        item("Rotate the signing key", "work"),
+    ]);
+});
+
 describe("what happened by itself", () => {
     const held: LeftOpen = { at: 1, run: "run-1", items: [item("Land the change", "owner"), item("Push the branch", "owner"), item("Land it, then restart the app", "owner"), item("Merge the two pages", "work")] };
 
@@ -458,6 +532,10 @@ describe("the sort's answer", () => {
         ["kept: 1. Should the 38 exports go?", [1]],
     ])("reads which earlier items still stand: %s", (reply, kept) => {
         expect(SORT_ANSWER.read(reply)).toEqual(kept.map((number) => ({ kept: number })));
+    });
+
+    test("reads a secret asked for, and the card a reply points at", () => {
+        expect(SORT_ANSWER.read("secret: the sudo password for radarsu-worker\ncard: 2")).toEqual([{ kind: "secret", text: "the sudo password for radarsu-worker" }, { card: 2 }]);
     });
 
     test("a reply in neither shape is unusable, so the walk asks the next model", () => {

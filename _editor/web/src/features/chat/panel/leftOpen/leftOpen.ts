@@ -35,6 +35,8 @@ export const useLeftOpen = (): PaneLeftOpen => {
     const { agentById } = useAgents();
     const agent = computed(() => agentById(conversation.value.conversationId));
     const held = computed(() => (streaming.value ? undefined : agent.value?.leftOpen));
+    // One that only asks for a card's answer is that card, among the asks (askDock.ts).
+    const own = (items: readonly LeftOpenItem[]): readonly LeftOpenItem[] => items.filter(({ card }) => card === undefined);
     const onItsWay = computed(() => [
         draft.value,
         ...[...queued.value, ...sending.value, ...conversation.value.turn.outbox.entries.value].map(({ text }) => text),
@@ -42,7 +44,7 @@ export const useLeftOpen = (): PaneLeftOpen => {
     // The same list while a key typed leaves it as it was, or the line is drawn again for every one.
     const offered = (of: (left: LeftOpen | undefined) => readonly LeftOpenItem[]) =>
         computed((before?: readonly LeftOpenItem[]) => {
-            const now = uncarried(of(held.value), onItsWay.value);
+            const now = uncarried(own(of(held.value)), onItsWay.value);
             return before !== undefined && sameEntries(before, now) ? before : now;
         });
     return { agent, held, forYou: offered(leftOpenForYou), couldDo: offered(leftOpenCouldDo) };

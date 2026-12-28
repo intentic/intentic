@@ -76,8 +76,12 @@ A finished turn's closing words are read for what they ask. A question, or a ste
 with a count in its corner. The line over the chat's composer goes through the questions one at a time: **Yes**, **No**
 or **You decide**, or the owner's own words typed into the composer. Once each has its answer, **Send N answers** sends
 them all as one message, and says there what the agent **Could also do**. Offers with no question beside them show the
-first, with **Skip all** and **Do all**. The count at the line's end (**1/3**, **+2**) opens all of it, to answer in any
-order, change an answer, or pick **Do it** or **Skip** on one offer; an offer left alone stays listed. Words typed into
+first, with **Skip all** and **Do all**. The count at the line's end (**1/3**, **+2**) opens **Needs you**, everything
+this chat waits on its reader for in one list: the cards, what the last reply asked, and a card of another chat that reply
+asked them to answer, which is answered right there. There a question can be answered in any order or changed, and **Do
+it** or **Skip** picked on one offer; an offer left alone stays listed. The key beside a field, on a question card too,
+gives the answer as a secret: the value is stored under a name read off the question, asks before each use until its hosts
+are set, and the agent gets only its reference. Words typed into
 the composer meanwhile go after the answers as a note. What the agent says it will do next by itself is never listed,
 and while its subagents work only its questions are. A thing asked about is one question, never an offer beside it, and
 one answered or skipped comes back only where a later reply asks it again. While the chat's account is out of allowance

@@ -2,14 +2,9 @@ package dev.intentic.app.conversation
 
 import android.annotation.SuppressLint
 import android.graphics.Paint
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -24,10 +19,16 @@ import dev.intentic.app.core.LeftOver
 import dev.intentic.app.core.LeftPick
 import dev.intentic.app.ui.Ui
 
-/** The answers begun to what replies left, by run and item: a card built again, or a chat come back to, has them still. */
+/**
+ * The answers begun to what replies left, by run and item: a card built again, or a chat come back to, has them still. In
+ * memory only, as a secret among them has to be.
+ */
 object LeftDrafts {
-    data class Draft(val pick: LeftPick? = null, val words: String = "") {
-        val answered: Boolean get() = pick != null || words.isNotBlank()
+    data class Draft(val pick: LeftPick? = null, val own: OwnAnswer = OwnAnswer()) {
+        val answered: Boolean get() = pick != null || own.given
+
+        fun answer(item: LeftItem): LeftAnswer =
+            LeftAnswer(item.id, pick, own.words.trim(), own.secret?.takeIf { own.given && pick != LeftPick.Skip })
     }
 
     private val held = HashMap<String, Draft>()
@@ -48,7 +49,7 @@ interface LeftCallbacks {
     /** Sends [answers]; [done] gets the core's message when it refused them, null once it took them. */
     fun answer(answers: List<LeftAnswer>, done: (failed: String?) -> Unit)
 
-    /** Puts the caret in the composer, for an answer in the reader's own words. */
+    /** Puts the caret in the composer, for an answer in the reader's own words where none can be a secret. */
     fun writeAnswer()
 }
 
@@ -56,13 +57,14 @@ interface LeftCallbacks {
  * What the last reply left for the reader, answered where it is read (the web's `ChatLeftOpen`): the questions it only wrote into
  * its closing and the steps only they can take, then the work it offers to do besides. One thing is its words over its presses, each
  * of which answers at once. Several are a list in which a press only chooses, and go as one message; the offers of a reply that also
- * asks wait folded under what it asks, since nobody has to answer them.
+ * asks wait folded under what it asks, since nobody has to answer them. [secrets]: an answer may be the value of a secret.
  */
 @SuppressLint("ViewConstructor")
-class LeftOverView(private val ui: Ui, private val over: LeftOver, private val callbacks: LeftCallbacks) : LinearLayout(ui.context) {
+class LeftOverView(private val ui: Ui, private val over: LeftOver, private val secrets: Boolean, private val callbacks: LeftCallbacks) : LinearLayout(ui.context) {
     private val asked = over.items.filter { it.kind != LeftKind.Offer }
     private val offered = over.items.filter { it.kind == LeftKind.Offer }
     private val presses = ArrayList<View>()
+    private val fields = HashMap<String, AnswerField>()
     private val status = ui.text("", Ui.Type.META, R.color.danger).apply {
         maxWidth = ui.dp(280)
         visibility = View.GONE
@@ -74,6 +76,7 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val c
         clipChildren = false
         clipToPadding = false
     }
+    private var answers: AnswerFoot? = null
     private var refresh: () -> Unit = {}
 
     init {
@@ -87,15 +90,45 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val c
 
     // --- One thing ------------------------------------------------------------------------------------------------------
 
-    // Its words over what one press answers, the likeliest last; the composer right under it takes anything longer.
+    // Its words over what one press answers, the likeliest last; the composer right under it takes anything longer. Its own
+    // field comes up in the card where an answer may be a secret, which nothing sent from the composer is.
     private fun one(item: LeftItem) {
         addView(words(item))
-        val presses = PICKS.getValue(item.kind).reversed().filter { it != LeftPick.Skip }.map { pick ->
+        val field = field(item)
+        addView(ui.spaced(field, top = 8, bottom = 4))
+        val skip = press(word(LeftPick.Skip), Ui.Tier.QUIET) { send(listOf(LeftAnswer(item.id, LeftPick.Skip, ""))) }
+        val picks = PICKS.getValue(item.kind).reversed().filter { it != LeftPick.Skip }.map { pick ->
             val bright = item.kind != LeftKind.Offer && item.kind != LeftKind.Open && pick == PICKS.getValue(item.kind).first()
-            press(word(pick), if (bright) Ui.Tier.ACCENT else Ui.Tier.BORING) { send(listOf(LeftAnswer(item.id, pick, ""))) }
+            press(word(pick), if (bright) Ui.Tier.ACCENT else Ui.Tier.BORING) { send(listOf(LeftDrafts[over.run, item].copy(pick = pick).answer(item))) }
         }
-        val own = if (item.kind != LeftKind.Open) null else press(context.getString(R.string.chat_chat_left_open_own_words), Ui.Tier.ACCENT) { callbacks.writeAnswer() }
-        foot(press(word(LeftPick.Skip), Ui.Tier.QUIET) { send(listOf(LeftAnswer(item.id, LeftPick.Skip, ""))) }, presses + listOfNotNull(own))
+        val go = press(context.resources.getQuantityString(R.plurals.chat_chat_left_open_send, 1, "1"), Ui.Tier.ACCENT) {
+            send(listOf(LeftDrafts[over.run, item].answer(item)))
+        }
+        lateinit var show: (Boolean) -> Unit
+        val open = when {
+            item.kind == LeftKind.Open -> press(context.getString(R.string.chat_chat_left_open_own_words), Ui.Tier.ACCENT) {
+                if (secrets) show(true).also { field.type() } else callbacks.writeAnswer()
+            }
+            item.kind == LeftKind.Offer && item.secret -> press("", Ui.Tier.BORING) {
+                val writing = field.visibility != View.VISIBLE
+                field.put(if (writing) opening(item) else OwnAnswer())
+                show(writing)
+                if (writing) field.type()
+            }.apply { contentDescription = context.getString(R.string.chat_answer_as_secret) }
+            else -> null
+        }
+        show = { writing ->
+            field.visibility = if (writing) View.VISIBLE else View.GONE
+            if (item.kind == LeftKind.Offer) open?.setCompoundDrawablesRelative(ui.icon(R.drawable.glyph_key, if (writing) R.color.link else R.color.button_boring_content).apply { setBounds(0, 0, ui.dp(14), ui.dp(14)) }, null, null, null)
+            // The offer's own yes takes the secret along; what is asked is answered by sending it.
+            foot(skip, picks + listOfNotNull(if (writing && item.kind != LeftKind.Offer) go else open))
+            refresh()
+        }
+        refresh = {
+            go.isEnabled = LeftDrafts[over.run, item].own.given
+            go.alpha = if (go.isEnabled) 1f else 0.5f
+        }
+        show(item.kind == LeftKind.Secret || LeftDrafts[over.run, item].own.given)
     }
 
     // --- Several --------------------------------------------------------------------------------------------------------
@@ -132,19 +165,21 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val c
     }
 
     private fun given(): List<LeftAnswer> =
-        over.items.mapNotNull { item -> LeftDrafts[over.run, item].takeIf { it.answered }?.let { LeftAnswer(item.id, it.pick, it.words.trim()) } }
+        over.items.mapNotNull { item -> LeftDrafts[over.run, item].takeIf { it.answered }?.answer(item) }
 
-    // A question or an errand: its words, and under them the answers one press gives, a pencil for the reader's own.
+    // A question or an errand: its words, and under them the answers one press gives, a pencil for the reader's own. What
+    // asks for a secret has its field up.
     private fun question(item: LeftItem, first: Boolean) {
         addView(ui.spaced(words(item), top = if (first) 0 else 10))
         val field = field(item)
         val chips = PICKS.getValue(item.kind).map { pick -> pick to Chip(word(pick)) }
-        val pencil = Chip(context.getString(R.string.chat_chat_left_open_own_words), icon = R.drawable.glyph_pencil.takeIf { item.kind != LeftKind.Open })
+        val pencil = if (item.kind == LeftKind.Secret) null else Chip(context.getString(R.string.chat_chat_left_open_own_words), icon = R.drawable.glyph_pencil.takeIf { item.kind != LeftKind.Open })
         fun show(writing: Boolean) {
             val draft = LeftDrafts[over.run, item]
             chips.forEach { (pick, chip) -> chip.on = draft.pick == pick }
-            pencil.on = writing || draft.words.isNotBlank()
-            field.visibility = if (pencil.on) View.VISIBLE else View.GONE
+            val up = pencil == null || writing || draft.own.given
+            pencil?.on = up
+            field.visibility = if (up) View.VISIBLE else View.GONE
             refresh()
         }
         for ((pick, chip) in chips) chip.press {
@@ -152,18 +187,21 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val c
             LeftDrafts[over.run, item] = draft.copy(pick = pick.takeIf { it != draft.pick })
             show(field.visibility == View.VISIBLE)
         }
-        pencil.press {
+        pencil?.press {
             val writing = field.visibility != View.VISIBLE
-            if (!writing) field.setText("")
+            field.put(if (writing) opening(item) else OwnAnswer())
             show(writing)
-            if (writing) typeIn(field)
+            if (writing) field.type()
         }
-        addView(Flow(ui, chips.map { it.second.view } + pencil.view))
-        addView(ui.spaced(field, bottom = 6))
+        val flow = Flow(ui, chips.map { it.second.view } + listOfNotNull(pencil?.view))
+        val below = ui.spaced(field, top = if (pencil == null) 6 else 0, bottom = if (pencil == null) 0 else 6)
+        // A field that stands is the answer, so it comes before what turns it down.
+        (if (pencil == null) listOf(below, flow) else listOf(flow, below)).forEach(::addView)
         show(false)
     }
 
-    // An offer: a press anywhere on it takes it up, the cross at its end says it is not needed.
+    // An offer: a press anywhere on it takes it up, the cross at its end says it is not needed. One that takes a secret to do
+    // has a key before the cross, which takes it up with the field for it.
     private fun offer(item: LeftItem): View {
         val mark = ImageView(context).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -183,14 +221,26 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val c
             background = ui.ripple()
             layoutParams = LayoutParams(ui.dp(44), ui.dp(48)).apply { marginEnd = -ui.dp(8) }
         }
-        val row = ui.row(mark, words, drop).apply {
+        val field = if (item.secret) field(item) else null
+        val key = field?.let {
+            ImageView(context).apply {
+                contentDescription = "${context.getString(R.string.chat_answer_as_secret)}, ${plain(item)}"
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(ui.dp(15), ui.dp(15), ui.dp(15), ui.dp(15))
+                background = ui.ripple()
+                layoutParams = LayoutParams(ui.dp(44), ui.dp(48))
+            }
+        }
+        val row = ui.row(*listOfNotNull(mark, words, key, drop).toTypedArray()).apply {
             gravity = Gravity.TOP
             background = ui.ripple()
             isClickable = true
             isFocusable = true
         }
         fun show() {
-            val pick = LeftDrafts[over.run, item].pick
+            val (pick, own) = LeftDrafts[over.run, item]
+            field?.visibility = if (own.secret == null) View.GONE else View.VISIBLE
+            key?.setImageDrawable(ui.icon(R.drawable.glyph_key, if (own.secret == null) R.color.subtle else R.color.link))
             val (wanted, dropped) = (pick == LeftPick.Do) to (pick == LeftPick.Skip)
             mark.setImageDrawable(if (wanted) ui.icon(R.drawable.ic_check, R.color.link) else null)
             mark.background = if (wanted) null else ui.surface(R.color.card, radius = 3, stroke = R.color.line_strong)
@@ -203,14 +253,23 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val c
             refresh()
         }
         fun turn(pick: LeftPick) {
-            LeftDrafts[over.run, item] = LeftDrafts.Draft(pick.takeIf { it != LeftDrafts[over.run, item].pick })
+            val was = LeftDrafts[over.run, item].pick
+            field?.put(OwnAnswer())
+            LeftDrafts[over.run, item] = LeftDrafts.Draft(pick.takeIf { it != was })
             show()
         }
         row.setOnClickListener { turn(LeftPick.Do) }
         drop.setOnClickListener { turn(LeftPick.Skip) }
-        presses += listOf(row, drop)
+        key?.setOnClickListener {
+            val up = field.visibility == View.VISIBLE
+            field.put(if (up) OwnAnswer() else opening(item))
+            LeftDrafts[over.run, item] = LeftDrafts[over.run, item].copy(pick = LeftPick.Do)
+            show()
+            if (!up) field.type()
+        }
+        presses += listOfNotNull(row, key, drop)
         show()
-        return row
+        return if (field == null) row else ui.column(row, ui.spaced(field, bottom = 6))
     }
 
     // The offers under what waits on the reader: the first of them and how many more, opened by a press.
@@ -250,45 +309,46 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val c
 
     private fun press(label: String, tier: Ui.Tier, onClick: () -> Unit): TextView = ui.button(label, tier, onClick = onClick).also(presses::add)
 
-    private fun foot(near: TextView, answers: List<View>) {
+    // The answers along the foot, in place of those it had.
+    private fun foot(near: TextView, views: List<View>) {
         near.setPadding(0, 0, ui.dp(8), 0)
-        foot.addView(ui.spaced(AnswerFoot(ui, near, answers), top = 4))
-        presses += answers
+        answers?.let {
+            it.removeAllViews()
+            foot.removeView(it)
+        }
+        foot.addView(ui.spaced(AnswerFoot(ui, near, views).also { answers = it }, top = 4))
+        presses += views.filter { it !in presses }
     }
 
     private fun send(answers: List<LeftAnswer>) {
+        val secret = answers.filter { it.secret != null }
         presses.forEach { it.isEnabled = false }
+        // A secret is stored before its answer goes, which takes longer than a press.
+        if (secret.isNotEmpty()) this.answers?.alpha = BUSY
         callbacks.answer(answers) { failed ->
             presses.forEach { it.isEnabled = true }
+            this.answers?.alpha = 1f
             refresh()
-            status.visibility = if (failed == null) View.GONE else View.VISIBLE
+            // Said by the one field that held a secret, where one did: it is what may not have been stored, and it has it still.
+            val field = secret.singleOrNull()?.let { fields[it.id] }
+            field?.refused(failed)
+            status.visibility = if (failed == null || field != null) View.GONE else View.VISIBLE
             status.text = failed
             if (failed == null) LeftDrafts.forget(over.run)
         }
     }
 
-    private fun field(item: LeftItem): EditText =
-        ui.field(context.getString(R.string.chat_chat_left_open_own_words), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
-            isSingleLine = false
-            maxLines = 4
-            setText(LeftDrafts[over.run, item].words)
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
-
-                override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) = Unit
-
-                override fun afterTextChanged(text: Editable?) {
-                    LeftDrafts[over.run, item] = LeftDrafts[over.run, item].copy(words = text?.toString().orEmpty())
-                    refresh()
-                }
-            })
-        }
-
-    // The caret in [field] and the keyboard up, once it is laid out: focus alone brings no keyboard.
-    private fun typeIn(field: EditText) {
-        field.requestFocus()
-        field.post { context.getSystemService(InputMethodManager::class.java).showSoftInput(field, 0) }
+    private fun field(item: LeftItem): AnswerField {
+        val begun = LeftDrafts[over.run, item].own.takeIf { it != OwnAnswer() } ?: opening(item)
+        // An offer's key stands beside it, and takes the field away again.
+        return AnswerField(ui, context.getString(R.string.chat_chat_left_open_own_words), keyed = secrets && item.kind != LeftKind.Offer, own = begun) { own ->
+            LeftDrafts[over.run, item] = LeftDrafts[over.run, item].copy(own = own)
+            refresh()
+        }.also { fields[item.id] = it }
     }
+
+    // What a field starts from: a secret's value to type, where the item asks for one.
+    private fun opening(item: LeftItem): OwnAnswer = if (item.secret) OwnAnswer(secret = "") else OwnAnswer()
 
     /** An answer to choose: its plate ringed until it is picked, then tinted. [label] is its words, or what [icon] alone says. */
     private inner class Chip(private val label: String, private val icon: Int? = null) {
@@ -314,20 +374,6 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val c
             }
 
         fun press(onClick: () -> Unit) = view.setOnClickListener { onClick() }
-    }
-
-    // Said as picked or not, as the control it stands for.
-    private fun checked(view: View, on: Boolean, control: String) {
-        ViewCompat.setAccessibilityDelegate(view, object : AccessibilityDelegateCompat() {
-            // isChecked's replacement, setChecked(int), is API 36.
-            @Suppress("DEPRECATION")
-            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
-                super.onInitializeAccessibilityNodeInfo(host, info)
-                info.className = control
-                info.isCheckable = true
-                info.isChecked = on
-            }
-        })
     }
 
     /** Its children one after another, on as many lines as their words need. */
@@ -379,12 +425,14 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val c
         fun plain(item: LeftItem): String = item.text.replace("`", "")
 
         private const val CHIP = 9
+        private const val BUSY = 0.6f
 
         /** The answers one press gives, the likeliest first (the web's `leftAnswers.ts`). */
         private val PICKS = mapOf(
             LeftKind.YesNo to listOf(LeftPick.Yes, LeftPick.No, LeftPick.Decide, LeftPick.Skip),
             LeftKind.Open to listOf(LeftPick.Decide, LeftPick.Skip),
             LeftKind.Errand to listOf(LeftPick.Done, LeftPick.DoIt, LeftPick.Skip),
+            LeftKind.Secret to listOf(LeftPick.Skip),
             LeftKind.Offer to listOf(LeftPick.Do, LeftPick.Skip),
         )
 
@@ -398,4 +446,18 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val c
             LeftPick.Skip to R.string.chat_chat_left_open_skip,
         )
     }
+}
+
+/** [view] said as [on] or not, as the [control] it stands for. */
+internal fun checked(view: View, on: Boolean, control: String) {
+    ViewCompat.setAccessibilityDelegate(view, object : AccessibilityDelegateCompat() {
+        // isChecked's replacement, setChecked(int), is API 36.
+        @Suppress("DEPRECATION")
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            info.className = control
+            info.isCheckable = true
+            info.isChecked = on
+        }
+    })
 }

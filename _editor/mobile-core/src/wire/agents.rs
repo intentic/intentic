@@ -4,7 +4,7 @@
 
 use super::endpoint::Endpoint;
 use super::lanes::Lane;
-use super::lenient::{Millis, Secs, Seq, open_enum};
+use super::lenient::{Millis, Secs, Seq, True, open_enum};
 use serde::{Deserialize, Serialize};
 
 /// The live fleet, archived conversations left out: [`AgentsList`].
@@ -215,6 +215,22 @@ pub struct LeftOpenItem {
     /// Set on an owner's item that is a question; absent on something only a person can do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asks: Option<LeftOpenAsks>,
+    /// It takes a password, a key or a code: what an owner's item asks for, or what the agent needs to do a work one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<True>,
+    /// The card it only asks to have answered: that card stands in its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<LeftOpenCard>,
+}
+
+/// A card waiting in another conversation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftOpenCard {
+    pub conversation_id: String,
+    /// The need it is; absent on a card only that conversation draws.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub need: Option<String>,
 }
 
 open_enum! {

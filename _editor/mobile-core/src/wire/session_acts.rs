@@ -23,6 +23,9 @@ pub const DISCARD: Endpoint = Endpoint::post("/agents/{id}/discard");
 pub const STOP_JOB: Endpoint = Endpoint::post("/agents/{id}/stop-job");
 /// [`AgentSetAsideLeftOpen`] in, the card out: what its last reply left open, less the items named.
 pub const SET_ASIDE_LEFT_OPEN: Endpoint = Endpoint::post("/agents/{id}/left-open/set-aside");
+/// [`SecretAnswer`] in, [`SecretKept`] out: a value given as an answer, kept in the sandbox's store. Maintainers only, and
+/// absent from a sandbox older than 2026-12-28.
+pub const KEEP_SECRET: Endpoint = Endpoint::post("/needs/secrets");
 /// [`RewindTurn`] in, [`RewindResult`] out. CONFLICT while a turn runs, NOT_FOUND without a saved state,
 /// PRECONDITION_FAILED when the position holds another message by now.
 pub const REWIND: Endpoint = Endpoint::post("/agent/rewind");
@@ -101,6 +104,33 @@ pub enum LeftOpenPick {
     Do,
     /// Not needed.
     Skip,
+}
+
+/// `SecretAnswerInputSchema`. No `Debug`: a value printed is a value logged.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretAnswer {
+    pub conversation_id: String,
+    /// What was asked, which the secret is named after: its first [`ASKED_MOST`] characters.
+    pub asked: String,
+    pub value: String,
+}
+
+/// How many characters of a question are sent: the contract takes 2000 UTF-16 units, and some characters are two.
+pub const ASKED_MOST: usize = 1000;
+
+/// `SecretAnswerSchema`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SecretKept {
+    /// What it is stored under. The answer carries [`SecretKept::reference`] in the value's place.
+    pub name: String,
+}
+
+impl SecretKept {
+    /// The contract's `secretReference`: the sandbox puts the value back where the agent uses it.
+    pub fn reference(&self) -> String {
+        format!("{{{{secret:{}}}}}", self.name)
+    }
 }
 
 /// `RewindTurnSchema`: the message's place in the record (its row's `rewindIndex`) and its id, so a transcript that moved

@@ -1169,6 +1169,8 @@ const messages: TranscriptRow[] = [
                         { label: `ps1 kit`, description: `Only bites when the target already exists.` },
                     ],
                 },
+                // Nothing to pick from, and a secret: the card is its masked field.
+                { question: `Which token publishes the kits to staging?`, header: `Token`, multiSelect: false, secret: true, options: [] },
             ],
             status: `pending`,
         },

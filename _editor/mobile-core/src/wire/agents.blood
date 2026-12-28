@@ -149,6 +149,19 @@ pub struct LeftOpenItem {
     @jsonx.Json(omit: true) pub kind: Option<LeftOpenKind> = .None
     /// Set on an owner's item that is a question; absent on something only a person can do.
     @jsonx.Json(omit: true) pub asks: Option<LeftOpenAsks> = .None
+    /// It takes a password, a key or a code: what an owner's item asks for, or what the agent needs to do a work one.
+    @jsonx.Json(omit: true) pub secret: Option<True> = .None
+    /// The card it only asks to have answered: that card stands in its place.
+    @jsonx.Json(omit: true) pub card: Option<LeftOpenCard> = .None
+}
+
+/// A card waiting in another conversation.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct LeftOpenCard {
+    pub conversation_id: str
+    /// The need it is; absent on a card only that conversation draws.
+    @jsonx.Json(omit: true) pub need: Option<str> = .None
 }
 
 @derive(jsonx.Json, Eq)

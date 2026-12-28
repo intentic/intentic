@@ -436,6 +436,17 @@ export const NeedSecretInputSchema = NeedIdParamSchema.extend({
         "The hosts you let it go to unasked, of those the agent proposed: its host guard starts on with them. Absent or empty leaves its host guard as it is, and a guard already on is never widened from here. Ignored with keepOn, whose keyring keeps its own list.",
     ),
 });
+// (2026-12-28) A value given as the answer to a question, wherever the question stands: a row of what a reply asks for, a
+// question card's own field. Until then only a card an agent raised with `secrets ask` took one, and the words "I'll give
+// that as secret" went back as an answer for the agent to raise that card.
+export const SecretAnswerInputSchema = z.object({
+    conversationId: z.string().min(1).describe("The conversation the answer goes to."),
+    asked: z.string().max(2_000).describe("What was asked, in the words the person read: the secret is named after it."),
+    value: z.string().min(1).max(64_000).describe("The secret's value. Stored, never echoed, never written into a transcript."),
+});
+export const SecretAnswerSchema = z.object({
+    name: z.string().describe("What it is stored under. The answer carries `{{secret:NAME}}` in the value's place."),
+});
 // A query string's words, so `z.stringbool()`: a `z.boolean()` here refused every list that named one (2026-12-22).
 export const NeedsQuerySchema = z.object({
     conversationId: z.string().optional().describe("One conversation's needs. Absent is every conversation's."),

@@ -53,6 +53,7 @@ priv fn question_of(asked: std.json.Value) -> mobile.bridge.CardQuestion {
         header: owned(mobile.wire.text_in(asked, "header"))
         multi_select: mobile.wire.flag_in(asked, "multiSelect")
         options
+        secret: mobile.wire.flag_in(asked, "secret")
     }
 }
 

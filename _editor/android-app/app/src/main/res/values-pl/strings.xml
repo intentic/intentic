@@ -358,6 +358,11 @@
         <item quantity="other">Wyślij %1$s odpowiedzi</item>
     </plurals>
     <string name="chat_chat_left_open_own_words">Własnymi słowami</string>
+    <string name="chat_answer_as_secret">Podaj jako sekret</string>
+    <string name="chat_answer_secret_placeholder">Nie trafi do czatu</string>
+    <string name="chat_answer_could_not_keep">Nie udało się zapisać sekretu</string>
+    <string name="capabilities_secret_field_show_value">Pokaż wartość</string>
+    <string name="capabilities_words_hide_value">Ukryj wartość</string>
     <string name="chat_ask_dock_kind_plan">Plan</string>
     <string name="chat_ask_dock_kind_question">Pytanie</string>
     <string name="chat_ask_dock_kind_permission">Uprawnienie</string>

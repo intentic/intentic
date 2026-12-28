@@ -57,6 +57,12 @@ class OffersTest {
     }
 
     @Test
+    fun aQuestionThatAsksForASecretOnlyOpens() {
+        val secret = question("A", "B").copy(secret = true)
+        assertEquals(listOf(Move.OPEN), moves(Offers.of(notice("awaiting-req_1"), listOf(ask(CardRowKind.Question, questions = listOf(secret))), null, canLand = true)))
+    }
+
+    @Test
     fun choicesWithNoButtonAreReadOpenedOut() {
         val three = Offers.of(notice("awaiting-req_1"), listOf(ask(CardRowKind.Question, questions = listOf(question("A (Recommended)", "B", "C")))), null, canLand = true)
         assertEquals("Which checkout should annual plans use?\n• A\n• B\n• C", three.whole)

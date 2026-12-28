@@ -4,6 +4,7 @@ mod away;
 mod fake;
 mod life;
 mod outbox;
+mod secrets;
 mod work;
 
 use super::Client;

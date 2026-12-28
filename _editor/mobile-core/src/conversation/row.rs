@@ -524,6 +524,10 @@ pub fn card_row(row: &TranscriptRow) -> Option<CardRow> {
                                 .collect()
                         })
                         .unwrap_or_default(),
+                    secret: question
+                        .get("secret")
+                        .and_then(|secret| secret.as_bool())
+                        .unwrap_or(false),
                 })
                 .collect()
         })

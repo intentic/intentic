@@ -2,6 +2,7 @@ import type { IconName, Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
+import { type PendingAttachment, stagedFiles } from "../../drafts/useChatAttachments";
 import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import { sendBlockTitle } from "../../../../models/providers/sendAvailability";
 import { useReopenPress } from "../../transcript/held/heldPresses";
@@ -22,7 +23,7 @@ const GLYPH = { now: undefined, reopen: `clock`, draft: `pencil` } as const sati
 /** `active` is whether the line is drawn at all, so nothing counts down behind one that is not. */
 export const useOfferedSend = (active: () => boolean) => {
     const t = useT();
-    const { conversation, connected, send } = usePaneView();
+    const { conversation, connected, send, attachments } = usePaneView();
     const { draftMessage } = useChatSurface();
     const reopen = useReopenPress(active, useLimitResend(() => conversation.value).arm);
 
@@ -36,16 +37,19 @@ export const useOfferedSend = (active: () => boolean) => {
         return reopen.refusing.value ? `draft` : `now`;
     });
     const go = {
-        now: (words: string): void => void send(words),
-        reopen: reopen.bookNew,
-        draft: (words: string): void => draftMessage?.(words),
-    } satisfies Record<OfferedWay, (words: string) => void>;
+        now: (words, files) => void send(words, files.length === 0 ? undefined : stagedFiles(files)),
+        reopen: (words, files) => reopen.bookNew(words, stagedFiles(files)),
+        draft: (words, files) => {
+            draftMessage?.(words);
+            attachments.value = [...attachments.value, ...files];
+        },
+    } satisfies Record<OfferedWay, (words: string, files: readonly PendingAttachment[]) => void>;
 
     const sendLabel = (now: string): string => (way.value === `draft` ? t(`chat.chatLeftOpen.toMessage`) : now);
 
     return {
         way,
-        say: (words: string): void => go[way.value](words),
+        say: (words: string, files: readonly PendingAttachment[] = []): void => go[way.value](words, files),
         /** The press's words where it sends answers: as given, or where they go instead. */
         sendLabel,
         /** The press's words where it asks for work alone: `now` as given, else when it goes, or where the words go. */

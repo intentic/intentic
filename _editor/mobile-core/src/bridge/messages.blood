@@ -102,7 +102,8 @@ pub enum Request {
     }
     /// Answers the card a turn is parked on. `sandbox` absent means the open one; named, it answers in that sandbox
     /// with no conversation open, from a core a notification started too (redesign area 2). The card's ask on the
-    /// board clears at once, and comes back if the daemon refuses the answer.
+    /// board clears at once, and comes back if the daemon refuses the answer. Failed with code `SECRET_NOT_KEPT`, and nothing
+    /// answered, when a secret in it could not be stored.
     Answer {
         answer: CardAnswer
         sandbox: Option<str> = .None
@@ -231,7 +232,7 @@ pub enum Request {
     }
     /// Answers what `agent`'s last reply left for the person (`SessionFacts.left`) with one message that sets each answer beside
     /// what it answers. What was only turned down comes off the record and sends nothing: answered with [`Outcome::Sent`] or
-    /// Done.
+    /// Done. Failed with code `SECRET_NOT_KEPT`, and nothing sent or taken off, when a secret in it could not be stored.
     AnswerLeft {
         agent: str
         /// Those answered; a question left out is said to have none yet, and an offer left out stays on offer.
@@ -553,6 +554,8 @@ pub enum Outcome {
     }
     Asks {
         asks: Vec<AskCard>
+        /// Whether this reader's answers there may carry secrets, as in `SessionFacts`.
+        secrets: bool
     }
     MessageActions {
         actions: Option<MessageActions> = .None

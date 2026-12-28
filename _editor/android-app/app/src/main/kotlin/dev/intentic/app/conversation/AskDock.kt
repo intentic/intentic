@@ -50,7 +50,7 @@ data class Editing(val messageId: String, val drops: Int)
 /**
  * What sits over the composer: the strips about the session, one line each (an edit under way, archived, a wall the
  * turn keeps hitting, the turn's stop, what is booked for later, jobs left running, a land under way or refused), over the [AskDeck] of
- * everything waiting on the person, what its last reply left for them and its work ready to land among them. For somebody whose access is their [assistant]
+ * everything waiting on the person, what its last reply left for them, what is asked elsewhere and its work ready to land among them. For somebody whose access is their [assistant]
  * only, what is left is what they can answer: an edit, a turn to carry on, and the cards.
  */
 @SuppressLint("ViewConstructor")
@@ -62,9 +62,10 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
     private val aloud = ui.column()
     private val deck = AskDeck(ui, host)
     private var shownStrips: Any? = null
-    private var asks: List<AskCard> = emptyList()
+    private var asks: List<DeckItem.Ask> = emptyList()
     private var land: DeckItem.Land? = null
     private var left: DeckItem.Left? = null
+    private var elsewhere: List<DeckItem.Elsewhere> = emptyList()
 
     init {
         orientation = VERTICAL
@@ -99,7 +100,9 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
             add(strip(R.drawable.ic_msg_edit, R.color.link, context.getString(R.string.chat_chat_pane_editing_message), detail,
                 quiet(R.string.chat_chat_pane_cancel_edit) { host.cancelEdit() }))
         }
-        left = facts?.left?.takeIf { answers && !facts.archived && !live }?.let { DeckItem.Left(it) }
+        left = facts?.left?.takeIf { answers && !facts.archived && !live }?.let { DeckItem.Left(it, facts.secrets) }
+        // An assistant's reader has no other conversation to answer in.
+        elsewhere = facts?.elsewhere?.takeIf { answers && !assistant && !facts.archived }.orEmpty().map { DeckItem.Elsewhere(it) }
         // The assistant's work lands by itself, or waits on somebody who may land it.
         land = if (!assistant && ships && facts != null && !facts.archived && !live && facts.status == "ready") {
             DeckItem.Land(facts.diffFiles?.toInt(), (facts.diffInsertions ?: 0u).toInt(), (facts.diffDeletions ?: 0u).toInt())
@@ -154,15 +157,15 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
         deck.low(on)
     }
 
-    /** The cards waiting, oldest first. */
-    fun asks(list: List<AskCard>) {
-        if (list == asks) return
-        asks = list
+    /** The cards waiting, oldest first; [secrets]: their answers may be the values of secrets. */
+    fun asks(list: List<AskCard>, secrets: Boolean) {
+        val now = list.map { DeckItem.Ask(it, secrets) }
+        if (now == asks) return
+        asks = now
         deal()
     }
 
-    // What waits on the person first, then the work to land, then what the agent offers to do besides.
-    private fun deal() = deck.items(asks.map { DeckItem.Ask(it) } + listOfNotNull(left?.takeIf { it.waits }, land, left?.takeIf { !it.waits }))
+    private fun deal() = deck.items(DeckItem.inOrder(asks, left, elsewhere, land))
 
     /** From a card's stub in the transcript: opens the deck on it. */
     fun answer(requestId: String) = deck.show(requestId)

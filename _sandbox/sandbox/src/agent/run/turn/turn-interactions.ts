@@ -1,4 +1,6 @@
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AskQuestion } from "@intentic/sandbox-contract/events/requests";
+import { carriesSecretReference, secretReference } from "@intentic/sandbox-contract/policy/secrets/secret-reference";
 import { gateCardOf, needAnswerOf } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
 import type { EditorContext } from "@intentic/sandbox-contract/schemas/agent";
 import { isNeedId, isOpenNeed, type Need } from "@intentic/sandbox-contract/schemas/needs";
@@ -92,6 +94,39 @@ export const applyReply = async (
     // Joined like the stop route: the reply must not return while the run still holds the conversation.
     await turnRunOf(services.conversations, dismissed)?.waitUntilFinished();
     return "settled";
+};
+
+// What of a question card's answer is a secret written out in full: words to a question that asks for one, which are none
+// of its options and no reference already.
+const writtenOut = (question: AskQuestion, words: string): boolean =>
+    question.secret === true && words.trim() !== "" && !carriesSecretReference(words) && !question.options.some(({ label }) => label === words);
+
+/**
+ * An answer to a question that asks for a secret, with each value stored and its reference in its place. An editor that
+ * knows such a question stores the value itself and sends the reference; this is for one that does not, and has to come
+ * before anything records the reply: a card's answers are kept in the transcript.
+ */
+export const withSecretsKept = async (
+    services: Pick<Services, "conversations" | "secretAnswer">,
+    conversationId: string | undefined,
+    reply: AgentReply,
+): Promise<AgentReply> => {
+    if (reply.kind !== "question" || reply.answers === undefined || conversationId === undefined) {
+        return reply;
+    }
+    const card = turnRunOf(services.conversations, conversationId)?.rows.findLast((row) => row.question?.requestId === reply.requestId)?.question;
+    const given = reply.answers;
+    const stored = new Map<string, string>();
+    for (const question of card?.questions ?? []) {
+        for (const words of given[question.question] ?? []) {
+            if (writtenOut(question, words) && !stored.has(words)) {
+                stored.set(words, secretReference(await services.secretAnswer({ conversationId, asked: question.question, value: words })));
+            }
+        }
+    }
+    // Under every question that has the same words: one reply typed to a whole card answers them all.
+    const answers = Object.fromEntries(Object.entries(given).map(([asked, picks]) => [asked, picks.map((words) => stored.get(words) ?? words)]));
+    return { ...reply, answers };
 };
 
 interface SteerInput {

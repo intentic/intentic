@@ -998,7 +998,8 @@ export const busyFleet = (now: number): AgentSummary[] => [
         scriptRuns: [{ id: `wfr-busy-phone`, name: `Phone audit`, calls: 9, working: 4, failed: 0, phase: `Views`, startedAt: now - minutes(150) }],
         watches: [{ id: `watch_busy_phone`, note: `Check the workers again`, intervalSeconds: 60, deadlineAt: now + minutes(36) }],
     }),
-    // A closing that asked several things at once, and offered more besides.
+    // A closing that asked several things at once, a secret and the answer to another chat's card among them, and offered
+    // more besides.
     busyCard(`cnv_busy_invites`, `Let admins resend expired invites`, {
         status: `landed`,
         updatedAt: now - minutes(21),
@@ -1011,6 +1012,8 @@ export const busyFleet = (now: number): AgentSummary[] => [
                 { id: `open_invites_expire`, kind: `owner`, asks: `yes-no`, text: `Should invites that expired before this change be resendable too?` },
                 { id: `open_invites_limit`, kind: `owner`, asks: `open`, text: `How many times may one invite be sent again before it is blocked?` },
                 { id: `open_invites_sender`, kind: `owner`, text: `Verify the sender address mail@acme.dev at the mail provider.` },
+                { id: `open_invites_key`, kind: `owner`, secret: true, text: `Give the API key of the mail provider's acme-mail account.` },
+                { id: `open_invites_ssh`, kind: `owner`, text: `Connect SSH for staging.acme.dev`, card: { conversationId: AWAITING_AGENT_ID, need: `need-3m9xd` } },
                 { id: `open_invites_docs`, kind: `work`, text: `Describe the resend button in the admin guide.` },
                 { id: `open_invites_metric`, kind: `work`, text: `Count resends on the usage dashboard.` },
             ],

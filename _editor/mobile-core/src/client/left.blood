@@ -3,29 +3,35 @@
 /// it is one message that sets each answer beside what it answers, as the reader would have typed it.
 namespace mobile.left
 
-/// What a message on its way already names is not offered again: a second press would say it twice.
-pub fn left_over(summary: mobile.wire.AgentSummary, carried: [str]) -> Option<mobile.bridge.LeftOver> {
+/// What a message on its way already names is not offered again: a second press would say it twice. `secrets`: this reader may answer
+/// with one; to anyone else a password is a step like any other.
+pub fn left_over(summary: mobile.wire.AgentSummary, carried: [str], secrets: bool) -> Option<mobile.bridge.LeftOver> {
     let .Some(left) = summary.left_open else { return .None }
     // The turn under way says it anew at its end.
-    if summary.status is .Running | .Resuming | .Landing { return .None }
+    if is_writing(summary) { return .None }
     let items: Vec<mobile.bridge.LeftItem> = []
     for wanted in [false, true] {
         for item in left.items {
-            if item.kind is .Some(.Rollout) || names(carried, item.text) { continue }
-            let kind = kind_of(item)
-            if (kind == .Offer) == wanted { items.push(mobile.bridge.LeftItem { id: item.id.clone(), text: item.text.clone(), kind }) }
+            // One that only asks to have a card answered is that card's (`elsewhere.blood`).
+            if item.kind is .Some(.Rollout) || item.card is .Some(_) || names(carried, item.text) { continue }
+            let secret = secrets && item.secret is .Some(_)
+            let kind = kind_of(item, secret)
+            if (kind == .Offer) == wanted { items.push(mobile.bridge.LeftItem { id: item.id.clone(), text: item.text.clone(), kind, secret }) }
         }
     }
     if items.is_empty() { .None } else { .Some(mobile.bridge.LeftOver { run: left.run.clone(), items }) }
 }
+
+pub fn is_writing(summary: mobile.wire.AgentSummary) -> bool { summary.status is .Running | .Resuming | .Landing }
 
 priv fn names(messages: [str], text: str) -> bool {
     for one in messages { if one.contains(text) { return true } }
     false
 }
 
-priv fn kind_of(item: mobile.wire.LeftOpenItem) -> mobile.bridge.LeftKind {
+priv fn kind_of(item: mobile.wire.LeftOpenItem, secret: bool) -> mobile.bridge.LeftKind {
     if !(item.kind is .Some(.Owner)) { return .Offer }
+    if secret { return .Secret }
     match item.asks {
         .Some(.YesNo) => .YesNo
         .Some(_) => .Open
@@ -45,6 +51,30 @@ fn Given.is_answered(g: Given) -> bool { g.pick is .Some(_) || g.words.len() > 0
 
 /// Turned down: it comes off the record, and by itself is nothing to send a message about.
 fn Given.is_skipped(g: Given) -> bool { g.pick is .Some(.Skip) }
+
+/// A secret among the answers: which of them gives it, what was asked, and the value.
+pub struct GivenSecret {
+    pub at: u64
+    pub asked: str
+    pub value: str
+}
+
+/// The values to store before `answers` can go: none of one that is turned down, or to nothing still left.
+pub fn secrets_in(left: mobile.bridge.LeftOver, answers: [mobile.bridge.LeftAnswer]) -> Vec<GivenSecret> {
+    let given: Vec<GivenSecret> = []
+    for at in 0..answers.len() {
+        let .Some(value) = answers[at].secret else { continue }
+        if answers[at].pick is .Some(.Skip) || mobile.conversation.trimmed(value).len() == 0 { continue }
+        for item in left.items { if item.id == answers[at].id { given.push(GivenSecret { at, asked: item.text.clone(), value: value.clone() }) } }
+    }
+    given
+}
+
+/// The answer with what names its secret in the value's place, after the person's own words.
+pub fn with_reference(answer: mobile.bridge.LeftAnswer, reference: str) -> mobile.bridge.LeftAnswer {
+    let words: view str = mobile.conversation.trimmed(answer.words)
+    mobile.bridge.LeftAnswer { id: answer.id.clone(), pick: answer.pick, words: if words.len() > 0 { "$words $reference" } else { reference.clone() } }
+}
 
 /// What answering it comes to: the message, if there is anything to tell the agent, and what goes off the record.
 pub struct Answered {

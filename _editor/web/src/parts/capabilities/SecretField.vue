@@ -27,10 +27,12 @@ const props = withDefaults(
         capabilityId?: string;
         // Show a Cancel button beside Save that emits `cancel`: for editors that open in place.
         cancellable?: boolean;
+        // Its frame beside other fields: the small one's, or none, on a ground that is one already.
+        frame?: "small" | "none";
         // Externally block saving (e.g. the add-secret row gates Save on a valid key typed alongside).
         disabled?: boolean;
     }>(),
-    { placeholder: undefined, multiline: false, collect: false, noHint: false, capabilityId: undefined, cancellable: false, disabled: false },
+    { placeholder: undefined, multiline: false, collect: false, noHint: false, capabilityId: undefined, cancellable: false, frame: undefined, disabled: false },
 );
 
 const value = defineModel<string>({ default: `` });
@@ -45,6 +47,9 @@ if (value.value === ``) {
 }
 // What the field was opened on: only what was put in since is somebody's to lose.
 const opened = value.value;
+
+const framed = (size: "sm" | undefined): string =>
+    props.frame === `none` ? `ui-field-lit field-bare rounded-md px-2.5 py-1.5 md:text-xs` : ui.input({ size: props.frame === `small` ? `sm` : size });
 
 const { set } = useSecrets();
 const setCapabilitySecret = useCapabilitySecret();
@@ -115,7 +120,7 @@ const onEnter = (event: KeyboardEvent): void => {
                     spellcheck="false"
                     :placeholder="placeholder ?? named"
                     :aria-label="named"
-                    :class="[ui.input({ size: `sm` }, `w-full resize-y pr-9 font-mono`), show || value === `` ? `` : `blur-mask focus:blur-none`]"
+                    :class="[framed(`sm`), `w-full resize-y pr-9 font-mono`, show || value === `` ? `` : `blur-mask focus:blur-none`]"
                     @keydown.ctrl.enter="onEnter"
                     @keydown.meta.enter="onEnter"
                 ></textarea>
@@ -128,7 +133,7 @@ const onEnter = (event: KeyboardEvent): void => {
                     spellcheck="false"
                     :placeholder="placeholder ?? named"
                     :aria-label="named"
-                    :class="ui.input({}, `w-full text-ellipsis pr-9`)"
+                    :class="[framed(undefined), `w-full text-ellipsis pr-9`]"
                     @keydown.enter="onEnter"
                 />
                 <button

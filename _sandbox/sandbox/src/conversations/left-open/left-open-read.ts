@@ -181,6 +181,46 @@ export const asksYesNo = (text: string): boolean => {
     return YES_NO.test(question) ? !(TELL.test(question) && WH.test(question)) : /\?\W*$/u.test(question) && ENGLISH.test(question) && !WH.test(question);
 };
 
+// What opens something and must not be read in a chat, in English and the four other languages the app speaks. A code only
+// where it is said to be one that is sent or typed, since "code" alone is what is written about here all day.
+const CREDENTIAL = [
+    `pass(?:word|phrase|code)s?|(?:api|access|secret|private|licen[cs]e|signing|recovery) keys?|secrets?|tokens?|credentials?|pin`,
+    `(?:one-time|2fa|verification|sign-in|login|confirmation|security|sms) codes?`,
+    `hasł[oa]\\w*|passwort|kennwort|mot de passe|contraseñas?`,
+].join(`|`);
+const NAMES_CREDENTIAL = new RegExp(`(?<![\\p{L}\\d])(?:${CREDENTIAL})(?![\\p{L}\\d])`, `iu`);
+// It is asked to be handed over where the item opens on that, and names it within a few words: "Provide the sudo password",
+// "What is the API key for staging?". Elsewhere it is only spoken of: "Save offline copies of the signing key", "Type the
+// PIN on the PC".
+const HANDS_OVER = new RegExp(
+    `^\\W*(?:(?:please|you|to|can you|could you|i|we) )*(?:provide|give|share|send|supply|paste|tell|what(?:'s| is| are)|need|podaj|wklej|jakie jest|gib|nenne|fournir|donne[rz]?|proporciona|dame) (?:\\S+ ){0,4}(?:${CREDENTIAL})(?![\\p{L}\\d])`,
+    `iu`,
+);
+// What work the agent offers says it would need: "Clear the CI leftovers, which needs your sudo password".
+const NEEDS_IT = /\b(?:needs?|requires?|with|once i have|given|wymaga|braucht|nécessite|necesita)\b/iu;
+
+/** Whether an item takes a password, a key, a token or a code: one it asks for, or for work (`offered`) one it says that needs. */
+export const asksForSecret = (text: string, offered = false): boolean => HANDS_OVER.test(text) || (offered && NEEDS_IT.test(text) && NAMES_CREDENTIAL.test(text));
+
+// A conversation as people name it: "fawn-8r92". Any hyphened word ending in four characters reads as one, so whoever asks
+// looks each up.
+const HANDLE = /\b[a-z]+(?:-[a-z]+)*-[a-z0-9]{4,}\b/gu;
+
+/** What in a text reads as a conversation's name, each once. */
+export const handlesIn = (text: string): readonly string[] => [...new Set(text.match(HANDLE) ?? [])];
+
+// An item that is only the answering of a card. "Approve" alone may be of anything, so the card itself has to be named.
+const ANSWERS_CARD = /\b(?:answer|approve|allow|accept|confirm|decline|respond to|say yes)\b.*\bcards?\b/iu;
+
+/** Which of the cards waiting an item only asks to have answered: the one it shares a conversation's name with, or the only one there is. */
+export const namesCard = (text: string, cards: readonly string[]): number | undefined => {
+    if (cards.length === 0 || !ANSWERS_CARD.test(text)) {
+        return undefined;
+    }
+    const at = cards.findIndex((card) => handlesIn(card).some((handle) => text.includes(handle)));
+    return at !== -1 ? at : cards.length === 1 ? 0 : undefined;
+};
+
 // What a person is asked for that the sandbox sees happen by itself, and the words of an item that asks for that alone:
 // one that goes on ("Land it, then restart the app") still has the rest of it to do.
 const HAPPENS = { land: String.raw`(?:land|merge|commit|accept)`, push: String.raw`(?:push|back up)` } as const;

@@ -66,6 +66,7 @@ export const AUDITED_CHANGES = new Map<string, string>([
     ["capabilities.otp", "capability.otp.read"],
     ["needs.answer", "approval.answer"],
     ["needs.provideSecret", "secret.provide"],
+    ["needs.keepSecret", "secret.provide"],
     ["needs.revokeGrant", "grant.revoke"],
     ["safety.setPolicy", "safety.policy.change"],
     ["roles.save", "role.save"],

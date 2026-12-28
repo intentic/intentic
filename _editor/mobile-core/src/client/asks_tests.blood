@@ -51,6 +51,10 @@ test "a long or many choice question opens the sheet" {
         assert long is .Some(Waiting { board: .Some(ask), .. }) && !ask.inline
         let several = waiting(0, question("q4", true, ["A", "B"])?, .En)
         assert several is .Some(Waiting { board: .Some(ask), .. }) && !ask.inline && ask.options.len() == 0
+        let asked = row(r#""question": {"requestId": "q5", "status": "pending", "questions": [{
+            "question": "Which?", "multiSelect": false, "secret": true, "options": [{"label": "A"}, {"label": "B"}]}]}"#)?
+        let secret = waiting(0, asked, .En)
+        assert secret is .Some(Waiting { board: .Some(ask), .. }) && !ask.inline
     } }
 }
 

@@ -74,6 +74,7 @@ import { gateNeedsOver, queuedNeed } from "./queued/queued-need.js";
 import { askAnswered, standingOver } from "../conversations/asks/ask-calls.js";
 import type { GateNeeds } from "../guard/queue/queued-asks.js";
 import { fileNeedsStore, needsDocument } from "./needs-store.js";
+import { type KeepSecretAnswer, keepSecretAnswer } from "./secret-answer.js";
 import { guardrailsNeedSeams } from "./unasked.js";
 
 // How long one browser may take to say which sites it allows before the last answer stands, so a sleeping laptop never
@@ -90,6 +91,8 @@ export interface NeedsSlice {
     readonly needs: Needs;
     // The needs as the gates that ask a person read and write them (guard/queue/queued-asks.ts), over the same store.
     readonly gateNeeds: GateNeeds;
+    // Stores a value a person gave as the answer to a question, and answers its name (secret-answer.ts).
+    readonly secretAnswer: KeepSecretAnswer;
 }
 
 interface NeedsSliceDeps {
@@ -176,6 +179,19 @@ const startHostGuard = async (services: Pick<Services, "hostGuards" | "secretHos
         return "failed";
     }
 };
+
+// A secret given as an answer, over the same stores a secret need writes; its guard has to be on, so one that cannot be
+// set throws rather than being answered as failed.
+const secretAnswerOf = (whole: NeedsSliceDeps["whole"]): KeepSecretAnswer =>
+    keepSecretAnswer({
+        names: async () => [...(await whole().secretRegistry()).map(({ name }) => name), ...(await whole().deviceSecrets.listed()).map(({ pointer }) => pointer.name)],
+        guard: async (name) => {
+            await startGuard(whole().secretHostGuards, whole().hostGuards, name, []);
+        },
+        keep: (name, value) => whole().sandboxSecrets.set(name, value),
+        note: (name, about) => noteStored(whole(), name, { about }),
+        now: Date.now,
+    });
 
 // An environment need over the overlay's drafts and approvals (environment/environment.ts), and the rebuild a yes the
 // owner's guardrails gave starts (rebuild-unasked.ts).
@@ -275,6 +291,7 @@ const needSettled =
     (whole: NeedsSliceDeps["whole"]): NeedsDeps["settled"] =>
     (need) => {
         const { id: requestId, conversationId } = need;
+        whole().events.publish("need.settled", { conversationId, need: requestId });
         if (gateCardOf(need) === undefined) {
             void whole().pushSender.withdraw(needResolved(need));
             return;
@@ -497,7 +514,11 @@ const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSl
         beginCheckPass: sites.begin,
         subscribeWorldChanges: worldChangesOf(whole, logger),
     });
-    return { needs, gateNeeds: gateNeedsOver({ store, needs, yeses, standing: standingOver(whole), push: pushFrame(whole), draw: drawNeed(whole) }) };
+    return {
+        needs,
+        gateNeeds: gateNeedsOver({ store, needs, yeses, standing: standingOver(whole), push: pushFrame(whole), draw: drawNeed(whole) }),
+        secretAnswer: secretAnswerOf(whole),
+    };
 };
 
 export const needsSlice = defineSlice<NeedsSlice>({

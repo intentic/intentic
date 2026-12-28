@@ -151,7 +151,8 @@ impl AgentSummary {
         !causes.is_empty() && causes.iter().all(|cause| cause == "workspace")
     }
 
-    fn only_owner_can_answer(&self) -> bool {
+    /// Asks for what the conversation that started it cannot give it.
+    pub(crate) fn only_owner_can_answer(&self) -> bool {
         let ask = &self.attention;
         ask.plan
             || ask.permission

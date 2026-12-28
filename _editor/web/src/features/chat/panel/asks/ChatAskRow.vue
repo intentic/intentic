@@ -8,7 +8,7 @@ import { usePaneView } from "../../../../models/conversations/panel/useChat-view
 import { retryHydrate } from "../../../../models/conversations/run/useChat-sessions";
 import ChatDockLine from "../dock/ChatDockLine.vue";
 import { useAskDock } from "./askDock";
-import ChatAskList from "./ChatAskList.vue";
+import NeedsYouList from "../needsYou/NeedsYouList.vue";
 import { lineOptions } from "./askOptions";
 import { askKind, askLabel } from "./askWords";
 
@@ -102,6 +102,6 @@ const fetchIt = (): void => {
             <Button v-else-if="ask.source === `undrawn`" tier="quiet" size="small" thumb :disabled="fetching" @click="fetchIt">{{ t(`chat.askDock.showIt`) }}</Button>
             <Button v-else tier="accent" size="small" thumb @click="open">{{ opens }}</Button>
         </template>
-        <template #tail><ChatAskList /></template>
+        <template #tail><NeedsYouList /></template>
     </ChatDockLine>
 </template>

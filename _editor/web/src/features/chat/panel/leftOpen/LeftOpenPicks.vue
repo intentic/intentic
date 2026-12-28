@@ -2,17 +2,20 @@
 <script setup lang="ts">
 import { useT } from "@intentic/ui/i18n";
 import type { VNode } from "vue";
+import type { IconName } from "@intentic/ui";
 import { type LeftPick, pickWord } from "./leftAnswers";
 
 // ONE CONTROL A ROW: four loose buttons beside each of five questions were twenty things to look at, none in line with
 // the one above it. On a tray they are one, every row's the same width in the same column, so the picked ones read down it.
 
-const { writing = undefined } = defineProps<{
+const { writing = undefined, glyph = `pencil` } = defineProps<{
     picks: readonly LeftPick[];
     picked: LeftPick | undefined;
     label: string;
     /** The field for the reader's own words: up, put away, or not this tray's to raise. */
     writing?: boolean | undefined;
+    /** Its own: a key where what is wanted is a secret. */
+    glyph?: IconName;
 }>();
 const emit = defineEmits<{ pick: [LeftPick]; write: [] }>();
 defineSlots<{ default?: () => VNode[] | undefined }>();
@@ -43,11 +46,11 @@ const segment = (on: boolean): string =>
             class="w-7 shrink-0 pointer-coarse:w-11"
             :class="segment(writing)"
             :aria-expanded="writing"
-            :aria-label="t(`chat.chatLeftOpen.ownWords`)"
-            v-tooltip.top="t(`chat.chatLeftOpen.ownWordsTip`)"
+            :aria-label="glyph === `key` ? t(`chat.answer.asSecret`) : t(`chat.chatLeftOpen.ownWords`)"
+            v-tooltip.top="glyph === `key` ? t(`chat.answer.asSecretTip`) : t(`chat.chatLeftOpen.ownWordsTip`)"
             @click="emit(`write`)"
         >
-            <Icon name="pencil" class="text-2xs" />
+            <Icon :name="glyph" class="text-2xs" />
         </button>
     </div>
 </template>

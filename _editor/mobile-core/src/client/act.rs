@@ -513,6 +513,7 @@ pub(super) fn reply(answer: CardAnswer, approval: Option<String>) -> Reply {
             request_id,
             answers,
             cancelled,
+            ..
         } => Reply::Question {
             request_id,
             answers: (!cancelled).then(|| answers.into_iter().collect()),
@@ -775,6 +776,7 @@ mod tests {
             request_id: "q1".into(),
             answers: [("Which?".to_owned(), vec!["A".to_owned()])].into(),
             cancelled: false,
+            secrets: None,
         };
         assert_eq!(
             serde_json::to_value(reply(answer, None)).unwrap(),

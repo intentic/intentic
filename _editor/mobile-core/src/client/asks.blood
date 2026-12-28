@@ -67,7 +67,7 @@ fn board_ask(ask: mobile.bridge.AskCard, row: mobile.wire.TranscriptRow, locale:
             let .Some(first) = ask.card.questions.get_view(0) else { return .None }
             if !first.multi_select {
                 for i in 0..std.num.min(first.options.len(), ON_CARD) { board.options.push(first.options[i].clone()) }
-                board.inline = ask.card.questions.len() == 1 && short(first.options)
+                board.inline = ask.card.questions.len() == 1 && !first.secret && short(first.options)
             }
         }
         .Plan => if row.plan is .Some(plan) && plan.text("text") is .Some(text) { board.steps = plan_steps(text, locale) }

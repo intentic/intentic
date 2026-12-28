@@ -259,7 +259,7 @@ fn rename(core: Core, agent: str, title: str, errand: mobile.net.Errand) -> mobi
     .Done
 }
 
-priv fn first_chars(text: str, most: u64) -> str {
+fn first_chars(text: str, most: u64) -> str {
     let kept = ""
     let count: u64 = 0
     for c in text.chars() {

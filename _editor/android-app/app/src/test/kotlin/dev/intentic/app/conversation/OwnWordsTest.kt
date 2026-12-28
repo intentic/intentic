@@ -9,7 +9,9 @@ import dev.intentic.app.core.CardQuestion
 import dev.intentic.app.core.CardRow
 import dev.intentic.app.core.CardRowKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OwnWordsTest {
@@ -41,6 +43,18 @@ class OwnWordsTest {
     fun nothingSaidAnswersNothingAndAPermissionTakesOnlyItsPresses() {
         assertNull(OwnWords.answer(ask(CardRowKind.Question, "Which?"), "  ", emptyList()))
         assertNull(OwnWords.answer(ask(CardRowKind.Permission), "yes", emptyList()))
+    }
+
+    @Test
+    fun aQuestionThatAsksForASecretIsNotAnsweredFromTheComposer() {
+        fun card(secret: Boolean) = ask(CardRowKind.Question, "Which?", "The password?").card.let { card ->
+            card.copy(questions = card.questions.mapIndexed { at, one -> one.copy(secret = secret && at == 1) })
+        }
+        assertFalse(OwnWords.answers(card(secret = true), secrets = true))
+        // Where none may be given, its words are all there is.
+        assertTrue(OwnWords.answers(card(secret = true), secrets = false))
+        assertTrue(OwnWords.answers(card(secret = false), secrets = true))
+        assertFalse(OwnWords.answers(ask(CardRowKind.Permission).card, secrets = false))
     }
 
     private fun ask(kind: CardRowKind, vararg questions: String) = AskCard(

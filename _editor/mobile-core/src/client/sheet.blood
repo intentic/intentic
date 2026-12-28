@@ -20,7 +20,9 @@ fn session_facts(core: Core, agent: str, errand: mobile.net.Errand) -> Option<mo
     if summary is .None { summary = (try asked<mobile.wire.AgentSummary>(core, sandbox, .Held, get(mobile.wire.CARD.path_with([("id", agent.clone())])), errand)).ok() }
     let summary: mobile.wire.AgentSummary = summary?
     let facts = mobile.chrome.facts(summary, all[..], reader(core, sandbox))
-    facts.left = mobile.left.left_over(summary, on_their_way(core, sandbox, summary)[..])
+    facts.secrets = takes_secrets(core, sandbox)
+    facts.left = mobile.left.left_over(summary, on_their_way(core, sandbox, summary)[..], facts.secrets)
+    facts.elsewhere = mobile.elsewhere.elsewhere(summary, all[..], maintains(core, sandbox))
     .Some(facts)
 }
 
@@ -32,11 +34,20 @@ priv fn on_their_way(core: Core, sandbox: str, summary: mobile.wire.AgentSummary
     words
 }
 
-/// Answers what `agent`'s last reply left: off the record first, for from the message on its next reply says it anew.
+/// Answers what `agent`'s last reply left: secrets into the store first, since without them nothing goes; then off the record, for from
+/// the message on its next reply says it anew.
 fn answer_left(core: Core, agent: str, answers: Vec<mobile.bridge.LeftAnswer>, options: mobile.bridge.SendOptions, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
     // Read off the roster rather than taken from the app, whose list may be a reply behind.
     let left: Option<mobile.bridge.LeftOver> = if session_facts(core, agent, errand) is .Some(facts) { facts.left.clone() } else { .None }
     let .Some(left) = left else { return .Done }
+    let sandbox = open_sandbox(core)?
+    let secrets = mobile.left.secrets_in(left, answers[..])
+    let kept = try keep_secrets(core, sandbox, agent, [(one.asked.clone(), one.value.clone()) for one in secrets], errand)
+    let answers = answers.clone()
+    match kept {
+        .Ok(references) => for i in 0..references.len() { answers[secrets[i].at] = mobile.left.with_reference(answers[secrets[i].at], references[i]) }
+        .Err(why) => return not_kept(why)
+    }
     let .Some(said) = mobile.left.answered(agent, left, answers[..], core.locale()) else { return .Done }
     if said.set_aside.items.len() > 0 {
         let aside = try mark(core, agent, mobile.wire.SET_ASIDE_LEFT_OPEN, jsonx.encode(said.set_aside), errand)
@@ -44,7 +55,9 @@ fn answer_left(core: Core, agent: str, answers: Vec<mobile.bridge.LeftAnswer>, o
         if said.message is .None { aside? }
     }
     let .Some(message) = said.message else { return .Done }
-    send(core, .Some(agent.clone()), message, [], options, .None, errand)?
+    let sent = send(core, .Some(agent.clone()), message, [], options, .None, errand)?
+    if !(sent is .Failed { .. }) { secrets_sent(core, sandbox, agent) }
+    sent
 }
 
 fn session_defaults(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } {

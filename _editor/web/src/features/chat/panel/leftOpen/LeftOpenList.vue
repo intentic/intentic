@@ -8,12 +8,13 @@ import { isAnswered, isOffer } from "./leftAnswers";
 import type { LeftSending } from "./leftSending";
 import LeftOpenRow from "./LeftOpenRow.vue";
 
+// `first` and `last`: the asks of the same list (NeedsYouList), before these rows or after them, scrolling as one.
 const props = defineProps<{ left: LeftSending }>();
 /** Sent or skipped: nothing left to do here. */
 const emit = defineEmits<{ over: [] }>();
 
 const t = useT();
-const { id, forYou, couldDo, items, given, answered, takesAll, sendWords, icon, hint } = props.left;
+const { id, forYou, couldDo, items, given, answered, takesAll, sendWords, icon, hint, waits } = props.left;
 const sections = computed(() =>
     [
         { key: `asked`, items: forYou.value },
@@ -24,9 +25,12 @@ const sections = computed(() =>
 // Words in the message box take the answers with them (ChatLeftOpen's `along`), so then its Send is the bright one.
 const { staged } = usePaneView();
 
-const sendAll = (): void => {
-    props.left.sendAll();
-    emit(`over`);
+// One of them a secret: the list stays while it is stored, so that where it cannot be its row says why.
+const sendAll = async (): Promise<void> => {
+    if (!waits.value && (await props.left.sendAll())) {
+        // allow(view-lifetime): it only closes this list, which one closed meanwhile needs no more; the store and the send are leftSending.ts's and go on without it
+        emit(`over`);
+    }
 };
 const skipAll = (): void => {
     props.left.skip(items.value);
@@ -39,11 +43,11 @@ const list = useTemplateRef<HTMLElement>(`list`);
 const next = (): void => {
     const at = given.value.findIndex(({ item, answer }) => !isOffer(item) && !isAnswered(answer));
     if (at === -1) {
-        sendAll();
+        void sendAll();
         return;
     }
     const row = list.value?.querySelectorAll(`[data-left-open-item]`)[at];
-    row?.querySelector<HTMLElement>(`textarea, button`)?.focus();
+    row?.querySelector<HTMLElement>(`textarea, input:not([type="file"]), button`)?.focus();
 };
 </script>
 
@@ -53,23 +57,26 @@ const next = (): void => {
              in the longer languages, left a question a column of five short lines. -->
         <div
             ref="list"
-            class="grid max-h-[50dvh] gap-y-3.5 overflow-y-auto overscroll-contain px-(--chat-card-inset) pt-0.5 pb-1 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:gap-x-6 @lg:gap-y-2"
+            class="grid max-h-[50dvh] grid-cols-[minmax(0,1fr)] gap-y-3.5 overflow-y-auto overscroll-contain px-(--chat-card-inset) pt-0.5 pb-1 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:gap-x-6 @lg:gap-y-2"
         >
+            <div v-if="$slots[`first`]" class="min-w-0 @lg:col-span-full"><slot name="first" /></div>
             <template v-for="(section, index) in sections" :key="section.key">
                 <!-- The sheet is headed by the first. -->
-                <p v-if="index > 0" class="pt-1 font-medium text-subtle @lg:col-span-full @lg:pt-2">{{ t(`chat.chatLeftOpen.couldAlso`) }}</p>
-                <ul class="grid gap-y-3.5 @lg:col-span-full @lg:grid-cols-subgrid @lg:gap-y-2">
-                    <LeftOpenRow v-for="item in section.items" :key="item.id" :conversation-id="id" :item="item" @next="next" />
+                <p v-if="section.key === `offered` && (index > 0 || $slots[`first`] || $slots[`last`])" class="pt-1 font-medium text-subtle @lg:col-span-full @lg:pt-2">{{ t(`chat.chatLeftOpen.couldAlso`) }}</p>
+                <ul class="grid grid-cols-[minmax(0,1fr)] gap-y-3.5 @lg:col-span-full @lg:grid-cols-subgrid @lg:gap-y-2">
+                    <LeftOpenRow v-for="item in section.items" :key="`${id}/${item.id}`" :conversation-id="id" :item="item" @next="next" />
                 </ul>
+                <div v-if="$slots[`last`] && index === 0 && section.key === `asked`" class="min-w-0 @lg:col-span-full"><slot name="last" /></div>
             </template>
         </div>
         <div class="flex shrink-0 items-center justify-end gap-1.5 px-(--chat-card-inset) py-2">
-            <Button v-if="answered.length === 0" size="small" thumb tier="quiet" @click="skipAll">{{ t(`chat.chatLeftOpen.skipAll`) }}</Button>
+            <Button v-if="answered.length === 0" size="small" thumb tier="quiet" :disabled="waits" @click="skipAll">{{ t(`chat.chatLeftOpen.skipAll`) }}</Button>
             <Button
                 size="small"
                 thumb
                 :tier="takesAll || staged ? `boring` : `accent`"
                 :disabled="!takesAll && answered.length === 0"
+                :loading="waits"
                 v-tooltip.top="hint"
                 @click="sendAll"
             >

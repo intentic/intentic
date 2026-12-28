@@ -3,12 +3,13 @@ import { isOpenNeed } from "@intentic/sandbox-contract/schemas/needs";
 import { type ComputedRef, computed, type InjectionKey, inject, nextTick, provide, ref, type Ref, shallowRef, watch, watchEffect } from "vue";
 import { parentOf } from "../../../../models/agent-status/ownership";
 import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
-import { type ChildStanding, dockedBody, type PendingAsk, pendingAsksReader } from "../../../../models/conversations/panel/pendingAsks";
+import { type ChildStanding, dockedBody, type PendingAsk, pendingAsksReader, waitKindOf } from "../../../../models/conversations/panel/pendingAsks";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
 import type { CardAnswer } from "../../../../models/conversations/session/cardReplies";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useNeeds } from "../../../../models/needs/useNeeds";
 import { lineOptions } from "./askOptions";
+import { openChatOf } from "./openChat";
 import { askRowIn, focusAsk, revealRow, roomAbove } from "./waitingCard";
 
 // The least room above the footer a row is worth showing in, in px: under it the dock folds out of the way first.
@@ -30,6 +31,10 @@ export interface AskDock {
     readonly open: ComputedRef<boolean>;
     /** Whether this reader may answer, or only follows the chat. */
     readonly canDrive: ComputedRef<boolean>;
+    /** Whether any of them parks the turn, which goes nowhere without it. */
+    readonly parked: ComputedRef<boolean>;
+    /** Whether the one that is up was brought up by the reader, rather than come to its turn. */
+    readonly brought: ComputedRef<boolean>;
     /** Brings an ask up where it is answered: its whole card, or its line where the options are on it. */
     readonly pick: (key: string) => void;
     /** Between the whole card and its line. */
@@ -71,6 +76,25 @@ const useChildren = (conversationId: () => string): ComputedRef<readonly ChildSt
             .filter((agent) => agent.archivedAt === undefined && parentOf(agent.startedBy) === conversationId())
             .map((agent) => ({ ...agent, title: agentDisplayTitle(agent) })),
     );
+};
+
+// THE CARDS OF OTHER CHATS the last reply asked the reader to answer (LeftOpenItem.card), each as the live one: the need
+// itself, or the way to the chat for what only that can draw. One answered, or not this reader's to see, is on neither
+// list. A turn streaming here says anew what it asks.
+const useElsewhere = (view: ConversationView, store: Pick<ReturnType<typeof useNeeds>, "byId" | "asks">) => {
+    const { agentById } = useAgents();
+    const named = computed(() =>
+        view.streaming.value ? [] : (agentById(view.conversation.value.conversationId)?.leftOpen?.items ?? []).flatMap(({ card }) => card ?? []),
+    );
+    return computed(() => {
+        const needs = named.value.flatMap(({ need }) => (need === undefined ? [] : (store.byId(need) ?? [])));
+        const chats = named.value.flatMap(({ conversationId, need }): ChildStanding[] => {
+            const agent = agentById(conversationId);
+            const waits = agent !== undefined && (waitKindOf(agent) !== undefined || store.asks.value.some((ask) => ask.id === need && isOpenNeed(ask)));
+            return waits && !needs.some(({ id }) => id === need) ? [{ ...agent, title: agentDisplayTitle(agent) }] : [];
+        });
+        return { needs, chats };
+    });
 };
 
 // WHAT PARKS THE TURN FIRST, and of those the oldest, until the reader picks one: the dock has room for one, and an agent
@@ -162,6 +186,7 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
     settleAnsweredElsewhere(view, store.asks);
     const needs = store.openFor(conversationId);
     const children = useChildren(conversationId);
+    const elsewhere = useElsewhere(view, store);
     const read = pendingAsksReader();
     const asks = computed(() =>
         read(view.messages.value, {
@@ -169,6 +194,7 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
             needs: needs.value,
             needById: store.byId,
             children: children.value,
+            elsewhere: elsewhere.value,
             waitsOn: view.waitsOn.value,
         }),
     );
@@ -177,7 +203,9 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
     const { open, setFolded, unfold } = useFold(asks, selected, conversationId);
     const element = shallowRef<HTMLElement | undefined>();
     const find = (key: string): PendingAsk | undefined => asks.value.find((ask) => ask.key === key);
+    const broughtUp = ref<string | undefined>();
     const pick = (key: string): void => {
+        broughtUp.value = key;
         choose(key);
         unfold(find(key));
         host.raise?.();
@@ -198,6 +226,11 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
     // A footer that leaves the transcript too little room to show the row in (a phone, with the dock open over its other
     // strips) folds the dock first: asking to see where an ask was made is asking for the transcript.
     const showInChat = async (key: string): Promise<void> => {
+        const ask = find(key);
+        if (ask?.source === `need` && ask.need.conversationId !== conversationId()) {
+            openChatOf(ask.need.conversationId);
+            return;
+        }
         const leave = host.toChat?.();
         if (leave !== undefined) {
             leave();
@@ -230,6 +263,8 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
         selected,
         open,
         canDrive: computed(host.canDrive),
+        parked: computed(() => asks.value.some(parks)),
+        brought: computed(() => find(broughtUp.value ?? ``) !== undefined),
         pick,
         toggle: () => setFolded(open.value),
         holds: (key) => {

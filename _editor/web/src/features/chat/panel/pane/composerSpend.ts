@@ -7,6 +7,7 @@ import type { Conversation } from "../../../../models/conversations/session/conv
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { sendIn } from "../../../../models/conversations/panel/useChat-view";
 import { stagedFiles, uploading } from "../../drafts/useChatAttachments";
+import type { DockAlong } from "../dock/dockSeats";
 import { replyWithWords } from "./cardAnswers";
 import type { SendHost } from "./composerSend";
 
@@ -61,14 +62,37 @@ export const useComposerSpend = (
     /**
      * Carries a press out now, or, where it needs the sandbox (`needs`) and the sandbox is away, or a file it takes is
      * still going up, once both are there. `go` hears whether it was held, and then leaves the caret where the reader has it.
+     * `goesUp`: whether something else it takes still is.
      */
-    const whenThere = (chat: Conversation, needs: boolean, go: (held: boolean) => void): void => {
-        if ((needs && host.away.value) || uploading(chat.attachments.value)) {
-            chat.held.hold(() => go(true));
+    const whenThere = (chat: Conversation, needs: boolean, go: (held: boolean) => void, goesUp = (): boolean => false): void => {
+        if ((needs && host.away.value) || uploading(chat.attachments.value) || goesUp()) {
+            chat.held.hold(() => go(true), goesUp);
             return;
         }
         chat.held.drop();
         go(false);
+    };
+
+    const isBare = (chat: Conversation): boolean => chat.draft.value.trim() === `` && chat.attachments.value.length === 0;
+
+    // What the reader answered over the box and did not send yet, which goes ahead of the words (dockSeats.ts DockAlong). A
+    // bare press lets go what waits already, and says nothing of theirs.
+    const alongWith = (chat: Conversation): DockAlong | undefined => (isBare(chat) || !shown(chat) ? undefined : host.dockAnswer?.along.value);
+
+    // The secrets among the answers that go along are stored first. Where one cannot be, nothing goes: the words stay in the
+    // box, as they do where they were changed meanwhile. One given while the others were being stored is stored as well.
+    const whenStored = (chat: Conversation, go: () => void): void => {
+        const store = alongWith(chat)?.store;
+        if (store === undefined) {
+            go();
+            return;
+        }
+        const words = chat.draft.value;
+        void store().then((stored) => {
+            if (stored && chat.draft.value === words) {
+                whenStored(chat, go);
+            }
+        });
     };
 
     // Brings the newest row into view, only in a pane still showing the chat the press was made in.
@@ -125,10 +149,9 @@ export const useComposerSpend = (
     // send): they wait in the queue, and no turn opens.
     const sendWords = (chat: Conversation, made: PressMade, booking: TurnBooking | undefined): void => {
         const text = chat.draft.value.trim();
-        const files = stagedFiles(chat.attachments.value);
-        // What the reader answered over the box and did not send yet goes ahead of the words (dockSeats.ts DockAlong). A bare
-        // press lets go what waits already, and says nothing of theirs.
-        const said = (text === `` && files.length === 0) || !shown(chat) ? text : (host.dockAnswer?.along.value?.carry(text) ?? text);
+        const along = alongWith(chat)?.carry(text);
+        const said = along?.text ?? text;
+        const files = stagedFiles([...(along?.files ?? []), ...chat.attachments.value]);
         const say = (): void => void sendIn(chat, said, files, made.context);
         // A routed chat's opening message waits for its one reading, so the card and model are on for the turn that
         // decides the tree; every other send goes now.
@@ -184,11 +207,11 @@ export const useComposerSpend = (
             inView: editorContext.include.value,
         };
         const text = chat.draft.value.trim();
-        const bare = text === `` && chat.attachments.value.length === 0;
+        const along = (): DockAlong | undefined => (edit ? undefined : alongWith(chat));
         // A message leaves for the outbox whether or not the sandbox answers. What acts on something only the sandbox has
-        // does not: a rewind, the queue it holds (a bare press lets it go), a reading of the opening words.
-        const needs = edit || bare || (picked === undefined && until === undefined && host.route.reads(chat, text));
-        whenThere(chat, needs, (held) => {
+        // does not: a rewind, the queue it holds (a bare press lets it go), a secret to store, a reading of the opening words.
+        const needs = edit || isBare(chat) || along()?.store !== undefined || (picked === undefined && until === undefined && host.route.reads(chat, text));
+        const go = (held: boolean): void => {
             // Decided while the press was held (the row left, the edit put away): the words stay in the box.
             if (edit && chat.transcript.editing.value === undefined) {
                 return;
@@ -201,7 +224,8 @@ export const useComposerSpend = (
             // Writing the newest thing says the bottom is where the reader wants to be.
             follow(chat);
             settle(chat, held);
-        });
+        };
+        whenThere(chat, needs, (held) => (edit ? go(held) : whenStored(chat, () => go(held))), () => along()?.uploading === true);
     };
 
     return { whenThere, follow, settle, spend, answerPlan };

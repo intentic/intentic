@@ -32,7 +32,7 @@ const ASK: PendingAsk = {
 };
 const PAYMENT: PendingAsk = { ...ASK, field: `paymentOffer`, kind: `other`, key: `card:p1`, requestId: `p1` };
 const REPLY = `Or reply`;
-const ALONG: DockAlong = { hint: `With your answers`, carry: (message) => message };
+const ALONG: DockAlong = { hint: `With your answers`, uploading: false, store: undefined, carry: (text) => ({ text, files: [] }) };
 
 let scope: EffectScope;
 let run = 0;

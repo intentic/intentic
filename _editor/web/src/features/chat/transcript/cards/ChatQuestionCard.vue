@@ -1,14 +1,15 @@
 <!-- The AskUserQuestion card: the ask, the options, and the answer being composed. -->
 <script setup lang="ts">
-import { composingKey, isModEnter } from "@intentic/ui/keys";
-import { growTextarea, Icon, type IconName, useDevice } from "@intentic/ui";
+import { Icon, type IconName } from "@intentic/ui";
 import { basename } from "@intentic/ui/path";
 import { type AskQuestion, sharedOwnWords } from "@intentic/sandbox-contract/events/requests";
 import { AWAY_MINUTES_DEFAULT } from "@intentic/sandbox-contract/schemas/when-away";
 import { type ComponentPublicInstance, computed, inject, nextTick, ref, shallowRef, watch } from "vue";
+import ChatAnswerField from "../../composer/answer/ChatAnswerField.vue";
+import { type SecretToKeep, secretGiven, useSecretAnswer } from "../../composer/answer/secretAnswer";
 import { openQuestion, type QuestionAnswer, releaseQuestion } from "../../drafts/questionAnswer";
 import { answerStarted, OTHER_LABEL } from "../../drafts/questionDraft";
-import { claimDrop, type PendingAttachment, useChatAttachments } from "../../drafts/useChatAttachments";
+import type { PendingAttachment } from "../../drafts/useChatAttachments";
 import ChatAttachmentStrip from "../../composer/ChatAttachmentStrip.vue";
 import { PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
@@ -29,28 +30,18 @@ const card = computed(() => props.message.question!);
 const withheld = inject(CARD_ANSWERS_WITHHELD, undefined);
 const choosing = computed(() => card.value.status === `pending` && withheld?.value === undefined);
 
-const { mobile } = useDevice();
-
 // A multi-question card takes a generic title, since no one of its asks can stand for the rest.
 const title = computed(() => (card.value.questions.length > 1 ? t(`chat.chatQuestionCard.fewQuestions`) : (card.value.questions[0]?.question ?? ``)));
 
 // One free-text field per row, indexed so picking a row can focus its caret.
-const otherInputs = ref<Record<number, HTMLTextAreaElement | undefined>>({});
-// Manual textarea auto-grow, as in the composer: reset to one line, then grow to content.
-const growOther = (el: HTMLTextAreaElement | undefined): void => {
-    growTextarea(el, 192);
-};
-// Also grows on attach, not just input, since a restored draft can arrive with text already in it.
-const setOtherInput = (index: number, el: Element | ComponentPublicInstance | null): void => {
-    const field = el instanceof HTMLTextAreaElement ? el : undefined;
-    otherInputs.value[index] = field;
-    void nextTick(() => growOther(field));
+const ownFields = ref<Record<number, InstanceType<typeof ChatAnswerField> | undefined>>({});
+const setOwnField = (index: number, field: Element | ComponentPublicInstance | null): void => {
+    // SAFETY: the one component this ref function is bound on.
+    ownFields.value[index] = (field as InstanceType<typeof ChatAnswerField> | null) ?? undefined;
 };
 
 const pane = inject(PANE_VIEW, undefined);
 const { activeSandboxId } = useSandbox();
-const paneConnected = computed(() => pane?.connected.value === true);
-const canAttach = computed(() => pane !== undefined && paneConnected.value);
 const box = computed(() => pane?.conversation.value.box.value);
 
 // Cards can be redrawn or reused. Only a pending question the reader can answer borrows its session's draft.
@@ -75,32 +66,8 @@ watch(
 );
 const selections = computed(() => answer.value?.selections.value ?? {});
 const otherTexts = computed(() => answer.value?.otherTexts.value ?? {});
-const rows = computed(() => (answer.value?.files ?? []).map((files) => ({
-    files,
-    staging: useChatAttachments({ attachments: files, connected: paneConnected, at: box }),
-})));
-const rowFiles = (index: number) => rows.value[index]!;
-const filesOf = (index: number): PendingAttachment[] => rows.value[index]?.files.value ?? [];
-// The pickers behind each row's paperclip.
-const filePickers = ref<Record<number, HTMLInputElement | undefined>>({});
-const setFilePicker = (index: number, el: Element | ComponentPublicInstance | null): void => {
-    filePickers.value[index] = el instanceof HTMLInputElement ? el : undefined;
-};
-// Pasted into the row's field: files join its answer, text pastes as text (the staging leaves those events alone).
-const onOtherPaste = (index: number, event: ClipboardEvent): void => {
-    if (canAttach.value) {
-        rowFiles(index).staging.onPaste(event);
-    }
-};
-// Dropped on the row: taken here, and claimed so the pane around the card does not stage the same files in its composer.
-const onOtherDrop = (index: number, event: DragEvent): void => {
-    if (!canAttach.value) {
-        return;
-    }
-    rowFiles(index).staging.onDrop(event);
-    claimDrop(event);
-};
-const removeFile = (index: number, file: PendingAttachment): void => rowFiles(index).staging.remove(file);
+const secrets = computed(() => answer.value?.secrets.value ?? {});
+const filesOf = (index: number): PendingAttachment[] => answer.value?.files[index]?.value ?? [];
 const isSelected = (index: number, label: string): boolean => (selections.value[index] ?? []).includes(label);
 
 // Toggles a pick for any row including Other: single-select replaces, multi-select accumulates, re-click clears.
@@ -116,7 +83,7 @@ const toggleOption = (question: AskQuestion, index: number, label: string): void
     answer.value!.selections.value = { ...selections.value, [index]: next };
     // Focuses the Other field once it renders.
     if (label === OTHER_LABEL && next.includes(OTHER_LABEL)) {
-        void nextTick(() => otherInputs.value[index]?.focus());
+        void nextTick(() => ownFields.value[index]?.focus());
     }
 };
 
@@ -135,10 +102,15 @@ const otherValue = (index: number): string => otherTexts.value[index] ?? ``;
 const setOther = (index: number, value: string): void => {
     answer.value!.otherTexts.value = { ...otherTexts.value, [index]: value };
 };
-const onOtherInput = (index: number, event: Event): void => {
-    const el = event.target as HTMLTextAreaElement;
-    setOther(index, el.value);
-    growOther(el);
+const setSecret = (index: number, value: string | undefined): void => {
+    const { [index]: _, ...others } = secrets.value;
+    answer.value!.secrets.value = value === undefined ? others : { ...others, [index]: value };
+};
+// A question with nothing to pick from is its field, with no row to pick first.
+const inOwnWords = (index: number): boolean => card.value.questions[index]?.options.length === 0 || isSelected(index, OTHER_LABEL);
+const secretFor = (index: number): string | undefined => {
+    const value = inOwnWords(index) ? secrets.value[index] : undefined;
+    return secretGiven(value) ? value : undefined;
 };
 
 // The row's files that are on disk; one still uploading or failed holds Submit back instead (filesSettled).
@@ -148,29 +120,48 @@ const filesSettled = (index: number): boolean => filesOf(index).every((file) => 
 // Other picked but blank counts as unfinished, blocking Submit rather than being dropped silently; a file alone is an
 // answer, the words being optional beside a screenshot.
 const otherPending = (index: number): boolean =>
-    isSelected(index, OTHER_LABEL) && otherValue(index).trim().length === 0 && filesOf(index).length === 0;
+    inOwnWords(index) && otherValue(index).trim().length === 0 && secretFor(index) === undefined && filesOf(index).length === 0;
 
 // Resolves picks to answer values, swapping the Other sentinel for its typed text.
-const picksFor = (index: number): string[] =>
-    (selections.value[index] ?? []).flatMap((label) => {
-        if (label !== OTHER_LABEL) {
-            return [label];
-        }
-        const typed = otherValue(index).trim();
-        return typed.length > 0 ? [typed] : landedFiles(index).length > 0 ? [FILES_ONLY_ANSWER] : [];
-    });
+const picksFor = (index: number): string[] => {
+    const typed = otherValue(index).trim();
+    const own = typed.length > 0 ? [typed] : landedFiles(index).length > 0 ? [FILES_ONLY_ANSWER] : [];
+    return [...(selections.value[index] ?? []).filter((label) => label !== OTHER_LABEL), ...(inOwnWords(index) ? own : [])];
+};
 
 // The files an answer carries: only an Other row's, and only while Other is picked.
-const filesFor = (index: number): string[] => (isSelected(index, OTHER_LABEL) ? landedFiles(index).map((file) => file.path) : []);
+const filesFor = (index: number): string[] => (inOwnWords(index) ? landedFiles(index).map((file) => file.path) : []);
 
-const canSubmit = computed(() =>
-    card.value.questions.every(
-        (_, index) => picksFor(index).length > 0 && !otherPending(index) && (!isSelected(index, OTHER_LABEL) || filesSettled(index)),
-    ),
+const { busy: keeping, keep } = useSecretAnswer(() => pane?.conversation.value);
+const canSubmit = computed(
+    () =>
+        !keeping.value &&
+        card.value.questions.every(
+            (_, index) => (picksFor(index).length > 0 || inOwnWords(index)) && !otherPending(index) && (!inOwnWords(index) || filesSettled(index)),
+        ),
 );
+// Each value goes to the store and its reference into the answer; one that cannot be stored holds the answer back, with why under its field.
+const storeSecrets = (): Promise<boolean> =>
+    keep(
+        card.value.questions.flatMap(({ question }, index): SecretToKeep[] => {
+            const value = secretFor(index);
+            return value === undefined
+                ? []
+                : [
+                      {
+                          asked: question,
+                          value,
+                          kept: (reference) => {
+                              setOther(index, [otherValue(index).trim(), reference].filter(Boolean).join(` `));
+                              setSecret(index, undefined);
+                          },
+                      },
+                  ];
+        }),
+    );
 
 const submitAnswers = async (): Promise<void> => {
-    if (!canSubmit.value) {
+    if (!canSubmit.value || props.settling || !(await storeSecrets())) {
         return;
     }
     const answers: Record<string, string[]> = {};
@@ -188,24 +179,15 @@ const submitAnswers = async (): Promise<void> => {
 // Dismiss ends the turn and drops whatever was picked, so with an answer under way it asks once first; picking again
 // takes the question back off the table.
 const confirmingDismiss = ref(false);
-watch(() => JSON.stringify(answer.value?.snapshot()), () => (confirmingDismiss.value = false));
+const started = (): boolean => answer.value !== undefined && (answerStarted(answer.value.snapshot()) || Object.values(secrets.value).some(secretGiven));
+watch([() => JSON.stringify(answer.value?.snapshot()), secrets], () => (confirmingDismiss.value = false));
 const dismiss = async (): Promise<void> => {
-    if (!confirmingDismiss.value && answer.value !== undefined && answerStarted(answer.value.snapshot())) {
+    if (!confirmingDismiss.value && started()) {
         confirmingDismiss.value = true;
         return;
     }
     confirmingDismiss.value = false;
     await props.reply({ kind: `question`, cancelled: true });
-};
-
-// Enter submits, Shift+Enter breaks the line; mobile Enter always inserts a newline, and a keyboard plugged into the
-// phone sends with Ctrl+Enter (⌘+Enter), as the composer does.
-const otherKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== `Enter` || composingKey(event) || event.shiftKey || (mobile.value && !isModEnter(event))) {
-        return;
-    }
-    event.preventDefault();
-    void submitAnswers();
 };
 
 // A decided question keeps every option, marking which were picked; a typed answer joins as an option-less row.
@@ -275,13 +257,13 @@ const decidedFiles = (question: AskQuestion): { name: string; path: string }[] =
 
                 <template v-if="choosing">
                     <!-- States in words what the square marks say by shape; becomes a running count once picked. -->
-                    <span v-if="question.multiSelect" class="text-2xs text-subtle">{{
+                    <span v-if="question.multiSelect && question.options.length > 0" class="text-2xs text-subtle">{{
                         pickedCount(index) > 0
                             ? t(`chat.chatQuestionCard.selected`, { index: pickedCount(index) })
                             : t(`chat.chatQuestionCard.selectAllApply`)
                     }}</span>
                     <!-- ARIA roles mirror the marks; the Other text field stays outside the group, since it is that row's payload. -->
-                    <div :role="question.multiSelect ? 'group' : 'radiogroup'" :aria-label="question.question">
+                    <div v-if="question.options.length > 0" :role="question.multiSelect ? 'group' : 'radiogroup'" :aria-label="question.question">
                         <button
                             v-for="option in question.options"
                             :key="option.label"
@@ -327,57 +309,23 @@ const decidedFiles = (question: AskQuestion): { name: string; path: string }[] =
                             </span>
                         </button>
                     </div>
-                    <!-- The one framed thing on the card, in the column the labels stand in. -->
-                    <!-- Takes files dropped on it for this answer, ahead of the pane's composer (onOtherDrop). -->
-                    <div
-                        v-if="isSelected(index, OTHER_LABEL)"
-                        class="chat-option-field flex flex-col gap-1"
-                        @dragover.prevent
-                        @drop.prevent="onOtherDrop(index, $event)"
-                    >
-                        <div class="flex items-start gap-1">
-                            <!-- Grows rather than a fixed one-line input, since answers here often run long. -->
-                            <textarea
-                                :ref="(el) => setOtherInput(index, el)"
-                                rows="1"
-                                :value="otherValue(index)"
-                                @input="onOtherInput(index, $event)"
-                                @keydown="otherKeydown"
-                                @paste="onOtherPaste(index, $event)"
-                                :placeholder="t(`chat.chatQuestionCard.typeAnswer`)"
-                                class="ui-field-box ui-field-sm max-h-48 min-w-0 flex-1 resize-none overflow-y-auto leading-relaxed"
-                            ></textarea>
-                            <!-- A screenshot says what words struggle to; the picker is the only road on a phone. -->
-                            <template v-if="canAttach">
-                                <button
-                                    type="button"
-                                    class="composer-ghost h-8 w-8 shrink-0"
-                                    v-tooltip.top="t(`chat.chatQuestionCard.attachFiles`)"
-                                    :aria-label="t(`chat.chatQuestionCard.attachFiles`)"
-                                    @click="filePickers[index]?.click()"
-                                >
-                                    <Icon name="paperclip" class="text-xs" />
-                                </button>
-                                <input
-                                    :ref="(el) => setFilePicker(index, el)"
-                                    type="file"
-                                    multiple
-                                    class="hidden"
-                                    tabindex="-1"
-                                    aria-hidden="true"
-                                    @change="rowFiles(index).staging.onPick"
-                                />
-                            </template>
-                        </div>
-                        <ChatAttachmentStrip
-                            v-if="filesOf(index).length > 0"
-                            :attachments="filesOf(index)"
-                            staged
-                            class="flex-wrap pt-1"
-                            @remove="(file) => removeFile(index, file)"
+                    <!-- The one framed thing on the card, in the column the labels stand in where there are any. Takes files dropped on it for
+                         this answer, ahead of the pane's composer. -->
+                    <div v-if="answer && inOwnWords(index)" class="flex flex-col gap-1" :class="question.options.length > 0 && `chat-option-field`">
+                        <ChatAnswerField
+                            :key="answer.key"
+                            :ref="(field) => setOwnField(index, field)"
+                            :at="answer.key"
+                            :index="index"
+                            :words="otherValue(index)"
+                            :secret="secrets[index]"
+                            :placeholder="t(`chat.chatQuestionCard.typeAnswer`)"
+                            @update:words="setOther(index, $event)"
+                            @update:secret="setSecret(index, $event)"
+                            @enter="submitAnswers"
                         />
                         <!-- Shown from the moment the row is picked, not as an error; explains the disabled Submit. -->
-                        <span v-if="otherPending(index)" class="text-2xs text-subtle">{{ t(`chat.chatQuestionCard.writeAnswerToSubmit`) }}</span>
+                        <span v-if="question.options.length > 0 && otherPending(index)" class="text-2xs text-subtle">{{ t(`chat.chatQuestionCard.writeAnswerToSubmit`) }}</span>
                     </div>
                 </template>
                 <!-- Frozen view of a decided question: no affordances and no preview, since choosing is already done. The taken
@@ -445,7 +393,7 @@ const decidedFiles = (question: AskQuestion): { name: string; path: string }[] =
             <ChatDecisionButton v-else tone="secondary" :disabled="settling" v-tooltip.bottom="t(`chat.words.stopsTurn`)" @click="dismiss">{{
                 t(`ui.action.dismiss`)
             }}</ChatDecisionButton>
-            <ChatDecisionButton tone="primary" icon="check" :disabled="!canSubmit || settling" @click="submitAnswers">{{
+            <ChatDecisionButton tone="primary" icon="check" :disabled="!canSubmit || settling" :loading="keeping" @click="submitAnswers">{{
                 t(`chat.chatQuestionCard.submit`)
             }}</ChatDecisionButton>
         </template>

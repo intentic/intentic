@@ -1,13 +1,26 @@
 import { errorMessage } from "@intentic/base/errors";
 import { supervising } from "@intentic/sandbox-contract/models/agent-standing";
+import type { LeftOpenCard } from "@intentic/sandbox-contract/schemas/agents";
 import type { Services } from "../composition.js";
 import { askRoleModel, roleModelIsSet } from "../agent/models/role-model.js";
 import { awaitingWake } from "../conversations/actor/conversation-state.js";
 import { subagentCountsOf } from "../conversations/actor/subagent-roster.js";
-import { type LeftOpenDeps, onRunSettled, onRunStarted, SORT_ANSWER, type SortAsk, type Sorted, sortPrompt, whatHappened } from "../conversations/left-open/left-open.js";
-import type { Happened } from "../conversations/left-open/left-open-read.js";
+import {
+    cardAnswered,
+    type LeftOpenDeps,
+    onRunSettled,
+    onRunStarted,
+    SORT_ANSWER,
+    type SortAsk,
+    type Sorted,
+    sortPrompt,
+    type WaitingCard,
+    whatHappened,
+} from "../conversations/left-open/left-open.js";
+import { type Happened, handlesIn } from "../conversations/left-open/left-open-read.js";
 import { reposOf } from "../conversations/registry/agents-store.js";
 import { loopRunning } from "../loops/loop-runner.js";
+import { supervisorIn } from "../roles/standing-answer.js";
 import { RoleModelUnsetError } from "../seams/role-model-unset.js";
 import { withAgentExecution } from "../workload/agent-execution.js";
 
@@ -38,6 +51,51 @@ const sortWith =
             return undefined;
         }
     };
+
+// The cards waiting on a person that a closing may point at: what this conversation asked and nobody has answered, and what
+// the conversations it names ask. A private one is told by its handle alone, since whoever reads this conversation may not
+// read that one. What a subagent of this conversation asks is shown in this chat, as its own asks are.
+const cardsWaiting =
+    (services: Services) =>
+    async (conversationId: string, closing: string): Promise<readonly WaitingCard[]> => {
+        const parentOf = supervisorIn((id) => services.agents.entry(id));
+        const named = handlesIn(closing).filter((id) => id !== conversationId && services.agents.entry(id) !== undefined);
+        const waiting = await Promise.all(
+            [conversationId, ...named].map(async (id): Promise<readonly WaitingCard[]> => {
+                const here = id === conversationId || parentOf(id) === conversationId;
+                const entry = services.agents.entry(id);
+                const told = entry?.seal === undefined;
+                const of = (words: string | undefined, card: LeftOpenCard): WaitingCard =>
+                    here ? { words: words ?? id } : { words: told && words !== undefined ? `${words} (${id})` : `The card in ${id}`, elsewhere: card };
+                const needs = await services.needs.list({ conversationId: id, open: true });
+                const phase = services.conversations.state(id)?.phase;
+                const parked = phase?.kind === "running" && phase.stopping === undefined && phase.parked.length > 0;
+                return needs.length > 0
+                    ? needs.map((need) => of(need.title, { conversationId: id, need: need.id }))
+                    : parked && id !== conversationId
+                      ? [of(entry?.social.title?.text, { conversationId: id })]
+                      : [];
+            }),
+        );
+        return waiting.flat();
+    };
+
+// An answered card takes the items that only asked for its answer off every list that holds one.
+const settleByCard = (services: Services): (() => void)[] => {
+    const settle = (card: LeftOpenCard): void => {
+        for (const { id } of services.agents.list()) {
+            if (services.agents.entry(id)?.leftOpen?.items.some((item) => item.card?.conversationId === card.conversationId) === true) {
+                services.agents.amendLeftOpen(id, (held) => ({ ...held, leftOpen: cardAnswered(held.leftOpen, card) })).catch((cause: unknown) =>
+                    services.logger.warn({ err: cause, conversationId: id, card }, "left open: an answered card could not be taken off the list"),
+                );
+            }
+        }
+    };
+    return [
+        services.events.subscribe("need.settled", settle),
+        services.events.subscribe("card.settled", ({ conversationId }) => settle({ conversationId })),
+    ];
+};
 
 // What a land or a push that went settles by itself (left-open.ts whatHappened): a land for the conversation whose work it
 // was, a push of a repository for every conversation whose work in it had landed by then.
@@ -75,6 +133,7 @@ export const recordWhatTurnsLeftOpen = (services: Services): (() => void) => {
         looped: (conversationId) => loopRunning(services.conversations, conversationId),
         goesOn: (conversationId) => goesOn(services, conversationId),
         landed: (conversationId) => services.agents.standingOf(conversationId) === `landed`,
+        cards: cardsWaiting(services),
         sort: sortWith(services),
         record: async (conversationId, change) => {
             await services.agents.amendLeftOpen(conversationId, change);
@@ -89,7 +148,7 @@ export const recordWhatTurnsLeftOpen = (services: Services): (() => void) => {
         ),
     );
     const began = services.events.subscribe("run.started", (started) => onRunStarted(deps, started));
-    const stops = [read, began, ...settleByHappening(services)];
+    const stops = [read, began, ...settleByHappening(services), ...settleByCard(services)];
     return () => {
         for (const stop of stops) {
             stop();

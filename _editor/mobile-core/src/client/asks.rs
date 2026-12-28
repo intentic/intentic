@@ -129,6 +129,7 @@ fn board_ask(ask: &AskCard, row: &TranscriptRow) -> Option<BoardAsk> {
                         .count()
                 };
                 board.inline = card.questions.len() == 1
+                    && !first.secret
                     && (1..=ON_CARD).contains(&first.options.len())
                     && first
                         .options
@@ -531,12 +532,16 @@ impl Client {
         if open.as_deref() == Some(sandbox.as_str()) && self.conversation(&agent).is_some() {
             return Ok(Outcome::Asks {
                 asks: self.asks(&agent),
+                secrets: self.takes_secrets(&sandbox),
             });
         }
         let asks = self.read_asks(&sandbox, &agent).await?;
         let cards = asks.iter().map(|waiting| waiting.card.clone()).collect();
         self.keep_asks(&sandbox, &agent, None, asks).await;
-        Ok(Outcome::Asks { asks: cards })
+        Ok(Outcome::Asks {
+            asks: cards,
+            secrets: self.takes_secrets(&sandbox),
+        })
     }
 
     /// The asks pending in `agent`'s live run, read from the head of its attach stream; with no run live, in its
@@ -619,10 +624,11 @@ impl Client {
 
     /// Answers a card in `sandbox` (the open one when absent). The card's ask leaves its board card at once and comes
     /// back if the daemon refuses the answer. A yes on a payment takes the owner's approval from the platform first
-    /// (wallet.rs); when that does not come, nothing is sent and the card waits as it was.
+    /// (wallet.rs), and a secret in an answer goes to the sandbox's store first (secrets.rs); when either does not come
+    /// through, nothing is sent and the card waits as it was.
     pub(super) async fn answer(
         &self,
-        answer: CardAnswer,
+        mut answer: CardAnswer,
         sandbox: Option<String>,
     ) -> Result<Outcome, SessionError> {
         let sandbox = self.sandbox_or_open(sandbox).await?;
@@ -638,6 +644,10 @@ impl Client {
                 super::wallet::Yes::OnTheWeb => return Ok(super::wallet::on_the_web()),
             },
             _ => None,
+        };
+        let secret_from = match self.with_secrets(&sandbox, &mut answer).await {
+            Ok(agent) => agent,
+            Err(error) => return Ok(super::secrets::not_kept(error)),
         };
         let agent = self.answering(&sandbox, &request);
         if agent.is_some() {
@@ -659,6 +669,9 @@ impl Client {
                 {
                     held.mark.clear();
                 }
+                if let Some(agent) = &secret_from {
+                    self.secrets_sent(&sandbox, agent);
+                }
                 Ok(Outcome::Done)
             }
             Err(error) => {
@@ -671,6 +684,38 @@ impl Client {
                 Err(error)
             }
         }
+    }
+
+    /// Stores each secret given to a question and puts what names it there in its place; the conversation that asked,
+    /// where there was one to store.
+    async fn with_secrets(
+        &self,
+        sandbox: &str,
+        answer: &mut CardAnswer,
+    ) -> Result<Option<String>, SessionError> {
+        let CardAnswer::Question {
+            answers,
+            cancelled: false,
+            secrets,
+            ..
+        } = answer
+        else {
+            return Ok(None);
+        };
+        let Some(given) = secrets.take() else {
+            return Ok(None);
+        };
+        let mut values: Vec<(String, String)> = given
+            .values
+            .into_iter()
+            .filter(|(_, value)| !value.trim().is_empty())
+            .collect();
+        values.sort();
+        let references = self.keep_secrets(sandbox, &given.agent, &values).await?;
+        for ((question, _), reference) in values.into_iter().zip(references) {
+            answers.entry(question).or_default().push(reference);
+        }
+        Ok(Some(given.agent))
     }
 
     /// Marks `request` answered, for the board to be said without its ask; the agent it was asked by, when the board
@@ -859,6 +904,16 @@ mod tests {
         );
         let ask = board_ask(&waiting(0, &several).unwrap().card, &several).unwrap();
         assert!(!ask.inline && ask.options.is_empty());
+        let secret = row(
+            serde_json::json!({"role": "assistant", "text": "", "question": {
+            "requestId": "q5", "status": "pending", "questions": [{
+                "question": "Which?", "multiSelect": false, "secret": true, "options": [{"label": "A"}, {"label": "B"}]}]}}),
+        );
+        assert!(
+            !board_ask(&waiting(0, &secret).unwrap().card, &secret)
+                .unwrap()
+                .inline
+        );
     }
 
     #[test]

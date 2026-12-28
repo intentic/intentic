@@ -5,6 +5,8 @@ import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.CardAnswer
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Outcome
+import dev.intentic.app.core.OutcomeAsksInner
+import dev.intentic.app.core.OutcomeFailedInner
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestAnswerInner
 import dev.intentic.app.core.RequestPendingAsksInner
@@ -12,19 +14,19 @@ import dev.intentic.app.core.RequestPendingAsksInner
 /** Where the board reads what an agent waits on and sends its answers: the core, or a preview's fixture. */
 interface AskSource {
     /** Everything [agent] waits on the reader for, oldest first; null when the read failed. On the main thread. */
-    fun pending(agent: String, done: (List<AskCard>?) -> Unit)
+    fun pending(agent: String, done: (OutcomeAsksInner?) -> Unit)
 
-    /** Sends [answer]; [done] gets the core's message when it refused it, null once it took it. On the main thread. */
-    fun answer(answer: CardAnswer, done: (failed: String?) -> Unit)
+    /** Sends [answer]; [done] gets the core's refusal of it, null once it took it. On the main thread. */
+    fun answer(answer: CardAnswer, done: (failed: OutcomeFailedInner?) -> Unit)
 }
 
 /** The core: `PendingAsks` and `Answer` in the open sandbox. */
 object CoreAsks : AskSource {
-    override fun pending(agent: String, done: (List<AskCard>?) -> Unit) =
-        Calls.send(Request.PendingAsks(RequestPendingAsksInner(agent = agent))) { outcome -> done((outcome as? Outcome.Asks)?.content?.asks) }
+    override fun pending(agent: String, done: (OutcomeAsksInner?) -> Unit) =
+        Calls.send(Request.PendingAsks(RequestPendingAsksInner(agent = agent))) { outcome -> done((outcome as? Outcome.Asks)?.content) }
 
-    override fun answer(answer: CardAnswer, done: (failed: String?) -> Unit) =
-        Calls.send(Request.Answer(RequestAnswerInner(answer))) { outcome -> done((outcome as? Outcome.Failed)?.content?.message) }
+    override fun answer(answer: CardAnswer, done: (failed: OutcomeFailedInner?) -> Unit) =
+        Calls.send(Request.Answer(RequestAnswerInner(answer))) { outcome -> done((outcome as? Outcome.Failed)?.content) }
 }
 
 /** The board's answers' way out: the core, unless a preview build put its fixture here before the board was made. */
@@ -43,6 +45,10 @@ class AskReads(private val source: () -> AskSource, private val changed: (String
 
     private val reads = HashMap<String, Read>()
     private val waiting = HashMap<String, MutableList<(List<AskCard>?) -> Unit>>()
+
+    /** Whether answers in this sandbox may be the values of secrets, as every read of it says; null before the first. */
+    var secrets: Boolean? = null
+        private set
 
     /** The asks read for [card], while still its own; null before a read came back for its current ask. */
     fun of(card: BoardCard): List<AskCard>? = reads[card.id]?.takeIf { it.key == keyOf(card) }?.asks
@@ -63,19 +69,21 @@ class AskReads(private val source: () -> AskSource, private val changed: (String
             return
         }
         waiting[card.id] = listOfNotNull(done).toMutableList()
-        source().pending(card.id) { asks ->
+        source().pending(card.id) { read ->
             val after = waiting.remove(card.id).orEmpty()
-            if (asks != null) {
-                reads[card.id] = Read(key, asks)
+            if (read != null) {
+                reads[card.id] = Read(key, read.asks)
+                secrets = read.secrets
                 changed(card.id)
             }
-            after.forEach { it(asks) }
+            after.forEach { it(read?.asks) }
         }
     }
 
-    /** Forgets every read but those of [keep]: a new sandbox, or cards that stopped waiting. */
-    fun retain(keep: Set<String>) {
-        reads.keys.retainAll(keep)
+    /** Forgets every read: another sandbox is open. */
+    fun forget() {
+        reads.clear()
+        secrets = null
     }
 
     /** Drops the read [request] came from once it is answered, so the next showing reads what is left. */

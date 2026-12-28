@@ -101,7 +101,8 @@ pub fn AgentSummary.conflict_is_yours(a: AgentSummary) -> bool {
     !causes.is_empty() && causes.view_of().all { cause => cause == "workspace" }
 }
 
-priv fn only_owner_can_answer(a: AgentSummary) -> bool {
+/// Asks for what the conversation that started it cannot give it.
+pub fn AgentSummary.only_owner_can_answer(a: AgentSummary) -> bool {
     let ask: view AgentAttention = a.attention
     ask.plan || ask.permission || ask.capability || ask.credential || ask.need == .Some(true) ||
         (a.status is .Awaiting && !ask.question) ||
@@ -121,7 +122,7 @@ priv fn asks_by_rule(a: AgentSummary, parent: AgentSummary) -> Option<Lane> {
     let lane: Lane = a.lane()
     let heard: bool = heard_by_parent(a, parent.updated_at)
     let stopped_unheard: bool = lane is .Attention && !(parent.lane() is .Active) && !heard
-    if only_owner_can_answer(a) || stopped_unheard { return .Some(.Attention) }
+    if a.only_owner_can_answer() || stopped_unheard { return .Some(.Attention) }
     if lane is .Finished || heard { .Some(.Finished) } else { .Some(.Active) }
 }
 

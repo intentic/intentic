@@ -1,0 +1,75 @@
+/// What of the roster waits on the person besides this conversation's own cards.
+namespace mobile.elsewhere
+
+priv fn agent(id: str, status: str) -> mobile.wire.AgentSummary {
+    let one = mobile.board.agent(id, status)
+    one.title = .Some("The $id one")
+    one
+}
+
+/// A child of `a` that waits on a person for a permission, or on whoever answers its question.
+priv fn child(id: str, permission: bool) -> mobile.wire.AgentSummary {
+    let one = agent(id, "awaiting")
+    one.started_by = .Some("agent:a")
+    one.attention.permission = permission
+    one.attention.question = !permission
+    one
+}
+
+priv fn need(id: str, kind: str, status: str) -> mobile.wire.NeedSummary {
+    mobile.wire.NeedSummary { id: id.clone(), kind: kind.clone(), title: "Give $id", status: status.clone() }
+}
+
+priv fn raising(id: str, move needs_of: Vec<mobile.wire.NeedSummary>) -> mobile.wire.AgentSummary {
+    let one = agent(id, "landed")
+    one.r#needs = .Some(needs_of)
+    one
+}
+
+/// `a`, whose last reply asked for these cards to be answered.
+priv fn pointing(cards: [(str, Option<str>)]) -> mobile.wire.AgentSummary {
+    let items: Vec<mobile.wire.LeftOpenItem> = []
+    for (there, need) in cards {
+        items.push(mobile.wire.LeftOpenItem {
+            id: "i${items.len()}", text: "answer that card", kind: .Some(.Owner)
+            card: .Some(mobile.wire.LeftOpenCard { conversation_id: there.clone(), need: need.clone() })
+        })
+    }
+    let one = agent("a", "landed")
+    one.left_open = .Some(mobile.wire.LeftOpen { at: mobile.wire.Millis { at: 1 }, run: "r1", items })
+    one
+}
+
+/// Each as `agent`, or `agent/need`.
+priv fn named(asks: Vec<mobile.bridge.AskElsewhere>) -> Vec<str> { [if ask.need is .Some(need) { "${ask.agent}/$need" } else { ask.agent.clone() } for ask in asks] }
+
+test "needs it went on without, and children's asks only a person answers" {
+    let me = raising("a", [need("n1", "secret", "open"), need("n2", "grant", "working"), need("n3", "secret", "met"), need("n4", "asked", "open")])
+    let gone = child("c3", true)
+    gone.archived_at = .Some(mobile.wire.Millis { at: 5 })
+    let other = agent("other", "awaiting")
+    other.attention.permission = true
+    let all: Vec<mobile.wire.AgentSummary> = [me.clone(), child("c1", true), child("c2", false), gone, other]
+    let asks = elsewhere(me, all[..], true)
+    assert named(asks) == ["a/n1", "a/n2", "c1"]
+    assert asks[0].title == .Some("Give n1")
+    assert asks[2].title == .Some("The c1 one")
+    // A reader who may not answer a need is not asked to.
+    assert named(elsewhere(me, all[..], false)) == ["c1"]
+}
+
+test "the cards the last reply pointed at, while they wait" {
+    let me = pointing([("b", .Some("n1")), ("b", .Some("n1")), ("c", .None), ("d", .Some("n9")), ("e", .None), ("gone", .Some("n2"))])
+    let c = agent("c", "awaiting")
+    // A gate's ask is answered in the conversation it was asked in, after its turn too.
+    let d = raising("d", [need("n9", "asked", "open")])
+    let all: Vec<mobile.wire.AgentSummary> = [me.clone(), raising("b", [need("n1", "secret", "open")]), c, d, agent("e", "landed")]
+    assert named(elsewhere(me, all[..], true)) == ["b/n1", "c", "d"]
+    // The turn under way says at its end what it asks.
+    let writing = me.clone()
+    writing.status = .Running
+    assert elsewhere(writing, all[..], true).is_empty()
+    // Answered, in either: gone.
+    let after: Vec<mobile.wire.AgentSummary> = [me.clone(), raising("b", [need("n1", "secret", "met")]), agent("c", "landed"), agent("e", "landed")]
+    assert elsewhere(me, after[..], true).is_empty()
+}

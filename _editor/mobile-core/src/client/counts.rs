@@ -91,6 +91,8 @@ pub(super) struct Tally {
     tasks: bool,
     /// The daemon judges "Needs you" itself (its hello lists `GET /system/needs-you`).
     judges: bool,
+    /// The daemon keeps a secret given as an answer (its hello lists `needs.keepSecret`).
+    secrets: bool,
     /// Reads asked for and not made yet; a round under way takes them when it is done with its own.
     pending: u32,
     reading: bool,
@@ -376,20 +378,34 @@ impl Client {
 
     /// The link said hello: what the daemon serves, and every count read again.
     pub(super) fn counts_hello(&'static self, sandbox: &str, hello: &Hello) {
-        let serves = |route: &str| {
-            hello
-                .raw_routes
+        let lists = |served: &Option<Vec<String>>, route: &str| {
+            served
                 .as_ref()
                 .is_none_or(|routes| routes.iter().any(|served| served == route))
         };
+        let serves = |route: &str| lists(&hello.raw_routes, route);
         if let Ok(mut tally) = self.tally.lock()
             && tally.sandbox.as_deref() == Some(sandbox)
         {
             tally.threads = Some(serves("GET /s2s/threads"));
             tally.tasks = serves("GET /s2s/tasks");
             tally.judges = serves("GET /system/needs-you");
+            tally.secrets = lists(&hello.routes, "needs.keepSecret");
         }
         self.counts_stale(sandbox, reads::ALL);
+    }
+
+    /// Whether this reader's answers in `sandbox` may carry secrets: only the open one's daemon has said that it keeps
+    /// them.
+    pub(super) fn takes_secrets(&self, sandbox: &str) -> bool {
+        self.maintains(sandbox) && self.tally.lock().is_ok_and(|tally| tally.secrets)
+    }
+
+    /// Whether this reader, a maintainer at least, may answer the needs of `sandbox`, the open one.
+    pub(super) fn maintains(&self, sandbox: &str) -> bool {
+        self.tally.lock().is_ok_and(|tally| {
+            tally.sandbox.as_deref() == Some(sandbox) && tally.at_least(MemberTier::Maintainer)
+        })
     }
 
     /// The reads in `stale` stand on something that moved: they go in the next round, once the frames after this one

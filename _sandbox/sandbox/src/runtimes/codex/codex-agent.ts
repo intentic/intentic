@@ -98,30 +98,24 @@ const drawsPictures = (request: Pick<CodexRequest, "credential" | "policy">): bo
     request.policy.sealed !== true && hostedTurn(request.credential) === undefined && listKeepsImageGeneration(request.policy.allowedTools);
 
 // Every question of a request rides one card. Always single-pick: Codex's request (0.162) carries no multi-select flag,
-// and the card's free-text answer already covers `isOther`. A secret is never put on a card, since a card's answers are
-// recorded in the frame log and journal; the refusal points to the credential already in the turn's environment instead.
+// and the card's free-text answer already covers `isOther`. A card's answers are recorded in the frame log and
+// journal, so one that is a secret is answered with its reference, the value stored on the way (turn-interactions.ts
+// withSecretsKept); until 2026-12-28 it was refused, and the agent had no way to be given one.
 const askQuestion = (question: CodexQuestion): AskQuestion => ({
     question: question.question,
     header: question.header,
     multiSelect: false,
     options: question.options.map((option) => ({ label: option.label, description: option.description })),
+    ...opt("secret", question.secret ? (true as const) : undefined),
 });
-
-const SECRET_REFUSED =
-    "This client does not collect secrets on a question card, because a card's answers are recorded. " +
-    "A credential the owner has connected is already in this turn's environment: read it from there, " +
-    "or say which connection is missing and stop rather than asking anyone to paste one.";
 
 const QUESTIONS_DISMISSED = "The user dismissed the questions without answering and stopped the turn.";
 
-// One answer per question id, in the shape app-server is waiting for. A secret question is always refused; a dismissal
+// One answer per question id, in the shape app-server is waiting for. A dismissal
 // answers every question the same way, since Codex is blocked on the reply.
 const codexAnswers = (questions: readonly CodexQuestion[], reply: Extract<AgentReply, { kind: "question" }>): Record<string, readonly string[]> =>
     Object.fromEntries(
         questions.map((question) => {
-            if (question.secret) {
-                return [question.id, [SECRET_REFUSED]];
-            }
             if (reply.cancelled || reply.answers === undefined) {
                 return [question.id, [QUESTIONS_DISMISSED]];
             }
@@ -378,12 +372,7 @@ async function* codexQuestionCard(
     request: Extract<CodexEvent, { type: "user_input.requested" }>,
     context: CodexStreamContext,
 ): AsyncGenerator<AgentEvent> {
-    const asked = request.questions.filter((question) => !question.secret);
-    if (asked.length === 0) {
-        request.respond(Object.fromEntries(request.questions.map((question) => [question.id, [SECRET_REFUSED]])));
-        return;
-    }
-    const reply = yield* yielding((push) => context.person.ask({ questions: asked.map(askQuestion) }, { push }));
+    const reply = yield* yielding((push) => context.person.ask({ questions: request.questions.map(askQuestion) }, { push }));
     request.respond(codexAnswers(request.questions, reply));
 }
 

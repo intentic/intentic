@@ -9,25 +9,33 @@ use crate::wire::agents::{AgentStatus, AgentSummary, LeftOpenAsks, LeftOpenItem,
 use crate::wire::session_acts::{AgentSetAsideLeftOpen, LeftOpenAnswer, LeftOpenPick};
 use std::collections::BTreeMap;
 
-/// What a message on its way (`carried`) already names is not offered again: a second press would say it twice.
-pub(super) fn left_over(summary: &AgentSummary, carried: &[String]) -> Option<LeftOver> {
+/// What a message on its way (`carried`) already names is not offered again: a second press would say it twice. `secrets`:
+/// this reader may answer with one; to anyone else a password is a step like any other.
+pub(super) fn left_over(
+    summary: &AgentSummary,
+    carried: &[String],
+    secrets: bool,
+) -> Option<LeftOver> {
     let left = summary.left_open.as_ref()?;
     // The turn under way says it anew at its end.
-    if matches!(
-        summary.status,
-        AgentStatus::Running | AgentStatus::Resuming | AgentStatus::Landing
-    ) {
+    if is_writing(summary) {
         return None;
     }
+    // One that only asks to have a card answered is that card's (elsewhere.rs).
     let shown = left.items.iter().filter(|item| {
         item.kind != Some(LeftOpenKind::Rollout)
+            && item.card.is_none()
             && !carried.iter().any(|words| words.contains(&item.text))
     });
     let (offers, waits): (Vec<LeftItem>, Vec<LeftItem>) = shown
-        .map(|item| LeftItem {
-            id: item.id.clone(),
-            text: item.text.clone(),
-            kind: kind_of(item),
+        .map(|item| {
+            let secret = secrets && item.secret.is_some();
+            LeftItem {
+                id: item.id.clone(),
+                text: item.text.clone(),
+                kind: kind_of(item, secret),
+                secret,
+            }
         })
         .partition(|item| item.kind == LeftKind::Offer);
     let items = [waits, offers].concat();
@@ -37,9 +45,19 @@ pub(super) fn left_over(summary: &AgentSummary, carried: &[String]) -> Option<Le
     })
 }
 
-fn kind_of(item: &LeftOpenItem) -> LeftKind {
+pub(super) fn is_writing(summary: &AgentSummary) -> bool {
+    matches!(
+        summary.status,
+        AgentStatus::Running | AgentStatus::Resuming | AgentStatus::Landing
+    )
+}
+
+fn kind_of(item: &LeftOpenItem, secret: bool) -> LeftKind {
     if item.kind != Some(LeftOpenKind::Owner) {
         return LeftKind::Offer;
+    }
+    if secret {
+        return LeftKind::Secret;
     }
     match item.asks {
         Some(LeftOpenAsks::YesNo) => LeftKind::YesNo,
@@ -69,6 +87,47 @@ impl Given<'_> {
 
     fn is_offer(&self) -> bool {
         self.item.kind == LeftKind::Offer
+    }
+}
+
+/// A secret among the answers: which of them gives it, what was asked, and the value.
+pub(super) struct GivenSecret {
+    pub at: usize,
+    pub asked: String,
+    pub value: String,
+}
+
+/// The values to store before `answers` can go: none of one that is turned down, or to nothing still left.
+pub(super) fn secrets_in(left: &LeftOver, answers: &[LeftAnswer]) -> Vec<GivenSecret> {
+    answers
+        .iter()
+        .enumerate()
+        .filter(|(_, answer)| answer.pick != Some(LeftPick::Skip))
+        .filter_map(|(at, answer)| {
+            let value = answer
+                .secret
+                .clone()
+                .filter(|value| !value.trim().is_empty())?;
+            let item = left.items.iter().find(|item| item.id == answer.id)?;
+            Some(GivenSecret {
+                at,
+                asked: item.text.clone(),
+                value,
+            })
+        })
+        .collect()
+}
+
+/// The answer with what names its secret in the value's place, after the person's own words.
+pub(super) fn with_reference(answer: &LeftAnswer, reference: &str) -> LeftAnswer {
+    LeftAnswer {
+        id: answer.id.clone(),
+        pick: answer.pick,
+        words: match answer.words.trim() {
+            "" => reference.to_owned(),
+            words => format!("{words} {reference}"),
+        },
+        secret: None,
     }
 }
 
@@ -226,6 +285,7 @@ mod tests {
             id: id.to_owned(),
             pick,
             words: words.to_owned(),
+            secret: None,
         }
     }
 
@@ -237,7 +297,7 @@ mod tests {
                 .collect()
         };
         assert_eq!(
-            kinds(left_over(&asked(), &[])),
+            kinds(left_over(&asked(), &[], true)),
             named(&[
                 ("merge", LeftKind::YesNo),
                 ("name", LeftKind::Open),
@@ -248,11 +308,11 @@ mod tests {
         );
         // A turn that writes says it anew at its end.
         let running = card("running", json!([{"id": "docs", "text": "Write the docs"}]));
-        assert_eq!(left_over(&running, &[]), None);
+        assert_eq!(left_over(&running, &[], true), None);
         // A message on its way that names one answers it.
         let carried = ["Do this too:\n- Write the docs".to_owned()];
         assert!(
-            !kinds(left_over(&asked(), &carried))
+            !kinds(left_over(&asked(), &carried, true))
                 .iter()
                 .any(|(id, _)| id == "docs")
         );
@@ -262,14 +322,14 @@ mod tests {
             json!([{"id": "q", "text": "Keep it?", "kind": "owner"}]),
         );
         assert_eq!(
-            kinds(left_over(&older, &[])),
+            kinds(left_over(&older, &[], true)),
             named(&[("q", LeftKind::Open)])
         );
     }
 
     #[test]
     fn the_answers_go_as_one_message_each_beside_what_it_answers() {
-        let left = left_over(&asked(), &[]).unwrap();
+        let left = left_over(&asked(), &[], true).unwrap();
         let answers = [
             answer("merge", Some(LeftPick::Yes), "Keep the export though."),
             answer("name", None, " Vault "),
@@ -294,7 +354,7 @@ mod tests {
 
     #[test]
     fn what_is_only_turned_down_sends_no_message() {
-        let left = left_over(&asked(), &[]).unwrap();
+        let left = left_over(&asked(), &[], true).unwrap();
         let answers = [
             answer("merge", Some(LeftPick::Skip), ""),
             answer("tests", Some(LeftPick::Skip), ""),
@@ -313,10 +373,94 @@ mod tests {
             "idle",
             json!([{"id": "m", "text": "Scalić teraz?", "kind": "owner", "asks": "yes-no"}]),
         );
-        let left = left_over(&asked, &[]).unwrap();
+        let left = left_over(&asked, &[], true).unwrap();
         in_locale("pl", || {
             let said = answered("a", &left, &[answer("m", Some(LeftPick::Yes), "")]).unwrap();
             assert_eq!(said.message.as_deref(), Some("Scalić teraz?\n→ Tak."));
         });
+    }
+
+    fn secret_items() -> AgentSummary {
+        card(
+            "landed",
+            json!([
+                {"id": "pass", "text": "Give the database password", "kind": "owner", "asks": "open", "secret": true},
+                {"id": "rotate", "text": "Rotate the key", "kind": "work", "secret": true},
+                {"id": "card", "text": "answer the release chat's approval card", "kind": "owner", "card": {"conversationId": "b", "need": "n1"}},
+            ]),
+        )
+    }
+
+    #[test]
+    fn a_secret_asked_for_is_one_to_give_and_an_item_that_names_a_card_is_that_cards() {
+        let kept = |secrets: bool| -> Vec<(String, LeftKind, bool)> {
+            let left = left_over(&secret_items(), &[], secrets).unwrap();
+            let items = left.items.into_iter();
+            items.map(|one| (one.id, one.kind, one.secret)).collect()
+        };
+        assert_eq!(
+            kept(true),
+            [
+                ("pass".to_owned(), LeftKind::Secret, true),
+                ("rotate".to_owned(), LeftKind::Offer, true)
+            ]
+        );
+        // A reader who may not give one answers it as any other step or question.
+        assert_eq!(
+            kept(false),
+            [
+                ("pass".to_owned(), LeftKind::Open, false),
+                ("rotate".to_owned(), LeftKind::Offer, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn what_is_stored_before_the_answers_go() {
+        let left = left_over(&secret_items(), &[], true).unwrap();
+        let with = |mut answer: LeftAnswer, secret: &str| {
+            answer.secret = Some(secret.to_owned());
+            answer
+        };
+        let answers = [
+            with(answer("pass", None, ""), " not one "),
+            with(
+                answer("rotate", Some(LeftPick::Do), " In staging: "),
+                "nor this",
+            ),
+        ];
+        let given: Vec<(usize, String, String)> = secrets_in(&left, &answers)
+            .into_iter()
+            .map(|one| (one.at, one.asked, one.value))
+            .collect();
+        assert_eq!(
+            given,
+            [
+                (
+                    0,
+                    "Give the database password".to_owned(),
+                    " not one ".to_owned()
+                ),
+                (1, "Rotate the key".to_owned(), "nor this".to_owned()),
+            ]
+        );
+        // Turned down, left blank, or of an item that is gone: nothing to store.
+        let none = [
+            with(answer("pass", Some(LeftPick::Skip), ""), "not one"),
+            with(answer("rotate", None, ""), "  "),
+            with(answer("gone", None, ""), "not one"),
+        ];
+        assert!(secrets_in(&left, &none).is_empty());
+        // The message carries what names it, after the person's own words.
+        let sent = [
+            with_reference(&answers[0], "<A>"),
+            with_reference(&answers[1], "<B>"),
+        ];
+        assert_eq!(
+            answered("a", &left, &sent).unwrap().message.as_deref(),
+            Some(
+                "Give the database password\n→ <A>\n\nDo this too:\n- Rotate the key → In staging: <B>"
+            )
+        );
     }
 }

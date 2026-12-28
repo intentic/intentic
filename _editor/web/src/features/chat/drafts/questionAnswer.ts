@@ -17,6 +17,8 @@ const createAnswer = (id: string, questions: readonly AskQuestion[], at: string 
     const files = questions.map((_, index) => questionFiles(key, index));
     const selections = shallowRef<QuestionDraft["selections"]>({});
     const otherTexts = shallowRef<QuestionDraft["otherTexts"]>({});
+    // Values given as secrets in place of words, held on this page alone: no draft carries one, this browser's or the daemon's.
+    const secrets = shallowRef<Readonly<Record<number, string>>>(Object.fromEntries(questions.flatMap(({ secret }, index) => (secret === true ? [[index, ``]] : []))));
     const snapshot = (): QuestionDraft => {
         const otherFiles = Object.fromEntries(
             files.flatMap((row, index) => {
@@ -55,6 +57,7 @@ const createAnswer = (id: string, questions: readonly AskQuestion[], at: string 
         shared,
         selections,
         otherTexts,
+        secrets,
         files,
         snapshot,
         show,

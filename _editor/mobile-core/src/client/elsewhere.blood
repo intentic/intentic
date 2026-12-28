@@ -1,0 +1,56 @@
+/// What waits on the person where no card of this conversation's own rows can say it, as the web's dock lists it after its cards
+/// (`models/conversations/panel/pendingAsks.ts`): the needs the agent raised and went on without, its children's asks that only a person
+/// can answer, and the cards of other conversations its last reply pointed at. Read off the roster, so a card answered anywhere leaves
+/// the list with the roster's next word.
+namespace mobile.elsewhere
+
+/// A gate's ask, kept as a need: its card is drawn by the conversation it was asked in, and by nothing else.
+priv const GATE: str = "asked"
+
+/// `maintains`: this reader may answer needs.
+pub fn elsewhere(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], maintains: bool) -> Vec<mobile.bridge.AskElsewhere> {
+    let asks: Vec<mobile.bridge.AskElsewhere> = []
+    if maintains {
+        for need in summary.r#needs ?? [] { if is_open(need) && need.kind != GATE { put(mut asks, need_of(summary.id, need)) } }
+    }
+    for child in all {
+        // What its parent can answer, the parent does.
+        let owed = child.archived_at is .None && mobile.board.awaiting_user(child) && child.only_owner_can_answer()
+        if owed && child.parent() == .Some(summary.id.clone()) { put(mut asks, chat_of(child)) }
+    }
+    if summary.left_open is .Some(left) && !mobile.left.is_writing(summary) {
+        for item in left.items { if item.card is .Some(card) && pointed_at(card, all, summary.id, maintains) is .Some(ask) { put(mut asks, ask.clone()) } }
+    }
+    asks
+}
+
+/// The card another conversation waits with, or the way to that conversation where only it draws the card; none once it is answered, or
+/// where this reader is not shown it.
+priv fn pointed_at(card: mobile.wire.LeftOpenCard, all: [mobile.wire.AgentSummary], from: str, maintains: bool) -> Option<mobile.bridge.AskElsewhere> {
+    for there in all {
+        if there.id != card.conversation_id { continue }
+        let gated = false
+        for need in there.r#needs ?? [] {
+            if card.need != Option<str>.Some(need.id.clone()) || !is_open(need) { continue }
+            if need.kind != GATE { return if maintains { .Some(need_of(there.id, need)) } else { .None } }
+            // A gate's ask outlives its turn, and then nothing else on the roster says that conversation waits.
+            gated = true
+        }
+        return if there.id != from && (gated || mobile.board.awaiting_user(there)) { .Some(chat_of(there)) } else { .None }
+    }
+    .None
+}
+
+priv fn is_open(need: mobile.wire.NeedSummary) -> bool { need.status == "open" || need.status == "working" }
+
+priv fn need_of(agent: str, need: mobile.wire.NeedSummary) -> mobile.bridge.AskElsewhere {
+    mobile.bridge.AskElsewhere { agent: agent.clone(), need: .Some(need.id.clone()), title: .Some(need.title.clone()) }
+}
+
+priv fn chat_of(there: mobile.wire.AgentSummary) -> mobile.bridge.AskElsewhere { mobile.bridge.AskElsewhere { agent: there.id.clone(), title: there.title.clone() } }
+
+/// One ask, whichever way it was come by.
+priv fn put(mut asks: Vec<mobile.bridge.AskElsewhere>, move ask: mobile.bridge.AskElsewhere) {
+    for one in asks { if one.agent == ask.agent && one.need == ask.need { return } }
+    asks.push(ask)
+}

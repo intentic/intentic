@@ -44,6 +44,8 @@ pub fn facts(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary],
         press: if waits { .None } else { press(summary) }
         booked: booked(summary, all)
         way_out: if waits { .None } else { way_out(summary) }
+        elsewhere: []
+        secrets: false
     }
 }
 

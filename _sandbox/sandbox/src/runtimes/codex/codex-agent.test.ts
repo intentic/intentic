@@ -716,22 +716,18 @@ describe("a question of Codex's", () => {
         return { cards: ofKind(events, "question"), answered };
     };
 
-    test("rides one card with the others, each answer going back under its own id; a secret is refused, as answers are recorded", async () => {
-        const { cards: raised, answered } = await ask(asked, { answers: { "Which sign-in?": ["Google"], "Where do sessions live?": ["Redis"] } });
+    test("rides one card with the others, each answer going back under its own id; a secret says it is one", async () => {
+        const given = { "Which sign-in?": ["Google"], "Where do sessions live?": ["Redis"], "Paste the key": ["{{secret:KEY}}"] };
+        const { cards: raised, answered } = await ask(asked, { answers: given });
         expect(raised.map((card) => card.questions)).toEqual([
             [
                 // Codex publishes no multi-select flag, so every card it raises is single-pick.
                 { question: "Which sign-in?", header: "Auth", multiSelect: false, options: [{ label: "Google", description: "SSO" }] },
                 { question: "Where do sessions live?", header: "Store", multiSelect: false, options: [] },
+                { question: "Paste the key", header: "Key", multiSelect: false, options: [], secret: true },
             ],
         ]);
-        expect(answered).toEqual([{ q1: ["Google"], q2: ["Redis"], q3: [expect.stringContaining("does not collect secrets")] }]);
-    });
-
-    test("for a secret alone raises no card", async () => {
-        const { cards: raised, answered } = await ask(asked.slice(2));
-        expect(raised).toEqual([]);
-        expect(answered).toEqual([{ q3: [expect.stringContaining("does not collect secrets")] }]);
+        expect(answered).toEqual([{ q1: ["Google"], q2: ["Redis"], q3: ["{{secret:KEY}}"] }]);
     });
 
     test("that is dismissed tells Codex so rather than leaving it holding the request", async () => {

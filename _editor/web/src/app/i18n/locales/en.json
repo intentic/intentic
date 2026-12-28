@@ -3709,6 +3709,14 @@
             "wait": "benched for now",
             "plan": "not on plan"
         },
+        "answer": {
+            "asSecret": "Give as secret",
+            "asSecretTip": "As secret",
+            "secretPlaceholder": "Stays out of the chat",
+            "keeping": "Storing the secret",
+            "couldNotKeep": "Couldn't store the secret",
+            "next": "Next"
+        },
         "cardStatus": {
             "allowed": "Allowed",
             "alwaysAllowed": "Always allowed",

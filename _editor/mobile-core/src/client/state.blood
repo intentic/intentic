@@ -153,6 +153,8 @@ pub struct State {
     /// The unsent words on their way to a sandbox, and how much of the open one's is held here.
     drafts: mobile.drafts.Drafts
     wallet: Wallet = Wallet {}
+    /// Values stored for an answer that has not gone yet.
+    secrets: Vec<KeptSecret> = []
 }
 
 fn State.new() -> State {

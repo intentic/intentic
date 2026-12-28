@@ -6,6 +6,7 @@ import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.intentic.app.context
 import dev.intentic.app.core.AskCard
+import dev.intentic.app.core.AskElsewhere
 import dev.intentic.app.core.CardAnswer
 import dev.intentic.app.core.CardRow
 import dev.intentic.app.core.CardRowKind
@@ -73,7 +74,7 @@ class AskDeckTest {
         onMain {
             val deck = AskDeck(Ui(context), Nobody)
             deck.low(low)
-            deck.items(listOf(DeckItem.Ask(plan())))
+            deck.items(listOf(DeckItem.Ask(plan(), secrets = false)))
             deck.lay(width, height)
             read(deck)
         }
@@ -101,5 +102,7 @@ class AskDeckTest {
         override fun review() = Unit
         override fun onTop(ask: AskCard?) = Unit
         override fun writeAnswer() = Unit
+        override val agent = "a1"
+        override fun openAsk(ask: AskElsewhere) = Unit
     }
 }

@@ -137,10 +137,10 @@ fn keep_asks(core: Core, mut s: State, sandbox: str, agent: str, mark: Option<st
 fn pending_asks(core: Core, sandbox: Option<str>, agent: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
     let open: Option<str> = Shared.with_mutex(core.state) { mut s => s.open.clone() }
     let sandbox: str = sandbox.clone() ?? open.clone() ?? fail .NoAddress
-    if open == .Some(sandbox.clone()) && asks_open(core, agent) is .Some(asks) { return .Asks { asks: asks.clone() } }
+    if open == .Some(sandbox.clone()) && asks_open(core, agent) is .Some(asks) { return .Asks { asks: asks.clone(), secrets: takes_secrets(core, sandbox) } }
     let read = read_asks(core, sandbox, agent, errand)?
     Shared.with_mutex(core.state) { mut s => if !errand.is_over() { keep_asks(core, mut s, sandbox, agent, .None, read) } }
-    .Asks { asks: read.map({ one => one.card.clone() }) }
+    .Asks { asks: read.map({ one => one.card.clone() }), secrets: takes_secrets(core, sandbox) }
 }
 
 /// The asks pending in `agent`'s live run, read from the head of its attach stream; with no run live, in its newest turn of the record.
@@ -188,8 +188,8 @@ priv fn head_on(core: Core, d: Daemon, agent: str, errand: mobile.net.Errand) ->
 priv fn no_run(thrown: str) -> bool { if (try jsonx.decode<mobile.wire.RpcError>(thrown)) is .Ok(error) { error.code == "NOT_FOUND" } else { false } }
 
 /// Answers a card in `sandbox` (the open one when absent). The card's ask leaves its board card at once and comes back if the daemon refuses
-/// the answer. A yes on a payment takes the owner's approval from the platform first; when that does not come, nothing is sent and the card
-/// waits as it was.
+/// the answer. A yes on a payment takes the owner's approval from the platform first, and a secret in an answer goes to the sandbox's store
+/// first; when either does not come through, nothing is sent and the card waits as it was.
 fn answer(core: Core, answer: mobile.bridge.CardAnswer, sandbox: Option<str>, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
     let sandbox: str = sandbox.clone() ?? open_sandbox(core)?
     let request = mobile.asks.request_of(answer)
@@ -201,11 +201,32 @@ fn answer(core: Core, answer: mobile.bridge.CardAnswer, sandbox: Option<str>, er
             .OnTheWeb => return on_the_web()
         }
     }
+    let stored = try with_secrets(core, sandbox, answer, errand)
+    let answer: mobile.bridge.CardAnswer = match stored {
+        .Ok(answer) => answer
+        .Err(why) => return not_kept(why)
+    }
     let agent: Option<str> = Shared.with_mutex(core.state) { mut s => if errand.is_over() { .None } else { answering(core, mut s, sandbox, request) } }
     let sent = try asked<mobile.wire.Accepted>(core, sandbox, .Any, post(mobile.wire.REPLY.path, jsonx.encode(mobile.outgoing.reply(answer, approval))), errand)
     Shared.with_mutex(core.state) { mut s => if !errand.is_over() { answered(core, mut s, sandbox, request, agent, sent is .Ok(_)) } }
     let _ = sent?
+    if answer is .Question { secrets: .Some(given), .. } { secrets_sent(core, sandbox, given.agent) }
     .Done
+}
+
+/// `answer` with each secret given to it stored, and what names it there in its place.
+priv fn with_secrets(core: Core, sandbox: str, answer: mobile.bridge.CardAnswer, errand: mobile.net.Errand) -> mobile.bridge.CardAnswer needs { Means } fails { mobile.session.SessionError } {
+    let .Question { request_id, answers, cancelled: false, secrets: .Some(given) } = answer else { return answer.clone() }
+    let values: Vec<(str, str)> = []
+    for (question, value) in given.values.entries_cloned() { if secret_given(value) { values.push((question.clone(), value.clone())) } }
+    let references = keep_secrets(core, sandbox, given.agent, values[..], errand)?
+    let answers = answers.clone()
+    for i in 0..references.len() {
+        let said: Vec<str> = answers.get_cloned(values[i].0) ?? []
+        said.push(references[i].clone())
+        answers.insert(values[i].0.clone(), said)
+    }
+    .Question { request_id: request_id.clone(), answers, cancelled: false, secrets: .Some(mobile.bridge.GivenSecrets { agent: given.agent.clone(), values: std.BTreeMap.new() }) }
 }
 
 /// Marks `request` answered and says the board without its ask; the agent it was asked by, when the board knows.

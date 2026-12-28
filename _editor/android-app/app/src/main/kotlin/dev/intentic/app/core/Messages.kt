@@ -136,7 +136,9 @@ data class CardQuestion (
 	val question: String,
 	val header: String? = null,
 	val multiSelect: Boolean,
-	val options: List<CardOption>
+	val options: List<CardOption>,
+	/// It asks for a password, a key or a code: its own-words field opens as a secret's.
+	val secret: Boolean? = null
 )
 
 /// What a card row offers to answer with, read by `Core.card(agent, index)` for a row of kind card: the text is in
@@ -171,6 +173,18 @@ data class AskCard (
 	val keepLabel: String? = null,
 	/// A permission no standing yes answers (a hard rule): no "allow everything".
 	val alwaysAsks: Boolean
+)
+
+/// An ask whose card is not in this conversation's rows: a need raised without waiting for it, or a card in another
+/// conversation (a child's, or one the last reply pointed at).
+@Serializable
+data class AskElsewhere (
+	/// The conversation it stands in.
+	val agent: String,
+	/// The need, which the web answers at `/ext/asks?ask=need:<id>`; absent where the conversation itself is opened.
+	val need: String? = null,
+	/// What the need asks, or that conversation's title, where it has one.
+	val title: String? = null
 )
 
 @Serializable
@@ -325,7 +339,7 @@ data class BoardAsk (
 	val title: String,
 	/// A single-select question's choices, the first three.
 	val options: List<CardOption>,
-	/// The card can answer it in place: one single-select question of at most three short choices.
+	/// The card can answer it in place: one single-select question of at most three short choices, for no secret.
 	val inline: Boolean,
 	/// A plan's first three steps, as plain lines, each `code` run kept in its backticks.
 	val steps: List<String>,
@@ -694,6 +708,15 @@ data class ForkOf (
 	val files: ForkFiles
 )
 
+/// Values given as secrets to a question card: each is kept in the sandbox's store first, and answered as its reference.
+@Serializable
+data class GivenSecrets (
+	/// The conversation that asked.
+	val agent: String,
+	/// By each question's text.
+	val values: HashMap<String, String>
+)
+
 @Serializable
 enum class LeftPick(val string: String) {
 	@SerialName("Yes")
@@ -716,12 +739,14 @@ enum class LeftPick(val string: String) {
 	Skip("Skip"),
 }
 
-/// The answer to one item: a press, the person's own words, or both.
+/// The answer to one item: a press, the person's own words or a secret, or a press with either.
 @Serializable
 data class LeftAnswer (
 	val id: String,
 	val pick: LeftPick? = null,
-	val words: String? = null
+	val words: String? = null,
+	/// A value given as a secret: kept in the sandbox's store first, and answered as its reference.
+	val secret: String? = null
 )
 
 /// What an item wants of the person, which says the answers one press gives.
@@ -736,6 +761,9 @@ enum class LeftKind(val string: String) {
 	/// A step only the person can take: Done, or You do it.
 	@SerialName("Errand")
 	Errand("Errand"),
+	/// A password, a key or a code from the person: its field, or Skip.
+	@SerialName("Secret")
+	Secret("Secret"),
 	/// Work it offers: Do it, or Skip. Nobody has to answer it.
 	@SerialName("Offer")
 	Offer("Offer"),
@@ -745,7 +773,9 @@ enum class LeftKind(val string: String) {
 data class LeftItem (
 	val id: String,
 	val text: String,
-	val kind: LeftKind
+	val kind: LeftKind,
+	/// Its own-words field opens as a secret's, for a reader who may give one.
+	val secret: Boolean
 )
 
 /// What a reply asked of the person and offered to do besides (the web's `ChatLeftOpen`).
@@ -1138,7 +1168,11 @@ data class SessionFacts (
 	val wayOut: WayOut? = null,
 	/// What its last reply left for the person, answered with [`Request::AnswerLeft`]; absent while a turn writes, whose own
 	/// reply says it anew.
-	val left: LeftOver? = null
+	val left: LeftOver? = null,
+	/// What else waits on the person, each answered where it stands: no turn here waits for one.
+	val elsewhere: List<AskElsewhere>,
+	/// Whether this reader's answers may carry secrets: the sandbox keeps them, and their tier may give one.
+	val secrets: Boolean
 )
 
 /// A daemon session as the web client keeps one (`{token, expiresAt, email}`), for the sandbox it opens.
@@ -1164,7 +1198,8 @@ data class CardAnswerPlanInner (
 data class CardAnswerQuestionInner (
 	val requestId: String,
 	val answers: HashMap<String, List<String>>,
-	val cancelled: Boolean
+	val cancelled: Boolean,
+	val secrets: GivenSecrets? = null
 )
 
 /// Generated type representing the anonymous struct variant `Permission` of the `CardAnswer` Rust enum
@@ -1491,7 +1526,9 @@ data class OutcomeSessionDefaultsInner (
 /// Generated type representing the anonymous struct variant `Asks` of the `Outcome` Rust enum
 @Serializable
 data class OutcomeAsksInner (
-	val asks: List<AskCard>
+	val asks: List<AskCard>,
+	/// Whether this reader's answers there may carry secrets, as in `SessionFacts`.
+	val secrets: Boolean
 )
 
 /// Generated type representing the anonymous struct variant `MessageActions` of the `Outcome` Rust enum
@@ -2211,7 +2248,8 @@ sealed class Request {
 	data class Stop(val content: RequestStopInner): Request()
 	/// Answers the card a turn is parked on. `sandbox` absent means the open one; named, it answers in that sandbox
 	/// with no conversation open, from a core a notification started too (redesign area 2). The card's ask on the
-	/// board clears at once, and comes back if the daemon refuses the answer.
+	/// board clears at once, and comes back if the daemon refuses the answer. Failed with code `SECRET_NOT_KEPT`, and nothing
+	/// answered, when a secret in it could not be stored.
 	@Serializable
 	@SerialName("Answer")
 	data class Answer(val content: RequestAnswerInner): Request()
@@ -2323,7 +2361,7 @@ sealed class Request {
 	data class StopJob(val content: RequestStopJobInner): Request()
 	/// Answers what `agent`'s last reply left for the person (`SessionFacts.left`) with one message that sets each answer beside
 	/// what it answers. What was only turned down comes off the record and sends nothing: answered with [`Outcome::Sent`] or
-	/// Done.
+	/// Done. Failed with code `SECRET_NOT_KEPT`, and nothing sent or taken off, when a secret in it could not be stored.
 	@Serializable
 	@SerialName("AnswerLeft")
 	data class AnswerLeft(val content: RequestAnswerLeftInner): Request()

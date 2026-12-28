@@ -21,9 +21,10 @@ export class HeldPress {
     /**
      * Holds `go` until the sandbox answers and every staged file is up, in place of any press held before. It goes for what
      * was in the box when it was pressed: words typed since, a file added or one that failed, an edit put away or a switch to
-     * another sandbox lets it go unmade, since the person is no longer looking at what they pressed.
+     * another sandbox lets it go unmade, since the person is no longer looking at what they pressed. `goesUp`: whether a file
+     * it takes from elsewhere than the box still is.
      */
-    hold(go: () => void): void {
+    hold(go: () => void, goesUp: () => boolean = () => false): void {
         this.drop();
         this.press.value = go;
         const { box, draft, attachments, transcript } = this.host;
@@ -32,7 +33,7 @@ export class HeldPress {
         this.scope.run(() => {
             watch([box, draft, attachments, transcript.editing], () => this.drop(), { flush: `sync` });
             watch(
-                () => (attachments.value.some(({ status }) => status === `failed`) ? `failed` : awayAt(box.value) || attachments.value.some(({ status }) => status === `uploading`) ? `waits` : `goes`),
+                () => (attachments.value.some(({ status }) => status === `failed`) ? `failed` : awayAt(box.value) || goesUp() || attachments.value.some(({ status }) => status === `uploading`) ? `waits` : `goes`),
                 (standing) => {
                     if (standing === `failed`) {
                         this.drop();

@@ -7,6 +7,7 @@ import { dockedBody } from "../../../../models/conversations/panel/pendingAsks";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { useDriveRefusal } from "../../session/driveRefusal";
 import ChatDockCard from "../dock/ChatDockCard.vue";
+import { useNeedsYou } from "../needsYou/needsYou";
 import { useAskDock } from "./askDock";
 import ChatAskBody from "./ChatAskBody.vue";
 import ChatAskChild from "./ChatAskChild.vue";
@@ -18,7 +19,7 @@ import { askLabel, askSort } from "./askWords";
 // card and sent the reader up the transcript, then a box of its own with a header and a row of chips, then a line per ask,
 // which with five of them filled a third of the pane. Now the one being answered is the line: a plan with its answers at the
 // end, a short question with its options there (askOptions.ts), a longer card drawn whole in its place. The others are
-// behind its count (ChatAskList), and answered it gives way to the one after it.
+// behind its count (NeedsYouList), with what the last reply asked, and answered it gives way to the one after it.
 
 const t = useT();
 
@@ -27,6 +28,7 @@ const emit = defineEmits<{ approve: []; keepPlanning: [] }>();
 
 const dock = useAskDock();
 const asks = computed(() => dock?.asks.value ?? []);
+const up = useNeedsYou();
 const canDrive = computed(() => dock?.canDrive.value === true);
 
 // The element the presses above look in (the ask's body, the pane it sits in), and what tells a row its card is here.
@@ -65,7 +67,7 @@ const headline = computed(() => (canDrive.value ? t(`chat.askDock.waitingOnYou`)
 </script>
 
 <template>
-    <div v-if="dock && selected" ref="root" role="group" :aria-label="headline" data-ask-dock>
+    <div v-if="dock && selected && up?.front.value !== `reply`" ref="root" role="group" :aria-label="headline" data-ask-dock>
         <ChatDockCard
             v-if="opened"
             :key="opened.key"
@@ -77,7 +79,7 @@ const headline = computed(() => (canDrive.value ? t(`chat.askDock.waitingOnYou`)
         >
             <ChatAskBody :ask="opened" />
         </ChatDockCard>
-        <ChatAskChild v-else-if="selected.source === `child`" :key="selected.key" :agent-id="selected.agentId" :kind="selected.kind" :can-drive="canDrive" :ask-key="selected.key" />
+        <ChatAskChild v-else-if="selected.source === `child`" :key="selected.key" :agent-id="selected.agentId" :kind="selected.kind" :can-drive="canDrive" :ask-key="selected.key" :icon="selected.icon" />
         <ChatAskRow v-else :key="`line:${selected.key}`" :ask="selected" :can-drive="canDrive" @approve="emit(`approve`)" @keep-planning="emit(`keepPlanning`)" />
     </div>
 </template>

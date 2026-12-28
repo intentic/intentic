@@ -6,6 +6,7 @@ import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { atReopenPhrase, pickUpWhen, type ReopenPhrases } from "../../../../models/conversations/endings/pickUp";
 import { track } from "../../../../app/analytics";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
+import type { ChatAttachment } from "../../../../models/conversations/transcript/transcript";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { sendBlockLine, sendBlockOf } from "../../../../models/providers/sendAvailability";
 import { sendAnywayHint } from "../../composer/composerIntent";
@@ -74,10 +75,10 @@ export const useReopenPress = (active: () => boolean, arm?: (chat: Conversation)
     };
     // The held words, by id, and words nobody has sent yet.
     const bookWords = (ids: readonly string[]): void => booking((at) => conversation.value.turn.reschedule(at, ids));
-    const bookNew = (words: string): void =>
+    const bookNew = (words: string, files: readonly ChatAttachment[] = []): void =>
         booking((at) => {
             track(`message_sent`, { agent: conversation.value.selection.provider.value, scheduled: true });
-            return conversation.value.turn.schedule(words, at);
+            return files.length === 0 ? conversation.value.turn.schedule(words, at) : conversation.value.turn.schedule(words, at, files);
         });
     // A turn the sandbox kept has no words in the queue: a Continue booked for the reopen runs it again then, as it was.
     // Only a sandbox that books a Continue can; undefined elsewhere, where the kept turn keeps its own press alone.

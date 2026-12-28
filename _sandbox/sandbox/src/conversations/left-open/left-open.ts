@@ -1,12 +1,28 @@
 import { oneLine } from "@intentic/base/one-line";
-import { type AgentSetAsideLeftOpen, type LeftOpen, leftOpenAnswerIsErrand, leftOpenAsks, leftOpenAsksChoice, leftOpenForYou, type LeftOpenItem, type LeftOpenPick } from "@intentic/sandbox-contract/schemas/agents";
+import { type AgentSetAsideLeftOpen, type LeftOpen, type LeftOpenCard, leftOpenAnswerIsErrand, leftOpenAsks, leftOpenAsksChoice, leftOpenForYou, type LeftOpenItem, type LeftOpenPick } from "@intentic/sandbox-contract/schemas/agents";
 import { spokenByPerson } from "@intentic/sandbox-contract/schemas/speaker";
 import type { Logger } from "pino";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import type { RoleAnswer } from "../../engines/role-answer.js";
 import { opt } from "../../opt.js";
 import { type LeftOpenAnswered, type LeftOpenHeld, type PersistedAgent, worktreeOf } from "../registry/agents-store.js";
-import { asksYesNo, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, metBy, namedBy, onlyShips, questionsIn, readBack, sameMatter, saysNothingLeft } from "./left-open-read.js";
+import {
+    asksForSecret,
+    asksYesNo,
+    type Happened,
+    leftOpenId,
+    leftOpenLines,
+    leftOpenPart,
+    MAX_ITEMS,
+    metBy,
+    namesCard,
+    namedBy,
+    onlyShips,
+    questionsIn,
+    readBack,
+    sameMatter,
+    saysNothingLeft,
+} from "./left-open-read.js";
 
 /* WHAT A TURN SAID IT LEFT UNDONE STAYS ON ITS CARD UNTIL SOMEBODY DEALS WITH IT. Agents close a turn with a "Still open"
    or "Not done" part, and a person skimming a long reply files the card as finished with it: the 2026-12-17 audit
@@ -59,6 +75,19 @@ import { asksYesNo, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX_
    the message under a closing that said the design was built. A closing on the way that asks for nothing has not come to
    it yet, and there the step stands (stillNeeded).
 
+   ONLY WHAT IT ASKS FOR IS THE READER'S. Of the 70 things to do that were answered from this list from 25 to 28 December, 18 were
+   handed straight back ("You do it") and 17 left without an answer: "move the disk to an SSD if the host has one" was advice, and
+   "this needs your sudo password" a fact about work nobody had asked for yet. So `owner` is what the reply asks for, and what it
+   only remarks is `work`, with what it would need of the reader said in the item.
+
+   A SECRET IS GIVEN, NEVER TYPED (2026-12-28). "Provide sudo password" stood with a text field, whose words go out as a chat
+   message. An item that takes one says so (`secret`), and its field gives the value to the store and writes only the reference.
+
+   A CARD IS SHOWN, NOT RETOLD (2026-12-28). "Answer fawn-8r92's approval card" was a row with Done and You do it beside it, while
+   the card stood in another chat. The job is told which cards wait (`cards`): one this conversation raised is in its chat
+   already, so the item goes, and one of another conversation the reply names is kept as that card (`card`), off the list once
+   it is answered (cardAnswered).
+
    Until 2026-12-24 every kept item raised the card: of 93 closings read over two days 82 did, about half of them for work
    nobody had to answer for, and the owner answered nearly all the rest in one breath ("1. Yes. 2. Do it yourself.").
 
@@ -76,6 +105,14 @@ const SAID_CHARS = 1_500;
 const ANSWERS_KEPT = 12;
 const ANSWER_CHARS = 240;
 
+/** A card that waits on a person as a closing is read: this conversation's own, or one of another it names. */
+export interface WaitingCard {
+    /** What it asks, as the job is told it. */
+    readonly words: string;
+    /** Where it waits, for one another conversation raised; absent for one of this conversation, which its own chat shows. */
+    readonly elsewhere?: LeftOpenCard | undefined;
+}
+
 /** What the job is asked to sort. */
 export interface SortAsk {
     readonly closing: string;
@@ -87,28 +124,30 @@ export interface SortAsk {
     readonly answers?: readonly LeftOpenAnswered[] | undefined;
     // The questions that stood when they wrote it, which it may answer by number or in passing.
     readonly asked?: readonly string[] | undefined;
+    readonly cards?: readonly WaitingCard[] | undefined;
 }
 
 // What the job sorts into, and what each is written down as; one with nothing there is dropped (stillOpen).
 const KINDS = {
     yesno: { kind: `owner`, asks: `yes-no` },
     ask: { kind: `owner`, asks: `open` },
+    secret: { kind: `owner`, secret: true },
     owner: { kind: `owner` },
     work: { kind: `work` },
     plan: undefined,
     ship: undefined,
     check: undefined,
-} as const satisfies Record<string, Pick<LeftOpenItem, "kind" | "asks"> | undefined>;
+} as const satisfies Record<string, Pick<LeftOpenItem, "kind" | "asks" | "secret"> | undefined>;
 type SortedKind = keyof typeof KINDS;
 const isKind = (word: string | undefined): word is SortedKind => word !== undefined && Object.hasOwn(KINDS, word);
 
-/** An item and what kind it is, or the number an earlier one that still stands was listed under. */
-export type SortedItem = { readonly kind: SortedKind; readonly text: string } | { readonly kept: number };
+/** An item and what kind it is, or the number an earlier one that still stands, or a card that waits, was listed under. */
+export type SortedItem = { readonly kind: SortedKind; readonly text: string } | { readonly kept: number } | { readonly card: number };
 /** What is still open; `none` when the reply says nothing is. */
 export type Sorted = readonly SortedItem[] | "none";
 
-const SORTED_LINE = /^\s*(?:[-*•]|\d+[.)])?\s*\**(yesno|ask|owner|work|plan|ship|check|kept)\**\s*[:—–-]\s*(.+?)\s*$/iu;
-// The numbers a `kept` line opens with; one that goes on to tell the item again names it all the same.
+const SORTED_LINE = /^\s*(?:[-*•]|\d+[.)])?\s*\**(yesno|ask|secret|owner|work|plan|ship|check|kept|card)\**\s*[:—–-]\s*(.+?)\s*$/iu;
+// The numbers a `kept` or `card` line opens with; one that goes on to tell the item again names it all the same.
 const NUMBERS = /^\W*(\d+(?:(?:\s*,\s*|\s+(?:and|&)\s+)\d+)*)(?!\d)/u;
 
 const EMPTY = /^\W*(?:none|nothing|n\/a)\W*$/iu;
@@ -126,19 +165,30 @@ export const SORT_ANSWER = {
             if (text === undefined || text === ``) {
                 return [];
             }
-            if (kind === `kept`) {
-                return (NUMBERS.exec(text)?.[1]?.match(/\d+/gu) ?? [text]).map((number) => ({ kept: Number(number) }));
+            if (kind === `kept` || kind === `card`) {
+                const numbers = (NUMBERS.exec(text)?.[1]?.match(/\d+/gu) ?? [text]).map(Number);
+                return numbers.map((number) => (kind === `kept` ? { kept: number } : { card: number }));
             }
             return isKind(kind) ? [{ kind, text }] : [];
         });
         // Small models fill in every kind ("work: None"); a list of nothing else says nothing is open.
-        const named = listed.filter((item) => (`kept` in item ? Number.isInteger(item.kept) : !EMPTY.test(item.text)));
+        const named = listed.filter((item) => {
+            if (`text` in item) {
+                return !EMPTY.test(item.text);
+            }
+            return Number.isInteger(`kept` in item ? item.kept : item.card);
+        });
         return listed.length > 0 && named.length === 0 ? `none` : named;
     },
     unusable: (value: Sorted): string | undefined => (value !== `none` && value.length === 0 ? `listed nothing as "kind: item" or NONE` : undefined),
 } satisfies RoleAnswer<Sorted>;
 
-const wordOf = ({ kind, asks }: LeftOpenItem): string => (asks === undefined ? (kind ?? `unsorted`) : asks === `yes-no` ? `yesno` : `ask`);
+const wordOf = ({ kind, asks, secret }: LeftOpenItem): string => {
+    if (asks !== undefined) {
+        return asks === `yes-no` ? `yesno` : `ask`;
+    }
+    return kind === `owner` && secret === true ? `secret` : (kind ?? `unsorted`);
+};
 const kindWords = (item: LeftOpenItem): string => `${wordOf(item)}: ${item.text}`;
 
 const PICKED = {
@@ -153,19 +203,23 @@ const PICKED = {
 const answerWords = ({ text, pick, words }: LeftOpenAnswered): string =>
     `- ${text} → ${[pick === undefined ? `` : PICKED[pick], words ?? ``].filter((part) => part !== ``).join(`. `) || `answered or turned down`}`;
 
-export const sortPrompt = ({ closing, earlier, goesOn, said, answers = [], asked = [] }: SortAsk): string =>
+export const sortPrompt = ({ closing, earlier, goesOn, said, answers = [], asked = [], cards = [] }: SortAsk): string =>
     [
         `A coding agent ended a turn with the reply below. List what is left for its reader to answer, do or ask for, one item per line, each as one of:`,
         `yesno: <question> a question the reply itself asks the reader that yes or no answers ("Should I…?", "Can I…?"), written as that question`,
         `ask: <question>   a question, choice or decision it leaves to the reader that yes or no does not answer, written as a question that names the choices`,
-        `owner: <item>     something it asks the reader to do that only their own hands can: sign in, pay, press or try something on their own device. Never a decision, nor a look it only says nobody has had`,
-        `work: <item>      something more it will not do unless told and has no question about: an offer in passing, also one worded as a question ("I can also…", "Want me to also…?"), work it left out, or a bug or wrong text it found and left as it is, whoever caused it`,
+        `secret: <item>    a password, key, token or code it asks the reader to give it now, naming what it opens`,
+        `owner: <item>     something it asks the reader to do now that only their own hands can: sign in, pay, press or try something on their own device. Never a decision, a look it only says nobody has had, nor what it only advises, says would help or puts under an "if": those are work`,
+        `work: <item>      something more it will not do unless told and has no question about: an offer in passing, also one worded as a question ("I can also…", "Want me to also…?"), advice, work it left out, or a bug or wrong text it found and left as it is, whoever caused it. Where it says what that needs from the reader (a password, a restart), so does the item`,
         `plan: <item>      something it is doing, has queued or says comes next or later: its own steps, and what its subagents are at or will be`,
         `ship: <item>      its finished work still to commit, land, merge, push, deploy, release, update, rebuild or restart, whoever does it, and asking whether to`,
         `check: <item>     a check, test or look it did not do, on the reader's own device too, a check that was failing already, a limit it only mentions`,
         ...(earlier.length === 0
             ? []
             : [`kept: <numbers>   the items under OPEN BEFORE THIS TURN that still stand, not one the reply shows done, answers or takes up, by their numbers alone ("kept: 1, 3"), never written out again`]),
+        ...(cards.length === 0
+            ? []
+            : [`card: <number>     a card under CARDS WAITING that the reply asks the reader to answer or whose question it puts to them itself, by its number alone, in place of any yesno, ask or owner line for the same`]),
         `Name each thing once. What a yesno or ask line asks about has that line alone: no work line for doing it or for what follows from the answer, and no owner line for giving the answer. "Should I drop the old column?" is one yesno line, with no "work: drop the old column" beside it.`,
         `Write each as one plain sentence of at most 25 words, in the language of the reply, for someone who has read nothing else: say what it is about, never only a branch name, an id or a step's code.`,
         `Leave out what the reply shows done, a question the reply answers itself, and what it says it is watching or waiting for and will then do by itself.`,
@@ -177,6 +231,7 @@ export const sortPrompt = ({ closing, earlier, goesOn, said, answers = [], asked
         `Write no line for a kind with nothing in it. If nothing is left, reply NONE.`,
         ...(goesOn ? [``, `The agent is not finished: what it started is still at work, and it goes on by itself after this reply.`] : []),
         ...(earlier.length === 0 ? [] : [``, `OPEN BEFORE THIS TURN:`, ...earlier.map((item, index) => `${String(index + 1)}. ${kindWords(item)}`)]),
+        ...(cards.length === 0 ? [] : [``, `CARDS WAITING:`, ...cards.map(({ words }, index) => `${String(index + 1)}. ${words}`)]),
         ...(answers.length === 0 ? [] : [``, `ANSWERED BY THE READER ALREADY:`, ...answers.map(answerWords)]),
         ...(asked.length === 0 ? [] : [``, `ASKED OF THE READER BEFORE THEY WROTE WHAT FOLLOWS:`, ...asked.map((question, index) => `${String(index + 1)}. ${question}`)]),
         ...(said === undefined ? [] : [``, `WHAT THE READER WROTE, WHICH THE REPLY ANSWERS:`, `---`, oneLine(said, SAID_CHARS), `---`]),
@@ -196,6 +251,8 @@ export interface LeftOpenDeps {
     readonly goesOn: (conversationId: string) => boolean;
     // Whether what it did is in the workspace already, by its own land as this turn closed or one before it.
     readonly landed: (conversationId: string) => boolean;
+    // The cards that wait on a person now: this conversation's, and those of other conversations its closing names.
+    readonly cards: (conversationId: string, closing: string) => Promise<readonly WaitingCard[]>;
     // Undefined when no model is set for the job, or it could not answer.
     readonly sort: (conversationId: string, ask: SortAsk) => Promise<Sorted | undefined>;
     readonly record: (conversationId: string, change: (held: LeftOpenHeld) => LeftOpenHeld) => Promise<void>;
@@ -214,7 +271,12 @@ const itemsOf = (listed: readonly Omit<LeftOpenItem, "id">[]): LeftOpenItem[] =>
     for (const item of listed) {
         const id = leftOpenId(item.text);
         if (!items.has(id)) {
-            items.set(id, { id, ...item, ...(item.asks === `open` && asksYesNo(item.text) ? { asks: `yes-no` } : {}) });
+            items.set(id, {
+                id,
+                ...item,
+                ...(item.asks === `open` && asksYesNo(item.text) ? { asks: `yes-no` } : {}),
+                ...(item.card === undefined && item.asks !== `yes-no` && asksForSecret(item.text, item.kind === `work`) ? { secret: true } : {}),
+            });
         }
     }
     const forYou = [...items.values()].filter(({ kind }) => kind === `owner`);
@@ -222,8 +284,18 @@ const itemsOf = (listed: readonly Omit<LeftOpenItem, "id">[]): LeftOpenItem[] =>
     return [...forYou, ...rest].slice(0, MAX_ITEMS);
 };
 
-// How a sorted item is kept, undefined for one that is not. A decision a model filed as an errand is still a question.
-const writtenDown = ({ kind, text }: Extract<SortedItem, { readonly kind: SortedKind }>): Omit<LeftOpenItem, "id"> | undefined => {
+// A card that waits as an item: none for this conversation's own, which stands over its message box already.
+const cardItem = (card: WaitingCard | undefined): Omit<LeftOpenItem, "id"> | undefined =>
+    card?.elsewhere === undefined ? undefined : { text: card.words, kind: `owner`, card: card.elsewhere };
+
+// How a sorted item is kept, undefined for one that is not. A decision a model filed as an errand is still a question, and
+// one that is only the answering of a card that waits is that card.
+const writtenDown = ({ kind, text }: Extract<SortedItem, { readonly kind: SortedKind }>, cards: readonly WaitingCard[]): Omit<LeftOpenItem, "id"> | undefined => {
+    const asksAnswer = kind === `owner` || kind === `ask` || kind === `yesno`;
+    const named = asksAnswer ? namesCard(text, cards.map(({ words }) => words)) : undefined;
+    if (named !== undefined) {
+        return cardItem(cards[named]);
+    }
     const as = (kind === `owner` || kind === `ask`) && leftOpenAnswerIsErrand(text) ? KINDS.owner : kind === `owner` && leftOpenAsksChoice(text) ? KINDS.ask : KINDS[kind];
     return as === undefined || onlyShips(text) ? undefined : { text, ...as };
 };
@@ -233,12 +305,24 @@ const writtenDown = ({ kind, text }: Extract<SortedItem, { readonly kind: Sorted
  * answer, the closing's own lines where it named any, a question among them as one, else what was open before, which a
  * closing silent on it leaves standing.
  */
-export const stillOpen = (part: string | undefined, earlier: readonly LeftOpenItem[], sorted: Sorted | undefined): LeftOpenItem[] => {
+export const stillOpen = (
+    part: string | undefined,
+    earlier: readonly LeftOpenItem[],
+    sorted: Sorted | undefined,
+    cards: readonly WaitingCard[] = [],
+): LeftOpenItem[] => {
     if (sorted === `none`) {
         return [];
     }
     if (sorted !== undefined) {
-        return itemsOf(sorted.flatMap((item) => (`kept` in item ? (earlier[item.kept - 1] ?? []) : (writtenDown(item) ?? []))));
+        return itemsOf(
+            sorted.flatMap((item) => {
+                if (`kept` in item) {
+                    return earlier[item.kept - 1] ?? [];
+                }
+                return (`card` in item ? cardItem(cards[item.card - 1]) : writtenDown(item, cards)) ?? [];
+            }),
+        );
     }
     return part === undefined ? [...earlier] : itemsOf(leftOpenLines(part).map((text) => (text.endsWith(`?`) ? { text, ...KINDS.ask } : { text })));
 };
@@ -331,6 +415,15 @@ export const whatHappened = (held: LeftOpen | undefined, happened: Happened): Le
     return met.length === 0 ? held : setAside(held, met);
 };
 
+const sameCard = (a: LeftOpenCard, b: LeftOpenCard): boolean => a.conversationId === b.conversationId && a.need === b.need;
+
+/** What an answered card settles: an item that was only the answering of it comes off, in whichever conversation named it. */
+export const cardAnswered = (held: LeftOpen | undefined, { conversationId, need }: LeftOpenCard): LeftOpen | undefined => {
+    const isMet = ({ card }: LeftOpenItem): boolean => card?.conversationId === conversationId && (card.need === undefined || card.need === need);
+    const met = held?.items.filter(isMet).map(({ id }) => id) ?? [];
+    return met.length === 0 ? held : setAside(held, met);
+};
+
 // The questions a message of the reader's own words was written over. One with an answer line under it was given that on the
 // card, which says of each whether it was answered (leftAnswers.ts) and gave the record its answer as it was sent; one only
 // quoted is what the words were written under.
@@ -392,11 +485,15 @@ const readClosing = async (deps: LeftOpenDeps, settled: DomainEventMap["run.sett
     const answers = entry.leftOpenAnswered ?? [];
     const asked = writtenOver(entry, said);
     const goesOn = deps.goesOn(settled.conversationId);
-    const sorted = settledAll ? `none` : await deps.sort(settled.conversationId, { closing: settled.closing, earlier, goesOn, said: heard?.words, answers, asked });
+    const cards = settledAll ? [] : await deps.cards(settled.conversationId, settled.closing);
+    const sorted = settledAll ? `none` : await deps.sort(settled.conversationId, { closing: settled.closing, earlier, goesOn, said: heard?.words, answers, asked, cards });
     const typed = asked.map((text): LeftOpenAnswered => ({ text, words: oneLine(said ?? ``, ANSWER_CHARS) }));
     const isClosed = closed(answers, settled.closing);
     const ended = settledAll || (sorted !== undefined && !goesOn);
-    const items = stillNeeded(stillOpen(part, earlier, sorted), passedOver, ended).filter((item) => !isClosed(item));
+    const open = stillNeeded(stillOpen(part, earlier, sorted, cards), passedOver, ended).filter((item) => !isClosed(item));
+    // A card answered while the model read, or since an earlier closing named it, has nothing left to ask.
+    const waiting = open.some(({ card }) => card !== undefined) ? await deps.cards(settled.conversationId, open.map(({ card }) => card?.conversationId ?? ``).join(` `)) : [];
+    const items = open.filter(({ card }) => card === undefined || waiting.some(({ elsewhere }) => elsewhere !== undefined && sameCard(elsewhere, card)));
     const named = items.length === 0 ? undefined : { at: deps.now(), run: settled.run, items };
     const leftOpen = deps.landed(settled.conversationId) ? whatHappened(named, `land`) : named;
     deps.logger.info(

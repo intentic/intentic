@@ -133,7 +133,8 @@ data class Offer(val acts: List<Act>, val settled: Boolean = false, val ready: B
 /**
  * The buttons a notification shows (the approved mock's "Answer from the shade"), from the asks its agent waits on
  * (`PendingAsks`) and its card (`NotifyCard`):
- * - a question that fits: up to two of its choices, then Reply, whose words answer as its Other;
+ * - a question that fits: up to two of its choices, then Reply, whose words answer as its Other; one that asks for a
+ *   secret: Open;
  * - a plan: Approve, Read plan; a permission: Allow once, Deny, Open, but no Allow for a command too long to be read
  *   here ([COMMAND]);
  * - work ready to land: Land now, Review;
@@ -184,6 +185,8 @@ object Offers {
         return when (ask.card.kind) {
             CardRowKind.Question -> {
                 val question = ask.card.questions.singleOrNull() ?: return listOf(open())
+                // What a Reply says is kept in the chat, and by the phone.
+                if (question.secret == true) return listOf(open())
                 val reply = Act(Move.REPLY, Words(R.string.shell_phone_notifications_reply), question = question.question, requestId = id)
                 if (!fits(question.multiSelect, question.options)) return listOf(open(), reply)
                 question.options.map { option ->

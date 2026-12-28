@@ -3,17 +3,12 @@ package dev.intentic.app.conversation
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Context
-import android.text.Editable
-import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -29,8 +24,8 @@ import dev.intentic.app.core.CardAnswerOfferInner
 import dev.intentic.app.core.CardAnswerPermissionInner
 import dev.intentic.app.core.CardAnswerPlanInner
 import dev.intentic.app.core.CardAnswerQuestionInner
-import dev.intentic.app.core.CardQuestion
 import dev.intentic.app.core.CardRowKind
+import dev.intentic.app.core.GivenSecrets
 import dev.intentic.app.core.OfferKind
 import dev.intentic.app.core.PermissionDecision
 import dev.intentic.app.ui.Ui
@@ -71,6 +66,12 @@ interface AskCallbacks {
 
     /** Puts the caret in the composer, whose words answer a lone question; null where the card has its own field for them. */
     val ownWords: (() -> Unit)? get() = null
+
+    /**
+     * The conversation an answer given as a secret is stored for; null where none can be: the card's field takes words alone.
+     * One that says so only later tells the card ([AskCardView.keyed]).
+     */
+    val secretsOf: String? get() = null
 }
 
 /**
@@ -78,12 +79,12 @@ interface AskCallbacks {
  * once with its wider yeses behind the caret; a question's choices, Other for the reader's own words, Dismiss and
  * Submit; a plan's Keep planning and Approve; a hand-off's, an offer's and a page's presses. Its kind and place in a
  * deck are its holder's to draw ([kindWord], [kindGlyph]). A question's picks and typed words live in the view, so a
- * view kept while its card waits keeps them.
+ * view kept while its card waits keeps them, a secret's value too, which nothing else holds.
  */
 @SuppressLint("ViewConstructor")
 class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: AskCallbacks) : LinearLayout(ui.context) {
     private val picks = HashMap<String, MutableSet<String>>()
-    private val typed = HashMap<String, String>()
+    private val fields = LinkedHashMap<String, AnswerField>()
     private val presses = ArrayList<View>()
     private var pickOther: (() -> Unit)? = null
     private var answerFoot: AnswerFoot? = null
@@ -146,7 +147,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
     private fun answers() {
         val id = ask.card.requestId
         when (ask.card.kind) {
-            CardRowKind.Question -> questions { answers, cancelled -> send(CardAnswer.Question(CardAnswerQuestionInner(id, answers, cancelled))) }
+            CardRowKind.Question -> questions { answers, secrets, cancelled -> send(CardAnswer.Question(CardAnswerQuestionInner(id, answers, cancelled, secrets))) }
             CardRowKind.Plan -> plan(id)
             CardRowKind.Permission -> permission()
             CardRowKind.BrowserHelp, CardRowKind.TerminalHelp -> {
@@ -179,11 +180,21 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
     /** Other picked with the caret in its field, for a reader who already chose to answer in their own words. */
     fun ownWords() = pickOther?.invoke()
 
+    /** Whether its answers may be secrets is known now, or has changed: what is typed stays, with a key beside it or without. */
+    fun keyed() = fields.values.forEach { it.keyed = callbacks.secretsOf != null }
+
     private fun send(answer: CardAnswer, then: () -> Unit = {}) {
+        val secrets = (answer as? CardAnswer.Question)?.content?.secrets?.values?.keys.orEmpty()
         presses.forEach { it.isEnabled = false }
+        // A secret is stored before its answer goes, which takes longer than a press.
+        if (secrets.isNotEmpty()) answerFoot?.alpha = BUSY
         callbacks.answer(answer) { failed ->
             presses.forEach { it.isEnabled = true }
-            status.visibility = if (failed == null) View.GONE else View.VISIBLE
+            answerFoot?.alpha = 1f
+            // Said by the one field that held a secret, where one did: it is what may not have been stored, and it has it still.
+            val field = secrets.singleOrNull()?.let(fields::get)
+            field?.refused(failed)
+            status.visibility = if (failed == null || field != null) View.GONE else View.VISIBLE
             status.text = failed
             if (failed == null) then()
         }
@@ -270,20 +281,24 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
     }
 
     // Each question's options (one at a time unless it takes several), Other for the reader's own words, and Dismiss and
-    // Submit for them all. Dismissing over an answer already picked asks first: it drops the answer and stops the turn.
-    private fun questions(submit: (HashMap<String, List<String>>, Boolean) -> Unit) {
+    // Submit for them all; one with no options is its field alone. Dismissing over an answer already picked asks first: it
+    // drops the answer and stops the turn.
+    private fun questions(submit: (HashMap<String, List<String>>, GivenSecrets?, Boolean) -> Unit) {
         lateinit var go: TextView
+        // What is typed counts while its field is up: Other unpicked keeps it, for the reader to come back to.
+        fun own(question: String): OwnAnswer = fields[question]?.own?.takeIf { OTHER in picks[question].orEmpty() && it.given } ?: OwnAnswer()
         fun answers(): HashMap<String, List<String>> {
             val all = HashMap<String, List<String>>()
-            for (question in ask.card.questions) {
-                val mine = typed[question.question]?.trim().orEmpty()
-                val chosen = picks[question.question].orEmpty().filter { it != OTHER }
-                all[question.question] = if (mine.isEmpty() || OTHER !in picks[question.question].orEmpty()) chosen else chosen + mine
+            for ((question) in ask.card.questions) {
+                all[question] = picks[question].orEmpty().filter { it != OTHER } + listOf(own(question).words.trim()).filter(String::isNotEmpty)
             }
             return all
         }
+        fun secrets(): Map<String, String> =
+            ask.card.questions.mapNotNull { (question) -> own(question).secret?.let { question to it } }.toMap()
         fun ready() {
-            val complete = answers().values.all { it.isNotEmpty() }
+            val secrets = secrets()
+            val complete = answers().all { (question, given) -> given.isNotEmpty() || question in secrets }
             go.isEnabled = complete
             go.alpha = if (complete) 1f else 0.5f
         }
@@ -296,11 +311,20 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
             }
             if (question.multiSelect) addView(ui.text(context.getString(R.string.chat_chat_question_card_select_all_apply), Ui.Type.META, R.color.subtle))
             val chosen = picks.getOrPut(question.question) { LinkedHashSet() }
+            val asksSecret = question.secret == true && callbacks.secretsOf != null
+            if (asksSecret || question.options.isEmpty()) chosen.add(OTHER)
             if (callbacks.sheet && chosen.isEmpty() && !question.multiSelect) question.options.firstOrNull { it.recommended == true }?.let { chosen.add(it.label) }
             val options = ArrayList<Pair<String, Choice>>()
-            val own = field(question) { ready() }
-            // A lone question's own words go in the composer under it, which also dictates and takes files.
-            val elsewhere = callbacks.ownWords.takeIf { ask.card.questions.size == 1 && !question.multiSelect }
+            val own = AnswerField(
+                ui,
+                context.getString(R.string.chat_chat_question_card_type_answer),
+                keyed = callbacks.secretsOf != null,
+                own = if (asksSecret) OwnAnswer(secret = "") else OwnAnswer(),
+            ) { ready() }
+            fields[question.question] = own
+            // A lone question's own words go in the composer under it, which also dictates and takes files. Where they may be
+            // a secret they have the card's field: the composer's are a message, and are kept as one.
+            val elsewhere = callbacks.ownWords.takeIf { ask.card.questions.size == 1 && !question.multiSelect && callbacks.secretsOf == null }
             fun toggle(label: String) {
                 if (!chosen.remove(label)) {
                     if (!question.multiSelect) chosen.clear()
@@ -308,7 +332,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
                 }
                 options.forEach { (each, view) -> view.checked = each in chosen }
                 own.visibility = if (OTHER in chosen) View.VISIBLE else View.GONE
-                if (label == OTHER && OTHER in chosen) typeIn(own)
+                if (label == OTHER && OTHER in chosen) own.type()
                 ready()
             }
             val first = childCount
@@ -317,68 +341,51 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
                 options.add(option.label to view)
                 addView(view.view)
             }
-            val other = Choice(
-                context.getString(R.string.chat_chat_question_card_other),
-                context.getString(R.string.chat_chat_question_card_answer_in_own_words),
-                question.multiSelect,
-                recommended = false,
-                leads = elsewhere != null,
-            ) {
-                if (elsewhere == null) {
-                    toggle(OTHER)
-                } else {
-                    // The words answer in place of a pick, so none is left lit beside them.
-                    chosen.toList().forEach(::toggle)
-                    elsewhere()
+            if (question.options.isNotEmpty()) {
+                val other = Choice(
+                    context.getString(R.string.chat_chat_question_card_other),
+                    context.getString(R.string.chat_chat_question_card_answer_in_own_words),
+                    question.multiSelect,
+                    recommended = false,
+                    leads = elsewhere != null,
+                ) {
+                    if (elsewhere == null) {
+                        toggle(OTHER)
+                    } else {
+                        // The words answer in place of a pick, so none is left lit beside them.
+                        chosen.toList().forEach(::toggle)
+                        elsewhere()
+                    }
                 }
+                options.add(OTHER to other)
+                addView(other.view)
+                (getChildAt(first).layoutParams as LayoutParams).topMargin = ui.dp(6)
             }
-            options.add(OTHER to other)
-            addView(other.view)
-            (getChildAt(first).layoutParams as LayoutParams).topMargin = ui.dp(6)
-            addView(ui.spaced(own, top = 4, bottom = 4))
+            addView(ui.spaced(own, top = if (question.options.isEmpty()) 8 else 4, bottom = 4))
             options.forEach { (each, view) -> view.checked = each in chosen }
             own.visibility = if (OTHER in chosen) View.VISIBLE else View.GONE
             presses.addAll(options.map { it.second.view })
-            if (index == 0) pickOther = { if (OTHER in chosen) own.requestFocus() else toggle(OTHER) }
+            if (index == 0) pickOther = { if (OTHER in chosen) own.type() else toggle(OTHER) }
         }
         val dismiss = button(R.string.ui_action_dismiss, Ui.Tier.BORING) {
-            val started = picks.values.any { it.isNotEmpty() } || typed.values.any(String::isNotBlank)
+            val started = picks.values.any { mine -> mine.any { it != OTHER } } || fields.values.any { it.own.given }
             if (!started) {
-                submit(HashMap(), true)
+                submit(HashMap(), null, true)
                 return@button
             }
             AlertDialog.Builder(context)
                 .setMessage(R.string.chat_chat_question_card_dismiss_drops_answer)
-                .setPositiveButton(R.string.chat_chat_question_card_dismiss_anyway) { _, _ -> submit(HashMap(), true) }
+                .setPositiveButton(R.string.chat_chat_question_card_dismiss_anyway) { _, _ -> submit(HashMap(), null, true) }
                 .setNegativeButton(R.string.chat_chat_question_card_keep_answer, null)
                 .show()
         }
-        go = button(R.string.chat_chat_question_card_submit, Ui.Tier.ACCENT) { submit(answers(), false) }
+        go = button(R.string.chat_chat_question_card_submit, Ui.Tier.ACCENT) {
+            val agent = callbacks.secretsOf
+            val secrets = secrets()
+            submit(answers(), if (agent == null || secrets.isEmpty()) null else GivenSecrets(agent, HashMap(secrets)), false)
+        }
         foot(dismiss, go)
         ready()
-    }
-
-    private fun field(question: CardQuestion, changed: () -> Unit): EditText =
-        ui.field(context.getString(R.string.chat_chat_question_card_type_answer), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
-            isSingleLine = false
-            maxLines = 4
-            setText(typed[question.question].orEmpty())
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
-
-                override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) = Unit
-
-                override fun afterTextChanged(text: Editable?) {
-                    typed[question.question] = text?.toString().orEmpty()
-                    changed()
-                }
-            })
-        }
-
-    // The caret in [field] and the keyboard up, once it is laid out: focus alone brings no keyboard.
-    private fun typeIn(field: EditText) {
-        field.requestFocus()
-        field.post { context.getSystemService(InputMethodManager::class.java).showSoftInput(field, 0) }
     }
 
     private fun button(label: Int, tier: Ui.Tier, onClick: () -> Unit): TextView =
@@ -471,6 +478,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
     companion object {
         private const val BODY_LINES = 12
         private const val PROGRAM_LINES = 8
+        private const val BUSY = 0.6f
         /** The key the Other row's pick is held under, which no option's label is. */
         private const val OTHER = "\u0000other"
         /**

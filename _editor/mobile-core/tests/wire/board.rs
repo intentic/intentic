@@ -82,6 +82,12 @@ fn board() {
     assert_eq!(open.run, "run_left");
     assert_eq!(open.items[0].asks, Some(agents::LeftOpenAsks::YesNo));
     assert_eq!(open.items[1].kind, Some(agents::LeftOpenKind::Rollout));
+    assert!(open.items[1].secret.is_none() && open.items[2].secret.is_some());
+    let asked = open.items[3].card.as_ref().unwrap();
+    assert_eq!(
+        (asked.conversation_id.as_str(), asked.need.as_deref()),
+        ("cnv_rename", Some("need-0001"))
+    );
     let running = card("running");
     assert!(!running.unread() && running.status == AgentStatus::Running);
     assert!(!card("a spent allowance").unread() && card("a child that stopped").unread());

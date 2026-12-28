@@ -12,6 +12,7 @@ import {
     shallowRef,
     watch,
 } from "vue";
+import type { PendingAttachment } from "../../drafts/useChatAttachments";
 
 // ONE LINE OVER THE COMPOSER, THE REST AS ICONS ON IT. Every panel over the message box is a line of the dock, and until
 // 2026-12-27 the lines stood one over the other: five questions, a land and a server left running took 473px of a 572px
@@ -60,8 +61,12 @@ export type DockSeat = (typeof DOCK_SEATS)[number];
 export interface DockAlong {
     /** What sending does, for the send button's hover, where answers go with it. */
     readonly hint: string | undefined;
-    /** The message with those before it, the answers spent by this. */
-    readonly carry: (message: string) => string;
+    /** Whether a file given with one of them is still going up; the message waits for it as for one of its own. */
+    readonly uploading: boolean;
+    /** Stores the secrets among them, before `carry`: whether they are. Where not, nothing goes. None where there is no secret. */
+    readonly store: (() => Promise<boolean>) | undefined;
+    /** The message with those before it, and the files given with them; the answers are spent by this. */
+    readonly carry: (message: string) => { readonly text: string; readonly files: readonly PendingAttachment[] };
 }
 
 export interface DockEntry {

@@ -70,6 +70,18 @@ class WireTest {
     }
 
     @Test
+    fun aSecretCrossesApartFromTheWordsBesideIt() {
+        val left = Request.AnswerLeft(RequestAnswerLeftInner("a1", listOf(LeftAnswer("i1", LeftPick.Do, "", "opensesame"))))
+        assertEquals("""{"type":"AnswerLeft","content":{"agent":"a1","answers":[{"id":"i1","pick":"Do","words":"","secret":"opensesame"}]}}""", Wire.encode(left))
+        val question = CardAnswerQuestionInner("r1", hashMapOf("Which?" to emptyList()), cancelled = false, secrets = GivenSecrets("a1", hashMapOf("Which?" to "opensesame")))
+        assertEquals(
+            """{"type":"Answer","content":{"answer":{"type":"Question","content":{"requestId":"r1","answers":{"Which?":[]},"cancelled":false,""" +
+                """"secrets":{"agent":"a1","values":{"Which?":"opensesame"}}}}}}""",
+            Wire.encode(Request.Answer(RequestAnswerInner(CardAnswer.Question(question)))),
+        )
+    }
+
+    @Test
     fun aCardRowDecodesForItsButtons() {
         val card = Wire.decodeCard(
             """{"kind":"Question","requestId":"q1","pending":true,"questions":[{"question":"Which?","header":null,""" +

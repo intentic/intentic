@@ -156,7 +156,9 @@
                 "run": "run_left",
                 "items": [
                     { "id": "q1", "text": "Should retired rows go after 90 days?", "kind": "work", "asks": "yes-no" },
-                    { "id": "o1", "text": "Index `deleted_at` for the export.", "kind": "rollout" }
+                    { "id": "o1", "text": "Index `deleted_at` for the export.", "kind": "rollout" },
+                    { "id": "s1", "text": "Give the database password.", "kind": "owner", "asks": "open", "secret": true },
+                    { "id": "c1", "text": "Answer the approval in the release chat.", "kind": "owner", "card": { "conversationId": "cnv_rename", "need": "need-0001" } }
                 ]
             },
             "attention": { "plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false, "leftOpen": true }

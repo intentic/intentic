@@ -3,7 +3,7 @@
 import "@intentic/testing/dom";
 import { STATE_DIR } from "@intentic/constants";
 import { resetSandboxScope } from "@intentic/extension-api";
-import { computed, nextTick, ref, shallowRef } from "vue";
+import { computed, nextTick, reactive, ref, shallowRef } from "vue";
 import type { AgentStatus } from "@intentic/sandbox-contract/schemas/agents";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
@@ -27,12 +27,14 @@ import { sandboxIs } from "../../../../../testing/sandboxAnswering";
 import { awayAt } from "../../../../../client/sandbox/wake/sandboxAway";
 import type { SendIntent } from "../../../composer/composerIntent";
 import { useDockAnswer } from "../../dock/dockAnswer";
-import { createDock, type DockEntry } from "../../dock/dockSeats";
+import { createDock, type DockAlong, type DockEntry } from "../../dock/dockSeats";
 import { useComposerSend } from "../composerSend";
 import { useSendCaret, useSendsNow } from "../sendCaret";
 
 const CHIP: PendingAttachment = { id: `u1`, name: `shot.png`, path: `${STATE_DIR}/a/shot.png`, status: `done`, progress: 100 };
 const SENT_CHIP = { name: CHIP.name, path: CHIP.path };
+/** Answers given over the box, which the next message takes along. */
+const ALONG: DockAlong = { hint: `With your answers`, uploading: false, store: undefined, carry: (text) => ({ text, files: [] }) };
 const HOUR = 3_600_000;
 const secondsAhead = (seconds: number): number => Math.floor(Date.now() / 1_000) + seconds;
 
@@ -731,8 +733,7 @@ describe(`while the sandbox is away`, () => {
 
     // Sent past a line with some of its answers given, the message took the turn and those were lost.
     it(`takes the answers given so far with a message, its files and its booked time too, but recalls only its own words`, () => {
-        const carry = (message: string): string => `Q → Yes.\n\n${message}`;
-        const { chat, host, send, went } = composerOf(undefined, { reply: `Add a note`, along: { hint: `With your answers`, carry } });
+        const { chat, host, send, went } = composerOf(undefined, { reply: `Add a note`, along: { ...ALONG, carry: (message) => ({ text: `Q → Yes.\n\n${message}`, files: [] }) } });
         expect(send.composerPlaceholder.value).toBe(`Add a note`);
         chat.draft.value = `do the docs too`;
         chat.attachments.value = [CHIP];
@@ -745,6 +746,46 @@ describe(`while the sandbox is away`, () => {
         chat.draft.value = `and the tests`;
         send.submit();
         expect(went()).toEqual({ schedule: [[`Q → Yes.\n\nand the tests`, { sendAt }, [], undefined]] });
+    });
+
+    it(`sends the files given with those answers too, once they are up`, async () => {
+        const uploading = ref(true);
+        const given = { ...CHIP, id: `a9`, name: `plan.pdf`, path: `a/plan.pdf` };
+        const along = reactive({ ...ALONG, uploading, carry: (text: string) => ({ text, files: [given] }) });
+        const { chat, send, went } = composerOf(undefined, { along });
+        chat.draft.value = `see both`;
+        chat.attachments.value = [CHIP];
+        send.submit();
+        expect([went(), send.held.value]).toEqual([{}, true]);
+        uploading.value = false;
+        await nextTick();
+        expect(went()).toEqual({ say: [[`see both`, [{ name: `plan.pdf`, path: `a/plan.pdf` }, SENT_CHIP], undefined]] });
+    });
+
+    it(`stores the secrets among those answers first, and where one cannot be sends nothing and keeps the words`, async () => {
+        const answersIt = ref(false);
+        const kept = ref(false);
+        const keep = jest.fn(async () => (kept.value = answersIt.value));
+        // What is stored is a secret no more.
+        const along = reactive({ ...ALONG, store: computed(() => (kept.value ? undefined : keep)), carry: (text: string) => ({ text: `Q → named.\n\n${text}`, files: [] }) });
+        const { chat, send, went, box } = composerOf(undefined, { along });
+        chat.draft.value = `and the docs`;
+        send.submit();
+        await answers();
+        expect([keep.mock.calls.length, went(), box()]).toEqual([1, {}, [`and the docs`, []]]);
+        answersIt.value = true;
+        send.submit();
+        await answers();
+        expect([went(), box()]).toEqual([{ say: [[`Q → named.\n\nand the docs`, [], undefined]] }, [``, []]]);
+    });
+
+    it(`leaves a message that was changed while a secret was being stored in the box`, async () => {
+        const { chat, send, went } = composerOf(undefined, { along: { ...ALONG, store: async () => true } });
+        chat.draft.value = `and the docs`;
+        send.submit();
+        chat.draft.value = `and the docs, please`;
+        await answers();
+        expect([went(), chat.draft.value]).toEqual([{}, `and the docs, please`]);
     });
 
     it(`holds a send for a file that cannot go up yet, and drops it when that file fails`, async () => {

@@ -124,7 +124,7 @@ priv fn yes(said: bool) -> Option<mobile.wire.True> { if said { .Some(mobile.wir
 pub fn reply(answer: mobile.bridge.CardAnswer, approval: Option<str>) -> mobile.wire.Reply {
     match answer {
         .Plan { request_id, approve, feedback } => .Plan { request_id: request_id.clone(), approve, feedback: feedback.clone() }
-        .Question { request_id, answers, cancelled } => .Question {
+        .Question { request_id, answers, cancelled, .. } => .Question {
             request_id: request_id.clone()
             answers: if cancelled { .None } else { .Some(answers.clone()) }
             cancelled: if cancelled { .Some(true) } else { .None }

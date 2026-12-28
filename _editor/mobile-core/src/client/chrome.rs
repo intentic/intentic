@@ -6,7 +6,7 @@
 
 use super::conversations::{page_key, page_path};
 use super::daemon::Way;
-use super::{Client, failed, left};
+use super::{Client, elsewhere, failed, left, secrets};
 use crate::bridge::{
     AskCard, AutoApproveMark, Booked, CardReaction, CardRowKind, EndingKind, ForkFiles, ForkOf,
     LeftAnswer, MessageActions, NotifyLevel, Outcome, Request, SendOptions, SessionFacts,
@@ -77,8 +77,10 @@ impl Client {
                 return self.send_booked(agent).await.unwrap_or_else(failed);
             }
             Request::Asks { agent } => {
+                let open = self.open_sandbox().await;
                 return Outcome::Asks {
                     asks: self.asks(&agent),
+                    secrets: open.is_ok_and(|sandbox| self.takes_secrets(&sandbox)),
                 };
             }
             Request::MessageActions { agent, index } => {
@@ -125,7 +127,10 @@ impl Client {
         };
         let reader = self.reader(&sandbox).await;
         let mut facts = facts(&summary, &all, reader.as_deref());
-        facts.left = left::left_over(&summary, &self.on_their_way(&sandbox, &summary));
+        facts.secrets = self.takes_secrets(&sandbox);
+        let carried = self.on_their_way(&sandbox, &summary);
+        facts.left = left::left_over(&summary, &carried, facts.secrets);
+        facts.elsewhere = elsewhere::elsewhere(&summary, &all, self.maintains(&sandbox));
         Some(facts)
     }
 
@@ -139,11 +144,12 @@ impl Client {
         mine.chain(queued.map(|one| one.text.clone())).collect()
     }
 
-    /// Answers what `agent`'s last reply left: off the record first, for from the message on its next reply says it anew.
+    /// Answers what `agent`'s last reply left: secrets into the store first, since without them nothing goes; then off the
+    /// record, for from the message on its next reply says it anew.
     pub(super) async fn answer_left(
         &'static self,
         agent: String,
-        answers: Vec<LeftAnswer>,
+        mut answers: Vec<LeftAnswer>,
         options: SendOptions,
     ) -> Result<Outcome, SessionError> {
         // Read off the roster rather than taken from the app, whose list may be a reply behind.
@@ -151,7 +157,24 @@ impl Client {
             .session_facts(&agent)
             .await
             .and_then(|facts| facts.left);
-        let Some(said) = left.and_then(|left| left::answered(&agent, &left, &answers)) else {
+        let Some(left) = left else {
+            return Ok(Outcome::Done);
+        };
+        let sandbox = self.open_sandbox().await?;
+        let given = left::secrets_in(&left, &answers);
+        let values: Vec<(String, String)> = given
+            .iter()
+            .map(|one| (one.asked.clone(), one.value.clone()))
+            .collect();
+        match self.keep_secrets(&sandbox, &agent, &values).await {
+            Ok(references) => {
+                for (one, reference) in given.iter().zip(&references) {
+                    answers[one.at] = left::with_reference(&answers[one.at], reference);
+                }
+            }
+            Err(error) => return Ok(secrets::not_kept(error)),
+        }
+        let Some(said) = left::answered(&agent, &left, &answers) else {
             return Ok(Outcome::Done);
         };
         if !said.set_aside.items.is_empty() {
@@ -164,8 +187,13 @@ impl Client {
         }
         match said.message {
             Some(message) => {
-                self.send(Some(agent), message, Vec::new(), options, None)
-                    .await
+                let sent = self
+                    .send(Some(agent.clone()), message, Vec::new(), options, None)
+                    .await?;
+                if !matches!(sent, Outcome::Failed { .. }) {
+                    self.secrets_sent(&sandbox, &agent);
+                }
+                Ok(sent)
             }
             None => Ok(Outcome::Done),
         }
@@ -496,6 +524,8 @@ pub(crate) fn facts(
         booked: booked(summary, all),
         way_out: way_out(summary).filter(|_| !waits),
         left: None,
+        elsewhere: Vec::new(),
+        secrets: false,
     }
 }
 

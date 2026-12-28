@@ -30,6 +30,7 @@ const as = (email: string, role: MemberTier): OrpcContext => ({
 });
 
 const routesOver = (held: Need, maintainer = false, keepsSecrets = false) => {
+    const kept: { readonly asked: string; readonly value: string }[] = [];
     const answers: { readonly answer: NeedAnswer; readonly email: string | undefined; readonly maintainer?: true; readonly keepsSecrets?: true }[] = [];
     const deps: NeedsRoutesDeps = {
         needs: unstubbed<Needs>("needs", {
@@ -39,15 +40,35 @@ const routesOver = (held: Need, maintainer = false, keepsSecrets = false) => {
                 return { ...held, status: answer.kind === "decline" ? "declined" : "met" };
             },
         }),
+        keepSecret: async ({ asked, value }) => {
+            kept.push({ asked, value });
+            return "SUDO_PASSWORD";
+        },
         grants: unstubbed<NeedsRoutesDeps["grants"]>("grants", {}),
-        visible: () => true,
+        visible: (caller) => caller?.email !== "outsider@example.com",
         maintains: async () => maintainer,
         keepsSecrets: async () => keepsSecrets,
     };
-    return { routes: createNeedsRoutes(deps), answers };
+    return { routes: createNeedsRoutes(deps), answers, kept };
 };
 
 const RELEASE = need({ kind: "release", subject: "reddit-work", approvers: ["rin@example.com"] });
+
+// (2026-12-28) A value given as an answer, from any field that takes one.
+describe("needs.keepSecret", () => {
+    test("is the operating tier's, as every answer that puts a credential in motion is", () => {
+        expect(memberRefusal({ tier: "viewer" }, "POST", "/needs/secrets")).toEqual({ error: "maintainer access required", floor: "maintainer", reason: "floor" });
+        expect(memberRefusal({ tier: "maintainer" }, "POST", "/needs/secrets")).toBeUndefined();
+    });
+
+    test("answers the name alone, and keeps nothing for somebody who may not see the conversation", async () => {
+        const { routes, kept } = routesOver(RELEASE);
+        const given = { conversationId: "conv-1", asked: "Sudo password", value: "hunter2" };
+        expect(await call(routes.keepSecret, given, { context: as("rin@example.com", "maintainer") })).toEqual({ name: "SUDO_PASSWORD" });
+        await expect(call(routes.keepSecret, given, { context: as("outsider@example.com", "maintainer") })).rejects.toMatchObject({ code: "NOT_FOUND" });
+        expect(kept).toEqual([{ asked: "Sudo password", value: "hunter2" }]);
+    });
+});
 
 describe("needs.release", () => {
     test("is floored where every member reaches it, while the other answers stay the operating tier's", () => {
@@ -116,6 +137,7 @@ test("needs.list leaves out what a gate asks on a card, unless the reader asks f
     const routes = createNeedsRoutes({
         needs: unstubbed<Needs>("needs", { list: async () => [RELEASE, onCard] }),
         grants: unstubbed<NeedsRoutesDeps["grants"]>("grants", {}),
+        keepSecret: async () => "UNASKED",
         visible: () => true,
         maintains: async () => false,
         keepsSecrets: async () => false,
@@ -138,6 +160,7 @@ describe("an agent's shell", () => {
             mine: async () => [RELEASE],
         }),
         grants: unstubbed<NeedsRoutesDeps["grants"]>("grants", {}),
+        keepSecret: async () => "UNASKED",
         visible: () => true,
         maintains: async () => false,
         keepsSecrets: async () => false,
@@ -174,6 +197,7 @@ describe("a phone's rules asked for in a conversation its manager may not see", 
                 },
             }),
             grants: unstubbed<NeedsRoutesDeps["grants"]>("grants", {}),
+            keepSecret: async () => "UNASKED",
             visible: () => false,
             maintains: async () => true,
             keepsSecrets: async () => true,

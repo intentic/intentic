@@ -15,6 +15,7 @@ pub enum CardAnswer {
         request_id: str
         answers: std.BTreeMap<str, Vec<str>>
         cancelled: bool
+        secrets: Option<GivenSecrets> = .None
     }
     @jsonx.Json(rename_all: "camelCase") Permission {
         request_id: str
@@ -41,6 +42,15 @@ pub enum CardAnswer {
         value: Option<str> = .None
         cancelled: bool
     }
+}
+
+/// Values given as secrets to a question card: each is kept in the sandbox's store first, and answered as its reference.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct GivenSecrets {
+    /// The conversation that asked.
+    pub agent: str
+    /// By each question's text.
+    pub values: std.BTreeMap<str, str>
 }
 
 @derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
@@ -98,6 +108,8 @@ pub struct CardQuestion {
     pub header: Option<str> = .None
     pub multi_select: bool
     pub options: Vec<CardOption>
+    /// It asks for a password, a key or a code: its own-words field opens as a secret's.
+    @jsonx.Json(default: true) pub secret: bool = false
 }
 
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)

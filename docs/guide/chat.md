@@ -31,6 +31,7 @@ The screen often names the cause instead, such as **Limit reached · work kept**
 
 - Stopping loses no work. What the agent changed stays until you [put it into your files or discard it](review.md).
 - Stop and Continue never show together.
-- A Continue belongs to the turn it was shown for. If the conversation has moved on since, pressing it starts nothing.
+- A Continue belongs to its turn. If the conversation has moved on since, pressing it starts nothing.
+- To answer with a password, press the key beside the field. The agent gets only its name.
 - To go on with another account or model, pick it in the message box, then send or press Continue. The pick counts from the next turn.
-- Another account or model of the same provider usually keeps the agent's memory of the conversation. Another provider starts fresh and reads up on it first.
+- One of the same provider usually keeps the agent's memory of the conversation. Another provider starts fresh and reads up on it first.

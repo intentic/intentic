@@ -8,7 +8,8 @@ use intentic_mobile::wire::act::{
 use intentic_mobile::wire::agents::{AgentPress, AgentSummary, AutoApprove, EndingReason};
 use intentic_mobile::wire::session_acts::{
     self, AgentAutoLand, AgentId, AgentNotify, AgentProceed, AgentSetAsideLeftOpen, AgentStopJob,
-    GuardrailsView, LeftOpenPick, RewindResult, RewindTurn, SettingsRules,
+    GuardrailsView, LeftOpenPick, RewindResult, RewindTurn, SecretAnswer, SecretKept,
+    SettingsRules,
 };
 
 #[test]
@@ -34,6 +35,10 @@ fn session_changes_and_reads() {
     samples.checked::<AgentStopJob>("AgentStopJobSchema");
     let aside = samples.checked::<AgentSetAsideLeftOpen>("AgentSetAsideLeftOpenSchema");
     assert_eq!(aside[0].1.answers["q1"].pick, Some(LeftOpenPick::Yes));
+    let given = samples.checked::<SecretAnswer>("SecretAnswerInputSchema");
+    assert_eq!(given[0].1.asked, "Give the database password.");
+    let kept = samples.checked::<SecretKept>("SecretAnswerSchema");
+    assert_eq!(kept[0].1.reference(), "{{secret:DATABASE_PASSWORD}}");
     samples.checked::<RewindTurn>("RewindTurnSchema");
     samples.checked::<RewindResult>("RewindResultSchema");
     let guardrails = samples.checked::<GuardrailsView>("GuardrailsViewSchema");
@@ -89,6 +94,7 @@ fn session_changes_and_reads() {
         session_acts::GUARDRAILS,
         session_acts::CARD,
         session_acts::SET_ASIDE_LEFT_OPEN,
+        session_acts::KEEP_SECRET,
     ] {
         assert_daemon_route(route);
     }

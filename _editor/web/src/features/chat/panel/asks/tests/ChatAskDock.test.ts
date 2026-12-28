@@ -45,6 +45,7 @@ const { Conversation } = await import("../../../../../models/conversations/sessi
 const { conversationView, PANE_VIEW } = await import("../../../../../models/conversations/panel/useChat-view");
 const { provideAskDock } = await import("../askDock");
 const { default: ChatAskDock } = await import("../ChatAskDock.vue");
+const { provideNeedsYou } = await import("../../needsYou/needsYou");
 
 const permission = (id: number, requestId: string, displayName: string): ChatMessage => ({
     id,
@@ -96,9 +97,17 @@ const dockOver = async (rows: ChatMessage[], { card, canDrive = true }: { card?:
     );
     const [pin, approve, keepPlanning] = [jest.fn(), jest.fn(), jest.fn()];
     let dock!: ReturnType<typeof provideAskDock>;
+    // The pane's half, which its dock's lines share (ChatPaneDock).
+    const Lines = defineComponent(() => {
+        provideNeedsYou(
+            () => canDrive,
+            () => undefined,
+        );
+        return () => h(ChatAskDock, { onApprove: approve, onKeepPlanning: keepPlanning });
+    });
     const Host = defineComponent(() => {
         dock = provideAskDock({ view, canDrive: () => canDrive, pin });
-        return () => h(ChatAskDock, { onApprove: approve, onKeepPlanning: keepPlanning });
+        return () => h(Lines);
     });
     const element = mount(Host, {}, { provides: [provided(PANE_VIEW, view)] });
     const settle = async (): Promise<void> => {
@@ -204,6 +213,22 @@ it(`brings up a child's ask after the chat's own, by the child this chat started
     dock.pick(dock.asks.value[1]!.key);
     await settle();
     expect(lines()).toEqual([`Permission Child k1 2/2 Open chat`]);
+});
+
+// Answered there, or not this reader's to see, it is on no list.
+it(`draws the chat whose card the last reply asked the reader to answer, until it waits no more`, async () => {
+    const leftOpen = { at: 0, run: `r1`, items: [{ id: `q1`, kind: `owner`, text: `Answer Clean up's card`, card: { conversationId: `c9` } }] };
+    // SAFETY: as above, only what the dock reads of a card.
+    const [asked, other] = [
+        { id: `c1`, title: `This chat`, status: `idle`, attention: NO_ATTENTION, leftOpen },
+        { id: `c9`, title: `Clean up`, status: `awaiting`, attention: { ...NO_ATTENTION, permission: true } },
+    ] as FleetAgent[];
+    fleet.value = [asked!, other!];
+    const { lines, settle } = await dockOver([]);
+    expect(lines()).toEqual([`Permission Clean up Open chat`]);
+    fleet.value = [asked!, { ...other!, status: `idle`, attention: NO_ATTENTION }];
+    await settle();
+    expect(lines()).toEqual([]);
 });
 
 // The store no longer holds it (pruned, or a transcript from another sandbox).

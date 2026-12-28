@@ -201,6 +201,7 @@ priv fn State.forget(mut s: State) {
     s.usage = std.Default.default<mobile.usage.Usage>()
     s.drafts = std.Default.default<mobile.drafts.Drafts>()
     s.wallet = Wallet {}
+    s.secrets = []
 }
 
 /// `sandbox` does not open for this person any more: the list is read again, and when it is gone from there too the app goes on to the

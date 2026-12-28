@@ -5,6 +5,7 @@ import dev.intentic.app.core.CardAnswer
 import dev.intentic.app.core.CardAnswerPageInner
 import dev.intentic.app.core.CardAnswerPlanInner
 import dev.intentic.app.core.CardAnswerQuestionInner
+import dev.intentic.app.core.CardRow
 import dev.intentic.app.core.CardRowKind
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -13,8 +14,15 @@ import kotlinx.serialization.json.JsonPrimitive
  * a turn parked on a card takes no message, so words sent as one would wait behind the card they were meant for.
  */
 object OwnWords {
-    /** Whether [kind] is answered in the reader's own words; a permission or an offer takes only its presses. */
-    fun answers(kind: CardRowKind): Boolean = kind == CardRowKind.Question || kind == CardRowKind.Plan || kind == CardRowKind.PageAsk
+    /**
+     * Whether [card] is answered in the reader's own words; a permission or an offer takes only its presses. Nor does a
+     * question that asks for a secret where one may be given ([secrets]): what the composer sends is kept in the chat.
+     */
+    fun answers(card: CardRow, secrets: Boolean): Boolean = when (card.kind) {
+        CardRowKind.Question -> !secrets || card.questions.none { it.secret == true }
+        CardRowKind.Plan, CardRowKind.PageAsk -> true
+        else -> false
+    }
 
     /** [text] and the staged [files], which an answer carries as the workspace paths it mentions; null with neither. */
     fun said(text: String, files: List<String>): String? =

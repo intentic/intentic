@@ -8,9 +8,16 @@ import android.os.SystemClock
 import android.util.Log
 import dev.intentic.app.conversation.Catalog
 import dev.intentic.app.conversation.ConversationActivity
+import dev.intentic.app.conversation.LeftDrafts
+import dev.intentic.app.core.AskCard
+import dev.intentic.app.core.AskElsewhere
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
 import dev.intentic.app.core.Booked
+import dev.intentic.app.core.CardOption
+import dev.intentic.app.core.CardQuestion
+import dev.intentic.app.core.CardRow
+import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventBoardInner
 import dev.intentic.app.core.EventSandboxesInner
@@ -18,6 +25,8 @@ import dev.intentic.app.core.LeftItem
 import dev.intentic.app.core.LeftKind
 import dev.intentic.app.core.LeftOver
 import dev.intentic.app.core.NotifyLevel
+import dev.intentic.app.core.OutcomeAsksInner
+import dev.intentic.app.core.OutcomeFailedInner
 import dev.intentic.app.core.OutcomeSessionFactsInner
 import dev.intentic.app.core.Placement
 import dev.intentic.app.core.Ring
@@ -53,7 +62,9 @@ internal const val FIXTURE = "soft-deletes.json"
  *
  * `--es state running` (or `ready`, `idle`) gives the fixture a card on a made-up board and the session's facts, so the
  * header has its ring and `+64 −12`, `ready` puts the land row in the deck, and `booked` has a Continue wait for its time. `--es left one` (or `open`, `errand`,
- * `offers`, `several`) has its last reply leave that for the reader, which the deck answers. With a state it runs on Claude's
+ * `secret`, `offers`, `several`) has its last reply leave that for the reader, which the deck answers, and `--ez elsewhere true` a need of
+ * its own and another chat's card wait beside it. `--es ask open` (or `secret`, `choices`) has the turn wait on that question, and
+ * `--ez refused true` has every answer refused as one whose secret could not be stored. With a state it runs on Claude's
  * account `studio`: `--es account work` (or `lab`, signed out) puts it on another, and `none` on none, which leaves it to the sandbox.
  */
 class PreviewConversation : ConversationActivity() {
@@ -63,6 +74,8 @@ class PreviewConversation : ConversationActivity() {
         // No sandbox answers here, so the composer's model picker reads this list instead.
         if (Catalog.providers.isEmpty()) Catalog.providers = PreviewModels.PROVIDERS
         if (intent.hasExtra("left") && !intent.hasExtra("state")) intent.putExtra("state", "idle")
+        // Each opening starts unanswered, as a reply just come does.
+        if (savedInstanceState == null) intent.getStringExtra("left")?.let { LeftDrafts.forget("run-$it") }
         intent.getStringExtra("state")?.let { state ->
             board(state)
             // The core's first words (no one signed in) forget every board; the made-up one is said again after them.
@@ -70,13 +83,39 @@ class PreviewConversation : ConversationActivity() {
                 if (snapshot.boards[SANDBOX] == null) Handler(Looper.getMainLooper()).post { if (AppState.snapshot.boards[SANDBOX] == null) board(state) }
             }
         }
+        val ask = intent.getStringExtra("ask")?.let(::question)
+        val refused = Outcome.Failed(OutcomeFailedInner("the sandbox did not answer", "SECRET_NOT_KEPT")).takeIf { intent.getBooleanExtra("refused", false) }
+        Calls.preview = { request ->
+            when (request) {
+                is Request.Asks -> ask?.let { Outcome.Asks(OutcomeAsksInner(listOf(it), secrets = true)) }
+                is Request.Answer, is Request.AnswerLeft -> refused
+                else -> null
+            }
+        }
         super.onCreate(savedInstanceState)
+    }
+
+    // What the turn waits on (`--es ask open|secret|choices`).
+    private fun question(which: String): AskCard {
+        val asked = when (which) {
+            "secret" -> CardQuestion("What is the password of the staging database?", multiSelect = false, options = emptyList(), secret = true)
+            "open" -> CardQuestion("What should the retired rows be called in the admin?", multiSelect = false, options = emptyList())
+            else -> CardQuestion("How should the nightly check sign in to staging?", multiSelect = false, options = listOf(
+                CardOption("Its own read-only user (Recommended)", "Created by the next migration.", shown = "Its own read-only user", recommended = true),
+                CardOption("The app's user", "Nothing to set up, and it may write."),
+            ))
+        }
+        return AskCard(
+            index = 0u, label = asked.question, alwaysAsks = false,
+            card = CardRow(kind = CardRowKind.Question, requestId = "ask-$which", pending = true, questions = listOf(asked)),
+        )
     }
 
     private var keep: AutoCloseable? = null
 
     override fun onDestroy() {
         keep?.close()
+        Calls.preview = null
         super.onDestroy()
     }
 
@@ -111,27 +150,33 @@ class PreviewConversation : ConversationActivity() {
         val running = state == "running"
         read(Outcome.SessionFacts(OutcomeSessionFactsInner(SessionFacts(
             title = TITLE, status = statusOf(state), writing = running, branch = "agent/$agent", archived = false, reactions = emptyList(),
-            notifyDefault = NotifyLevel.All, diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u, jobs = emptyList(), left = left,
+            notifyDefault = NotifyLevel.All, diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u, jobs = emptyList(), left = left, secrets = true,
+            elsewhere = if (!intent.getBooleanExtra("elsewhere", false)) emptyList() else listOf(
+                AskElsewhere(agent = agent, need = "need-1", title = "Approve the release of 2.4 to production"),
+                AskElsewhere(agent = "rider1", title = "Rename the billing module"),
+            ),
             booked = if (state == "booked") Booked(at = System.currentTimeMillis() + 2.0 * 24 * 60 * 60_000, turn = false) else null,
         ))))
     }
 
-    // What the last reply left (`--es left one|open|errand|offers|several`), said as long as real ones are.
+    // What the last reply left (`--es left one|open|errand|secret|offers|several`), said as long as real ones are.
     private fun leftOver(which: String): LeftOver {
-        val one = LeftItem("q1", "Should the retired rows be deleted for good after 90 days, or kept for the audit log?", LeftKind.YesNo)
-        val open = LeftItem("q2", "Which customers should get the new export first?", LeftKind.Open)
-        val errand = LeftItem("q3", "Sign in to the staging database once, so the nightly check can read it.", LeftKind.Errand)
+        val one = LeftItem("q1", "Should the retired rows be deleted for good after 90 days, or kept for the audit log?", LeftKind.YesNo, secret = false)
+        val open = LeftItem("q2", "Which customers should get the new export first?", LeftKind.Open, secret = false)
+        val errand = LeftItem("q3", "Sign in to the staging database once, so the nightly check can read it.", LeftKind.Errand, secret = false)
+        val secret = LeftItem("q4", "The sudo password of the build machine, to install the new compiler.", LeftKind.Secret, secret = true)
         val offers = listOf(
-            LeftItem("o1", "Move the remaining three callers of `allUsers()` over to `liveUsers()`.", LeftKind.Offer),
-            LeftItem("o2", "Add an index on `deleted_at`, which the nightly export would use.", LeftKind.Offer),
-            LeftItem("o3", "Write the change up for the release notes.", LeftKind.Offer),
+            LeftItem("o1", "Move the remaining three callers of `allUsers()` over to `liveUsers()`.", LeftKind.Offer, secret = false),
+            LeftItem("o2", "Add an index on `deleted_at`, which the nightly export would use.", LeftKind.Offer, secret = false),
+            LeftItem("o3", "Publish the package, which needs the registry's token.", LeftKind.Offer, secret = true),
         )
         return LeftOver("run-$which", when (which) {
             "one" -> listOf(one)
             "open" -> listOf(open)
             "errand" -> listOf(errand)
+            "secret" -> listOf(secret)
             "offers" -> offers
-            else -> listOf(one, open, errand) + offers
+            else -> listOf(one, secret, errand) + offers
         })
     }
 

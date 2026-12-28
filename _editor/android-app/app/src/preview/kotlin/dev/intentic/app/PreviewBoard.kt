@@ -54,8 +54,10 @@ import dev.intentic.app.core.NeedsKind
 import dev.intentic.app.core.NeedsRow
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.OutcomeAgentHitsInner
+import dev.intentic.app.core.OutcomeAsksInner
 import dev.intentic.app.core.OutcomeCardsInner
 import dev.intentic.app.core.OutcomeDraftInner
+import dev.intentic.app.core.OutcomeFailedInner
 import dev.intentic.app.core.OutcomeModelsInner
 import dev.intentic.app.core.OutcomePlacedOnInner
 import dev.intentic.app.core.OutcomeRunnersInner
@@ -595,13 +597,13 @@ object FixtureAsks : AskSource {
 
     private val main = Handler(Looper.getMainLooper())
 
-    override fun pending(agent: String, done: (List<AskCard>?) -> Unit) {
+    override fun pending(agent: String, done: (OutcomeAsksInner?) -> Unit) {
         val whole = asks[agent]?.whole.orEmpty()
         // A daemon's read takes a moment.
-        main.postDelayed({ done(whole) }, READ_MS)
+        main.postDelayed({ done(OutcomeAsksInner(whole, secrets = true)) }, READ_MS)
     }
 
-    override fun answer(answer: CardAnswer, done: (failed: String?) -> Unit) {
+    override fun answer(answer: CardAnswer, done: (failed: OutcomeFailedInner?) -> Unit) {
         val request = when (answer) {
             is CardAnswer.Plan -> answer.content.requestId
             is CardAnswer.Question -> answer.content.requestId

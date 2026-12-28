@@ -49,6 +49,8 @@ test "board" {
         assert left.lane() == .Attention
         assert left.board is .Some(place) && place.rides is .Some(rides) && rides.under == "cnv_rename" && rides.asks == .Attention
         assert left.left_open is .Some(open) && open.run == "run_left" && open.items[0].asks == .Some(.YesNo) && open.items[1].kind == .Some(.Rollout)
+        assert left.left_open is .Some(open) && open.items[1].secret is .None && open.items[2].secret is .Some(_)
+        assert left.left_open is .Some(open) && open.items[3].card is .Some(card) && card.conversation_id == "cnv_rename" && card.need == .Some("need-0001")
         let running: view AgentSummary = named(cards, "running")
         assert !running.unread() && running.status == .Running
         assert named(cards, "picked onto").picked is .Some(pick) && pick.provider == "claude" && pick.account == .Some("claude-team") && pick.effort is .None

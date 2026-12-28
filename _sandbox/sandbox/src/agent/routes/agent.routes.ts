@@ -32,7 +32,7 @@ import { provenanceOf, refuseUnlessVisible } from "../../auth/fleet-scope.js";
 import { assistantsOf, refuseUnlessReachable } from "../../roles/role-reach.js";
 import { opt } from "../../opt.js";
 import { remoteRequestOf, replyOnRunner } from "../../runners/runner-requests.js";
-import { applyReply, askOf } from "../run/turn/turn-interactions.js";
+import { applyReply, askOf, withSecretsKept } from "../run/turn/turn-interactions.js";
 import { carryOnTurn } from "../run/turn/turn-resume.js";
 import { freshRefusal } from "../context/fresh-session.js";
 import { refuseFromBranch, withBranchFolder } from "./branch-start.js";
@@ -339,9 +339,10 @@ export const createAgentRoutes = (services: Services) => {
         }),
         // Un-parks a turn waiting on a card (plan/question/permission) by requestId; NOT_FOUND freezes it as stale. A
         // dismissed question ends the turn here, synchronously, so the board never shows it running again.
-        reply: i.reply.handler(async ({ input, context }) => {
-            const conversationId = await conversationOfRequest(input.requestId);
+        reply: i.reply.handler(async ({ input: sent, context }) => {
+            const conversationId = await conversationOfRequest(sent.requestId);
             own(context, conversationId);
+            const input = await withSecretsKept(services, conversationId, sent);
             // Files with an answer are refused as a message's are when they name a path outside the workspace, before
             // the turn is un-parked, so the card stays up with the answer still in it.
             const escaping = escapingOf(services.workspace.root, input);

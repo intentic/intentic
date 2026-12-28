@@ -12,6 +12,8 @@ import { everyOf } from "../transcript/transcriptScan";
 // its turn is parked on, the needs it raised and went on without, the asks of the children it started that only a person
 // can answer, and, before this window has drawn any card, what the agents list says it waits for. One list in the order
 // asked, so the first thing the agent asked is the first thing the reader is shown, and the count is every one of them.
+// Last come the cards of other chats its reply asked the reader to answer: until 2026-12-28 those were words beside a Done
+// and a You do it, with the card itself a chat away.
 // The bar this replaced named only the newest card: four waited in a specimen while it named one, and the oldest was
 // shown last. Each card used to be answered where it was asked, a scroll away; one question waited 3 h 36 min.
 
@@ -190,6 +192,8 @@ export interface AskSources {
     readonly needById: (id: string) => Need | undefined;
     /** This chat's children on the board, each with what it waits on. */
     readonly children: readonly ChildStanding[];
+    /** What its last reply pointed at in other chats (LeftOpenItem.card): the needs there, and the chats whose card only they can draw. */
+    readonly elsewhere: { readonly needs: readonly Need[]; readonly chats: readonly ChildStanding[] };
     /** What the agents list says the chat waits on, for before the card is drawn. */
     readonly waitsOn: WaitKind | undefined;
 }
@@ -215,6 +219,16 @@ const childAskOf = (child: ChildStanding): ChildAsk | undefined => {
         ? undefined
         : { source: `child`, key: `child:${child.id}`, kind, agentId: child.id, icon: `subagents`, label: child.title };
 };
+
+// A gate's ask outlives its turn, and then the chat it waits in is on nothing the board can say.
+const chatAskOf = (chat: ChildStanding): ChildAsk => ({
+    source: `child`,
+    key: `child:${chat.id}`,
+    kind: waitKindOf(chat) ?? `permission`,
+    agentId: chat.id,
+    icon: `comments`,
+    label: chat.title,
+});
 
 /**
  * Every pending ask of one chat, oldest first. A reader, like transcriptScan's: it reads only the rows changed since its
@@ -243,6 +257,8 @@ export const pendingAsksReader = (): ((messages: readonly ChatMessage[], sources
         // Needs whose row this window does not hold (raised before the rows it read, or on its way), in the order raised.
         asks.push(...[...open.values()].sort((a, b) => a.createdAt - b.createdAt).map(needAskOf));
         asks.push(...sources.children.flatMap((child) => childAskOf(child) ?? []));
+        const elsewhere = [...sources.elsewhere.needs.filter(isOpenNeed).map(needAskOf), ...sources.elsewhere.chats.map(chatAskOf)];
+        asks.push(...elsewhere.filter(({ key }) => !asks.some((ask) => ask.key === key)));
         if (!sources.ended && sources.waitsOn !== undefined && !asks.some((ask) => ask.source === `card`)) {
             asks.push({ source: `undrawn`, key: `undrawn`, kind: sources.waitsOn, icon: UNDRAWN_ICONS[sources.waitsOn], label: `` });
         }

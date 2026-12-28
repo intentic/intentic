@@ -21,6 +21,7 @@ import dev.intentic.app.board.LinkBanner
 import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.board.bannerOf
 import dev.intentic.app.core.AskCard
+import dev.intentic.app.core.AskElsewhere
 import dev.intentic.app.core.CardAnswer
 import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.Calls
@@ -80,7 +81,7 @@ import dev.intentic.app.web.WebActivity
 class ConversationScreen(
     private val activity: ComponentActivity,
     private val ui: Ui,
-    private val agent: String,
+    override val agent: String,
     private val host: Host,
     private val frame: AssistantFrame? = null,
     place: Place? = null,
@@ -149,6 +150,8 @@ class ConversationScreen(
     private var asksAgain = false
     private var asksAt = 0L
     private var waiting: List<AskCard> = emptyList()
+    // Whether their answers may be the values of secrets.
+    private var secrets = false
     // The card at the top of the deck, which words sent from the box answer.
     private var onTop: AskCard? = null
 
@@ -338,7 +341,7 @@ class ConversationScreen(
     // which the words answer (a plan's are notes that keep it planning), then a card only its presses answer, behind
     // which they wait; otherwise the composer's own. The empty box and Send say it.
     private fun placeholder() {
-        val card = onTop?.takeIf { OwnWords.answers(it.card.kind) }
+        val card = answering()
         when {
             editing != null -> composer.intent(activity.getString(R.string.chat_composer_intent_placeholder_edit))
             card?.card?.kind == CardRowKind.Plan ->
@@ -349,6 +352,9 @@ class ConversationScreen(
             else -> composer.intent(null)
         }
     }
+
+    // The card the composer's words answer: the one at the top of the deck, where it takes words from here.
+    private fun answering(): AskCard? = onTop?.takeIf { OwnWords.answers(it.card, secrets) }
 
     override fun onTop(ask: AskCard?) {
         onTop = ask
@@ -398,7 +404,8 @@ class ConversationScreen(
                 asksAsking = false
                 if (outcome is Outcome.Asks) {
                     waiting = outcome.content.asks
-                    dock.asks(waiting)
+                    secrets = outcome.content.secrets
+                    dock.asks(waiting, secrets)
                     placeholder()
                 }
                 if (asksAgain) {
@@ -434,7 +441,7 @@ class ConversationScreen(
             }
             return
         }
-        val card = onTop
+        val card = answering()
         val said = card?.let { OwnWords.answer(it, composed.text, composed.attachments) }
         if (edit == null && !composed.booked && card != null && said != null) return reply(card, said)
         deliver(composed)
@@ -481,16 +488,22 @@ class ConversationScreen(
 
     override fun answer(answer: CardAnswer, failed: (String?) -> Unit) {
         Calls.send(Request.Answer(RequestAnswerInner(answer))) { outcome ->
-            failed((outcome as? Outcome.Failed)?.content?.message)
+            failed((outcome as? Outcome.Failed)?.content?.let(activity::whyUnanswered))
             if (outcome !is Outcome.Failed) askAsks()
         }
     }
 
     override fun answerLeft(answers: List<LeftAnswer>, done: (failed: String?, sent: Boolean) -> Unit) {
         Calls.send(Request.AnswerLeft(RequestAnswerLeftInner(agent, answers))) { outcome ->
-            done((outcome as? Outcome.Failed)?.content?.message, outcome is Outcome.Sent)
+            done((outcome as? Outcome.Failed)?.content?.let(activity::whyUnanswered), outcome is Outcome.Sent)
             if (outcome !is Outcome.Failed) askFacts()
         }
+    }
+
+    override fun openAsk(ask: AskElsewhere) {
+        val need = ask.need
+        if (need == null) activity.startActivity(ConversationActivity.intent(activity, ask.agent))
+        else WebActivity.open(activity, WebActivity.onSandbox("/ext/asks?ask=${Uri.encode("need:$need")}", AppState.snapshot.open))
     }
 
     override fun openPage(pageId: String) {

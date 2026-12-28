@@ -3709,6 +3709,14 @@
             "wait": "chwilowo wstrzymane",
             "plan": "poza planem"
         },
+        "answer": {
+            "asSecret": "Podaj jako sekret",
+            "asSecretTip": "Jako sekret",
+            "secretPlaceholder": "Nie trafi do czatu",
+            "keeping": "Zapisywanie sekretu",
+            "couldNotKeep": "Nie udało się zapisać sekretu",
+            "next": "Dalej"
+        },
         "cardStatus": {
             "allowed": "Dozwolone",
             "alwaysAllowed": "Zawsze dozwolone",

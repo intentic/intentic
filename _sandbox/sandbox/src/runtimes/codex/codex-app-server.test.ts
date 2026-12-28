@@ -738,7 +738,7 @@ test("a question of this turn's is handed over with its options and answered wit
             },
         },
     );
-    // An open question arrives with no options, and the secret flag travels so the card seam can refuse it.
+    // An open question arrives with no options, and the secret flag travels so the card asks for it as one.
     expect(asked).toEqual([[{ ...signIn, options, secret: false }, { ...key, options: [], secret: true }]]);
     expect(answered).toEqual([{ answers: {} }, { answers: { q1: { answers: ["Google"] }, q2: { answers: ["refused"] } } }]);
 });

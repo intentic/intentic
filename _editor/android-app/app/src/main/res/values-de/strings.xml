@@ -334,6 +334,11 @@
         <item quantity="other">%1$s Antworten senden</item>
     </plurals>
     <string name="chat_chat_left_open_own_words">In eigenen Worten</string>
+    <string name="chat_answer_as_secret">Als Geheimnis angeben</string>
+    <string name="chat_answer_secret_placeholder">Kommt nicht in den Chat</string>
+    <string name="chat_answer_could_not_keep">Das Geheimnis konnte nicht gespeichert werden</string>
+    <string name="capabilities_secret_field_show_value">Wert zeigen</string>
+    <string name="capabilities_words_hide_value">Wert verbergen</string>
     <string name="chat_ask_dock_kind_plan">Plan</string>
     <string name="chat_ask_dock_kind_question">Frage</string>
     <string name="chat_ask_dock_kind_permission">Berechtigung</string>

@@ -314,7 +314,8 @@ priv fn limited(agent: mobile.wire.AgentSummary) -> bool { agent.status is .Erro
 /// A message held at the door for memory: nothing ran and nothing failed.
 priv fn memory_held(agent: mobile.wire.AgentSummary) -> bool { agent.status is .Error && agent.failure_code == .Some("sandbox-memory-low") }
 
-priv fn awaiting_user(agent: mobile.wire.AgentSummary) -> bool {
+/// Literally waiting on an answer; a dead end wants looking at, and owes nobody one.
+pub fn awaiting_user(agent: mobile.wire.AgentSummary) -> bool {
     let ask: view mobile.wire.AgentAttention = agent.attention
     ask.plan || ask.question || ask.permission || ask.capability || agent.status is .Awaiting
 }

@@ -1,4 +1,4 @@
-import { asksYesNo, leftOpenId, leftOpenLines, leftOpenPart, metBy, namedBy, onlyShips, questionsIn, saysNothingLeft } from "./left-open-read.js";
+import { asksForSecret, asksYesNo, handlesIn, leftOpenId, leftOpenLines, leftOpenPart, metBy, namedBy, onlyShips, questionsIn, saysNothingLeft } from "./left-open-read.js";
 
 // Closings as agents in this workspace wrote them (2026-12-17 audit, conversation plate-8zb4), trimmed.
 const SECTION = [
@@ -210,6 +210,40 @@ describe("asksYesNo", () => {
     ])("more than yes or no is wanted: %s", (question) => {
         expect(asksYesNo(question)).toBe(false);
     });
+});
+
+describe("asksForSecret", () => {
+    test.each([
+        "Provide sudo password to clear old CI leftovers",
+        "Please paste the npm token",
+        "I need the PIN of the card reader",
+        "What is the API key for the staging account?",
+        "Send me the one-time code from the SMS",
+        "Podaj hasło do serwera",
+    ])("is handed over: %s", (text) => {
+        expect(asksForSecret(text)).toBe(true);
+    });
+
+    test.each([
+        "Type the PIN on jurek",
+        "Save offline copies of the signing key",
+        "Rotate the leaked token",
+        "Press the key on the panel",
+        "Give the code another look",
+        "Provide feedback on the new layout",
+        "Which page should the password field go on?",
+    ])("is only spoken of: %s", (text) => {
+        expect(asksForSecret(text)).toBe(false);
+    });
+
+    test("work that says it needs one takes one; asked of a person, the same words do not", () => {
+        const text = "Clear the CI leftovers, which needs your sudo password";
+        expect([asksForSecret(text, true), asksForSecret(text)]).toEqual([true, false]);
+    });
+});
+
+test("a conversation is named by its handle", () => {
+    expect(handlesIn("Answer fawn-8r92's card, then sub-otter-k7mq's; fawn-8r92 waits.")).toEqual(["fawn-8r92", "sub-otter-k7mq"]);
 });
 
 describe("namedBy", () => {

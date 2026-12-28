@@ -41,6 +41,10 @@ test "session changes and reads" {
         let _ = samples.checked<AgentStopJob>("AgentStopJobSchema")?
         let aside: Vec<(str, AgentSetAsideLeftOpen)> = samples.checked<AgentSetAsideLeftOpen>("AgentSetAsideLeftOpenSchema")?
         assert aside[0].1.answers.get_view("q1") is .Some(said) && said.pick == .Some(.Yes)
+        let given: Vec<(str, SecretAnswer)> = samples.checked<SecretAnswer>("SecretAnswerInputSchema")?
+        assert given[0].1.asked == "Give the database password."
+        let kept: Vec<(str, SecretKept)> = samples.checked<SecretKept>("SecretAnswerSchema")?
+        assert kept[0].1.reference() == "{{secret:DATABASE_PASSWORD}}"
         let _ = samples.checked<RewindTurn>("RewindTurnSchema")?
         let _ = samples.checked<RewindResult>("RewindResultSchema")?
         let proceeds: Vec<bool> = [g.1.proceeds_by_default() for g in samples.checked<GuardrailsView>("GuardrailsViewSchema")?]
@@ -69,7 +73,7 @@ test "session changes and reads" {
         assert lands == [false, true]
         shared_acts(mut samples)?
         samples.finish()?
-        samples.contract.daemon_routes([AUTO_LAND, PROCEED, NOTIFY, DISCARD, STOP_JOB, REWIND, SETTINGS, GUARDRAILS, CARD, SET_ASIDE_LEFT_OPEN])?
+        samples.contract.daemon_routes([AUTO_LAND, PROCEED, NOTIFY, DISCARD, STOP_JOB, REWIND, SETTINGS, GUARDRAILS, CARD, SET_ASIDE_LEFT_OPEN, KEEP_SECRET])?
     }
 }
 

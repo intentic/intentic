@@ -13,6 +13,13 @@ export type LeftOpenKind = z.infer<typeof LeftOpenKindSchema>;
 // How an item put to a person is answered, for a control that takes the answer where the item is read. Its own field
 // rather than more kinds, so a build that knows only the kinds still files the item as one for a person.
 export const LeftOpenAsksSchema = z.enum(["yes-no", "open"]);
+// (2026-12-28) An item that is only the act of answering a card standing elsewhere: "answer fawn-8r92's approval card". Drawn
+// as that card or the way to it, never as a row with answers of its own, whose "Done" told an agent nothing.
+export const LeftOpenCardSchema = z.object({
+    conversationId: z.string().min(1).describe("The conversation the card waits in."),
+    need: z.string().min(1).optional().describe("The card by its need's id, where it is one; absent for a card only that conversation's own turn holds."),
+});
+export type LeftOpenCard = z.infer<typeof LeftOpenCardSchema>;
 export const LeftOpenItemSchema = z.object({
     id: z.string().describe("Names the item within its conversation, for setting it aside: stable for the same words."),
     text: z.string().describe("The item, one line, in the closing's own words or the sorting model's summary of them."),
@@ -22,6 +29,14 @@ export const LeftOpenItemSchema = z.object({
     asks: LeftOpenAsksSchema.optional().describe(
         "Set on an `owner` item that is a question: `yes-no` when yes or no answers it, `open` when it takes the person's own choice or words. Absent on something only a person can do, on any other kind, and from a sandbox older than it.",
     ),
+    // (2026-12-28) Its own field for the same reason `asks` is one: an older build files the item by its kind all the same.
+    secret: z
+        .literal(true)
+        .optional()
+        .describe(
+            "It takes a password, a key, a token or a code: on an `owner` item that is what it asks for, on `work` what the agent would need to do it. The value is given through needs.keepSecret and only its reference is written into the answer.",
+        ),
+    card: LeftOpenCardSchema.optional().describe("The card this item only asks to have answered, waiting in another conversation. Off the list once that card is answered."),
 });
 export type LeftOpenItem = z.infer<typeof LeftOpenItemSchema>;
 

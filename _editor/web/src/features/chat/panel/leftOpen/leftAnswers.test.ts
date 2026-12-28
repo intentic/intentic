@@ -1,7 +1,8 @@
 import "@intentic/testing/dom";
 import { readdirSync, readFileSync } from "node:fs";
 import { LEFT_OPEN_NO_ANSWER, type LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
-import { answersMessage, forgetLeftAnswers, isAnswered, leftAnswer, picksOf, setLeftAnswer } from "./leftAnswers";
+import { questionFiles } from "../../drafts/questionDraft";
+import { answersMessage, forgetLeftAnswers, isAnswered, leftAnswer, leftFilesAt, picksOf, setLeftAnswer } from "./leftAnswers";
 
 const DROP: LeftOpenItem = { id: `q1`, kind: `owner`, asks: `yes-no`, text: `Should the old column be dropped?` };
 const WHICH: LeftOpenItem = { id: `q2`, kind: `owner`, asks: `open`, text: `Which account should it use: work or personal?` };
@@ -35,6 +36,22 @@ it(`keeps an answer until it is sent, and says it beside its question`, () => {
     );
     forgetLeftAnswers(`c1`, items);
     expect(items.map((item) => isAnswered(leftAnswer(`c1`, item)))).toEqual([false, false, false]);
+});
+
+// A password typed into a row and then a reload: it has to be typed again, rather than be found in the browser.
+it(`holds a secret's value on this page alone, and names the files that go with an answer`, () => {
+    const SUDO: LeftOpenItem = { id: `s1`, kind: `owner`, secret: true, text: `Give the sudo password` };
+    expect([picksOf(SUDO), leftAnswer(`c1`, SUDO)]).toEqual([[`skip`], { pick: undefined, words: ``, secret: `` }]);
+    setLeftAnswer(`c1`, SUDO, { pick: undefined, words: ``, secret: `hunter2` });
+    expect(isAnswered(leftAnswer(`c1`, SUDO))).toBe(true);
+    expect(JSON.stringify({ ...localStorage })).not.toContain(`hunter2`);
+    const files = questionFiles(leftFilesAt(`c1`, WHICH), 0);
+    files.value = [{ id: `f1`, name: `accounts.png`, path: `/up/accounts.png`, status: `done`, progress: 1 }];
+    setLeftAnswer(`c1`, WHICH, { pick: undefined, words: `the second one` });
+    expect(answersMessage([{ item: WHICH, answer: leftAnswer(`c1`, WHICH) }])).toBe(`${WHICH.text}\n→ the second one (accounts.png)`);
+    expect(JSON.stringify({ ...localStorage })).toContain(`/up/accounts.png`);
+    forgetLeftAnswers(`c1`, [SUDO, WHICH]);
+    expect([SUDO, WHICH].map((item) => isAnswered(leftAnswer(`c1`, item)))).toEqual([false, false]);
 });
 
 it(`says which question it leaves unanswered, names no offer left alone, and says nothing for offers only turned down`, () => {

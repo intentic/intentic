@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import dev.intentic.app.R
+import dev.intentic.app.conversation.whyUnanswered
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.BoardAsk
 import dev.intentic.app.core.BoardCard
@@ -322,7 +323,7 @@ class BoardView(
             hold.release()?.let(::send)
             answered.clear()
             carried.clear()
-            reads.retain(emptySet())
+            reads.forget()
             fitted.clear()
         }
         val byId = next.board.orEmpty().associateBy { it.id }
@@ -591,6 +592,11 @@ class BoardView(
     override fun sheet(card: BoardCard, ownWords: Boolean) {
         hold.release()?.let(::send)
         answers.show(card, ownWords)
+        // Pressed before an idle moment came to make it: it is made now, and what it reads comes in as it would have.
+        if (!answersReady) {
+            answersReady = true
+            readAhead()
+        }
     }
 
     override fun carryOn(card: BoardCard) = carry(card, Request.Continue(RequestContinueInner(card.id)))
@@ -616,7 +622,7 @@ class BoardView(
             // Refused: the ask is back on its card, and the receipt says why.
             if (answered[held.agent] == held.request) answered.remove(held.agent)
             draw()
-            say(failed)
+            say(activity.whyUnanswered(failed))
         }
     }
 
@@ -630,12 +636,13 @@ class BoardView(
         }
 
     // Waiting cards' asks read one after another, once the board has drawn: first those whose card has no words of its
-    // own to show (an offer, a hand-off), then the first few, which the sheet opens on.
+    // own to show (an offer, a hand-off), then the first few, which the sheet opens on. An inline question is on its card
+    // whole, but for whether it may be answered with a secret, which any one read says.
     private fun readAhead() {
         if (!answersReady) return
         val cards = waiting()
         val wanted = cards.filter { it.ask == null }.take(READ_AHEAD) + cards.take(READ_AHEAD)
-        val next = wanted.firstOrNull { reads.of(it) == null && it.ask?.inline != true } ?: return
+        val next = wanted.firstOrNull { reads.of(it) == null && (it.ask?.inline != true || reads.secrets == null) } ?: return
         reads.want(next) { asks -> if (asks != null) readAhead() }
     }
 
@@ -660,26 +667,31 @@ class BoardView(
     private inner class SheetAnswers : SheetHost {
         override fun items(): List<SheetItem> =
             waiting().flatMap { card ->
+                val whole = standIn(card)
                 val read = reads.of(card)
                 when {
-                    read == null -> listOf(SheetItem(card, standIn(card)))
+                    // Not changed for its read, were there one: what is being typed in it would be lost.
+                    whole != null || read == null -> listOf(SheetItem(card, whole))
                     else -> read.filter { it.card.requestId != answered[card.id] }.map { SheetItem(card, it) }
                 }
             }
+
+        override val secrets: Boolean get() = reads.secrets == true
 
         override fun want(card: BoardCard) = reads.want(card)
 
         override fun answer(item: SheetItem, answer: CardAnswer, done: (failed: String?) -> Unit) {
             val request = item.ask?.card?.requestId ?: return
             answered[item.card.id] = request
-            reads.answered(item.card.id, request)
             draw()
             BoardAsks.source.answer(answer) { failed ->
-                if (failed != null && answered[item.card.id] == request) {
+                if (failed == null) {
+                    reads.answered(item.card.id, request)
+                } else if (answered[item.card.id] == request) {
                     answered.remove(item.card.id)
                     draw()
                 }
-                done(failed)
+                done(failed?.let(activity::whyUnanswered))
             }
         }
 
