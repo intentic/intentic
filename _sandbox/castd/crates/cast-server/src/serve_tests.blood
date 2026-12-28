@@ -51,13 +51,15 @@ test "a viewer upgrades on any stream and hears hello first" {
     provide { Ground } {
         let answer: str = carried(upgrade(a_token(true)), "upgrade")?
         assert answer.starts_with("HTTP/1.1 101") && answer.ends_with("|viewers 1")
-        // The first frame: whole, text, of a length in two bytes more, and then the message.
+        // A ping goes ahead of everything, with the time in eight bytes that may be any, a brace too. The first message is
+        // looked for from where it begins.
         let frames: str = body_of(answer)
         let first: [u8] = frames
         assert first[0] == 0x81 || first[0] == 0xef
-        let at: u64 = (try frames.find("{")).ok() ?? 0
-        let to: u64 = (try frames.find("}")).ok() ?? 0
-        let hello: str = frames[at..to].clone()
+        let at: u64 = (try frames.find("{\"type\":")).ok() ?? 0
+        let said: str = frames[at..frames.len()].clone()
+        let to: u64 = (try said.find("}")).ok() ?? 0
+        let hello: str = said[0..to].clone()
         assert hello.contains("\"type\":\"hello\"") && hello.contains("\"scale\":1.5") && hello.contains("\"readOnly\":true")
         // A token for another session is refused before any upgrade.
         let other: str = cast.token.sign(KEY, cast.token.Claims { s: "another", exp: now_ms() + 600_000, ro: false, iat: now_ms() })
