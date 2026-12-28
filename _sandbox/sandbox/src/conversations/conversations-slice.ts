@@ -24,7 +24,7 @@ import type { AutoApproveSource } from "./registry/auto-approve-marks.js";
 import { createLandedPresences } from "./land/landed-presence.js";
 import { type AgentOrigins, createAgentOrigins } from "./land/origins.js";
 import { createLandStandings } from "./land/standing.js";
-import { createFilesInFlight, type FilesInFlight } from "./files-in-flight.js";
+import { createFilesInFlight, type FilesInFlight, parentOpening, parentTouching } from "./files-in-flight.js";
 import { unlandedPaths } from "./land/branch/unlanded-paths.js";
 import { type AgentsRegistry, createFleet } from "./registry/agents-registry.js";
 import { type ComposerDrafts, registryDrafts } from "./drafts/composer-drafts.js";
@@ -229,7 +229,19 @@ export const createConversationsSlice = ({ historyRoot, databases, workspace, lo
             agentOrigins,
             drafts,
             // Read with polite git, as the worktrees are: a reading is bulk agent-plane IO, never the daemon's own loop.
-            inFlight: createFilesInFlight({ agents, read: (entry) => unlandedPaths(agentWorktrees, entry, politeGit), logger }),
+            inFlight: createFilesInFlight({
+                agents,
+                read: (entry) => unlandedPaths(agentWorktrees, entry, politeGit),
+                logger,
+                remoteTouching: async (id, path) => {
+                    const fleet = whole().runnerParent.current?.fleet;
+                    return fleet === undefined ? [] : await parentTouching(fleet, id, path);
+                },
+                remoteOpening: async (id) => {
+                    const fleet = whole().runnerParent.current?.fleet;
+                    return fleet === undefined ? [] : await parentOpening(fleet, id);
+                },
+            }),
             turnIsolation,
             workspaceScope: {
                 main: workspace.root,

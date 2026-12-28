@@ -355,6 +355,18 @@ const copyOne = async (from: string, to: string): Promise<void> => {
     }
 };
 
+// One fetched output into its repository path, under the same containment checks as copyIntoMain.
+export const copyOutputFile = async (source: string, main: string, path: string): Promise<void> => {
+    if (!(await contained(main, main, path))) {
+        throw new Error(`output path leaves the repository: ${path}`);
+    }
+    const target = await resolveRealWithin(main, path);
+    if (target === undefined) {
+        throw new Error(`output path leaves the repository: ${path}`);
+    }
+    await copyOne(source, target.real);
+};
+
 // Copies each output to the same path in `main`, making the folders it needs and replacing a file already there. Never
 // through git: an ignored file stays out of the index.
 export const copyIntoMain = async (dir: string, main: string, outputs: readonly IgnoredOutput[]): Promise<void> => {

@@ -96,6 +96,27 @@ test("a caller the card does not name is refused, and the card stays parked for 
     expect(caller).toEqual(approver);
 });
 
+test("standingFor names a conversation only where this exact card accepts its conversation-wide yes", () => {
+    const registry = parkedCards(memoryFleet().conversations, {
+        allowed: async () => false,
+        allow: async () => undefined,
+        failed: () => undefined,
+    });
+    const abort = new AbortController();
+    const ordinary = registry.create("permission", { kind: "permission", requestId: "", decision: "deny" }, "c-1");
+    const hard = registry.create("permission", { kind: "permission", requestId: "", decision: "deny" }, "c-1", { alwaysAsks: true });
+    const restricted = registry.create("credential_offer", { kind: "credential_offer", requestId: "", approve: false }, "c-1", {
+        mayAnswer: () => "Only the named approver",
+    });
+    void ordinary.wait(abort.signal);
+    void hard.wait(abort.signal);
+    void restricted.wait(abort.signal);
+    expect(registry.standingFor(ordinary.id)).toBe("c-1");
+    expect(registry.standingFor(hard.id)).toBeUndefined();
+    expect(registry.standingFor(restricted.id)).toBeUndefined();
+    abort.abort();
+});
+
 // "Allow everything in this conversation": a standing yes kept per conversation, which answers every permission card a
 // person could have allowed once, and nothing else.
 describe("a conversation's standing yes", () => {

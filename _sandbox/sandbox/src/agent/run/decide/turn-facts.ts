@@ -48,6 +48,7 @@ import { resolveGuardrail } from "@intentic/sandbox-contract/policy/guardrails/r
 import type { GuardrailPosture, GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import { childNoteFor } from "../../subagents/starting/child-preamble.js";
 import { speakerNoteIfDue } from "../../context/speaker-note.js";
+import { awayEditorPresence, type AwayEditorPresence } from "../../../runners/parent-editor-presence.js";
 
 // Every read a turn is planned on, each timed under the `turn.plan.*` span diagnostics read and run beside the others
 // wherever nothing orders them, so the decision after it is pure. A read that hinges on a decision waits for the premise.
@@ -133,6 +134,8 @@ export interface AdmittedTurnFacts {
     readonly proceed?: boolean;
     // The owner's guardrail posture as the turn was planned, which its guidance says.
     readonly posture?: GuardrailPosture;
+    // The parent's editor activity on a runner, captured with the rest of planning; absent only in focused test fixtures.
+    readonly editorPresence?: AwayEditorPresence;
     // What the guardrails answer for a question asked while the owner is away (`agents.nightQuestions`).
     readonly awayRule?: GuardrailRule;
     // Where a turn goes when the account its conversation remembers is blocked, or when the people it works for may not
@@ -382,7 +385,7 @@ export type TurnFactsDeps = ServiceabilityDeps &
     | "workspace"
     | "guardrails"
 > &
-    Partial<Pick<Services, "inFlight">>;
+    Partial<Pick<Services, "inFlight" | "runnerParent" | "parentPresence">>;
 
 /* AN ENDPOINT REMOVED UNDER A CONVERSATION (2026-11-09). Three conversations last ran on an endpoint whose capability was
    then removed. A Continue booked on each went out at the next boot, was accepted, set up, and three seconds later failed
@@ -536,7 +539,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         ...opt("homeNote", homeNote),
         ...opt("speakerNote", speakerNote),
         // Read off the index in memory, no git: who else is changing what this conversation already changed.
-        ...opt("inFlightNote", services.inFlight?.turnNote(input.conversationId)),
+        ...opt("inFlightNote", await services.inFlight?.turnNote(input.conversationId)),
         ...opt("childNote", childNote),
         gates,
         releases: releasesOf(services.grants, gates, input.conversationId),
@@ -550,6 +553,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         sessionStore: services.agentWorktrees.sessionStore(entry),
         proceed: proceedsWithoutAsking(guardrails.questions, entry, (id) => services.agents.entry(id)),
         ...opt("posture", guardrails.posture),
+        editorPresence: awayEditorPresence(services),
         awayRule: guardrails.awayRule,
         ...opt("accountRoute", accountRoute.kind === "keep" ? undefined : accountRoute),
     };

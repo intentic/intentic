@@ -122,6 +122,14 @@ describe("a child nobody placed", () => {
         expect(lacks(["intentic.rust"], ["fd", "intentic.rust"])).toBe(0);
         expect(lacks(undefined, [])).toBe(0);
         expect(lacks(["intentic.rust", "fd"], ["fd"])).toBe(1);
+        const oldHash = `sha256:${"a".repeat(64)}`;
+        const newHash = `sha256:${"b".repeat(64)}`;
+        const parent = { packages: ["fd"], declarationHash: newHash };
+        expect(lackingRunners(parent, [{ id: "omen", facts: quiet({ nixPackages: ["fd"], nixDeclarationHash: oldHash }) }]).get("omen")).toContain("stale Nix profile");
+        expect(lackingRunners(parent, [{ id: "omen", facts: quiet({ nixPackages: ["fd"], nixDeclarationHash: newHash }) }]).size).toBe(0);
+        const customOnly = { packages: [], declarationHash: newHash };
+        expect(lackingRunners(customOnly, [{ id: "omen", facts: quiet({ nixPackages: [], nixDeclarationHash: "" }) }]).get("omen")).toContain("has no Nix profile");
+        expect(lackingRunners(customOnly, [{ id: "omen", facts: quiet({ nixPackages: [], nixDeclarationHash: newHash }) }]).size).toBe(0);
     });
 });
 

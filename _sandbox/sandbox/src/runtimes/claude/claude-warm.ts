@@ -20,7 +20,7 @@ import { agentExecutionScope, assertAgentExecution, requireRootAgentExecution, t
 // shield is on or watching, decided by the policy in force when the refresh goes, never by the one the turn ran under.
 // Until 2026-10-12 it went straight to the provider whatever the shield said.
 
-export type ClaudeWarmDeps = Pick<Services, "agent" | "claudeStore" | "agentExecution" | "privacyShield">;
+export type ClaudeWarmDeps = Pick<Services, "agent" | "claudeStore" | "agentExecution" | "privacyShield" | "runnerParent">;
 
 // What a refresh says; the model reads it, answers in a word, and nothing of it is saved.
 export const KEEP_WARM_PROMPT = "Automated prompt-cache refresh, not a message from the user. Reply with only: ok";
@@ -134,7 +134,18 @@ async function* sendRefresh(deps: ClaudeWarmDeps, recipe: ClaudeWarmRecipe, sign
     try {
         const gateContext = gate.acquire({ localCwd: recipe.spec.cwd });
         requireRootAgentExecution(gateContext, "Claude cache refresh");
-        const token = await ensureFreshToken(deps.claudeStore, recipe.account);
+        const token = await (async (): Promise<string | undefined> => {
+            const parent = deps.runnerParent.current;
+            if (parent === undefined) {
+                return await ensureFreshToken(deps.claudeStore, recipe.account);
+            }
+            try {
+                const resolved = await parent.resolve({ agent: "claude", account: recipe.account, ...opt("model", recipe.spec.model) });
+                return resolved.ok ? resolved.credentials.oauthToken : undefined;
+            } catch {
+                return undefined;
+            }
+        })();
         if (token === undefined) {
             yield { kind: "error", message: "The account is signed out." };
             return;

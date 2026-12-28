@@ -1,9 +1,12 @@
 import type { Logger } from "pino";
+import { z } from "zod";
 import { keyedLock, mapPool } from "@intentic/base/async";
+import { parseJsonWith } from "@intentic/base/json";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { parentOfActor } from "../auth/principal.js";
 import { IN_FLIGHT_NOTE_HEADER, IN_FLIGHT_NOTE_TITLE } from "../sessions/vocabulary/prompt-envelope.js";
 import { opt } from "../opt.js";
+import type { ParentFleetCall } from "../runners/fleet/parent-fleet.js";
 import type { UnlandedPaths } from "./land/branch/unlanded-paths.js";
 import type { IsolatedAgent, PersistedAgent } from "./registry/agents-store.js";
 import { sharedTitleOf } from "./seal/seal-family.js";
@@ -40,9 +43,9 @@ export interface FilesInFlight {
     readonly refreshLive: () => Promise<void>;
     // A file this conversation's turn just changed, kept without git until its next reading; answers the one line it is
     // owed about other conversations changing the same file, or undefined when there are none it was not told of.
-    readonly edited: (id: string, path: string) => string | undefined;
+    readonly edited: (id: string, path: string) => string | undefined | Promise<string | undefined>;
     // What a turn opens with: the conversations changing files this one already changed, those it was not told of yet.
-    readonly turnNote: (id: string) => TurnNote | undefined;
+    readonly turnNote: (id: string) => TurnNote | undefined | Promise<TurnNote | undefined>;
     // Every conversation holding this path, or anything under it when it names a folder, with the paths that matched.
     readonly touching: (path: string) => ReadonlyMap<string, readonly string[]>;
     // This conversation's own unlanded paths, sorted.
@@ -61,7 +64,39 @@ export interface FilesInFlightDeps {
     readonly agents: Registry;
     readonly read: InFlightReader;
     readonly logger: Pick<Logger, "warn">;
+    // A runner asks its parent who else holds this path. The parent answers from its whole-fleet index, including edits
+    // relayed by other runners; a missing or unreachable door simply leaves the runner's local reading in place.
+    readonly remoteTouching?: (id: string, path: string) => Promise<readonly string[]>;
+    readonly remoteOpening?: (id: string) => Promise<readonly InFlightOverlap[]>;
 }
+
+const TouchingPageSchema = z.looseObject({ rows: z.array(z.looseObject({ id: z.string() })) });
+
+/** The parent fleet's answer to a runner's overlap query, reduced to the other conversation ids. */
+export const parentTouching = async (fleet: ParentFleetCall, id: string, path: string): Promise<readonly string[]> => {
+    const answer = await fleet(`?touching=${encodeURIComponent(path)}&limit=200`, id);
+    if (answer.kind !== "answered" || answer.status < 200 || answer.status >= 300) {
+        return [];
+    }
+    return (parseJsonWith(answer.body, TouchingPageSchema)?.rows ?? []).map((row) => row.id).filter((other) => other !== id);
+};
+
+const OpeningPageSchema = z.looseObject({
+    overlap: z
+        .looseObject({
+            others: z.array(z.looseObject({ id: z.string(), title: z.string().optional(), paths: z.array(z.string()) })),
+        })
+        .optional(),
+});
+
+/** The parent fleet's overlap record for one runner conversation. */
+export const parentOpening = async (fleet: ParentFleetCall, id: string): Promise<readonly InFlightOverlap[]> => {
+    const answer = await fleet(`/${encodeURIComponent(id)}`, id);
+    if (answer.kind !== "answered" || answer.status < 200 || answer.status >= 300) {
+        return [];
+    }
+    return (parseJsonWith(answer.body, OpeningPageSchema)?.overlap?.others ?? []).map((row) => ({ id: row.id, ...opt("title", row.title), paths: row.paths }));
+};
 
 // How far up a parent chain is followed; a family deeper than this is not one the sandbox spawns.
 const LINEAGE_DEPTH = 16;
@@ -135,7 +170,7 @@ const heldReadings = ({ agents, read, logger }: FilesInFlightDeps) => {
     const reading = keyedLock<string>();
     const readOne = async (id: string): Promise<void> => {
         const entry = agents.entry(id);
-        if (!holding(entry) || entry.placement.runner !== undefined) {
+        if (!holding(entry)) {
             held.delete(id);
             return;
         }
@@ -200,13 +235,27 @@ export const createFilesInFlight = (deps: FilesInFlightDeps): FilesInFlight => {
                 2,
                 refresh,
             ),
-        edited: (id, path) => {
+        edited: async (id, path) => {
             const file = clean(path);
             note(id, file);
-            const changing = others(id, (paths) => paths.has(file)).filter((other) => tell(id, other));
+            const local = others(id, (paths) => paths.has(file));
+            const remote = (await deps.remoteTouching?.(id, file).catch(() => [])) ?? [];
+            const changing = [...new Set([...local, ...remote])]
+                .filter((other) => other !== id && !kin(agents, id, other) && nameable(agents, other) !== undefined)
+                .filter((other) => tell(id, other));
             return changing.length === 0 ? undefined : editedLine(agents, file, changing);
         },
-        turnNote: (id) => openingNote(agents, overlapsOf(id).filter((overlap) => tell(id, overlap.id))),
+        turnNote: async (id) => {
+            const local = openingNote(agents, overlapsOf(id).filter((overlap) => tell(id, overlap.id)));
+            if (local !== undefined) {
+                return local;
+            }
+            const remote = (await deps.remoteOpening?.(id).catch(() => [])) ?? [];
+            return openingNote(
+                agents,
+                remote.filter((overlap) => !kin(agents, id, overlap.id)).filter((overlap) => tell(id, overlap.id)),
+            );
+        },
         touching: (path) => {
             const wanted = clean(path);
             const found = new Map<string, readonly string[]>();

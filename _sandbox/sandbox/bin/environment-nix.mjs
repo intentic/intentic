@@ -20,8 +20,23 @@
 // container and its own volumes.
 
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
+import {
+    closeSync,
+    copyFileSync,
+    existsSync,
+    mkdirSync,
+    openSync,
+    readdirSync,
+    readFileSync,
+    readlinkSync,
+    realpathSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, relative, sep } from "node:path";
+import { writeFileAtomicSync } from "@intentic/base/fs";
 import {
     boot,
     cleanStore,
@@ -273,10 +288,168 @@ const pathHint = () =>
         ? ""
         : `\nThis shell's PATH predates the profile: new shells and turns have it; here, run export PATH="${join(PROFILE, "bin")}:$PATH".`;
 
+const IGNORED_DECLARATION_FILES = new Set(["flake.lock", "keep-in-image.json"]);
+const SHA256_TAG = /^sha256:[0-9a-f]{64}$/;
+
+// Regular files only for the declaration folder: a path: flake does not follow symlinks out of it.
+const declarationFilesUnder = (dir, base = dir) => {
+    if (!existsSync(dir)) {
+        return [];
+    }
+    const out = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) {
+            out.push(...declarationFilesUnder(full, base));
+        } else if (entry.isFile()) {
+            out.push(relative(base, full).split(sep).join("/"));
+        }
+    }
+    return out.sort();
+};
+
+// Carried files inside a Nix buildEnv are symlinks into /nix/store: follow them with a cycle guard and skip env.d/.
+const carriedFilesUnder = (dir, base = dir, seen = new Set()) => {
+    if (!existsSync(dir)) {
+        return [];
+    }
+    let real;
+    try {
+        real = realpathSync(dir);
+    } catch {
+        return [];
+    }
+    if (seen.has(real)) {
+        return [];
+    }
+    seen.add(real);
+    const out = [];
+    for (const name of readdirSync(dir).sort()) {
+        const full = join(dir, name);
+        const rel = relative(base, full).split(sep).join("/");
+        if (rel === "env.d" || rel.startsWith("env.d/") || IGNORED_DECLARATION_FILES.has(rel)) {
+            continue;
+        }
+        let info;
+        try {
+            info = statSync(full);
+        } catch {
+            continue;
+        }
+        if (info.isDirectory()) {
+            out.push(...carriedFilesUnder(full, base, seen));
+        } else if (info.isFile()) {
+            out.push({ path: rel, bytes: readFileSync(full) });
+        }
+    }
+    return out;
+};
+
+// Matches src/environment/nix/nix-declaration.ts nixDeclarationHash byte for byte.
+const hashDeclarationEntries = (entries) => {
+    const hash = createHash("sha256");
+    const relevant = [...entries].sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+    for (const entry of relevant) {
+        hash.update(JSON.stringify(entry.path));
+        hash.update("\0");
+        hash.update(String(entry.bytes.length));
+        hash.update("\0");
+        hash.update(entry.bytes);
+        hash.update("\0");
+    }
+    return `sha256:${hash.digest("hex")}`;
+};
+
+export const declarationHash = (dir) => {
+    const paths = declarationFilesUnder(dir).filter((path) => !IGNORED_DECLARATION_FILES.has(path));
+    if (!paths.includes("packages.nix")) {
+        return undefined;
+    }
+    return hashDeclarationEntries(paths.map((path) => ({ path, bytes: readFileSync(join(dir, path)) })));
+};
+
+const carriedDeclarationHash = (root) => {
+    const entries = carriedFilesUnder(join(root, CARRIED));
+    return entries.length === 0 ? undefined : hashDeclarationEntries(entries);
+};
+
+const provenancePath = (number) => `${PROFILE}-${number}-declaration.json`;
+
+const writeProvenance = (number, hash, sourceHash) => {
+    if (number === undefined || hash === undefined) {
+        return;
+    }
+    let storePath;
+    try {
+        storePath = realpathSync(generationLink(number));
+    } catch {
+        return;
+    }
+    const record = { version: 1, storePath, hash };
+    if (sourceHash !== undefined && sourceHash !== hash) {
+        record.sourceHash = sourceHash;
+    }
+    const target = provenancePath(number);
+    writeFileAtomicSync(target, `${JSON.stringify(record)}\n`);
+};
+
+// Strict JSON string check for standalone .mjs (copied into /usr/local/bin without node_modules/zod).
+const sha256Tag = (value) => (String(value) === value && SHA256_TAG.test(value) ? value : undefined);
+
+const parseProvenance = (text, storePath) => {
+    const raw = JSON.parse(text);
+    const hash = sha256Tag(raw?.hash);
+    if (raw?.version !== 1 || raw.storePath !== storePath || hash === undefined) {
+        return undefined;
+    }
+    return { hash, sourceHash: sha256Tag(raw.sourceHash) };
+};
+
+const readProvenance = (profile = PROFILE) => {
+    let generation;
+    let storePath;
+    try {
+        generation = Number(/-(\d+)-link$/.exec(readlinkSync(profile))?.[1]) || undefined;
+        storePath = realpathSync(profile);
+    } catch {
+        return undefined;
+    }
+    if (generation !== undefined) {
+        try {
+            const parsed = parseProvenance(readFileSync(`${profile}-${generation}-declaration.json`, "utf8"), storePath);
+            if (parsed !== undefined) {
+                return parsed;
+            }
+        } catch {
+            // missing or corrupt sidecar falls back to the carried files inside the store path.
+        }
+    }
+    const carried = carriedDeclarationHash(profile);
+    return carried === undefined ? undefined : { hash: carried, sourceHash: undefined };
+};
+
+const pruneProvenance = () => {
+    const dir = dirname(PROFILE);
+    const prefix = `${basename(PROFILE)}-`;
+    const suffix = "-declaration.json";
+    if (!existsSync(dir)) {
+        return;
+    }
+    for (const name of readdirSync(dir)) {
+        if (name.startsWith(prefix) && name.endsWith(suffix)) {
+            const number = name.slice(prefix.length, -suffix.length);
+            if (/^\d+$/.test(number) && !existsSync(generationLink(Number(number)))) {
+                rmSync(join(dir, name), { force: true });
+            }
+        }
+    }
+};
+
 // Builds the declaration as the profile's next generation and flips to it, or leaves the profile and flake.lock exactly
 // as they were. The intentic input first follows the running image (environment-nix-intentic.mjs).
-const switchProfile = (dir) =>
+const switchProfile = (dir, sourceHash) =>
     keepingLock(dir, async () => {
+        const builtHash = declarationHash(dir);
         const followed = await followImage(dir, (args) => run(join(NIX_BIN, "nix"), args));
         const result =
             followed.code === 0
@@ -284,7 +457,12 @@ const switchProfile = (dir) =>
                       capture: true,
                   })
                 : followed;
-        return result.code === 0 ? { ok: true, generation: currentGeneration() } : { ok: false, tail: nixError(result.tail) };
+        if (result.code !== 0) {
+            return { ok: false, tail: nixError(result.tail) };
+        }
+        const generation = currentGeneration();
+        writeProvenance(generation, builtHash, sourceHash);
+        return { ok: true, generation };
     });
 
 const prepared = async (config) => {
@@ -330,9 +508,9 @@ const change = async (config, inputs, verb) => {
     );
 };
 
-const switchCommand = async (config) => {
+const switchCommand = async (config, sourceHash) => {
     const dir = await prepared(config);
-    const switched = await switchProfile(dir);
+    const switched = await switchProfile(dir, sourceHash);
     if (!switched.ok) {
         return die(`the profile did not build, so it is as it was:\n${switched.tail}`);
     }
@@ -341,16 +519,22 @@ const switchCommand = async (config) => {
 
 // ---- a store that does not match its declaration -----------------------------------------------------------------------
 
-// The declaration asks for something: a declared attribute, or an expression of someone's own after the end marker (an
-// Android SDK composed with androidenv). A packages.nix without the markers is someone's own file, taken as asking.
+// The declaration asks for something: a declared attribute, or an expression of someone's own outside the markers (an
+// Android SDK composed with androidenv, a let binding, or a file without markers).
 export const declaresSomething = (text) => {
     const attrs = declaredPackages(text);
     if (attrs === undefined || attrs.length > 0) {
         return true;
     }
     const lines = text.split("\n");
-    const end = lines.findIndex((line) => line.trim() === END);
-    return lines.slice(end + 1).some((line) => !["", "]"].includes(line.replace(/#.*$/, "").trim()));
+    const begin = lines.findIndex((line) => line.trim() === BEGIN);
+    const end = lines.findIndex((line, index) => index > begin && line.trim() === END);
+    const rest = [...lines.slice(0, begin), ...lines.slice(end + 1)]
+        .map((line) => line.replace(/#.*$/, "").trim())
+        .filter((line) => line !== "")
+        .join(" ")
+        .replace(/\s+/g, " ");
+    return !["", "{ pkgs }: with pkgs; [ ]", "{ pkgs }: [ ]"].includes(rest);
 };
 
 // Whether this sandbox has a store to put a profile in, without making one: the volume ic mounts, a store kept on
@@ -365,29 +549,39 @@ const storeAvailable = (place = storePlace()) =>
 const refuseDetached = (place = storePlace()) => (place.kind === "detached" ? die(detachedStore(place.volume)) : place);
 
 // Why the profile must be built again from the declaration, undefined when it need not: the store is a cache of the
-// workspace's declaration, so a store that arrived empty (a move that left it behind, a volume made again) or holding
-// another processor's binaries (a move between an x86 computer and an ARM one) is rebuilt rather than left without the
-// tools the declaration names. So is a profile behind its declaration: a runner's (src/environment/nix/nix-catch-up.ts), whose
-// parent sends the declaration once it has booted and connected, and again whenever a package is added. Only
-// a declared attribute missing from the profile counts; one the profile carries beyond the declaration is harmless.
+// workspace's declaration, so a store that arrived empty, one built for another processor, or a profile whose declaration
+// provenance does not match the workspace's declaration (missing attrs, removed attrs, custom expressions, same-name
+// definition changes, config.nix/flake.nix/helper-file changes) is rebuilt rather than left stale.
 const restoreReason = (config) => {
-    const path = join(definitionDir(config), "packages.nix");
+    const dir = definitionDir(config);
+    const path = join(dir, "packages.nix");
     const text = existsSync(path) ? readFileSync(path, "utf8") : undefined;
-    if (text === undefined || !declaresSomething(text) || !storeAvailable()) {
+    if (text === undefined || !storeAvailable()) {
+        return undefined;
+    }
+    const hasProfile = currentGeneration() !== undefined && existsSync(PROFILE);
+    if (!hasProfile && !declaresSomething(text)) {
         return undefined;
     }
     if (foreignStore()) {
         return "its store was built for another kind of processor";
     }
-    if (currentGeneration() === undefined || !existsSync(PROFILE)) {
+    if (!hasProfile) {
         return "the store holds no profile for the packages it declares";
+    }
+    const wanted = declarationHash(dir);
+    const built = readProvenance(PROFILE);
+    if (wanted !== undefined && (built?.hash === wanted || built?.sourceHash === wanted)) {
+        return undefined;
     }
     const carried = carriedPackages(PROFILE);
     const lacking = carried === undefined ? [] : (declaredPackages(text) ?? []).filter((attr) => !carried.includes(attr));
     if (lacking.length > 0) {
         return `the profile lacks ${lacking.join(", ")}, which the declaration names`;
     }
-    return undefined;
+    return built === undefined
+        ? "the profile records no declaration provenance matching the workspace's declaration"
+        : "the workspace's Nix declaration changed since the profile was built";
 };
 
 // At every start (docker-entrypoint.sh): the store bound and configured (`boot`), then, when the profile must be built
@@ -429,13 +623,14 @@ const restore = async (config) => {
         process.stdout.write("The profile matches its declaration: nothing to rebuild.\n");
         return;
     }
+    const sourceHash = declarationHash(definitionDir(config));
     if (foreignStore()) {
         wipeStore();
         process.stdout.write(
             "Emptied the store: it was built for another kind of processor, so nothing in it ran here. Its generations went with it.\n",
         );
     }
-    await switchCommand(config);
+    await switchCommand(config, sourceHash);
 };
 
 // Whether any generation before `number` is still linked; the numbers need not be next to each other.
@@ -449,6 +644,7 @@ const clean = async () => {
         return;
     }
     const freed = await cleanStore();
+    pruneProvenance();
     const current = currentGeneration();
     const kept = current === undefined ? "No generation to keep yet" : `Generation ${current} is the only one kept`;
     process.stdout.write(`${kept}; ${freed ?? "the store holds nothing unused"}.\n`);

@@ -65,14 +65,10 @@ export const handoffOfferOf = async (
     if (!params.ran) {
         return params.kept;
     }
-    // A runner keeps the session its conversation runs in, and the copy and the summary are made here as a turn is
-    // prepared: its held turn goes on in that session, the one way there is.
-    if (worktreeOf(services.agents.entry(params.turn.conversationId))?.runner !== undefined) {
-        return undefined;
-    }
     const settings = await services.sandboxSettings.get();
     const carries = params.sessionId !== undefined;
-    const trim = carries && runsClaudeCode(params.turn) ? await trimEstimate(services, params) : undefined;
+    const runner = worktreeOf(services.agents.entry(params.turn.conversationId))?.runner;
+    const trim = carries && runsClaudeCode(params.turn) ? await (runner === undefined ? estimateSessionTrim(services, params) : estimateTrimOnRunner(services, runner, params)) : undefined;
     const summary = (await roleModelIsSet(services, "handoff-summary"))
         ? {
               tokens: (trim?.overhead ?? FRESH_OVERHEAD_TOKENS) + params.handoffTokens + SUMMARY_TOKENS,
@@ -99,9 +95,9 @@ export const handoffOfferOf = async (
 
 // A trimmed copy's size, measured on the session file; undefined when the store does not hold it, or trimming would
 // clear nothing (a short session: carrying it is the same thing).
-const trimEstimate = async (
+export const estimateSessionTrim = async (
     services: Pick<Services, "agents" | "agentWorktrees" | "logger">,
-    params: OfferParams,
+    params: { readonly turn: { readonly conversationId: string }; readonly sessionId?: string | undefined; readonly contextTokens?: number | undefined },
 ): Promise<{ readonly tokens: number; readonly cleared: number; readonly overhead: number } | undefined> => {
     if (params.sessionId === undefined) {
         return undefined;
@@ -114,6 +110,27 @@ const trimEstimate = async (
             : { tokens: estimate.trimTokens, cleared: estimate.cleared, overhead: estimate.overhead };
     } catch (error) {
         services.logger.warn({ err: error, conversationId: params.turn.conversationId }, "hand-off: could not measure a trimmed session");
+        return undefined;
+    }
+};
+
+// The session file is on the runner, so its estimate is too. A runner that cannot answer simply leaves trim unavailable;
+// summary and carrying the session remain choices.
+const estimateTrimOnRunner = async (
+    services: Services,
+    runner: string,
+    params: OfferParams,
+): Promise<{ readonly tokens: number; readonly cleared: number; readonly overhead: number } | undefined> => {
+    try {
+        const client = services.runnerHub.client(runner);
+        if (client === undefined || params.sessionId === undefined) {
+            return undefined;
+        }
+        return (
+            await client.estimateTrim({ conversationId: params.turn.conversationId, sessionId: params.sessionId, ...opt("contextTokens", params.contextTokens) })
+        ).estimate;
+    } catch (error) {
+        services.logger.warn({ err: error, conversationId: params.turn.conversationId, runner }, "hand-off: the runner could not measure a trimmed session");
         return undefined;
     }
 };

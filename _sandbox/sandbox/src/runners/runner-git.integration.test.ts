@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -291,6 +291,19 @@ test("a push commits what the turn left uncommitted in its checkout before deliv
     expect(await git(parentWork, ["show", `${delivered}:new.md`])).toBe("untracked");
     expect(await git(parentWork, ["log", "-1", "--format=%s", delivered])).toBe("Agent: Fix the readme");
     expect(await git(checkout, ["status", "--porcelain"])).toBe("");
+});
+
+test("a leftover commit failure fails the sync instead of reporting the branch's commits as complete delivery", async () => {
+    const { runner, checkout, push } = await checkedOut("conv-leftover-failure", "Fix the readme");
+    await writeFile(join(checkout, "new.md"), "uncommitted\n");
+    const gitDir = await git(checkout, ["rev-parse", "--git-dir"]);
+    const index = join(gitDir, "index");
+    await rm(index, { force: true });
+    await mkdir(index);
+
+    await expect(pushToParent(runner, identity, push, () => undefined)).rejects.toThrow();
+    await expect(git(parentWork, ["rev-parse", runnerIncomingRef("conv-leftover-failure")])).rejects.toThrow();
+    expect(await readFile(join(checkout, "new.md"), "utf8")).toBe("uncommitted\n");
 });
 
 test("the checked-out main branch refuses a push outright", async () => {

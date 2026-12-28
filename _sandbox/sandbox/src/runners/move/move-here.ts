@@ -1,13 +1,16 @@
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { newRowId } from "@intentic/sandbox-contract/ids/row-ids";
-import type { RunnerHeldTurn } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import { errorMessage } from "@intentic/base/errors";
 import { ORPCError } from "@orpc/server";
 import type { Services } from "../../composition.js";
+import { keptRemoteJobs, quietRemoteHalted } from "../live/remote-halt.js";
+import { sweepOutputsHome } from "../held-turns/runner-artifacts.js";
+import { bringNewReferenceEntriesHome } from "../refs/refs-sync.js";
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
 import type { AgentWorktrees } from "../../conversations/worktrees/worktrees.js";
 import { workNotice } from "../held-turns/runner-work-notices.js";
-import { outdatedRunner, pushHome, type RunnerSyncDoor, syncRepos } from "../runner-dispatch.js";
-import type { RunnerHub } from "../runner-peer.js";
+import { outdatedRunner, pushHome, syncRepos } from "../runner-dispatch.js";
+import type { RunnerClient, RunnerHub } from "../runner-peer.js";
 
 /* MOVING A CONVERSATION OFF ITS RUNNER (2026-11-24). A conversation's machine latches with its first turn, so one whose
    runner could not go on (an outdated build the dispatch now refuses, a machine that keeps failing) had no way forward
@@ -19,17 +22,20 @@ import type { RunnerHub } from "../runner-peer.js";
    lives on the runner, is let go, so its next turn here opens one seeded from its record. */
 
 const MOVE_HERE_BUSY = "the conversation's turn is running, wait for it to finish (or stop it), then move it";
+const MOVE_SWEEP_MS = 2 * 24 * 60 * 60 * 1000;
 
 // The doors of a runner a move uses.
-interface MoveDoor extends RunnerSyncDoor {
-    readonly heldTurn: (input: { readonly conversationId: string }) => Promise<RunnerHeldTurn>;
-}
+type MoveDoor = RunnerClient;
 
 /** What a move reads and does, each the daemon's own (moveHereDeps). */
 export interface MoveHereDeps {
     readonly entry: (id: string) => PersistedAgent | undefined;
+    readonly agents: Pick<Services["agents"], "entry">;
+    readonly conversations: Services["conversations"];
+    readonly workspace: Pick<Services["workspace"], "root">;
+    readonly config: Pick<Services["config"], "historyRoot">;
     readonly placeHere: (id: string) => Promise<void>;
-    readonly runnerHub: { readonly client: (id: string) => MoveDoor | undefined; readonly state: RunnerHub["state"] };
+    readonly runnerHub: { readonly client: (id: string) => MoveDoor | undefined; readonly offline: RunnerHub["offline"]; readonly state: RunnerHub["state"] };
     readonly logger: Services["logger"];
     readonly agentWorktrees: Pick<AgentWorktrees, "mainDir" | "worktreeDir">;
     // Runs `work` while no turn or rewind holds the conversation; undefined when one does.
@@ -39,8 +45,12 @@ export interface MoveHereDeps {
     readonly note: (id: string, rows: readonly TranscriptRow[]) => Promise<void>;
 }
 
-export const moveHereDeps = (services: Pick<Services, "agents" | "runnerHub" | "logger" | "agentWorktrees" | "conversations" | "transcripts">): MoveHereDeps => ({
+export const moveHereDeps = (services: Pick<Services, "agents" | "runnerHub" | "logger" | "agentWorktrees" | "conversations" | "transcripts" | "workspace" | "config">): MoveHereDeps => ({
     entry: (id) => services.agents.entry(id),
+    agents: services.agents,
+    conversations: services.conversations,
+    workspace: services.workspace,
+    config: services.config,
     placeHere: async (id) => {
         await services.agents.placeHere(id);
     },
@@ -92,10 +102,41 @@ export const moveConversationHere = async (services: MoveHereDeps, conversationI
         if (held !== undefined) {
             throw new ORPCError("CONFLICT", { message: held });
         }
+        if (keptRemoteJobs(services, conversationId) > 0) {
+            throw new ORPCError("CONFLICT", {
+                message: `a deliberately kept server is still running on the runner "${runner}". Stop it from the conversation's card before moving here, so it is not left without controls.`,
+            });
+        }
         const sync = { op: "push" as const, conversationId, branch: placement.branch, repos: await syncRepos(services, placement) };
         const pushed = await pushHome(services, client, sync, placement, new Map());
         if (pushed.failure !== undefined) {
             throw new ORPCError("CONFLICT", { message: `the runner "${runner}" could not send this conversation's work here (${pushed.failure}), so it stays on the runner` });
+        }
+        const quieted = await quietRemoteHalted(services, conversationId, "person");
+        if (quieted.unreachable === true) {
+            throw new ORPCError("CONFLICT", { message: `the runner "${runner}" could not stop this conversation's background work, so it stays on the runner` });
+        }
+        try {
+            await sweepOutputsHome(
+                {
+                    hub: services.runnerHub,
+                    logger: services.logger,
+                    runnerId: runner,
+                    workspaceRoot: services.workspace.root,
+                    conversationId,
+                },
+                MOVE_SWEEP_MS,
+                placement.repos.map(({ repo }) => ({ repo, checkout: services.agentWorktrees.worktreeDir(conversationId, repo) })),
+                undefined,
+                true,
+            );
+        } catch (error) {
+            throw new ORPCError("CONFLICT", { message: `the runner "${runner}" could not send every ignored output here (${errorMessage(error)}), so it stays on the runner` });
+        }
+        try {
+            await bringNewReferenceEntriesHome(services.workspace.root, client);
+        } catch (error) {
+            throw new ORPCError("CONFLICT", { message: `the runner "${runner}" could not bring every new reference entry here (${errorMessage(error)}), so it stays on the runner` });
         }
         await services.placeHere(conversationId);
         // The runtime's session is on the runner's disk: the next turn here opens one seeded from the record.

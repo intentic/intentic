@@ -3,12 +3,13 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { type PageMediaFile, pageMediaScript } from "@intentic/sandbox-contract/text/pages";
 import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
+import { defaultGit } from "@intentic/base/git";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { pageMediaKeyPath, signPageMedia } from "../../workspace/files/stored/stored-page-media.js";
 import { ARTIFACT_CHUNK_BYTES, sha256Of } from "../../workspace/files/stored/stored-artifacts.js";
 import { PAGES_DIR } from "../../workspace/files/stored/stored-pages.js";
-import { type FileDoorDeps, listArtifactsDoor, readArtifactDoor, readPageMediaDoor } from "./runner-file-doors.js";
+import { type FileDoorDeps, listArtifactsDoor, listOutputsDoor, readArtifactDoor, readPageMediaDoor } from "./runner-file-doors.js";
 import { replyHere, steerHere } from "../runner-service.js";
 import { INLINE_FILE_MAX_BYTES, inlineFiles } from "./runner-files.js";
 
@@ -25,7 +26,7 @@ beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "runner-doors-"));
     history = await mkdtemp(join(tmpdir(), "runner-doors-history-"));
     outside = await mkdtemp(join(tmpdir(), "runner-doors-outside-"));
-    deps = { workspaceRoot: root, historyRoot: history, checkoutOf: (id) => join(history, "worktrees", id) };
+    deps = { workspaceRoot: root, historyRoot: history, checkoutOf: (id) => join(history, "worktrees", id), reposOf: () => [] };
 });
 
 afterEach(async () => {
@@ -63,7 +64,7 @@ test("a file is served in pieces with its whole size, and a parent holding it al
     expect(Buffer.from(first.bytesBase64 ?? "", "base64")).toHaveLength(ARTIFACT_CHUNK_BYTES);
     const rest = await readArtifactDoor(deps, { path, offset: ARTIFACT_CHUNK_BYTES, length: ARTIFACT_CHUNK_BYTES });
     expect(Buffer.from(rest.bytesBase64 ?? "", "base64")).toHaveLength(5);
-    expect(await readArtifactDoor(deps, { path, offset: 0, length: 10, have: sha256Of(bytes) })).toEqual({ size: bytes.length });
+    expect(await readArtifactDoor(deps, { path, offset: 0, length: 10, have: sha256Of(bytes) })).toEqual({ size: bytes.length, mode: 0o644 });
     // Asked whole, as an older parent asks, it is past one frame only beyond the frame's cap.
     expect(Buffer.from((await readArtifactDoor(deps, { path })).bytesBase64 ?? "", "base64")).toHaveLength(bytes.length);
 });
@@ -81,8 +82,24 @@ test("the artifacts a turn left are listed by when they changed, the person's up
     await write("pages/c1/0123456789.r0.html", now);
     await write("runner/c9/docs/x.png", now);
     const { files } = await listArtifactsDoor(deps, { withinMs: 60_000 });
-    expect(files.map((file) => file.path)).toEqual([`${ARTIFACTS_DIR}evidence/report.pdf`]);
-    expect(files[0]?.size).toBe("evidence/report.pdf".length);
+    expect(files.map((file) => file.path)).toEqual([`${ARTIFACTS_DIR}old/trace.zip`, `${ARTIFACTS_DIR}evidence/report.pdf`]);
+    expect(files.map((file) => file.mode)).toEqual([0o644, 0o644]);
+    expect(files[1]?.size).toBe("evidence/report.pdf".length);
+});
+
+test("an ignored deliverable is listed from its conversation's checkout with its executable mode", async () => {
+    const checkout = deps.checkoutOf("c1");
+    const main = join(outside, "main");
+    await mkdir(join(checkout, "dist"), { recursive: true });
+    await mkdir(main, { recursive: true });
+    await defaultGit(checkout, ["init", "-q"]);
+    await writeFile(join(checkout, ".gitignore"), "dist/\n");
+    await writeFile(join(checkout, "dist/report.pdf"), "new", { mode: 0o755 });
+    deps = { ...deps, reposOf: () => [{ repo: "root", checkout, main }] };
+    const { files } = await listOutputsDoor(deps, { conversationId: "c1", withinMs: 60_000 });
+    expect(files).toEqual([{ repo: "root", path: "dist/report.pdf", size: 3, mtimeMs: expect.any(Number), mode: 0o755 }]);
+    const answer = await readArtifactDoor(deps, { path: "dist/report.pdf", conversationId: "c1", repo: "root" });
+    expect(answer.mode).toBe(0o755);
 });
 
 test("a page's media is served only under a manifest this runner signed for that page, and only while the file is unchanged", async () => {
@@ -108,16 +125,17 @@ test("a page's media is served only under a manifest this runner signed for that
 });
 
 describe("a steer and an answer carrying files", () => {
-    const servicesWith = (record: unknown[]) =>
+    const servicesWith = (record: unknown[], standingFor: string | undefined = undefined) =>
         unstubbed<Services>("services", {
             workspace: unstubbed<Services["workspace"]>("workspace", { root }),
+            cards: unstubbed<Services["cards"]>("cards", { standingFor: () => standingFor }),
             turns: unstubbed<Services["turns"]>("turns", {
                 steer: async (conversationId, steer) => {
                     record.push({ conversationId, ...steer });
                     return true;
                 },
-                reply: async (reply) => {
-                    record.push(reply);
+                reply: async (reply, caller) => {
+                    record.push(caller === undefined ? reply : { ...reply, verifiedCaller: caller });
                     return "settled";
                 },
             }),
@@ -160,6 +178,27 @@ describe("a steer and an answer carrying files", () => {
         expect(answer).toEqual({ applied: true });
         expect(await readFile(join(root, upload), "utf8")).toBe("the person's screenshot");
         expect(record).toEqual([{ kind: "question", requestId: "q1", answers: { "Which one?": ["this"] }, attachments: { "Which one?": [upload] } }]);
+    });
+
+    test("an identity-restricted answer receives the caller the parent verified", async () => {
+        const record: unknown[] = [];
+        const answer = await replyHere(servicesWith(record), {
+            kind: "credential_offer",
+            requestId: "release-1",
+            approve: true,
+            caller: { email: "bob@acme.dev", tier: "collaborator", areas: ["src"] },
+        });
+        expect(answer).toEqual({ applied: true });
+        expect(record).toEqual([
+            { kind: "credential_offer", requestId: "release-1", approve: true, verifiedCaller: { email: "bob@acme.dev", tier: "collaborator", areas: ["src"] } },
+        ]);
+    });
+
+    test("only a card eligible for a standing yes names its conversation back to the parent", async () => {
+        const input = { kind: "permission", requestId: "permission-1", decision: "everything" } as const;
+        expect(await replyHere(servicesWith([], "c1"), input)).toEqual({ applied: true, standingConversationId: "c1" });
+        // Undefined is what the registry answers for a hard rule or an identity-restricted card.
+        expect(await replyHere(servicesWith([]), input)).toEqual({ applied: true });
     });
 });
 

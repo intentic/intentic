@@ -14,6 +14,8 @@ import { fireHeldResume, startConversationTurn } from "./turn-resume.js";
 import { routeTurn } from "./turn-routing.js";
 import { startTurnRun } from "./turn-runs.js";
 import { turnPulseOf } from "./turn-pulse.js";
+import { checkpointWorktree } from "../../checkpoints/checkpoint-worktree.js";
+import { estimateSessionTrim } from "../../providers/limit-handoff.js";
 
 // The turn engine behind the TurnStarter port: every door a subsystem starts or drives a turn through, over one turn
 // body. Composition binds the body to streamAgent; a suite binds its own, and gets the real run, journal and card logic.
@@ -136,6 +138,8 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
             // A runner's turn: the sandbox that sent it chose its loop by the sign-ins both of them run on (conversation-run.ts).
             yield* body(routed, signal);
         },
+        estimateTrim: async (params) => await estimateSessionTrim(services(), params),
+        checkpoint: async (conversationId, repos, title) => await checkpointWorktree(services(), conversationId, repos, title),
         steer: async (conversationId, steer) => {
             const daemon = services();
             const live = liveRunOf(daemon.conversations, conversationId);
@@ -145,10 +149,13 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
             }
             return steered;
         },
-        // A person's answer to a gate's ask comes through their own door (agent.routes.ts), never from a runner or a link.
-        reply: async (reply) => {
+        // Needs live at the parent on a runner; ordinary replies keep both the verified caller and main's secret scrubbing.
+        reply: async (reply, caller) => {
             const daemon = services();
-            return isNeedId(reply.requestId) ? "missing" : applyReply(daemon, await withSecretsKept(daemon, daemon.cards.conversationOf(reply.requestId), reply));
+            if (isNeedId(reply.requestId)) {
+                return (await daemon.runnerParent.current?.replyNeed?.(reply)) ?? "missing";
+            }
+            return applyReply(daemon, await withSecretsKept(daemon, daemon.cards.conversationOf(reply.requestId), reply), caller);
         },
         stop: (target) => stopTurn(services(), admission, target),
         reroute: (move) => rerouteTurn(services(), admission, move),

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isAbsolute, relative } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { withGitCallerPart } from "@intentic/base/git";
@@ -124,7 +125,13 @@ async function* settledOnParent(
     const startedAt = Date.now();
     // Folded and recorded before it goes on, as a local turn's frame is; nothing is recorded until the runner ran a turn.
     const noteFrame = (event: AgentEvent): void => {
-        mirror.note(event);
+        for (const file of mirror.note(event)) {
+            const path = relative(services.workspace.root, file);
+            if (path !== "" && path !== ".." && !path.startsWith("../") && !isAbsolute(path)) {
+                // A completed remote edit is visible to every local turn at once; the mirror is read only at settlement.
+                void services.inFlight.edited(conversationId, path);
+            }
+        }
         const answeredAt = folded.note(event);
         account = accountOf(event) ?? account;
         model = event.kind === "init" ? event.model : model;

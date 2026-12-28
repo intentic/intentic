@@ -3,7 +3,7 @@ import type { RunnerCommand, RunnerCommandFrame } from "@intentic/sandbox-contra
 import type { OffloadFrame } from "@intentic/sandbox-contract/schemas/offload";
 import { ORPCError } from "@orpc/client";
 import type { Logger } from "pino";
-import { awaitRunner, lasted, type RelayContext, utcClock } from "../held-turns/runner-relay.js";
+import { RUNNER_COMMAND_STOP_PREFIX, readStopStore, writeStopStore,awaitRunner,lasted,type RelayContext,utcClock } from "../held-turns/runner-relay.js";
 import type { RunnerAnnounced, RunnerClient, RunnerHub } from "../runner-peer.js";
 import { COMMAND_UNFOLLOWED_MS } from "./held-commands.js";
 
@@ -214,13 +214,30 @@ export async function* relayCommand(context: CommandRelayContext, client: Runner
 }
 
 /** The caller's stop, reaching the runner now, or as soon as it is back while it would still hold the run. */
-export const stopRemoteCommand = (hub: Pick<RunnerHub, "client" | "reconnected">, runnerId: string, runId: string): void => {
-    const owe = (previous: RunnerClient | undefined): void =>
-        void hub
-            .reconnected(runnerId, previous, COMMAND_UNFOLLOWED_MS)
-            .then((back) => back?.cancelCommand({ runId }))
-            // a stop that cannot be delivered meets a run the runner stops by itself once nobody follows it
-            .catch(() => undefined);
+export const stopRemoteCommand = (hub: Pick<RunnerHub, "client" | "reconnected">, runnerId: string, runId: string, historyRoot?: string): void => {
+    const key = `${RUNNER_COMMAND_STOP_PREFIX}${runId}`;
+    const root = historyRoot ?? "";
+    const pay = async (client: RunnerClient): Promise<void> => {
+        try {
+            await client.cancelCommand({ runId });
+        } catch {
+            return;
+        }
+        if (historyRoot !== undefined) {
+            const stored = await readStopStore(historyRoot);
+            stored.delete(key);
+            await writeStopStore(historyRoot).catch(() => undefined);
+        }
+    };
+    const owe = (previous: RunnerClient | undefined): void => {
+        if (historyRoot !== undefined) {
+            void readStopStore(historyRoot).then((stored) => {
+                stored.set(key, runnerId);
+                return writeStopStore(historyRoot);
+            }).catch(() => undefined);
+        }
+        void hub.reconnected(runnerId, previous, COMMAND_UNFOLLOWED_MS).then((back) => (back === undefined ? undefined : pay(back))).catch(() => undefined);
+    };
     const live = hub.client(runnerId);
     if (live === undefined) {
         owe(undefined);

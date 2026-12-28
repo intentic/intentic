@@ -43,6 +43,7 @@ export interface ChildCancelDeps {
 /** What a cancel of a subtree reads and stops: the registry's spawn links, each child's conversation, and the turn port's stop. */
 export interface FamilyDeps extends ChildCancelDeps {
     readonly agents: Pick<Services["agents"], "ids" | "entry">;
+    readonly runnerHub?: Pick<Services["runnerHub"], "client" | "offline">;
     readonly logger: Pick<Services["logger"], "info" | "warn">;
 }
 

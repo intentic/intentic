@@ -83,10 +83,22 @@ test("a machine is measured by its own budget and pressure, with its load over i
             os: () => ({ cores: 8, totalMemoryBytes: 64 * GIB, loadOne: 4 }),
             disk: async () => ({ freeBytes: 10 * GIB }),
             gpus: async () => gpus,
-            nix: async () => ["fd"],
+            nix: async () => ({ packages: ["fd"], declarationHash: `sha256:${"ab".repeat(32)}` }),
         }),
     );
-    expect(facts).toEqual({ cpus: 8, memoryMb: 65_536, freeDiskMb: 10_240, load: 0.5, memoryFreeMb: 6_144, memoryLimitMb: 16_384, memoryStall: 3, cpuPressure: 42, gpus, nixPackages: ["fd"] });
+    expect(facts).toEqual({
+        cpus: 8,
+        memoryMb: 65_536,
+        freeDiskMb: 10_240,
+        load: 0.5,
+        memoryFreeMb: 6_144,
+        memoryLimitMb: 16_384,
+        memoryStall: 3,
+        cpuPressure: 42,
+        gpus,
+        nixPackages: ["fd"],
+        nixDeclarationHash: `sha256:${"ab".repeat(32)}`,
+    });
 });
 
 // What nvidia-smi's csv query answers, by name and memory; a name with commas of its own keeps them.
@@ -127,7 +139,9 @@ test("what a machine cannot measure is left out, never reported as zero", async 
         throw new Error("no PSI on this kernel");
     };
     expect(await machineFacts(WORKSPACE_ROOT, machine({ pressure: refuse, nix: refuse }))).toEqual({ cpus: 4, memoryMb: 8_192, freeDiskMb: 0, load: 0.25, memoryStall: 0, gpus: [] });
-    // A machine with no Nix profile says so with an empty list: a parent whose turns rely on one must hear "none" from it,
-    // apart from the silence of a runner that predates the question (environment/nix/nix-runner-gap.ts).
-    expect((await machineFacts(WORKSPACE_ROOT, machine({ nix: async () => undefined }))).nixPackages).toEqual([]);
+    // A machine with no Nix profile says so with an empty list and empty digest: a parent whose turns rely on one must
+    // hear "none" from it, apart from the silence of a runner that predates the question (environment/nix/nix-runner-gap.ts).
+    const none = await machineFacts(WORKSPACE_ROOT, machine({ nix: async () => undefined }));
+    expect(none.nixPackages).toEqual([]);
+    expect(none.nixDeclarationHash).toBe("");
 });

@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createNixProvisionReader, declaredNixPackages, nixProfileItems, nixProfileState, turnPathWithNix } from "./nix-profile.js";
+import { nixDeclarationHash } from "./nix-declaration.js";
+import { createNixProvisionReader, declaredNixPackages, nixProfileItems, nixProfileProvenance, nixProfileState, turnPathWithNix } from "./nix-profile.js";
 
 // Where the sandbox's Nix profile sits among a shell's dirs, which runtime installs it answers, and its row on the card.
 
@@ -57,4 +58,36 @@ test("its row names the generation, its commands and what packages.nix declared,
     // No overlay block to take out: `environment nix remove` is how.
     expect(item?.block).toBeUndefined();
     expect(declaredNixPackages("with pkgs; [ ripgrep ]")).toEqual([]);
+});
+
+test("reads provenance from a verified sidecar and falls back to symlinked carried files while ignoring env.d, flake.lock and keep-in-image.json", async () => {
+    const profile = join(root, "intentic");
+    expect(await nixProfileProvenance(profile)).toBeUndefined();
+
+    const pkgText = "{ pkgs }: [ (pkgs.writeShellScriptBin \"only\" \"v1\") ]\n";
+    put("store/def/packages.nix", pkgText);
+    put("intentic-3-link/share/intentic-environment/env.d/android.env", "ANDROID_HOME=/nix/store/x\n");
+    put("intentic-3-link/share/intentic-environment/flake.lock", "{}");
+    put("intentic-3-link/share/intentic-environment/keep-in-image.json", "{}");
+    symlinkSync(join(root, "store/def/packages.nix"), join(root, "intentic-3-link/share/intentic-environment/packages.nix"));
+    symlinkSync("intentic-3-link", profile);
+
+    const carriedHash = nixDeclarationHash([{ path: "packages.nix", bytesBase64: Buffer.from(pkgText).toString("base64") }]);
+    expect(await nixProfileProvenance(profile)).toEqual({ packages: [], declarationHash: carriedHash });
+
+    const sidecarPath = join(root, "intentic-3-declaration.json");
+    const sidecarHash = nixDeclarationHash([
+        { path: "packages.nix", bytesBase64: Buffer.from(pkgText).toString("base64") },
+        { path: "flake.nix", bytesBase64: Buffer.from("{ }").toString("base64") },
+    ]);
+    // Mismatched storePath or corrupt JSON falls back to carried files.
+    writeFileSync(sidecarPath, JSON.stringify({ version: 1, storePath: "/nix/store/other", hash: sidecarHash }));
+    expect(await nixProfileProvenance(profile)).toEqual({ packages: [], declarationHash: carriedHash });
+    writeFileSync(sidecarPath, "{not-json");
+    expect(await nixProfileProvenance(profile)).toEqual({ packages: [], declarationHash: carriedHash });
+
+    // Matching storePath returns the sidecar's hash and optional sourceHash.
+    const sourceHash = nixDeclarationHash([{ path: "packages.nix", bytesBase64: Buffer.from(pkgText).toString("base64") }]);
+    writeFileSync(sidecarPath, JSON.stringify({ version: 1, storePath: realpathSync(profile), hash: sidecarHash, sourceHash }));
+    expect(await nixProfileProvenance(profile)).toEqual({ packages: [], declarationHash: sidecarHash, sourceHash });
 });

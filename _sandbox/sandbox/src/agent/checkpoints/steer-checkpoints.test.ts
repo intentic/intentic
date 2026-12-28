@@ -96,6 +96,16 @@ test("a conversation whose state is elsewhere leaves an empty box rather than no
     expect(taken(deps, "c1")).toEqual([undefined, { kind: "tree", snapshot: "snap-1" }]);
 });
 
+test("a steered message on a runner is bookmarked by the runner's own capture", async () => {
+    const checkpoint = { kind: "worktree" as const, repos: [{ repo: "root", base: "a".repeat(40) }] };
+    const deps = services(
+        { entry: () => isolatedAgent([], { placement: { kind: "worktree", branch: "agent/c1", repos: [], runner: "mac-1" } }) },
+        { runnerHub: { client: () => ({ checkpoint: async () => ({ checkpoint }) }) } },
+    );
+    await checkpointSteeredMessage(deps, "c1");
+    expect(taken(deps, "c1")).toEqual([checkpoint]);
+});
+
 // An unknown conversation has nothing to checkpoint against, and a failing capture isn't fatal: both just mean no bookmark.
 test("an unknown conversation and a failing capture both come back empty rather than throwing", async () => {
     const unknown = services({ entry: () => undefined }, { history: history().history });

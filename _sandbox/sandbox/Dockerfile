@@ -301,6 +301,7 @@ RUN chmod +x /opt/sandbox/node_modules/@intentic/lsp/dist/cli.js \
         /opt/sandbox/node_modules/@intentic/ocr/dist/cli.js \
         /opt/sandbox/node_modules/@intentic/constants/src/memory-room.mjs \
         /opt/sandbox/dist/logs/pane-log-clean.js \
+    && ln -s /opt/sandbox/node_modules /usr/local/bin/node_modules \
     && ln -s /opt/sandbox/node_modules/@intentic/lsp/dist/cli.js /usr/local/bin/lsp \
     && ln -s /opt/sandbox/node_modules/@intentic/webq/dist/cli.js /usr/local/bin/webq \
     && ln -s /opt/sandbox/node_modules/@intentic/fileq/dist/cli.js /usr/local/bin/fileq \

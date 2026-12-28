@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { isInside } from "@intentic/base/contained";
@@ -15,10 +16,38 @@ export interface NixDeclarationFile {
 
 const PACKAGES = "packages.nix";
 const LOCK = "flake.lock";
+// Overlay retirement decisions sit beside the declaration (nix-profile.ts nixKeptPath), never read by Nix.
+const KEPT = "keep-in-image.json";
+const IGNORED_FILES = new Set([LOCK, KEPT]);
 // A declaration is a few kilobytes of Nix; a folder past this holds something else, which is not sent in one frame.
 const MAX_BYTES = 1024 * 1024;
 
 const nixDir = (root: string): string => statePath(root, ".intentic/config/nix/");
+
+/** Whether a path under `.intentic/config/nix/` affects what Nix builds (excludes `flake.lock` and `keep-in-image.json`). Pure. */
+export const isNixDeclarationFile = (path: string): boolean => !IGNORED_FILES.has(path);
+
+/**
+ * Canonical digest (`sha256:<hex>`) of the declaration files that decide what Nix builds: every file except `flake.lock`
+ * (relocked to each container's image) and `keep-in-image.json` (overlay metadata). Length-prefixed and path-sorted so
+ * ordering never changes it and distinct files never collide. Pure.
+ */
+export const nixDeclarationHash = (files: readonly NixDeclarationFile[]): string => {
+    const hash = createHash("sha256");
+    const relevant = files
+        .filter((file) => isNixDeclarationFile(file.path))
+        .toSorted((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+    for (const file of relevant) {
+        const bytes = Buffer.from(file.bytesBase64, "base64");
+        hash.update(JSON.stringify(file.path));
+        hash.update("\0");
+        hash.update(String(bytes.length));
+        hash.update("\0");
+        hash.update(bytes);
+        hash.update("\0");
+    }
+    return `sha256:${hash.digest("hex")}`;
+};
 
 // The folder's regular files; a link is left out, as a `path:` flake would not follow it out of the folder either.
 const filesUnder = async (dir: string): Promise<string[]> => {
@@ -51,14 +80,8 @@ export const readNixDeclaration = async (root: string): Promise<NixDeclarationFi
     return files;
 };
 
-// Everything but the lock, in one string: what decides whether two declarations ask for the same thing.
-const asked = (files: readonly NixDeclarationFile[]): string =>
-    JSON.stringify(
-        files
-            .filter((file) => file.path !== LOCK)
-            .map((file) => [file.path, file.bytesBase64])
-            .toSorted(([a = ""], [b = ""]) => (a < b ? -1 : 1)),
-    );
+// Everything but the lock and overlay metadata: what decides whether two declarations ask for the same thing.
+const asked = (files: readonly NixDeclarationFile[]): string => nixDeclarationHash(files);
 
 /**
  * Whether what a parent sent may be put down: it names packages.nix, and every path stays inside the folder. The reason

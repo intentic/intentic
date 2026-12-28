@@ -136,6 +136,14 @@ const runner = async (identity: RunnerIdentity) => {
         heldTurn: os.heldTurn.handler(() => ({ state: "none" as const, events: 0, acked: 0 })),
         ackTurn: os.ackTurn.handler(() => ({ ok: true })),
         listArtifacts: os.listArtifacts.handler(() => ({ files: [] })),
+        listOutputs: os.listOutputs.handler(() => ({ files: [] })),
+        listReferenceShelf: os.listReferenceShelf.handler(() => ({ entries: [], skipped: [] })),
+        readReferenceShelfFile: os.readReferenceShelfFile.handler(() => ({ bytesBase64: "", size: 0 })),
+        writeReferenceShelfFile: os.writeReferenceShelfFile.handler(() => ({ ok: true })),
+        writeReferenceShelfLink: os.writeReferenceShelfLink.handler(() => ({ ok: true })),
+        removeReferenceShelfEntries: os.removeReferenceShelfEntries.handler(() => ({ ok: true })),
+        estimateTrim: os.estimateTrim.handler(() => ({ estimate: undefined })),
+        checkpoint: os.checkpoint.handler(() => ({ checkpoint: undefined })),
         syncWorkspace: os.syncWorkspace.handler(({ input }) => {
             if (input.op === "pull") {
                 pulls.push(input.conversationId);
@@ -168,6 +176,7 @@ const runner = async (identity: RunnerIdentity) => {
         ping: os.ping.handler(() => ({ ok: true })),
         describe: os.describe.handler(notHere),
         reply: os.reply.handler(notHere),
+        editorPresence: os.editorPresence.handler(notHere),
         steer: os.steer.handler(notHere),
         applyDefinition: os.applyDefinition.handler(notHere),
         present: os.present.handler(notHere),

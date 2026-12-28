@@ -197,10 +197,21 @@ export const canonicalSpawn = (spec: ChildSpawnSpec): ChildSpawnSpec => ({
 // (turn-plan.ts). Before, every child was unwatched with no role, so No accounts: a child of a chat acting as Full
 // access or as a card lost the accounts its parent was handed. Whatever the ask named is dropped, never trusted. Its
 // answer to a safety stop is its parent's too (2026-12-01), so a run that may fall back does so all the way down.
-export const wearingParent = (actors: Parameters<typeof turnStandingOf>[0], parent: ChildParent, ask: ChildSpawnSpec): ChildSpawnSpec => {
+export const wearingParent = (
+    actors: Parameters<typeof turnStandingOf>[0],
+    parent: ChildParent,
+    ask: ChildSpawnSpec,
+    profile?: Pick<TurnProfile, "actsAs" | "safeguardFallback"> | undefined,
+): ChildSpawnSpec => {
     const { actsAs: _asked, safeguardFallback: _alsoAsked, ...rest } = ask;
     const standing = turnStandingOf(actors, parent.conversationId);
-    return { ...rest, ...opt("actsAs", standing?.role?.id), ...opt("safeguardFallback", standing?.safeguardFallback) };
+    // A remote parent's full standing is planned on the runner. Its registry profile still carries the role and safety
+    // answer this turn opened with, so children spawned through the parent inherit those rather than silently losing them.
+    return {
+        ...rest,
+        ...opt("actsAs", standing?.role?.id ?? profile?.actsAs),
+        ...opt("safeguardFallback", standing?.safeguardFallback ?? (profile?.safeguardFallback === true ? (true as const) : undefined)),
+    };
 };
 
 // Every child turn's profile: its own worktree, so parallel children and the parent never edit the same files, nobody at

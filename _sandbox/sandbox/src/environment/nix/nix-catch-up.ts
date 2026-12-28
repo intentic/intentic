@@ -7,18 +7,18 @@ import { readHistorySpace } from "../../system/resources/storage/checkout-admiss
 import { diskLedger } from "../../system/resources/storage/disk-room/disk-ledger.js";
 import { type DiskVerdict, judgeWithLedger, MIN_JOB_BYTES, readDiskRoom } from "../../system/resources/storage/disk-room/disk-room.js";
 import { spawnAs } from "../../workload/workload-class.js";
-import { type NixDeclarationFile, writeNixDeclaration } from "./nix-declaration.js";
-import { declaredNixPackages, nixPackagesPath, nixProfileBytes, nixProfilePackages } from "./nix-profile.js";
+import { type NixDeclarationFile, nixDeclarationHash, readNixDeclaration, writeNixDeclaration } from "./nix-declaration.js";
+import { nixDeclaresSomething, nixPackagesPath, nixProfileBytes, type NixProfileProvenance, nixProfileProvenance } from "./nix-profile.js";
 
 /* A RUNNER'S NIX PROFILE CATCHES UP WITH ITS PARENT'S DECLARATION (2026-12-15). A sandbox builds its profile when an
    agent runs `environment nix add`, and again at boot when the store arrived without it (docker-entrypoint.sh,
    `environment nix boot`). A runner does neither on time: it boots before it has a declaration, and a package its parent
-   adds later would reach its profile only when the container restarts. Meanwhile it reports a profile without the
-   parent's packages and gets no work nobody placed (nix-runner-gap.ts). So whenever the parent sends its declaration
-   (runners/runner-nix.ts) the runner compares what it names with what its profile carries and, when the profile lacks a
-   package, starts `environment nix restore` in the background, which rebuilds it under the CLI's own lock and logs where
-   the boot's rebuild does. A declaration that arrives during a build waits for its end, files and all, since the build
-   reads and relocks them.
+   adds later would reach its profile only when the container restarts. Meanwhile it reports a profile that does not
+   match the parent's declaration and gets no work nobody placed (nix-runner-gap.ts). So whenever the parent sends its
+   declaration (runners/runner-nix.ts) the runner compares its canonical content digest (excluding flake.lock and
+   keep-in-image.json) with what its profile carries and, on any mismatch, starts `environment nix restore` in the
+   background, which rebuilds it under the CLI's own lock and logs where the boot's rebuild does. A declaration that
+   arrives during a build waits for its end, files and all, since the build reads and relocks them.
 
    Until 2026-12-24 this ran after a pull, which was taken to bring the declaration. None did, since the declaration is
    untracked, and a runner that lacks packages is given no turn to pull for: omen's stood idle from 12-15 on.
@@ -33,8 +33,8 @@ const restoreLog = (): string => process.env["INTENTIC_NIX_RESTORE_LOG"] ?? join
 
 interface NixCatchUpDeps {
     readonly workspaceRoot: string;
-    // The attributes the profile carries, undefined for no profile (nix-profile.ts nixProfilePackages).
-    readonly profile?: () => Promise<readonly string[] | undefined>;
+    // The profile's declared attributes and declaration provenance, undefined for no profile (nix-profile.ts nixProfileProvenance).
+    readonly profile?: () => Promise<NixProfileProvenance | undefined>;
     // Runs the rebuild to its end; the real one is `environment nix restore` in the workspace, logged to the restore log.
     readonly restore?: (workspaceRoot: string) => Promise<void>;
     // What the profile here takes on disk already, undefined for none or unmeasured (nix-profile.ts nixProfileBytes).
@@ -62,11 +62,11 @@ const runRestore = async (workspaceRoot: string): Promise<void> => {
     }
 };
 
-/** The declared attributes the profile lacks: all of them without a profile, none when nothing is declared. Pure. */
-const nixLacking = (declared: readonly string[], profile: readonly string[] | undefined): string[] => {
-    const has = new Set(profile ?? []);
-    return declared.filter((attr) => !has.has(attr));
-};
+/** Whether the built profile's provenance matches the wanted declaration digest. Pure. */
+const matchesProfile = (wantedHash: string, profile: NixProfileProvenance | undefined): boolean =>
+    profile !== undefined &&
+    profile.declarationHash !== undefined &&
+    (profile.declarationHash === wantedHash || profile.sourceHash === wantedHash);
 
 // What a build may add to the disk: the parent's profile less what this one holds already, and never less than any job
 // must find free, since a rebuild relocked to a newer image downloads packages both had.
@@ -80,13 +80,13 @@ export interface NixDeclarationSent {
 }
 
 /**
- * What a runner does with the declaration its parent sent: keeps it, and starts the profile's rebuild when it names
- * packages the profile lacks and the disk has room, at most once per declaration and never twice at once. The newest one
- * that arrives during a build is taken when the build ends. Resolves once it decided, not when the rebuild ends; throws
- * only when the declaration could not be written.
+ * What a runner does with the declaration its parent sent: keeps it, and starts the profile's rebuild when its
+ * declaration differs from the profile's provenance and the disk has room, at most once per declaration digest and never
+ * twice at once. The newest one that arrives during a build is taken when the build ends. Resolves once it decided, not
+ * when the rebuild ends; throws only when the declaration could not be written.
  */
 export const createNixCatchUp = (deps: NixCatchUpDeps): ((sent: NixDeclarationSent) => Promise<RunnerNixOutcome>) => {
-    const profileHere = deps.profile ?? nixProfilePackages;
+    const profileHere = deps.profile ?? nixProfileProvenance;
     const bytesHere = deps.profileBytes ?? nixProfileBytes;
     const judge =
         deps.judge ?? (async (bytes: number) => judgeWithLedger(await readDiskRoom(() => readHistorySpace(deps.workspaceRoot, false)), bytes));
@@ -96,11 +96,16 @@ export const createNixCatchUp = (deps: NixCatchUpDeps): ((sent: NixDeclarationSe
     // One decision at a time, so two sends at once never start two builds.
     let deciding: Promise<unknown> = Promise.resolve();
 
-    const build = async (bytes: number): Promise<void> => {
+    const build = async (bytes: number, attemptedHash: string): Promise<void> => {
         const release = diskLedger.promise(bytes, "Nix profile");
         // the rebuild logs its own failure to the restore log; the runner's facts say the rest.
         await (deps.restore ?? runRestore)(deps.workspaceRoot).catch(() => undefined);
         release();
+        // Clear `tried` only once the rebuilt profile matches so a rollback H1 -> H2 -> H1 rebuilds, while failures stay tried.
+        const rebuilt = await profileHere().catch(() => undefined);
+        if (matchesProfile(attemptedHash, rebuilt) && tried === attemptedHash) {
+            tried = undefined;
+        }
         building = false;
         const next = waiting;
         waiting = undefined;
@@ -117,13 +122,21 @@ export const createNixCatchUp = (deps: NixCatchUpDeps): ((sent: NixDeclarationSe
         }
         await writeNixDeclaration(deps.workspaceRoot, sent.files);
         const text = await readFile(nixPackagesPath(deps.workspaceRoot), "utf8");
-        // a profile that cannot be read is taken as none, which the restore itself decides on again.
-        const profile = await profileHere().catch(() => undefined);
-        if (nixLacking(declaredNixPackages(text), profile).length === 0) {
+        const declared = await readNixDeclaration(deps.workspaceRoot);
+        if (declared === undefined) {
             return { state: "current" };
         }
-        if (text === tried) {
-            return { state: "tried", detail: `its build did not bring every package; ${restoreLog()} on the runner says why` };
+        const wantedHash = nixDeclarationHash(declared);
+        // a profile that cannot be read is taken as none, which the restore itself decides on again.
+        const profile = await profileHere().catch(() => undefined);
+        if (profile === undefined && !nixDeclaresSomething(text)) {
+            return { state: "current" };
+        }
+        if (matchesProfile(wantedHash, profile)) {
+            return { state: "current" };
+        }
+        if (wantedHash === tried) {
+            return { state: "tried", detail: `its build did not match the declaration; ${restoreLog()} on the runner says why` };
         }
         // a profile that cannot be measured counts as nothing held, the larger figure.
         const bytes = nixBuildBytes(sent.profileBytes, await bytesHere().catch(() => undefined));
@@ -136,9 +149,9 @@ export const createNixCatchUp = (deps: NixCatchUpDeps): ((sent: NixDeclarationSe
         if (!verdict.allowed) {
             return { state: "no-room", detail: verdict.reason };
         }
-        tried = text;
+        tried = wantedHash;
         building = true;
-        void build(bytes);
+        void build(bytes, wantedHash);
         return { state: "building" };
     };
 

@@ -57,7 +57,7 @@ const refuseFresh = (services: Services, context: OrpcContext, conversationId: s
     if (origin !== undefined) {
         refuseUnlessVisible(context.identity, provenanceOf(origin));
     }
-    const refused = freshOf === undefined ? undefined : freshRefusal((id) => services.agents.entry(id), conversationId, freshOf);
+    const refused = freshOf === undefined ? undefined : freshRefusal((id) => services.agents.entry(id), conversationId, freshOf, services.conversations.running);
     if (refused !== undefined) {
         throw new ORPCError("BAD_REQUEST", { message: refused });
     }
@@ -369,7 +369,7 @@ export const createAgentRoutes = (services: Services) => {
                 return { ok: true } as const;
             }
             // Remote: nothing held here is unusual, the question was minted on the runner instead.
-            if (await replyOnRunner(services, input)) {
+            if (await replyOnRunner(services, input, context.identity)) {
                 return { ok: true } as const;
             }
             throw new ORPCError("NOT_FOUND", { message: `no pending ${input.kind} for that request` });

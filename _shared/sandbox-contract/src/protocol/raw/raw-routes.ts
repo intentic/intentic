@@ -334,6 +334,8 @@ export const RAW_ROUTES = {
     "POST /system/runners/credentials/refresh": { auth: "door", control: "never" },
     // A runner's wake for a conversation dispatched there (runner-wake.ts): said here, so its turn is the parent's.
     "POST /system/runners/wake": { auth: "door", control: "never" },
+    // A need-backed card on that runner, answered here without an asserted person (runner-approvals.ts).
+    "POST /system/runners/replies/need": { auth: "door", control: "never" },
     // A runner's turn reading this sandbox's fleet (runner-protocol.ts runnerFleetPath), as a turn of the conversation it
     // was placed there for reads it here: the same answers `GET /fleet…` gives.
     "GET /system/runners/fleet": { auth: "door", control: "never" },

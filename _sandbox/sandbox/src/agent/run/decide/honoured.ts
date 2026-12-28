@@ -310,9 +310,16 @@ export const honoured = (
             // Read from the pair's own record, so a lying row changes turn behavior and not just what the composer shows.
             rulebook: capabilities.rulebook,
             dependencyInstallAllowed: role.powers.files === "write" && role.powers.shell,
-            // Whether the owner is away as the turn starts, which its instructions say (agent/away). What a question gets
-            // then is the guardrails' answer (away.ts withAwayQuestions).
-            ...opt("away", awayNow(withAwayQuestions(settings, facts.awayRule ?? "allow"), peopleAtEditor(), editorQuietMs())),
+            // Whether the owner is away as the turn starts, which its instructions say (agent/away). A runner reads the
+            // parent's editor, captured with planning, never its own empty roster. What a question gets then is the
+            // guardrails' answer (away.ts withAwayQuestions).
+            ...opt(
+                "away",
+                (() => {
+                    const presence = facts.editorPresence ?? { atEditor: peopleAtEditor, quietMs: editorQuietMs };
+                    return awayNow(withAwayQuestions(settings, facts.awayRule ?? "allow"), presence.atEditor(), presence.quietMs());
+                })(),
+            ),
             // Whether the owner has said to carry on without stopping for a go-ahead (decide/proceed.ts).
             ...opt("proceed", facts.proceed === true ? true : undefined),
             // The owner's guardrail posture, which its guidance names.

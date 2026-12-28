@@ -22,7 +22,7 @@ import { parseDefinitionToml } from "../definition/definition.js";
 import { gitEnv, pushToParent, type RunnerSyncDeps, type SyncSay, syncFromParent } from "./runner-sync.js";
 import { createRunnerCommands, type RunningCommands } from "./runner-command.js";
 import { materializeFiles } from "./files/runner-files.js";
-import { opt } from "../opt.js";
+import { opt, present } from "../opt.js";
 import type { ConversationTurn } from "../seams/turn-starter.js";
 import { machineFacts } from "./machine-facts.js";
 import { createNixCatchUp } from "../environment/nix/nix-catch-up.js";
@@ -37,7 +37,9 @@ import { fileDispatchedChild } from "./held-turns/dispatched-child-notes.js";
 import { filePresentationStore } from "../system/presentation/presentation-store.js";
 import { runnerFeed } from "./live/runner-live-doors.js";
 import { type RunnerCardStops, runnerLiveDeps } from "./live/runner-live-wiring.js";
-import { type FileDoorDeps, listArtifactsDoor, readArtifactDoor, readPageDoor, readPageMediaDoor } from "./files/runner-file-doors.js";
+import { type FileDoorDeps, listArtifactsDoor, listOutputsDoor, readArtifactDoor, readPageDoor, readPageMediaDoor } from "./files/runner-file-doors.js";
+import { createReferenceShelfDoor } from "./refs/reference-shelf.js";
+import { callerFromRunner } from "./runner-reply-callers.js";
 
 type ContractInput<K extends keyof typeof runnerContract> = InferContractRouterInputs<typeof runnerContract>[K];
 
@@ -86,27 +88,37 @@ export const turnOf = (input: RunnerTurn): { turn?: ConversationTurn; refusal?: 
             refusal: `this runner's build does not know the ${provider.success ? "harness" : "provider"} "${provider.success ? input.harness : input.provider}" — update the runner.`,
         };
     }
+    const {
+        provider: _provider,
+        branch: _branch,
+        attachments: _inline,
+        childNote: _childNote,
+        resultSchema: _resultSchema,
+        relaySpend: _relaySpend,
+        postures: _postures,
+        ...behavior
+    } = input;
     return {
         turn: {
+            ...present(behavior),
+            ...opt(
+                "postures",
+                input.postures === undefined
+                    ? undefined
+                    : present({ ...input.postures, avoidAccounts: input.postures.avoidAccounts === undefined ? undefined : [...input.postures.avoidAccounts] }),
+            ),
             conversationId: input.conversationId,
-            isolated: true,
             prompt: input.prompt,
+            isolated: true,
             agent: provider.data,
             harness: harness.data,
             // The parent lands, never this mirror; work stays on the branch regardless of the runner's own settings.
             autoLand: false,
-            ...opt("model", input.model),
-            ...opt("effort", input.effort),
-            ...opt("thinking", input.thinking),
-            ...opt("fast", input.fast),
-            ...opt("account", input.account),
-            ...opt("sessionId", input.sessionId),
             ...opt("attachments", input.attachments?.length ? input.attachments.map((file) => file.path) : undefined),
             // A spawned child's branch, kept by the parent on its own parent's newest work: opened as it came and pinned
             // there (worktree-placement.ts), never rebased onto this runner's main line, which that work may not stand on
             // yet (`pinned-turns`).
             ...opt("worktreeBase", input.worktreeBase?.length === 0 ? undefined : input.worktreeBase),
-            ...opt("pressed", input.pressed),
         },
     };
 };
@@ -222,13 +234,17 @@ const ackCommand = (commands: RunningCommands, runId: string) => {
     return { ok: true } as const;
 };
 
-// Applied by the same function a local answer takes, so a question closes identically wherever it runs. A gated
-// credential's release cannot come this way (a known gap): the hop carries no verified identity, so it fails closed. The
-// files an answer attaches are written first, at the paths it names (runner-files.ts).
-export const replyHere = async (services: Services, input: ContractInput<"reply">): Promise<{ applied: boolean }> => {
-    const { files, ...reply } = input;
+// Applied by the same function a local answer takes, so a question closes identically wherever it runs. `caller` was
+// verified by the parent, and reaches identity-restricted cards unchanged. A need answer takes the separate parent door,
+// which accepts no identity. The files an answer attaches are written first, at the paths it names (runner-files.ts).
+export const replyHere = async (services: Services, input: ContractInput<"reply">): Promise<{ applied: boolean; standingConversationId?: string }> => {
+    const { files, caller, ...reply } = input;
     await materializeFiles(services.workspace.root, files);
-    return { applied: (await services.turns.reply(reply)) === "settled" };
+    // Read before resolving removes the card. This is the registry's exact eligibility check, not a guess from the reply:
+    // hard rules and cards addressed to a named person cannot accidentally create a parent-wide conversation grant.
+    const standingConversationId = reply.kind === "permission" && reply.decision === "everything" ? services.cards.standingFor(reply.requestId) : undefined;
+    const applied = (await services.turns.reply(reply, callerFromRunner(caller))) === "settled";
+    return { applied, ...opt("standingConversationId", applied ? standingConversationId : undefined) };
 };
 
 // Composed here deliberately: the attachment note names absolute paths meaningful only in this workspace. The files it
@@ -280,6 +296,12 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
         workspaceRoot: services.workspace.root,
         historyRoot: services.config.historyRoot,
         checkoutOf: (id) => services.agentWorktrees.conversationDir(id),
+        reposOf: (id) => {
+            const placement = services.agents.entry(id)?.placement;
+            return placement?.kind === "worktree"
+                ? placement.repos.map(({ repo }) => ({ repo, checkout: services.agentWorktrees.worktreeDir(id, repo), main: services.agentWorktrees.mainDir(repo) }))
+                : [];
+        },
     };
     // Lines the parent offloaded here (settings `offload` on the parent), each in the offload tree of its repo.
     const commands = createRunnerCommands({
@@ -294,6 +316,7 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
 
     const live = runnerLiveDeps(services, stops);
     const nixCatchUp = createNixCatchUp({ workspaceRoot: services.workspace.root });
+    const referenceShelf = createReferenceShelfDoor(services.workspace.root);
 
     const os = implement(runnerContract);
     return os.router({
@@ -304,15 +327,25 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
         runTurn: os.runTurn.handler(({ input }) => runHeldTurn(services, input)),
         attachTurn: os.attachTurn.handler(({ input }) => followHeld(remoteTurns, input)),
         heldTurn: os.heldTurn.handler(({ input }) => remoteTurns.held(input.conversationId)),
+        listReferenceShelf: os.listReferenceShelf.handler(() => referenceShelf.listReferenceShelf()),
+        readReferenceShelfFile: os.readReferenceShelfFile.handler(({ input }) => referenceShelf.readReferenceShelfFile(input)),
+        writeReferenceShelfFile: os.writeReferenceShelfFile.handler(async ({ input }) => await referenceShelf.writeReferenceShelfFile(input)),
+        writeReferenceShelfLink: os.writeReferenceShelfLink.handler(async ({ input }) => await referenceShelf.writeReferenceShelfLink(input)),
+        removeReferenceShelfEntries: os.removeReferenceShelfEntries.handler(async ({ input }) => await referenceShelf.removeReferenceShelfEntries(input)),
         readPage: os.readPage.handler(({ input }) => readPageDoor(files, input)),
         readArtifact: os.readArtifact.handler(({ input }) => readArtifactDoor(files, input)),
         listArtifacts: os.listArtifacts.handler(({ input }) => listArtifactsDoor(files, input)),
+        listOutputs: os.listOutputs.handler(({ input }) => listOutputsDoor(files, input)),
         readPageMedia: os.readPageMedia.handler(({ input }) => readPageMediaDoor(files, input)),
         ackTurn: os.ackTurn.handler(({ input }) => {
             remoteTurns.ack(input.conversationId, input.after);
             return { ok: true };
         }),
         reply: os.reply.handler(({ input }) => replyHere(services, input)),
+        editorPresence: os.editorPresence.handler(({ input }) => {
+            services.parentPresence.update(input);
+            return { ok: true };
+        }),
         steer: os.steer.handler(({ input }) => steerHere(services, input)),
         // The parent's settings push (a REPLACE); parsed by the same strict reader as any definition, so a bad field
         // fails named, not half-applied.
@@ -326,6 +359,15 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
         }),
         // The parent's Nix declaration, which no pull carries: kept, and the profile built from it (runner-nix.ts sends it).
         declareNix: os.declareNix.handler(({ input }) => declareNixHere(services.workspace.root, nixCatchUp, input)),
+        estimateTrim: os.estimateTrim.handler(async ({ input }) => ({
+            estimate: await services.turns.estimateTrim({ turn: { conversationId: input.conversationId }, sessionId: input.sessionId, ...opt("contextTokens", input.contextTokens) }),
+        })),
+        checkpoint: os.checkpoint.handler(async ({ input }) => {
+            const placement = services.agents.entry(input.conversationId)?.placement;
+            const repos = placement?.kind === "worktree" ? placement.repos : [];
+            const anchored = repos.length === 0 ? [] : await services.turns.checkpoint(input.conversationId, repos, "Agent: before this steered message");
+            return { checkpoint: anchored.length === 0 ? undefined : { kind: "worktree" as const, repos: anchored } };
+        }),
         interrupt: os.interrupt.handler(({ input }) => {
             remoteTurns.interrupt(input.conversationId);
             return { ok: true };

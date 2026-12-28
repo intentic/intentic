@@ -69,8 +69,11 @@ export const commitLeftovers = async (deps: RunnerSyncDeps, repo: string, conver
             say(`${repo}: committed what the turn left uncommitted`);
         }
     } catch (error) {
-        // The branch still goes: what is committed is worth delivering, and the edits stay in the checkout for the next.
-        say(`${repo}: what the turn left uncommitted could not be committed (${errorMessage(error)}), so only the branch's commits go`);
+        // A branch commit alone is not delivery: uncommitted edits would remain only on the runner. Fail the whole sync
+        // so an ordinary turn cannot report delivery and Move here cannot claim every file came home.
+        const detail = errorMessage(error);
+        say(`${repo}: what the turn left uncommitted could not be committed (${detail}), so the sync failed`);
+        throw error;
     }
 };
 

@@ -87,7 +87,6 @@ const triable = (deps: Pick<DriftDeps, "conversations">, entry: PersistedAgent |
     entry !== undefined &&
     isIsolated(entry) &&
     entry.archivedAt === undefined &&
-    entry.placement.runner === undefined &&
     (entry.landing.conflicts?.length ?? 0) === 0 &&
     atRest(deps.conversations.state(entry.id), parentOfActor(entry.identity.startedBy) !== undefined);
 

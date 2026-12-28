@@ -5,7 +5,9 @@ import { awayBecause, awaySavedWords } from "../../sessions/vocabulary/question-
 import type { AwayAnswers, AwayCard } from "../../conversations/actor/parked-cards.js";
 import type { GuardrailsService } from "../../guardrails/guardrails-service.js";
 import type { SandboxSettingsStore } from "../../settings/settings-store.js";
-import { editorQuietMs, editorVisits, peopleAtEditor } from "../../system/presence.js";
+import { editorVisits } from "../../system/presence.js";
+import { awayEditorPresence } from "../../runners/parent-editor-presence.js";
+import type { RunnersSlice } from "../../runners/runners-slice.js";
 import { type AwayClock, awayClock, type AwayNow, withAwayQuestions } from "./away.js";
 
 /* WHAT A CARD GETS WHILE THE OWNER IS AWAY (away.ts says when).
@@ -76,14 +78,16 @@ const awayAnswers = (clock: AwayClock): AwayAnswers => ({
     onChange: clock.onChange,
 });
 
-interface AwaySources {
+interface AwaySources extends Pick<RunnersSlice, "runnerParent" | "parentPresence"> {
     readonly sandboxSettings: Pick<SandboxSettingsStore, "get" | "onSet">;
     readonly guardrails: Pick<GuardrailsService, "resolve" | "onSet">;
 }
 
-/** The sandbox's own: its settings and its guardrails, read as they are saved, and presence's people at the editor. */
-export const sandboxAwayAnswers = (whole: () => AwaySources): AwayAnswers =>
-    awayAnswers(
+/** The sandbox's own settings and guardrails, and its parent's editor presence when this daemon is a runner. */
+export const sandboxAwayAnswers = (whole: () => AwaySources): AwayAnswers => {
+    // Runner mode is entered after composition; neither the parent nor its presence may be read while services are built.
+    const presence = () => awayEditorPresence(whole());
+    return awayAnswers(
         awayClock({
             read: async () => {
                 const { sandboxSettings, guardrails } = whole();
@@ -99,8 +103,18 @@ export const sandboxAwayAnswers = (whole: () => AwaySources): AwayAnswers =>
                     }
                 };
             },
-            atEditor: peopleAtEditor,
-            quietMs: editorQuietMs,
-            onPresence: editorVisits,
+            atEditor: () => presence().atEditor(),
+            quietMs: () => presence().quietMs(),
+            onPresence: (listener) => {
+                // Runner mode is entered after composition. Listen to both so a card opened during boot follows the parent
+                // as soon as its first report arrives; a parent presence store never publishes on the parent itself.
+                const stops = [editorVisits(listener), whole().parentPresence.visits(listener)];
+                return () => {
+                    for (const stop of stops) {
+                        stop();
+                    }
+                };
+            },
         }),
     );
+};

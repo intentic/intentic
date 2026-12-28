@@ -5,6 +5,7 @@ import type {
     AgentHarness,
     AgentProvider,
     AgentTurn,
+    RepoBase,
     EditorContext,
     MessageReceipt,
     MessageVoice,
@@ -25,6 +26,7 @@ import type {
 import type { LimitPolicy, RetryPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
 import type { SessionOwner } from "@intentic/sandbox-contract/schemas/agents";
+import type { Caller } from "../auth/auth.js";
 import type { TurnErrand, TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import type { BeginRefusal } from "../conversations/actor/conversation-decide.js";
 import type { QueueChange, TurnQueue } from "../conversations/actor/conversation-queue.js";
@@ -209,6 +211,18 @@ export interface TurnStarter {
     // the other two doors (a role or run role names a model the turn left unnamed), and left alone where it already
     // names one, which a caller that walked its own model ladder does.
     readonly stream: (turn: ConversationTurn, signal: AbortSignal | undefined) => AsyncGenerator<AgentEvent>;
+    // Measures a trim on the session file where it lives; a runner reaches the same operation through its own turn door.
+    readonly estimateTrim: (params: {
+        readonly turn: { readonly conversationId: string };
+        readonly sessionId?: string | undefined;
+        readonly contextTokens?: number | undefined;
+    }) => Promise<{ readonly tokens: number; readonly cleared: number; readonly overhead: number } | undefined>;
+    // Pins the checkout before steering a live turn, on the machine where that checkout stands.
+    readonly checkpoint: (
+        conversationId: string,
+        repos: readonly { readonly repo: string; readonly base: string }[],
+        title?: string,
+    ) => Promise<RepoBase[]>;
     // Words into the live turn: `invalid` names a reference escaping the workspace, false means no steerable turn.
     readonly steer: (conversationId: string, steer: Steer) => Promise<boolean | { readonly invalid: string }>;
     // Words said into the live turn, a turn of their own, or queued for the next; one message id twice gets the first
@@ -234,7 +248,8 @@ export interface TurnStarter {
     // land: a continuation in the queue, never words (continuation.ts).
     readonly continueAt: (ask: ContinueAsk) => Promise<ContinueBooked>;
     // An answer to a card some turn is parked on: `missing` for no such card, `refused` for one addressed elsewhere.
-    readonly reply: (reply: AgentReply) => Promise<"settled" | "missing" | { readonly refused: string }>;
+    // `caller` is supplied only by a door that verified it (the parent's runner relay included), never read from the reply.
+    readonly reply: (reply: AgentReply, caller?: Caller) => Promise<"settled" | "missing" | { readonly refused: string }>;
     // Hard-cancels the named run, or whatever is live for a caller that cannot name one, and returns once it has
     // unwound; a named run that is no longer the live one is left alone, and the answer names the one running instead. A
     // person's turn nothing of which has left for its provider is called back whole (`unsent`): not recorded, not

@@ -174,6 +174,9 @@ export interface ParkedCards {
     // Which conversation is parked on this card, for a settlement that acts on the turn rather than only answering it.
     // Read before resolving; the card is gone once it settles.
     readonly conversationOf: (requestId: string) => string | undefined;
+    // The conversation whose non-credential standing yes this exact card would accept for an `everything` reply.
+    // Undefined for a hard rule, a card addressed to a named person, and every other kind of card.
+    readonly standingFor: (requestId: string) => string | undefined;
     // Whether anybody needs telling that this card waits (push/awaiting-detail.ts), answered once every answer the sandbox
     // gives on its own (the owner away, the conversation's standing yes) has had its say: true while it still waits on a
     // person, false once it settled or one of those answered it. Undefined for a card this registry did not raise, or
@@ -479,6 +482,10 @@ export const parkedCards = (
             return "settled";
         },
         conversationOf: (requestId) => conversations.holdings(PARKED).holder(requestId),
+        standingFor: (requestId) => {
+            const at = answerable.get(requestId);
+            return at === undefined || at.hardRule ? undefined : at.conversationId;
+        },
         waitsOnPerson: fates.waitsOnPerson,
         restand: standingSide.restand,
     };

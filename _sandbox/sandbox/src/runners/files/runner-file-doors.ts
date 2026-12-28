@@ -1,4 +1,7 @@
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
 import { ORPCError } from "@orpc/server";
+import { ignoredOutputsOf, ignoredSkipOf } from "../../git/changes/ignored-outputs.js";
 import { opt } from "../../opt.js";
 import { openRecorded, pageMediaKeyPath, pageMediaRoots, verifiedPageMedia } from "../../workspace/files/stored/stored-page-media.js";
 import {
@@ -20,11 +23,18 @@ import { readStoredPage } from "../../workspace/files/stored/stored-pages.js";
    audio a page streams. Each is resolved inside the one folder it may come from, links included, so a path that climbs
    out names nothing; anything not served answers NOT_FOUND, which an older parent never asks for. */
 
+export interface OutputRepo {
+    readonly repo: string;
+    readonly checkout: string;
+    readonly main: string;
+}
+
 export interface FileDoorDeps {
     readonly workspaceRoot: string;
     readonly historyRoot: string;
     // A conversation's checkout on this runner (its agent worktree).
     readonly checkoutOf: (conversationId: string) => string;
+    readonly reposOf: (conversationId: string) => readonly OutputRepo[];
 }
 
 // A conversation id as it names a folder: nothing that could climb out of the worktrees root.
@@ -44,6 +54,7 @@ export interface ReadArtifactInput {
     readonly path: string;
     readonly have?: string | undefined;
     readonly conversationId?: string | undefined;
+    readonly repo?: string | undefined;
     readonly offset?: number | undefined;
     readonly length?: number | undefined;
 }
@@ -53,7 +64,8 @@ const fileOf = async (deps: FileDoorDeps, input: ReadArtifactInput): Promise<str
     if (input.conversationId === undefined) {
         return artifactFile(deps.workspaceRoot, input.path);
     }
-    return CONVERSATION_ID.test(input.conversationId) ? checkoutFile(deps.checkoutOf(input.conversationId), input.path) : undefined;
+    const path = input.repo === undefined || input.repo === "root" ? input.path : join(input.repo, input.path);
+    return CONVERSATION_ID.test(input.conversationId) ? checkoutFile(deps.checkoutOf(input.conversationId), path) : undefined;
 };
 
 const tooLarge = (path: string, cap: number): ORPCError<"PAYLOAD_TOO_LARGE", unknown> =>
@@ -71,13 +83,15 @@ const wholeOf = async (file: string, input: ReadArtifactInput): Promise<{ bytesB
     return sha256Of(read.bytes) === input.have ? {} : { bytesBase64: read.bytes.toString("base64") };
 };
 
-export const readArtifactDoor = async (deps: FileDoorDeps, input: ReadArtifactInput): Promise<{ bytesBase64?: string; size?: number; sha256?: string }> => {
+export const readArtifactDoor = async (deps: FileDoorDeps, input: ReadArtifactInput): Promise<{ bytesBase64?: string; size?: number; sha256?: string; mode?: number }> => {
     const file = await fileOf(deps, input);
     if (file === undefined) {
         throw notFound(`this runner holds no artifact at ${input.path}`);
     }
+    const info = await lstat(file).catch(() => undefined);
+    const mode = info === undefined ? undefined : info.mode & 0o777;
     if (input.offset === undefined && input.length === undefined) {
-        return wholeOf(file, input);
+        return { ...(await wholeOf(file, input)), ...opt("mode", mode) };
     }
     const read = await readRange(file, input.offset ?? 0, input.length ?? ARTIFACT_CHUNK_BYTES);
     if (read.kind === "none") {
@@ -90,14 +104,34 @@ export const readArtifactDoor = async (deps: FileDoorDeps, input: ReadArtifactIn
     // in more than one carries its digest, for the parent to check what it assembled (a file changing between pieces).
     const digest = input.have !== undefined || ((input.offset ?? 0) === 0 && read.bytes.length < read.size) ? await fileDigest(file) : undefined;
     if (input.have !== undefined && digest === input.have) {
-        return { size: read.size };
+        return { size: read.size, ...opt("mode", mode) };
     }
-    return { bytesBase64: read.bytes.toString("base64"), size: read.size, ...opt("sha256", (input.offset ?? 0) === 0 ? digest : undefined) };
+    return { bytesBase64: read.bytes.toString("base64"), size: read.size, ...opt("sha256", (input.offset ?? 0) === 0 ? digest : undefined), ...opt("mode", mode) };
 };
 
 export const listArtifactsDoor = async (deps: FileDoorDeps, input: { readonly withinMs: number }): Promise<{ files: ArtifactEntry[] }> => ({
     files: await artifactsSince(deps.workspaceRoot, Date.now() - input.withinMs),
 });
+
+export interface RunnerOutputEntry extends ArtifactEntry {
+    readonly repo: string;
+}
+
+/** The ignored deliverables a conversation's checkout holds that its main tree does not, per repository. */
+export const listOutputsDoor = async (deps: FileDoorDeps, input: { readonly conversationId: string; readonly withinMs: number }): Promise<{ files: RunnerOutputEntry[] }> => {
+    const since = Date.now() - input.withinMs;
+    const files: RunnerOutputEntry[] = [];
+    for (const repo of deps.reposOf(input.conversationId)) {
+        const outputs = await ignoredOutputsOf(repo.checkout, repo.main, await ignoredSkipOf(repo.repo, deps.workspaceRoot));
+        for (const output of outputs.paths) {
+            const info = await lstat(join(repo.checkout, output.path)).catch(() => undefined);
+            if (info?.isFile() === true && Math.max(info.mtimeMs, info.ctimeMs) >= since) {
+                files.push({ repo: repo.repo, path: output.path, size: info.size, mtimeMs: info.mtimeMs, mode: info.mode & 0o777 });
+            }
+        }
+    }
+    return { files: files.toSorted((a, b) => a.mtimeMs - b.mtimeMs) };
+};
 
 export interface ReadPageMediaInput {
     readonly page: string;

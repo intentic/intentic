@@ -13,6 +13,7 @@ import type { ParentCredentials } from "./runner-credentials.js";
 import { parentEndpoints } from "./sign-ins/parent-endpoints.js";
 import { createModelRelay, type ModelRelay } from "./sign-ins/model-relay.js";
 import { createProgramAccess, type ProgramAccess } from "./sign-ins/program-access.js";
+import { createParentEditorPresence, type ParentEditorPresence, shareParentEditorPresence } from "./parent-editor-presence.js";
 import { RUNNER_PEER, type RunnerAnnounced, type RunnerClient, type RunnerHub, type RunnerStore } from "./runner-peer.js";
 
 // This sandbox's runners: their door and hub, and the parent a runner-mode daemon reports to.
@@ -23,6 +24,8 @@ export interface RunnersSlice {
     // Set only when this daemon is a runner: the parent sandbox as a credential source, read off /history at boot.
     // Genuinely late, so a holder: runner mode enrolls after the boot gate opens (main.ts), long after composing.
     readonly runnerParent: { current?: ParentCredentials };
+    // The parent's last editor-presence report on a runner; never populated from this daemon's own editors.
+    readonly parentPresence: ParentEditorPresence;
     // When this daemon is a runner, where its loops send the model requests its parent's sign-ins are for, and the parent's
     // model endpoints as those loops reach them; nothing on any other daemon (sign-ins/).
     readonly parentModels: ModelRelay;
@@ -45,12 +48,16 @@ const offloadRootOf = (historyRoot: string): string => join(historyRoot, "offloa
 // Builds the runners slice: the same peer door as a device or a browser, with the parent left for runner mode to fill.
 const createRunnersSlice = ({ historyRoot, logger, peerTools }: PeerDoorDeps, { config, authRoot }: Pick<CompositionCore, "config" | "authRoot">): RunnersSlice => {
     const runnerParent: RunnersSlice["runnerParent"] = {};
+    const parentPresence = createParentEditorPresence();
     const signIns = () => runnerParent.current?.signIns;
     const parentModels = createModelRelay({ config, authRoot, parent: signIns });
+    const runnerHub = createPeerHub<RunnerClient, RunnerAnnounced, RunnerFacts, never>(RUNNER_PEER.hub, logger, peerTools);
+    shareParentEditorPresence({ runnerHub });
     return {
         runners: filePeerStore(historyRoot, RUNNER_PEER.store),
-        runnerHub: createPeerHub<RunnerClient, RunnerAnnounced, RunnerFacts, never>(RUNNER_PEER.hub, logger, peerTools),
+        runnerHub,
         runnerParent,
+        parentPresence,
         parentModels,
         parentAccess: createProgramAccess({ config, authRoot, parent: signIns }),
         parentEndpoints: parentEndpoints({ parent: signIns, relay: parentModels, token: config.translator.token }),

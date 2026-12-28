@@ -8,7 +8,7 @@ import { type Pressure, readPressure } from "../system/resources/cgroup.js";
 import { readHistorySpace } from "../system/resources/storage/checkout-admission.js";
 import { diskLedger } from "../system/resources/storage/disk-room/disk-ledger.js";
 import { type DiskFacts, diskFactsOf, readDiskRoom } from "../system/resources/storage/disk-room/disk-room.js";
-import { nixProfilePackages } from "../environment/nix/nix-profile.js";
+import { type NixProfileProvenance, nixProfileProvenance } from "../environment/nix/nix-profile.js";
 import { runCheck } from "../workload/run-check.js";
 import { opt } from "../opt.js";
 import type { BudgetSnapshot, ResourceBudget } from "../workload/resource-budget.js";
@@ -34,8 +34,8 @@ export interface MachineFactsSources {
     readonly os?: () => OsReading;
     readonly disk?: (path: string) => Promise<DiskFacts | undefined>;
     readonly gpus?: () => Promise<GpuFacts>;
-    // The attributes this machine's Nix profile carries, undefined for no profile (nix-profile.ts nixProfilePackages).
-    readonly nix?: () => Promise<readonly string[] | undefined>;
+    // The attributes and declaration digest this machine's Nix profile carries, undefined for no profile (nix-profile.ts nixProfileProvenance).
+    readonly nix?: () => Promise<NixProfileProvenance | undefined>;
 }
 
 type GpuFacts = NonNullable<RunnerFacts["gpus"]>;
@@ -197,10 +197,13 @@ const measured = async (
         // a kernel without PSI reports no pressure, which the schema already reads as absent.
         (sources.pressure ?? readPressure)().catch(() => undefined),
         (sources.gpus ?? cachedGpus)(),
-        // One small file off the profile's current generation. A profile that cannot be read says nothing of it, which
+        // One small read off the profile's current generation. A profile that cannot be read says nothing of it, which
         // the schema reads as unknown: never as "none", which keeps work away (environment/nix/nix-runner-gap.ts).
         // unreadable is unknown, said by omission.
-        (sources.nix ?? nixProfilePackages)().then((packages) => [...(packages ?? [])], () => undefined),
+        (sources.nix ?? nixProfileProvenance)().then(
+            (profile) => ({ nixPackages: [...(profile?.packages ?? [])], nixDeclarationHash: profile?.declarationHash ?? "" }),
+            () => undefined,
+        ),
     ]);
     const cores = Math.max(1, os.cores);
     const facts: RunnerFacts = {
@@ -213,7 +216,8 @@ const measured = async (
         ...budgetFigures(snapshot),
         ...opt("cpuPressure", pressure?.cpu?.some),
         gpus,
-        ...opt("nixPackages", nix),
+        ...opt("nixPackages", nix?.nixPackages),
+        ...opt("nixDeclarationHash", nix?.nixDeclarationHash),
     };
     return { facts, snapshot };
 };

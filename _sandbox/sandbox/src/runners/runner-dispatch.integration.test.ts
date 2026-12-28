@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -17,6 +17,7 @@ import { progressOf } from "../agent/subagents/waiting/wait-progress.js";
 import { noteRunnerLink, ROSTER } from "../conversations/actor/subagent-roster.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
 import type { ConversationWorktree } from "../conversations/worktrees/worktrees.js";
+import type { RoutedTurn } from "../seams/turn-starter.js";
 import { opt } from "../opt.js";
 import { type OrpcLink, orpcLink } from "../peers/orpc-link.testing.js";
 import { createPeerHub } from "../peers/peer-hub.js";
@@ -80,7 +81,8 @@ interface RunnerOptions {
     // Files in the conversation's checkout there, by checkout-relative path.
     readonly checkout?: Readonly<Record<string, string>>;
     // What its artifacts folder lists as the turn's, with the size it reports.
-    readonly artifacts?: readonly { path: string; size: number }[];
+    readonly artifacts?: readonly { path: string; size: number; mode?: number }[];
+    readonly outputs?: readonly { repo: string; path: string; size: number; mode?: number }[];
     // What a file in the artifacts folder holds by the time its later pieces are read (one that changed under the copy).
     readonly changedAfterFirst?: Readonly<Record<string, Buffer>>;
     // What a push does on the runner's side (delivering a ref, or hanging), before it answers.
@@ -157,19 +159,24 @@ const runnerAt = async (script: readonly AgentEvent[], options: RunnerOptions = 
         readArtifact: os.readArtifact.handler(({ input }) => {
             calls.push(`readArtifact:${input.path}`);
             const bytes = Buffer.from(found(input.conversationId !== undefined ? options.checkout?.[input.path] : options.pictures?.[input.path]));
+            const listed = input.conversationId === undefined ? options.artifacts?.find((file) => file.path === input.path) : options.outputs?.find((file) => file.repo === input.repo && file.path === input.path);
             if (sha256Of(bytes) === input.have) {
-                return input.offset === undefined ? {} : { size: bytes.length };
+                return input.offset === undefined ? opt("mode", listed?.mode) : { size: bytes.length, ...opt("mode", listed?.mode) };
             }
             if (input.offset === undefined) {
-                return { bytesBase64: bytes.toString("base64") };
+                return { bytesBase64: bytes.toString("base64"), ...opt("mode", listed?.mode) };
             }
             const now = input.offset > 0 ? (options.changedAfterFirst?.[input.path] ?? bytes) : bytes;
             const piece = now.subarray(input.offset, input.offset + (input.length ?? now.length));
-            return { bytesBase64: piece.toString("base64"), size: now.length, ...opt("sha256", input.offset === 0 ? sha256Of(bytes) : undefined) };
+            return { bytesBase64: piece.toString("base64"), size: now.length, ...opt("sha256", input.offset === 0 ? sha256Of(bytes) : undefined), ...opt("mode", listed?.mode) };
         }),
         listArtifacts: os.listArtifacts.handler(() => {
             calls.push("listArtifacts");
-            return { files: found(options.artifacts ?? []).map((file) => ({ ...file, mtimeMs: 0 })) };
+            return { files: found(options.artifacts ?? []).map((file) => ({ ...file, mtimeMs: 0, mode: file.mode ?? 0o644 })) };
+        }),
+        listOutputs: os.listOutputs.handler(() => {
+            calls.push("listOutputs");
+            return { files: (options.outputs ?? []).map((file) => ({ ...file, mtimeMs: 0, mode: file.mode ?? 0o644 })) };
         }),
         readPageMedia: os.readPageMedia.handler(({ input }) => {
             const bytes = found(options.media?.[input.page]?.[input.index]);
@@ -186,7 +193,7 @@ const runnerAt = async (script: readonly AgentEvent[], options: RunnerOptions = 
 
 // The parent's side as production builds it, its hub holding whichever socket the test says the runner dialled; `said`
 // is what the runner's hello claimed.
-const parent = (at: { readonly root?: string; readonly history?: string; readonly said?: RunnerAnnounced } = {}) => {
+const parent = (at: { readonly root?: string; readonly history?: string; readonly checkout?: string; readonly said?: RunnerAnnounced } = {}) => {
     const hub = createPeerHub<RunnerClient, RunnerAnnounced, RunnerFacts, never>(RUNNER_PEER.hub, { warn: () => undefined });
     let hangUp: (() => void) | undefined;
     const dial = (client: RunnerClient | undefined): void => {
@@ -200,7 +207,7 @@ const parent = (at: { readonly root?: string; readonly history?: string; readonl
         runnerHub: hub,
         logger: pino({ level: "silent" }),
         // Git on a path that is not a repository fails, which the dispatch reads as nothing to move.
-        agentWorktrees: { mainDir: () => "/nowhere", worktreeDir: () => "/nowhere" },
+        agentWorktrees: { mainDir: () => "/nowhere", worktreeDir: () => at.checkout ?? "/nowhere" },
         workspace: { root: at.root ?? "/nowhere" },
         config: { historyRoot: at.history ?? "/nowhere" },
     };
@@ -225,6 +232,7 @@ interface Asked {
     readonly agent?: string;
     // A person pressed to send it though memory is short.
     readonly pressed?: true;
+    readonly turn?: Partial<RoutedTurn>;
     // Runs as each frame arrives, the dispatch held until it settles.
     readonly onFrame?: (frame: AgentEvent) => unknown;
 }
@@ -233,7 +241,16 @@ const dispatched = async (services: DispatchServices, asked: Asked = {}): Promis
     const frames: AgentEvent[] = [];
     for await (const event of dispatchRemoteTurn(
         services,
-        { conversationId: "c1", prompt: "do the thing", agent: asked.agent ?? "claude", harness: "native", placement: { kind: "runner", id: "rog" }, ...opt("sessionId", asked.sessionId), ...opt("pressed", asked.pressed) },
+        {
+            conversationId: "c1",
+            prompt: "do the thing",
+            agent: asked.agent ?? "claude",
+            harness: "native",
+            placement: { kind: "runner", id: "rog" },
+            ...opt("sessionId", asked.sessionId),
+            ...opt("pressed", asked.pressed),
+            ...asked.turn,
+        },
         "rog",
         worktree,
         asked.signal,
@@ -263,7 +280,7 @@ test("a link that drops mid-turn is read through: every frame once, the gap said
     expect(noticesOf(frames)).toEqual([expect.stringContaining("was down for")]);
     expect(first?.calls()).toEqual(["heldTurn", "sync:pull", "runTurn"]);
     // Pushed as `done` arrived, and again by the backstop.
-    expect(second?.calls()).toEqual(["heldTurn", "attachTurn:1", "sync:push", "listArtifacts", "sync:push"]);
+    expect(second?.calls()).toEqual(["heldTurn", "attachTurn:1", "sync:push", "listArtifacts", "listOutputs", "sync:push"]);
 });
 
 // A first pull, or one after days away, is minutes of a turn that has said nothing; and the runner lets go of every
@@ -318,6 +335,90 @@ test("a press to send though memory is short goes with the turn, and is that tur
     await dispatched(services, { pressed: true });
     await dispatched(services);
     expect(runner?.received().map((sent) => turnOf(sent).turn?.pressed)).toEqual([true, undefined]);
+});
+
+test("the turn's behavioral contract survives dispatch and reconstruction", async () => {
+    const { services, through } = parent();
+    const [runner] = await through([[done]]);
+    await dispatched(services, {
+        turn: {
+            actsAs: "maintainer",
+            accountPicked: true,
+            startIn: "intentic",
+            checkoutPaths: ["intentic"],
+            runAs: "automation",
+            extension: { id: "acme.automation", job: "nightly-audit" },
+            runRole: "loop-iteration",
+            origin: { automationId: "a1", provider: "webhook" },
+            unattended: true,
+            safeguardFallback: true,
+            outsideWake: "outside:1",
+            permissionMode: "plan",
+            allowedTools: ["Read"],
+            editorContext: { file: "intentic/README.md", startLine: 3, endLine: 4, selection: "hello" },
+            sessionId: "session-1",
+            resumeAt: "entry-1",
+            resume: "flagged",
+            memoryReruns: 1,
+            unseenRuns: ["run-1"],
+            postures: { limit: "wait", stopped: "retry" },
+            due: { at: 10, latestAt: 20 },
+            errand: "land-conflict",
+            speaker: { kind: "sandbox", source: "automation" },
+            actor: "automation",
+            mentions: ["intentic/README.md"],
+        },
+    });
+    const sent = runner?.received()[0];
+    expect(sent).toMatchObject({
+        actsAs: "maintainer",
+        accountPicked: true,
+        startIn: "intentic",
+        checkoutPaths: ["intentic"],
+        runAs: "automation",
+        extension: { id: "acme.automation", job: "nightly-audit" },
+        runRole: "loop-iteration",
+        origin: { automationId: "a1", provider: "webhook" },
+        unattended: true,
+        safeguardFallback: true,
+        outsideWake: "outside:1",
+        permissionMode: "plan",
+        allowedTools: ["Read"],
+        editorContext: { file: "intentic/README.md", startLine: 3, endLine: 4, selection: "hello" },
+        sessionId: "session-1",
+        resumeAt: "entry-1",
+        resume: "flagged",
+        memoryReruns: 1,
+        unseenRuns: ["run-1"],
+        postures: { limit: "wait", stopped: "retry" },
+        due: { at: 10, latestAt: 20 },
+        errand: "land-conflict",
+        speaker: { kind: "sandbox", source: "automation" },
+        actor: "automation",
+        mentions: ["intentic/README.md"],
+    });
+    expect(turnOf(sent!).turn).toMatchObject({
+        agent: "claude",
+        harness: "native",
+        isolated: true,
+        autoLand: false,
+        permissionMode: "plan",
+        allowedTools: ["Read"],
+        outsideWake: "outside:1",
+        resumeAt: "entry-1",
+        resume: "flagged",
+        editorContext: { file: "intentic/README.md", startLine: 3, endLine: 4, selection: "hello" },
+    });
+});
+
+test("a runner that would drop a turn's policy is refused before anything runs", async () => {
+    const { services, through } = parent({ said: { version: "1.483.0", image: "dev", capabilities: ["sync-keeps-work"] } });
+    const [runner] = await through([[delta("never"), done]]);
+    const frames = await dispatched(services, { turn: { permissionMode: "plan" } });
+    expect(runner?.calls()).not.toContain("runTurn");
+    expect(errors(frames)[0]).toStartWith(RUNNER_PREP_FAILED);
+    expect(errors(frames)[0]).toContain("role, permissions or resume context");
+    expect(work(frames)).toEqual([]);
 });
 
 test("work a pull reports is said in the conversation before the turn runs", async () => {
@@ -580,10 +681,12 @@ test("a turn the runner still holds from before is collected ahead of the new on
         "attachTurn:2",
         "sync:push",
         "listArtifacts",
+        "listOutputs",
         "sync:pull",
         "runTurn",
         "sync:push",
         "listArtifacts",
+        "listOutputs",
         "sync:push",
     ]);
 });
@@ -719,6 +822,30 @@ test("a file that changes between its pieces is not filed, whether its size move
     await dispatched(services);
     // No part left behind either.
     expect(await readdir(join(root, ARTIFACTS_DIR, "renders"))).toEqual([]);
+});
+
+test("an ignored output and a renamed artifact come home with their mode and the links they actually filed", async () => {
+    const [root, checkout] = [await tempDir(), await tempDir()];
+    const artifact = `${ARTIFACTS_DIR}report.pdf`;
+    await mkdir(join(root, ARTIFACTS_DIR), { recursive: true });
+    await writeFile(join(root, artifact), "old");
+    const { services, through } = parent({ root, checkout });
+    await through([
+        [delta(`Read ${artifact} and dist/report.pdf`), done],
+        {
+            artifacts: [{ path: artifact, size: 3, mode: 0o755 }],
+            pictures: { [artifact]: "new" },
+            outputs: [{ repo: "root", path: "dist/report.pdf", size: 3, mode: 0o755 }],
+            checkout: { "dist/report.pdf": "new" },
+        },
+    ]);
+    const frames = await dispatched(services);
+    expect(work(frames)).toEqual([`Read ${ARTIFACTS_DIR}report-2.pdf and dist/report.pdf`]);
+    expect(await readFile(join(root, artifact), "utf8")).toBe("old");
+    expect(await readFile(join(root, `${ARTIFACTS_DIR}report-2.pdf`), "utf8")).toBe("new");
+    expect((await stat(join(root, `${ARTIFACTS_DIR}report-2.pdf`))).mode & 0o777).toBe(0o755);
+    expect(await readFile(join(checkout, "dist/report.pdf"), "utf8")).toBe("new");
+    expect((await stat(join(checkout, "dist/report.pdf"))).mode & 0o777).toBe(0o755);
 });
 
 // Review, 2026-11-23: the per-turn cap summed the sizes the runner listed, so a runner listing 0 bytes was never capped.

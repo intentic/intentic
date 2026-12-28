@@ -1261,7 +1261,10 @@ const spawnLinked = async (services: Services, parent: ChildParent, { after: nam
     if (avoided !== undefined && "refused" in avoided) {
         return { ok: false, message: avoided.refused };
     }
-    const asked = await withChildEffort(services, wearingParent(services.conversations, parent, { ...ask, ...opt("avoidAccounts", avoided?.keys) }));
+    const asked = await withChildEffort(
+        services,
+        wearingParent(services.conversations, parent, { ...ask, ...opt("avoidAccounts", avoided?.keys) }, services.agents.entry(parent.conversationId)?.profile),
+    );
     const after = named === undefined || named.length === 0 ? undefined : [...new Set(named)];
     const unwaitable = afterRefusal(services.conversations, parent.conversationId, after);
     if (unwaitable !== undefined) {

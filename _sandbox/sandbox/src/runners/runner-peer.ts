@@ -20,7 +20,7 @@ import { createPeerRoutes } from "../peers/peer-routes.js";
 import type { PeerStore } from "../peers/peer-store.js";
 import { parseDefinitionToml, settingsDefinition, settingsDrift } from "../definition/definition.js";
 import { refreshRunnerFacts } from "./fleet-facts.js";
-import { nixDriftLine, parentNixPackages } from "../environment/nix/nix-runner-gap.js";
+import { nixDriftLine, type ParentNix, parentNixPackages } from "../environment/nix/nix-runner-gap.js";
 import { runnerEnrollmentsDocument, runnerPairConsumedDocument } from "../peers/enrollment.js";
 import { pushRunnerPresentation } from "./naming/runner-label.js";
 import { followRunnerFeed } from "./live/runner-feed.js";
@@ -97,7 +97,7 @@ const announcedBuild = (announced: RunnerAnnounced | undefined): SandboxBuild | 
 const runnerDriftLines = (
     parentBuild: SandboxBuild,
     parent: Awaited<ReturnType<typeof settingsDefinition>>,
-    parentNix: readonly string[] | undefined,
+    parentNix: ParentNix,
     announced: RunnerAnnounced | undefined,
     facts: RunnerFacts | undefined,
 ): NeedsAction[] | undefined => {

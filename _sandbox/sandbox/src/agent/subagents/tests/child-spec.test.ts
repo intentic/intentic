@@ -1,6 +1,7 @@
 import { OPENCODE_GEMINI_PROVIDER } from "@intentic/sandbox-contract/models/provider-specs";
 import type { ChildSpawnSpec } from "../children.js";
-import { canonicalSpawn, drivenTurn, failedOnCapacity, movesOn, onOwnLane, parentLaneOf, sameModel } from "../child-spec.js";
+import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
+import { canonicalSpawn, drivenTurn, failedOnCapacity, movesOn, onOwnLane, parentLaneOf, sameModel, wearingParent } from "../child-spec.js";
 
 /* A lead told to "name your own" provider guessed `anthropic` for this sandbox's `claude`, and all four of its children
    were refused (2026-12-01): a spawn takes what it leaves out from the turn that spawns it, and since 2026-12-08 thinks as
@@ -67,4 +68,12 @@ test.each([
 ])("a turn failed on %s waits on capacity: %p", (code, capacity) => {
     expect(failedOnCapacity({ ...drivenTurn(false), failure: "it failed", code, errored: true })).toBe(capacity);
     expect(failedOnCapacity({ ...drivenTurn(false), failure: "it failed", code, errored: false })).toBe(false);
+});
+
+// A remote parent's full turn standing lives on its runner; the parent-side registry profile still names what children wear.
+test("a child inherits a remote parent's role and safety fallback from its registry profile", () => {
+    const actors = memoryFleet().conversations;
+    expect(
+        wearingParent(actors, { conversationId: "lead" }, { prompt: "p", provider: "claude", model: "opus" }, { actsAs: "maintainer", safeguardFallback: true }),
+    ).toMatchObject({ actsAs: "maintainer", safeguardFallback: true });
 });

@@ -13,6 +13,7 @@ import type { BorrowedClaude } from "../agent/providers/claude/claude-relay.js";
 import { opt } from "../opt.js";
 import type { MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
 import type { Said, Unsaid } from "../seams/turn-starter.js";
+import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { RunnerIdentity } from "./runner-identity.js";
 import type { ParentSubagentCall } from "./fleet/parent-subagents.js";
 import type { ParentFilesCall } from "./files/parent-files.js";
@@ -34,6 +35,8 @@ export interface ParentCredentials {
     readonly claude?: BorrowedClaude;
     // Every other sign-in of the parent's, which this daemon's stores and loops read in place of its own (runners/sign-ins/).
     readonly signIns?: ParentSignIns;
+    // Settles a need-backed card where its need lives. No caller crosses this direction: a runner cannot name a person.
+    readonly replyNeed?: (reply: AgentReply) => Promise<"settled" | "missing" | { readonly refused: string } | undefined>;
     // Hands a wake for one of the parent's conversations to the parent (runners/ownership/wake.ts); undefined keeps it here.
     readonly wake?: (said: Said) => Promise<MessageReceipt | Unsaid | undefined>;
     // Asks the parent's fleet a read, or has it do a write, one of its conversations' turns made here (runners/fleet/parent-fleet.ts).

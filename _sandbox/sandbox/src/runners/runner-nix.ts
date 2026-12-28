@@ -1,6 +1,6 @@
 import type { RunnerNixOutcome } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { Services } from "../composition.js";
-import { readNixDeclaration } from "../environment/nix/nix-declaration.js";
+import { nixDeclarationHash, readNixDeclaration } from "../environment/nix/nix-declaration.js";
 import { nixProfileBytes } from "../environment/nix/nix-profile.js";
 import { opt } from "../opt.js";
 import { stateRelPath } from "../state-paths.js";
@@ -68,7 +68,8 @@ export const nixDeclarationFollower = (
         if (online.length === 0) {
             return;
         }
-        const now = JSON.stringify(await readNixDeclaration(services.workspace.root));
+        const files = await readNixDeclaration(services.workspace.root);
+        const now = files === undefined ? undefined : nixDeclarationHash(files);
         if (now === seen) {
             return;
         }

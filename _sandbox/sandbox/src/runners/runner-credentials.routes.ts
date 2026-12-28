@@ -16,6 +16,7 @@ import { forwardToTranslator, toRunnerCredential } from "../sandboxes/credential
 import { opt } from "../opt.js";
 import { lentToRunner } from "./ownership/account-holds.js";
 import { createRunnerWakeRoute } from "./ownership/wake.routes.js";
+import { createRunnerNeedReplyRoute } from "./ownership/need-replies.routes.js";
 
 // A runner's turns spend this sandbox's model providers through three bearer-authenticated routes:
 // POST /system/runners/credentials: resolves one turn's credential, stripped to what may travel.
@@ -103,4 +104,5 @@ export const runnerCredentialRawRoutes = defineRawRoutes((services: Services) =>
     "POST /system/runners/credentials/refresh": createRunnerCredentialRefreshRoute(services),
     "ALL /system/runners/translator/*": createRunnerTranslatorProxyRoute(services),
     "POST /system/runners/wake": createRunnerWakeRoute(services),
+    "POST /system/runners/replies/need": createRunnerNeedReplyRoute(services),
 }));

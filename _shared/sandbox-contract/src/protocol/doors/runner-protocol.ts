@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { NeedsActionSchema } from "../../policy/needs-action.js";
 import { AgentJobsSchema, AgentWatchesSchema } from "../../schemas/agent-background.js";
+import { FreshOfSchema } from "../../schemas/conversation-links.js";
+import { ModelRoleSchema, RunRoleSchema } from "../../models/model-roles.js";
+import { OpeningExtensionSchema } from "../../schemas/opening-extension.js";
+import { StartFreshSchema } from "../../schemas/providers/handoff.js";
+import { LimitPolicySchema, RetryPolicySchema } from "../../schemas/turn-break.js";
+import { RepoBranchSchema } from "../../schemas/shared.js";
+import { TurnErrandSchema, TurnSpeakerSchema } from "../../schemas/speaker.js";
 import type { PeerLink } from "../peer-dial.js";
 
 // The runner link's edges: the /system/runners/connect handshake, boot env, and turn placement (procedures live in
@@ -65,7 +72,7 @@ export type RunnerHello = z.infer<typeof RunnerHelloSchema>;
      is asked for turn by turn, so a parent sends it no other.
    - `lent-program-sign-ins`: so do the ones a vendor's program keeps in its home at the parent and can be handed one access
      token at a time (agent-catalog.ts signInKeptBy `lending-program`: Grok Build). */
-export const RUNNER_CAPABILITIES = ["sync-keeps-work", "pinned-turns", "held-commands", "lent-sign-ins", "lent-program-sign-ins"] as const;
+export const RUNNER_CAPABILITIES = ["sync-keeps-work", "pinned-turns", "held-commands", "lent-sign-ins", "lent-program-sign-ins", "turn-policy"] as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
 // What a parent needs of a runner before it places a turn there.
 export const RUNNER_REQUIRED_CAPABILITIES: readonly RunnerCapability[] = ["sync-keeps-work"];
@@ -345,6 +352,10 @@ export const RunnerFactsSchema = z.object({
     // generation carries them); empty where it has none. Absent from a runner that predates the question, whose profile is
     // then unknown. Its parent places no work there automatically while it lacks one of its own (sandbox src/environment/nix/nix-runner-gap.ts).
     nixPackages: z.array(z.string()).optional(),
+    // (2026-12-28) SHA-256 digest of the Nix declaration files (excluding flake.lock and keep-in-image.json) the profile's
+    // current generation was built from; empty where it has no profile or no declaration provenance. Absent from a runner
+    // that predates the question or could not read its profile, whose provenance is then unknown.
+    nixDeclarationHash: z.string().optional(),
 });
 export type RunnerFacts = z.infer<typeof RunnerFactsSchema>;
 
@@ -471,6 +482,66 @@ export const RunnerSyncLineSchema = z.union([
 ]);
 export type RunnerSyncLine = z.infer<typeof RunnerSyncLineSchema>;
 
+export const REFERENCE_SHELF_CHUNK_BYTES = 8 * 1024 * 1024;
+export const REFERENCE_SHELF_FILE_MAX_BYTES = 512 * 1024 * 1024;
+export const REFERENCE_SHELF_TOTAL_MAX_BYTES = 4 * 1024 * 1024 * 1024;
+export const REFERENCE_SHELF_MAX_ENTRIES = 100_000;
+const ReferenceShelfPathSchema = z
+    .string()
+    .min(1)
+    .max(4096)
+    .regex(/^(?!.*(?:^|\/)\.\.?(?:\/|$))(?!.*\0)[^/]+(?:\/[^/]+)*$/);
+const ReferenceShelfFileSchema = z.object({
+    kind: z.literal("file"),
+    path: ReferenceShelfPathSchema,
+    size: z.number().int().nonnegative().max(REFERENCE_SHELF_FILE_MAX_BYTES),
+    mode: z.number().int().nonnegative(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+const ReferenceShelfLinkSchema = z.object({
+    kind: z.literal("symlink"),
+    path: ReferenceShelfPathSchema,
+    target: z.string().min(1).max(4096),
+});
+export const ReferenceShelfEntrySchema = z.discriminatedUnion("kind", [ReferenceShelfFileSchema, ReferenceShelfLinkSchema]);
+export type ReferenceShelfEntry = z.infer<typeof ReferenceShelfEntrySchema>;
+export const ReferenceShelfListSchema = z.object({
+    entries: z.array(ReferenceShelfEntrySchema).max(REFERENCE_SHELF_MAX_ENTRIES),
+    skipped: z.array(ReferenceShelfPathSchema).max(REFERENCE_SHELF_MAX_ENTRIES),
+});
+export type ReferenceShelfList = z.infer<typeof ReferenceShelfListSchema>;
+export const ReferenceShelfReadSchema = z.object({
+    path: ReferenceShelfPathSchema,
+    offset: z.number().int().nonnegative().max(REFERENCE_SHELF_FILE_MAX_BYTES),
+    length: z.number().int().positive().max(REFERENCE_SHELF_CHUNK_BYTES),
+});
+export const ReferenceShelfPieceSchema = z.object({
+    bytesBase64: z.string().max(Math.ceil(REFERENCE_SHELF_CHUNK_BYTES / 3) * 4 + 4),
+    size: z.number().int().nonnegative().max(REFERENCE_SHELF_FILE_MAX_BYTES),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+});
+const ReferenceShelfExpectedSchema = ReferenceShelfEntrySchema.nullable();
+export const ReferenceShelfWriteSchema = z.object({
+    transferId: z.string().min(1).max(64),
+    path: ReferenceShelfPathSchema,
+    offset: z.number().int().nonnegative().max(REFERENCE_SHELF_FILE_MAX_BYTES),
+    bytesBase64: z.string().max(Math.ceil(REFERENCE_SHELF_CHUNK_BYTES / 3) * 4 + 4),
+    end: z
+        .object({
+            size: z.number().int().nonnegative().max(REFERENCE_SHELF_FILE_MAX_BYTES),
+            mode: z.number().int().nonnegative(),
+            sha256: z.string().regex(/^[0-9a-f]{64}$/),
+            expected: ReferenceShelfExpectedSchema,
+        })
+        .optional(),
+});
+export const ReferenceShelfLinkWriteSchema = z.object({
+    path: ReferenceShelfPathSchema,
+    target: z.string().min(1).max(4096),
+    expected: ReferenceShelfExpectedSchema,
+});
+export const ReferenceShelfRemoveSchema = z.object({ entries: z.array(ReferenceShelfEntrySchema).max(REFERENCE_SHELF_MAX_ENTRIES) });
+
 // One dispatched turn, not AgentTurnSchema: that's the browser's request full of fields the parent resolves first. This
 // is the residue after resolution, plus attachments inline, since the runner has no route to the parent's attachment
 // store.
@@ -478,15 +549,87 @@ export const RunnerTurnSchema = z.object({
     conversationId: z.string().min(1),
     branch: z.string().min(1),
     prompt: z.string(),
-    provider: z.string(),
-    harness: z.string(),
+    provider: z.string().min(1),
+    harness: z.string().min(1),
     model: z.string().optional(),
     effort: z.string().optional(),
     thinking: z.boolean().optional(),
     fast: z.boolean().optional(),
-    // Which origin-sandbox account pays; credentials resolve against the parent, naming an account there.
     account: z.string().optional(),
+    accountPicked: z.boolean().optional(),
     sessionId: z.string().optional(),
+    resumeAt: z.string().optional(),
+    resume: z
+        .enum([
+            "auth",
+            "outage",
+            "offline",
+            "restart",
+            "stopped",
+            "memory",
+            "limit",
+            "switched",
+            "trimmed",
+            "summarized",
+            "carried",
+            "refused",
+            "door",
+            "overflow",
+            "inputRefused",
+            "flagged",
+            "continued",
+            "answered",
+        ])
+        .optional(),
+    memoryReruns: z.number().int().nonnegative().optional(),
+    unseenRuns: z.array(z.string()).readonly().optional(),
+    errand: TurnErrandSchema.optional(),
+    speaker: TurnSpeakerSchema.optional(),
+    actor: z.string().optional(),
+    owner: z.object({ email: z.string(), name: z.string().optional() }).optional(),
+    actsAs: z.string().optional(),
+    runAs: z.string().optional(),
+    extension: OpeningExtensionSchema.optional(),
+    runRole: RunRoleSchema.optional(),
+    job: ModelRoleSchema.optional(),
+    startIn: z.string().optional(),
+    checkoutPaths: z.array(z.string()).readonly().optional(),
+    origin: z
+        .object({
+            automationId: z.string(),
+            provider: z.string(),
+            channelId: z.string().optional(),
+            threadId: z.string().optional(),
+            author: z.string().optional(),
+        })
+        .optional(),
+    freshOf: FreshOfSchema.optional(),
+    fromBranch: RepoBranchSchema.optional(),
+    forkOf: z.object({ conversationId: z.string(), keep: z.number().int().nonnegative(), files: z.enum(["then", "now"]) }).optional(),
+    startFresh: StartFreshSchema.optional(),
+    unattended: z.boolean().optional(),
+    safeguardFallback: z.boolean().optional(),
+    outsideWake: z.string().min(1).optional(),
+    permissionMode: z.enum(["default", "plan", "bypassPermissions"]).optional(),
+    allowedTools: z.array(z.string().min(1)).optional(),
+    editorContext: z
+        .object({
+            file: z.string().min(1),
+            startLine: z.number().int().min(1).optional(),
+            endLine: z.number().int().min(1).optional(),
+            selection: z.string().max(20_000).optional(),
+        })
+        .optional(),
+    postures: z
+        .object({
+            limit: LimitPolicySchema.optional(),
+            stopped: RetryPolicySchema.optional(),
+            autoLand: z.boolean().optional(),
+            avoidAccounts: z.array(z.string()).readonly().optional(),
+        })
+        .optional(),
+    due: z.object({ at: z.number(), latestAt: z.number() }).optional(),
+    mentions: z.array(z.string().min(1)).optional(),
     // Base64 since frames are JSON and attachment count is capped; `path` is the workspace-relative path the prompt
     // already names.
     attachments: z.array(z.object({ path: z.string().min(1), bytesBase64: z.string() })).optional(),

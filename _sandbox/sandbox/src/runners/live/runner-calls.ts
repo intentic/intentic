@@ -10,8 +10,13 @@ export interface RunnerRoster {
     readonly list: () => Promise<readonly { readonly id: string }[]>;
 }
 
+// A runner's socket for a person's stop: only the procedures stopOnRunner calls, not the whole turn contract.
 // A runner's socket, as far as a live view reads it: its client, and the sentence for one that is away.
 export type RunnerSockets = Pick<RunnerHub, "client" | "offline">;
+export type RunnerStopSockets = {
+    readonly client: (id: string) => Pick<RunnerClient, "stopJob" | "stopWatching"> | undefined;
+    readonly offline: (id: string) => string;
+};
 
 // How long a list waits on any one runner before leaving it out.
 const RUNNER_LIST_MS = 4000;

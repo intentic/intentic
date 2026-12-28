@@ -11,6 +11,12 @@ import {
     RunnerDefinitionAppliedSchema,
     RunnerFactsSchema,
     RunnerHeldTurnSchema,
+    ReferenceShelfLinkWriteSchema,
+    ReferenceShelfListSchema,
+    ReferenceShelfPieceSchema,
+    ReferenceShelfReadSchema,
+    ReferenceShelfRemoveSchema,
+    ReferenceShelfWriteSchema,
     RunnerNixOutcomeSchema,
     RunnerFeedFrameSchema,
     RunnerPresentationSchema,
@@ -31,6 +37,7 @@ import {
     BrowserPageParamSchema, BrowsersListSchema, DesktopStateSchema, OpenBrowserInputSchema, OpenBrowserResultSchema } from "../schemas/terminal.js";
 import { PortParamSchema } from "../schemas/ports.js";
 import { TurnErrandSchema } from "../schemas/speaker.js";
+import { RunnerCallerSchema, RunnerEditorPresenceSchema } from "../protocol/doors/runner-approvals.js";
 
 // Files a message names, as bytes: the runner resolves no path of the parent's. `path` is workspace-relative.
 const RunnerFilesSchema = z.array(z.object({ path: z.string().min(1), bytesBase64: z.string() }));
@@ -52,6 +59,13 @@ export const runnerContract = {
     // What the runner holds for a conversation: asked before a new turn, so one that carried on after the parent lost it
     // is collected before its checkout is touched.
     heldTurn: oc.input(RunnerTurnSchema.pick({ conversationId: true })).output(RunnerHeldTurnSchema),
+    // The reference shelf (/work/refs), served in bounded, digest-checked pieces rather than the git mirror, which
+    // deliberately excludes that directory. Move here copies only absent top-level entries; writes preserve prior content.
+    listReferenceShelf: oc.output(ReferenceShelfListSchema),
+    readReferenceShelfFile: oc.input(ReferenceShelfReadSchema).output(ReferenceShelfPieceSchema),
+    writeReferenceShelfFile: oc.input(ReferenceShelfWriteSchema).output(OkSchema),
+    writeReferenceShelfLink: oc.input(ReferenceShelfLinkWriteSchema).output(OkSchema),
+    removeReferenceShelfEntries: oc.input(ReferenceShelfRemoveSchema).output(OkSchema),
     // How many of the held turn's frames the parent has, said every few seconds while it relays them: the count a parent
     // that restarted mid-turn reads on from (`heldTurn().acked`), since its own count died with it.
     ackTurn: oc.input(RunnerAttachSchema).output(OkSchema),
@@ -78,18 +92,24 @@ export const runnerContract = {
                 path: z.string().min(1),
                 have: z.string().optional(),
                 conversationId: z.string().min(1).optional(),
+                repo: z.string().min(1).optional(),
                 offset: z.number().int().nonnegative().optional(),
                 length: z.number().int().positive().optional(),
             }),
         )
-        .output(z.object({ bytesBase64: z.string().optional(), size: z.number().optional(), sha256: z.string().optional() })),
+        .output(z.object({ bytesBase64: z.string().optional(), size: z.number().optional(), sha256: z.string().optional(), mode: z.number().int().optional() })),
     // The files in the runner's artifacts folder modified within the last `withinMs` (a duration, so neither machine's
     // clock is read against the other's), the person's uploads and pages left out: what a turn here left there (a PDF, a
     // video, a trace), swept home by the parent before it relays the turn's `done` and fetched with `readArtifact`. An
     // older runner lacks the procedure (NOT_FOUND), and those files stay on the runner.
     listArtifacts: oc
         .input(z.object({ withinMs: z.number().int().positive() }))
-        .output(z.object({ files: z.array(z.object({ path: z.string().min(1), size: z.number(), mtimeMs: z.number() })) })),
+        .output(z.object({ files: z.array(z.object({ path: z.string().min(1), size: z.number(), mtimeMs: z.number(), mode: z.number().int() })) })),
+    // The ignored deliverables a conversation's checkout holds that its main tree does not, read back with readArtifact
+    // under the same conversation id and repo. Paths are repository-relative; metadata includes the executable mode.
+    listOutputs: oc
+        .input(z.object({ conversationId: z.string().min(1), withinMs: z.number().int().positive() }))
+        .output(z.object({ files: z.array(z.object({ repo: z.string().min(1), path: z.string().min(1), size: z.number(), mtimeMs: z.number(), mode: z.number().int() })) })),
     // One piece of the `index`th video or audio file a stored page here streams (`show_page` media, agent/pages/page-media.ts),
     // served only while the page's manifest verifies under this runner's own key and the file is still the one shown. The
     // parent copies each into its artifacts folder and re-signs the manifest for its copies before filing the page.
@@ -107,8 +127,16 @@ export const runnerContract = {
         .output(z.object({ bytesBase64: z.string(), size: z.number(), sha256: z.string().optional() })),
     // Returns `applied` rather than throwing: a missing id is an ordinary race, same as local NOT_FOUND. `files` carries
     // the bytes of the files an answer attaches (a question's own-words answer), written at their workspace paths before
-    // the answer applies, since the runner resolves no path of the parent's; an older runner ignores it.
-    reply: oc.input(AgentReplySchema.and(z.object({ files: RunnerFilesSchema.optional() }))).output(z.object({ applied: z.boolean() })),
+    // the answer applies, since the runner resolves no path of the parent's; an older runner ignores it. `caller` is the
+    // identity the parent verified, never one the runner asserted back. `standingConversationId` says this exact card
+    // accepted a conversation-wide yes, which the parent then records with its verified caller.
+    reply: oc
+        .input(AgentReplySchema.and(z.object({ files: RunnerFilesSchema.optional(), caller: RunnerCallerSchema.optional() })))
+        .output(z.object({ applied: z.boolean(), standingConversationId: z.string().optional() })),
+    // The parent's editor activity, pushed on connect and as it changes. Away answers on the runner use this snapshot,
+    // never the runner's own editor connections (there normally are none). An older runner lacks the door and is left
+    // with its previous fail-closed behaviour.
+    editorPresence: oc.input(RunnerEditorPresenceSchema).output(OkSchema),
     // Attachments/editor context travel uncomposed: the note must build against the runner's own workspace root. `files`
     // carries the bytes of what attachments and mentions name, written before the steer applies. `voice` (default
     // "person"), `outside` and `errand` say whose words they are when not the person's: an agent's message to a working
@@ -141,6 +169,23 @@ export const runnerContract = {
     declareNix: oc
         .input(z.object({ files: RunnerFilesSchema, profileBytes: z.number().int().nonnegative().optional() }))
         .output(RunnerNixOutcomeSchema),
+    // Measure a trim of a Claude Code session where that session actually lives, for the parent's hand-off offer.
+    estimateTrim: oc
+        .input(z.object({ conversationId: z.string().min(1), sessionId: z.string().min(1), contextTokens: z.number().int().nonnegative().optional() }))
+        .output(z.object({ estimate: z.object({ tokens: z.number(), cleared: z.number(), overhead: z.number() }).optional() })),
+    // Commit the conversation's current worktree state on the runner, for a mid-turn steer bookmark the parent can trust.
+    checkpoint: oc
+        .input(z.object({ conversationId: z.string().min(1) }))
+        .output(
+            z.object({
+                checkpoint: z
+                    .union([
+                        z.object({ kind: z.literal("tree"), snapshot: z.string().min(1) }),
+                        z.object({ kind: z.literal("worktree"), repos: z.array(z.object({ repo: z.string(), base: z.string().min(1) })).min(1) }),
+                    ])
+                    .optional(),
+            }),
+        ),
     // Stop the running turn; the parent's stop button reaching through.
     interrupt: oc.input(RunnerTurnSchema.pick({ conversationId: true })).output(OkSchema),
     // One shell line the parent offloaded (settings `offload`), run against a snapshot of the parent's tree; its output

@@ -32,22 +32,39 @@ const stateNow = async (
     }
 };
 
+const remoteStateNow = async (
+    services: Pick<Services, "runnerHub" | "logger">,
+    conversationId: string,
+    runner: string,
+): Promise<TurnCheckpoint | undefined> => {
+    try {
+        const client = services.runnerHub.client(runner);
+        if (client === undefined) {
+            return undefined;
+        }
+        return (await client.checkpoint({ conversationId })).checkpoint;
+    } catch (error) {
+        services.logger.warn({ err: error, conversationId, runner }, "checkpoints: pinning a steered message on the runner failed");
+        return undefined;
+    }
+};
+
 // Reserves its box synchronously, in the caller's own breath, so the Nth box pairs with the Nth steered row; the capture
 // that fills it runs behind any still running (sessions/steer-captures.ts), and the returned promise is that capture. The box is always
-// taken, even if it stays empty: skipping one would shift every later message's index. A remote conversation fills
-// none: its local mirror is stale, and a wrong state is worse than none.
+// taken, even if it stays empty: skipping one would shift every later message's index. A remote capture is made on the
+// runner, never read from a stale mirror.
 export const checkpointSteeredMessage = (
-    services: Pick<Services, "agents" | "conversations" | "agentWorktrees" | "history" | "logger">,
+    services: Pick<Services, "agents" | "conversations" | "agentWorktrees" | "history" | "runnerHub" | "logger">,
     conversationId: string,
 ): Promise<void> => {
     const slot = services.conversations.send(conversationId, { kind: "steer-reserved" }).reply;
     const entry = services.agents.entry(conversationId);
-    // No box past the cap, nothing to checkpoint against, or the conversation's state is on another machine.
-    if (slot === undefined || entry === undefined || (entry.placement.kind === "worktree" && entry.placement.runner !== undefined)) {
+    if (slot === undefined || entry === undefined) {
         return Promise.resolve();
     }
     return captureBehind(conversationId, async () => {
-        const checkpoint = await stateNow(services, conversationId, entry);
+        const runner = entry.placement.kind === "worktree" ? entry.placement.runner : undefined;
+        const checkpoint = runner === undefined ? await stateNow(services, conversationId, entry) : await remoteStateNow(services, conversationId, runner);
         try {
             if (checkpoint !== undefined) {
                 services.conversations.send(conversationId, { kind: "steer-captured", slot, checkpoint });

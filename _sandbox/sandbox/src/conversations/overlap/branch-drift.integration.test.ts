@@ -23,12 +23,16 @@ import { DRIFT_OPENING } from "./branch-drift-news.js";
 // the conversation's work lands by itself.
 
 // A workspace with one conversation whose finished work (line two of app.ts) waits on its branch.
-const setup = async (overrides: Partial<IsolatedAgent> = {}) => {
+const setup = async (overrides: Partial<IsolatedAgent> = {}, runner?: string) => {
     const { work, worktrees, cwd, conversation } = await landConversation({ "app.ts": lines(), "other.ts": "other\n" });
     await commitFiles(cwd, { "app.ts": lines({ 2: "the agent's" }) });
 
     const store = fleetStoreOver(openConversationsDb(IN_MEMORY));
-    store.agents.save([isolatedAgent(conversation.repos, { id: "c1", ...overrides })]);
+    const placed = isolatedAgent(conversation.repos, { id: "c1", ...overrides });
+    if (runner !== undefined) {
+        placed.placement = { ...placed.placement, runner };
+    }
+    store.agents.save([placed]);
     const { agents } = memoryFleet(store);
     await agents.init();
     const inFlight = createFilesInFlight({ agents, read: (entry) => unlandedPaths(worktrees, entry), logger });
@@ -117,4 +121,11 @@ test("work that lands by itself is asked to resolve, once per drift; a resolve t
     await pass();
     expect(wakes).toHaveLength(1);
     expect(notices).toHaveLength(1);
+});
+
+test("a runner conversation's settled mirror is tried against the moving main line", async () => {
+    const { work, notices, pass } = await setup({}, "omen");
+    await landOnMain(work, "theirs", "c2");
+    expect((await pass())?.repos[0]?.paths).toEqual([{ path: "app.ts", by: ["c2"] }]);
+    expect(notices).toEqual([expect.stringContaining("`c2`")]);
 });

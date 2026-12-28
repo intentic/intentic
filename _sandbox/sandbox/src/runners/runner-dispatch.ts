@@ -1,5 +1,6 @@
-import { opt } from "../opt.js";
+import { opt, present } from "../opt.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { AgentTurn, RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { canonicalHarness, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
@@ -27,7 +28,7 @@ import { collectHeld, payOwedStop, type RelayContext, type RelayEnd, type RelayF
 import { bringPageHome } from "./held-turns/runner-pages.js";
 import { bringPicturesHome } from "./held-turns/runner-pictures.js";
 import { inlineFiles } from "./files/runner-files.js";
-import { sweepArtifactsHome } from "./held-turns/runner-artifacts.js";
+import { sweepArtifactsHome, sweepOutputsHome } from "./held-turns/runner-artifacts.js";
 import { workNotice } from "./held-turns/runner-work-notices.js";
 import { drainEnded, runnerDraining } from "./fleet/runner-drain.js";
 import { carriedNotice, carriedPrompt, carriesOn } from "./held-turns/runner-carry.js";
@@ -111,6 +112,7 @@ const relayContextOf = (services: DispatchServices, runnerId: string, conversati
         logger: services.logger,
         runnerId,
         conversationId,
+        historyRoot: services.config.historyRoot,
         signal,
         hostAnswering: hostAnsweringOf(services, runnerId),
         downAfterMs: services.runnerDownAfterMs,
@@ -169,6 +171,57 @@ export const outdatedRunner = (services: { readonly runnerHub: Pick<RunnerHub, "
  *  one kind a spawned child cut from its parent's checkout is placed on (agent/run/placement/runner-child-note.ts). */
 export const runnerPinsTurns = (services: { readonly runnerHub: Pick<RunnerHub, "state"> }, runnerId: string): boolean =>
     services.runnerHub.state(runnerId).announced?.capabilities?.includes("pinned-turns") === true;
+
+// Fields an older runner silently discarded. Plain turns without them retain the old compatibility path; a turn whose
+// behavior depends on one goes only to a build that reconstructs the whole behavioral envelope.
+const POLICY_FIELDS = [
+    "actsAs",
+    "accountPicked",
+    "startIn",
+    "checkoutPaths",
+    "runAs",
+    "extension",
+    "runRole",
+    "job",
+    "origin",
+    "freshOf",
+    "fromBranch",
+    "forkOf",
+    "startFresh",
+    "unattended",
+    "safeguardFallback",
+    "outsideWake",
+    "permissionMode",
+    "allowedTools",
+    "editorContext",
+    "resumeAt",
+    "resume",
+    "memoryReruns",
+    "unseenRuns",
+    "postures",
+    "due",
+    "errand",
+] as const satisfies readonly (keyof RoutedTurn)[];
+
+const turnNeedsPolicy = (turn: RoutedTurn): boolean =>
+    POLICY_FIELDS.some((field) => turn[field] !== undefined) || (turn.speaker !== undefined && turn.speaker.kind !== "person");
+
+/** Why a runner cannot preserve this turn's behavioral contract. Prefixed like a failed preparation, so a spawned child
+ *  goes on here instead of silently gaining different permissions or losing its role. */
+const unpolicyRunner = (
+    services: { readonly runnerHub: Pick<RunnerHub, "state"> },
+    runnerId: string,
+    turn: RoutedTurn,
+): string | undefined => {
+    if (!turnNeedsPolicy(turn) || services.runnerHub.state(runnerId).announced?.capabilities?.includes("turn-policy") === true) {
+        return undefined;
+    }
+    const version = services.runnerHub.state(runnerId).announced?.version ?? "unknown";
+    return (
+        `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${version}), which would drop this turn's role, permissions or resume context. ` +
+        "Nothing was sent there. Update it (Devices, its Update button), or move this conversation here to go on in this sandbox."
+    );
+};
 
 /** Why a runner's build cannot run this turn on this sandbox's sign-in (sign-ins/reach.ts), asked again once it is there:
  *  one that had not said hello when the turn began was let through. Undefined when it can. Prefixed like a failed
@@ -358,25 +411,38 @@ const runnerTurnOf = async (
     child: (() => Promise<DispatchedChild>) | undefined,
 ): Promise<RunnerTurn> => {
     const [attachments, told] = await Promise.all([inlineAttachments(services, input), child?.()]);
+    const {
+        agent,
+        harness,
+        placement: _placement,
+        autoLand: _autoLand,
+        attachments: _attachmentPaths,
+        unseenRuns: _unseenRuns,
+        checkoutPaths: _checkoutPaths,
+        postures: _postures,
+        ...behavior
+    } = input;
     return {
+        ...present(behavior),
+        ...opt("unseenRuns", input.unseenRuns === undefined ? undefined : [...input.unseenRuns]),
+        ...opt("checkoutPaths", input.checkoutPaths === undefined ? undefined : [...input.checkoutPaths]),
+        ...opt(
+            "postures",
+            input.postures === undefined
+                ? undefined
+                : present({ ...input.postures, avoidAccounts: input.postures.avoidAccounts === undefined ? undefined : [...input.postures.avoidAccounts] }),
+        ),
         conversationId: input.conversationId,
-        branch,
         prompt: input.prompt,
-        provider: input.agent,
+        branch,
+        provider: agent,
         // Spelled canonically, so a turn on its provider's default loop reads `native` to the runner. An older build is sent
         // Claude Code turns alone (sign-ins/reach.ts), and those spell `native` or `claude-code`, which every build knows.
-        harness: canonicalHarness(input.agent, input.harness),
-        ...opt("model", input.model),
-        ...opt("effort", input.effort),
-        ...opt("thinking", input.thinking),
-        ...opt("fast", input.fast),
-        ...opt("account", input.account),
-        ...opt("sessionId", input.sessionId),
+        harness: canonicalHarness(agent, harness),
         ...opt("attachments", attachments),
         ...opt("childNote", told?.note),
         ...opt("resultSchema", told?.resultSchema),
         ...opt("worktreeBase", told?.worktreeBase),
-        ...opt("pressed", input.pressed),
         // The runner's running token totals come as `spend` frames, which book a turn its runner's restart cut short
         // (agent/run/settle/runner-spend.ts); a runner older than the field sends none, as before.
         relaySpend: true,
@@ -402,7 +468,7 @@ const noteCards = (runnerId: string, conversationId: string) => (event: AgentEve
 async function* prepareRunner(at: {
     readonly services: DispatchServices;
     readonly runnerId: string;
-    readonly turn: Pick<RoutedAgentTurn, "agent" | "harness">;
+    readonly turn: RoutedTurn;
     readonly client: RunnerClient;
     readonly context: RelayContext;
     readonly relayed: RelayFrame;
@@ -421,13 +487,18 @@ async function* prepareRunner(at: {
         // Its files too, before the live turn's own window starts after it: its pictures came with their cards, but
         // a PDF, a video or an evidence file it left would otherwise never come home.
         yield* await sweepArtifactsHome(home, COLLECTED_SWEEP_MS);
+        yield* await sweepOutputsHome(
+            home,
+            COLLECTED_SWEEP_MS,
+            worktree.repos.map(({ repo }) => ({ repo, checkout: services.agentWorktrees.worktreeDir(sync("pull").conversationId, repo) })),
+        );
     }
     if (earlier.end !== undefined && earlier.end.outcome !== "done") {
         return undefined;
     }
     // Checked here, after what the runner held came home and before the pull that would put this turn's work in its
     // hands: a runner without the guarantees its sync needs is refused, not used (RUNNER_CAPABILITIES).
-    const outdated = outdatedRunner(services, runnerId) ?? unlentRunner(services, runnerId, at.turn) ?? (line === undefined ? undefined : unpinningRunner(services, runnerId));
+    const outdated = outdatedRunner(services, runnerId) ?? unpolicyRunner(services, runnerId, at.turn) ?? unlentRunner(services, runnerId, at.turn) ?? (line === undefined ? undefined : unpinningRunner(services, runnerId));
     if (outdated !== undefined) {
         yield { kind: "error", message: outdated };
         return undefined;
@@ -592,12 +663,25 @@ export async function* dispatchRemoteTurn(
         await bringPageHome(home, event);
         return cards(await bringPicturesHome(home, event));
     };
+    const artifactPlacements = new Map<string, string>();
+    const deferredDeltas: Extract<AgentEvent, { kind: "delta" }>[] = [];
+    const remapped = (event: Extract<AgentEvent, { kind: "delta" }>): AgentEvent => ({
+        ...event,
+        text: [...artifactPlacements]
+            .filter(([from, to]) => from !== to)
+            .sort(([left], [right]) => right.length - left.length)
+            .reduce((text, [from, to]) => text.split(from).join(to), event.text),
+    });
     // The live turn's `done` waits for its branch and for what it left in the runner's artifacts folder: the editor reads
     // Changes, diffs and the checkout's pictures off the mirror the moment the turn ends, and caches what it could not
     // find for the session. The `finally` push stays as the backstop for a turn that never said `done` here.
     const relayedLive: RelayFrame = async (event) => {
         if (event.kind === "landed") {
             finished = event;
+        }
+        if (event.kind === "delta" && event.text.includes(ARTIFACTS_DIR)) {
+            deferredDeltas.push(event);
+            return [];
         }
         if (event.kind !== "done") {
             return relayed(event);
@@ -607,8 +691,17 @@ export async function* dispatchRemoteTurn(
             delivered = works;
         });
         await within(atDone, services.doneDeliveryMs ?? DONE_DELIVERY_MS, undefined);
-        const notices = await sweepArtifactsHome(home, Date.now() - openedAt + SWEEP_SLACK_MS);
-        return [...workFrames(delivered, runnerId), ...notices, ...(await relayed(event))];
+        const notices = await sweepArtifactsHome(home, Date.now() - openedAt + SWEEP_SLACK_MS, undefined, artifactPlacements);
+        const outputNotices = await sweepOutputsHome(
+            home,
+            Date.now() - openedAt + SWEEP_SLACK_MS,
+            worktree.repos.map(({ repo }) => ({ repo, checkout: services.agentWorktrees.worktreeDir(conversationId, repo) })),
+        );
+        const text: AgentEvent[] = [];
+        for (const delta of deferredDeltas.splice(0)) {
+            text.push(...(await relayed(remapped(delta))));
+        }
+        return [...text, ...workFrames(delivered, runnerId), ...notices, ...outputNotices, ...(await relayed(event))];
     };
 
     // Stop must reach the runner explicitly: closing the stream alone races the provider, still spending unseen. A

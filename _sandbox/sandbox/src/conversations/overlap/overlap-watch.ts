@@ -1,6 +1,7 @@
 import type { Services } from "../../composition.js";
 import type { RefListener } from "../../git/remote/ref-watch.js";
 import { createDriftWatch } from "./branch-drift.js";
+import { resumeDeferredStops } from "../../runners/held-turns/runner-relay.js";
 
 // What keeps files in flight and drift current, wired once at boot by the daemon that owns the container
 // (bootstrap/change-reactions.ts). Readings follow the moments a branch's unlanded work changes: a turn settling (its
@@ -14,7 +15,7 @@ const FIRST_READING_DELAY_MS = 60_000;
 
 export type OverlapWatchDeps = Pick<
     Services,
-    "agents" | "conversations" | "agentWorktrees" | "transcripts" | "activity" | "turns" | "logger" | "sandboxSettings" | "auth" | "members" | "ownerEmail" | "events" | "inFlight"
+    "agents" | "conversations" | "agentWorktrees" | "transcripts" | "activity" | "turns" | "logger" | "sandboxSettings" | "auth" | "members" | "ownerEmail" | "events" | "inFlight" | "runnerHub" | "config"
 >;
 
 /** Starts both; answers the stop. `subscribeRefs` is the ref feed (git/remote/ref-watch.ts subscribeRefChanges). */
@@ -50,6 +51,7 @@ export const startWorkOverlap = (deps: OverlapWatchDeps, subscribeRefs: (listene
             }
         }),
     ];
+    void resumeDeferredStops(deps);
     return {
         stop: () => {
             clearTimeout(first);

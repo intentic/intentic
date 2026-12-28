@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { runnerContract } from "@intentic/sandbox-contract/contracts/runner.contract";
 import type { RunnerFeedFrame } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { AgentJob, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
@@ -16,6 +19,8 @@ import { runnerFeed } from "./runner-live-doors.js";
 import { forwardRunnerPort } from "./runner-ports.js";
 import { tellRunnersRevoked } from "./runner-revoke.js";
 import { stopOnRunner } from "./runner-stops.js";
+import { keptRemoteJobs, quietRemoteHalted } from "./remote-halt.js";
+import { payOwedStop, resetDeferredStopsForTest, resumeDeferredStops, stopRemoteTurn } from "../held-turns/runner-relay.js";
 import { openRunnerView } from "./runner-views.routes.js";
 
 /* A RUNNER CONVERSATION'S LIVE VIEWS at the seams between the parent and its runner (2026-11-23): the feed that brings a
@@ -169,11 +174,82 @@ describe("a stop on a runner conversation's card", () => {
         expect(await stopOnRunner({ runnerHub }, placed("c2", undefined), { kind: "job", jobId: "j1" })).toEqual({ stopped: false });
     });
 
+    test("Stop All stops ordinary remote jobs and every watch, but preserves a deliberately kept server", async () => {
+        const stoppedJobs: string[] = [];
+        let stoppedWatches = 0;
+        const ordinary = job("ordinary");
+        const kept = { ...job("kept"), handed: true };
+        const services = double<Parameters<typeof quietRemoteHalted>[0]>({
+            agents: { entry: () => ({ placement: { kind: "worktree", runner: "r1" } }) },
+            conversations: { state: () => ({ runnerJobs: [ordinary, kept] }) },
+            runnerHub: {
+                client: () => ({
+                    stopJob: async ({ jobId }: { jobId: string }) => {
+                        stoppedJobs.push(jobId);
+                        return { stopped: true };
+                    },
+                    stopWatching: async () => {
+                        stoppedWatches += 1;
+                        return { stopped: true };
+                    },
+                }),
+            },
+            logger: { info: () => undefined, warn: () => undefined },
+        });
+        expect(keptRemoteJobs(services, "c1")).toBe(1);
+        expect(await quietRemoteHalted(services, "c1", "person")).toMatchObject({ jobs: 1, watches: 1 });
+        expect(stoppedJobs).toEqual(["ordinary"]);
+        expect(stoppedWatches).toBe(1);
+    });
+
     test("stops nothing and says why when its runner is away, or older than the door, never throwing", async () => {
         const away = await stopOnRunner({ runnerHub: hubOf({}) }, placed("c1", "r1"), { kind: "watch", watchId: undefined });
         expect(away).toMatchObject({ stopped: false, reason: expect.stringContaining("offline") });
         const old = await stopOnRunner({ runnerHub: hubOf({ r1: { stopJob: notFound } }) }, placed("c1", "r1"), { kind: "job", jobId: "j1" });
         expect(old).toMatchObject({ stopped: false, reason: expect.stringContaining("update the runner") });
+    });
+    test("a deferred stop survives a failed delivery and a parent restart, then clears only after acknowledgment", async () => {
+        resetDeferredStopsForTest();
+        const root = await mkdtemp(join(tmpdir(), "runner-stop-store-"));
+        try {
+            stopRemoteTurn({ hub: { client: () => undefined, reconnected: () => new Promise<RunnerClient>(() => undefined) }, runnerId: "r1", conversationId: "c1", historyRoot: root });
+            const file = join(root, "runner-stops.json");
+            const owed = await waitFor(() => readFile(file, "utf8"));
+            expect(JSON.parse(owed)).toEqual({ c1: "r1" });
+            await payOwedStop(
+                { runnerId: "r1", conversationId: "c1", historyRoot: root },
+                double<RunnerClient>({
+                    interrupt: async () => {
+                        throw new Error("runner is still offline");
+                    },
+                }),
+            );
+            expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ c1: "r1" });
+
+            resetDeferredStopsForTest();
+            const acknowledged: string[] = [];
+            await resumeDeferredStops({
+                config: { historyRoot: root },
+                runnerHub: {
+                    reconnected: async () =>
+                        double<RunnerClient>({
+                            interrupt: async ({ conversationId }: { conversationId: string }) => {
+                                acknowledged.push(conversationId);
+                                return { ok: true };
+                            },
+                        }),
+                },
+            });
+            const cleared = await waitFor(async () => {
+                const text = await readFile(file, "utf8");
+                return text === "{}" ? text : undefined;
+            });
+            expect(cleared).toBe("{}");
+            expect(acknowledged).toEqual(["c1"]);
+            expect(JSON.parse(await readFile(file, "utf8"))).toEqual({});
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
     });
 });
 

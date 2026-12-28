@@ -1,7 +1,9 @@
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { Caller } from "../auth/auth.js";
 import type { Services } from "../composition.js";
 import { opt } from "../opt.js";
 import { inlineFiles } from "./files/runner-files.js";
+import { callerToRunner } from "./runner-reply-callers.js";
 
 // Which runner raised this card: a remote question, permission or plan approval is minted in the runner's registry, but
 // its reply comes back as just a requestId, nothing the parent's registry recognizes. Watches the frames it already
@@ -49,16 +51,18 @@ export const forgetRemoteRequestsOf = (conversationId: string): void => {
 // Test seam only: the table is process-wide, so a suite that asserts eviction needs a clean slate.
 export const resetRemoteRequests = (): void => raised.clear();
 
-/** What forwarding an answer reads: the runner's client, the conversation to stop on a dismissal, and the workspace and log for attachments. */
-export type ReplyServices = Pick<Services, "runnerHub" | "conversations" | "workspace" | "logger">;
+/** What forwarding an answer reads: the runner's client, the conversation to stop on a dismissal, the parent's grants, and the workspace and log for attachments. */
+export type ReplyServices = Pick<Services, "runnerHub" | "conversations" | "workspace" | "logger" | "grants">;
 
 /**
  * An answer to a card minted on a runner, forwarded there; false when no runner holds the card or it did not apply. The
  * files an own-words answer attaches are uploads here, which the runner's mirror lacks, so they go as bytes. Both doors
  * an answer comes through use it: a person's reply (agent.routes.ts) and a parent's answer to its child (children.ts),
- * since a child placed on a runner parks on a card this sandbox's registry never held.
+ * since a child placed on a runner parks on a card this sandbox's registry never held. A person's verified identity rides
+ * down with it; the runner never sends an identity back. A conversation-wide yes is also kept here, but only when the
+ * runner says this exact card admitted it and names the conversation the parent already associated with the card.
  */
-export const replyOnRunner = async (services: ReplyServices, input: AgentReply): Promise<boolean> => {
+export const replyOnRunner = async (services: ReplyServices, input: AgentReply, caller?: Caller): Promise<boolean> => {
     const remote = remoteRequestOf(input.requestId);
     const client = remote === undefined ? undefined : services.runnerHub.client(remote.runnerId);
     if (remote === undefined || client === undefined) {
@@ -70,15 +74,22 @@ export const replyOnRunner = async (services: ReplyServices, input: AgentReply):
     const attached = input.kind === "question" ? Object.values(input.attachments ?? {}).flat() : [];
     // One resolving outside the workspace stays behind: the answer still names it, as it does here (question-answers.ts).
     const files = attached.length === 0 ? undefined : (await inlineFiles(services.workspace.root, services.logger, { mentions: attached })).files;
-    let applied: boolean;
+    let answer: { readonly applied: boolean; readonly standingConversationId?: string | undefined };
     try {
-        ({ applied } = await client.reply({ ...input, ...opt("files", files) }));
+        answer = await client.reply({ ...input, ...opt("files", files), ...opt("caller", callerToRunner(caller)) });
     } catch (error) {
         services.logger.warn({ err: error, runner: remote.runnerId }, "runner: forwarding an answer failed");
         return false;
     }
-    if (applied) {
+    if (answer.applied) {
+        if (answer.standingConversationId === remote.conversationId) {
+            // Only a non-credential conversation yes crosses back. Attribution comes from this request's verified caller,
+            // not from anything the runner returned.
+            await services.grants.give({ kind: "everything", conversationId: remote.conversationId, what: "", by: caller?.email }).catch((error: Error) => {
+                services.logger.warn({ err: error, runner: remote.runnerId, conversationId: remote.conversationId }, "runner: the parent's standing grant was not kept");
+            });
+        }
         forgetRemoteRequest(input.requestId);
     }
-    return applied;
+    return answer.applied;
 };

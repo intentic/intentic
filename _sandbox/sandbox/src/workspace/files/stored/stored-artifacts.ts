@@ -120,6 +120,7 @@ export interface ArtifactEntry {
     readonly path: string;
     readonly size: number;
     readonly mtimeMs: number;
+    readonly mode: number;
 }
 
 /** The files in the artifacts folder modified at or after `since`, by workspace path, oldest first: what a runner's turn
@@ -137,8 +138,8 @@ export const artifactsSince = async (workspaceRoot: string, since: number): Prom
                 await walk(`${child}/`);
             } else if (entry.isFile()) {
                 const info = await lstat(join(workspaceRoot, ARTIFACTS_DIR, child)).catch(undefinedIfMissing);
-                if (info !== undefined && info.mtimeMs >= since) {
-                    found.push({ path: `${ARTIFACTS_DIR}${child}`, size: info.size, mtimeMs: info.mtimeMs });
+                if (info !== undefined && Math.max(info.mtimeMs, info.ctimeMs) >= since) {
+                    found.push({ path: `${ARTIFACTS_DIR}${child}`, size: info.size, mtimeMs: info.mtimeMs, mode: info.mode & 0o777 });
                 }
             }
         }
@@ -247,11 +248,11 @@ const underFreeName = async (workspaceRoot: string, path: string, digest: string
 // its transcript names, unless this workspace already holds different bytes there (both machines numbered their shots
 // on their own, so `after.png` can be two pictures), in which case the first numbered name that is free or already
 // holds these very bytes. Undefined for a path outside the artifacts folder. A file already here is never rewritten.
-export const keepArtifactCopy = async (workspaceRoot: string, path: string, bytes: Uint8Array): Promise<string | undefined> => {
+export const keepArtifactCopy = async (workspaceRoot: string, path: string, bytes: Uint8Array, mode?: number): Promise<string | undefined> => {
     if (!(await artifactDirMade(workspaceRoot, path))) {
         return undefined;
     }
-    return underFreeName(workspaceRoot, path, sha256Of(bytes), (target) => writeFile(target, bytes, { flag: "wx" }));
+    return underFreeName(workspaceRoot, path, sha256Of(bytes), (target) => writeFile(target, bytes, { flag: "wx", mode }));
 };
 
 /** A frame whose card names each picture it shows by the path `place` answers for it; the frame itself when none moved. */

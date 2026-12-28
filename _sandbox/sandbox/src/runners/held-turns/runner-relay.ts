@@ -1,5 +1,10 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { errorMessage } from "@intentic/base/errors";
+import { serialLock } from "@intentic/base/async";
+import { writeFileAtomic } from "@intentic/base/fs";
+import { mkdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
 import { ORPCError } from "@orpc/client";
 import type { Logger } from "pino";
 import type { RunnerClient, RunnerHub } from "../runner-peer.js";
@@ -48,6 +53,8 @@ export interface RelayContext {
     readonly runnerId: string;
     readonly conversationId: string;
     readonly signal: AbortSignal | undefined;
+    // Where a Stop owed across a disconnect is persisted; absent for offloaded commands, which have their own stop path.
+    readonly historyRoot?: string | undefined;
     // Whether the machine the runner runs on answers its heartbeat now (hosts/host-room.ts hostAnswering); absent, the
     // turn waits out RUNNER_GONE_MS with nothing asked.
     readonly hostAnswering?: (() => Promise<boolean>) | undefined;
@@ -451,29 +458,67 @@ export async function* collectHeld(
 /* STOP, WHEREVER THE RUNNER IS. Pressed while the runner is out of reach, it is owed to it: delivered when the runner
    dials back in, or by the next dispatch on the conversation, whichever comes first. */
 
-const owedStops = new Map<string, string>();
+const owedStops = new Map<string, Map<string, string>>();
+const stopStoreLock = serialLock();
+const StopStoreSchema = z.record(z.string(), z.string());
+export const RUNNER_COMMAND_STOP_PREFIX = "command:";
 
-const payTo = (client: RunnerClient, runnerId: string, conversationId: string): Promise<void> => {
-    owedStops.delete(conversationId);
-    // a stop that fails here is owed again by the caller, or the turn already ended.
-    return client.interrupt({ conversationId }).then(
-        () => undefined,
-        () => undefined,
-    );
+// A test can isolate the process-local cache without sharing another root's persisted records.
+export const resetDeferredStopsForTest = (): void => {
+    owedStops.clear();
 };
 
-const oweStop = (context: Pick<RelayContext, "hub" | "runnerId" | "conversationId">, previous: RunnerClient | undefined): void => {
-    const { hub, runnerId, conversationId } = context;
-    owedStops.set(conversationId, runnerId);
+export const readStopStore = async (historyRoot: string): Promise<Map<string, string>> =>
+    stopStoreLock(async () => {
+        const existing = owedStops.get(historyRoot);
+        if (existing !== undefined) {
+            return existing;
+        }
+        const path = join(historyRoot, "runner-stops.json");
+        const stored = StopStoreSchema.parse(JSON.parse(await readFile(path, "utf8").catch(() => "{}")));
+        const storedMap = new Map<string, string>(Object.entries(stored));
+        owedStops.set(historyRoot, storedMap);
+        return storedMap;
+    });
+
+export const writeStopStore = async (historyRoot: string): Promise<void> =>
+    stopStoreLock(async () => {
+        const stored = owedStops.get(historyRoot) ?? new Map<string, string>();
+        await mkdir(historyRoot, { recursive: true });
+        await writeFileAtomic(join(historyRoot, "runner-stops.json"), JSON.stringify(Object.fromEntries(stored)));
+    });
+
+const payTo = async (client: RunnerClient, runnerId: string, conversationId: string, historyRoot: string | undefined): Promise<void> => {
+    try {
+        await client.interrupt({ conversationId });
+    } catch {
+        // Still owed: the next reconnect or dispatch tries again, never deleted before the runner acknowledged it.
+        return;
+    }
+    owedStops.get(historyRoot ?? "")?.delete(conversationId);
+    if (historyRoot !== undefined) {
+        await writeStopStore(historyRoot).catch(() => undefined);
+    }
+};
+
+const oweStop = (context: Pick<RelayContext, "hub" | "runnerId" | "conversationId" | "historyRoot">, previous: RunnerClient | undefined): void => {
+    const { hub, runnerId, conversationId, historyRoot } = context;
+    const root = historyRoot ?? "";
+    const stored = owedStops.get(root) ?? new Map<string, string>();
+    stored.set(conversationId, runnerId);
+    owedStops.set(root, stored);
+    if (historyRoot !== undefined) {
+        void writeStopStore(historyRoot).catch(() => undefined);
+    }
     void hub.reconnected(runnerId, previous, RUNNER_REATTACH_MS).then((back) => {
-        if (back !== undefined && owedStops.get(conversationId) === runnerId) {
-            void payTo(back, runnerId, conversationId);
+        if (back !== undefined && owedStops.get(root)?.get(conversationId) === runnerId) {
+            void payTo(back, runnerId, conversationId, historyRoot);
         }
     });
 };
 
 // The person's Stop, reaching through to the runner now or as soon as it can be reached.
-export const stopRemoteTurn = (context: Pick<RelayContext, "hub" | "runnerId" | "conversationId">): void => {
+export const stopRemoteTurn = (context: Pick<RelayContext, "hub" | "runnerId" | "conversationId" | "historyRoot">): void => {
     const live = context.hub.client(context.runnerId);
     if (live === undefined) {
         oweStop(context, undefined);
@@ -483,8 +528,39 @@ export const stopRemoteTurn = (context: Pick<RelayContext, "hub" | "runnerId" | 
 };
 
 // A stop still owed to this conversation's turn on this runner, delivered before anything else runs there.
-export const payOwedStop = async (context: Pick<RelayContext, "runnerId" | "conversationId">, client: RunnerClient): Promise<void> => {
-    if (owedStops.get(context.conversationId) === context.runnerId) {
-        await payTo(client, context.runnerId, context.conversationId);
+export const payOwedStop = async (context: Pick<RelayContext, "runnerId" | "conversationId" | "historyRoot">, client: RunnerClient): Promise<void> => {
+    if (context.historyRoot !== undefined) {
+        await readStopStore(context.historyRoot);
     }
+    if (owedStops.get(context.historyRoot ?? "")?.get(context.conversationId) === context.runnerId) {
+        await payTo(client, context.runnerId, context.conversationId, context.historyRoot);
+    }
+};
+
+/** Replays stops owed when this daemon stopped, once each runner dials back in. */
+export const resumeDeferredStops = async (services: { readonly config: { readonly historyRoot: string }; readonly runnerHub: Pick<RunnerHub, "reconnected"> }): Promise<void> => {
+    if (services.config.historyRoot === "") {
+        return;
+    }
+    const root = services.config.historyRoot;
+    const stored = await readStopStore(root);
+    await Promise.all(
+        [...stored].map(async ([conversationId, runnerId]) => {
+            const client = await services.runnerHub.reconnected(runnerId, undefined, RUNNER_REATTACH_MS);
+            if (client === undefined || owedStops.get(root)?.get(conversationId) !== runnerId) {
+                return;
+            }
+            if (conversationId.startsWith(RUNNER_COMMAND_STOP_PREFIX)) {
+                try {
+                    await client.cancelCommand({ runId: conversationId.slice(RUNNER_COMMAND_STOP_PREFIX.length) });
+                } catch {
+                    return;
+                }
+                owedStops.get(root)?.delete(conversationId);
+                await writeStopStore(root).catch(() => undefined);
+                return;
+            }
+            await payTo(client, runnerId, conversationId, root);
+        }),
+    );
 };

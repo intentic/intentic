@@ -1,6 +1,6 @@
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
 import { opt } from "../../opt.js";
-import { olderRunner, type RunnerSockets } from "./runner-calls.js";
+import { olderRunner, type RunnerStopSockets } from "./runner-calls.js";
 
 /* A person's stop on the card of a conversation that runs on a runner (2026-11-23): its background jobs and armed watches
    live in the runner's actors (runner-feed.ts brings them to the card), so the stop is carried there and answered with
@@ -21,7 +21,7 @@ export interface RunnerStopped {
 // Nothing stopped for a conversation that runs here. A runner out of reach, or older than the door, stops nothing and
 // says why, never throws: what this sandbox itself stopped for the same press still stands (card-stops.routes.ts).
 export const stopOnRunner = async (
-    services: { readonly runnerHub: RunnerSockets },
+    services: { readonly runnerHub: RunnerStopSockets },
     entry: Pick<PersistedAgent, "placement" | "id">,
     stop: RunnerStop,
 ): Promise<RunnerStopped> => {

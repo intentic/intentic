@@ -23,6 +23,7 @@ const fixture = async (options: {
     readonly staleAnchor?: boolean;
     readonly credential?: HarnessRequest["credential"];
     readonly shield?: ClaudeWarmDeps["privacyShield"]["baseUrlFor"];
+    readonly parent?: ClaudeWarmDeps["runnerParent"]["current"];
 } = {}) => {
     let policy: AgentDomainPolicy = { agentDomain: "root" };
     const service = createAgentExecutionService(async () => policy);
@@ -58,6 +59,7 @@ const fixture = async (options: {
         // The shield off unless a test says otherwise: the refresh goes to the provider as it is.
         privacyShield: unstubbed<ClaudeWarmDeps["privacyShield"]>("privacyShield", { baseUrlFor: options.shield ?? (async () => undefined), gatewayUrl: async () => RELAY }),
         claudeStore: unstubbed<ClaudeWarmDeps["claudeStore"]>("claudeStore", { read }),
+        runnerParent: (options.parent === undefined ? {} : { current: options.parent }),
     });
     const dispose = jest.fn();
     const anchor = jest.fn(async () => {
@@ -153,6 +155,16 @@ test("a refresh retains a role's subfolder inside its admitted view", async () =
     expect(await collect(turn.replay.send(new AbortController().signal))).toEqual([{ kind: "done" }]);
     expect(sent.map((request) => [request.execution.cwd, request.spec.cwd])).toEqual([[VIEW, `${VIEW}/child`]]);
     expect(turn.dispose).toHaveBeenCalledTimes(1);
+});
+
+test("a runner's refresh resolves its Claude credential at the parent, not its empty local store", async () => {
+    const turn = await fixture({
+        parent: {
+            resolve: async () => ({ ok: true, credentials: { oauthToken: "lent-token", account: "synthetic-account" } }),
+        },
+    });
+    expect(await collect(turn.replay.send(new AbortController().signal))).toEqual([{ kind: "delta", text: "ok" }, { kind: "done" }]);
+    expect(turn.read).not.toHaveBeenCalled();
 });
 
 test.each(["forged", "escaped cwd"] as const)("replay capture refuses %s authority before storing a recipe", async (kind) => {

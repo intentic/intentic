@@ -60,6 +60,7 @@ import { fakeHistory } from "./route-fakes.testing.js";
 import { memoryAccessProfiles, memoryRolesStore, memorySettingsStore, memorySshKeyStore } from "./route-stores.testing.js";
 import type { SliceFakeContext } from "./slice-fake.testing.js";
 import { createAgentExecutionService } from "../workload/agent-execution.js";
+import { createParentEditorPresence } from "../runners/parent-editor-presence.js";
 
 // Composes the daemon's `Services` for route suites driving its HTTP surface: each slice's members from that slice's
 // own fake (`<slice>.testing.ts`, beside the slice), the members Services declares itself here, and what a suite
@@ -234,6 +235,7 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         // Not a runner, as a sandbox is until runner mode names its parent: its own words start its own turns
         // (runners/ownership/wake.ts), and no turn mirrors a parent's.
         runnerParent: {},
+        parentPresence: createParentEditorPresence(),
         // So its sign-ins and model endpoints are its own (runners/sign-ins/).
         parentModels: { baseUrlFor: async () => undefined, route: async () => new Response(null, { status: 404 }) },
         parentAccess: { commandFor: async () => undefined, route: async () => new Response(null, { status: 404 }) },

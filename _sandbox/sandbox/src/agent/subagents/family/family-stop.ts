@@ -4,6 +4,7 @@ import { cancelFamily, type FamilyDeps, familyOf } from "./child-cancel.js";
 import { markFamilyEnded } from "./family-cancel.js";
 import { haltConversation } from "../../../conversations/actor/conversation-halt.js";
 import { quietHalted } from "./halt-quiet.js";
+import { quietRemoteHalted } from "../../../runners/live/remote-halt.js";
 import { liveRun, stopRunsOf } from "../workflows/live-runs.js";
 import { stopScriptRun } from "../workflows/script-runs.js";
 
@@ -28,6 +29,7 @@ export const stopFamily = async (services: FamilyDeps, conversationId: string): 
     const turn = liveRunOf(services.conversations, conversationId) === undefined ? false : (await services.turns.stop({ conversationId, live: true })).stopped;
     const cancelled = await cancelFamily(services, familyOf(services, [conversationId]), "stopped");
     await quietHalted(services, conversationId, "person");
+    await quietRemoteHalted(services, conversationId, "person");
     services.logger.info({ conversationId, turn, runs, agents: cancelled.length }, "family stop: a conversation and everything it started were stopped");
     return { turn, runs, agents: cancelled.length };
 };

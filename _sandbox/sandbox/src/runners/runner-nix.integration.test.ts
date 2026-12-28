@@ -129,7 +129,18 @@ test("a changed declaration goes to every connected runner once, and other chang
     await waitFor(() => expect(pushed).toEqual(["a", "b"]));
     // A batch that names nothing might hold it, and does not here.
     changed([]);
+    // Changing flake.lock or keep-in-image.json alone sends nothing.
+    writeFileSync(join(root, ".intentic/config/nix/flake.lock"), `{"locked":"other"}`);
+    changed([".intentic/config/nix/flake.lock"]);
+    writeFileSync(join(root, ".intentic/config/nix/keep-in-image.json"), `{"fd":"stay"}`);
+    changed([".intentic/config/nix/keep-in-image.json"]);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(pushed).toHaveLength(2);
     writeFileSync(nixPackagesPath(root), packagesText("fd", "jq"));
     changed([".intentic/config/nix/packages.nix"]);
     await waitFor(() => expect(pushed).toHaveLength(4));
+    // Editing a custom expression without changing marker attrs pushes again.
+    writeFileSync(nixPackagesPath(root), `${packagesText("fd", "jq")}# custom\n`);
+    changed([".intentic/config/nix/packages.nix"]);
+    await waitFor(() => expect(pushed).toHaveLength(6));
 });

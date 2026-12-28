@@ -31,8 +31,8 @@ interface MirrorRepo {
 export interface MirrorEdits {
     // The verification ledger's shell scan (frame-reducers.ts): each command's answer waits for the delivery to be read.
     readonly scan: ShellEdits;
-    // Takes each relayed frame, for the paths its edit calls named.
-    readonly note: (event: AgentEvent) => void;
+    // Takes each relayed frame, answering the completed edit paths it named, absolute and normalized.
+    readonly note: (event: AgentEvent) => readonly string[];
     // Reads each repo's head as the turn opens, before its first frame.
     readonly open: () => Promise<void>;
     // Reads what was delivered and answers every scan still waiting: the turn's last command gets the delivered files no
@@ -59,17 +59,21 @@ export const mirrorEdits = (repos: readonly MirrorRepo[], root: string): MirrorE
     // The calls still open, and the paths each edit call named; a settled edit's paths are its own, not the shell's.
     const calls = new Map<string, readonly string[] | undefined>();
     const edited = new Set<string>();
-    const settleCall = (id: string, status: string | undefined): void => {
+    const settleCall = (id: string, status: string | undefined): readonly string[] => {
         if (!calls.has(id) || (status !== "completed" && status !== "failed")) {
-            return;
+            return [];
         }
         const paths = calls.get(id);
         calls.delete(id);
         if (paths === undefined) {
             commands += 1;
-        } else if (status === "completed") {
-            paths.forEach((path) => edited.add(named(path)));
+            return [];
         }
+        if (status !== "completed") {
+            return [];
+        }
+        paths.forEach((path) => edited.add(named(path)));
+        return paths.map(named);
     };
     const delivered = async (): Promise<readonly string[]> => {
         const changed = await Promise.all(
@@ -96,11 +100,12 @@ export const mirrorEdits = (repos: readonly MirrorRepo[], root: string): MirrorE
                 const call = trackedCall(event);
                 if (call !== undefined) {
                     calls.set(event.id, call.kind === "edit" ? call.paths : undefined);
-                    settleCall(event.id, event.status);
+                    return settleCall(event.id, event.status);
                 }
             } else if (event.kind === "tool_call_update") {
-                settleCall(event.id, event.status);
+                return settleCall(event.id, event.status);
             }
+            return [];
         },
         open: async () => {
             opened = await Promise.all(repos.map((repo) => headOf(repo.checkout)));

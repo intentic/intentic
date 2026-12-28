@@ -23,6 +23,7 @@ import { translatorGatewayFake } from "../../providers/translator-gateway.testin
 import { createGuardrailsService } from "../../../guardrails/guardrails-service.js";
 import { memoryGuardrails } from "../../../guardrails/guardrails.testing.js";
 import { memoryBlocks } from "../../../blocks/blocks-slice.testing.js";
+import { createParentEditorPresence } from "../../../runners/parent-editor-presence.js";
 
 // Shared fixture both turn-plan suites build on, as a `*.testing.ts` module (not copied) so the integration-budget
 // checker can follow the import and judge each suite by what it uses. Mocks nothing here: `jest.mock` is global to
@@ -172,6 +173,8 @@ export const servicesWith = (overrides: Partial<Services> = {}): Services =>
         ...testTurnMounts(),
         // No translator and no api key: the state both Codex gates refuse from, where most cases here start.
         config: testConfig,
+        runnerParent: {},
+        parentPresence: createParentEditorPresence(),
         cliProxy: unstubbed<Services["cliProxy"]>("cliProxy", { accounts: async () => ({ codex: [], grok: [], kimi: [], gemini: [] }) }),
         ...noClaudeAccounts(),
         // Nothing to delegate to by default; Grok's own gate reads this same seam, so it belongs in the shared fixture

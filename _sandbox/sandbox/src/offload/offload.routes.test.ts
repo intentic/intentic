@@ -42,6 +42,7 @@ const memoryPeaks = (peaks: Record<string, number> = {}) => {
 
 const world = (runners: Record<string, FakeRunner | "offline">, facts: Record<string, RunnerFacts> = {}, peaks: PeakRecords = memoryPeaks().records) => {
     const deps: OffloadDeps = {
+        config: unstubbed<OffloadDeps["config"]>("config", { historyRoot: "" }),
         runners: unstubbed<OffloadDeps["runners"]>("runners", {
             list: async () => Object.keys(runners).map((id) => ({ id, host: id === "runner-omen" ? "omen" : undefined })) as never,
         }),

@@ -19,12 +19,14 @@ export interface HaltQuietDeps {
 
 /** What quieting a halted conversation took away, by kind. */
 export interface Quieted {
-    readonly jobs: number;
-    readonly watches: number;
-    readonly rerun: boolean;
+    jobs: number;
+    watches: number;
+    rerun: boolean;
     // A "resuming" its card still showed with nothing booked or running to resume it (withdrawPromise).
-    readonly promise: boolean;
-    readonly words: number;
+    promise: boolean;
+    words: number;
+    // A runner that could not apply the stop, distinct from jobs/watches already gone.
+    unreachable?: boolean;
 }
 
 // Its running jobs, less the ones the agent left to the person: those wake nothing and are the person's to stop.

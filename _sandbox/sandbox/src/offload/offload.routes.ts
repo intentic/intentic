@@ -30,7 +30,7 @@ import { opt } from "../opt.js";
    the disk its tree grew to goes with the next run, for the runner to judge whether it has room for another such tree. A
    link that drops mid-run is read through, on a runner that holds its runs (runners/offload/command-relay.ts). */
 
-export type OffloadDeps = Pick<Services, "runners" | "runnerHub" | "logger" | "heavyCommands" | "commandPeaks"> & FleetAdviceDeps;
+export type OffloadDeps = Pick<Services, "runners" | "runnerHub" | "logger" | "heavyCommands" | "commandPeaks" | "config"> & FleetAdviceDeps;
 
 // Recent runs the runner card lists; a few dozen is enough to see what went where, and it is all in memory.
 const RECORDS_KEPT = 40;
@@ -144,7 +144,7 @@ const cancelOf =
         const run = live.get(runId);
         if (run !== undefined) {
             run.stop.abort();
-            stopRemoteCommand(deps.runnerHub, run.runner, runId);
+            stopRemoteCommand(deps.runnerHub, run.runner, runId, deps.config.historyRoot);
         }
     };
 

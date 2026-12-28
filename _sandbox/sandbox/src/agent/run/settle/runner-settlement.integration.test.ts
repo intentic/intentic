@@ -65,15 +65,22 @@ const parent = async (id: string, extra: Parameters<typeof services>[0] = {}) =>
     const historyRoot = await mkdtemp(join(tmpdir(), "runner-settle-history-"));
     tempDirs.push(made.root, historyRoot);
     const recorded = recordingTurnStores();
+    const overlaps: { id: string; path: string }[] = [];
     const s = services({
         ...recorded.overrides,
         config: { ...testConfig, historyRoot },
         git: { sync: async () => ({ status: "current" }) },
         agentWorktrees: made.worktrees,
         runners: unstubbed<Services["runners"]>("runners", { enrolled: async () => true }),
+        inFlight: unstubbed<Services["inFlight"]>("inFlight", {
+            edited: (conversation, path) => {
+                overlaps.push({ id: conversation, path });
+                return undefined;
+            },
+        }),
         ...extra,
     });
-    return { s, writes: recorded.writes, historyRoot };
+    return { s, writes: recorded.writes, historyRoot, overlaps };
 };
 
 // The parent's side of one runner turn relaying `frames`, over what the runner's branch delivers.
@@ -110,7 +117,9 @@ const runnerTurn = (root: string): AgentEvent[] => [
 
 test("a runner turn lands its ledger row, activity rows, command record, proof, reach and allowance re-read on the parent", async () => {
     const frames = runnerTurn(WORKSPACE_ROOT);
-    const { s, writes, historyRoot, heard } = await settled("runner-settled", frames);
+    const { s, writes, historyRoot, heard, overlaps } = await settled("runner-settled", frames);
+
+    expect(overlaps).toContainEqual({ id: "runner-settled", path: "app.ts" });
 
     // The relay is passed on whole: settling it changes no frame.
     expect(heard.slice(-frames.length)).toStrictEqual(frames);
@@ -239,6 +248,7 @@ const failedThere = async (
         runnerHub: unstubbed<Services["runnerHub"]>("runnerHub", {
             client: () =>
                 unstubbed<RunnerClient>("runner", {
+                    estimateTrim: async () => ({ estimate: { tokens: 100_000, cleared: 20, overhead: 20_000 } }),
                     interrupt: async (ended: { readonly conversationId: string }) => {
                         interrupted.push(ended.conversationId);
                         return { ok: true };
@@ -284,13 +294,14 @@ test("a limit that was the first thing the runner's runtime said is held and set
     expect(writes.activity.map((row) => row.type)).toStrictEqual(["turn.started", "turn.error", "turn.completed"]);
 });
 
-// The session a copy or a summary is made from is the runner's, and nothing here could make either.
-test("its held turn goes on in the runner's session, with no other way offered", async () => {
+// The session file is measured on the runner, while the summary's role is read from the parent's settings.
+test("its held turn offers trim and summary measured where the session lives", async () => {
     const { error, held } = await failedThere("runner-limit-ways", [session, worked, { kind: "context_usage", tokens: 400_000, contextWindow: 1_000_000 }, spent, limited], {}, {
         settings: { modelSetups: [{ id: "small", name: "Small", pins: [{ provider: "claude", model: "haiku" }] }], roleSetups: { "handoff-summary": "small" } },
     });
     expect(error).toMatchObject({ held: { ran: true, contextTokens: 400_000 } });
-    expect(held()?.handoff).toBeUndefined();
+    expect(held()?.handoff).toMatchObject({ suggested: "trim", basis: "size", carry: { tokens: 400_000 }, trim: { tokens: 100_000, cleared: 20 } });
+    expect(held()?.handoff?.summary).toMatchObject({ tokens: expect.any(Number) });
 });
 
 test("new words take the held turn's place, so it is not sent again beside them, and carry the words no model read", async () => {

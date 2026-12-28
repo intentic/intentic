@@ -4,7 +4,7 @@ import { composeWirePrompt } from "../agent/prompt/turn-preamble.js";
 import { childActor } from "../auth/principal.js";
 import type { IsolatedAgent, PersistedAgent } from "./registry/agents-store.js";
 import { conversationEntry, isolatedAgent } from "./registry/agents-store.testing.js";
-import { createFilesInFlight, type InFlightReading } from "./files-in-flight.js";
+import { createFilesInFlight, type InFlightReading, parentOpening, parentTouching } from "./files-in-flight.js";
 
 // Pins what a conversation hears about other live conversations changing the files it changes: each pair once, at its
 // turn's opening or at its first edit of a shared file, with the other's id and task; never about its own family, and
@@ -35,12 +35,12 @@ test("an edit to a file another conversation has in flight is told once, naming 
     });
     await index.refreshLive();
 
-    const said = index.edited("ash-fern", "client/src/loop.rs");
+    const said = await index.edited("ash-fern", "client/src/loop.rs");
     expect(said).toContain('`jet-dewt` ("Add the wasm client loop")');
     expect(said).toContain("`client/src/loop.rs`");
     // Never again for the same pair, whichever file: one line, not a flood.
-    expect(index.edited("ash-fern", "client/src/loop.rs")).toBeUndefined();
-    expect(index.edited("ash-fern", "client/Cargo.toml")).toBeUndefined();
+    expect(await index.edited("ash-fern", "client/src/loop.rs")).toBeUndefined();
+    expect(await index.edited("ash-fern", "client/Cargo.toml")).toBeUndefined();
     // The edit itself is now in flight: the other side hears of it at its own next turn.
     expect(index.touching("client/src/loop.rs")).toEqual(
         new Map([
@@ -57,16 +57,16 @@ test("a turn opens with the conversations changing what it changed, under a head
     });
     await index.refreshLive();
 
-    const note = index.turnNote("ash-fern");
+    const note = await index.turnNote("ash-fern");
     expect(note?.text).toContain('- `jet-dewt` ("Add the wasm client loop"): `client/src/loop.rs`');
     expect(note?.text).not.toContain("net.rs");
     // A stored prompt read back carries the user's words alone.
     expect(stripTurnPreamble(composeWirePrompt(note === undefined ? [] : [note], "carry on"))).toBe("carry on");
     // Told: the next turn opens without it, and so does an edit to the shared file.
-    expect(index.turnNote("ash-fern")).toBeUndefined();
-    expect(index.edited("ash-fern", "client/src/loop.rs")).toBeUndefined();
+    expect(await index.turnNote("ash-fern")).toBeUndefined();
+    expect(await index.edited("ash-fern", "client/src/loop.rs")).toBeUndefined();
     // The other side has not been told yet.
-    expect(index.turnNote("jet-dewt")?.text).toContain("`ash-fern`");
+    expect((await index.turnNote("jet-dewt"))?.text).toContain("`ash-fern`");
 });
 
 test("a parent and the subagents it delegated to are never news to each other; siblings' strangers still are", async () => {
@@ -77,7 +77,7 @@ test("a parent and the subagents it delegated to are never news to each other; s
     const { index } = indexOver([parent, child, grandchild, stranger], { "par-ent": ["x.ts"], "chi-ld": ["x.ts"], "str-ngr": ["x.ts"] });
     await index.refreshLive();
 
-    const said = index.edited("gra-nd", "x.ts");
+    const said = await index.edited("gra-nd", "x.ts");
     expect(said).toContain("`str-ngr`");
     expect(said).not.toContain("par-ent");
     expect(said).not.toContain("chi-ld");
@@ -91,12 +91,12 @@ test("a private conversation is never named to another, and an archived one leav
         "pub-lic": ["y.ts"],
     });
     await index.refreshLive();
-    expect(index.edited("ash-fern", "x.ts")).toBeUndefined();
+    expect(await index.edited("ash-fern", "x.ts")).toBeUndefined();
 
     byId.set("pub-lic", { ...byId.get("pub-lic")!, archivedAt: 1 });
     await index.refresh("pub-lic");
     expect(index.holders()).not.toContain("pub-lic");
-    expect(index.edited("ash-fern", "y.ts")).toBeUndefined();
+    expect(await index.edited("ash-fern", "y.ts")).toBeUndefined();
 });
 
 test("--touching takes a folder for everything under it, and a conversation in the shared tree holds nothing", async () => {
@@ -106,7 +106,7 @@ test("--touching takes a folder for everything under it, and a conversation in t
     expect([...index.touching("client/").entries()]).toEqual([["jet-dewt", ["client/src/loop.rs"]]]);
     expect([...index.touching("./client/src/loop.rs").keys()]).toEqual(["jet-dewt"]);
     // A shared-tree conversation still hears who holds a file it edits.
-    expect(index.edited("main-one", "client/src/loop.rs")).toContain("`jet-dewt`");
+    expect(await index.edited("main-one", "client/src/loop.rs")).toContain("`jet-dewt`");
     expect(index.holders()).toEqual(["jet-dewt"]);
 });
 
@@ -118,4 +118,36 @@ test("a branch read again with nothing unlanded leaves the index", async () => {
     files.set("jet-dewt", []);
     await index.refresh("jet-dewt");
     expect(index.holders()).toEqual([]);
+});
+
+test("a runner's settled mirror and live edit both count as work in flight", async () => {
+    const remote = conversation("rem-ote", "Remote work");
+    const placed = { ...remote, placement: { ...remote.placement, runner: "omen" } };
+    const { index } = indexOver([placed, conversation("loc-al", "Local work")], { "rem-ote": ["client/src/loop.rs"] });
+    await index.refreshLive();
+    expect(index.pathsOf("rem-ote")).toEqual(["client/src/loop.rs"]);
+    expect(await index.edited("loc-al", "client/src/loop.rs")).toContain("`rem-ote`");
+});
+
+test("a runner asks the parent who holds a path, and an unavailable parent adds no names", async () => {
+    const fleet = async (rest: string) =>
+        rest.includes("offline")
+            ? ({ kind: "unreachable", message: "offline" } as const)
+            : ({
+                  kind: "answered",
+                  status: 200,
+                  body: JSON.stringify({ rows: [{ id: "rem-ote" }, { id: "loc-al" }] }),
+              } as const);
+    expect(await parentTouching(fleet, "loc-al", "client/src/loop.rs")).toEqual(["rem-ote"]);
+    expect(await parentTouching(fleet, "loc-al", "offline")).toEqual([]);
+});
+
+test("a runner's opening note also comes from the parent's overlap record", async () => {
+    const fleet = async () =>
+        ({
+            kind: "answered",
+            status: 200,
+            body: JSON.stringify({ overlap: { others: [{ id: "rem-ote", title: "Remote work", paths: ["client/src/loop.rs"] }] } }),
+        }) as const;
+    expect(await parentOpening(fleet, "loc-al")).toEqual([{ id: "rem-ote", title: "Remote work", paths: ["client/src/loop.rs"] }]);
 });
