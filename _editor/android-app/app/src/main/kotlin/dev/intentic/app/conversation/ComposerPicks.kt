@@ -200,12 +200,20 @@ data class Picks(
     /** The controls on the row as chips: offered, and set. */
     fun chips(opening: Boolean, landing: Boolean): List<Control> = Control.entries.filter { offered(it, opening, landing) && set(it) }
 
-    /** The controls waiting in More: offered, at their default. */
-    fun overflow(opening: Boolean, landing: Boolean): List<Control> = Control.entries.filter { offered(it, opening, landing) && !set(it) }
+    /**
+     * The controls waiting in More: offered, at their default. To a reader of [plain] words only how much it does before
+     * asking and whether its work stays out of the files, as the web's More; one of the others set all the same (an "@"
+     * pick) still rides the row.
+     */
+    fun overflow(opening: Boolean, landing: Boolean, plain: Boolean): List<Control> =
+        Control.entries.filter { offered(it, opening, landing) && !set(it) && (!plain || it in PLAIN_OFFERS) }
 
     companion object {
         /** What [write] kept, or no choice at all when this build cannot read it. */
         fun read(kept: String?): Picks = kept?.let { runCatching { Json.decodeFromString(serializer(), it) }.getOrNull() } ?: Picks()
+
+        /** What More offers in a hands-off sandbox (`composerMore.ts`); who reads the conversation is on the row already. */
+        private val PLAIN_OFFERS = setOf(Control.MODE, Control.LAND)
 
         /** What a new agent starts in: Auto on its own copy, as the web starts one (`startingMode`). */
         val STARTING_MODE = AgentMode.BypassPermissions

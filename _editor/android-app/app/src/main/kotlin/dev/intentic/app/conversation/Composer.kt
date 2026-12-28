@@ -197,14 +197,15 @@ class Composer(
     // Nothing stands before it but a conversation's choices.
     private val attachReach = reach(left = if (form == Form.CONVERSATION) gap else short)
     private val attach = tool(ui.icon(R.drawable.ic_attach, R.color.muted), words(R.string.chat_chat_pane_attach_files), attachReach) { attachments.open() }
+    // The sheet shows where the agent runs and how its work lands itself: More holds the rest.
+    private val elsewhere = if (sheet) setOf(Control.PLACEMENT, Control.LAND) else emptySet()
     private val more = tool(ui.icon(R.drawable.ic_tune, R.color.muted), words(vocabulary.moreSettings), reach()) {
-        // The sheet shows where the agent runs and how its work lands itself: More holds the rest.
         menus.more(
             opening,
             later = ::book.takeIf { bookable },
             draft = ::setAside.takeIf { draftable },
             dictate = ::dictate.takeIf { staged },
-            elsewhere = if (sheet) setOf(Control.PLACEMENT, Control.LAND) else emptySet(),
+            elsewhere = elsewhere,
         )
     }
     // The presses at the row's end (the mock's `.cbtn`), each where it can be learned ([RowEnd]): the corner is the
@@ -923,9 +924,15 @@ class Composer(
         if (!assistant) {
             drawModel()
             if (sheet) drawPills() else drawChips()
+            refreshMore()
         }
         refreshHint()
         choicesChanged?.invoke()
+    }
+
+    // More stands while it holds something: a setting, or what can be done with the words in the box.
+    private fun refreshMore() {
+        more.visibility = if (staged || menus.waiting(opening, elsewhere).isNotEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun drawModel() {
@@ -1040,6 +1047,7 @@ class Composer(
         beside.show(stopFace, words(vocabulary.stop))
         beside.visibility = if (end.stops) View.VISIBLE else View.GONE
         toolbar.drafts = end.drafts
+        refreshMore()
         val held = staged && (waiting || owed != null)
         go.isEnabled = !held
         go.alpha = if (held) 0.6f else 1f

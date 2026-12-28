@@ -213,11 +213,14 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     // ---- More and what it holds.
 
+    /** The settings More lists: those at their defaults, but the ones the composer shows [elsewhere]. */
+    fun waiting(opening: Boolean, elsewhere: Set<Control>): List<Control> = picks.overflow(opening, landing != null, vocabulary.plain) - elsewhere
+
     /**
      * The settings at their defaults but those the composer shows [elsewhere], and with something to send, when it goes
      * ([later], as holding Send), or that it does not go yet ([draft]); [dictate] while its press is another's.
      */
-    fun more(opening: Boolean, later: ((Later) -> Unit)?, draft: (() -> Unit)?, dictate: (() -> Unit)?, elsewhere: Set<Control> = emptySet()) {
+    fun more(opening: Boolean, later: ((Later) -> Unit)?, draft: (() -> Unit)?, dictate: (() -> Unit)?, elsewhere: Set<Control>) {
         PickSheet(activity, ui, words(R.string.chat_chat_pane_message)).fill { sheet ->
             draft?.let {
                 sheet.row(words(R.string.chat_drafts_keep), icon = R.drawable.ic_board_pencil) {
@@ -237,8 +240,10 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                     this.later(book = book)
                 }
             }
-            (picks.overflow(opening, landing != null) - elsewhere).forEach { control ->
-                sheet.row(title(control), note(control), icon(control), value = value(control)) {
+            waiting(opening, elsewhere).forEach { control ->
+                // Its name is the question, so the answer is yes or no: a hands-off sandbox asks it the other way round.
+                val value = if (control == Control.LAND) words(if (lands != vocabulary.plain) R.string.chat_composer_more_on else R.string.chat_composer_more_off) else value(control)
+                sheet.row(title(control), note(control), icon(control), value = value) {
                     sheet.dismiss()
                     open(control)
                 }
@@ -283,10 +288,10 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             Control.PLACEMENT -> R.drawable.ic_desktop
             Control.START -> R.drawable.ic_branch
             Control.ROLE -> R.drawable.ic_users
-            Control.LAND -> R.drawable.ic_land
+            Control.LAND -> if (vocabulary.plain) R.drawable.ic_branch else R.drawable.ic_land
         }
 
-    /** What [control] is set to, as its chip and its More row say it. */
+    /** What [control] is set to, as its chip says it. */
     fun value(control: Control): String =
         when (control) {
             Control.MODE -> modeLabel(picks.mode)

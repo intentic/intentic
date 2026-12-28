@@ -152,18 +152,32 @@ class ComposerTest {
     fun aControlRidesTheRowOnceSetAndWaitsInMoreUntilThen() {
         val picks = Picks()
         assertEquals(emptyList<Control>(), picks.chips(opening = true, landing = true))
-        assertEquals(Control.entries.toList(), picks.overflow(opening = true, landing = true))
+        assertEquals(Control.entries.toList(), picks.overflow(opening = true, landing = true, plain = false))
         picks.mode = AgentMode.Plan
         picks.lands = true
         assertEquals(listOf(Control.MODE, Control.LAND), picks.chips(opening = true, landing = true))
-        assertEquals(listOf(Control.PLACEMENT, Control.START, Control.ROLE), picks.overflow(opening = true, landing = true))
+        assertEquals(listOf(Control.PLACEMENT, Control.START, Control.ROLE), picks.overflow(opening = true, landing = true, plain = false))
         // How work lands is not offered until the sandbox has said, nor to who may not land there.
         assertEquals(listOf(Control.MODE), picks.chips(opening = true, landing = false))
-        assertEquals(listOf(Control.PLACEMENT, Control.START, Control.ROLE), picks.overflow(opening = true, landing = false))
+        assertEquals(listOf(Control.PLACEMENT, Control.START, Control.ROLE), picks.overflow(opening = true, landing = false, plain = false))
         // After the first message, where it runs, starts and lands is settled, so none of them is offered.
         picks.runner = "build-1"
         assertEquals(listOf(Control.MODE), picks.chips(opening = false, landing = true))
-        assertEquals(listOf(Control.ROLE), picks.overflow(opening = false, landing = true))
+        assertEquals(listOf(Control.ROLE), picks.overflow(opening = false, landing = true, plain = false))
+    }
+
+    // (2026-12-28) More held where it runs, what it starts from and its role in a hands-off sandbox too, where the web's
+    // keeps those for who works in git's words.
+    @Test
+    fun moreHoldsOnlyThePlainControlsInAHandsOffSandbox() {
+        val picks = Picks()
+        assertEquals(listOf(Control.MODE, Control.LAND), picks.overflow(opening = true, landing = true, plain = true))
+        assertEquals(listOf(Control.MODE), picks.overflow(opening = false, landing = true, plain = true))
+        // Picked from the "@" list all the same: said on the row.
+        picks.runner = "build-1"
+        assertEquals(listOf(Control.PLACEMENT), picks.chips(opening = true, landing = true))
+        picks.mode = AgentMode.Plan
+        assertEquals(emptyList<Control>(), picks.overflow(opening = false, landing = true, plain = true))
     }
 
     @Test
