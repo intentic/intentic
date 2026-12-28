@@ -479,11 +479,31 @@ const vueEdits = (sfc: Plugin): Plugin => {
     };
 };
 
+// Tailwind makes a source map only under `css.devSourcemap`, and otherwise leaves `map` out of what it returns, which the
+// bundling dev server warns of. An empty map says there is none.
+const tailwind = (): Plugin[] =>
+    tailwindcss().map((plugin) => {
+        const { transform } = plugin;
+        if (plugin.apply !== `serve` || typeof transform !== `object`) {
+            return plugin;
+        }
+        return {
+            ...plugin,
+            transform: {
+                ...transform,
+                async handler(...args) {
+                    const result = await transform.handler.apply(this, args);
+                    return typeof result === `object` && result !== null && result.map === undefined ? { ...result, map: { mappings: `` } } : result;
+                },
+            },
+        };
+    });
+
 const sfc = vue();
 
 export const shared = {
     experimental: { bundledDev: DEV_BUNDLED },
-    plugins: [appearance(), sfc, vueEdits(sfc), tailwindcss(), fileSelectors(), stableDevStyles(), devSource(), compactDevJson()],
+    plugins: [appearance(), sfc, vueEdits(sfc), tailwind(), fileSelectors(), stableDevStyles(), devSource(), compactDevJson()],
     // Every JSON import as one `JSON.parse` of a string, not an object literal with a named export per top-level key.
     // The app's English catalog is 0.75 MB: as 26 named exports it was a 3.25 MB module in dev (the literal plus an
     // inline sourcemap of it) on every reload, and an object literal is slower to parse than JSON in production too.

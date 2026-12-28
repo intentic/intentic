@@ -40,8 +40,13 @@ export const devRuntimeConfig = (env: NodeJS.ProcessEnv = process.env): Promise<
 /** A build's config: environment.deployment.ts, minified, its `$API_URL`-style placeholders left for entrypoint.sh. */
 export const deploymentRuntimeConfig = (): Promise<string> => bundleRuntimeConfig(DEPLOYMENT, { minify: true });
 
+const MARKER = `<!-- intentic:runtime-config -->`;
+
 export const runtimeConfig = (): Plugin => ({
     name: `intentic-runtime-config`,
+    // Written after Vite has read the page's scripts: it warns about a classic script it finds no file for, and this one
+    // is made on request. entrypoint.sh looks for exactly this tag, so `vite-ignore`, which leaves a space, won't do.
+    transformIndexHtml: { order: `post`, handler: (html) => html.replace(MARKER, `<script src="${RUNTIME_CONFIG_PATH}"></script>`) },
     configureServer(server) {
         // Bundled per request rather than once at start, so a reload picks up a rebuilt contract or constants package.
         server.middlewares.use(RUNTIME_CONFIG_PATH, (_request, response) => {
