@@ -113,6 +113,7 @@ import { roleKitsFolderStep } from "../roles/roles-folder-step.js";
 import { rolesDocument } from "../roles/roles-store.js";
 import { safetyCardLinesStep } from "../roles/safety-card-lines.js";
 import { ruleFiringsDocument } from "../rules/rule-firings.js";
+import { runnerStopsDocument } from "../runners/held-turns/runner-relay.js";
 import { runnerWakesDocument } from "../runners/ownership/wake-queue.js";
 import { runnerIdentityDocument } from "../runners/runner-identity.js";
 import { s2sContactsDocument } from "../s2s/contacts/contacts-store.js";
@@ -315,6 +316,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     pushDocument,
     rolesDocument,
     ruleFiringsDocument,
+    runnerStopsDocument,
     runnerWakesDocument,
     runnerIdentityDocument,
     s2sContactsDocument,
@@ -324,10 +326,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sMirrorsDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
-    sandboxIdentityDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    sandboxIdentityDocument,
     s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,

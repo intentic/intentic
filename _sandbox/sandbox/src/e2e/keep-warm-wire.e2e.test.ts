@@ -73,6 +73,8 @@ describe.skipIf(!tier.runs)(tier.title, () => {
             claudeStore: unstubbed<ClaudeWarmDeps["claudeStore"]>("claudeStore", {
                 read: async () => ({ id: "acct", label: "acct", connectedAt: 0, accessToken: "fresh" }),
             }),
+            // Not a runner: the account is this sandbox's own.
+            runnerParent: {},
         });
         const sessionId = framesOf(turn, "session").at(-1)?.sessionId ?? "";
         const anchor = async (): Promise<never> => {

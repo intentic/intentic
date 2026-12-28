@@ -3452,6 +3452,7 @@
             "pi": "Usa Pi con Claude, ChatGPT y otros proveedores de modelos, con el inicio de sesión de Pi o claves de API.",
             "postgres": "Consulta tu base de datos PostgreSQL con psql.",
             "posthog": "Repeticiones de sesión, eventos de producto, errores y flags.",
+            "problem-feed": "Lo que un servicio dice que le falla, en tu bandeja.",
             "reddit": "Publica, comenta y vota en Reddit como tú.",
             "redmine": "Peticiones y proyectos de tu Redmine.",
             "sentry": "Consulta issues y trazas de Sentry.",

@@ -3452,6 +3452,7 @@
             "pi": "Pi z Claude, ChatGPT i innymi dostawcami modeli, z logowaniem Pi albo kluczami API.",
             "postgres": "Zapytania do Twojej bazy PostgreSQL przez psql.",
             "posthog": "Nagrania sesji, zdarzenia produktowe, błędy i flagi.",
+            "problem-feed": "To, co usługa sama zgłasza jako problem, w Twojej skrzynce.",
             "reddit": "Pisze, komentuje i głosuje na Reddicie jako Ty.",
             "redmine": "Zagadnienia i projekty z Twojego Redmine.",
             "sentry": "Zgłoszenia i ślady z Sentry.",

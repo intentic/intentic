@@ -1,12 +1,12 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { errorMessage } from "@intentic/base/errors";
 import { serialLock } from "@intentic/base/async";
-import { writeFileAtomic } from "@intentic/base/fs";
-import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { ORPCError } from "@orpc/client";
 import type { Logger } from "pino";
+import { defineDocument } from "../../store/evolution/documents.js";
+import { openDocument } from "../../store/open-document.js";
 import type { RunnerClient, RunnerHub } from "../runner-peer.js";
 
 /* A RUNNER TURN AS THE PARENT RELAYS IT, across however many sockets it takes. The runner runs the turn to its end
@@ -460,7 +460,15 @@ export async function* collectHeld(
 
 const owedStops = new Map<string, Map<string, string>>();
 const stopStoreLock = serialLock();
-const StopStoreSchema = z.record(z.string(), z.string());
+// The stops still owed, by conversation (or `command:` and an offloaded run), each with the runner it is owed to.
+export const runnerStopsDocument = defineDocument({
+    root: "history",
+    path: "runner-stops.json",
+    // About turns on this sandbox's own runners, which a moved sandbox pairs anew.
+    portability: "derived",
+    schema: z.record(z.string(), z.string()),
+});
+const stopFile = (historyRoot: string) => openDocument(runnerStopsDocument, join(historyRoot, runnerStopsDocument.path), { fallback: () => ({}) });
 export const RUNNER_COMMAND_STOP_PREFIX = "command:";
 
 // A test can isolate the process-local cache without sharing another root's persisted records.
@@ -474,9 +482,7 @@ export const readStopStore = async (historyRoot: string): Promise<Map<string, st
         if (existing !== undefined) {
             return existing;
         }
-        const path = join(historyRoot, "runner-stops.json");
-        const stored = StopStoreSchema.parse(JSON.parse(await readFile(path, "utf8").catch(() => "{}")));
-        const storedMap = new Map<string, string>(Object.entries(stored));
+        const storedMap = new Map<string, string>(Object.entries(await stopFile(historyRoot).read()));
         owedStops.set(historyRoot, storedMap);
         return storedMap;
     });
@@ -484,8 +490,7 @@ export const readStopStore = async (historyRoot: string): Promise<Map<string, st
 export const writeStopStore = async (historyRoot: string): Promise<void> =>
     stopStoreLock(async () => {
         const stored = owedStops.get(historyRoot) ?? new Map<string, string>();
-        await mkdir(historyRoot, { recursive: true });
-        await writeFileAtomic(join(historyRoot, "runner-stops.json"), JSON.stringify(Object.fromEntries(stored)));
+        await stopFile(historyRoot).update(() => Object.fromEntries(stored));
     });
 
 const payTo = async (client: RunnerClient, runnerId: string, conversationId: string, historyRoot: string | undefined): Promise<void> => {

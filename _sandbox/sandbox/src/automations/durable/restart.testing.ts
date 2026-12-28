@@ -119,7 +119,7 @@ export const daemonOn = (root: string, wake: TurnStarter["stream"], crashAt: Cra
         extensionsDir: gateway.extensionsDir,
         over: {
             automations,
-            serviceProcesses: unstubbed<Services["serviceProcesses"]>("serviceProcesses", { portOf: () => gateway.port() }),
+            serviceProcesses: unstubbed<Services["serviceProcesses"]>("serviceProcesses", { listeningPortOf: async () => gateway.port() }),
         },
     });
     const driven = drivenBy(services, wake);

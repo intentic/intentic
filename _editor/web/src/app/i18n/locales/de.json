@@ -3452,6 +3452,7 @@
             "pi": "Pi mit Claude, ChatGPT und anderen Modellanbietern nutzen, mit Pis eigener Anmeldung oder API-Schlüsseln.",
             "postgres": "Ihre PostgreSQL-Datenbank mit psql abfragen.",
             "posthog": "Sitzungsaufzeichnungen, Produktereignisse, Fehler und Flags.",
+            "problem-feed": "Was ein Dienst selbst als Problem meldet, in Ihrem Eingang.",
             "reddit": "Postet, kommentiert und stimmt auf Reddit in Ihrem Namen ab.",
             "redmine": "Tickets und Projekte aus Ihrem Redmine.",
             "sentry": "Issues und Traces aus Sentry abfragen.",

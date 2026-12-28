@@ -102,6 +102,22 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "Everything under the workspace root. The tree and one folder's contents, a window of a file's text, search that blends text, structure, meaning and history, and the ordinary changes: make a folder, delete, move, copy. It also holds what a workspace knows about itself — which repos it contains, how its packages depend on each other, which apps are in it, and starting or stopping one.",
     },
     {
+        name: "downloads",
+        shelf: "workspace",
+        label: "Downloads",
+        summary: "Everything that arrived in this sandbox, in one list",
+        description:
+            "What the sandbox's browser downloaded, what you sent here from a computer or another sandbox, and what contacts sent you, newest first and cut to what the caller may read. The one write stops a download still under way or clears a failed one. A finished file belongs to the workspace, or to the message it came with, and is opened there.",
+    },
+    {
+        name: "sends",
+        shelf: "workspace",
+        label: "Sending files",
+        summary: "Send files to this sandbox's downloads, another of your sandboxes, or a contact",
+        description:
+            "Files of the workspace, of a message or on a connected computer. Starting a send answers at once and the sandbox carries the bytes, so the list is where to see how far each one is; those that ended stay on it for half an hour. Stopping one drops what had not landed yet. These are a person's own presses, so an access token cannot make them.",
+    },
+    {
         name: "git",
         shelf: "workspace",
         label: "Git",

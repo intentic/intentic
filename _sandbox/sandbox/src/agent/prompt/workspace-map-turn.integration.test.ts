@@ -31,6 +31,7 @@ import { privacySliceFake } from "../../privacy/privacy-slice.testing.js";
 import { translatorGatewayFake } from "../providers/translator-gateway.testing.js";
 import { LANDING_CHECKS_NOTE_TITLE, preambleNotes, stripTurnPreamble } from "../../sessions/vocabulary/prompt-envelope.js";
 import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
+import { createParentEditorPresence } from "../../runners/parent-editor-presence.js";
 
 // Where a turn here parks its cards: one fleet's actors.
 const cards = parkedCards(memoryFleet().conversations);
@@ -124,6 +125,9 @@ const servicesIn = (root: string, settings: Partial<Record<string, unknown>>, ov
         phoneReach: async () => undefined,
         // No other conversation changing this one's files (conversations/files-in-flight.ts): read on every turn.
         inFlight: unstubbed<Services["inFlight"]>("inFlight", { turnNote: () => undefined }),
+        // Not a runner: who is at the editor is read here.
+        runnerParent: {},
+        parentPresence: createParentEditorPresence(),
         // Leased by every planned turn: its browsers, peers and extension cards mount here.
         ...brokerSliceFake(),
         ...testTurnMounts(),

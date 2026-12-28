@@ -138,7 +138,7 @@ describe("a runner's offload trees under its host's reserve", () => {
         // No floor of its own under a reserve: 30 of 60 left takes a 30 GB tree, and nothing more.
         await pool.acquire("other", never, mute, 30 * GB);
         await expect(pool.acquire("third", never, mute, GB)).rejects.toThrow(
-            /no room for another tree of third \(about 1 GB\): C:\\ keeps 95 GB free for its owner and CI, and runners there may add 0 GB more/u,
+            /no room for another tree of third \(about 1 GB\): C:\\ keeps 95 GB free for its owner and CI, and this runner may add 0 GB more/u,
         );
     });
 

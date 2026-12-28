@@ -3452,6 +3452,7 @@
             "pi": "Run Pi with Claude, ChatGPT, and other model providers using Pi's own sign-in or API keys.",
             "postgres": "Query your PostgreSQL database with psql.",
             "posthog": "Session replays, product events, errors and flags.",
+            "problem-feed": "A service's own list of what is wrong with it, in your Inbox.",
             "reddit": "Post, comment and vote on Reddit as you.",
             "redmine": "Issues and projects from your Redmine.",
             "sentry": "Query issues and traces from Sentry.",

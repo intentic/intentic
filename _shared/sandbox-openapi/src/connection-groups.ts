@@ -76,6 +76,14 @@ export const CONNECTION_GROUPS: readonly SpecGroup[] = [
             "Opening a screen or a terminal answers where its socket opens and the token it opens with; the picture and the keystrokes pass between the computer and your browser without going through the daemon. A screen can be watched by anyone who sees the device, read-only unless the caller has Full access and the device allows control. Terminals are Full access only, where the device allows them. On Windows, remote access's own service lets a screen reach the sign-in and lock screen, Ctrl+Alt+Del and administrator prompts, and installing it waits for an administrator's yes at that computer. The last route fixes settings that can cut a computer off. Every open, close and change is recorded in the audit log.",
     },
     {
+        name: "computerFiles",
+        shelf: "connections",
+        label: "Files on your computers",
+        summary: "Look through the files of a connected computer, find one by name, and open it",
+        description:
+            "One folder at a time, only inside the folders the computer allows and never in the places it protects. A search matches names and stops after about ten seconds, saying so when it had not seen everything. Opening a file takes a ticket that names that one file, and is recorded in the audit log. All of it asks for full access, reads included, and an access token cannot use it.",
+    },
+    {
         name: "audio",
         shelf: "connections",
         label: "Sound",

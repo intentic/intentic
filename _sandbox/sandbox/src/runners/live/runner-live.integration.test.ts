@@ -242,9 +242,9 @@ describe("a stop on a runner conversation's card", () => {
             });
             const cleared = await waitFor(async () => {
                 const text = await readFile(file, "utf8");
-                return text === "{}" ? text : undefined;
+                return Object.keys(JSON.parse(text)).length === 0 ? text : undefined;
             });
-            expect(cleared).toBe("{}");
+            expect(cleared).toBeDefined();
             expect(acknowledged).toEqual(["c1"]);
             expect(JSON.parse(await readFile(file, "utf8"))).toEqual({});
         } finally {
