@@ -11,10 +11,10 @@ import { type FleetAgent, finishedNeedsAction } from "../../../../models/fleet/u
 
 // THE RUNS OF CARDS A LANE DRAWS. A lane is one run in its own order, and what is not the work it is read for stands under
 // that as panels of rows, each under a head the reader can fold (LaneGroupBlock): what goes by itself (up next) under
-// Active, drafts under Attention or Active (draftsUnderAttention, below), and Finished's routines (isRoutine, below). A lane of twenty is mostly one group they are not
-// reading right now (eight messages booked for tonight, drafts from last week): as rows it is a third of its height, and
-// folded it gives the rest of the screen back to the turns under way. Working itself is never a panel: it always leads,
-// right under the lane's header.
+// Active, drafts under Attention (draftsUnderAttention, below), and Finished's routines (isRoutine, below). A lane of
+// twenty is mostly one group they are not reading right now (eight messages booked for tonight, drafts from last week): as
+// rows it is a third of its height, and folded it gives the rest of the screen back to the turns under way. Working itself
+// is never a panel: it always leads, right under the lane's header.
 // HOWEVER FEW IT HOLDS. Until 2026-12-26 a lane under seven cards drew them all as cards, since a head was then a line of
 // its own over them. A panel of one row is no taller than the card it stands for, and a waiting card that turned into a
 // row as the lane reached its seventh was a card changing shape for something that happened elsewhere.
@@ -49,11 +49,11 @@ const routineOrder =
 
 // WHERE DRAFTS STAND (2026-12-27). A draft is Active's by the lane rule (laneOf) and stays so everywhere it is counted: the
 // Agents badge, the chime and every other sandbox's icon count what is filed in Attention, and nobody waits on a draft. But
-// only its reader can move it, and Active is the board's longest lane while Attention is often empty. So a board with three
-// columns whatever its lanes hold (boardGrid.useSteadyColumns) draws them at Attention's foot, under every agent that
-// asks something, and sending one moves its card a lane to the right.
-// Not on a slimmer board, where Attention can stand over Active and drafts would push the turns under way down. And by the
-// board's width alone, never by which lane is shorter: drafts would then change sides whenever a turn ended.
+// only its reader can move it, and Active is the board's longest lane while Attention is often empty. So the board draws
+// them at Attention's foot, under every agent that asks something, and sending one moves its card on to Active.
+// AT EVERY WIDTH (2026-12-28, the owner). The width decides how the lanes are laid out (boardGrid.ts), never which lane a
+// card is in. For a day a board without three steady columns kept drafts in Active, so as not to push the turns under way
+// down where Attention stands over it, and narrowing the window moved them to another lane; the group folds instead.
 const isDraft = (card: FleetAgent, families: ReadonlyMap<string, ActiveReading> | undefined): boolean =>
     (families?.get(cardKey(card)) ?? ownReading(card)).phase === `draft`;
 
@@ -75,7 +75,7 @@ export type FoldKey = ActivePhase | `routines`;
 
 export interface LaneGroup {
     // `lane` for a lane drawn as one run (Attention's or Finished's own order, what stands under it aside); the phase for one
-    // of Active's groups, its drafts wherever they stand; `routines` for the stacks Finished draws as rows at its foot (isRoutine).
+    // of Active's groups, its drafts under Attention; `routines` for the stacks Finished draws as rows at its foot (isRoutine).
     readonly key: FoldKey | `lane`;
     // Every card in it, folded or not.
     readonly cards: readonly FleetAgent[];
@@ -165,7 +165,7 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
             return panel(phase, cards, phase === `next` ? Math.min(...cards.map((card) => readingOf(card).goesAt)) : undefined);
         });
     });
-    // What asks something, then the drafts where they stand under it (draftsUnderAttention).
+    // What asks something, then the drafts under it (draftsUnderAttention).
     const attention = computed((): readonly LaneGroup[] => {
         const all = host.cardsFor(`attention`);
         const drafts = host.filtering.value ? [] : all.filter((card) => isDraft(card, host.scope?.boardFamilies.value));

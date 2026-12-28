@@ -125,9 +125,6 @@ export interface LanesHost {
     readonly folds?: Readonly<Ref<ReadonlySet<FoldKey>>>;
     // The visible stack name, with this host's extension-job labels: Finished's routines sort by it.
     readonly routineTitle?: (card: FleetAgent) => string;
-    // The board has three columns whatever its lanes hold (boardGrid.useSteadyColumns), so drafts stand under Attention
-    // (draftsUnderAttention); under Active when absent.
-    readonly steady?: Readonly<Ref<boolean>>;
     // This sandbox's roster is neither heard nor remembered yet, so the lanes hold only this browser's drafts, and the
     // board is no first run either, lest a busy sandbox be greeted as new; a board that is never waiting when absent.
     readonly waiting?: Readonly<Ref<boolean>>;
@@ -264,10 +261,10 @@ export const useBoardLanes = (host: LanesHost) => {
     // draws the lanes it will keep, with the first agent's slot in Active where its card will arrive; the archive always
     // opens onto the lanes it fills, never onto a slot.
     const first = computed(() => host.waiting?.value !== true && !started.value && !view.value.archive);
-    // The lanes as the board draws them, which everything that asks where a card stands reads. A first run keeps its draft in
-    // Active, where it takes the slot's place.
+    // The lanes as the board draws them, which everything that asks where a card stands reads: drafts under Attention, but a
+    // first run's in Active, where it takes the slot's place.
     const boardLanes = computed(() =>
-        host.steady?.value === true && !first.value ? draftsUnderAttention(scope.boardLanes.value, scope.boardFamilies.value) : scope.boardLanes.value,
+        first.value ? scope.boardLanes.value : draftsUnderAttention(scope.boardLanes.value, scope.boardFamilies.value),
     );
     const { routine, finishedWindow } = useFinishedWindow(scope, () => (windowed.value ? trays.selectedCard.value : undefined));
     // Finished draws its window or the archive's page, the other lanes everything; a filter lifts the window first, since a

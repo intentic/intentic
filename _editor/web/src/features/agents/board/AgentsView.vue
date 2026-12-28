@@ -83,7 +83,7 @@ import { type CardSetup, cardSetup, repeatedSetups } from "./session/repeatedSet
 import { sessionMark } from "../../../models/agent-status/ownership";
 import { isSealed } from "../../../models/agent-status/sealView";
 import { cardKey } from "../../../models/fleet/board/childFold";
-import { barPin, GRID_INSET, GRID_PAD, HEADER_PAD, LANE_GLYPH, LANE_HEAD, LANE_INSET, useBoardGrid, useSteadyColumns } from "./view/boardGrid";
+import { barPin, GRID_INSET, GRID_PAD, HEADER_PAD, LANE_GLYPH, LANE_HEAD, LANE_INSET, useBoardGrid } from "./view/boardGrid";
 import { BOARD_COVER, useBoardCards } from "./view/boardOpening";
 import { cardComings, useAnswering } from "./view/cardComings";
 import { useCornerFit } from "./view/cornerFit";
@@ -156,8 +156,7 @@ const { connection, activeSandboxId } = useSandbox();
 const waiting = computed(() => !agents.rosterKnown.value && connection.value.phase !== `blocked` && !view.value.archive);
 const boardEl = ref<HTMLElement | undefined>(undefined);
 const anchored = computed(() => withCorner);
-const steady = useSteadyColumns(boardEl, anchored);
-const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, steady, waiting, routineTitle });
+const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, waiting, routineTitle });
 const { boardLanes, draftsUnder, cardsFor, runsFor, needingYou, archivedCards, archiveSize, archiveHidden, hiddenFinished, archivedHits, laneDropClass } = lanes;
 const { childrenOf, subagentsOf, callOf, familyOf, familyIds, held, keptIn, foundAs } = lanes;
 const { beyondVisible, beyondCount, beyondLabel, beyondOnly, noMatches, answered, clearable, first } = lanes;
@@ -313,7 +312,7 @@ const launching = useBoardLaunches(computed(() => view.value.archive || filterin
 // A phone draws only the lanes with something in them (phoneLanes.ts).
 const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, heads: LANES, view, lanes, scope, dragging, filtering, launching, waiting });
 // The lanes' grid at the board's width and by which in-flight lanes are empty, and Finished's fold (boardGrid.ts).
-const { narrow, fit, placed, laneGrid, placeOf, above, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, steady, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored });
+const { narrow, fit, placed, laneGrid, placeOf, above, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored });
 // A panel's cards are rows where a row has the width (LaneGroupBlock): a mini or tile card is already slimmer than one.
 const rowFit = computed(() => fit.value === `full` || fit.value === `compact`);
 // A RAISED CARD MEANS THE READER IS ASKED FOR SOMETHING, so only Attention's are. What runs and what is done lies on one sheet a
