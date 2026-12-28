@@ -2,7 +2,7 @@
 thing stopped, answered once. The foot reads in the order it is done: open the browser, clear it, continue. -->
 <script setup lang="ts">
 import type { ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
-import { Button, Icon, ui } from "@intentic/extension-ui";
+import { appLink, Button, Icon, ui } from "@intentic/extension-ui";
 import { computed } from "vue";
 import ActionBody from "../ActionBody.vue";
 import { host } from "../host";
@@ -28,7 +28,8 @@ const emit = defineEmits<{ continue: []; reject: [item: ApprovalSummary] }>();
 
 const first = computed(() => group[0]);
 const alone = computed(() => group.length === 1);
-const openBrowsers = (): void => host().navigate(host().links.browsers());
+const browsers = host().links.browsers();
+const browsersLink = appLink(host().href(browsers), () => host().navigate(browsers));
 </script>
 
 <template>
@@ -61,7 +62,7 @@ const openBrowsers = (): void => host().navigate(host().links.browsers());
         <template v-if="first.conversationId" #when><RunLink :item="first" /></template>
         <template v-if="canShip" #actions>
             <RejectButton v-if="alone" class="flex-auto" :item="first" @reject="emit(`reject`, first)" />
-            <Button class="flex-auto" :label="t(`approvalsView.openBrowsers`)" size="small" thumb tier="boring" @click="openBrowsers">
+            <Button as="a" v-bind="browsersLink" class="flex-auto" :label="t(`approvalsView.openBrowsers`)" size="small" thumb tier="boring">
                 <template #icon><Icon name="globe" /></template>
             </Button>
             <Button
