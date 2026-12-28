@@ -222,3 +222,25 @@ test("Pi receives DeepSeek Flash's advertised vision and reasoning capabilities"
     expect(off.model?.reasoning).toBe(false);
     expect(off.model?.thinkingLevelMap).toBeUndefined();
 });
+
+// Pi's Chat Completions client sends a `store` Mistral refuses; its Mistral one adds the version path itself.
+test("Pi speaks Mistral's own protocol to a Mistral key, thinking switched off where the model lets it be", () => {
+    const row = { id: "mistral-large-4-0", label: "mistral-large-4-0", contextWindow: 1_048_576, acceptsImages: true, badges: ["reasoning"], efforts: ["low", "medium", "high"] } as const;
+    const mistral = (over: Partial<PiEndpointTurn["row"]>) =>
+        modelOf(turnOf({ kind: "hosted" }, undefined, { config: { baseUrl: "https://api.mistral.ai/v1", protocol: "openai", apiKey: "sk-1" }, row: { ...row, badges: [...row.badges], efforts: [...row.efforts], ...over } }));
+    const large = mistral({});
+    expect(large.provider).toMatchObject({ api: "mistral-conversations", baseUrl: "https://api.mistral.ai", apiKey: "sk-1" });
+    expect(large.model).toMatchObject({
+        reasoning: true,
+        thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: null, max: null },
+        compat: {},
+        input: ["text", "image"],
+    });
+    // A second name for a model takes that model's levels.
+    expect(mistral({ id: "mistral-small-latest", foldedInto: "mistral-small-2603", efforts: ["high"] }).model?.thinkingLevelMap).toMatchObject({ off: "none", low: null, high: "high" });
+    // With no level to send, Pi would ask for a mode Mistral has retired: told it does not reason, it asks for nothing.
+    for (const plain of [mistral({ id: "ministral-8b-2512", badges: [], efforts: [] }), mistral({ reasoning: { mode: "omit" } })]) {
+        expect(plain.model).toMatchObject({ reasoning: false });
+        expect(plain.model).not.toHaveProperty("thinkingLevelMap");
+    }
+});

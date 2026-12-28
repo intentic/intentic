@@ -113,3 +113,9 @@ test("DeepSeek keys keep their own card after a rename, unrelated endpoints stay
         { id: "endpoint/deepseek", label: "deepseek", kind: "endpoint" },
     ]);
 });
+
+test("a Mistral key keeps Mistral's card on every address Mistral documents", async () => {
+    const cards = ["https://api.mistral.ai/v1", "https://api.mistral.ai/", "https://api.eu.mistral.ai", "https://api.us.mistral.ai/v1/", "https://api.mistral.ai.example.org/v1"];
+    const { endpoints } = await client(cards.map((baseUrl, at) => ({ id: `key-${String(at)}`, kind: "endpoint" as const, config: { baseUrl, protocol: "openai" as const } }))).list();
+    expect(endpoints.map((endpoint) => endpoint.beside)).toEqual(["mistral", "mistral", "mistral", "mistral", undefined]);
+});

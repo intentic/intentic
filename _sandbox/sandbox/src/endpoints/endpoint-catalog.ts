@@ -12,7 +12,8 @@ import { z } from "zod";
 import { opt } from "../opt.js";
 import { cacheFile } from "../store/open-document.js";
 import { localTolerantFetch } from "../system/tls/local-tls.js";
-import { endpointHeaders, isDeepSeek, isOpenRouter, unversionedBase, versionedBase } from "./endpoint-config.js";
+import { endpointHeaders, isDeepSeek, isMistral, isOpenRouter, unversionedBase, versionedBase } from "./endpoint-config.js";
+import { mistralRows } from "./mistral/mistral-models.js";
 import { nativeLists, nativeWindows } from "./native-windows.js";
 
 // Reads what an endpoint serves from the server itself, with no compile-time seed floor: live discovery, then the last
@@ -245,19 +246,31 @@ const deepSeekRows = (body: unknown): Model[] => {
     }));
 };
 
+// A vendor whose list says more than ids, read whole.
+interface VendorList {
+    readonly url: string;
+    readonly rows: (body: unknown) => Model[];
+}
+const vendorListOf = (config: EndpointConfig): VendorList | undefined => {
+    if (isDeepSeek(config)) {
+        return { url: `${DEEPSEEK_ROOT}/models`, rows: deepSeekRows };
+    }
+    return isMistral(config) ? { url: modelsUrl(config), rows: mistralRows } : undefined;
+};
+
 const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promise<ListedRow[]> => {
-    const deepSeek = isDeepSeek(config);
-    const reading = fetchImpl(deepSeek ? `${DEEPSEEK_ROOT}/models` : modelsUrl(config), {
+    const vendor = vendorListOf(config);
+    const reading = fetchImpl(vendor?.url ?? modelsUrl(config), {
         headers: endpointHeaders(config),
         signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
-        ...(deepSeek ? { redirect: "error" as const } : {}),
+        ...(vendor === undefined ? {} : { redirect: "error" as const }),
     })
         .then(async (response): Promise<unknown> => (response.ok ? response.json() : undefined))
         // A server that cannot be reached or returns invalid JSON falls back to its persisted list.
         .catch(() => undefined);
     // No llama.cpp, Ollama or LM Studio probes on the vendor's API.
-    if (deepSeek) {
-        return deepSeekRows(await reading);
+    if (vendor !== undefined) {
+        return vendor.rows(await reading);
     }
     const [body, props, lists] = await Promise.all([reading, servedProps(config, fetchImpl), nativeLists(config, fetchImpl)]);
     const parsed = ModelsResponseSchema.safeParse(body);
@@ -305,14 +318,17 @@ const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promis
 // only helper-only rows still names its first, which the turn's refusal then explains.
 const servedOf = (rows: readonly ListedRow[]): EndpointModels => {
     const { models, others } = byKind(rows.map(({ voices: _voices, ...row }): Model => row));
-    return { models, ...(others.length === 0 ? {} : { others }), default: (models.find((model) => model.helperOnly === undefined) ?? models[0])?.id ?? "" };
+    const head = models.find((model) => model.helperOnly === undefined && model.foldedInto === undefined) ?? models[0];
+    return { models, ...(others.length === 0 ? {} : { others }), default: head?.id ?? "" };
 };
 
 // What a chat on this server opens on: the model its vendor's key is said to start on (key-providers.ts), while the
-// server lists it and it can run a turn, else the list's own default. An id may arrive under a path (`models/…`).
+// server lists it and it can run a turn, else the list's own default. An id may arrive under a path (`models/…`), or be a
+// second name for the row a picker lists.
 const opensOn = ({ models, default: head }: EndpointModels, config: EndpointConfig): string => {
     const startsOn = keyProviderFor(config.baseUrl)?.startsOn;
-    return models.find((model) => model.helperOnly === undefined && model.id.split("/").at(-1) === startsOn)?.id ?? head;
+    const start = models.find((model) => model.helperOnly === undefined && model.id.split("/").at(-1) === startsOn);
+    return start?.foldedInto ?? start?.id ?? head;
 };
 
 export interface EndpointCatalogOptions {

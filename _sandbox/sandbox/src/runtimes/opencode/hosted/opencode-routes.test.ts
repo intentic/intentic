@@ -156,3 +156,15 @@ test("OpenCode keeps DeepSeek tool history behind the shield and advertises visi
     expect(routeProviderConfig([{ ...route, base: "https://gateway.test" }])[route.id]?.compatibility).toBeUndefined();
     expect(routeSignature([route])).not.toBe(routeSignature([{ ...route, models: models.map((model) => ({ ...model, acceptsImages: false })) }]));
 });
+
+// The generic package ends a turn on Mistral's first thinking chunk, a list where Chat Completions has text.
+test("OpenCode runs a Mistral key on Mistral's own package, behind the shield too", () => {
+    const models = [{ id: "mistral-large-4-0", acceptsImages: true, efforts: ["low", "medium", "high"] }];
+    const route = entry({ ...LAB, base: "https://api.mistral.ai", vendor: "mistral", models });
+    const provider = routeProviderConfig([{ ...route, gateway: "http://shield.test" }])[route.id];
+    expect(provider).toMatchObject({ package: "aisdk:@ai-sdk/mistral", settings: { baseURL: "http://shield.test/v1" } });
+    expect(provider?.models?.["mistral-large-4-0"]?.variants).toEqual(["low", "medium", "high"].map((tier) => ({ id: tier, settings: { reasoningEffort: tier } })));
+    // The same models behind somebody's gateway are that gateway's, on the protocol it speaks.
+    const { vendor: _vendor, ...gateway } = route;
+    expect(routeProviderConfig([{ ...gateway, base: "https://gateway.test" }])[route.id]?.package).toBe("aisdk:@ai-sdk/openai-compatible");
+});

@@ -40,7 +40,8 @@ const lentStoresOf = (services: Services): LentStores => ({
     devin: services.devinStore,
     grokBuild: { ...services.grokBuild.store, models: services.grokBuild.models.models, access: services.grokBuild.access },
     endpoints: {
-        list: async () => (await ownModelEndpoints(services)).map(({ id, config }) => ({ id, protocol: config.protocol, version: endpointAddress(config).version })),
+        list: async () =>
+            (await ownModelEndpoints(services)).map(({ id, config, vendor }) => ({ id, protocol: config.protocol, version: endpointAddress(config).version, ...opt("vendor", vendor) })),
     },
     endpointModels: {
         // By its own card, never the config a runner sends: that one names this sandbox's door as the address.

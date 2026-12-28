@@ -1,7 +1,10 @@
 import type { Capability, EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
+import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../composition.js";
-import { parseHeaders, versionedBase } from "./endpoint-config.js";
+import { isMistral, parseHeaders, versionedBase } from "./endpoint-config.js";
 import { endpointConfigOf } from "./local-model.js";
+import { mistralLevels } from "./mistral/mistral-models.js";
+import { mistralRelayBase } from "./mistral/mistral-relay.js";
 
 // An OpenAI-compatible endpoint, or a Gemini API key, expressed as a CLIProxyAPI provider entry, reusing the translator already in the image
 // instead of a new adapter path. `prefix` namespaces models across endpoints as `<capability id>/<model>`. The rendered
@@ -13,6 +16,10 @@ export const endpointModelId = (id: string, model: string): string => `${id}/${m
 export interface CompatModel {
     readonly name: string;
     readonly alias: string;
+    // Keeps an earlier turn's thinking in the request, as `reasoning_content`; dropped otherwise.
+    readonly "is-compat"?: true;
+    // The effort values the model takes, which a turn's own is fitted to. Left out, the translator assumes low to high.
+    readonly thinking?: { readonly levels: readonly string[] };
 }
 
 export interface CompatEntry {
@@ -60,6 +67,17 @@ export const translatedEndpoints = (capabilities: readonly Capability[]): { id: 
         return config !== undefined && config.protocol === "openai" ? [{ id: capability.id, config }] : [];
     });
 
+// Mistral's relay puts the thinking the translator keeps where Mistral takes it, and drops the effort of a model that takes
+// none (mistral/mistral-relay.ts); what such a model takes is still said here, so an effort is fitted rather than refused.
+const compatModel = (config: EndpointConfig, model: Model): CompatModel => {
+    const named = { name: model.id, alias: model.id };
+    if (!isMistral(config)) {
+        return named;
+    }
+    const levels = mistralLevels(model);
+    return { ...named, "is-compat": true, ...(levels.length === 0 ? {} : { thinking: { levels } }) };
+};
+
 // One entry per endpoint, models from the live catalog; an endpoint with no known models is still emitted, empty.
 // `api-key-entries` always holds exactly one entry (possibly empty), CLIProxyAPI's credential pool for the provider.
 // A Gemini key with no known models is left out instead: for an empty list CLIProxyAPI serves Google's whole catalog on
@@ -86,10 +104,10 @@ export const endpointEntries = async (services: Services): Promise<EndpointEntri
             const compat = {
                 name: id,
                 prefix: id,
-                "base-url": versionedBase(config.baseUrl),
+                "base-url": mistralRelayBase(services, id, config) ?? versionedBase(config.baseUrl),
                 headers,
                 "api-key-entries": [{ "api-key": config.apiKey ?? "" }],
-                models: catalog.models.map((model) => ({ name: model.id, alias: model.id })),
+                models: catalog.models.map((model) => compatModel(config, model)),
             };
             return { compat: [compat], gemini: [] };
         }),
@@ -104,7 +122,12 @@ const headerLines = (headers: Record<string, string>): string[] => {
 };
 const modelLines = (models: readonly CompatModel[]): string[] => [
     models.length === 0 ? "    models: []" : "    models:",
-    ...models.flatMap((model) => [`      - name: ${JSON.stringify(model.name)}`, `        alias: ${JSON.stringify(model.alias)}`]),
+    ...models.flatMap((model) => [
+        `      - name: ${JSON.stringify(model.name)}`,
+        `        alias: ${JSON.stringify(model.alias)}`,
+        ...(model["is-compat"] === true ? ["        is-compat: true"] : []),
+        ...(model.thinking === undefined ? [] : ["        thinking:", `          levels: ${JSON.stringify(model.thinking.levels)}`]),
+    ]),
 ];
 
 // The `openai-compatibility:` and `gemini-api-key:` blocks of the rendered config, or "" when there is nothing to

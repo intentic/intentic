@@ -89,6 +89,8 @@ type CodexRoute =
           readonly credential: CodexCredential;
           readonly model?: string;
           readonly attribution?: string;
+          // The only efforts the route takes for the model, where it refuses any other; absent, a turn's own goes as named.
+          readonly onlyEfforts?: readonly string[];
       }
     | TurnRefusal;
 
@@ -146,6 +148,7 @@ const hostedCodexRoute = async (services: CodexPlanDeps, input: AgentTurn, provi
         ok: true,
         model: route.model,
         ...opt("attribution", route.attribution),
+        ...opt("onlyEfforts", route.strictEffort === true ? (route.modelRow?.efforts ?? []) : undefined),
         credential: {
             kind: "codex-endpoint",
             baseUrl: gateway ?? route.endpoint.base,
@@ -187,10 +190,13 @@ const planCodexTurn = doorServed<CodexPlanDeps, CodexCredential, AgentTurn>(asyn
     // A hosted route named its model already; for ChatGPT an empty model resolves the catalog default (discovery, never
     // empty), and an explicit one rides through as-is.
     const model = route.model ?? (input.model !== undefined && input.model !== "" ? input.model : (await services.codexModels.models()).default);
+    // One left from another model (a chat's, an automation's pin) is dropped here: Codex sends what it is told.
+    const { effort, ...spec } = context.base.spec;
+    const taken = effort === undefined || route.onlyEfforts === undefined || route.onlyEfforts.includes(effort) ? effort : undefined;
     return {
         ok: true,
         loop: services.codexAgent,
-        request: { ...context.base, spec: { ...context.base.spec, model }, credential: withCodexAllowance(services, route.credential, model) },
+        request: { ...context.base, spec: { ...spec, ...opt("effort", taken), model }, credential: withCodexAllowance(services, route.credential, model) },
         // Attribution key: the shared subscription serving every ChatGPT turn, a hosted route's account where it picked one,
         // else undefined (the api-key fallback, the translator's pool for another provider).
         account: route.attribution,

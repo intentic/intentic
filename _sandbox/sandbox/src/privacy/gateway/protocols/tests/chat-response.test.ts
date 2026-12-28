@@ -213,6 +213,47 @@ describe("restoring a Chat Completions stream", () => {
         expect(turnOf(await runText(restoreStream("chat", restore), openRouterStream()))).toEqual(RESTORED_TURN);
     });
 
+    test("a thinking model's list of parts is restored like plain text, its thinking left as it came", async () => {
+        // Mistral opens the answer inside the list that closes the thinking, and streams plain strings from there on.
+        const [opening = "", ...rest] = TEXT_DELTAS;
+        const thought = [{ type: "thinking", thinking: [{ type: "text", text: opening }], closed: true }];
+        const events = payloads(
+            await runText(
+                restoreStream("chat", restore),
+                sse([
+                    [undefined, chunk([delta({ role: "assistant", content: thought })])],
+                    [undefined, chunk([delta({ content: [...thought, { type: "text", text: opening }] })])],
+                    ...rest.map((content) => [undefined, chunk([delta({ content })])] as const),
+                    [undefined, chunk([delta({ content: "" }, "stop")])],
+                    [undefined, "[DONE]"],
+                ]),
+            ),
+        );
+        const contents = events.map((event) => at(event, "choices", 0, "delta", "content")).filter((content) => content !== undefined);
+        const parts = contents.flatMap((content) => (isList(content) ? content : [{ type: "text", text: content }]));
+        expect(parts.filter((part) => at(part, "type") === "thinking")).toEqual([...thought, ...thought]);
+        expect(parts.map((part) => (at(part, "type") === "text" ? at(part, "text") : "")).join("")).toBe(RESTORED_TEXT);
+    });
+
+    test("a part that is only the start of a token waits for the rest of it", async () => {
+        const [opening = "", ...rest] = TEXT_DELTAS;
+        const cut = opening.lastIndexOf("⟦");
+        const list = [{ type: "text", text: opening.slice(cut) }];
+        const events = payloads(
+            await runText(
+                restoreStream("chat", restore),
+                sse([
+                    [undefined, chunk([delta({ content: opening.slice(0, cut) })])],
+                    [undefined, chunk([delta({ content: list })])],
+                    ...rest.map((content) => [undefined, chunk([delta({ content })])] as const),
+                    [undefined, chunk([delta({}, "stop")])],
+                ]),
+            ),
+        );
+        expect(contentOf(events)).toBe(RESTORED_TEXT);
+        expect(events.some((event) => isList(at(event, "choices", 0, "delta", "content")))).toBe(false);
+    });
+
     test("a chunk that carries content and the finish together delivers the content first", async () => {
         // Gemini's OpenAI-compatible endpoint puts the last text and finish_reason in one chunk.
         const gemini = sse([

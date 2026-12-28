@@ -68,6 +68,11 @@ test.each<[string, readonly Reading[]]>([
     // A paid Grok plan's weekly pool is the one its usage endpoint reads.
     ["API error (status 402 Payment Required): Grok Build usage balance exhausted", ["spent", "limited"]],
 
+    // Mistral's caps are set by the organization's owner, over a window the refusal does not name.
+    ["API Error: 402 Organization spending limit of 50.00 EUR reached.", ["spent", "limited", "adminGranted", "unmetered"]],
+    ["I set the spending limit of the test project.", []],
+    ["429 Rate limit exceeded", ["limited"]],
+
     // Every provider's own sentence for a session past its window: one missed resumes the full session and overflows again.
     ["API Error: 400 prompt is too long: 214535 tokens > 200000 maximum", ["overflow"]],
     ['API Error: 400 {"error":{"type":"invalid_request_error","code":"context_length_exceeded","message":"Input tokens exceed the configured limit"}}', ["overflow"]],
@@ -78,6 +83,7 @@ test.each<[string, readonly Reading[]]>([
     ["The input token count (1210004) exceeds the maximum number of tokens allowed (1048576).", ["overflow"]],
     ["Invalid request: Your request exceeded model token limit: 262144", ["overflow"]],
     ["Autocompact is thrashing: the context refilled to the limit within 3 turns of the previous compact, 3 times in a row.", ["overflow"]],
+    ["Prompt 131504 > 131072 maximum context length", ["overflow"]],
     // "Too long" alone names plenty that a fresh session would not fix.
     ["ENAMETOOLONG: name too long, open '/work/a/very/long/path'", []],
 
@@ -85,6 +91,8 @@ test.each<[string, readonly Reading[]]>([
     ["Model not found: grok-9. Did you mean grok-4?", ["model"]],
     ["The model gpt-5.1-mini does not exist or your team does not have access to it.", ["model"]],
     ["no such model: kimi-k9", ["model"]],
+    ["Invalid model: mistral-large-2411", ["model"]],
+    ["The config names an invalid model, so I fixed it.", []],
     ["ENOENT: src/main.ts does not exist", []],
     ["Unknown command: /reveiw. Did you mean /review?", []],
     ["Model metadata for `gpt-5.6-sol` not found. Defaulting to fallback metadata; this can degrade performance.", []],
@@ -94,6 +102,8 @@ test.each<[string, readonly Reading[]]>([
     ["Error rendering chat template: raise_exception('effort must be low')", ["parameters"]],
     ["Unrecognized request argument supplied: chat_template_kwargs", ["parameters"]],
     ["2 validation errors for ChatCompletionRequest", ["parameters"]],
+    ["reasoning_effort is not enabled for this model", ["parameters"]],
+    ['422 {"detail":[{"type":"extra_forbidden","loc":["body","store"],"msg":"Extra inputs are not permitted"}]}', ["parameters"]],
     ["model_not_found: unsupported value", []],
     ["400 content_policy_violation: Your request was rejected as a result of our safety system.", []],
     ["Sure, I updated the chat template docs.", []],

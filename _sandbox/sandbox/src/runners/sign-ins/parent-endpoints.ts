@@ -1,5 +1,6 @@
 import { ENDPOINT_SOURCE } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { ModelEndpoint } from "../../endpoints/model-endpoints.js";
+import { opt } from "../../opt.js";
 import type { LentStores } from "./lent-stores.js";
 import type { ModelRelay } from "./model-relay.js";
 import { lent, type ParentSignIns } from "./parent-sign-ins.js";
@@ -21,9 +22,9 @@ export const parentEndpoints = (deps: {
         }
         const endpoints = await lentList.list();
         return await Promise.all(
-            endpoints.map(async ({ id, protocol, version }): Promise<ModelEndpoint> => {
+            endpoints.map(async ({ id, protocol, version, vendor }): Promise<ModelEndpoint> => {
                 const base = (await deps.relay.baseUrlFor(`${ENDPOINT_SOURCE}:${id}`)) ?? "";
-                return { id, config: { baseUrl: `${base}${version}`, protocol, apiKey: deps.token }, managed: false };
+                return { id, config: { baseUrl: `${base}${version}`, protocol, apiKey: deps.token }, managed: false, ...opt("vendor", vendor) };
             }),
         );
     };

@@ -32,6 +32,10 @@ export const unversionedBase = (baseUrl: string): string => trimmed(baseUrl).rep
 // Exact vendor addresses only. A gateway serving DeepSeek model ids still uses that gateway's protocols and key.
 export const isDeepSeek = (config: EndpointConfig): boolean => config.protocol === "openai" && keyProviderFor(config.baseUrl)?.id === "deepseek";
 
+// Mistral's own API, on any of its hosts: it validates requests strictly and writes thinking its own way (mistral/).
+export const isMistral = (config: Pick<EndpointConfig, "baseUrl" | "protocol">): boolean =>
+    config.protocol === "openai" && keyProviderFor(config.baseUrl)?.id === "mistral";
+
 /** Whether an endpoint is OpenRouter, whose API has more than OpenAI's shape: kinds in its list, and its own for pictures. */
 export const isOpenRouter = (config: Pick<EndpointConfig, "baseUrl">): boolean => new URL(versionedBase(config.baseUrl)).hostname === "openrouter.ai";
 

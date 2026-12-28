@@ -27,6 +27,7 @@ import { fleetRawRoutes } from "./conversations/recall/fleet.routes.js";
 import { copyDoorRawRoutes } from "./copies/copies-door.routes.js";
 import { definitionRawRoutes } from "./definition/definition.routes.js";
 import { desktopViewRawRoutes } from "./desktop/desktop-view.routes.js";
+import { mistralRelayRawRoutes } from "./endpoints/mistral/mistral-relay.routes.js";
 import { backendProxyRawRoutes } from "./extensions/backend/backend-proxy.routes.js";
 import { cardToolsRawRoutes } from "./extensions/backend/card-tools.routes.js";
 import { movedDoorRawRoutes } from "./extensions/backend/moved-doors.routes.js";
@@ -102,6 +103,7 @@ export const appRawRoutes = (services: Services) =>
         copyDoorRawRoutes(services),
         definitionRawRoutes(services),
         desktopViewRawRoutes(services),
+        mistralRelayRawRoutes(services),
         backendProxyRawRoutes(services),
         cardToolsRawRoutes(services),
         movedDoorRawRoutes(services),

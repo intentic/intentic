@@ -44,6 +44,7 @@ jest.doMock("../../runtimes/cursor/cursor-sdk.js", () => ({ ...cursorSdkOriginal
 
 const { createApp } = await import("../../app.js");
 const { createServices, servicesTeardown } = await import("../../composition.js");
+const { openCodeRouteEntries } = await import("../../runtimes/opencode/hosted/opencode-routes.js");
 const { parentCredentialSource } = await import("../runner-credentials.js");
 const { parentSignIns } = await import("./parent-sign-ins.js");
 
@@ -107,6 +108,7 @@ const parentOf = async (): Promise<Services> => {
         capabilities: memoryCapabilitiesStore([
             { id: "lab", kind: "endpoint", config: { baseUrl: `${url}/lab/v1`, protocol: "openai", apiKey: "owner-key" } },
             { id: "den", kind: "endpoint", config: { baseUrl: `${url}/den`, protocol: "anthropic", apiKey: "owner-key" } },
+            { id: "mistral", kind: "endpoint", config: { baseUrl: "https://api.mistral.ai/v1", protocol: "openai", apiKey: "owner-key" } },
         ]),
         cliProxy: {
             accounts: async () => SUBSCRIPTIONS,
@@ -215,6 +217,13 @@ describe("a turn planned on a runner with nothing connected", () => {
     test("names an account the conversation is on, and the parent's pick where it names none", async () => {
         const plan = await planned(runner, "devin", "vendor");
         expect(plan).toMatchObject({ ok: true, account: "devin-a" });
+    });
+
+    // A loop that speaks to a vendor its own way reads the vendor off the address, which here is the parent's door.
+    test("knows whose API the parent's endpoint is, though every request goes to the parent", async () => {
+        const entries = await openCodeRouteEntries(runner);
+        expect(entries.find((entry) => entry.provider === "endpoint/mistral")).toMatchObject({ base: expect.stringContaining(runnerUrl), path: "/v1", vendor: "mistral" });
+        expect(entries.find((entry) => entry.provider === LAB)?.vendor).toBeUndefined();
     });
 
     test("says the parent is out of reach, never that an account is missing", async () => {

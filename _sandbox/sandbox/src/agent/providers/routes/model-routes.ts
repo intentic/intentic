@@ -15,7 +15,7 @@ import { type MintedProvider, type MintedVariant, mintedVariant, providerSpec, t
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
-import { anthropicSignIn, isDeepSeek, parseHeaders, unversionedBase, versionedBase } from "../../../endpoints/endpoint-config.js";
+import { anthropicSignIn, isDeepSeek, isMistral, parseHeaders, unversionedBase, versionedBase } from "../../../endpoints/endpoint-config.js";
 import { endpointModelId } from "../../../endpoints/endpoint-translator.js";
 import { type ModelEndpoint, modelEndpoint, type ModelEndpointDeps } from "../../../endpoints/model-endpoints.js";
 import type { TurnAllowance } from "../harness-credentials.js";
@@ -58,6 +58,10 @@ export interface ModelRoute {
     // The catalog row behind `model`, where the route read one: its window and reasoning tiers, for a loop that has no
     // catalog of its own for this provider's models (Codex treats an unknown model as a 272k window with no tiers).
     readonly modelRow?: Model;
+    // The vendor whose own API an endpoint is, where it is one's (model-endpoints.ts).
+    readonly vendor?: string;
+    // The API refuses an effort `modelRow` does not list, so a loop that would send whatever the turn names sends none.
+    readonly strictEffort?: boolean;
     // The stored account that answered, where the route picked one (a minted key); absent for the translator's pool.
     readonly account?: string;
     // What the turn's usage and rate-limit frames are stamped with, where anything is.
@@ -317,18 +321,22 @@ const endpointReach = async (
     loop: AgentLoop,
     config: EndpointConfig,
     resolved: string,
-): Promise<Pick<ModelRoute, "wire" | "via" | "endpoint" | "model"> | RouteRefusal> => {
+): Promise<Pick<ModelRoute, "wire" | "via" | "endpoint" | "model" | "strictEffort"> | RouteRefusal> => {
     const token = config.apiKey ?? "";
     // DeepSeek supports both loops' native protocols. Keeping tool history in that protocol avoids losing
     // thinking blocks on the trip through Chat Completions (api-docs.deepseek.com/quick_start/agent_integrations).
     const deepSeek = isDeepSeek(config);
-    if (deepSeek && loop === "codex") {
+    // Mistral serves Codex's protocol too (docs.mistral.ai/inference/conversations/responses), and takes its own reasoning
+    // back there; it has none of Claude Code's.
+    if ((deepSeek || isMistral(config)) && loop === "codex") {
         const headers = parseHeaders(config.headers);
+        const reach = deepSeek ? { base: DEEPSEEK_ROOT, path: "" } : splitVersioned(config.baseUrl);
         return {
             wire: "openai-responses",
             via: "endpoint",
-            endpoint: { base: DEEPSEEK_ROOT, path: "", token, ...opt("headers", Object.keys(headers).length === 0 ? undefined : headers) },
+            endpoint: { ...reach, token, ...opt("headers", Object.keys(headers).length === 0 ? undefined : headers) },
             model: resolved,
+            strictEffort: !deepSeek,
         };
     }
     // OpenCode drives either protocol straight at the endpoint, its own key and headers included.
@@ -410,7 +418,7 @@ const resolveEndpointRoute = async (services: RouteDeps, provider: AgentProvider
     if ("ok" in reach) {
         return reach;
     }
-    return { ok: true, route: { provider, loop, shield: provider, ...reach, ...opt("modelRow", rowOf(catalog, resolved)) } };
+    return { ok: true, route: { provider, loop, shield: provider, ...reach, ...opt("vendor", found.vendor), ...opt("modelRow", rowOf(catalog, resolved)) } };
 };
 
 // The one resolver: (provider, account, model, loop) to the route that loop takes. Refuses a pair the provider does not

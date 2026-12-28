@@ -35,7 +35,11 @@ export const isDeadKeyText = (text: string): boolean => DEAD_KEY.test(text);
 // chats on two Anthropic keys).
 // each vendor's out-of-credit prose; an unmatched wording stays an uncoded failure.
 // "您的账户已欠费" (your account is in arrears) is BigModel's, for the code Z.ai words as "Insufficient balance".
-const OUT_OF_CREDIT = /credit balance is too low|insufficient (?:account )?balance|insufficient credits?\b|账户已欠费/i;
+// "Out of credits. Top up your balance to restore access." is Mistral's, and "You need a subscription to access this API."
+// its word for a key with nothing to pay from yet. Read with the sentence after it: Codex's "Your workspace is out of
+// credits" is an admin's to lift (ADMIN_GRANTED).
+const OUT_OF_CREDIT =
+    /credit balance is too low|insufficient (?:account )?balance|insufficient credits?\b|账户已欠费|\bout of credits\. top up\b|\bneed a subscription to access this api\b/i;
 
 export const isOutOfCreditText = (text: string): boolean => OUT_OF_CREDIT.test(text);
 
@@ -105,7 +109,7 @@ export const isDeclinedAnswer = (text: string): boolean => {
 // opening message is an identity question often answers with its own name instead. Catches bare model/vendor names
 // without an action tag or context.
 const SELF_IDENTITY_NAMES =
-    /^(?:(?:i(?:'m| am)|this is)\s+)?(?:claude|anthropic|haiku|sonnet|opus|gpt|chatgpt|openai|gemini|google|grok|xai|kimi|moonshot|cursor|qwen|deepseek)(?:[\s-][\w.-]*)?$/i;
+    /^(?:(?:i(?:'m| am)|this is)\s+)?(?:claude|anthropic|haiku|sonnet|opus|gpt|chatgpt|openai|gemini|google|grok|xai|kimi|moonshot|cursor|qwen|deepseek|mistral)(?:[\s-][\w.-]*)?$/i;
 
 export const isSelfIdentityAnswer = (text: string): boolean => {
     const clean = text.trim();
@@ -173,6 +177,9 @@ export const isToolCallStandIn = (text: string): boolean => text.trim() !== "" &
 // (usage cap) for both.
 // "API error (status 402 Payment Required): Grok Build usage balance exhausted" is xAI's word for a paid plan's weekly
 // pool run out, which its usage endpoint reads.
+// "Organization spending limit of 50 EUR reached." is Mistral's, for a cap its owner set on the organization, a workspace, a
+// user or the key, over a window the refusal does not name (docs.mistral.ai/admin/billing-usage/limits).
+const SPENDING_LIMIT = /\bspending limit of\b[^\n]{1,40}\breached\b/i;
 const SPENT_ALLOWANCE_PHRASES = ["usage limit", "billing cycle", "out of usage", "weekly/monthly limit exhausted", "usage balance exhausted", "使用上限"];
 
 // xAI's cap on a free Grok account, which it meters apart from the pool its usage endpoint reads (usage/grok/grok-usage.ts):
@@ -184,7 +191,7 @@ const SPENT_QUOTA =
     /(?<!disk )\bquota\b[^.\n]{0,40}?\b(?:exceeded|exhausted|reached|spent|used up|refreshed|resets?\b(?!\s+(?:in|after)\s+\d))\b|\b(?:exceeded|exhausted|reached|out of)\b[^.\n]{0,40}?(?<!disk )\bquota\b|\binsufficient_quota\b/i;
 
 export const mentionsSpentAllowance = (text: string): boolean =>
-    isUsageLimitText(text) || SPENT_ALLOWANCE_PHRASES.some((phrase) => text.toLowerCase().includes(phrase)) || SPENT_QUOTA.test(text) || GROK_FREE_USAGE.test(text);
+    isUsageLimitText(text) || SPENT_ALLOWANCE_PHRASES.some((phrase) => text.toLowerCase().includes(phrase)) || SPENT_QUOTA.test(text) || GROK_FREE_USAGE.test(text) || SPENDING_LIMIT.test(text);
 
 // Wider than mentionsSpentAllowance, since by the time a vendor's own retries surface a sentence they are already spent.
 // The translator's own word for a model every credential of which it benched on a 429 counts too ("All credentials for
@@ -233,7 +240,7 @@ export const withoutStderrTail = (message: string): string => {
 // an unseen wording is a plain spent allowance, as before.
 const ADMIN_GRANTED = /\bask (?:your|an) (?:admin|administrator|owner|workspace owner)\b|\bspend cap\b|\bworkspace is out of credits\b/i;
 
-export const isAdminGrantedAllowanceText = (text: string): boolean => ADMIN_GRANTED.test(text);
+export const isAdminGrantedAllowanceText = (text: string): boolean => ADMIN_GRANTED.test(text) || SPENDING_LIMIT.test(text);
 
 /** Whether a spent allowance is one no usage endpoint reads (ProviderRefusal.unmetered): an admin's, or a free Grok account's daily cap. */
 export const isUnmeteredAllowanceText = (text: string): boolean => isAdminGrantedAllowanceText(text) || GROK_FREE_USAGE.test(text);
@@ -282,7 +289,8 @@ export const isUnsentParameterRefusalText = (text: string): boolean =>
 
 // A server refusing the request's own parameters rather than the model: a chat template that rejects what it was handed
 // (Jinja's `raise_exception`, vLLM's TemplateError, llama.cpp's "Jinja Exception"), or a value outside a parameter's set
-// (OpenAI's "Unsupported value", Ollama's "invalid reasoning value", vLLM's pydantic "validation error"). An old pin's
+// (OpenAI's "Unsupported value", Ollama's "invalid reasoning value", vLLM's pydantic "validation error", Mistral's
+// "reasoning_effort is not enabled for this model"). An old pin's
 // effort reaching a template that takes none arrives so, through the translator's credential envelope: read as the model
 // being off the plan, it hid a working model for a day. The request is at fault, so it is never filed against the
 // model, and the words naming the model itself (isModelRefusalText) keep their own reading.
@@ -290,7 +298,7 @@ export const isUnsentParameterRefusalText = (text: string): boolean =>
 const TEMPLATE_REFUSAL =
     /\bjinja2?(?:\.exceptions|\s+exception)|\btemplate ?error\b|\braise_exception\b|error (?:while )?rendering (?:the )?(?:chat )?(?:prompt|template)|\b(?:error|exception|failed|invalid|unsupported)\b[^.\n]{0,40}\bchat[ _-]?template\b|\bchat[ _-]?template\b[^.\n]{0,40}\b(?:error|exception|failed|invalid|unsupported)\b/i;
 const PARAMETER_REFUSAL =
-    /\bunsupported (?:value|parameter)\b|\bunrecognized request argument\b|\bunknown parameter\b|\binvalid reasoning value\b|\bvalidation errors? for \w*request\b|\binvalid value for\b|\bextra inputs are not permitted\b/i;
+    /\bunsupported (?:value|parameter)\b|\bunrecognized request argument\b|\bunknown parameter\b|\binvalid reasoning value\b|\bvalidation errors? for \w*request\b|\binvalid value for\b|\bextra inputs are not permitted\b|\breasoning_effort is not enabled\b/i;
 // The plan or the catalogue refusing the model, in the words that also wear a 400 (routed-refusal.ts's markers).
 const MODEL_IS_REFUSED = /\bmodel_not_found\b|does not have access|not have access to|unknown provider for model/i;
 
@@ -374,7 +382,8 @@ export const isSafeguardFlagText = (text: string): boolean => SAFEGUARD_FLAG.tes
 // Did you mean /y?" are a tool's failures, and read loosely they unpinned a model that was serving fine. A runtime adds
 // its own vendor's sentences (opencode-failures.ts, codex-models.ts); every known refusal names the model.
 // each vendor's model-refusal prose; an unmatched wording stays an uncoded failure, the pin kept.
-const MODEL_REFUSALS = /\bmodel not found\b|\bno such model\b/i;
+// "Invalid model: mistral-large-2411" is Mistral's, for one it retired.
+const MODEL_REFUSALS = /\bmodel not found\b|\bno such model\b|\binvalid model: \S/i;
 const MODEL_REFUSAL_CLAUSES = /does not exist|does not have access to|did you mean/i;
 // Sentence breaks a model id cannot fake: `gpt-5.1` has a dot but no space after it.
 const SENTENCE_BREAK = /(?<=[.!?])\s+|\n/;

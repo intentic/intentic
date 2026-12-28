@@ -28,6 +28,8 @@ export interface LentEndpoint {
     readonly protocol: EndpointConfig["protocol"];
     // The version path its own address ends in (`/v1`), empty for none: what a loop reads off a base URL.
     readonly version: string;
+    // The vendor whose own API it is, which its address says at home and the parent's door does not. Absent from an older parent.
+    readonly vendor?: string;
 }
 
 export interface LentStores extends Readonly<Record<MintedProvider, Pick<MintedStore, "credentials" | "list">>> {

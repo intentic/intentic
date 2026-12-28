@@ -212,6 +212,19 @@ test("a Codex subscription turn carries its allowance, read for the model it run
     });
 });
 
+// Mistral refuses a whole request over an effort its model does not take, and Codex sends whichever the chat was left on.
+test.each<[string, string, string | undefined]>([
+    ["mistral-small-2603", "high", "high"],
+    ["mistral-small-2603", "medium", undefined],
+    ["ministral-8b-2512", "high", undefined],
+])("Codex on Mistral's %s, asked for %s, sends %p", async (model, effort, sent) => {
+    const card: Capability = { id: "mistral", kind: "endpoint", config: { baseUrl: "https://api.mistral.ai/v1", protocol: "openai", apiKey: "fixture" } };
+    const models: Served = { models: [{ id: "mistral-small-2603", label: "Small", efforts: ["high"] }, { id: "ministral-8b-2512", label: "Ministral" }], default: "mistral-small-2603" };
+    const asked: TurnContext = { ...context, base: { ...base, spec: { ...base.spec, effort } } };
+    const { spec } = await planned(codexServices({ ...cards(card), endpointModels: serving(card, models).endpointModels }), turn({ agent: "endpoint/mistral", harness: "codex", model }), asked);
+    expect(spec.effort).toBe(sent);
+});
+
 // A turn nobody started acts as no one, so it reaches none of the sandbox's signed-in accounts. Denying the skills is
 // half the answer: the skill files stay on disk still naming the account, so an unexplained denial reads as a broken login
 // and sends the turn looking for a way around it.

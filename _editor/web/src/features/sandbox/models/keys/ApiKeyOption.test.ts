@@ -103,14 +103,14 @@ it(`offers one more key on a card that holds one, and numbers the endpoint it be
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ id: `anthropic-2`, config: expect.objectContaining({ apiKey: `sk-ant-second` }) }));
 });
 
-it(`opens DeepSeek on its first key with pricing and key creation, then uses the existing endpoint flow`, async () => {
+it.each([
+    [`deepseek`, `DeepSeek`, `https://api.deepseek.com/v1`, [`https://api-docs.deepseek.com/quick_start/pricing`, `https://platform.deepseek.com/api_keys`]],
+    [`mistral`, `Mistral`, `https://api.mistral.ai/v1`, [`https://mistral.ai/pricing/`, `https://console.mistral.ai/api-keys`]],
+] as const)(`opens %s on its first key with pricing and key creation, then uses the existing endpoint flow`, async (vendor, name, baseUrl, links) => {
     const added = jest.fn();
-    const host = await mount(`deepseek`, added);
-    expect(host.textContent).toContain(`Billed per token by DeepSeek`);
-    expect([...host.querySelectorAll(`a`)].map((link) => link.href)).toEqual([
-        `https://api-docs.deepseek.com/quick_start/pricing`,
-        `https://platform.deepseek.com/api_keys`,
-    ]);
+    const host = await mount(vendor, added);
+    expect(host.textContent).toContain(`Billed per token by ${name}`);
+    expect([...host.querySelectorAll(`a`)].map((link) => link.href)).toEqual([...links]);
     const field = host.querySelector<HTMLInputElement>(`input[type="password"]`)!;
     field.value = `  fixture-key  `;
     field.dispatchEvent(new Event(`input`));
@@ -118,11 +118,11 @@ it(`opens DeepSeek on its first key with pricing and key creation, then uses the
     press(host, `Add key`);
     await flush();
     expect(add).toHaveBeenCalledWith({
-        id: `deepseek`,
+        id: vendor,
         kind: `endpoint`,
-        config: { baseUrl: `https://api.deepseek.com/v1`, protocol: `openai`, apiKey: `fixture-key` },
+        config: { baseUrl, protocol: `openai`, apiKey: `fixture-key` },
     });
-    expect(added).toHaveBeenCalledWith(`endpoint/deepseek`, `DeepSeek`);
+    expect(added).toHaveBeenCalledWith(`endpoint/${vendor}`, name);
     expect(field.value).toBe(``);
 });
 

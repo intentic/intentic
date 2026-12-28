@@ -34,6 +34,8 @@ export interface OpenCodeRouteEntry {
     readonly headers?: Readonly<Record<string, string>>;
     // The provider the gateway session and trust are keyed on.
     readonly shield: string;
+    // The vendor whose own API an endpoint is, whatever stands in for its address (the shield's gateway, a runner's parent).
+    readonly vendor?: string;
     readonly models: readonly OpenCodeRouteModel[];
 }
 
@@ -76,6 +78,11 @@ const PACKAGE = {
     "anthropic-messages": "aisdk:@ai-sdk/anthropic",
 } as const satisfies Record<RouteWire, string>;
 
+// Mistral streams thinking as a list where Chat Completions has text, which ends a turn on the generic package ("Invalid …
+// stream event"). Its own reads that and sends the thinking back.
+const MISTRAL_PACKAGE = "aisdk:@ai-sdk/mistral";
+const mistralEntry = (entry: Pick<OpenCodeRouteEntry, "wire" | "vendor">): boolean => entry.wire === "openai-chat" && entry.vendor === "mistral";
+
 // How long a hosted request may go without its response's headers, and its stream without a chunk, before OpenCode
 // retries it: under the turn's two-minute silence limit, well over a thinking model's pause, as for Google.
 const ROUTE_HEADER_TIMEOUT_MS = 100_000;
@@ -117,18 +124,19 @@ const reasoningBody = (wire: RouteWire, reasoning: ResolvedReasoning | undefined
     return undefined;
 };
 
-// One variant per reasoning tier the model takes, set the way each package takes it: the Responses package as its own
-// `reasoningEffort` option, Chat Completions as the request's `reasoning_effort`, with the model's own body repeated so a
+// One variant per reasoning tier the model takes, set the way each package takes it: the Responses package and Mistral's as
+// their own `reasoningEffort` option, Chat Completions as the request's `reasoning_effort`, with the model's own body repeated so a
 // variant's body cannot drop the template arguments. The tiers are the endpoint's declared ones where it declares any
 // (none under `omit`), else the catalog's. Anthropic's thinking takes a budget, not a tier, so a model there offers none
 // rather than one OpenCode would send wrong.
-const variantsOf = (wire: RouteWire, model: OpenCodeRouteModel, body: RequestBody | undefined): ModelConfig["variants"] => {
+const variantsOf = (entry: OpenCodeRouteEntry, model: OpenCodeRouteModel, body: RequestBody | undefined): ModelConfig["variants"] => {
     const efforts = profileEfforts(model.reasoning, "opencode") ?? model.efforts;
-    if (efforts === undefined || efforts.length === 0 || wire === "anthropic-messages") {
+    if (efforts === undefined || efforts.length === 0 || entry.wire === "anthropic-messages") {
         return undefined;
     }
+    const asOption = entry.wire === "openai-responses" || mistralEntry(entry);
     return efforts.map((tier) =>
-        wire === "openai-responses" ? { id: tier, settings: { reasoningEffort: tier } } : { id: tier, body: { ...body, reasoning_effort: tier } },
+        asOption ? { id: tier, settings: { reasoningEffort: tier } } : { id: tier, body: { ...body, reasoning_effort: tier } },
     );
 };
 
@@ -140,7 +148,7 @@ const modelConfig = (entry: OpenCodeRouteEntry, model: OpenCodeRouteModel): Mode
         name: model.id,
         capabilities: { tools: true, input: (model.acceptsImages ?? entry.provider === "codex") ? ["text", "image"] : ["text"], output: ["text"] },
         ...opt("body", body),
-        ...opt("variants", variantsOf(entry.wire, model, body)),
+        ...opt("variants", variantsOf(entry, model, body)),
         ...opt("limit", model.contextWindow === undefined ? undefined : { context: model.contextWindow }),
     };
 };
@@ -155,7 +163,7 @@ export const routeProviderConfig = (entries: readonly (OpenCodeRouteEntry & { re
                 entry.id,
                 {
                     name: entry.label,
-                    package: PACKAGE[entry.wire],
+                    package: mistralEntry(entry) ? MISTRAL_PACKAGE : PACKAGE[entry.wire],
                     // These routes have custom ids and the shield can hide the host. Always replay DeepSeek's
                     // reasoning_content with tool calls, as its native OpenCode provider does.
                     ...(entry.wire === "openai-chat" && entry.base === DEEPSEEK_ROOT
@@ -203,6 +211,7 @@ const entryOf = (route: ModelRoute, models: readonly Model[]): OpenCodeRouteEntr
     token: route.endpoint.token,
     ...opt("headers", route.endpoint.headers),
     shield: route.shield,
+    ...opt("vendor", route.vendor),
     // The translator re-serves an endpoint under `<id>/<model>`; straight at it, the id is the endpoint's own.
     models: models.map((model) => ({
         id: model.id,

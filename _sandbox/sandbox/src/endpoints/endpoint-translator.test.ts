@@ -51,3 +51,39 @@ gemini-api-key:
 test("a Gemini API key whose models could not be read is left out", async () => {
     expect((await entriesOf([])).gemini).toEqual([]);
 });
+
+// The translator drops an earlier turn's thinking and guesses a model's efforts unless its entry says otherwise, and what
+// it writes Mistral refuses: the entry says both, and its requests pass the daemon's relay on their way (mistral/).
+test("a Mistral key's requests go through the daemon's relay, each model with the efforts it takes", async () => {
+    const mistral = { baseUrl: `https://api.mistral.ai/v1`, protocol: `openai` as const, apiKey: `k` };
+    const sandbox = services({
+        config: withTranslator,
+        capabilities: memoryCapabilitiesStore([{ id: `mistral-2`, kind: `endpoint`, config: mistral }]),
+        endpointModels: {
+            models: async () => ({
+                models: [
+                    { id: `mistral-small-2603`, label: `mistral-small-2603`, badges: [`reasoning`], efforts: [`high`] },
+                    { id: `ministral-8b-2512`, label: `ministral-8b-2512` },
+                ],
+                default: `mistral-small-2603`,
+            }),
+            voices: async () => [],
+            forget: async () => {},
+        },
+    });
+    expect(endpointsYaml(await endpointEntries(sandbox))).toBe(`openai-compatibility:
+  - name: "mistral-2"
+    prefix: "mistral-2"
+    base-url: "http://127.0.0.1:${String(withTranslator.sandbox.port)}/mistral-relay/mistral-2/v1"
+    api-key-entries:
+      - api-key: "k"
+    models:
+      - name: "mistral-small-2603"
+        alias: "mistral-small-2603"
+        is-compat: true
+        thinking:
+          levels: ["none","high"]
+      - name: "ministral-8b-2512"
+        alias: "ministral-8b-2512"
+        is-compat: true`);
+});

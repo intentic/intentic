@@ -235,12 +235,12 @@ export const ModelSchema = z.object({
     ),
     // Google's channel names each thinking level of one model as an id of its own (`gemini-4-neon-high`) beside the row
     // that takes every level as an effort (`gemini-4-neon-xhigh`); listing both put the effort in the picker and the
-    // composer's meter at once.
+    // composer's meter at once. Mistral lists each model once for every name it goes by.
     foldedInto: z
         .string()
         .optional()
         .describe(
-            "Set where this id is one thinking level of another model fixed in a name of its own: the id of the row that offers the same level as an effort, which pickers list in its place. This id still runs, for a chat or automation already pinned to it.",
+            "Set where this id is another row's model under a second name (`mistral-large-latest`), or one of its thinking levels fixed in a name of its own: the id of that row, which pickers list in its place. This id still runs, for a chat or automation already pinned to it.",
         ),
     // Open strings, never an enum: the vocabulary is the servers' own and grows without this contract (models/endpoints/model-kinds.ts).
     produces: z

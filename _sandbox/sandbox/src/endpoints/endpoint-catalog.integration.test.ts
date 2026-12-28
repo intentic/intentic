@@ -287,3 +287,37 @@ test("DeepSeek keeps the last good catalog during an outage without sharing it w
     expect(await offline.models("work", config)).toEqual(first);
     expect(await offline.models("another", { ...config, apiKey: "other" })).toEqual({ default: "", models: [] });
 });
+
+// Mistral's own reading is mistral-models.ts's; this is what a chat's picker is handed of it.
+test("a Mistral key reads its vendor's list, by any of its addresses, and opens on Large under the row a picker shows", async () => {
+    const chat = { completion_chat: true, function_calling: true, reasoning: true, vision: true };
+    const large = (id: string) => ({ id, name: "mistral-large-4-0", max_context_length: 1_048_576, capabilities: chat });
+    const listed = [
+        { id: "devstral-9-0", name: "devstral-9-0", max_context_length: 262_144, capabilities: { ...chat, reasoning: false } },
+        large("mistral-large-latest"),
+        large("mistral-large-4-0"),
+        { id: "mistral-embed", name: "mistral-embed", max_context_length: 8_192, capabilities: { completion_chat: false } },
+    ];
+    const asked: string[] = [];
+    const fetchImpl = Object.assign(
+        async (url: string | URL | Request) => {
+            asked.push(String(url));
+            return jsonOf({ object: "list", data: listed });
+        },
+        { preconnect: () => undefined },
+    );
+    const read = async (baseUrl: string) =>
+        createEndpointCatalog(await mkdtemp(join(tmpdir(), "mistral-catalog-")), fetchImpl).models("work", { baseUrl, protocol: "openai", apiKey: "fixture" });
+    const catalog = await read("https://api.mistral.ai/v1");
+    expect(catalog.default).toBe("mistral-large-4-0");
+    expect(catalog.models.map((model) => [model.id, model.foldedInto])).toEqual(expect.arrayContaining([["mistral-large-latest", "mistral-large-4-0"]]));
+    expect(catalog.others?.map((model) => model.id)).toEqual(["mistral-embed"]);
+    // Only the list is asked for: no local server's own routes are tried on the vendor's API.
+    expect(asked).toEqual(["https://api.mistral.ai/v1/models"]);
+    await read("https://api.eu.mistral.ai");
+    expect(asked.at(-1)).toBe("https://api.eu.mistral.ai/v1/models");
+    // Large is not on this key: the head of the list, and never an id a picker folds away.
+    listed.splice(1, 2, { ...large("mistral-small-latest"), name: "mistral-small-2603" }, { ...large("mistral-small-2603"), name: "mistral-small-2603" });
+    const without = await read("https://api.mistral.ai/v1");
+    expect(without.models.find((model) => model.id === without.default)?.foldedInto).toBeUndefined();
+});

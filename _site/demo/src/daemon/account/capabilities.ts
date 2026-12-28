@@ -324,6 +324,13 @@ const VENDOR_MODELS = new Map<string, readonly ServedModel[]>([
         ],
     ],
     [
+        `mistral`,
+        [
+            { id: `mistral-large-4-0`, label: `mistral-large-4-0`, contextWindow: 1_048_576, efforts: [`low`, `medium`, `high`], acceptsImages: true },
+            { id: `mistral-small-2603`, label: `mistral-small-2603`, contextWindow: 262_144, efforts: [`high`], acceptsImages: true },
+        ],
+    ],
+    [
         `anthropic`,
         [
             { id: `claude-opus-5-20260201`, label: `Claude Opus 5` },

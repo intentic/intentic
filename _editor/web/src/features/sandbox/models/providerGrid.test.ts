@@ -65,11 +65,11 @@ test("a found key is offered under its vendor's sign-in, else under Local models
     expect(keysFoundFor(keys, `codex`)).toEqual([]);
 });
 
-test("DeepSeek has a key-only tile for links, connected endpoints and keys found on a device", () => {
-    expect(MODEL_TILES.filter((tile) => tile === `deepseek`)).toHaveLength(1);
-    expect(linkArrival(`deepseek`, only())).toEqual({ tile: `deepseek`, signIn: false });
-    expect(linkArrival(`endpoint/team`, only(), () => `deepseek`)).toEqual({ tile: `deepseek`, signIn: false });
-    const found = key(`device-key`, { provider: `deepseek` });
-    expect(keysFoundFor([found], `deepseek`)).toEqual([found]);
+test.each([`deepseek`, `mistral`] as const)("%s has a key-only tile for links, connected endpoints and keys found on a device", (vendor) => {
+    expect(MODEL_TILES.filter((tile) => tile === vendor)).toHaveLength(1);
+    expect(linkArrival(vendor, only())).toEqual({ tile: vendor, signIn: false });
+    expect(linkArrival(`endpoint/team`, only(), () => vendor)).toEqual({ tile: vendor, signIn: false });
+    const found = key(`device-key`, { provider: vendor });
+    expect(keysFoundFor([found], vendor)).toEqual([found]);
     expect(keysFoundFor([found], LOCAL_TILE)).toEqual([]);
 });

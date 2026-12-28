@@ -118,11 +118,38 @@ export const chatStreamRestorer = (restore: RestoreText): SseHandler => {
         return opens ? [patch(call, "function", patch(fn, "arguments", ""))] : [];
     };
 
+    // One part of a content list, as Mistral streams a thinking model's: its text through the same holdback as plain
+    // content, its thinking as it came. A part held back whole is left out.
+    const holdPart = (part: Json, held: Held): readonly Json[] => {
+        const text = isRecord(part) && typeOf(part) === "text" ? part["text"] : undefined;
+        if (!isRecord(part) || !isText(text) || text === "") {
+            return [part];
+        }
+        const ready = held.text.push(text);
+        return ready === "" ? [] : [patch(part, "text", ready)];
+    };
+
+    // What a delta's content says now; undefined where all of it is held back.
+    const readyContent = (content: Json, held: Held): Json | undefined => {
+        if (isList(content)) {
+            const parts = content.flatMap((part) => holdPart(part, held));
+            if (parts.length === content.length && parts.every((part, at) => part === content[at])) {
+                return content;
+            }
+            return parts.length === 0 ? undefined : parts;
+        }
+        if (!isText(content) || content === "") {
+            return content;
+        }
+        const ready = held.text.push(content);
+        return ready === "" ? undefined : ready;
+    };
+
     const restoreDelta = (delta: JsonObject, held: Held): JsonObject => {
         const content = delta["content"];
         const calls = delta["tool_calls"];
-        const ready = isText(content) && content !== "" ? held.text.push(content) : content;
-        const withContent = ready === "" && content !== "" ? omit(delta, "content") : patch(delta, "content", ready);
+        const ready = content === undefined ? undefined : readyContent(content, held);
+        const withContent = ready === undefined && content !== undefined ? omit(delta, "content") : patch(delta, "content", ready);
         if (!isList(calls)) {
             return withContent;
         }

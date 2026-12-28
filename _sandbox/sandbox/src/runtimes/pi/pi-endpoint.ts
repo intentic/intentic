@@ -4,7 +4,8 @@ import { profileEfforts, type ResolvedReasoning, type TemplateArgs, templateArgs
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { z } from "zod";
 import { LOCAL_FIRST_TOKEN_MS } from "../../agent/run/decide/turn-timeouts.js";
-import { claudeAnthropicTraits, endpointHeaders, parseHeaders, unversionedBase, versionedBase } from "../../endpoints/endpoint-config.js";
+import { claudeAnthropicTraits, endpointHeaders, isMistral, parseHeaders, unversionedBase, versionedBase } from "../../endpoints/endpoint-config.js";
+import { mistralLevels } from "../../endpoints/mistral/mistral-models.js";
 import { opt } from "../../opt.js";
 
 /* A TURN'S PI, STRAIGHT AT THE ENDPOINT (2026-12-05).
@@ -39,7 +40,7 @@ export interface PiServer {
 
 export interface PiEndpointTurn {
     readonly config: Pick<EndpointConfig, "baseUrl" | "protocol" | "apiKey" | "headers">;
-    readonly row: Pick<Model, "id" | "label" | "contextWindow" | "badges" | "reasoning" | "acceptsImages" | "efforts">;
+    readonly row: Pick<Model, "id" | "label" | "contextWindow" | "badges" | "reasoning" | "acceptsImages" | "efforts" | "foldedInto">;
     readonly server: PiServer;
     /** The turn's harness profile; absent is the full one. */
     readonly profile?: HarnessProfile | undefined;
@@ -226,6 +227,32 @@ const anthropicFields = (turn: PiEndpointTurn): PiReasoningFields => {
     };
 };
 
+// Mistral's own protocol in Pi, which refuses a turn on Pi's Chat Completions one (`store`, a 422) and replays thinking
+// only here. Pi sends each level as the map says, `off` included, and with no map it asks for a retired `prompt_mode`: a
+// model with no known levels is told it does not reason, and thinks at Mistral's default.
+const mistralFields = ({ row }: PiEndpointTurn): PiReasoningFields => {
+    const profile = row.reasoning;
+    const levels = profileEfforts(profile, "pi") ?? mistralLevels(row);
+    const reasoning = levels.length > 0 && profile?.mode !== "omit";
+    return {
+        reasoning,
+        ...opt("thinkingLevelMap", reasoning ? { off: levels.includes("none") ? "none" : null, ...levelsOf(levels, undefined) } : undefined),
+        compat: {},
+    };
+};
+
+// How Pi speaks to the endpoint. Only OpenAI's Chat Completions takes the base with its version path; the other two
+// clients add their own.
+const dialectOf = (turn: PiEndpointTurn): { readonly api: string; readonly baseUrl: string; readonly fields: PiReasoningFields } => {
+    const { config } = turn;
+    if (config.protocol === "anthropic") {
+        return { api: "anthropic-messages", baseUrl: unversionedBase(config.baseUrl), fields: anthropicFields(turn) };
+    }
+    return isMistral(config)
+        ? { api: "mistral-conversations", baseUrl: unversionedBase(config.baseUrl), fields: mistralFields(turn) }
+        : { api: "openai-completions", baseUrl: versionedBase(config.baseUrl), fields: reasoningFields(turn) };
+};
+
 // The share of the window kept free for the reply, at which Pi compacts (`reserveTokens`): the profile's own trigger
 // (lean compacts at 75%), else a quarter.
 const reserveShare = (profile: HarnessProfile | undefined): number => 1 - (HARNESS_PROFILE_SETTINGS[profile ?? "strong"].compactAt ?? 0.75);
@@ -250,17 +277,15 @@ export const piCompaction = (window: number, profile: HarnessProfile | undefined
 /** models.json for the turn: the endpoint as Pi's one custom provider, holding the one model the turn runs. */
 export const piModelsJson = (turn: PiEndpointTurn) => {
     const { config, row, server } = turn;
-    const anthropic = config.protocol === "anthropic";
     const window = windowOf(turn);
     const headers = Object.entries(parseHeaders(config.headers)).map(([name, value]) => [name, piLiteral(value)] as const);
-    const fields = anthropic ? anthropicFields(turn) : reasoningFields(turn);
+    const { api, baseUrl, fields } = dialectOf(turn);
     const compat: PiCompat = { ...serverCompat(server, config.protocol), ...fields.compat };
     return {
         providers: {
             [PI_ENDPOINT_PROVIDER]: {
-                // Messages takes the base with no version path (the SDK adds /v1/messages); OpenAI's takes it with one.
-                baseUrl: anthropic ? unversionedBase(config.baseUrl) : versionedBase(config.baseUrl),
-                api: anthropic ? "anthropic-messages" : "openai-completions",
+                baseUrl,
+                api,
                 apiKey: piLiteral(config.apiKey === undefined || config.apiKey === "" ? NO_KEY : config.apiKey),
                 ...opt("headers", headers.length === 0 ? undefined : Object.fromEntries(headers)),
                 models: [

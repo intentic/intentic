@@ -13,6 +13,7 @@ object ProviderMarks {
             "codex" -> R.drawable.provider_codex
             "grok" -> R.drawable.provider_grok
             "deepseek" -> R.drawable.provider_deepseek
+            "mistral" -> R.drawable.provider_mistral
             "kimi" -> R.drawable.provider_kimi
             "gemini" -> R.drawable.provider_gemini
             "cursor" -> R.drawable.provider_cursor

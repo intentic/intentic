@@ -212,3 +212,21 @@ test("a gateway serving DeepSeek models keeps its own route and credentials", as
     expect(route).toMatchObject({ via: "translator", model: "deepseek/deepseek-flash" });
     expect(route.endpoint.base).toBe(withTranslator.translator.url);
 });
+
+test("a Mistral key reaches Codex and OpenCode on its own API, and Claude Code through the translator", async () => {
+    const sandbox = await withEndpoint(services({ config: withTranslator, ...endpointCatalog(["mistral-large-4-0"]) }), "work", {
+        baseUrl: "https://api.eu.mistral.ai/v1",
+        protocol: "openai",
+        apiKey: "fixture",
+    });
+    for (const [loop, wire] of [
+        ["codex", "openai-responses"],
+        ["opencode", "openai-chat"],
+    ] as const) {
+        const route = await routed(sandbox, "endpoint/work", loop);
+        expect(route).toMatchObject({ wire, via: "endpoint", model: "mistral-large-4-0", shield: "endpoint/work", endpoint: { token: "fixture" } });
+        expect(routeUrl(route.endpoint)).toBe("https://api.eu.mistral.ai/v1");
+        expect(await routeReadiness(sandbox, "endpoint/work", loop)).toEqual({ ready: true });
+    }
+    expect(await routed(sandbox, "endpoint/work", "claude-code")).toMatchObject({ via: "translator", model: "work/mistral-large-4-0", endpoint: { base: withTranslator.translator.url } });
+});

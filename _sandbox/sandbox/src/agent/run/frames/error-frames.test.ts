@@ -39,6 +39,11 @@ const CODED: readonly (readonly [string, AgentErrorCode])[] = [
     ["Credit balance is too low", "key-refused"],
     ["Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.", "key-refused"],
     ["402 Insufficient Balance", "key-refused"],
+    // Mistral's, for a prepaid balance spent, a key with no plan behind it, a mistyped key and a cap the owner set.
+    ["402 Out of credits. Top up your balance to restore access.", "key-refused"],
+    ["402 You need a subscription to access this API.", "key-refused"],
+    ['401 {"detail":"Invalid API Key"}', "key-refused"],
+    ["402 Organization spending limit of 50.00 EUR reached.", "rate_limit"],
     // A template or a parameter set refusing what the request carried, on any loop: the settings' fault, nothing filed
     // against the model (OpenCode's own rules would read "Model unavailable" in the same body as the model being gone).
     ['Bad Request: {"error":{"message":"Jinja Exception: reasoning_effort must be one of low, medium, high"}}. Model unavailable', "request-refused"],
