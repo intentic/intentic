@@ -1,5 +1,6 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { endsTurn, failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
+import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { breakArmed, RETRY_LADDER_TRIES, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
@@ -494,14 +495,30 @@ const FRESH_RERUN =
     "Resuming this session would only overflow again, so the turn is being sent again in a fresh session that carries the conversation so far and where the work stands.";
 const TOO_LARGE =
     "A fresh session could not hold this turn either: the message, an attachment or a tool output it read is larger than the model's context window. Split the task into smaller steps, or read large files and command output in parts.";
+// The same two for a session refused over what it holds rather than how much.
+const FRESH_WITHOUT_INPUT =
+    "This session still holds what was refused, so resuming it would only be refused again: the turn is being sent again in a fresh session that carries the conversation so far and where the work stands.";
+const INPUT_STILL_REFUSED =
+    "A fresh session was refused the same way: the message, an attachment or a tool output it read is of a kind this model does not take here. Leave it out, or pick another model for this chat.";
 
-// A first overflow is held for a fresh session at once, on no policy; the fresh re-run overflowing too says to split the task.
+// The re-runs that already opened a fresh session over what the last one held: one refused in turn is not sent a third time.
+const OPENED_FRESH: ReadonlySet<ResumeReason | undefined> = new Set<ResumeReason>(["overflow", "inputRefused"]);
+
+// A session that is itself the obstacle is held for a fresh one at once, on no policy; the fresh re-run stopped the same way
+// says what to change instead.
 const dressOverflow = (event: ErrorFrame, context: FailureContext, conversationId: string): Dressed => {
-    if (context.turn.resume === "overflow") {
-        return bare({ ...event, message: withClause(event.message, TOO_LARGE) });
+    const refused = event.code === "input-refused";
+    if (OPENED_FRESH.has(context.turn.resume)) {
+        return bare({ ...event, message: withClause(event.message, refused ? INPUT_STILL_REFUSED : TOO_LARGE) });
     }
-    const frame: ErrorFrame = { ...event, message: withClause(event.message, FRESH_RERUN), held: { ran: context.answered }, autoResume: "scheduled" };
-    return { frame, held: { ...heldBase(context, conversationId), reason: "overflow" as const, ...leftBy(context) } };
+    const frame: ErrorFrame = {
+        ...event,
+        message: withClause(event.message, refused ? FRESH_WITHOUT_INPUT : FRESH_RERUN),
+        held: { ran: context.answered },
+        autoResume: "scheduled",
+    };
+    const held = { ...heldBase(context, conversationId), reason: "overflow" as const, ...leftBy(context), ...opt("refusedInput", refused ? event.message : undefined) };
+    return { frame, held };
 };
 
 // The provider's safety classifier stopped the turn partway: held whole for a person, never re-run by a clock (the owner

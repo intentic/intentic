@@ -165,7 +165,9 @@ const rerunNote = (held: HeldTurn, routing: ResumeRouting | undefined): RerunNot
             return held.turnedAway === true && held.handoff === undefined ? doorNote(held, routing) : wallNote(held, routing);
         // The one wall whose own session is the obstacle: fresh whatever ran, with the hand-off the record seeds.
         case "overflow":
-            return { reason: "overflow", fresh: true, restate: true };
+            return held.refusedInput === undefined
+                ? { reason: "overflow", fresh: true, restate: true }
+                : { reason: "inputRefused", fresh: true, restate: true, tail: `The provider's words: "${held.refusedInput}"` };
         // Its own session, cut back to before the stopped response, whichever model the press named; fresh only if the
         // press moved runtimes, which no session crosses.
         case "flagged":

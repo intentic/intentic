@@ -361,6 +361,24 @@ describe("a session past its window", () => {
     });
 });
 
+// A recording a tool returned stays in the session, which sends it with every request: resumed, a plain "continue" was
+// refused the same way (pingdotgg/t3code#54834).
+describe("a session holding input the provider refuses", () => {
+    const audioRefused: ErrorFrame = { kind: "error", code: "input-refused", message: "Audio input is not available." };
+
+    test("is sent again in a fresh session at once, keeping the provider's words for the re-run", async () => {
+        const plan = await classify(audioRefused);
+        expect(plan.frame).toStrictEqual({ ...audioRefused, message: expect.stringMatching(/^Audio input is not available\. .*fresh session/u), held: { ran: true }, autoResume: "scheduled" });
+        expect(plan.held).toStrictEqual({ input, reason: "overflow", sessionId: "s-1", ran: true, standing, contextTokens: 9_000, refusedInput: audioRefused.message });
+    });
+
+    test.each(["inputRefused", "overflow"] as const)("on a re-run already in a fresh session (%s) ends, naming another model as the way on", async (resume) => {
+        const plan = await classify(audioRefused, { turn: { ...input, resume } });
+        expect(plan.frame).toStrictEqual({ ...audioRefused, message: expect.stringContaining("pick another model") });
+        expect(plan.held).toBeUndefined();
+    });
+});
+
 test("the log keeps a failure's sentence to its first stretch", async () => {
     expect((await classify({ kind: "error", message: "x".repeat(ERROR_MESSAGE_CHARS + 50) })).log.fields["reason"]).toBe("x".repeat(ERROR_MESSAGE_CHARS));
 });

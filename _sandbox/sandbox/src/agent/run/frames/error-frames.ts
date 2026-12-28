@@ -10,6 +10,7 @@ import {
     isContextOverflowText,
     isDeadKeyText,
     isEntitlementRefusalText,
+    isInputRefusalText,
     isOutOfCreditText,
     isPlanExpiredText,
     isRateLimited,
@@ -225,6 +226,10 @@ export const keyMissingFrame = (said: string): ErrorEvent => ({
 // session, since resuming this one only overflows again (classify-failure.ts).
 export const contextOverflowFrame = (explained: string): ErrorEvent => ({ kind: "error", code: "context-overflow", message: explained });
 
+// A kind of input the session holds that the provider does not take, in the sentence inside its body; coded so the daemon
+// re-runs the turn in a fresh session, since every request of this one carries it again (classify-failure.ts).
+const inputRefusedFrame = (explained: string): ErrorEvent => ({ kind: "error", code: "input-refused", message: `${causeSentence(explained)}.` });
+
 // A parameter refusal coded `provider-outage` since the request isn't at fault: the breaker retries the turn from its
 // existing session. Reached from the Claude, Codex, and OpenCode adapters.
 export const unsentParameterFrame = (explained: string): ErrorEvent => ({
@@ -381,6 +386,11 @@ export const codedFailure = (frame: ErrorEvent, rules: readonly FailureRule[] = 
     // A key the vendor refused, whichever loop ran it: the key, never the model a rule below would read it as.
     if (isDeadKeyText(said)) {
         return deadKeyFrame(sentenceOf(said, frame.message));
+    }
+    // A kind of input refused, whichever loop sent it: before the rules below, which read the sentence naming the model as
+    // the model being gone.
+    if (isInputRefusalText(said)) {
+        return inputRefusedFrame(said);
     }
     // A template or a parameter set refusing what the request carried, whichever loop sent it: before the runtime's own
     // rules, which read a sentence naming the model (OpenCode's "Model unavailable") as the model being gone.

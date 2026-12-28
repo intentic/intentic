@@ -149,6 +149,26 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         expect(wide.request["tools"]).toEqual(unknown.request["tools"]);
     });
 
+    // Codex's own row for GPT-6.3 Astra takes audio, so a recording a tool returns stays in the thread and rides every later
+    // request of it (pingdotgg/t3code#54834): kept on OpenAI's route, left out on another provider's (codex-model-row.ts).
+    test.each([
+        ["OpenAI's own route", "gpt-6.3-astra", undefined, true],
+        ["another provider's endpoint", "openai/gpt-6.3-astra", { id: "intentic-endpoint-work", path: "/v1", contextWindow: 872_000 }, false],
+    ] as const)("a recording a tool returns reaches the model on %s: %s", async (_name, model, hosted, reaches) => {
+        const recording = `data:audio/wav;base64,UklGRuQSAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YcASAAA${"A".repeat(6_400)}=`;
+        const turn: TurnOverrides = { ...opt("hosted", hosted) };
+        const { events, requests } = await runThread(model, [{ custom: { name: "exec", input: `audio(${JSON.stringify(recording)})` } }, { text: "heard" }], [turn, turn]);
+        expect(errorsIn(events)).toEqual([]);
+        const carried = requests.map((request) => JSON.stringify(request.input).includes('"type":"input_audio"'));
+        expect(carried).toEqual([false, reaches, reaches]);
+    });
+
+    test("a request refused for its audio is coded as the input's, in the provider's sentence", async () => {
+        const refusal = { error: { type: "invalid_request_error", code: "audio_input_unavailable", message: "Audio input is not available.", param: "input" } };
+        const { events } = await runTurn("gpt-6.3-astra", [{ failWith: { status: 400, body: refusal } }]);
+        expect(errorFrames(events).map(({ code, message }) => [code, message])).toEqual([["input-refused", "Audio input is not available."]]);
+    });
+
     describe.each([...MODELS])("$id ($surface)", ({ id: MODEL }) => {
         test("a plain turn reaches the selected model on its own bearer, streams prose back, and ends once", async () => {
             const { events, requests, bearers } = await runTurn(MODEL, [{ text: "the answer is 42" }]);

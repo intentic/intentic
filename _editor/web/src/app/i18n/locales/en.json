@@ -4077,6 +4077,7 @@
                 "refused": "Sent again after the allowance refused it: nothing had run.",
                 "door": "Sent again: the first attempt was turned away before anything ran.",
                 "overflow": "Sent again in a fresh session: the last outgrew the context window.",
+                "inputRefused": "Sent again in a fresh session: the last held input the provider refuses.",
                 "flagged": "Sent again without the response the safeguards stopped.",
                 "continued": "Carried on from where the last turn stopped.",
                 "trimmed": "Sent again after the allowance ran out, old tool output cleared.",

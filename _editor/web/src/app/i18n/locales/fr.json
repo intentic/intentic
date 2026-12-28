@@ -4077,6 +4077,7 @@
                 "refused": "Renvoyé après le refus du quota : rien ne s'était exécuté.",
                 "door": "Renvoyé : la première tentative a été refusée avant que quoi que ce soit ne s'exécute.",
                 "overflow": "Renvoyé dans une nouvelle session : l'ancienne dépassait la fenêtre de contexte.",
+                "inputRefused": "Renvoyé dans une nouvelle session : l'ancienne contenait des données que le fournisseur refuse.",
                 "flagged": "Renvoyé sans la réponse arrêtée par les garde-fous.",
                 "continued": "Repris là où le dernier tour s'était arrêté.",
                 "trimmed": "Renvoyé après épuisement du quota, anciennes sorties d'outils effacées.",

@@ -105,6 +105,9 @@ export const AgentErrorCodeSchema = z.enum([
     // The session outgrew the model's context window mid-turn; resuming that session only overflows again,
     // so the daemon re-runs the turn once in a fresh session carrying the hand-off.
     "context-overflow",
+    // The provider refused a kind of input the session holds (a recording, a picture) that the model or its route does
+    // not take. A session sends all it holds with every request, so it is re-run once in a fresh one, as an overflow is.
+    "input-refused",
     "subscription-required",
     "agent-busy",
     // The sandbox is short of memory, held before anything spawned: a person once per spell, after which

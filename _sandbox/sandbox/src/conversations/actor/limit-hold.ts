@@ -62,6 +62,8 @@ export const StoredLimitHoldSchema = z.object({
             culpritChild: z.string().optional(),
         })
         .optional(),
+    // What the provider refused of an `overflow` hold's session (held-turn.ts refusedInput), which its re-run is told.
+    refusedInput: z.string().optional(),
     // A flagged turn's session entry before the stopped response (refusal-fork.ts), where a press resumes it.
     forkAt: z.string().optional(),
     input: HeldInputSchema,

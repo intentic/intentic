@@ -4077,6 +4077,7 @@
                 "refused": "Wysłano ponownie po tym, jak limit ją odrzucił: nic się wcześniej nie wykonało.",
                 "door": "Wysłano ponownie: pierwsza próba została odrzucona, zanim cokolwiek się wykonało.",
                 "overflow": "Wysłano ponownie w nowej sesji: poprzednia przerosła okno kontekstu.",
+                "inputRefused": "Wysłano ponownie w nowej sesji: poprzednia zawierała dane, które dostawca odrzuca.",
                 "flagged": "Wysłano ponownie bez odpowiedzi zatrzymanej przez zabezpieczenia.",
                 "continued": "Kontynuowano od miejsca, w którym zatrzymała się poprzednia tura.",
                 "trimmed": "Wysłano ponownie po wyczerpaniu limitu, bez starych wyników narzędzi.",

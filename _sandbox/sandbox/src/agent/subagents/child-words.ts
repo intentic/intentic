@@ -52,6 +52,7 @@ const RERUN_WHY = {
     refused: "its allowance refused the last attempt before anything ran",
     door: "its last attempt was turned away before anything ran",
     overflow: "its session outgrew the model's window",
+    inputRefused: "its session held a kind of input its provider refuses, so it went on in a fresh one",
     flagged: "its model's safety classifier stopped the last attempt and a person chose to go on",
     continued: "a person chose to carry on after its last turn stopped",
     answered: "the sandbox restarted while it waited on an answer",

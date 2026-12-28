@@ -976,6 +976,15 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_OVERFLOW: Word = Word([
     &[&[T("Wysłano ponownie w nowej sesji: poprzednia przerosła okno kontekstu.")]],
 ]);
 
+/// `chat.sandboxNotice.resumed.inputRefused`
+pub const CHAT_SANDBOX_NOTICE_RESUMED_INPUT_REFUSED: Word = Word([
+    &[&[T("Sent again in a fresh session: the last held input the provider refuses.")]],
+    &[&[T("In neuer Sitzung erneut gesendet: Die alte enthielt Eingaben, die der Anbieter ablehnt.")]],
+    &[&[T("Reenviado en una sesión nueva: la anterior contenía datos que el proveedor rechaza.")]],
+    &[&[T("Renvoyé dans une nouvelle session : l'ancienne contenait des données que le fournisseur refuse.")]],
+    &[&[T("Wysłano ponownie w nowej sesji: poprzednia zawierała dane, które dostawca odrzuca.")]],
+]);
+
 /// `chat.sandboxNotice.resumed.flagged`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_FLAGGED: Word = Word([
     &[&[T("Sent again without the response the safeguards stopped.")]],

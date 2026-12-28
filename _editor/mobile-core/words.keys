@@ -117,6 +117,7 @@ chat.sandboxNotice.resumed.summarized
 chat.sandboxNotice.resumed.refused
 chat.sandboxNotice.resumed.door
 chat.sandboxNotice.resumed.overflow
+chat.sandboxNotice.resumed.inputRefused
 chat.sandboxNotice.resumed.flagged
 chat.sandboxNotice.resumed.continued
 chat.sandboxNotice.handedOff.carry

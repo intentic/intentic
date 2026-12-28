@@ -63,6 +63,7 @@ const ResumeNoticeReasonSchema = z.enum([
     "refused",
     "door",
     "overflow",
+    "inputRefused",
     "flagged",
     "continued",
 ]);

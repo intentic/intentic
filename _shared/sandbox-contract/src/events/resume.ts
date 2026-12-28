@@ -37,6 +37,10 @@ export const RESUME_NOTES = {
     // The session outgrew the model's window, so the re-run opens fresh with the hand-off, as `switched` does.
     overflow:
         "This conversation's session grew larger than the model's context window can hold, which stopped this turn, and it has been sent again in a fresh session. The conversation so far has been carried across above, including the part of the request that was already completed, and the sandbox has measured where the work actually stands (the files changed on this branch, what was verified, what the checklist still holds) in the note headed 'Where the work stands': trust that note over anything recalled, then continue from that point instead of starting over. Keep this session small: read large files and long command output in parts rather than whole.",
+    // The session held a kind of input the provider refuses, so the re-run opens fresh, as `overflow` does. The provider's
+    // own words ride the tail (resumeNoteWith).
+    inputRefused:
+        "The model provider refused a kind of input this conversation's session held, which stopped this turn, and since every request carries the whole session, it has been sent again in a fresh one. The conversation so far has been carried across above, including the part of the request that was already completed, and the sandbox has measured where the work actually stands (the files changed on this branch, what was verified, what the checklist still holds) in the note headed 'Where the work stands': trust that note over anything recalled, then continue from that point instead of starting over.",
     // The provider's safety classifier stopped the turn partway, usually a false positive on ordinary work. Re-run in
     // the same session with the stopped response cut away, so the model sees none of it, on whichever model the press
     // named.
@@ -115,6 +119,7 @@ const RESUME_DISCLOSURES: Record<ResumeReason, ResumeDisclosure> = {
     refused: notice("refused", "Sent again after the allowance refused it: nothing had run."),
     door: notice("door", "Sent again: the first attempt was turned away before anything ran."),
     overflow: notice("overflow", "Sent again in a fresh session: the last outgrew the context window."),
+    inputRefused: notice("inputRefused", "Sent again in a fresh session: the last held input the provider refuses."),
     flagged: notice("flagged", "Sent again without the response the safeguards stopped."),
     continued: notice("continued", "Carried on from where the last turn stopped."),
     answered: { kind: "note", note: { title: "Picked back up after a sandbox restart", text: RESUME_NOTES.answered } },

@@ -4077,6 +4077,7 @@
                 "refused": "Erneut gesendet, nachdem das Kontingent es abgelehnt hatte: Es war noch nichts gelaufen.",
                 "door": "Erneut gesendet: Der erste Versuch wurde abgewiesen, bevor etwas lief.",
                 "overflow": "In neuer Sitzung erneut gesendet: die alte sprengte das Kontextfenster.",
+                "inputRefused": "In neuer Sitzung erneut gesendet: Die alte enthielt Eingaben, die der Anbieter ablehnt.",
                 "flagged": "Erneut gesendet ohne die von den Schutzmechanismen gestoppte Antwort.",
                 "continued": "Dort weitergemacht, wo der letzte Zug angehalten hatte.",
                 "trimmed": "Nach aufgebrauchtem Kontingent erneut gesendet, alte Werkzeugausgaben gelöscht.",

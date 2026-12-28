@@ -52,7 +52,8 @@ export type FailureCourse =
     | "outage"
     // A Claude token refused mid-turn: held while the daemon re-mints it, then re-run.
     | "remint"
-    // The session outgrew the model's window: re-run once in a fresh session.
+    // The session itself is what fails (it outgrew the model's window, or holds input the provider refuses): re-run once in
+    // a fresh session.
     | "overflow"
     // The provider's safety classifier stopped it: held for a person to choose the way on each time.
     | "flagged"
@@ -127,6 +128,7 @@ export const FAILURE_CODES = {
     // The privacy shield found personal data in instructions a runtime loads itself, where it could not mask them.
     "privacy-instructions": { kind: "privacy", course: "door" },
     "context-overflow": { kind: "contextFull", course: "overflow" },
+    "input-refused": { kind: "cutShort", course: "overflow" },
     "subscription-required": { kind: "access", course: "bare" },
     "agent-busy": { kind: "held", course: "bare" },
     "sandbox-memory-low": { kind: "held", course: "door" },

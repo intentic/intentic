@@ -4077,6 +4077,7 @@
                 "refused": "Enviado de nuevo después de que el cupo lo rechazara: no se había ejecutado nada.",
                 "door": "Enviado de nuevo: el primer intento se rechazó antes de ejecutar nada.",
                 "overflow": "Reenviado en una sesión nueva: la anterior superó la ventana de contexto.",
+                "inputRefused": "Reenviado en una sesión nueva: la anterior contenía datos que el proveedor rechaza.",
                 "flagged": "Reenviado sin la respuesta que detuvieron las salvaguardas.",
                 "continued": "Siguió desde donde se detuvo el último turno.",
                 "trimmed": "Reenviado tras agotarse el límite, sin salidas antiguas de herramientas.",

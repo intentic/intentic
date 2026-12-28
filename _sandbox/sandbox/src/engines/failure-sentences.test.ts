@@ -5,6 +5,7 @@ import {
     isDeclinedAnswer,
     isEntitlementRefusalText,
     isFailureSentence,
+    isInputRefusalText,
     isModelRefusalText,
     isRateLimited,
     isRequestParameterRefusalText,
@@ -31,6 +32,7 @@ const readings = {
     overflow: isContextOverflowText,
     model: isModelRefusalText,
     parameters: isRequestParameterRefusalText,
+    input: isInputRefusalText,
     unsentParameter: isUnsentParameterRefusalText,
 } as const;
 type Reading = keyof typeof readings;
@@ -95,6 +97,17 @@ test.each<[string, readonly Reading[]]>([
     ["model_not_found: unsupported value", []],
     ["400 content_policy_violation: Your request was rejected as a result of our safety system.", []],
     ["Sure, I updated the chat template docs.", []],
+    // A kind of input the model or its route does not take; a bad file of a kind it does take is not one.
+    ['{"error":{"type":"invalid_request_error","code":"audio_input_unavailable","message":"Audio input is not available.","param":"input"}}', ["input"]],
+    ["Invalid value: 'input_audio'. Supported values are: 'input_text', 'input_image', and 'input_file'.", ["input"]],
+    ["No endpoints found that support input audio", ["input"]],
+    ["No endpoints found that support image input", ["input"]],
+    ["This model does not support images.", ["input"]],
+    ["messages[4]: unknown variant `image_url`, expected `text`", ["input"]],
+    ["The audio input is too long. Please remove or replace the affected audio attachment and try again.", []],
+    ["Invalid image in your last message. Please remove it and try again.", []],
+    ["This model does not support image generation.", []],
+    ["The filesystem does not support file locking.", []],
     // A parameter nothing here sends is the provider's own default refused by the provider itself: it clears by itself.
     ["API Error: 400 prompt_cache_retention is not supported on this model", ["unsentParameter"]],
     ["400 invalid_request_error: Unsupported parameter: prompt_cache_retention is not supported", ["unsentParameter"]],

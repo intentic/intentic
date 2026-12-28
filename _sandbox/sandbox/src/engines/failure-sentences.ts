@@ -327,6 +327,29 @@ const CONTEXT_OVERFLOW_MARKERS = [
 // this one list, since resuming such a session only overflows again.
 export const isContextOverflowText = (text: string): boolean => CONTEXT_OVERFLOW_MARKERS.some((marker) => text.toLowerCase().includes(marker));
 
+/* A KIND OF INPUT THE PROVIDER DOES NOT TAKE, refused in the request that carries it: a recording or a picture a tool
+   returned, sent to a model or a route without that input. The session keeps it and sends it with every request, so each
+   later turn is refused too, one that says "continue" included (pingdotgg/t3code#54834). Matched on a named kind of input
+   beside its refusal, never on a bad file of a kind the model does take ("Invalid image", "the audio input is too long"),
+   which Codex drops from the thread by itself. */
+const MEDIA = "(?:audio|image|video|file|document|pdf)";
+const INPUT_REFUSED = new RegExp(
+    [
+        // OpenAI's code and sentence for a model without audio ("Audio input is not available.").
+        `\\b${MEDIA}_input_(?:unavailable|unsupported|not_supported)\\b`,
+        `\\b${MEDIA} (?:input|content)s? (?:is|are) not (?:available|supported|enabled|allowed)\\b`,
+        // OpenAI's Responses API for a content part it does not know on this route.
+        "\\binvalid value: '(?:input_(?:audio|image|video|file)|image_url|audio_url|video_url)'",
+        // OpenRouter ("No endpoints found that support image input"), and the plain sentence many servers use.
+        `\\b(?:no endpoints found that support|(?:does not|doesn't|do not) support) (?:input )?(?:${MEDIA} (?:input|content|url)s?|images?|audio|videos?)\\b(?! (?:generation|output|editing|edits))`,
+        // DeepSeek and other servers that parse the body into a closed set of parts.
+        "\\bunknown variant `(?:input_(?:audio|image|video|file)|image_url|audio_url|video_url|image|audio)`",
+    ].join("|"),
+    "i",
+);
+
+export const isInputRefusalText = (text: string): boolean => INPUT_REFUSED.test(text);
+
 /* Google's sentence for an account it stopped serving until its owner confirms it on Google's page (403
    VALIDATION_REQUIRED), as the translator relays it to the loop: alone, or after Google's reason ("Your current account
    is not eligible for Antigravity. Verify your account to continue."). Uncoded, it read as a turn that stopped short:

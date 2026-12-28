@@ -60,6 +60,7 @@ priv fn resumed(reason: str) -> Option<mobile.words.Word> {
         "refused" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESUMED_REFUSED),
         "door" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESUMED_DOOR),
         "overflow" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESUMED_OVERFLOW),
+        "inputRefused" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESUMED_INPUT_REFUSED),
         "flagged" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESUMED_FLAGGED),
         "continued" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESUMED_CONTINUED),
         _ => .None,

@@ -87,6 +87,7 @@ const RESUMED = {
     refused: () => t(`chat.sandboxNotice.resumed.refused`),
     door: () => t(`chat.sandboxNotice.resumed.door`),
     overflow: () => t(`chat.sandboxNotice.resumed.overflow`),
+    inputRefused: () => t(`chat.sandboxNotice.resumed.inputRefused`),
     flagged: () => t(`chat.sandboxNotice.resumed.flagged`),
     continued: () => t(`chat.sandboxNotice.resumed.continued`),
 } as const satisfies Readonly<Record<ResumeNoticeReason, () => string>>;

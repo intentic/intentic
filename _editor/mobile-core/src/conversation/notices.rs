@@ -167,6 +167,7 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow) -> bool {
                 "refused" => &w::CHAT_SANDBOX_NOTICE_RESUMED_REFUSED,
                 "door" => &w::CHAT_SANDBOX_NOTICE_RESUMED_DOOR,
                 "overflow" => &w::CHAT_SANDBOX_NOTICE_RESUMED_OVERFLOW,
+                "inputRefused" => &w::CHAT_SANDBOX_NOTICE_RESUMED_INPUT_REFUSED,
                 "flagged" => &w::CHAT_SANDBOX_NOTICE_RESUMED_FLAGGED,
                 "continued" => &w::CHAT_SANDBOX_NOTICE_RESUMED_CONTINUED,
                 _ => return false,

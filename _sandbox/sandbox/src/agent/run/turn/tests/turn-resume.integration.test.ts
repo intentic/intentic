@@ -1559,6 +1559,18 @@ test("an overflow is re-run fresh on the next pass, on no policy, and only once"
     expect(turns.map((turn) => [turn.sessionId, turn.resume])).toEqual([[undefined, "overflow"]]);
 });
 
+// The recording a tool returned is in the session, so it opens fresh too, and hears what was refused: the record it is
+// seeded from holds the call and not the refusal, and a re-run told nothing made the same call again (t3code#54834).
+test("a session refused over the input it holds is re-run fresh, told the provider's words", async () => {
+    const services = fakeServices();
+    const { turns, tick } = passing(services, "c1");
+    hold(services, { ...overflow(), refusedInput: "Audio input is not available." }, RECORDED);
+    await tick(RECORDED + 5_000);
+    expect(turns.map((turn) => [turn.sessionId, turn.resume, turn.prompt])).toEqual([
+        [undefined, "inputRefused", `${RESUME_NOTES.inputRefused} The provider's words: "Audio input is not available."\n\nship the parser`],
+    ]);
+});
+
 // Recording the hold nudges a started pass, so the re-run goes out without waiting for a beat; the scheduler's backstop
 // here is an hour, so only the nudge could have sent it (2026-10-20).
 test("an overflow is re-run the moment it is held, with no pass's beat to wait for", async () => {

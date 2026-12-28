@@ -2,7 +2,7 @@ import type { AgentRequest, CodexCredential, TurnTools } from "../../../agent/pr
 import { GATE_SERVER } from "../../daemon-tools/policy-gate-server.js";
 import type { JsonValue } from "../codex-app-server.js";
 import { PROJECT_DOC_CONFIG } from "../codex-instructions.js";
-import { wideWindowConfig } from "../startup/codex-model-row.js";
+import { modelCatalogConfig } from "../startup/codex-model-row.js";
 import { sealedConfig } from "./codex-sealed.js";
 
 // Projects the turn's MCP servers into Codex's per-thread config: every remote mount (the daemon's MCP door's browsers,
@@ -47,11 +47,11 @@ const SKILL_CATALOG_CONFIG = { "features.omit_skill_descriptions": false } as co
 
 // What the run's threads are configured with besides the provider block: the question tool, Codex's own AGENTS.md
 // loader switched off, and the turn's MCP servers; a sealed request has none of them, its own tools off but, for a
-// picture, the one that draws (codex-sealed.ts). Either way, a hosted model's whole window (startup/codex-model-row.ts).
+// picture, the one that draws (codex-sealed.ts). Either way, what a hosted model takes (startup/codex-model-row.ts).
 export const runtimeConfigOf = async (codexHome: string, request: AgentRequest<CodexCredential>): Promise<Record<string, JsonValue>> => ({
     ...PROJECT_DOC_CONFIG,
     ...(request.policy.sealed === true
         ? sealedConfig(request.policy.drawing === true)
         : { ...QUESTION_TOOL_CONFIG, ...SKILL_CATALOG_CONFIG, ...codexMcpConfig(request.tools) }),
-    ...(await wideWindowConfig(codexHome, request.credential, request.spec.model)),
+    ...(await modelCatalogConfig(codexHome, request.credential, request.spec.model)),
 });

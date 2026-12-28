@@ -80,7 +80,7 @@ const RETRIED = new Map<HeldRecord["reason"], string>([
     ["auth", "once the account's sign-in is renewed"],
     ["outage", "once the provider answers again"],
     ["stopped", "a few times, since its runtime died under it"],
-    ["overflow", "with less of its context"],
+    ["overflow", "in a fresh session, with less of its context"],
 ]);
 
 // An instant as a UTC clock time, the way the sandbox's other re-run notes say it.

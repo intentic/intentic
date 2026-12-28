@@ -41,6 +41,9 @@ interface HeldBase {
     // memory has stayed free, one conversation at a time, on the conversation's answer to a memory kill (room-holds.ts),
     // rather than on the stop ladder's clock, which would send it back into the same shortage seconds later.
     readonly memoryKill?: MemoryKillHold | undefined;
+    // An `overflow` hold whose session holds input the provider refuses, rather than more than the window: the provider's
+    // words for it, told to the re-run.
+    readonly refusedInput?: string | undefined;
 }
 
 // What a memory kill's hold knows of the kill, which its re-run and its card say.
