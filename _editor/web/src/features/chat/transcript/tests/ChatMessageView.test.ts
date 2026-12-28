@@ -591,11 +591,12 @@ describe(`a turn the sandbox kept`, () => {
 });
 
 // The held message's own line says all of it at the foot (ChatHeldMessages); a second copy here doubled it.
-it(`draws nothing for a memory hold whose words still wait in the queue`, () => {
+// Once they went out it was a notice about nothing, and before they were back it stood in the message's place (2026-12-28).
+it(`never draws the memory hold of a message the queue holds`, () => {
     const row: ChatMessage = { id: 21, role: `notice`, text: `Sandbox memory is low: 9.5 GiB of 10.0 GiB used.`, noticeAction: `sandboxMemory` };
     const queue = { waiting: computed(() => [{ id: `held` }]), queuePaused: computed(() => `refused`) };
     expect(draw(row, { view: queue }).element.textContent?.trim()).toBe(``);
-    expect(draw(row).element.textContent?.trim()).toBe(`Your message was held: sandbox memory was low`);
+    expect(draw(row).element.textContent?.trim()).toBe(``);
 });
 
 describe(`a notice`, () => {

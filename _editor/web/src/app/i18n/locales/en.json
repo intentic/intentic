@@ -3985,7 +3985,6 @@
             "startsNowRisk": "Risk: slowdown, killed processes",
             "stopped": "The turn was stopped",
             "turnWasHeld": "This turn was held: sandbox memory was low",
-            "wasHeld": "Your message was held: sandbox memory was low",
             "memoryTip": {
                 "limit": "Limit",
                 "machineFree": "Host free",

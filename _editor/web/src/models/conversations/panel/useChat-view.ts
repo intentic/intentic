@@ -196,12 +196,13 @@ const waitingView = (conversation: ComputedRef<Conversation>, cardOf: CardOf | u
     return { waitsOn, waitingOnYou: computed(() => waitsOn.value !== undefined), next: computed(() => card.value?.next) };
 };
 
-// What waits in the conversation's queue for its next turn, the same in every window, less a message this window is
-// taking back (its words are already in the composer), and why it is held if it is. `queued` is all of it; `waiting` what no booking holds back, which `queuePaused` holds (a Stop, a refusal; `scheduled`
+// What waits in the conversation's queue for its next turn, the same in every window, with words the door just turned away
+// (handedBack.ts) and less a message this window is taking back (its words are already in the composer), and why it is
+// held if it is. `queued` is all of it; `waiting` what no booking holds back, which `queuePaused` holds (a Stop, a refusal; `scheduled`
 // only from a sandbox that books the whole queue); `bookedGroups` the messages booked for later, each group on its own
 // time (bookings.ts).
-const shownQueue = ({ queue, turn }: Conversation) =>
-    withoutMessage(withoutMessage(queue.value, turn.back.takingBack.value), turn.moves.carrying.value);
+const shownQueue = ({ turn }: Conversation) =>
+    withoutMessage(withoutMessage(turn.handed.queue.value, turn.back.takingBack.value), turn.moves.carrying.value);
 const queueReadings = (conversation: ComputedRef<Conversation>) => ({
     queued: computed<readonly QueuedMessage[]>(() => shownQueue(conversation.value)?.items ?? []),
     waiting: computed(() => unbookedOf(shownQueue(conversation.value))),

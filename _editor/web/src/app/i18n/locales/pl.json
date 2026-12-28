@@ -3985,7 +3985,6 @@
             "startsNowRisk": "Ryzyko: spowolnienie, zabite procesy",
             "stopped": "Tura została zatrzymana",
             "turnWasHeld": "Ta tura została wstrzymana: pamięć sandboxa się kończyła",
-            "wasHeld": "Twoja wiadomość została wstrzymana: pamięć sandboxa się kończyła",
             "memoryTip": {
                 "limit": "Limit",
                 "machineFree": "Wolne na hoście",

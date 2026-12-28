@@ -17,14 +17,19 @@ export const rosterCard = (chat: Conversation) => {
         : otherBoxes.value.find((entry) => entry.sandbox.id === box)?.agents.find((agent) => agent.id === id);
 };
 
+// Whether this window already draws the run a card names; a card from a sandbox that names none, any run at all.
+const followed = ({ turn }: Conversation, run: string | undefined): boolean =>
+    run === undefined ? turn.streaming.value : turn.liveRun.value === run;
+
 // Every window has its own open tabs, including ones no pane draws. A local press can already have a newer answer
 // than the roster. A refresh with the same revision is no change, even if it reconstructed the entire card.
 export const startChatQueues = (open: Readonly<Ref<readonly Conversation[]>> = conversations): void => {
     watchEffect(() => {
         for (const chat of open.value) {
-            const heard = rosterCard(chat)?.queue;
+            const card = rosterCard(chat);
+            const heard = card?.queue;
             if (heard !== undefined && heard.revision > (chat.queue.value?.revision ?? -1)) {
-                chat.queue.value = heard;
+                chat.turn.hearQueue(heard, card?.status === `running` && !followed(chat, card.run));
             }
         }
     });

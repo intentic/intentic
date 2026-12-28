@@ -511,7 +511,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
         </div>
         <!-- A background job's start: its own row, since what matters about it (running, done, failed) is still changing. -->
         <ChatJobRow v-else-if="message.role === 'notice' && message.backgroundJob" :job="message.backgroundJob" />
-        <!-- A low-memory hold: one line, whether it still holds a message or only says it once did. -->
+        <!-- A low-memory hold: one line for a turn the sandbox kept, nothing for words the queue holds. -->
         <NoticeMemory v-else-if="isMemoryHold(message)" :message="message" />
         <!-- Something the agent asked a person for: a card of its own, drawn from the need's live state, which outlives the turn. -->
         <ChatAskStub v-else-if="stubbed && message.role === 'notice'" :ask-key="askKey!" />

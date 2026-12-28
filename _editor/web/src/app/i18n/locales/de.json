@@ -3985,7 +3985,6 @@
             "startsNowRisk": "Risiko: langsamer, beendete Prozesse",
             "stopped": "Der Durchlauf wurde gestoppt",
             "turnWasHeld": "Dieser Durchlauf wurde zurückgehalten: der Speicher der Sandbox war knapp",
-            "wasHeld": "Ihre Nachricht wurde zurückgehalten: der Speicher der Sandbox war knapp",
             "memoryTip": {
                 "limit": "Limit",
                 "machineFree": "Host frei",

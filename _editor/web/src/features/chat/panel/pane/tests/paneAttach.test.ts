@@ -181,6 +181,19 @@ describe(`the chat's queue`, () => {
         await card({ status: `running`, queue: queue(2, `and the docs`) });
         expect(chat.queue.value).toEqual(queue(3, `and the docs, briefly`));
     });
+
+    // 2026-12-28, peak-bknq: memory freed up and the sandbox sent the held message by itself.
+    it.each<[string, Card, string[]]>([
+        [`stands as sending once a turn this window does not follow has it`, { status: `running`, run: `r2`, queue: queue(2) }, [`do the thing`]],
+        [`is gone where it was taken back in another window`, { status: `idle`, queue: queue(2) }, []],
+    ])(`a waiting message that leaves it %s`, async (_name, next, standing) => {
+        const chat = new Conversation(`a`);
+        follow(chat);
+        await card({ status: `error`, queue: { ...queue(1, `do the thing`), paused: `refused` } });
+        await card(next);
+        expect(chat.queue.value?.items).toEqual([]);
+        expect(chat.turn.sending.shown.value.map((words) => words.text)).toEqual(standing);
+    });
 });
 
 // A tab open for hours whose attach stream is gone: the turn parked on a question, and nothing drew the card until a send

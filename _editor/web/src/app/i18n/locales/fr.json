@@ -3985,7 +3985,6 @@
             "startsNowRisk": "Risque : lenteur, processus tués",
             "stopped": "Le tour a été arrêté",
             "turnWasHeld": "Ce tour a été mis en attente : la mémoire du sandbox était faible",
-            "wasHeld": "Votre message a été mis en attente : la mémoire du sandbox était faible",
             "memoryTip": {
                 "limit": "Limite",
                 "machineFree": "Libre sur l’hôte",

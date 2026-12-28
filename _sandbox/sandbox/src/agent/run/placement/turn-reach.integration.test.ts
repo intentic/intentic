@@ -155,6 +155,7 @@ describe("a turn's reach, open to close", () => {
                 workspace: { root },
                 capabilities: { list: async () => capabilities },
                 conversations: {
+                    holdings: () => ({ get: () => undefined }),
                     send: (id: string, event: { kind: string; reach?: TurnReach }) => {
                         sent.push({ id, reach: event.reach });
                         return { settled: Promise.resolve(undefined) };
@@ -178,5 +179,27 @@ describe("a turn's reach, open to close", () => {
             live: [{ path: `${STATE_DIR}/local/extensions/acme-widgets`, extension: "acme.widgets" }, { path: `${STATE_DIR}/local/state.json` }],
             published: [{ dir: "extensions/widgets", remote: "origin", branch: "main", command: "git -C extensions/widgets push origin main" }],
         });
+    });
+
+    // 2026-12-28: the words a refusal hands back wait for this close, and listing the checkouts took it 32 seconds.
+    test("reads nothing for a turn the door refused, and leaves the card what the turn before it reached", async () => {
+        const { root, install } = await workspace();
+        const sent: unknown[] = [];
+        const refused = { done: false, handsBack: true, expired: () => false };
+        const watch = reachWatch(
+            {
+                workspace: { root },
+                capabilities: { list: async () => [] },
+                conversations: { holdings: () => ({ get: () => refused }), send: (_id: string, event: unknown) => sent.push(event) },
+                logger: { debug: () => {}, warn: () => {} },
+            } as never,
+            "conv-1",
+        );
+        await watch.open();
+        put(install, "src/index.ts", "export default 3;\n");
+        const listed: string[] = [];
+        await watch.close([{ repo: "root", get dir() { listed.push("root"); return root; } }]);
+
+        expect([sent, listed]).toStrictEqual([[], []]);
     });
 });

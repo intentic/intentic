@@ -31,7 +31,7 @@ import ChatTurnDeliverables from "../../transcript/deliverables/ChatTurnDelivera
 import ChatTurnNotes from "../../transcript/deliverables/ChatTurnNotes.vue";
 import ChatHeldMessages from "../../transcript/held/ChatHeldMessages.vue";
 import ChatSendingMessages from "../../transcript/held/ChatSendingMessages.vue";
-import { useHeldQueue } from "../../transcript/held/heldQueue";
+import { isQueuedHold } from "../../transcript/held/heldQueue";
 import { useShotViewer } from "../../transcript/shots/useShotViewer";
 import {
     type ChatMessage,
@@ -83,7 +83,7 @@ const refresh = computed(() => conversation.value.transcript.refresh.value);
 // Something already waits in this chat's queue (a first message booked for later, one held for memory): drawn below by
 // ChatHeldMessages, so the empty invitation to start a conversation would sit right on top of the message that started it.
 // Words on their way count too: a first message booked for later stands as sending until the queue has it.
-const queued = computed(() => (conversation.value.queue.value?.items.length ?? 0) > 0 || sending.value.length > 0);
+const queued = computed(() => (conversation.value.turn.handed.queue.value?.items.length ?? 0) > 0 || sending.value.length > 0);
 const {
     turns,
     turnShots,
@@ -174,16 +174,12 @@ const promptOnDay = (index: number): boolean =>
     index === 0 && showsPrompt.value && !(opening.value !== undefined && opening.value.role === `user` && errandOf(opening.value) === undefined);
 const doomed = computed(() => conversation.value.transcript.doomed.value);
 const backgroundJobs = computed(() => agentById(conversation.value.conversationId)?.jobs);
-// The low-memory row whose message is held at the foot: that message's own line says it (ChatHeldMessages), so the row
-// is not drawn a second time above it.
-const { notice: heldNotice } = useHeldQueue();
-const heldRow = computed(() => heldNotice.value?.id);
 // A row not drawn where it stands: folded into the incident drawn after it, onto its turn's receipt or a fleet's card, a
-// checklist repeating the one above, or the row held at the foot.
+// checklist repeating the one above, or a hold whose message has its own line at the foot (ChatHeldMessages).
 const unseen = (message: ChatMessage): boolean =>
     incidents.value.folded.has(message.id) ||
     notices.value.folded.has(message.id) ||
-    heldRow.value === message.id ||
+    isQueuedHold(message) ||
     (repeatedChecklists.value.has(message.id) && !isStreaming(message));
 // Rows that each fold to a band, run together, stand as one band (stepGroups.ts); a row not drawn between two of them
 // does not keep them apart.
@@ -302,7 +298,6 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                             notices.groups.get(message.id),
                             notices.folded.has(message.id),
                             checklistViews.get(message.id),
-                            heldRow === message.id,
                             opening?.id === message.id,
                             stepGroups.heads.get(message.id),
                             stepGroups.folded.has(message.id),

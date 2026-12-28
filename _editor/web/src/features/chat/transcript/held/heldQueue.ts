@@ -1,3 +1,4 @@
+import { sandboxNoticeOf } from "@intentic/sandbox-contract/events/sandbox-notice";
 import { basename } from "@intentic/ui/path";
 import { computed } from "vue";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
@@ -17,6 +18,13 @@ export type HoldReason = `memory` | `refused` | `stopped` | `scheduled`;
 /** The row a low-memory refusal leaves (transcript-fold's memoryPress): the only refusal the chat can word itself. */
 export const isMemoryHold = (message: ChatMessage): boolean =>
     message.role === `notice` && (message.noticeAction === `sendAnyway` || message.noticeAction === `sandboxMemory`);
+
+/**
+ * A low-memory row whose words the conversation's queue holds: never drawn. While they wait, their own line says all of it
+ * (ChatHeldMessages), and once they went out it was a notice about nothing (2026-12-28). It stays in the transcript, where
+ * that line reads why.
+ */
+export const isQueuedHold = (message: ChatMessage): boolean => isMemoryHold(message) && message.sandboxHeld !== true;
 
 /**
  * What a low-memory row says was short, as the sandbox measured it: its first sentence, which memoryTip reads the
@@ -39,16 +47,15 @@ const standing = (messages: readonly ChatMessage[], message: ChatMessage): boole
 
 /**
  * The pane's held queue: whether a Stop or a refusal holds the messages no booking holds back, the low-memory row it is
- * about, and why. The row is the transcript's last only while the queue still holds its words, which is when the held
- * message's own line says it, so the transcript draws it there and not a second time as a notice. Booked messages are
- * not this hold's: each group of them has its own line (useChat-view's bookedGroups).
+ * about, why, and the refusal's code. Booked messages are not this hold's: each group of them has its own line
+ * (useChat-view's bookedGroups).
  */
 export const useHeldQueue = () => {
     const { messages, waiting, queuePaused, lastFailure } = usePaneView();
     const held = computed(() => (queuePaused.value === `stopped` || queuePaused.value === `refused`) && waiting.value.length > 0);
     const notice = computed(() => {
         const last = lastSaid(messages.value);
-        return held.value && queuePaused.value === `refused` && last !== undefined && isMemoryHold(last) && last.sandboxHeld !== true ? last : undefined;
+        return held.value && queuePaused.value === `refused` && last !== undefined && isQueuedHold(last) ? last : undefined;
     });
     // A chat opened a minute after the refusal has no row for it (a turn that ran nothing is never recorded), so the
     // board's card is the one place left that says it was memory: its failure, which the next run clears.
@@ -64,7 +71,16 @@ export const useHeldQueue = () => {
         const said = notice.value?.text ?? cardMemory.value?.text;
         return said === undefined ? undefined : memoryReading(said);
     });
-    return { held, notice, reason, detail };
+    // The card says it once the refused turn has settled; from the refusal until then, the row it left does.
+    const code = computed(() => {
+        if (queuePaused.value !== `refused`) {
+            return undefined;
+        }
+        const last = lastSaid(messages.value);
+        const said = last === undefined ? undefined : sandboxNoticeOf(last);
+        return said?.code === `undelivered` || said?.code === `memoryHeld` ? said.params.error : lastFailure.value?.code;
+    });
+    return { held, notice, reason, detail, code };
 };
 
 /**

@@ -3985,7 +3985,6 @@
             "startsNowRisk": "Riesgo: lentitud, procesos cerrados",
             "stopped": "Se detuvo el turno",
             "turnWasHeld": "Este turno quedó en espera: la memoria del sandbox estaba baja",
-            "wasHeld": "Tu mensaje quedó en espera: la memoria del sandbox estaba baja",
             "memoryTip": {
                 "limit": "Límite",
                 "machineFree": "Libre en host",

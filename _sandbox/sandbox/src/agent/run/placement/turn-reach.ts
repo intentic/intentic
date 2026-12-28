@@ -6,6 +6,7 @@ import { isMissing, undefinedIfMissing } from "@intentic/base/errors";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { extensionDir, extensionRootOf, extensionsRoot, readExtensionManifest } from "../../../capabilities/extension-dirs.js";
 import type { Services } from "../../../composition.js";
+import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { cloneCommits } from "../../../conversations/land/settle/nested-clone.js";
 import { headSha } from "../../../git/changes/changes.js";
 import { scratchOf } from "../../../git/changes/scratch.js";
@@ -192,6 +193,12 @@ export const reachWatch = (
             framed = frames;
         },
         close: async (repos) => {
+            // Turned away at the door, the turn went nowhere, and the card keeps what the one before it reached. The words it
+            // hands back wait for this close: on 2026-12-28 the listing below took 32 seconds on a machine short of memory,
+            // and the message the refusal had taken out of the chat was drawn nowhere all that time.
+            if (liveRunOf(deps.conversations, conversationId)?.handsBack === true) {
+                return;
+            }
             const at = Date.now();
             try {
                 const before = await opened;

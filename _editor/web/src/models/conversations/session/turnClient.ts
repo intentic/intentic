@@ -1,5 +1,5 @@
 import { Latest, sleep, within } from "@intentic/base/async";
-import type { EditorContext, MessageReceipt, PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
+import type { ConversationQueue, EditorContext, MessageReceipt, PermissionMode, QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
 import { deriveTitle } from "@intentic/sandbox-contract/text/title";
 import { errandOfPrompt } from "@intentic/sandbox-contract/events/errands";
 import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
@@ -20,6 +20,7 @@ import { SendingList } from "./sendingWords";
 import { messageRequestBody } from "../run/messageRequest";
 import type { AgentStatusEntry, FileDraftView, PageDraftView } from "./turnLiveState";
 import { bookContinue, carryOf, heardQueue, heldRouting, newerQueue, repeatsNudge, withBooked } from "./queueCalls";
+import { HandedBack } from "./unsent/handedBack";
 import { TakeBack } from "./unsent/takeBack";
 import { TurnMove } from "./unsent/turnMove";
 import { accountIntent, type SessionRef, type TurnSettings, turnRequestBody } from "../run/turnRequest";
@@ -110,6 +111,9 @@ export class TurnClient {
     // and a pick waits for no turn.
     readonly unspent = computed(() => [`waiting`, `calledBack`].includes(departureOf(this.phase.value) ?? ``));
 
+    // Words the door turned away, until the sandbox's queue shows them (unsent/handedBack.ts).
+    readonly handed: HandedBack;
+
     // Words coming back to the composer, a waiting message's or a called-back turn's (unsent/takeBack.ts), and the turn
     // moved to another account or model before it was sent (unsent/turnMove.ts).
     readonly back: TakeBack;
@@ -161,7 +165,15 @@ export class TurnClient {
 
     constructor(private readonly host: TurnHost) {
         this.words = new LeavingWords(host);
-        this.back = new TakeBack(host, this.words);
+        this.handed = new HandedBack({
+            queue: host.queue,
+            // Read when used: the conversation makes its transcript after its turn client.
+            get messages() {
+                return host.transcript.messages;
+            },
+            streaming: this.streaming,
+        });
+        this.back = new TakeBack(host, this.words, this.handed);
         this.moves = new TurnMove(
             host,
             (settings) => {
@@ -171,7 +183,7 @@ export class TurnClient {
             () => host.selection.teller.tell(host.selection.state.value.pickedAccount),
         );
         this.outbox = new TurnOutbox({
-            // Read when used: the conversation makes its transcript after its turn client.
+            // Read when used, as above.
             get transcript() {
                 return host.transcript;
             },
@@ -185,8 +197,8 @@ export class TurnClient {
             giveBack: (sent, messageId) => this.words.giveBack(sent, messageId),
         });
         this.sending = new SendingList({
-            queue: host.queue,
-            // Read when used, as the outbox's is.
+            queue: this.handed.queue,
+            // Read when used, as above.
             get messages() {
                 return host.transcript.messages;
             },
@@ -310,13 +322,19 @@ export class TurnClient {
     async reschedule(booking: TurnBooking, ids?: readonly string[]): Promise<boolean> {
         const { host } = this;
         host.error.value = null;
+        const returned = this.handed.returned();
+        if (returned !== undefined) {
+            await returned;
+        }
         const named = ids !== undefined && perMessage(host.queue.value) ? { ids: [...ids] } : {};
+        const waited = this.waitingWords();
         const left = await orRefusal(
             sandboxRpc.agent.queueSchedule({ conversationId: host.conversationId, ...booking, ...named }, { context: { at: host.box.value } }),
         );
         const heard = heardQueue(host, left);
         // What it waited for had already come, so it went out as a turn: this window follows it.
         if (heard && !(left instanceof SandboxHttpError) && left.items.length === 0) {
+            this.wentOut(waited);
             await this.reattach();
         }
         return heard;
@@ -486,7 +504,7 @@ export class TurnClient {
                 host.registered.value = true;
             }
             if (receipt.delivered !== `started` || receipt.run === undefined) {
-                elsewhere = leftTo(host.transcript, receipt, userMessageId, messageId);
+                elsewhere = this.leftWith(receipt, userMessageId, sent, messageId);
             } else {
                 this.ranOn(settings);
                 await this.follow(receipt.run, turn, userMessageId, controller);
@@ -512,6 +530,9 @@ export class TurnClient {
         }
         const { host } = this;
         this.move({ kind: `accepted`, run });
+        if (turn.sent !== undefined && this.message !== undefined) {
+            this.handed.carries(this.message, { text: turn.sent.text, attachments: turn.sent.attachments.map((file) => file.path) });
+        }
         if (this.stopOnAck) {
             this.stopRun({ run });
         }
@@ -528,6 +549,7 @@ export class TurnClient {
             attached: (head) => {
                 const context = attached(head);
                 if (context !== undefined) {
+                    this.handed.heard(head.rows);
                     this.departed(head.unsent === true ? `waiting` : undefined);
                 }
                 return context;
@@ -614,6 +636,39 @@ export class TurnClient {
         }
     }
 
+    // Words another turn holds. Queued behind it their bubble goes at once, so they stand as sending until the queue shows
+    // them here, which a busy sandbox may take a while to say.
+    private leftWith(receipt: MessageReceipt, bubble: number, { text, attachments }: SentMessage, messageId: string): LeftTo {
+        const left = leftTo(this.host.transcript, receipt, bubble, messageId);
+        if (left.steered === undefined) {
+            this.sending.standOn([{ id: messageId, text, attachments: attachments.map((file) => file.path) }]);
+        }
+        return left;
+    }
+
+    /**
+     * Takes in the queue the sandbox holds now. `taken` says a turn this window does not draw yet has what left it: those
+     * words stand as sending until it does, or a held message that went out by itself was gone until its turn was read.
+     */
+    hearQueue(queue: ConversationQueue | undefined, taken: boolean): void {
+        const waited = this.waitingWords();
+        this.host.queue.value = newerQueue(this.host.queue.value, queue);
+        if (taken) {
+            this.wentOut(waited);
+        }
+    }
+
+    // The person's words this window draws as waiting, less any on its way back to the composer or to another pick.
+    private waitingWords(): readonly QueuedMessage[] {
+        const leaving = [this.back.takingBack.value, this.moves.carrying.value];
+        return (this.handed.queue.value?.items ?? []).filter((item) => item.voice === `person` && item.continues !== true && !leaving.includes(item.id));
+    }
+
+    private wentOut(waited: readonly QueuedMessage[]): void {
+        const still = new Set(this.waitingWords().map((item) => item.id));
+        this.sending.standOn(waited.filter((item) => !still.has(item.id)));
+    }
+
     // Where a sent turn's request or stream threw. A user-initiated Stop aborts the fetch, which is expected, not an error
     // to surface, and its words go back to the composer. A send the daemon never answered waits where it was sent instead
     // (sendOutbox.ts), and goes again once the sandbox is back: nothing about it is the person's to redo.
@@ -649,6 +704,7 @@ export class TurnClient {
         this.stopOnAck = false;
         this.back.opened(event.kind === `attached` ? event.run : undefined);
         this.moves.begin(undefined);
+        this.handed.opened();
         this.host.error.value = null;
         // How the last turn ended is over, whoever started this one.
         this.host.recordedEnding.value = undefined;
@@ -810,9 +866,14 @@ export class TurnClient {
     async resume(ids?: readonly string[]): Promise<void> {
         const { host } = this;
         host.error.value = null;
+        const returned = this.handed.returned();
+        if (returned !== undefined) {
+            await returned;
+        }
         const settings = host.selection.turnSettings({ insist: ids !== undefined });
         const queue = host.queue.value;
         const named = perMessage(queue) ? { ids: [...(ids ?? unbookedOf(queue).map((item) => item.id))] } : {};
+        const waited = this.waitingWords();
         const released = await orRefusal(
             sandboxRpc.agent.queueResume(
                 { conversationId: host.conversationId, routing: heldRouting(settings, host.session.value, {}), ...named },
@@ -825,6 +886,9 @@ export class TurnClient {
         }
         // The queue the press left, ahead of a roster frame a busy sandbox may deliver long after the turn it started.
         host.queue.value = newerQueue(host.queue.value, released.queue);
+        if (released.run !== undefined) {
+            this.wentOut(waited);
+        }
         // A press the sandbox held (a spent allowance, a paused queue) otherwise changes nothing on screen and reads as
         // broken: its reason goes on the error line, which the next press clears.
         if (released.reason !== undefined) {
@@ -1011,7 +1075,7 @@ export class TurnClient {
             void this.followTaken(receipt.run, bubble, entry, sent);
             return;
         }
-        const left: LeftTo = bubble === undefined ? {} : leftTo(this.host.transcript, receipt, bubble, entry.messageId);
+        const left: LeftTo = bubble === undefined ? {} : this.leftWith(receipt, bubble, sent, entry.messageId);
         void (left.steered === undefined ? this.reattach() : followSteered(this, this.host.transcript, left.steered));
     }
 

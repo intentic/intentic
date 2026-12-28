@@ -1,4 +1,4 @@
-import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent";
+import type { ConversationQueue, QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
 import { computed, type Ref, shallowRef, watch } from "vue";
 import { uuid } from "../../../lib/uuid";
 import type { ChatAttachment, ChatMessage } from "../transcript/transcript";
@@ -16,6 +16,8 @@ export interface SendingWords {
     readonly attachments: readonly string[];
     readonly sentAt: number;
     readonly messageId: string | undefined;
+    // Whether they stood here already, as a bubble or a waiting message: these never fade in, since they never left.
+    readonly stood?: true;
 }
 
 export interface SendingHost {
@@ -26,6 +28,10 @@ export interface SendingHost {
 // How long words the sandbox took wait to be seen here before they go anyway: a row this window never draws (a turn it
 // does not follow, a queue frame that never comes) must not leave them standing.
 export const SENDING_SEEN_MS = 15_000;
+
+// The same for words that stood here before: a turn has them, and a sandbox short of memory took over 20 seconds to say so
+// (peak-bknq, 2026-12-28).
+export const STOOD_SEEN_MS = 60_000;
 
 export class SendingList {
     private readonly entries = shallowRef<readonly SendingWords[]>([]);
@@ -67,18 +73,43 @@ export class SendingList {
             this.end(key);
             return;
         }
+        this.until(() => this.seen(entry), SENDING_SEEN_MS, () => this.end(key));
+    }
+
+    /**
+     * Words this window drew a moment ago as a bubble or a waiting message, now between places: they stand on until the
+     * sandbox shows them again. Several that left the queue together go together, since one turn joins them in one row
+     * that names only the first. A press's answer and the roster both say they left, so words already standing are not
+     * drawn twice.
+     */
+    standOn(words: readonly Pick<QueuedMessage, "id" | "text" | "attachments">[]): void {
+        const standing = new Set(this.entries.value.map((entry) => entry.messageId));
+        const entries = words
+            .filter(({ id }) => !standing.has(id))
+            .map(({ id, text, attachments }): SendingWords => ({ key: uuid(), text, attachments: attachments ?? [], sentAt: Date.now(), messageId: id, stood: true }));
+        const seen = (): boolean => entries.some((entry) => this.seen(entry));
+        if (entries.length === 0 || seen()) {
+            return;
+        }
+        this.entries.value = [...this.entries.value, ...entries];
+        this.until(seen, STOOD_SEEN_MS, () => {
+            this.entries.value = this.entries.value.filter((entry) => !entries.includes(entry));
+        });
+    }
+
+    private until(seen: () => boolean, ms: number, ended: () => void): void {
         const finish = (): void => {
             clearTimeout(timer);
             stop();
-            this.end(key);
+            ended();
         };
-        const timer = setTimeout(finish, SENDING_SEEN_MS);
+        const timer = setTimeout(finish, ms);
         // Sync: a frame that shows the words and one that lets them go (a queued message going out as a turn) can land
         // in the same tick, and a deferred look would find them unseen again.
         const stop = watch(
-            () => this.seen(entry),
-            (seen) => {
-                if (seen) {
+            seen,
+            (now) => {
+                if (now) {
                     finish();
                 }
             },

@@ -32,16 +32,15 @@ const props = defineProps<{
 }>();
 
 const t = useT();
-const { conversation, waiting, streaming, resumeQueue, bookedGroups, lastFailure, wayOut } = usePaneView();
-const { held, notice, reason, detail } = useHeldQueue();
+const { conversation, waiting, streaming, resumeQueue, bookedGroups, wayOut } = usePaneView();
+const { held, notice, reason, detail, code } = useHeldQueue();
 const groups = computed(() => (props.appointed ? bookedGroups.value.filter((group) => !group.continues) : bookedGroups.value));
 
 // Once per refused turn this pane sees happen: fires when `held` turns true with a refusal reason, not for a chat opened
-// on one already held. The card's failure code carries the daemon's error code (agent-domain-refused, etc.); `via` tells
-// it from a refusal at the door (TurnClient.turnedAway), which hands the words back instead and shares the event name.
+// on one already held. The code is the daemon's error code (agent-domain-refused, etc.); `via` tells it from a refusal at the door (TurnClient.turnedAway), which hands the words back instead and shares the event name.
 watch(held, (isHeld) => {
     if (isHeld && reason.value === `refused`) {
-        track(`turn_refused`, { via: `held`, code: lastFailure.value?.code, agent: conversation.value.selection.provider.value });
+        track(`turn_refused`, { via: `held`, code: code.value, agent: conversation.value.selection.provider.value });
     }
 });
 
@@ -76,7 +75,7 @@ const accessWall = useAccessWall();
 // still put on it, is refused before it runs. The words are kept, and the way on is a model of the reader's own, so that
 // is the bright press and sending them again the quiet one.
 const TRIAL_REFUSALS: ReadonlySet<string> = new Set([`trial-unavailable`, `trial-model-unavailable`, `trial-exhausted`]);
-const trialRefused = computed(() => reason.value === `refused` && TRIAL_REFUSALS.has(lastFailure.value?.code ?? ``));
+const trialRefused = computed(() => reason.value === `refused` && TRIAL_REFUSALS.has(code.value ?? ``));
 // The bubbles are the words that wait; a continuation (a Continue booked for later, let go and then held) has none.
 const bubbles = computed(() => waiting.value.filter((message) => message.continues !== true));
 // Each group stands in a column as wide as its widest message, so its line breaks where the messages' own edge is and
@@ -91,7 +90,7 @@ const press = computed(() => {
         default:
             // A short disk is said once per conversation, so the next try goes past it (checkout-admission.ts).
             return {
-                label: lastFailure.value?.code === `sandbox-disk-low` ? t(`chat.chatHeld.sendAnyway`) : t(`agents.words.sendAgain`),
+                label: code.value === `sandbox-disk-low` ? t(`chat.chatHeld.sendAnyway`) : t(`agents.words.sendAgain`),
                 hint: sendNowHint.value,
             };
     }
