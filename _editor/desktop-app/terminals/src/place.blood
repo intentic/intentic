@@ -1,0 +1,17 @@
+/// Where a folder's shell runs.
+namespace app_terminals
+
+/// The shares a WSL distro's files are at on Windows.
+priv const SHARES: [str; 2] = ["\\\\wsl.localhost\\", "\\\\wsl$$\\"]
+
+/// Where a folder's shell runs and starts: a folder in a WSL distro is that distro's, by its own path there.
+fn place_of(folder: str) -> (terminals.environments.Environment, str) {
+    for share in SHARES {
+        if !folder.starts_with(share) { continue }
+        let cut: u64 = folder.find_from("\\", share.len()) ?? folder.len()
+        let path: str = if cut < folder.len() { folder[cut + 1..].clone().replace("\\", "/") } else { "" }
+        let name: str = "${terminals.environments.WSL_PREFIX}${folder[share.len()..cut]}"
+        if terminals.environments.Environment.parse(name) is .Some(distro) { return (distro, "/$path") }
+    }
+    (.Native, folder.clone())
+}

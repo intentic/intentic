@@ -1,0 +1,283 @@
+/// The thread the terminals run on: it waits for their programs, their viewers and the app at once, and says what there is
+/// to pass on one thing at a time ([[Loop.next]]).
+namespace app_terminals
+
+/// One message's bytes at most.
+pub const FRAME_MAX: u64 = 256 * 1024
+
+/// How far a viewer may be behind in what it has drawn before it is sent no more. Without it a `yes` fills the page's
+/// queue faster than it can draw; held back here, the terminal's own outbox drops the backlog and draws the screen afresh.
+const AHEAD: u64 = 1024 * 1024
+
+/// A page that has said nothing this long is gone without a word (reloaded, crashed): the editor pings every 30 s.
+const SILENT: u64 = 90_000_000_000
+
+/// How long a quit waits for what the terminals started to end by itself before it is killed.
+const EXIT_PATIENCE: u64 = 1_200_000_000
+
+/// What there is to pass on.
+@derive(Eq, Show)
+pub enum Passed {
+    /// The terminal's output, for a viewer.
+    Bytes { viewer: u64, bytes: Vec<u8> }
+    Told { viewer: u64, told: Told }
+    /// The last a viewer is told, if anything: it is gone.
+    Last { viewer: u64, told: Option<Told> }
+    /// A terminal ended.
+    Ended
+}
+
+/// A page that draws a terminal.
+priv struct Viewer {
+    id: u64
+    /// Its terminal's.
+    number: u64
+    sent: u64 = 0
+    drawn: u64 = 0
+    heard_at: u64
+    pongs: u32 = 0
+    has_left: bool = false
+}
+
+priv linear struct Running {
+    number: u64
+    session: terminals.session.Session
+    /// Until it ends: from then on nothing more comes from it, and a watch would only keep the loop awake.
+    is_watched: bool
+}
+
+priv linear struct Quitting { until: u64, gone: std.sync.Sink<bool> }
+
+pub linear struct Loop {
+    priv poller: std.sys.Poller
+    priv events: Vec<std.sys.PollEvent> = []
+    priv mail: std.sync.Channel<Word>
+    priv open: Shared<Mutex<Vec<Open>>>
+    priv running: Vec<Running> = []
+    priv viewers: Vec<Viewer> = []
+    /// The viewer that is looked at first, so that a loud terminal leaves the others their turn.
+    priv from: u64 = 0
+    priv ended: u32 = 0
+    priv quitting: Vec<Quitting> = []
+}
+
+fn Loop.new(move poller: std.sys.Poller, move mail: std.sync.Channel<Word>, move open: Shared<Mutex<Vec<Open>>>) -> Loop {
+    Loop { poller: move poller, mail: move mail, open: move open }
+}
+
+/// Kills every terminal.
+pub fn Loop.stop(move l: Loop) needs { Machine } {
+    let Loop { poller, mail, open, running, quitting, .. } = move l
+    for one in move running { one.free() }
+    for one in move quitting { one.answer() }
+    std.sync.Channel.close_drain(move mail) { move word => word.drop() }
+    Shared.release_mutex(move open)
+    let _ = try std.sys.Poll.close(mut poller)
+}
+
+priv fn Running.free(move r: Running) needs { Machine } {
+    let Running { session, .. } = move r
+    session.free()
+}
+
+priv fn Quitting.answer(move q: Quitting) {
+    let Quitting { gone, .. } = move q
+    let _ = (gone.try_send(true)).is_ok()
+    std.sync.Sink.release(move gone)
+}
+
+/// The next there is to pass on. It waits for that, and does the terminals' work meanwhile: they stand still when nobody
+/// calls it.
+pub fn Loop.next(mut l: Loop) -> Passed needs { Machine } {
+    loop {
+        if l.passed() is .Some(passed) { return passed }
+        l.wait(.None)
+    }
+}
+
+/// What there is to pass on now.
+fn Loop.passed(mut l: Loop) -> Option<Passed> needs { Machine } {
+    if l.ended > 0 {
+        l.ended -= 1
+        return .Some(.Ended)
+    }
+    for step in 0..l.viewers.len() {
+        let at: u64 = (l.from + step) % l.viewers.len()
+        if l.of_viewer(at) is .Some(passed) {
+            l.from = at + 1
+            return .Some(passed)
+        }
+    }
+    .None
+}
+
+priv fn Loop.of_viewer(mut l: Loop, at: u64) -> Option<Passed> needs { Machine } {
+    let viewer: u64 = l.viewers[at].id
+    if l.viewers[at].has_left { return .Some(l.let_go(at, move .None)) }
+    if l.viewers[at].pongs > 0 {
+        l.viewers[at].pongs -= 1
+        return .Some(.Told { viewer, told: .Pong })
+    }
+    let now: u64 = std.sys.Clock.now()
+    if now.saturating_sub(l.viewers[at].heard_at) >= SILENT { return .Some(l.let_go(at, move .Some(.Closed))) }
+    let .Some(i) = l.place(l.viewers[at].number) else {
+        return .Some(l.let_go(at, move .Some(.Exit { code: -1, reason: .Some("this terminal has ended") })))
+    }
+    if l.viewers[at].is_behind() { return .None }
+    loop {
+        match l.running[i].session.take(viewer, FRAME_MAX) {
+            .Grid { cols, rows } => return .Some(.Told { viewer, told: .Grid { cols, rows } }),
+            .Foreground(command) => return .Some(.Told { viewer, told: .Foreground { command } }),
+            .Bytes(bytes) => {
+                l.viewers[at].sent += bytes.len()
+                return .Some(.Bytes { viewer, bytes })
+            },
+            .Ended(ended) => return .Some(l.let_go(at, move .Some(.Exit { code: ended.code, reason: ended.reason }))),
+            .Resync => l.running[i].session.resync(viewer),
+            .Nothing => return .None,
+        }
+    }
+}
+
+priv fn Viewer.is_behind(v: Viewer) -> bool { v.sent.saturating_sub(v.drawn) >= AHEAD }
+
+/// A viewer goes. Its terminal stays, unless it was only there to say how it ended.
+priv fn Loop.let_go(mut l: Loop, at: u64, move told: Option<Told>) -> Passed needs { Machine } {
+    let viewer: u64 = l.viewers[at].id
+    if l.place(l.viewers[at].number) is .Some(i) {
+        l.running[i].session.leave(viewer)
+        l.settle(i)
+    }
+    let _ = l.viewers.try_remove(at)
+    .Last { viewer, told }
+}
+
+priv fn Loop.place(l: Loop, number: u64) -> Option<u64> { l.running.find_index(|one| one.number == number) }
+
+/// When there is something to do even if nothing happens.
+priv fn Loop.due(l: Loop) -> Option<u64> {
+    let due: Option<u64> = .None
+    for i in 0..l.running.len() { if l.running[i].session.due() is .Some(at) { due = earlier(due, at) } }
+    for viewer in l.viewers { due = earlier(due, viewer.heard_at.saturating_add(SILENT)) }
+    for i in 0..l.quitting.len() { due = earlier(due, l.quitting[i].until) }
+    due
+}
+
+priv fn earlier(due: Option<u64>, at: u64) -> Option<u64> { if due is .Some(first) && first < at { due } else { .Some(at) } }
+
+/// One wait, for `most` nanoseconds if that is said, and the work it leads to.
+fn Loop.wait(mut l: Loop, most: Option<u64>) needs { Machine } {
+    let patience: Option<u64> = if l.due() is .Some(due) { .Some(due.saturating_sub(std.sys.Clock.now())) } else { .None }
+    if most is .Some(most) { patience = earlier(patience, most) }
+    if (try std.sys.Poll.wait(mut l.poller, mut l.events, patience)).is_err() {
+        // It has no reason to fail. If it does, the terminals go on by the clock, and this thread does not spin.
+        std.sys.Clock.sleep(std.time.millis(10))
+        l.turn_all()
+    }
+    let now: u64 = std.sys.Clock.now()
+    while (l.mail.try_recv()).ok() is .Some(word) { l.hear(move word, now) }
+    for k in 0..l.events.len() {
+        if l.place(l.events[k].token.raw) is .Some(i) { l.running[i].session.turn(now) }
+    }
+    let i: u64 = 0
+    while i < l.running.len() {
+        if l.running[i].session.due() is .Some(at) && at <= now { l.running[i].session.turn(now) }
+        if l.settle(i) { i += 1 }
+    }
+    l.quit_on(now)
+}
+
+priv fn Loop.turn_all(mut l: Loop) needs { Machine } {
+    let now: u64 = std.sys.Clock.now()
+    for i in 0..l.running.len() { l.running[i].session.turn(now) }
+}
+
+priv fn Loop.hear(mut l: Loop, move word: Word, now: u64) needs { Machine } {
+    match move word {
+        .Opened { number, session } => {
+            let read: std.sys.Interest = std.sys.Interest.of(.Readable)
+            let told = try std.sys.Poll.register(mut l.poller, session.event().borrow().raw_fd(), std.sys.Token { raw: number }, read)
+            if told.is_err() { session.end("the system watches no more terminals", now) }
+            l.running.push_linear(Running { number, session, is_watched: told.is_ok() })
+        },
+        .Join { viewer, number, window } => {
+            l.viewers.push(Viewer { id: viewer, number, heard_at: now })
+            if l.place(number) is .Some(i) { l.running[i].session.join(viewer, .Some(window), now) }
+        },
+        .Say { viewer, said } => {
+            let .Some(at) = l.viewers.find_index(|one| one.id == viewer) else { return }
+            l.viewers[at].heard_at = now
+            for one in said { l.hear_viewer(at, one, now) }
+        },
+        .End { number } => if l.place(number) is .Some(i) { l.running[i].session.end("closed", now) },
+        .Quit { gone } => {
+            for i in 0..l.running.len() { l.running[i].session.end("Intentic quit", now) }
+            l.quitting.push_linear(Quitting { until: now + EXIT_PATIENCE, gone })
+        },
+    }
+}
+
+priv fn Loop.hear_viewer(mut l: Loop, at: u64, said: Said, now: u64) needs { Machine } {
+    let viewer: u64 = l.viewers[at].id
+    match said {
+        .Ping => l.viewers[at].pongs += 1,
+        .Drawn { bytes } => if bytes > l.viewers[at].drawn { l.viewers[at].drawn = bytes },
+        .Leave => l.viewers[at].has_left = true,
+        .Input { data } => if l.place(l.viewers[at].number) is .Some(i) {
+            // Nothing more is taken while the program has left a megabyte unread.
+            let _ = l.running[i].session.input(std.bytes.of_str(data))
+        },
+        .Resize { cols, rows } => if l.place(l.viewers[at].number) is .Some(i) { l.running[i].session.resize(viewer, cols, rows) },
+        .Away => if l.place(l.viewers[at].number) is .Some(i) { l.running[i].session.away(viewer) },
+        .Kill => if l.place(l.viewers[at].number) is .Some(i) { l.running[i].session.force_quit(now) },
+    }
+}
+
+/// Says how a terminal stands to whoever lists them, and lets go of one that is over and has nobody left to tell. Answers
+/// whether it is still there.
+priv fn Loop.settle(mut l: Loop, i: u64) -> bool needs { Machine } {
+    let number: u64 = l.running[i].number
+    if l.running[i].session.ended() is .Some(_) {
+        if l.running[i].is_watched {
+            l.running[i].is_watched = false
+            let _ = try std.sys.Poll.deregister(mut l.poller, l.running[i].session.event().borrow().raw_fd())
+        }
+        let was_open: bool = Shared.with_mutex(l.open) { mut all => {
+            let .Some(at) = all.find_index(|one| one.number == number) else { return false }
+            all.try_remove(at) is .Some(_)
+        } }
+        if was_open { l.ended += 1 }
+        if l.running[i].session.is_over() && l.running[i].session.viewer_count() == 0 {
+            if l.running.try_remove(i) is .Some(over) { over.free() }
+            return false
+        }
+        return true
+    }
+    let session: view terminals.session.Session = l.running[i].session
+    Shared.with_mutex(l.open) { mut all => {
+        let .Some(at) = all.find_index(|one| one.number == number) else { return }
+        if all[at].title != session.title { all[at].title = session.title.clone() }
+        if all[at].front != session.front { all[at].front = session.front.clone() }
+    } }
+    true
+}
+
+/// Tells whoever quits once nothing is left, and kills what is left when the patience is over.
+priv fn Loop.quit_on(mut l: Loop, now: u64) needs { Machine } {
+    if l.quitting.is_empty() { return }
+    let is_over: bool = true
+    for i in 0..l.running.len() { if !l.running[i].session.is_over() { is_over = false } }
+    if !is_over && now < l.quitting[0].until { return }
+    let i: u64 = 0
+    while i < l.running.len() {
+        // One that is over stays until its pages were told how it ended.
+        if l.running[i].session.is_over() && l.running[i].session.viewer_count() > 0 {
+            i += 1
+        } else if l.running.try_remove(i) is .Some(left) {
+            left.free()
+        }
+    }
+    Shared.with_mutex(l.open) { mut all => all.clear() }
+    let waiting: Vec<Quitting> = std.mem.take(mut l.quitting)
+    for one in move waiting { one.answer() }
+}

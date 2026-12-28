@@ -1,0 +1,226 @@
+/// THE TERMINALS OF THE APP, as every thread but their own has them: opened, listed, ended and spoken to here, and run by
+/// the one thread that calls [[Loop.next]] (src/loop.blood), which gets what is said here through its mailbox.
+///
+/// A terminal belongs to the folder its window shows, and only what names that folder reaches it. It lives past the page
+/// and the window, until its program exits, it is closed, or the app quits.
+namespace app_terminals
+
+/// Terminals open at once, over every folder: past it one more is refused, in words.
+const MOST: u64 = 64
+
+/// How long a quit waits to hear what a distro's terminals run. Its distro is up already, since the terminal is.
+priv const DISTRO_PATIENCE: u64 = 2_000_000_000
+
+/// What the terminals ask of the computer.
+pub bundle Machine = {
+    terminals.Native, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process,
+}
+
+/// Why something was not done, in words for the person who asked.
+@derive(Eq, Show)
+pub struct Refused { pub said: str }
+
+/// An open terminal, as its thread last said it stands.
+struct Open {
+    number: u64
+    key: Key
+    environment: terminals.environments.Environment
+    /// Its shell's process.
+    shell: u32
+    title: str
+    front: Option<str>
+    created_at: u64
+}
+
+/// What the terminals' thread is told.
+enum Word {
+    Opened { number: u64, session: terminals.session.Session }
+    Join { viewer: u64, number: u64, window: terminals.session.Window }
+    Say { viewer: u64, said: Vec<Said> }
+    End { number: u64 }
+    /// The app is going. Answered once nothing that was started is left.
+    Quit { gone: std.sync.Sink<bool> }
+}
+
+/// A thread's hold on the terminals. Blood lets no two threads use one hold: each has its own (`share`), which it
+/// releases.
+pub linear struct Terminals {
+    priv words: std.sync.Sink<Word>
+    priv waker: std.sys.Waker
+    priv open: Shared<Mutex<Vec<Open>>>
+    /// The number the last one got. Held while one is being opened, so two asks for one name open one shell.
+    priv opening: Shared<Mutex<u64>>
+}
+
+/// No terminals yet, and the loop that is to run them.
+pub fn start() -> (Terminals, Loop) needs { Machine } fails { std.sys.IoError } {
+    let poller: std.sys.Poller = std.sys.Poll.open()?
+    let waker: std.sys.Waker = poller.waker(std.sys.WAKE_TOKEN) catch { why => {
+        let _ = try std.sys.Poll.close(mut poller)
+        fail why
+    } }
+    let mail: std.sync.Channel<Word> = std.sync.Channel.unbounded()
+    let open: Shared<Mutex<Vec<Open>>> = Shared.new_mutex([])
+    let hold = Terminals { words: mail.sink(), waker: move waker, open: open.share(), opening: Shared.new_mutex(0) }
+    (move hold, Loop.new(move poller, move mail, move open))
+}
+
+pub fn Terminals.share(t: Terminals) -> Terminals {
+    Terminals { words: t.words.share(), waker: t.waker.share(), open: t.open.share(), opening: t.opening.share() }
+}
+
+pub fn Terminals.release(move t: Terminals) {
+    let Terminals { words, waker, open, opening } = move t
+    std.sync.Sink.release(move words)
+    std.sys.Waker.release(move waker)
+    Shared.release_mutex(move open)
+    Shared.release_mutex(move opening)
+}
+
+/// Says something to the terminals' thread, which is there for as long as the app is.
+fn Terminals.tell(t: Terminals, move word: Word) needs { Machine } {
+    match move t.words.try_send(move word) {
+        .Ok(_) => t.waker.wake(),
+        .Err(refused) => match move refused { .Full { item } | .Closed { item } => item.drop() },
+    }
+}
+
+/// One that nobody will hear.
+fn Word.drop(move w: Word) needs { Machine } {
+    match move w {
+        .Opened { session, .. } => session.free(),
+        .Quit { gone } => std.sync.Sink.release(move gone),
+        .Join { .. } | .Say { .. } | .End { .. } => (),
+    }
+}
+
+/// Draws the terminal for a viewer from now on, opening it in its folder when there is none of that name. It waits for
+/// the shell to start.
+pub fn Terminals.attach(t: Terminals, asked: Attach) needs { Machine } fails { Refused } {
+    if !is_name(asked.terminal.name) { fail Refused { said: "A terminal's name is letters, digits, - and _." } }
+    let number: Result<u64, Refused> = Shared.with_mutex(t.opening) { mut last => try t.number_for(asked, mut last) }
+    let number: u64 = number?
+    t.tell(.Join {
+        viewer: asked.viewer, number, window: terminals.session.Window { cols: asked.cols, rows: asked.rows, shown: !asked.away },
+    })
+}
+
+/// The terminal that is asked for, `last` being the number the last one got.
+priv fn Terminals.number_for(t: Terminals, asked: Attach, mut last: u64) -> u64 needs { Machine } fails { Refused } {
+    if t.number_of(asked.terminal) is .Some(number) { return number }
+    t.open_one(asked, last + 1)?
+    last += 1
+    last
+}
+
+priv fn Terminals.open_one(t: Terminals, asked: Attach, number: u64) needs { Machine } fails { Refused } {
+    let is_full: bool = Shared.with_mutex(t.open) { mut all => all.len() >= MOST }
+    if is_full {
+        fail Refused { said: "$MOST terminals are open on this computer. Close one first." }
+    }
+    let (environment, folder) = place_of(asked.terminal.folder)
+    let launch: terminals.shell.Launch = terminals.shell.launch(environment, terminals.shell.Ask { folder: .Some(folder) }) catch {
+        terminals.shell.Refusal { said } => fail Refused { said }
+    }
+    for change in asked.variables {
+        if change.value is .Some(value) {
+            launch.variables.set(change.name, std.bytes.of_str(value))
+        } else {
+            launch.variables.unset(change.name)
+        }
+    }
+    let wall: i64 = std.time.wall_ns()
+    let created_at: u64 = if wall < 0 { 0 } else { wall.to_u64() / 1_000_000 }
+    let session: terminals.session.Session = terminals.session.Session.start(
+        asked.terminal.name, environment.name(), move launch, asked.cols, asked.rows, created_at, std.sys.Clock.now(),
+    ) catch { terminals.NotStarted { said } => fail Refused { said: "The shell did not start: $said" } }
+    let one = Open {
+        number, key: asked.terminal.clone(), environment, shell: session.pid(), title: session.title.clone(), front: .None, created_at,
+    }
+    // Listed before its thread hears of it, which takes it off the list again when it ends.
+    Shared.with_mutex(t.open) { mut all => all.push(one) }
+    t.tell(.Opened { number, session: move session })
+}
+
+priv fn Terminals.number_of(t: Terminals, key: Key) -> Option<u64> {
+    Shared.with_mutex(t.open) { mut all => {
+        for one in all { if one.key == key { return .Some(one.number) } }
+        .None
+    } }
+}
+
+/// A name a page may give a terminal: what the editor makes (`web-1a2b3c4d`).
+fn is_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 { return false }
+    for byte in std.bytes.of_str(name) {
+        let is_letter: bool = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z')
+        if !is_letter && !(byte >= '0' && byte <= '9') && byte != '-' && byte != '_' { return false }
+    }
+    true
+}
+
+/// What a viewer says, in the order it was said.
+pub fn Terminals.say(t: Terminals, viewer: u64, move said: Vec<Said>) needs { Machine } { t.tell(.Say { viewer, said }) }
+
+/// Ends a terminal, with everything its shell started.
+pub fn Terminals.end(t: Terminals, key: Key) needs { Machine } {
+    if t.number_of(key) is .Some(number) { t.tell(.End { number }) }
+}
+
+/// The terminals of a folder, the oldest first.
+pub fn Terminals.list(t: Terminals, folder: str) -> Vec<Listed> {
+    let found: Vec<Listed> = []
+    Shared.with_mutex(t.open) { mut all => {
+        for one in all {
+            if one.key.folder != folder { continue }
+            found.push(Listed { name: one.key.name.clone(), title: one.title.clone(), command: one.front.clone(), opened_at: one.created_at })
+        }
+    } }
+    std.sort.sort_by_key(mut found, |one| one.opened_at)
+    found
+}
+
+/// How many terminals are running something, which a quit would end: none at their prompts. The ones inside a WSL distro
+/// are asked of it, each distro once and all at the same time. One that does not answer may be busy with any of them, so
+/// all of its count: asking the person once too often ends nobody's work.
+pub fn Terminals.running(t: Terminals) -> u64 needs { Machine, std.tasks.Tasks } {
+    let shells: Vec<u32> = []
+    let there: Vec<(str, str)> = []
+    Shared.with_mutex(t.open) { mut all => {
+        for one in all {
+            if one.environment is .Wsl(distro) { there.push((distro.clone(), one.key.name.clone())) } else { shells.push(one.shell) }
+        }
+    } }
+    let distros: Vec<Distro> = []
+    for (distro, name) in there {
+        if distros.find_index(|one| one.name == distro) is .Some(at) {
+            distros[at].terminals.push(name.clone())
+        } else {
+            distros.push(Distro { name: distro.clone(), terminals: [name.clone()] })
+        }
+    }
+    let busy: u64 = 0
+    for shell in shells { if terminals.procs.busy(shell) { busy += 1 } }
+    for count in std.tasks.par_map(distros, |distro| distro.running()) { busy += count }
+    busy
+}
+
+/// A distro, and the names of the terminals in it.
+priv struct Distro { name: str, terminals: Vec<str> }
+
+priv fn Distro.running(d: Distro) -> u64 needs { std.sys.Process } {
+    let .Some(busy) = terminals.consoles.busy_in(d.name, DISTRO_PATIENCE) else { return d.terminals.len() }
+    let count: u64 = 0
+    for name in d.terminals { if busy.contains(name) { count += 1 } }
+    count
+}
+
+/// The app is going: every terminal ends, and what one leaves running past [[EXIT_PATIENCE]] is killed. It waits for
+/// that.
+pub fn Terminals.quit(t: Terminals) needs { Machine } {
+    let answer: std.sync.Channel<bool> = std.sync.Channel.new(1)
+    t.tell(.Quit { gone: answer.sink() })
+    // Longer than the loop waits for them. One that is stuck must not hold the quit up.
+    let _ = answer.recv_timeout(2 * EXIT_PATIENCE)
+    std.sync.Channel.release(move answer)
+}

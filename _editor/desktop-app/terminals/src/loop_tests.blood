@@ -1,0 +1,209 @@
+namespace app_terminals
+
+// The person's own shell in a real folder, asked for as the app asks and passed on by the loop. Here one thread does
+// both, by turns.
+
+priv bundle Person = { Machine, std.tasks.Tasks }
+
+priv struct Page {
+    id: u64
+    text: std.bytes.Bytes = std.bytes.Bytes.new()
+    told: Vec<Told> = []
+    /// What it was told last of all, once it is gone.
+    last: Option<Option<Told>> = Option.None
+    /// It says how much it has drawn, as the editor does.
+    draws: bool = true
+}
+
+priv fn page(id: u64) -> Page { Page { id } }
+
+priv fn key(folder: str, name: str) -> Key { Key { folder: folder.clone(), name: name.clone() } }
+
+/// A shell that reads no file of whoever runs the test, and says when it is ready.
+priv fn asked(viewer: u64, name: str) -> Attach {
+    Attach {
+        viewer, terminal: key("/usr", name), cols: 80, rows: 24, away: false,
+        variables: [
+            Changed { name: "HOME", value: .Some("/nowhere") }, Changed { name: "PS1", value: .Some("ready> ") },
+            Changed { name: "HISTFILE", value: .Some("") }, Changed { name: "PATH_NOT_SET", value: .None },
+        ],
+    }
+}
+
+/// Runs the terminals until `holds` does, for twenty seconds at most.
+priv fn until(all: Terminals, mut runs: Loop, mut pages: Vec<Page>, holds: |[Page]| -> bool) -> bool needs { Person } {
+    let end: u64 = std.sys.Clock.now() + 20_000_000_000
+    while std.sys.Clock.now() < end {
+        while runs.passed() is .Some(passed) { hear(all, mut pages, passed) }
+        if holds(pages) { return true }
+        runs.wait(.Some(50_000_000))
+    }
+    false
+}
+
+priv fn hear(all: Terminals, mut pages: Vec<Page>, passed: Passed) needs { Person } {
+    for page in mut pages {
+        match passed {
+            .Bytes { viewer, bytes } => if viewer == page.id {
+                page.text.push_bytes(bytes)
+                if page.draws { all.say(viewer, [.Drawn { bytes: page.text.len() }]) }
+            },
+            .Told { viewer, told } => if viewer == page.id { page.told.push(told.clone()) },
+            .Last { viewer, told } => if viewer == page.id { page.last = .Some(told.clone()) },
+            .Ended => (),
+        }
+    }
+}
+
+priv fn Page.reads(p: Page, text: str) -> bool { std.text.from_utf8_lossy(p.text.view_of()).contains(text) }
+
+priv fn typed(all: Terminals, viewer: u64, text: str) needs { Person } { all.say(viewer, [.Input { data: text.clone() }]) }
+
+priv fn is_here() -> bool { std.os.target() is .Linux }
+
+/// The words of a refusal; empty when there was none.
+priv fn refusal(all: Terminals, one: Attach) -> str needs { Person } {
+    try {
+        all.attach(one)?
+        ""
+    } catch { Refused { said } => said }
+}
+
+test "a shell opens in its folder, runs what is typed, and a second page draws the same terminal" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native, std.tasks.PoolTasks } {
+        let (all, runs) = start()?
+        let pages: Vec<Page> = [page(1)]
+        assert refusal(all, asked(1, "web-1")) == ""
+        typed(all, 1, "echo $$((6*7))-in-$$PWD\n")
+        assert until(all, mut runs, mut pages, |pages| pages[0].reads("42-in-/usr"))
+        assert pages[0].told[0] == .Grid { cols: 80, rows: 24 }
+        let listed = all.list("/usr")
+        assert listed.len() == 1 && listed[0].name == "web-1" && listed[0].opened_at > 0
+        assert all.list("/").is_empty()
+        pages.push(page(2))
+        assert refusal(all, asked(2, "web-1")) == ""
+        assert until(all, mut runs, mut pages, |pages| pages[1].reads("42-in-/usr"))
+        assert all.list("/usr").len() == 1
+        assert all.running() == 0
+        typed(all, 2, "sleep 30\n")
+        assert until(all, mut runs, mut pages, |pages| pages[0].told.contains(.Foreground { command: .Some("sleep") }))
+        assert all.running() == 1 && all.list("/usr")[0].command == .Some("sleep")
+        // One page leaves and is let go of without a word. The other goes on.
+        all.say(2, [.Ping, .Leave])
+        assert until(all, mut runs, mut pages, |pages| pages[1].last is .Some(_))
+        assert pages[1].last == .Some(.None)
+        all.say(1, [.Kill, .Ping])
+        assert until(all, mut runs, mut pages, |pages| pages[0].told.contains(.Pong) && pages[0].told[pages[0].told.len() - 1] == .Foreground { command: .None })
+        typed(all, 1, "exit 3\n")
+        assert until(all, mut runs, mut pages, |pages| pages[0].last is .Some(_))
+        assert pages[0].last == .Some(.Some(.Exit { code: 3, reason: .None }))
+        assert all.list("/usr").is_empty()
+        all.release()
+        runs.stop()
+    }
+}
+
+test "a terminal that is closed ends for its page, and its name opens another" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native, std.tasks.PoolTasks } {
+        let (all, runs) = start()?
+        let pages: Vec<Page> = [page(1), page(2)]
+        assert refusal(all, asked(1, "web-1")) == ""
+        typed(all, 1, "kept=here; echo $$kept-1\n")
+        assert until(all, mut runs, mut pages, |pages| pages[0].reads("here-1"))
+        all.end(key("/", "web-1"))
+        all.end(key("/usr", "web-1"))
+        assert until(all, mut runs, mut pages, |pages| pages[0].last is .Some(_))
+        let is_closed: bool = pages[0].last is .Some(.Some(.Exit { reason: .Some(why), .. })) && why == "closed"
+        assert is_closed
+        assert refusal(all, asked(2, "web-1")) == ""
+        typed(all, 2, "echo $${kept:-none}-2\n")
+        assert until(all, mut runs, mut pages, |pages| pages[1].reads("none-2"))
+        all.release()
+        runs.stop()
+    }
+}
+
+test "a page that draws nothing is sent a megabyte and then the screen as it stands" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native, std.tasks.PoolTasks } {
+        let (all, runs) = start()?
+        let pages: Vec<Page> = [Page { draws: false, ..page(1) }]
+        assert refusal(all, asked(1, "web-1")) == ""
+        typed(all, 1, "yes 0123456789012345678901234567890123456789 | head -n 200000; echo do''ne\n")
+        assert !until(all, mut runs, mut pages, |pages| pages[0].text.len() > AHEAD + FRAME_MAX || pages[0].reads("done"))
+            || pages[0].text.len() <= AHEAD + FRAME_MAX
+        assert pages[0].text.len() >= AHEAD
+        // It has drawn it all now, so the backlog is dropped and the screen drawn afresh.
+        all.say(1, [.Drawn { bytes: pages[0].text.len() }])
+        pages[0].draws = true
+        assert until(all, mut runs, mut pages, |pages| pages[0].reads("done"))
+        assert pages[0].text.len() < 4 * AHEAD
+        all.release()
+        runs.stop()
+    }
+}
+
+test "what cannot be opened is said in words" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native, std.tasks.PoolTasks } {
+        let (all, runs) = start()?
+        assert refusal(all, asked(1, "../x")) == "A terminal's name is letters, digits, - and _."
+        assert refusal(all, Attach { terminal: key("\\\\wsl.localhost\\arch\\home", "web-1"), ..asked(1, "web-1") }) == "WSL terminals open only on Windows"
+        assert all.list("/usr").is_empty()
+        all.release()
+        runs.stop()
+    }
+}
+
+test "a quit ends every terminal and kills what does not go by itself" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native, std.tasks.PoolTasks } {
+        let (all, runs) = start()?
+        let pages: Vec<Page> = [page(1)]
+        assert refusal(all, asked(1, "web-1")) == ""
+        typed(all, 1, "trap '' HUP TERM; echo stub''born; while true; do sleep 1; done\n")
+        assert until(all, mut runs, mut pages, |pages| pages[0].reads("stubborn"))
+        let shell: u32 = Shared.with_mutex(all.open) { mut open => open[0].shell }
+        // What `quit` says, without the wait for the answer, which would stop this thread's loop.
+        let answer: std.sync.Channel<bool> = std.sync.Channel.new(1)
+        let from: u64 = std.sys.Clock.now()
+        all.tell(.Quit { gone: answer.sink() })
+        assert until(all, mut runs, mut pages, |_| answer.len() > 0)
+        let took: u64 = std.sys.Clock.now() - from
+        assert took >= EXIT_PATIENCE && took < 2 * EXIT_PATIENCE
+        assert until(all, mut runs, mut pages, |pages| pages[0].last is .Some(_))
+        std.sync.Channel.release(move answer)
+        assert all.list("/usr").is_empty()
+        // It is killed, and taken away a moment later.
+        assert until(all, mut runs, mut pages, |_| (try std.sys.Fs.read("/proc/$shell/stat")).is_err())
+        all.release()
+        runs.stop()
+    }
+}
+
+test "a quit is over as soon as the shells are, and their pages are told of it" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native, std.tasks.PoolTasks } {
+        let (all, runs) = start()?
+        let pages: Vec<Page> = [page(1), page(2)]
+        assert refusal(all, asked(1, "web-1")) == "" && refusal(all, asked(2, "web-2")) == ""
+        typed(all, 1, "echo a''m-1\n")
+        typed(all, 2, "echo a''m-2\n")
+        assert until(all, mut runs, mut pages, |pages| pages[0].reads("am-1") && pages[1].reads("am-2"))
+        let answer: std.sync.Channel<bool> = std.sync.Channel.new(1)
+        let from: u64 = std.sys.Clock.now()
+        all.tell(.Quit { gone: answer.sink() })
+        assert until(all, mut runs, mut pages, |_| answer.len() > 0)
+        assert std.sys.Clock.now() - from < EXIT_PATIENCE
+        assert until(all, mut runs, mut pages, |pages| pages[0].last is .Some(_) && pages[1].last is .Some(_))
+        for page in pages {
+            let is_quit: bool = page.last is .Some(.Some(.Exit { reason: .Some(why), .. })) && why == "Intentic quit"
+            assert is_quit
+        }
+        std.sync.Channel.release(move answer)
+        all.release()
+        runs.stop()
+    }
+}

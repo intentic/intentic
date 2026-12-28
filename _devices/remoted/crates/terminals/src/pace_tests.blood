@@ -1,0 +1,43 @@
+namespace terminals
+
+priv const LINE: u64 = 110
+
+test "output by the line is gathered after the first few, for as long as it comes" {
+    let pace: Pace = Pace.new()
+    let now: u64 = 1_000_000_000
+    let let_through: u64 = 0
+    while !pace.holds(LINE, now) {
+        assert pace.due() is .None
+        let_through += 1
+        now += 100_000
+    }
+    assert let_through == EAGER.to_u64()
+    for _ in 0..100 {
+        assert pace.due() == .Some(now + GATHER)
+        // The clock is late, as Windows' is.
+        now += GATHER + 11_000_000
+        assert pace.holds(20 * LINE, now)
+    }
+    // Quiet: the next is told at once again.
+    assert !pace.holds(0, now + GATHER) && pace.due() is .None
+    assert !pace.holds(LINE, now + GATHER + 1)
+}
+
+test "what is typed is never held" {
+    let pace: Pace = Pace.new()
+    let now: u64 = 1_000_000_000
+    for _ in 0..200 {
+        // An echo in three pieces, thirty times a second.
+        for piece in 0..3u64 { assert !pace.holds(12, now + piece * 200_000) }
+        now += 33_000_000
+    }
+}
+
+test "a flood is not slowed down" {
+    let pace: Pace = Pace.new()
+    let now: u64 = 1_000_000_000
+    for _ in 0..200 {
+        assert !pace.holds(PLENTY, now)
+        now += 100_000
+    }
+}

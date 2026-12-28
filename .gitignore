@@ -49,7 +49,6 @@ _site/site/public/desktop
 # The Rust ic for Intel Macs and the crates the desktop app takes from beside it: their build trees.
 _hosts/ic/target
 _shared/pq-suite/target
-_devices/remoted/crates/terminals/target
 _editor/browser-engine/target
 /tmp
 **/tmp

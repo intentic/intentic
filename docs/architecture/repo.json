@@ -467,6 +467,7 @@
                 "_editor/desktop-app",
                 "_editor/desktop-app/src-tauri",
                 "_editor/desktop-app/explorer-menu",
+                "_editor/desktop-app/terminals",
                 "_devices/local-files",
                 "_devices/page-looks",
                 "_editor/browser-engine",

@@ -1,0 +1,179 @@
+/// What the app calls (src-tauri/src/terminals/library.rs). Text is UTF-8, and what is said in JSON is src/wire.blood.
+///
+/// `hold` is what [[start]] answered, and any thread may use it. `loop` is one thread's alone. Both last as long as the
+/// app. A trap in here ends the call and no more: it answers 0, and `blood_last_trap_code` says so on the same thread. One
+/// in [[next]] ends the terminals, since what they were at is not known: it answers 0 from then on.
+namespace app_terminals
+
+priv const HOLD: std.hot.BoxKey<Terminals> = std.hot.box_key<Terminals>()
+priv const LOOP: std.hot.BoxKey<Loop> = std.hot.box_key<Loop>()
+
+/// How often a thread asks for the hold while another one takes its own of it, which is a matter of nanoseconds.
+priv const TURNS: u32 = 10_000
+
+/// The kinds of what [[next]] answers, its ninth byte.
+priv const BYTES: u8 = 0
+priv const TOLD: u8 = 1
+priv const LAST: u8 = 2
+priv const ENDED: u8 = 3
+
+/// What goes before the rest: a viewer's number, lowest byte first, and the kind.
+priv const HEAD: u64 = 9
+
+/// What a caller gives [[next]] room for.
+priv const MOST_ROOM: u64 = HEAD + FRAME_MAX
+
+/// The computer itself.
+priv layer Here = {
+    std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.SystemProcess,
+}
+
+/// Answers the hold, and puts the loop in `loop`. Both are 0 where the system gives no more.
+@export("intentic_terminals_start")
+pub fn start_here(mut loop_out: [u64]) -> u64 {
+    provide { terminals.Native, Here } {
+        let started = try start()
+        let .Ok(both) = move started else { return 0 }
+        let (hold, runs) = move both
+        match std.hot.try_box_new_shared<Loop>(move runs) {
+            .Ok(raw) => loop_out[0] = raw,
+            .Err(refused) => {
+                refused.stop()
+                hold.release()
+                return 0
+            },
+        }
+        match std.hot.try_box_new_shared<Terminals>(move hold) {
+            .Ok(raw) => raw,
+            .Err(refused) => {
+                refused.release()
+                0
+            },
+        }
+    }
+}
+
+/// A hold of this thread's own.
+priv fn held(raw: u64) -> Option<Terminals> needs { std.sys.Clock } {
+    // allow(product-polling): Blood has no way to wait for a box, only to try for it. The other thread is done in nanoseconds, and this gives up after a second.
+    for turn in 0..TURNS {
+        match std.hot.try_box_lease<Terminals>(raw, HOLD) {
+            .Claimed(both) => {
+                let (lease, all) = move both
+                let mine = all.share()
+                std.hot.box_restore(move lease, move all)
+                return .Some(mine)
+            },
+            .Busy => if turn > 64 { std.sys.Clock.sleep(std.time.nanos(100_000)) },
+            .Invalid => return .None,
+        }
+    }
+    .None
+}
+
+/// Copies `text` out when it fits, and answers how long it is.
+priv fn give(text: [u8], mut out: [u8]) -> u64 {
+    if text.len() <= out.len() { for i in 0..text.len() { out[i] = text[i] } }
+    text.len()
+}
+
+/// `Attach`. It waits for the shell to start. Answers 0 when the viewer is drawn the terminal, and else how long the
+/// words of why it is not are.
+@export("intentic_terminals_attach")
+pub fn attach(hold: u64, asked: [u8], mut why: [u8]) -> u64 {
+    provide { terminals.Native, Here } {
+        let .Some(all) = held(hold) else { return give(std.bytes.of_str("The terminals are gone."), mut why) }
+        defer all.release()
+        try {
+            let asked: Attach = jsonx.decode<Attach>(asked)?
+            all.attach(asked)?
+            0
+        } catch {
+            Refused { said } => give(std.bytes.of_str(said), mut why),
+            jsonx.Bad { .. } => give(std.bytes.of_str("The app asked for a terminal in words its library does not know."), mut why),
+        }
+    }
+}
+
+/// An array of `Said`. What is none is left out altogether, and the answer is false.
+@export("intentic_terminals_say")
+pub fn say(hold: u64, viewer: u64, said: [u8]) -> bool {
+    provide { terminals.Native, Here } {
+        let .Some(all) = held(hold) else { return false }
+        defer all.release()
+        let words: Vec<Said> = jsonx.decode<Vec<Said>>(said) catch { _ => return false }
+        all.say(viewer, move words)
+        true
+    }
+}
+
+/// Ends the terminal of a `Key`, with everything its shell started.
+@export("intentic_terminals_end")
+pub fn end(hold: u64, key: [u8]) {
+    provide { terminals.Native, Here } {
+        let .Some(all) = held(hold) else { return }
+        defer all.release()
+        let key: Key = jsonx.decode<Key>(key) catch { _ => return }
+        all.end(key)
+    }
+}
+
+/// An array of `Listed`: the terminals of a folder, the oldest first. Answers how long that is, which may be more than
+/// fits, and then nothing is written.
+@export("intentic_terminals_list")
+pub fn list(hold: u64, folder: [u8], mut out: [u8]) -> u64 {
+    provide { terminals.Native, Here } {
+        let .Some(all) = held(hold) else { return 0 }
+        defer all.release()
+        give(std.bytes.of_str(jsonx.encode(all.list(std.text.from_utf8_lossy(folder)))), mut out)
+    }
+}
+
+/// How many terminals are running something. It may wait two seconds for a WSL distro to say so.
+@export("intentic_terminals_running")
+pub fn running(hold: u64) -> u64 {
+    provide { terminals.Native, Here, std.tasks.PoolTasks } {
+        let .Some(all) = held(hold) else { return 0 }
+        defer all.release()
+        all.running()
+    }
+}
+
+/// The app is going: ends every terminal, and waits a moment for that.
+@export("intentic_terminals_quit")
+pub fn quit(hold: u64) {
+    provide { terminals.Native, Here } {
+        let .Some(all) = held(hold) else { return }
+        defer all.release()
+        all.quit()
+    }
+}
+
+/// Waits for the next there is to pass on, writes it and answers how long it is: a viewer's number in eight bytes, its
+/// kind, and then the bytes or the JSON (`Told`) it is about. `out` has room for 9 bytes more than 256 KiB.
+@export("intentic_terminals_next")
+pub fn next(loop_box: u64, mut out: [u8]) -> u64 {
+    if out.len() < MOST_ROOM { return 0 }
+    provide { terminals.Native, Here } {
+        let claim = std.hot.try_box_lease<Loop>(loop_box, LOOP)
+        let .Claimed(both) = move claim else { return 0 }
+        let (lease, runs) = move both
+        let passed: Passed = runs.next()
+        std.hot.box_restore(move lease, move runs)
+        match passed {
+            .Bytes { viewer, bytes } => write(viewer, BYTES, bytes, mut out),
+            .Told { viewer, told } => write(viewer, TOLD, std.bytes.of_str(jsonx.encode(told)), mut out),
+            .Last { viewer, told } => {
+                let json: str = if told is .Some(told) { jsonx.encode(told) } else { "" }
+                write(viewer, LAST, std.bytes.of_str(json), mut out)
+            },
+            .Ended => write(0, ENDED, [], mut out),
+        }
+    }
+}
+
+priv fn write(viewer: u64, kind: u8, rest: [u8], mut out: [u8]) -> u64 {
+    for i in 0..8u64 { out[i] = ((viewer >> (8 * i)) & 0xff).to_u8() }
+    out[8] = kind
+    HEAD + give(rest, mut out[HEAD..])
+}

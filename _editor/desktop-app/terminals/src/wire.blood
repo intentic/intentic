@@ -1,0 +1,63 @@
+/// What the app and its pages say, as JSON.
+namespace app_terminals
+
+/// What a page says on a terminal it draws: the editor's terminal protocol (`TerminalClientMessage` of
+/// _sandbox/netd/crates/browser-wire), and how much it has drawn.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(tag: "type", rename_all: "camelCase")
+pub enum Said {
+    Input { data: str }
+    Resize { cols: u16, rows: u16 }
+    Away
+    Ping
+    Kill
+    /// Bytes drawn since it joined.
+    Drawn { bytes: u64 }
+    Leave
+}
+
+/// What a page is told besides the terminal's bytes: `TerminalServerMessage`, and `closed` for a viewer let go of here
+/// while its terminal runs on.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(tag: "type", rename_all: "camelCase")
+pub enum Told {
+    Grid { cols: u16, rows: u16 }
+    Exit { code: i32, @jsonx.Json(omit: true) reason: Option<str> }
+    Foreground { @jsonx.Json(omit: true) command: Option<str> }
+    Pong
+    Closed
+}
+
+/// A terminal by the folder whose windows have it and its name there.
+@derive(jsonx.Json, Eq, Show)
+pub struct Key { pub folder: str, pub name: str }
+
+/// What a viewer attaches with.
+@derive(jsonx.Json, Eq, Show)
+pub struct Attach {
+    pub viewer: u64
+    pub terminal: Key
+    pub cols: u16
+    pub rows: u16
+    pub away: bool
+    /// What its shell's environment has that the app's own has not, should one be started.
+    pub variables: Vec<Changed>
+}
+
+/// A variable's value, or nothing for one the shell is not given.
+@derive(jsonx.Json, Eq, Show)
+pub struct Changed { pub name: str, pub value: Option<str> }
+
+/// A terminal, as its folder's windows list it.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Listed {
+    pub name: str
+    /// What its program calls itself, or the shell's name.
+    pub title: str
+    /// What runs in front of the shell. Absent at its prompt, and in a distro's shell on Windows, which only
+    /// [[Terminals.running]] asks about.
+    @jsonx.Json(omit: true) pub command: Option<str>
+    /// In milliseconds since 1970.
+    pub opened_at: u64
+}

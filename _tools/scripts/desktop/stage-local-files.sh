@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stage intentic-files per target, the ONLYOFFICE page and ripgrep before app cargo/bundle commands; Tauri checks these resources.
+# Stage intentic-files and the terminals library per target, the ONLYOFFICE page and ripgrep before app cargo/bundle commands; Tauri checks these resources.
 # Windows also stages the Explorer DLL and, with WINDOWS_SIGN_PUBLISHER, a signed identity package; otherwise setup requires UAC.
 # Default to the host triple; INTENTIC_VERSION stamps the sidecar, otherwise it reports working-tree version 0.0.0.
 set -euo pipefail
@@ -7,7 +7,15 @@ set -euo pipefail
 
 ROOT="$(repo_root)"
 BINARIES="$ROOT/_editor/desktop-app/src-tauri/binaries"
+TERMINALS="$BINARIES/terminals"
 VERSION="${INTENTIC_VERSION:-0.0.0}"
+
+# Blood builds on Linux alone. On Windows the app runs without what is written in it, and Tauri only wants each folder to
+# hold a file; an installer is always built on Linux.
+NO_BLOOD=""
+case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*) NO_BLOOD=1 ;;
+esac
 
 if [ ! -f "$ROOT/_extensions/onlyoffice/dist/editor/editor.js" ]; then
     echo "==> building the ONLYOFFICE editor page"
@@ -29,15 +37,11 @@ stage_explorer_menu() {
     rm -rf "$out"
     mkdir -p "$out"
     echo "==> explorer menu DLL"
-    case "$(uname -s)" in
-        # Blood builds on Linux alone. The app runs here without the menu's DLL, and Tauri only wants the folder to hold
-        # a file; an installer is always built on Linux.
-        MINGW* | MSYS* | CYGWIN*)
-            echo "warning: no explorer menu DLL: it is built on Linux (WSL included), so this app has no entry in Explorer's menu." >&2
-            echo "Built on Linux only (stage-local-files.sh)." > "$out/not-built.txt"
-            return
-            ;;
-    esac
+    if [ -n "$NO_BLOOD" ]; then
+        echo "warning: no explorer menu DLL: it is built on Linux (WSL included), so this app has no entry in Explorer's menu." >&2
+        echo "Built on Linux only (stage-local-files.sh)." > "$out/not-built.txt"
+        return
+    fi
     (cd "$ROOT" && _tools/blood/build.sh windows-x64 _editor/desktop-app/explorer-menu "$out/intentic_explorer_menu.dll" --emit cdylib)
     # The linker's import library, made beside it: the installer packs this whole folder, and nobody links against the DLL.
     rm -f "$out/intentic_explorer_menu.lib"
@@ -115,9 +119,34 @@ stage_search() {
     esac
 }
 
+# This computer's own shells (src/terminals.rs): a library written in Blood that the app loads from its resources, into
+# src-tauri/binaries/terminals/<platform>/, of which each platform's tauri config carries its own.
+stage_terminals() {
+    local target platform file
+    case "$1" in
+        x86_64-unknown-linux-gnu) target=linux-x64 platform=linux file=libintentic_terminals.so ;;
+        aarch64-unknown-linux-gnu) target=linux-arm64 platform=linux file=libintentic_terminals.so ;;
+        x86_64-pc-windows-msvc) target=windows-x64 platform=windows file=intentic_terminals.dll ;;
+    esac
+    local out="$TERMINALS/$platform"
+    mkdir -p "$out"
+    echo "==> terminals for $1"
+    if [ -n "$NO_BLOOD" ]; then
+        echo "warning: no terminals library: it is built on Linux (WSL included), so this app opens no terminal of this computer's." >&2
+        echo "Built on Linux only (stage-local-files.sh)." > "$out/not-built.txt"
+        return
+    fi
+    (cd "$ROOT" && _tools/blood/build.sh "$target" _editor/desktop-app/terminals "$out/$file" --emit cdylib)
+    # The linker's import library, as with the menu's.
+    rm -f "$out/intentic_terminals.lib"
+    if [ "$platform" = windows ]; then
+        bash "$ROOT/_tools/scripts/build/sign-windows.sh" "$out/$file"
+    fi
+}
+
 mkdir -p "$BINARIES"
-# Emptied first, so no tools staged for another target's build ship beside this one's.
-rm -rf "$SEARCH"
+# Emptied first, so nothing staged for another target's build ships beside this one's.
+rm -rf "$SEARCH" "$TERMINALS"
 mkdir -p "$SEARCH"
 for triple in "${triples[@]}"; do
     ext=""
@@ -143,6 +172,7 @@ for triple in "${triples[@]}"; do
         bash "$ROOT/_tools/scripts/build/sign-windows.sh" "$out"
     fi
     stage_search "$triple"
+    stage_terminals "$triple"
     if [ "$triple" = "x86_64-pc-windows-msvc" ]; then
         stage_explorer_menu
     fi

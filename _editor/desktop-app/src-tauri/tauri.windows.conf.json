@@ -3,6 +3,7 @@
     "bundle": {
         "resources": {
             "binaries/explorer-menu/*": "./",
+            "binaries/terminals/windows/*": "terminals/",
             "cli/*": "bin/"
         }
     }

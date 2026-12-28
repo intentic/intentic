@@ -55,8 +55,7 @@ sha2 = "0.11.1"
 # runtime IS tokio, so this names what is already in the graph instead of adding to it — and the alternative,
 # `spawn_blocking` around `thread::sleep`, would park a pooled worker for six hours at a time. `sync` for the waits that
 # are told rather than looked again (windows/chrome.rs: a page saying its screen is drawn, frame.rs: a face added).
-# `macros` for `select!` over a terminal's output and its page (terminals.rs).
-tokio = { version = "1.53.3", features = ["macros", "time", "sync"] }
+tokio = { version = "1.53.3", features = ["time", "sync"] }
 # An extension as a store sends it (src/browser/extensions/package.rs): its maker's signature, and the zip it signs.
 # Both already in the graph at these versions, through rustls and the updater.
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
@@ -70,8 +69,10 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no
 rustls = { version = "0.23.46", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum"] }
 # The time-limited child every short read here goes through, shared with `ic` so a fix to it reaches both.
 intentic-bounded = { path = "../../../_hosts/ic/bounded" }
-# The shells of This computer's Terminal (src/terminals.rs), the copy `intentic-remoted` opens for a sandbox too.
-intentic-terminals = { path = "../../../_devices/remoted/crates/terminals" }
+# The library This computer's shells are in (src/terminals/library.rs), and on Linux Mesa asked through EGL whether OpenGL
+# renders in software here (src/rendering.rs), loaded at runtime as WebKit loads it. The version tray-icon's appindicator
+# already loads its library with, so this names what is already compiled there.
+libloading = "=0.7.4"
 # What docker's refusals mean and where Docker Desktop lives, the one reading `ic` makes too (a broken engine is told
 # from a slow one the same way in both, and Docker Desktop is found wherever `ic`'s probe would find it).
 intentic-docker-host = { path = "../../../_hosts/ic/docker-host" }
@@ -135,9 +136,6 @@ ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 # release; keep its last compatible patch until the plugin uses ..Default::default().
 rust-ini = "=0.21.1"
 zbus = { version = "6.9.0", default-features = false, features = ["tokio"] }
-# Mesa asked through EGL whether OpenGL renders in software here (src/rendering.rs), loaded at runtime as WebKit loads
-# it. The version tray-icon's appindicator already loads its library with, so this names what is already compiled.
-libloading = "=0.7.4"
 # The stream of notification presses from zbus, polled on Tauri's runtime.
 futures-util = "0.3.34"
 # The microphone for the workspace's wake word, and with the camera for its calls (src/microphone.rs): WebKitGTK's media
@@ -169,6 +167,8 @@ libc = "0.2"
 # A port bound without listening (src/machine_face.rs's offline test): it refuses every connection and, held, no other
 # test's listener can be handed it. The version tokio already builds.
 socket2 = "0.6.5"
+# `#[tokio::test]` and `select!` (src/browser's tests).
+tokio = { version = "1.53.3", features = ["macros"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Exercise the same patched crate that GTK uses without requiring a display or starting the desktop app.

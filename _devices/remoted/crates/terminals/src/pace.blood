@@ -1,0 +1,48 @@
+/// How often output wakes a terminal's event loop on Windows. A console there hands on what a program writes a line at a
+/// time, and each wake is a datagram, a poll and two reads: 30,000 of them for 3 MB of a build's output, which cost more
+/// than reading it. So once a few wakes have followed each other closely, output gathers for a moment before the next
+/// look. The first after a quiet moment is never held, so what is typed shows at once.
+namespace terminals
+
+/// How many close wakes in a row are let through: an echo, a prompt drawn in several pieces.
+priv const EAGER: u32 = 8
+
+/// Two wakes are close within this.
+priv const CLOSE: u64 = 2_000_000
+
+/// How long output gathers. The system rounds it up to its clock's tick, 16 ms at most: a screen's own pace.
+priv const GATHER: u64 = 4_000_000
+
+/// With this much in one look, the wake was worth its price, and holding would only slow the program down.
+priv const PLENTY: u64 = 65536
+
+@derive(Copy)
+struct Pace {
+    /// Wakes that followed each other closely.
+    priv close: u32 = 0
+    priv last: u64 = 0
+    priv until: Option<u64> = Option.None
+}
+
+fn Pace.new() -> Pace { Pace {} }
+
+/// A look at the output found `read` bytes. Answers whether the next is by the clock ([[Pace.due]]) and not by a wake.
+fn Pace.holds(mut p: Pace, read: u64, now: u64) -> bool {
+    if read == 0 {
+        p.close = 0
+        p.until = .None
+        return false
+    }
+    // One that was held for came as closely as it could.
+    if p.until is .Some(_) || now.saturating_sub(p.last) <= CLOSE {
+        if p.close < EAGER { p.close += 1 }
+    } else {
+        p.close = 0
+    }
+    p.last = now
+    p.until = if p.close >= EAGER && read < PLENTY { .Some(now + GATHER) } else { .None }
+    p.until is .Some(_)
+}
+
+/// When to look next, while wakes are held.
+fn Pace.due(p: Pace) -> Option<u64> { p.until }

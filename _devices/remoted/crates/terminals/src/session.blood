@@ -72,6 +72,7 @@ pub linear struct Session {
     priv input: std.bytes.Bytes = std.bytes.Bytes.new()
     priv input_at: u64 = 0
     priv reading: bool = true
+    priv pace: terminals.Pace = terminals.Pace.new()
     /// When what runs in front is looked at next.
     priv look_at: u64
     priv looks_soon: bool = false
@@ -128,6 +129,7 @@ pub fn Session.due(s: Session) -> Option<u64> {
         if s.code is .Some(_) { due = earlier(s.quiet_until, s.drain_until) } else if s.viewers.len() > 0 { due = s.look_at }
     }
     if s.ending is .Some(ending) { due = earlier(due, ending.next) }
+    if s.pace.due() is .Some(at) { due = earlier(due, at) }
     if due == 0xffff_ffff_ffff_ffff { .None } else { .Some(due) }
 }
 
@@ -141,6 +143,9 @@ pub fn Session.is_over(s: Session) -> bool { s.ended is .Some(_) && s.ending is 
 
 pub fn Session.viewer_count(s: Session) -> u64 { s.viewers.len() }
 
+/// Its shell's process, whose number stays its own until the terminal is let go of.
+pub fn Session.pid(s: Session) -> u32 { s.shell }
+
 /// Whether its shell runs something now, watched or not. A distro's shell on Windows says nothing here
 /// (`terminals.consoles.busy_in` asks its distro).
 pub fn Session.busy(s: Session) -> bool needs { System } { s.code is .None && terminals.procs.busy(s.shell) }
@@ -148,9 +153,10 @@ pub fn Session.busy(s: Session) -> bool needs { System } { s.code is .None && te
 /// Does what there is to do.
 pub fn Session.turn(mut s: Session, now: u64) needs { System } {
     s.pty.wake()
+    let read: u64 = 0
     if s.ended is .None {
         s.write_input()
-        s.read_output(now)
+        read = s.read_output(now)
         if s.code is .None {
             if s.pty.exited() is .Some(code) {
                 s.code = .Some(code)
@@ -167,7 +173,8 @@ pub fn Session.turn(mut s: Session, now: u64) needs { System } {
     if s.ending is .Some(_) {
         if s.end_more(now) { s.ending = .None }
     }
-    s.pty.rest()
+    // Until it rests, nothing wakes the loop for it but `due`.
+    if !(std.os.target() is .Windows) || !s.pace.holds(read, now) { s.pty.rest() }
 }
 
 priv fn Session.end_more(mut s: Session, now: u64) -> bool needs { System } {
@@ -186,8 +193,9 @@ priv fn Session.finish(mut s: Session, code: i32) needs { System } {
     s.pty.shut()
 }
 
-priv fn Session.read_output(mut s: Session, now: u64) needs { System } {
-    if !s.reading { return }
+/// Answers how much there was.
+priv fn Session.read_output(mut s: Session, now: u64) -> u64 needs { System } {
+    if !s.reading { return 0 }
     let bytes: Vec<u8> = Vec.filled(READ_BYTES, 0u8)
     let all: u64 = 0
     while all < TURN_BYTES {
@@ -203,13 +211,14 @@ priv fn Session.read_output(mut s: Session, now: u64) needs { System } {
             },
         }
     }
-    if all == 0 { return }
+    if all == 0 { return 0 }
     s.quiet_until = now + DRAIN_QUIET
     // Once set, it holds until the look, however much more flows.
     if !s.looks_soon {
         s.looks_soon = true
         s.look_at = now + FRONT_AFTER_OUTPUT
     }
+    all
 }
 
 priv fn Session.output(mut s: Session, bytes: [u8]) needs { System } {

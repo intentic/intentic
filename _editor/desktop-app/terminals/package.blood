@@ -1,0 +1,14 @@
+/// `intentic_terminals`, the library the desktop app opens this computer's own shells with. See README.md.
+Package {
+    name: "app_terminals"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler]
+    ffi: Ffi { symbols: ["intentic_terminals_*"] }
+    deps: [
+        Dep { name: "jsonx", source: .Path { path: "../../../_shared/jsonx" } }
+        Dep {
+            name: "terminals", source: .Path { path: "../../../_devices/remoted/crates/terminals" },
+            caps: [.Env, .Fs, .Net, .Process], allow_ffi: true,
+        }
+    ]
+}

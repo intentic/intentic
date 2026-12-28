@@ -21,7 +21,7 @@ Blood is new and promises no compatibility before 1.0. So the compiler is pinned
 
 ## What still exists in Rust too
 
-Blood has no Intel Mac target ([blood#179](https://github.com/anomalyco/blood/issues/179)) and none for x86-64 Android ([blood#335](https://github.com/anomalyco/blood/issues/335)). So [ic](../../_hosts/ic) keeps its Rust for Intel Macs, and [mobile-core](../../_editor/mobile-core) for emulators. The desktop app is a Tauri program and builds the Rust of [terminals](../../_devices/remoted/crates/terminals), [pq-suite](../../_shared/pq-suite) and ic's small crates. In those folders `x.blood` and `x.rs` are the same thing twice: change both.
+Blood has no Intel Mac target ([blood#179](https://github.com/anomalyco/blood/issues/179)) and none for x86-64 Android ([blood#335](https://github.com/anomalyco/blood/issues/335)). So [ic](../../_hosts/ic) keeps its Rust for Intel Macs, and [mobile-core](../../_editor/mobile-core) for emulators. The desktop app is a Tauri program and builds the Rust of [pq-suite](../../_shared/pq-suite) and ic's small crates. In those folders `x.blood` and `x.rs` are the same thing twice: change both.
 
 ## Key files
 

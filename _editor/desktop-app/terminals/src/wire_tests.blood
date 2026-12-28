@@ -1,0 +1,27 @@
+namespace app_terminals
+
+test "what a page says reads as the editor's terminal protocol" {
+    let said = jsonx.decode<Vec<Said>>(r#"[{"type":"input","data":"ls\r"},{"type":"resize","cols":120,"rows":40},{"type":"away"},{"type":"ping"},{"type":"kill"},{"type":"drawn","bytes":5000000000},{"type":"leave"}]"#)?
+    assert said == [
+        .Input { data: "ls\r" }, .Resize { cols: 120, rows: 40 }, .Away, .Ping, .Kill, .Drawn { bytes: 5_000_000_000 }, .Leave,
+    ]
+    assert (try jsonx.decode<Vec<Said>>(r#"[{"type":"format"}]"#)).is_err()
+}
+
+test "a page is told in the editor's terminal protocol" {
+    assert jsonx.encode(Told.Grid { cols: 80, rows: 24 }) == r#"{"type":"grid","cols":80,"rows":24}"#
+    assert jsonx.encode(Told.Exit { code: 0, reason: .None }) == r#"{"type":"exit","code":0}"#
+    assert jsonx.encode(Told.Exit { code: -1, reason: .Some("closed") }) == r#"{"type":"exit","code":-1,"reason":"closed"}"#
+    assert jsonx.encode(Told.Foreground { command: .None }) == r#"{"type":"foreground"}"#
+    assert jsonx.encode(Told.Closed) == r#"{"type":"closed"}"#
+}
+
+test "a listed terminal leaves out a command it does not run" {
+    let listed: Vec<Listed> = [Listed { name: "web-1", title: "bash", command: .None, opened_at: 5 }]
+    assert jsonx.encode(listed) == r#"[{"name":"web-1","title":"bash","openedAt":5}]"#
+}
+
+test "a terminal's name is the editor's and nothing a path could hide in" {
+    assert is_name("web-1a2b3c4d") && is_name(std.text.repeat("x", 64))
+    assert !is_name("") && !is_name("../x") && !is_name(std.text.repeat("x", 65))
+}

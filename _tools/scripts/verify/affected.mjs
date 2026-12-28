@@ -75,7 +75,7 @@ note(`image payload (${imagePayload.size}): ${[...imagePayload].sort().join(", "
 // blood every package written in Blood (workspace.blood) with the compiler's own folder, the contract files their tests
 // read or write, and the daemon's end of netd's socket (src/netd, src/git/feed, src/hosts/remote), whose suites
 // blood-check runs on the binaries it builds.
-// terminals _devices/remoted/crates/terminals, which the desktop app builds by path too.
+// terminals _editor/desktop-app/terminals, the library the desktop app loads, over _devices/remoted/crates/terminals, vt100 and jsonx.
 // browser-engine _editor/browser-engine/wire, which the desktop app builds by path, and the program at its other end.
 // shims _site/site/public/scripts holds the connect/recreate one-liners bundled into the installer.
 // recipes Dockerfiles and feature packs: the image's own contents, invisible to pnpm.
@@ -88,9 +88,9 @@ note(`image payload (${imagePayload.size}): ${[...imagePayload].sort().join(", "
 // across families (the engine's rootfs rides in the Windows desktop artifact its smoke tier runs).
 const LOOSE = {
     desktop:
-        /^(_hosts\/(ic|os\/base)\/|_editor\/desktop-app\/explorer-menu\/|_editor\/browser-engine\/(wire|window)\/|_editor\/browser-engine\/Cargo\.|_tools\/blood\/|_devices\/remoted\/crates\/|_site\/site\/public\/scripts\/|_tools\/ci-desktop\/|_tools\/scripts\/(desktop\/|build\/build-ic\.sh|build\/build-intentic-engine\.sh|lib\/desktop-artifacts\.sh)|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|checks|nightly|release|windows-smoke)\.yml))/,
-    ic: /^(_hosts\/ic\/|_devices\/remoted\/crates\/terminals\/|_shared\/pq-suite\/|_shared\/sandbox-(contract\/golden|run)\/|_site\/site\/public\/scripts\/|\.github\/workflows\/checks\.yml)/,
-    blood: /^(workspace\.blood$|package\.lock$|_tools\/blood\/|_sandbox\/(netd|castd)\/|_sandbox\/sandbox\/(golden|src\/(netd|git\/feed|hosts\/remote))\/|_platform\/ingress\/|_devices\/(remoted|win-launcher)\/|_editor\/(mobile-core|desktop-app\/explorer-menu)\/|_hosts\/(ic|os\/base)\/|_shared\/(awslc|fetch|jsonx|pq-suite|quic|reactor|relay|rtc|vt100)\/|_shared\/(sandbox-contract\/(golden\/|contract\.lock\.json$|src\/(netd|ids|protocol)\/)|sandbox-run\/|api-contract\/src\/(schemas\.ts$|ingress\/))|\.github\/workflows\/checks\.yml)/,
+        /^(_hosts\/(ic|os\/base)\/|_editor\/desktop-app\/(explorer-menu|terminals)\/|_shared\/(jsonx|vt100)\/|_editor\/browser-engine\/(wire|window)\/|_editor\/browser-engine\/Cargo\.|_tools\/blood\/|_devices\/remoted\/crates\/|_site\/site\/public\/scripts\/|_tools\/ci-desktop\/|_tools\/scripts\/(desktop\/|build\/build-ic\.sh|build\/build-intentic-engine\.sh|lib\/desktop-artifacts\.sh)|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|checks|nightly|release|windows-smoke)\.yml))/,
+    ic: /^(_hosts\/ic\/|_shared\/pq-suite\/|_shared\/sandbox-(contract\/golden|run)\/|_site\/site\/public\/scripts\/|\.github\/workflows\/checks\.yml)/,
+    blood: /^(workspace\.blood$|package\.lock$|_tools\/blood\/|_sandbox\/(netd|castd)\/|_sandbox\/sandbox\/(golden|src\/(netd|git\/feed|hosts\/remote))\/|_platform\/ingress\/|_devices\/(remoted|win-launcher)\/|_editor\/(mobile-core|desktop-app\/(explorer-menu|terminals))\/|_hosts\/(ic|os\/base)\/|_shared\/(awslc|fetch|jsonx|pq-suite|quic|reactor|relay|rtc|vt100)\/|_shared\/(sandbox-contract\/(golden\/|contract\.lock\.json$|src\/(netd|ids|protocol)\/)|sandbox-run\/|api-contract\/src\/(schemas\.ts$|ingress\/))|\.github\/workflows\/checks\.yml)/,
     images: /^(_extensions\/delivery\.json$|_sandbox\/sandbox\/(Dockerfile|packs\/)|_sandbox\/(netd|castd)\/|_shared\/(awslc|jsonx|quic|reactor|relay|rtc)\/|_tools\/blood\/|package\.lock$|_tools\/scripts\/image\/|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|checks|release)\.yml))/,
     platform: /^(_tools\/scripts\/platform\/|_sandbox\/netd\/crates\/(tunnel|browser-wire)\/|_shared\/(awslc|jsonx|pq-suite|quic|reactor|relay)\/|_tools\/blood\/|package\.lock$|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|checks|release)\.yml))/,
     // The tier's own spec and harness live in @intentic/e2e, which nothing of the face depends on.

@@ -817,7 +817,8 @@ jobs:
       # other. And a build's fingerprint includes the stamped version, so jobs sharing a directory invalidate
       # each other's leaf crate and each pays a fresh LTO.
       CARGO_TARGET_DIR: /ci-cache/desktop-check-target
-      # The ic it stages is built from this checkout (stage-desktop-ic.sh), with the compiler every Blood job shares.
+      # The ic and the terminals library it stages are built from this checkout (stage-desktop-ic.sh,
+      # stage-local-files.sh), with the compiler every Blood job shares.
       BLOOD_HOME: /ci-cache/blood
     # EACH STEP NEEDS WHAT IT READS AND NOTHING ELSE, so a failure in one does not hide the next. The launcher UI's
     # turbo step failing used to skip every cargo step after it: 21 runs in September 2026 never ran the crate's fmt,
@@ -850,14 +851,14 @@ jobs:
       - id: stage-scripts
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: bash _tools/scripts/desktop/stage-desktop-scripts.sh
-      # The intentic-files sidecar and the ONLYOFFICE editor page, for the same reason: tauri-build refuses an
-      # `externalBin` that isn't there and checks the resource glob, on clippy and test as on a bundle. It builds
-      # what it stages with the install, not with the turbo step above.
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: bash _tools/scripts/ci/blood-stores.sh
+      # The intentic-files sidecar, the terminals library and the ONLYOFFICE editor page, for the same reason: tauri-build
+      # refuses an `externalBin` that isn't there and checks the resource glob, on clippy and test as on a bundle. It
+      # builds what it stages with the install, not with the turbo step above.
       - id: stage-files
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash _tools/scripts/desktop/stage-local-files.sh
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: bash _tools/scripts/ci/blood-stores.sh
       # The ic CLI, the app's second `externalBin`, for the same reason. Nothing here bundles, so this is a debug cargo
       # build of _hosts/ic, or a placeholder the script says it staged (stage-desktop-ic.sh).
       - id: stage-ic
@@ -879,8 +880,8 @@ jobs:
         run: cargo test --manifest-path _editor/browser-engine/Cargo.toml -p intentic-browser-wire
 
   # The Rust that stays beside the desktop app: ic for Intel Macs, which Blood cannot build for yet
-  # (_tools/scripts/build/build-ic.sh), with the crates the desktop app shares with it, and the two others the app builds
-  # by path (terminals, pq-suite). Same cargo gate as the desktop crate — fmt and clippy reported as desktop-check's
+  # (_tools/scripts/build/build-ic.sh), with the crates the desktop app shares with it, and the other one the app builds
+  # by path (pq-suite). Same cargo gate as the desktop crate — fmt and clippy reported as desktop-check's
   # comment says, tests — in the same image; no webkit/tauri in any, so all are seconds off a warm registry.
   ic-check:
     needs: [changes, ci-base, ci-desktop]
@@ -928,15 +929,6 @@ jobs:
         run: cargo xwin check --manifest-path _hosts/ic/Cargo.toml --target x86_64-pc-windows-msvc
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: cargo test --manifest-path _hosts/ic/Cargo.toml
-      # A shell on a pseudo-terminal, as the desktop app has it (_devices/remoted/crates/terminals).
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (terminals)" -- cargo fmt --manifest-path _devices/remoted/crates/terminals/Cargo.toml --all --check
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (terminals)" --keep-status -- cargo clippy --manifest-path _devices/remoted/crates/terminals/Cargo.toml --all-targets
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo xwin check --manifest-path _devices/remoted/crates/terminals/Cargo.toml --all-targets --target x86_64-pc-windows-msvc
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo test --manifest-path _devices/remoted/crates/terminals/Cargo.toml
       # The crypto suites' Rust port; its golden test reads the contract's golden/crypto-suites.json, the bytes the TypeScript
       # suites make. --all-features takes in `root` (hsig-root/1, the release key's suite, which only the desktop updater
       # builds), so its golden vector is checked here too.
@@ -948,7 +940,7 @@ jobs:
         run: cargo test --manifest-path _shared/pq-suite/Cargo.toml --locked --all-features
 
   # Everything written in Blood (workspace.blood): netd, the edge, castd, intentic-remoted, ic, the Windows launcher, the
-  # Explorer menu entry, the phone's core and what they share. The compiler has no type check for another platform, so
+  # Explorer menu entry, the desktop app's terminals, the phone's core and what they share. The compiler has no type check for another platform, so
   # what is only compiled for Windows is built for it here: found by the release's own cross-build, a mistake there stops
   # the release (2026-08-19, in the Rust ic). images-platform waits on this job, since the edge it rolls is only tested here.
   # It ends by running the daemon's suites against the netd and intentic-remoted it built (the `netd` lane), which is why
@@ -995,6 +987,7 @@ jobs:
           bash _tools/scripts/build/build-ic.sh windows-x64
           bash _tools/scripts/build/build-win-launcher.sh windows-x64
           _tools/blood/build.sh windows-x64 _editor/desktop-app/explorer-menu "$RUNNER_TEMP/intentic_explorer_menu.dll" --emit cdylib
+          _tools/blood/build.sh windows-x64 _editor/desktop-app/terminals "$RUNNER_TEMP/intentic_terminals.dll" --emit cdylib
       # THE DAEMON'S END OF THE NETD'S SOCKET, against the binaries built here: checkout-feed-netd needs netd, and
       # remote-terminal-netd intentic-remoted too (a person's terminal on a connected computer, end to end through this
       # netd, that remoted and a real shell). This is the one job that has them, so they run here as the `netd` lane

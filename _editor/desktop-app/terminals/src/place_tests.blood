@@ -1,0 +1,11 @@
+namespace app_terminals
+
+test "a folder in a distro opens that distro's shell at its own path" {
+    assert place_of("\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\code") == (.Wsl("Ubuntu-24.04"), "/home/me/code")
+    assert place_of("\\\\wsl$$\\arch") == (.Wsl("arch"), "/")
+    assert place_of("\\\\wsl$$\\arch\\") == (.Wsl("arch"), "/")
+    assert place_of("/home/me/code") == (.Native, "/home/me/code")
+    assert place_of("C:\\Users\\me") == (.Native, "C:\\Users\\me")
+    // No distro has such a name, so it is a share like any other.
+    assert place_of("\\\\wsl$$\\--exec\\home") == (.Native, "\\\\wsl$$\\--exec\\home")
+}

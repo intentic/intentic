@@ -182,6 +182,17 @@ check_browser_program() {
     fi
 }
 
+# The library this computer's terminals are in (stage-local-files.sh `stage_terminals`), where terminals.rs looks for it.
+# Without it the app starts as ever and no terminal of the computer's opens.
+check_terminals() {
+    local label="$1" root="$2" file="$3"
+    if [ -z "$(find "$root" -type f -path "*/terminals/$file" -print -quit)" ]; then
+        fail "$label: terminals/$file did not ship, so no terminal of this computer's would open"
+    else
+        echo "  ✓ $label: the terminals' library present"
+    fi
+}
+
 # The floor, over one extracted Linux payload and, for a package, over the metadata the bundler wrote into it.
 check_glibc_floor() {
     need objdump "the Linux binaries' glibc symbol versions"
@@ -200,6 +211,7 @@ check_deb() {
     compare_desktop_entry "deb" "$out"
     check_ic "deb" "$out" intentic-ic intentic-files
     check_sidecar_runs "deb" "$out"
+    check_terminals "deb" "$out" libintentic_terminals.so
     check_browser_program "deb" "$out"
     check_glibc_floor "deb" "$out" "$deb"
     checked=$((checked + 1))
@@ -218,6 +230,7 @@ check_rpm() {
     compare_desktop_entry "rpm" "$out"
     check_ic "rpm" "$out" intentic-ic intentic-files
     check_sidecar_runs "rpm" "$out"
+    check_terminals "rpm" "$out" libintentic_terminals.so
     check_browser_program "rpm" "$out"
     check_glibc_floor "rpm" "$out" "$rpm"
     checked=$((checked + 1))
@@ -256,6 +269,7 @@ check_appimage() {
     compare_desktop_entry "appimage" "$out"
     check_ic "appimage" "$out" intentic-ic intentic-files
     check_sidecar_runs "appimage" "$out"
+    check_terminals "appimage" "$out" libintentic_terminals.so
     check_browser_program "appimage" "$out"
     check_glibc_floor "appimage" "$out"
     check_appimage_library_pairs "appimage" "$out"
@@ -272,6 +286,7 @@ check_nsis() {
     7z x -o"$out" -y "$exe" >/dev/null
     compare_scripts "$label" "$out"
     check_ic "$label" "$out" intentic-ic.exe intentic-files.exe
+    check_terminals "$label" "$out" intentic_terminals.dll
     # "Open with Intentic" in Windows 11's own menu: the DLL beside the app (tauri.windows.conf.json), which the
     # installer's hooks hand to regsvr32. Missing, every install falls back to the classic entry and says nothing.
     if [ -z "$(find "$out" -maxdepth 2 -type f -name intentic_explorer_menu.dll -print -quit)" ]; then
