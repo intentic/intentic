@@ -492,7 +492,11 @@ export const runFire = async (
             ...opt("areas", standing?.areas),
             // Nobody presses Send again on a wake: it answers a spent allowance or a stop itself (wake-fallback.ts), on an
             // account the sandbox picked by moving onto another of the provider's first.
-            postures: wakePostures(turnBreaksOf(await services.sandboxSettings.get()).limit, account !== undefined),
+            postures: {
+                ...wakePostures(turnBreaksOf(await services.sandboxSettings.get()).limit, account !== undefined),
+                // Its work waits for a person where the automation says so (conversations/land/kept-separate.ts).
+                ...opt("autoLand", current.keepSeparate === true ? false : undefined),
+            },
         };
         // The detached run every daemon-started turn takes (a loop's iteration, a spawned child): held by the
         // conversation, so a window opening it attaches to the live rows instead of waiting on a record written only

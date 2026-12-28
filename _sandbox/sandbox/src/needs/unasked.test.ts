@@ -88,7 +88,7 @@ const harness = async (guardrails: Partial<Guardrails>, live = false) => {
             save: async (automation, conversationId) => {
                 done.push(`save ${automation.id} for ${conversationId}`);
             },
-            exists: async () => false,
+            stored: async () => undefined,
             firstCheck: async () => undefined,
         }),
         instruction: instructionNeed({

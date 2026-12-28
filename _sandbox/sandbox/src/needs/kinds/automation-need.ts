@@ -1,4 +1,4 @@
-import type { Automation, WatchKind, WatchSource } from "@intentic/sandbox-contract/schemas/automations";
+import { type Automation, startsAgent, type WatchKind, type WatchSource } from "@intentic/sandbox-contract/schemas/automations";
 import type { AutomationFirstCheck, AutomationNeed, Need, NeedAsk, NeedSubject } from "@intentic/sandbox-contract/schemas/needs";
 import { ORPCError } from "@orpc/server";
 import { opt } from "../../opt.js";
@@ -14,7 +14,8 @@ export interface AutomationNeedDeps {
     readonly refuse: (automation: Automation) => Promise<void>;
     // `conversationId`: the conversation that proposed it, whose people its notices are for.
     readonly save: (automation: Automation, conversationId: string) => Promise<void>;
-    readonly exists: (id: string) => Promise<boolean>;
+    // The automation saved under this id now, which the proposal would replace.
+    readonly stored: (id: string) => Promise<Automation | undefined>;
     // A ready-made source checked once, for the card; undefined for a guard command, which is never run before approval.
     readonly firstCheck: (automation: Automation) => Promise<AutomationFirstCheck | undefined>;
     // The declaration of the kind a source names, when an extension declares it, so the card says it in the kind's words.
@@ -36,6 +37,11 @@ const proposed = (automation: Automation, context: AskContext): Automation => {
     return { ...automation, enabled: true, ...(target === undefined ? {} : { target }) };
 };
 
+// A person's "keep its work separate" outlives an agent's rewrite of the automation, which may be approved with nobody
+// reading the card: only a person takes it off, on the automation's page.
+const stillSeparate = (automation: Automation, stored: Automation | undefined): Automation =>
+    stored?.keepSeparate === true && startsAgent(automation) ? { ...automation, keepSeparate: true } : automation;
+
 const titleOf = (automation: Automation, replaces: boolean): string => {
     const what = automation.note ?? automation.id;
     return replaces ? `Replace the automation ${automation.id}: ${what}` : `Run an automation unattended: ${what}`;
@@ -48,7 +54,8 @@ export const automationNeed = (deps: AutomationNeedDeps): NeedKindHandler => {
         if (ask.kind !== "automation") {
             return { kind: "refused", code: "invalid", message: "Not an automation ask." };
         }
-        const automation = proposed(ask.automation, context);
+        const stored = await deps.stored(ask.automation.id);
+        const automation = stillSeparate(proposed(ask.automation, context), stored);
         try {
             await deps.refuse(automation);
         } catch (error) {
@@ -58,7 +65,7 @@ export const automationNeed = (deps: AutomationNeedDeps): NeedKindHandler => {
             }
             return { kind: "refused", code: "invalid_automation", message: `Nothing was proposed: ${refusal}. Fix that and propose it again.` };
         }
-        const replaces = await deps.exists(automation.id);
+        const replaces = stored !== undefined;
         const firstCheck = await deps.firstCheck(automation);
         const watchKind = automation.source === undefined ? undefined : await deps.watchKind?.(automation.source);
         const subject: AutomationNeed = {
@@ -83,7 +90,7 @@ export const automationNeed = (deps: AutomationNeedDeps): NeedKindHandler => {
             try {
                 // Checked again: the world moved since it was proposed (a conversation archived, a moment passed).
                 await deps.refuse(subject.automation);
-                await deps.save(subject.automation, need.conversationId);
+                await deps.save(stillSeparate(subject.automation, await deps.stored(subject.automation.id)), need.conversationId);
             } catch (error) {
                 const refusal = refusalOf(error);
                 if (refusal === undefined) {

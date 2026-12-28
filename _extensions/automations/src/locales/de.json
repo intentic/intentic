@@ -85,6 +85,7 @@
         "repeats": "Wiederholt sich",
         "requireMyApprovalBefore": "Vor dem Ausführen meine Genehmigung verlangen",
         "requireMyApprovalBefore2": "Meine Genehmigung verlangen, bevor sie läuft",
+        "keepSeparate": "Arbeit separat halten",
         "safeguardFallback": "Wenn die Schutzmechanismen des Modells einen Lauf stoppen, mit einem älteren Modell weitermachen",
         "runsOn": "Läuft auf",
         "sStarterSendsDifferent": "Das ist der Starter von {label}, aber {label2} sendet eine andere Nutzlast.",
@@ -505,6 +506,14 @@
         "waitNote": "Die Sandbox schläft und wacht zum Nachsehen auf.",
         "withinHours": "Innerhalb von {count} Stunde | Innerhalb von {count} Stunden",
         "withinMinutes": "Innerhalb von {count} Minute | Innerhalb von {count} Minuten"
+    },
+    "workProperty": {
+        "change": "Ändern, wohin fertige Arbeit geht: {now}",
+        "label": "Fertige Arbeit",
+        "separate": "Separat gehalten",
+        "separateNote": "Wartet auf ihrer Karte, bis du sie annimmst.",
+        "usual": "Kommt wie üblich hinein",
+        "usualNote": "Wie die Arbeit jedes anderen Agenten hier."
     },
     "gateProperty": {
         "afterCheck": "Sobald ihre Prüfung besteht",

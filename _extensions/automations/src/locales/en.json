@@ -85,6 +85,7 @@
         "repeats": "Repeats",
         "requireMyApprovalBefore": "Require my approval before running",
         "requireMyApprovalBefore2": "Require my approval before it runs",
+        "keepSeparate": "Keep its work separate",
         "safeguardFallback": "If the model's safeguards stop a run, go on with an older model",
         "runsOn": "Runs on",
         "sStarterSendsDifferent": "This is {label}'s starter, but {label2} sends a different payload.",
@@ -505,6 +506,14 @@
         "waitNote": "The sandbox sleeps and wakes to look.",
         "withinHours": "Within {count} hour | Within {count} hours",
         "withinMinutes": "Within {count} minute | Within {count} minutes"
+    },
+    "workProperty": {
+        "change": "Change where its finished work goes: {now}",
+        "label": "Finished work",
+        "separate": "Kept separate",
+        "separateNote": "Waits on its card until you accept it.",
+        "usual": "Goes in as usual",
+        "usualNote": "Like any other agent's work here."
     },
     "gateProperty": {
         "afterCheck": "Once its check passes",

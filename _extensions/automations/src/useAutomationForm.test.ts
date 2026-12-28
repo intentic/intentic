@@ -108,8 +108,8 @@ it.each<[string, Partial<Automation>]>([
         { trigger: { kind: `workspace`, event: `deps.broken`, repo: `web` }, chore: true },
     ],
     [
-        `a schedule's session bar and safeguard fallback`,
-        { trigger: { kind: `schedule`, cron: `0 5 * * *`, afterSessions: 30 }, safeguardFallback: true },
+        `a schedule's session bar, safeguard fallback and work kept separate`,
+        { trigger: { kind: `schedule`, cron: `0 5 * * *`, afterSessions: 30 }, safeguardFallback: true, keepSeparate: true },
     ],
     [`a schedule on a clock of its own`, { trigger: { kind: `schedule`, cron: `0 9 * * *`, tz: ZoneSchema.parse(`Asia/Tokyo`) } }],
     [
@@ -203,11 +203,12 @@ it(`takes a cleared setting off the record`, () => {
         ...NIGHTLY,
         trigger: { kind: `schedule`, cron: `0 5 * * *`, afterSessions: 30, tz: ZoneSchema.parse(`Asia/Tokyo`) },
         safeguardFallback: true,
+        keepSeparate: true,
         note: `Old`,
         runAs: `review-service`,
         actsAs: `reviewer`,
     });
-    Object.assign(form, { afterSessions: 0, tz: ``, safeguardFallback: false, note: `   `, runAs: `` });
+    Object.assign(form, { afterSessions: 0, tz: ``, safeguardFallback: false, keepSeparate: false, note: `   `, runAs: `` });
     expect(build()).toEqual({ ...NIGHTLY, actsAs: `reviewer` });
     expect<string>(effectiveZone.value).toBe(`Europe/Warsaw`);
 });

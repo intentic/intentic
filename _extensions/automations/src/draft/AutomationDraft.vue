@@ -25,6 +25,7 @@ import VisitorChatFields from "../fields/VisitorChatFields.vue";
 import { host } from "../host";
 import { useRoleDefault } from "../role/useRoleDefault";
 import GateProperty from "../properties/GateProperty.vue";
+import WorkProperty from "../properties/WorkProperty.vue";
 import GroupProperty from "../properties/GroupProperty.vue";
 import PropertyRow from "../properties/PropertyRow.vue";
 import { FIXED_VALUE } from "../properties/propertyLook";
@@ -144,6 +145,7 @@ const write = (change: AutomationChange): void => {
     }
     form.requireApproval = next.requireApproval === true;
     form.holdForSeconds = next.holdForSeconds ?? 0;
+    form.keepSeparate = next.keepSeparate === true;
     form.maxDelayMinutes = next.trigger.kind === `listener` ? next.trigger.maxDelayMinutes : undefined;
     if (next.group !== before.group) {
         form.group = next.group ?? ``;
@@ -344,6 +346,7 @@ const promptPlaceholder = computed(() =>
                             <RoleProperty v-if="roleShown" :automation="summary" />
                             <RungProperty v-if="startsAgent" :automation="summary" />
                             <GateProperty :automation="summary" />
+                            <WorkProperty v-if="startsAgent" :automation="summary" />
                             <GroupProperty :automation="summary" />
                         </dl>
 

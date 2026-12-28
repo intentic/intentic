@@ -7854,6 +7854,8 @@
             "conversation": "Continúa «{conversation}»",
             "notify": "Te avisa; no se ejecuta ningún modelo",
             "heldForYou": "Cada disparo espera tu sí",
+            "work": "Su trabajo",
+            "workSeparate": "Aparte. Espera en su tarjeta hasta que lo aceptes.",
             "from": "De",
             "fromIgnore": "Solo {senders}; se ignora a todos los demás",
             "fromHold": "{senders}; todos los demás esperan tu sí",

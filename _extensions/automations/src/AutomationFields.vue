@@ -487,6 +487,10 @@ const roleShown = computed(() => startsAgent.value || form.condition === `guard`
                         {{ t(`automationFields.seconds`) }}
                     </label>
                 </div>
+                <label v-if="startsAgent" class="flex items-center gap-2 text-xs text-content">
+                    <ToggleSwitch v-model="form.keepSeparate" :aria-label="t(`automationFields.keepSeparate`)" />
+                    {{ t(`automationFields.keepSeparate`) }}
+                </label>
                 <!-- Off by default: a run the model's safeguards stop waits for you, like any chat. On, it goes on unattended. -->
                 <label class="flex items-center gap-2 text-xs text-content">
                     <ToggleSwitch v-model="form.safeguardFallback" :aria-label="t(`automationFields.safeguardFallback`)" />

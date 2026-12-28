@@ -12,6 +12,7 @@ import ReactsProperty from "./ReactsProperty.vue";
 import RoleProperty from "./RoleProperty.vue";
 import RungProperty from "./RungProperty.vue";
 import PropertyRow from "./PropertyRow.vue";
+import WorkProperty from "./WorkProperty.vue";
 import { FIXED_VALUE } from "./propertyLook";
 import ScheduleProperty from "./ScheduleProperty.vue";
 import { t } from "../i18n.js";
@@ -45,6 +46,7 @@ const answers = computed(() => answersPhrase(props.automation.senders));
             <RungProperty :automation="automation" />
         </template>
         <GateProperty :automation="automation" />
+        <WorkProperty v-if="targetPhrase === undefined" :automation="automation" />
         <PropertyRow v-if="answers" :label="t(`automationRow.answers`)">
             <span :class="FIXED_VALUE" class="text-sm text-content">{{ answers }}</span>
         </PropertyRow>

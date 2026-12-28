@@ -442,7 +442,7 @@ const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSl
                 save: async (automation, conversationId) => {
                     await saveAutomation(whole(), automation, childActor(conversationId));
                 },
-                exists: async (id) => (await whole().automations.get(id)) !== undefined,
+                stored: async (id) => whole().automations.get(id),
                 firstCheck: async (automation) => {
                     if (automation.source === undefined) {
                         return undefined;

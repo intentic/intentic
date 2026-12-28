@@ -7854,6 +7854,8 @@
             "conversation": "Poursuit « {conversation} »",
             "notify": "Vous prévient ; aucun modèle ne tourne",
             "heldForYou": "Chaque déclenchement attend votre accord",
+            "work": "Son travail",
+            "workSeparate": "Gardé à part. Attend sur sa carte que tu l'acceptes.",
             "from": "De",
             "fromIgnore": "Seulement {senders} ; tous les autres sont ignorés",
             "fromHold": "{senders} ; tous les autres attendent votre accord",

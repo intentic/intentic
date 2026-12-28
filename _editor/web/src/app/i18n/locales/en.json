@@ -7854,6 +7854,8 @@
             "conversation": "Continues “{conversation}”",
             "notify": "Notifies you; no model runs",
             "heldForYou": "Every fire waits for your yes",
+            "work": "Its work",
+            "workSeparate": "Kept separate. Waits on its card until you accept it.",
             "from": "From",
             "fromIgnore": "Only {senders}; everyone else is ignored",
             "fromHold": "{senders}; everyone else waits for your yes",

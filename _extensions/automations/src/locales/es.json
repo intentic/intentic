@@ -85,6 +85,7 @@
         "repeats": "Se repite",
         "requireMyApprovalBefore": "Exigir mi aprobación antes de ejecutarse",
         "requireMyApprovalBefore2": "Exigir mi aprobación antes de que se ejecute",
+        "keepSeparate": "Mantener su trabajo aparte",
         "safeguardFallback": "Si las salvaguardas del modelo detienen una ejecución, continuar con un modelo anterior",
         "runsOn": "Se ejecuta en",
         "sStarterSendsDifferent": "Este es el iniciador de {label}, pero {label2} envía una carga distinta.",
@@ -505,6 +506,14 @@
         "waitNote": "El sandbox duerme y despierta para mirar.",
         "withinHours": "En {count} hora como máximo | En {count} horas como máximo",
         "withinMinutes": "En {count} minuto como máximo | En {count} minutos como máximo"
+    },
+    "workProperty": {
+        "change": "Cambiar adónde va el trabajo terminado: {now}",
+        "label": "Trabajo terminado",
+        "separate": "Aparte",
+        "separateNote": "Espera en su tarjeta hasta que lo aceptes.",
+        "usual": "Entra como siempre",
+        "usualNote": "Como el trabajo de cualquier otro agente."
     },
     "gateProperty": {
         "afterCheck": "Cuando su comprobación pasa",

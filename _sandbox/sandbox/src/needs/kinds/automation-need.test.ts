@@ -19,7 +19,7 @@ const PROPOSAL: Automation = {
 
 const harness = () => {
     const saved: Automation[] = [];
-    const state = { problem: undefined as string | undefined, existing: new Set<string>() };
+    const state = { problem: undefined as string | undefined, existing: new Map<string, Automation>() };
     const kind = automationNeed({
         refuse: async () => {
             if (state.problem !== undefined) {
@@ -29,7 +29,7 @@ const harness = () => {
         save: async (automation) => {
             saved.push(automation);
         },
-        exists: async (id) => state.existing.has(id),
+        stored: async (id) => state.existing.get(id),
         firstCheck: async (automation) =>
             automation.source === undefined
                 ? undefined
@@ -75,13 +75,27 @@ describe("automation need", () => {
 
     it("says when approving would replace an automation already there", async () => {
         const { kind, state } = harness();
-        state.existing.add("bun-1-4-3");
+        state.existing.set("bun-1-4-3", PROPOSAL);
         const resolved = await kind.resolve({ kind: "automation", automation: PROPOSAL }, context);
         expect(resolved).toMatchObject({
             kind: "raise",
             title: "Replace the automation bun-1-4-3: Bun 1.4.3 is published",
             subject: { replaces: true },
         });
+    });
+
+    it("keeps a person's hold on its work when an agent's proposal replaces it, on the card and at the save", async () => {
+        const { kind, saved, state } = harness();
+        const nightly: Automation = { id: "nightly", enabled: true, trigger: { kind: "schedule", cron: "0 3 * * *" }, prompt: "Tidy up." };
+        state.existing.set("nightly", { ...nightly, keepSeparate: true });
+        const kept = { ...nightly, prompt: "Tidy more.", keepSeparate: true };
+        expect(await kind.resolve({ kind: "automation", automation: { ...nightly, prompt: "Tidy more.", keepSeparate: false } }, context)).toMatchObject({
+            subject: { automation: kept },
+        });
+        // Switched on after the card went up.
+        const subject = { kind: "automation" as const, automation: { ...nightly, prompt: "Tidy more." } };
+        await kind.answer(needOf(subject), { kind: "approve" }, { email: undefined });
+        expect(saved).toEqual([kept]);
     });
 
     it("saves it on approval, checked again, and refuses the yes when the world moved under it", async () => {

@@ -75,6 +75,9 @@ Options for propose:
                                   Sandbox ▸ Agent ▸ Jobs, where its job can be moved later
   --model <provider>/<model>[:<effort>]   instead of --rung, only when it needs exactly these models: repeat, best first;
                                   approving puts them on a rung of their own (or the rung already holding exactly them)
+  --keep-separate                 for a new agent: what it changes waits on its card until a person accepts it, even
+                                  where finished work lands by itself. Once on, only a person takes it off, on the
+                                  automation's page: a later proposal of the same id keeps it
   --as <role>                  the role its wakes act as: a card's id from .intentic/config/roles.json, or
                                   full-access (every connected account) or no-accounts (connector credentials, such as
                                   a connected Gmail, but no signed-in site account). Absent means no-accounts.
@@ -250,6 +253,7 @@ const show = async (id) => {
         `goes to: ${targetText(automation.target)}`,
         ...(automation.actsAs === undefined ? [] : [`acts as: ${automation.actsAs}`]),
         ...(automation.senders === undefined ? [] : [`senders: ${sendersText(automation.senders)}`]),
+        ...(automation.keepSeparate === true ? ["its work: kept separate, until a person accepts it on the card"] : []),
         ...(automation.setup === undefined ? [] : [`rung: ${automation.setup} (Sandbox ▸ Agent ▸ Jobs)`]),
         ...(automation.models === undefined ? [] : [`models: ${automation.models.map((pin) => `${pin.provider}/${pin.model}`).join(", ")}`]),
         ...(automation.watch === undefined ? [] : [`last check: ${watchText(automation.watch)}`]),
@@ -549,7 +553,7 @@ const propose = async (args) => {
             "sender",
             "rung",
         ],
-        switches: ["mentioned", "webhook"],
+        switches: ["mentioned", "webhook", "keep-separate"],
         repeated: ["model", "from", "with"],
     });
     const [id] = rest;
@@ -601,6 +605,9 @@ const propose = async (args) => {
     if (target.kind !== "agent" && flags.rung !== undefined) {
         return die(COMMAND, "--rung is for a new agent (--target new, or --on without --target): a conversation runs on its own model, and a notification on none");
     }
+    if (target.kind !== "agent" && flags["keep-separate"] === true) {
+        return die(COMMAND, "--keep-separate is for a new agent (--target new, or --on without --target): a conversation has its own setting, and a notification changes nothing");
+    }
     if (flags.rung !== undefined && models.length > 0) {
         return die(COMMAND, "give --rung or --model, not both");
     }
@@ -623,6 +630,7 @@ const propose = async (args) => {
         target,
         ...(flags.rung === undefined ? {} : { setup: flags.rung }),
         ...(models.length === 0 ? {} : { models }),
+        ...(flags["keep-separate"] === true ? { keepSeparate: true } : {}),
         ...(flags.as === undefined ? {} : { actsAs: flags.as }),
         ...(senders === undefined ? {} : { senders }),
         ...(flags.note === undefined ? {} : { note: flags.note }),

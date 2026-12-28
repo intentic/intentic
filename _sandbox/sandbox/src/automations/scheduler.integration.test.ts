@@ -466,6 +466,17 @@ test("every fire opens an isolated conversation of its own, named after its auto
     expect(scheduled?.conversationId).not.toBe(message?.conversationId);
 });
 
+test("an automation that keeps its work separate opens its conversations held, and any other opens them as the sandbox lands", async () => {
+    const daemon = automationDaemon();
+    await daemon.save("supervised", { keepSeparate: true });
+    await daemon.save("free");
+    await daemon.fire("supervised");
+    await daemon.fire("free");
+    const [supervised, free] = daemon.turns;
+    expect(supervised).toMatchObject({ postures: { autoLand: false } });
+    expect(free).not.toHaveProperty("postures.autoLand");
+});
+
 // Holds: an approval, a countdown, and what the owner's guardrails say of a wake.
 
 test(`a requireApproval fire waits for a person with its provenance kept; "approval" clears the gate but not the guard, "both" clears both`, async () => {

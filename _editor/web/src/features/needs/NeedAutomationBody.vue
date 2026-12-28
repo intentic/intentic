@@ -225,6 +225,7 @@ const facts = computed<readonly { key: string; label: string; value: string; mon
         { key: `then`, label: t(`needs.automation.then`), value: thenWords.value },
         ...(rung === undefined ? [] : [{ key: `rung`, label: t(`needs.automation.runsOn`), value: rung }]),
         ...(role === undefined ? [] : [{ key: `role`, label: t(`needs.automation.runsAs`), value: role }]),
+        ...(it.keepSeparate === true && startsAgent(it) ? [{ key: `work`, label: t(`needs.automation.work`), value: t(`needs.automation.workSeparate`) }] : []),
         ...(it.requireApproval === true ? [{ key: `approval`, label: t(`needs.automation.approval`), value: t(`needs.automation.heldForYou`) }] : []),
     ];
 });

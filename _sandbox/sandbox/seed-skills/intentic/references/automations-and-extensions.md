@@ -44,6 +44,8 @@ An automation that starts a new agent is a job on Agent ▸ **Jobs** (`automatio
 model ladder the owner puts it on, stepping down the rung's models as the Jobs page does. `--rung <low|medium|high|id>`
 puts it on one (a new one starts on `medium`). `--model provider/model` (repeatable) is only for an automation that
 needs exactly those models: it goes on the rung that holds just them, made and named after it when none does.
+`--keep-separate` opens each agent it starts kept separate: its changes wait on its card for **Accept**, on a hands-off
+sandbox too. The owner changes it under **Finished work** on the automation's page, and only there is it taken off.
 
 **Another service's webhook**: `automations propose <id> --webhook --prompt "…" --why "…"` fires on a POST to
 `/automations/<id>/fire` with its token (shown on the Automations view once approved). `--signed <scheme>:<SECRET_NAME>`

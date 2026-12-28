@@ -17651,6 +17651,8 @@
             "conversation": "Kontynuuje „{conversation}”",
             "notify": "Powiadamia cię; nie uruchamia się żaden model",
             "heldForYou": "Każde uruchomienie czeka na twoją zgodę",
+            "work": "Jej praca",
+            "workSeparate": "Osobno. Czeka na karcie, aż ją przyjmiesz.",
             "from": "Od",
             "fromIgnore": "Tylko {senders}; wszyscy inni są ignorowani",
             "fromHold": "{senders}; wszyscy inni czekają na twoją zgodę",

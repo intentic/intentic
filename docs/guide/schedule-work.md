@@ -8,7 +8,8 @@ Have an agent start by itself at a set time, when something happens, or when a c
 4. Set **Runs**: a new agent, a conversation you already have, or only a notification.
 5. Optional: under **If**, add a command or web page check. It runs first, with no model, and only a pass goes on.
 6. Optional: under **Before it runs**, choose **Asks you first** or **Waits, then runs**. Held runs wait on **Asks**.
-7. Press **Create**.
+7. Optional: under **Finished work**, choose **Kept separate**. What its agents change then waits on each card until you press **Accept**.
+8. Press **Create**.
 
 ## Watches and loops
 

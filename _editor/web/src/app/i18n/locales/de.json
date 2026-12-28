@@ -7854,6 +7854,8 @@
             "conversation": "Setzt „{conversation}“ fort",
             "notify": "Benachrichtigt Sie; kein Modell läuft",
             "heldForYou": "Jede Auslösung wartet auf Ihr Ja",
+            "work": "Ihre Arbeit",
+            "workSeparate": "Separat gehalten. Wartet auf ihrer Karte, bis du sie annimmst.",
             "from": "Von",
             "fromIgnore": "Nur {senders}; alle anderen werden ignoriert",
             "fromHold": "{senders}; alle anderen warten auf Ihr Ja",

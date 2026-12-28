@@ -423,6 +423,15 @@ export const AutomationSchema = z.object({
         .describe(
             "When the provider's safety classifier stops one of its turns, send that turn again once on the next older model of the same family instead of holding it for a person. Off by default: a flagged turn waits until someone chooses.",
         ),
+    // (2026-12-28) Opens each conversation it starts kept separate (`postures.autoLand` false), so on a sandbox that lands
+    // finished work by itself this automation's still waits for a person. Absent, its work goes in as any agent's does.
+    // Read only for a new agent: a conversation it continues has an answer of its own.
+    keepSeparate: z
+        .boolean()
+        .optional()
+        .describe(
+            "Keep what its new agents change out of the workspace until a person accepts it on the conversation's card, even where finished work lands by itself. Absent means it lands as any agent's work does. Not used to continue a conversation, which has its own setting, or to only notify.",
+        ),
     // Held in the approvals queue rather than run; only a person releases it.
     requireApproval: z.boolean().optional().describe("Hold every fire for a person instead of running it. Only a person can release one of those."),
     // Held visibly in the approvals queue and run by the daemon itself once the hold elapses with no live turn;
