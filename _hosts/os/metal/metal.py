@@ -158,13 +158,14 @@ class Pc:
             time.sleep(2)
         return None
 
-    def need(self, role):
+    def need(self, role=None):
+        """Who answers, whichever it is or the one this needs; a PC that does not is an error."""
         who = self.who() or (self.find() and self.who())
         if not who:
             raise Wrong("the PC does not answer" + (", nor does its own connection" if self.facts.get("card") else "") + ". Its network may be closed to this side: by a VPN "
                         "on the computer this runs on, or by its router. If it shows the rescue's screen, its network is the problem; if it shows nothing or stands still, "
                         "hold its power button until it is off and start it again: it comes up in the rescue")
-        if who[0] != role:
+        if role and who[0] != role:
             raise Wrong(f"the PC runs the {who[0]}, and this needs the {role}")
         return who
 
@@ -697,9 +698,7 @@ def cmd_no_use(pc, a):
 
 
 def cmd_status(pc, a):
-    who = pc.who() or (pc.find() and pc.who())
-    if not who:
-        pc.need("rescue")
+    who = pc.need()
     say(f"the {who[0]} answers " + ("through its own connection" if pc.through else f"at {pc.facts['host']}"))
     if who[0] == "rescue":
         print(pc.run("cat /run/rescue/said; tail -n 8 /stick/metal/history"))
@@ -726,8 +725,7 @@ def cmd_look(pc, a):
 
 
 def cmd_sh(pc, a):
-    if not (pc.who() or pc.find()):
-        pc.need("rescue")
+    pc.need()
     sys.exit(subprocess.run([*pc.ssh(*(["-t"] if a.t else [])), " ".join(a.words)]).returncode)
 
 
