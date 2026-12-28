@@ -128,6 +128,14 @@ export const usePageStage = (
     const isStilled = (pane: StagePane): boolean =>
         isLaid(pane) && (pane.program ? covers.value.surfaces.some((surface) => !isHint(surface)) : covers.value.whole && host.seesThrough !== true);
     let said: Said | undefined;
+    // What the app was told last, once it is done with it: it hears what is said at the same time in any order, and an older
+    // word heard last would stay.
+    let heard: Promise<void> = Promise.resolve();
+    const tell = (now: Said): Promise<void> => {
+        const place = (): Promise<void> => host.place(now.place, now.cuts, now.tabs, now.own, now.rows);
+        heard = heard.then(place, place);
+        return heard;
+    };
     // The state asked for last: what an older one still waits for is dropped.
     let turn = 0;
     const stills = new Set<number>();
@@ -138,7 +146,7 @@ export const usePageStage = (
             const isUp = (id: number, one: Said | undefined): boolean => one?.place !== undefined && one.tabs.includes(id) && !one.own.includes(id);
             const before = said;
             said = now;
-            await host.place(now.place, now.cuts, now.tabs, now.own, now.rows);
+            await tell(now);
             now.tabs.filter((id) => isUp(id, now) && !isUp(id, before)).forEach(laid);
         }
         void release();

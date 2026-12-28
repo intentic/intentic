@@ -29,6 +29,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     const stills = new Map([1, 2].map((id) => [id, Object.assign(document.createElement(`canvas`), { hidden: true })]));
     const told: string[] = [];
     let heard = (): void => {};
+    let answers: Promise<void> | undefined;
     const place: LocalBrowserHost[`place`] = async (at, cuts, tabs, own, rows) => {
         const laid = at === undefined ? [] : tabs.filter((id) => !own.includes(id));
         const still = [...stills].flatMap(([id, canvas]) => (canvas.hidden ? [] : [id]));
@@ -36,6 +37,16 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
             `laid ${laid.join(`,`)} own ${own.join(`,`)} still ${still.join(`,`)} cuts ${cuts.length}${rows.map(([id, high]) => ` row ${id}:${high}`).join(``)}`,
         );
         heard();
+        await answers;
+    };
+    // The app answers nothing it is told from here on, until what this gives is called.
+    const holdUp = (): (() => void) => {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        answers = promise;
+        return () => {
+            answers = undefined;
+            resolve();
+        };
     };
     const root = document.createElement(`div`);
     root.id = `app`;
@@ -62,7 +73,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     const dialog = box(document.createElement(`div`));
     const menu = document.createElement(`div`);
     menu.getBoundingClientRect = () => new DOMRect(700, 0, 200, 300);
-    return { app, told, next, dialog, menu, panes, mount: () => void app.mount(root) };
+    return { app, told, next, dialog, menu, panes, holdUp, mount: () => void app.mount(root) };
 };
 const page = (id: number): StagePane => ({ id, drawn: false, program: false, row: false });
 const drawing = globalThis.createImageBitmap;
@@ -136,5 +147,20 @@ it(`keeps a row over one page and makes room for it once it is drawn, and none w
         `laid 1,2 own  still  cuts 0`,
         `laid 2 own 1 still  cuts 0`,
     ]);
+    app.unmount();
+});
+
+// A tooltip gone with the press that ended it: said while the app was still at the hole for it, the page's return was heard
+// first, and the hole stayed over whatever the press had opened (2026-12-28).
+it(`tells the app of a place only once it is done with the one before`, async () => {
+    const { app, told, next, menu, mount, holdUp } = laidOver([page(1)], { seesThrough: true });
+    await next(mount);
+    const release = holdUp();
+    await next(() => document.body.append(menu));
+    menu.remove();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(told).toEqual([`laid 1 own  still  cuts 0`, `laid 1 own  still  cuts 1`]);
+    await next(release);
+    expect(told.at(-1)).toBe(`laid 1 own  still  cuts 0`);
     app.unmount();
 });

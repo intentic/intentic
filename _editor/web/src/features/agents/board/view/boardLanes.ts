@@ -112,6 +112,7 @@ export interface LanesHost {
         readonly fleet: Readonly<Ref<readonly FleetAgent[]>>;
         readonly lanes: Readonly<Ref<Record<FleetLane, FleetAgent[]>>>;
         readonly archived: Readonly<Ref<readonly FleetAgent[]>>;
+        readonly heldWakes: Readonly<Ref<readonly AutomationApproval[]>>;
     };
     // The roster rows each conversation's card carries in its tray too: its runtime's in-process subagents, and the
     // children it spawned that are not conversations yet (subagentRoster.rowsOf).
@@ -247,13 +248,14 @@ export const useBoardLanes = (host: LanesHost) => {
     );
     const archiveHidden = computed(() => Math.max(0, archiveRows.value.length - view.value.shown));
     // Whether anything ever happened here: an untouched draft has not, an archive has (a history, not an empty workspace).
+    // Asked of the sandbox, never of what the scope keeps: "Mine" with none of the reader's own read as a first run, and took
+    // the switch back to Everyone off the header (2026-12-28).
     const started = computed(
         () =>
-            LANE_ORDER.reduce((sum, lane) => sum + scope.boardLanes.value[lane].filter((agent) => agent.status !== `draft`).length, 0) +
-                scope.boardRunRows.value.length +
-                scope.scopedHeld.value.length +
-                archiveSize.value >
-            0,
+            agents.fleet.value.some((agent) => agent.status !== `draft`) ||
+            scope.ledgerRunIds.value.size > 0 ||
+            agents.heldWakes.value.length > 0 ||
+            archiveSize.value > 0,
     );
     // AN EMPTY BOARD ALWAYS SHOWS THE LANES. A first board used to be a centred hero that turned into three columns the
     // moment anything was sent, so a new reader met the board twice and learned the first one was a placeholder. A first run

@@ -385,13 +385,10 @@ wrap_display_handler! {
     struct Displays;
 
     impl DisplayHandler {
+        /// That it loads is not said here: a page that only moves on in itself counts as loading for that moment too, and one
+        /// that came has been said to (`on_load_start`), gone back to or not.
         fn on_address_change(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
-            let is_loading = browser.as_ref().is_some_and(|browser| browser.is_loading() == 1);
             if let (Some(page), true) = (went(browser), is_main(frame)) {
-                // Said to go nowhere, a page gone back to comes all the same, and is one that loads and not one that moved.
-                if is_loading {
-                    say(Word::Loading { page, loading: true });
-                }
                 say(Word::Address { page, url: lent(url) });
             }
         }
@@ -515,7 +512,7 @@ wrap_load_handler! {
             match whose(browser) {
                 Some(Who::Window(window)) if url != BLANK => windows::own_came(&window, false),
                 Some(Who::Page(page)) if windows::went(page) => {
-                    // In this order, as in `on_address_change`: an address said of a page that does not load is one it moved to.
+                    // In this order: an address said of a page that does not load is one it moved to.
                     say(Word::Loading { page, loading: true });
                     say(Word::Address { page, url });
                 }

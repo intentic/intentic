@@ -540,12 +540,15 @@ const closeAllTabs = (): void => {
     }
 };
 const searchBar = ref<InstanceType<typeof ExplorerSearchBar>>();
-// Reveals the Files sidebar with focus in the search input, selecting any previous query. Plain find keeps
-// the last scope; Search in Files forces text scope.
+// Brings the Files list on screen: the column, or on a narrow page its drawer, over whatever file is open.
 const revealFiles = (): void => {
+    layout.setSidebarPanel(`files`);
+    if (narrowBody.value) {
+        drawerOpen.value = true;
+        return;
+    }
     layout.setSidebarCollapsed(false);
     autoHidden.value = false; // asked for the explorer by name: a split must not swallow the answer
-    layout.setSidebarPanel(`files`);
 };
 // Written on the browser's bar, it is answered in the home's own tiles while they are on screen, and in the list else.
 const explorerBar = useExplorerBar({
@@ -553,6 +556,8 @@ const explorerBar = useExplorerBar({
     reveal: () => (homeCovered.value || cover.value !== undefined) && revealFiles(),
     enterTree: () => void treeView.value?.focusTree(),
 });
+// Reveals the Files sidebar with focus in the search input, selecting any previous query. Plain find keeps
+// the last scope; Search in Files forces text scope.
 const focusSearch = (scope?: "name" | "text"): void => {
     revealFiles();
     if (scope !== undefined) {

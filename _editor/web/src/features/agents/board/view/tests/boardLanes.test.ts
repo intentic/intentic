@@ -73,7 +73,12 @@ const boardOf = (
         over: ref<DropTarget | undefined>(undefined),
         accepts: (target: DropTarget): boolean => target === `finished`,
     };
-    const agents = { fleet: shallowRef(fleet), lanes: shallowRef(laneGroups(fleet)), archived: shallowRef(over.archived ?? []) };
+    const agents = {
+        fleet: shallowRef(fleet),
+        lanes: shallowRef(laneGroups(fleet)),
+        archived: shallowRef(over.archived ?? []),
+        heldWakes: shallowRef(over.held ?? []),
+    };
     const selected = ref<string | undefined>(undefined);
     // Nothing ran in-process here: the trays those join are childFold.test.ts's.
     const roster = { rowsOf: (): readonly SubagentSession[] => [] };
@@ -193,6 +198,23 @@ describe(`what the board says it holds`, () => {
             first([], { held: [{ id: `w1`, automationId: `nightly`, createdAt: 1 }] }),
             first([], { archived: [card(`old`, { archivedAt: 5 })] }),
         ]).toEqual([false, false, false]);
+    });
+
+    // "Mine" with nothing of the reader's own greeted a busy sandbox as new, and hid the switch back to Everyone with it.
+    it(`is no first run for a scope that keeps nothing of a board that has something`, () => {
+        const emptied = (...board: Parameters<typeof boardOf>): boolean => {
+            const { lanes, scope } = boardOf(...board);
+            scope.boardLanes.value = laneGroups([]);
+            scope.boardRunRows.value = [];
+            scope.scopedHeld.value = [];
+            return lanes.first.value;
+        };
+        expect([
+            emptied([card(`theirs`)]),
+            emptied([], { runs: [run(`r1`)] }),
+            emptied([], { held: [{ id: `w1`, automationId: `nightly`, createdAt: 1 }] }),
+            emptied([card(`d`, { status: `draft` })]),
+        ]).toEqual([false, false, false, true]);
     });
 
     it(`draws drafts under Attention on a board that keeps three columns, but keeps a first run's in Active, in its slot's place`, () => {

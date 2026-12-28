@@ -755,6 +755,14 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         ];
         return loads !== -1 && loads < moves && said[moves]?.url === `${at}/two`;
     });
+    await check("a page that only moves on in itself is not said to load", async () => {
+        const before = app.words.length;
+        await app.run(8, "history.replaceState(null, '', '/moved')");
+        await app.until("where it moved to", ({ say, page, url }) => say === "address" && page === 8 && url === `${at}/moved`);
+        await app.run(8, "history.replaceState(null, '', '/two')");
+        await pause(300);
+        return !app.words.slice(before).some(({ say, page, loading }) => say === "loading" && page === 8 && loading === true);
+    });
     await check("a page's new tab is the app's to open", async () => {
         await app.run(8, "void window.open('/tab')");
         return (await app.until("the tab", ({ say }) => say === "opens")).url === `${at}/tab`;
