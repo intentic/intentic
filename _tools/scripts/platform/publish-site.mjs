@@ -104,7 +104,7 @@ export const publishSite = async ({ env, fetchFn = fetch, say = console.log, sle
         } catch (error) {
             failures += 1;
             if (failures >= POLL_FAILURES_MAX) {
-                throw new Error(`lost sight of the run, which may still be going (${error.message}): ${run.url}`);
+                throw new Error(`lost sight of the run, which may still be going (${error.message}): ${run.url}`, { cause: error });
             }
         }
         if (run.status !== shown) {
