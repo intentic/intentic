@@ -124,6 +124,32 @@ test "a stopped linux engine under systemd is started with consent" {
     assert docker_app(facts, NEVER) is .None
 }
 
+test "intentic os is not told to start docker with a command it does not have" {
+    for engine in [down("cannot connect"), .Silent] {
+        let facts = DeviceFacts { desktop: .Absent, engine: engine.clone(), intentic_os: true, ..base(.Linux) }
+        let check = docker(facts, NEVER)
+        assert offer(check) == A_PERSON
+        assert !(check.remedy ?? "").contains("systemctl")
+        assert (check.remedy ?? "").contains("restart this computer")
+    }
+}
+
+test "intentic os's docker is given its time to come back" {
+    if !(std.os.target() is .Linux) { return }
+    let cannot = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        ic.fake.file(ic.os.Paths.here().release(), "{\"edition\":\"desktop\"}")
+        for _ in 0..3 { bounded.Script.on("docker version", bounded.refused(1, cannot)) }
+        bounded.Script.on("docker version", bounded.said("linux\n"))
+        // A doctor says what it sees.
+        let seen = gather(.Linux, std.time.seconds(0), false)
+        assert seen.intentic_os
+        assert seen.engine is .Down { .. }
+        assert gather(.Linux, WEDGE_PATIENCE, true).engine == .Up { os: "linux" }
+    }
+}
+
 test "a unix permission refusal names the docker group" {
     let facts = DeviceFacts {
         desktop: .Absent,

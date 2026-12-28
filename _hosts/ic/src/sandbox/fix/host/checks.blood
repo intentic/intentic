@@ -181,6 +181,14 @@ priv fn wedged(facts: DeviceFacts, tried: [ic.sandbox.fix.model.Repair]) -> ic.s
 /// An engine that is not Docker Desktop's and does not answer.
 priv fn engine_down(facts: DeviceFacts, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
     if facts.ours { return intentic_engine_down(facts.engine, facts.hold, tried) }
+    if facts.intentic_os {
+        return ic.sandbox.fix.model.Check.fail(
+            .Docker,
+            if facts.engine is .Silent { "Docker's engine is not answering." } else { "Docker's engine is not running." },
+            "Intentic OS starts it again by itself. If it is still down in a few minutes, restart this computer.",
+            .You,
+        )
+    }
     if facts.engine is .Silent {
         return ic.sandbox.fix.model.Check.fail(
             .Docker,

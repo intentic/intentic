@@ -135,6 +135,22 @@ test "a docker that stops answering never ends as a sandbox that is well" {
     }
 }
 
+test "intentic os's docker going away under a run is no finding of its own" {
+    if !(std.os.target() is .Linux) { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.fake.Threads } {
+            device([DOWN, RUNS], bounded.said(WELL))
+            ic.fake.file(ic.os.Paths.here().release(), "{\"edition\":\"desktop\"}")
+            // There for the first look, gone by the one after the start, and back a moment later.
+            bounded.Script.on("docker version", bounded.refused(1, "Cannot connect to the Docker daemon"))
+            bounded.Script.on("docker version", bounded.said("linux\n"))
+            run(fixing(true, []))?
+            assert powered() == ["docker start $BOX"]
+            assert told() == ["checking -", "fixing -", "done fixed"]
+        }
+    }
+}
+
 test "a stop on purpose is undone only with a yes" {
     // Nobody at a terminal: left alone without a yes, and with one given in advance started.
     let worlds: Vec<(Vec<str>, u8, bool)> = [([], 3, false), (["container"], 0, true), (["daemon"], 3, false)]

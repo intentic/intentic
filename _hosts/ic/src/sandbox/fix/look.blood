@@ -2,9 +2,11 @@
 namespace ic.sandbox.fix
 
 /// The checks read now, with the rows that changed printed. `first` is the run's first look: the one that waits for an
-/// engine still starting, and prints every row.
+/// engine still starting, and prints every row. On Intentic OS every look waits: no repair takes the engine down there, so
+/// one that went away since the last look did so with the machine, which is restarting.
 fn examine(mut job: Job, first: bool) -> Snapshot needs { ic.Device } fails { ic.Fail } {
-    let patience = if job.doctor || !first { std.time.seconds(0) } else { host.WEDGE_PATIENCE }
+    let waits = !job.doctor && (first || (job.os is .Linux && ic.os.on_intentic_os()))
+    let patience = if waits { host.WEDGE_PATIENCE } else { std.time.seconds(0) }
     let device = host.gather(job.os, patience, job.source is .Agent)
     let engine_up = device.engine.up()
     if job.explicit is .None && (first || engine_up) { job.slugs = discover(engine_up) }

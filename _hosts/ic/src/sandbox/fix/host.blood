@@ -89,6 +89,8 @@ pub struct DeviceFacts {
     engine: ic.docker.Engine
     /// Whether Linux's Docker Engine service is active. `.None` without systemd.
     engine_service: Option<bool> = .None
+    /// This is Intentic OS, whose own first process keeps the engine running: nobody has to start it, or can.
+    intentic_os: bool = false
     wsl: Wsl = Wsl.NotApplicable
     /// Free space on the drive that holds Docker's data, in whole GiB, and what that drive is called.
     free_gib: Option<u64> = .None
@@ -102,15 +104,20 @@ pub struct DeviceFacts {
 }
 
 /// The device, read now. `patience` is how long an engine that Docker Desktop is running and that does not answer is
-/// watched before it counts as wedged: zero for a doctor, which reports what it sees. `by_agent` is whether the machine
-/// agent runs this.
+/// watched before it counts as wedged: zero for a doctor, which reports what it sees. Intentic OS's engine is watched as
+/// long: the system starts it again by itself, and takes it down first when the machine restarts, so one that is away is
+/// on its way back, or the machine is on its way out and this run with it. `by_agent` is whether the machine agent runs
+/// this.
 pub fn gather(os: Os, patience: std.time.Duration, by_agent: bool) -> DeviceFacts needs { ic.Device } {
     let windows = if os is .Windows { windows_facts() } else { Windows.NotApplicable }
     let engine = ic.docker.engine(ENGINE_ASK)
     let ours = os is .Windows && ours_in_use()
     let (seen, autostart) = desktop(os, windows, ours)
     if engine.up() && !(seen is .Absent) { seen = .Running }
-    if seen is .Running && patience.ns > 0 && stuck(engine) { engine = watch_engine(patience) }
+    let intentic_os = os is .Linux && ic.os.on_intentic_os()
+    if (seen is .Running || intentic_os) && patience.ns > 0 && stuck(engine) {
+        engine = watch_engine(if intentic_os { "Docker" } else { "Docker Desktop is running but its engine" }, patience)
+    }
     let engine_service: Option<bool> = .None
     if os is .Linux && seen is .Absent && !engine.up() { engine_service = systemd_active("docker", false) }
     let (free_gib, disk_place) = free_space(os, engine.up())
@@ -120,6 +127,7 @@ pub fn gather(os: Os, patience: std.time.Duration, by_agent: bool) -> DeviceFact
         desktop: seen,
         autostart,
         engine_service,
+        intentic_os,
         wsl: wsl(os),
         free_gib,
         disk_place,
@@ -147,13 +155,13 @@ priv fn ours_in_use() -> bool needs { std.sys.Env, std.sys.Fs } {
 /// An engine that may yet come up by itself: there to ask, and not refusing.
 fn stuck(engine: ic.docker.Engine) -> bool { engine is .Down { .. } | .Erroring { .. } | .Silent }
 
-/// Watches an engine that Docker Desktop is running until it answers or `patience` runs out, saying so once.
-priv fn watch_engine(patience: std.time.Duration) -> ic.docker.Engine needs { ic.Device } {
+/// Watches an engine that something else starts until it answers or `patience` runs out, saying so once.
+priv fn watch_engine(which: str, patience: std.time.Duration) -> ic.docker.Engine needs { ic.Device } {
     ic.ui.Screen.note(
-        "Docker Desktop is running but its engine is not answering — giving it ${ic.util.seconds(patience)} seconds before calling it stuck…",
+        "$which is not answering — giving it ${ic.util.seconds(patience)} seconds before calling it stuck…",
     )
     let deadline = std.sys.Clock.now() + patience.ns.to_u64()
-    // allow(product-polling): Docker Desktop's engine tells nobody when it comes up; asked until the patience ends.
+    // allow(product-polling): an engine tells nobody when it comes up; asked until the patience ends.
     loop {
         std.sys.Clock.sleep(std.time.seconds(5))
         let engine = ic.docker.engine(ENGINE_ASK)

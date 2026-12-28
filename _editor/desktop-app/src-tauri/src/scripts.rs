@@ -1153,6 +1153,10 @@ pub fn start_docker_desktop(foreground: bool) -> Result<(), StartTrouble> {
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn start_docker_desktop(foreground: bool) -> Result<(), StartTrouble> {
     let _ = foreground;
+    // Intentic OS keeps its engine running by itself and has no systemctl: the wait for it is all there is to do.
+    if crate::machine::is_intentic_os() {
+        return Ok(());
+    }
     match Command::new("systemctl")
         .args(["--user", "start", "docker-desktop"])
         .status()
