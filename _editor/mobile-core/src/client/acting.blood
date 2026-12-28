@@ -319,6 +319,8 @@ fn search_agents(core: Core, query: str, match_case: bool, errand: mobile.net.Er
 }
 
 fn archived_agents(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
-    let list = asked<mobile.wire.AgentsList>(core, open_sandbox(core)?, .Held, get(mobile.wire.ARCHIVED.path), errand)?
-    .Cards { cards: mobile.board.archived(list.agents, kept(core, EMAIL)) }
+    let sandbox = open_sandbox(core)?
+    let list = asked<mobile.wire.AgentsList>(core, sandbox, .Held, get(mobile.wire.ARCHIVED.path), errand)?
+    let reader = Shared.with_mutex(core.state) { mut s => reader_of(core, s, sandbox) }
+    .Cards { cards: mobile.board.archived(list.agents, reader) }
 }

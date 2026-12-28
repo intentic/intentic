@@ -150,6 +150,10 @@ pub struct Tool {
     /// What it acted on, in one line (a file, a command, an address): the card's summary line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// The agent's own words for what the call does, where its input carried them beside a target (a command's
+    /// description).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locations: Option<Vec<ToolLocation>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

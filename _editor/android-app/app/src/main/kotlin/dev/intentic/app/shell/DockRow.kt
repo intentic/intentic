@@ -56,9 +56,11 @@ internal class Capsule(private val ui: Ui, private val glass: Glass) : ViewGroup
                 tile.alpha = 1f
                 tile.visibility = VISIBLE
                 tile.folded = open < 0.5f
+                tile.gathered = 1f - open
                 continue
             }
             tile.folded = false
+            tile.gathered = 0f
             tile.alpha = part(open, 0.1f, 0.7f)
             tile.visibility = if (open > 0f) VISIBLE else INVISIBLE
         }

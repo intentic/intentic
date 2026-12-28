@@ -159,13 +159,10 @@ pub struct RewindResult {
     pub snapshot: Option<String>,
 }
 
-/// The part of `SandboxSettingsSchema` that says whether finished work lands by itself: its standing rules, and the mode
-/// that words it. Read leniently (every other setting ignored), since a phone needs two answers out of a hundred fields.
+/// The part of `SandboxSettingsSchema` that says whether finished work lands by itself: its standing rules. Read
+/// leniently (every other setting ignored), since a phone needs one answer out of a hundred fields.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SettingsRules {
-    /// `hands-on` or `hands-off`; absent from a daemon from before the mode, which runs hands-on.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<String>,
     #[serde(default)]
     pub rules: Vec<SettingsRule>,
 }
@@ -196,11 +193,6 @@ impl SettingsRules {
             .is_some_and(|rule| {
                 rule.action["kind"] == "verdict" && rule.action["verdict"] == "allow"
             })
-    }
-
-    /// The web's `audienceOfMode`: a hands-off sandbox speaks plain words to everyone on it.
-    pub fn hands_off(&self) -> bool {
-        self.mode.as_deref() == Some("hands-off")
     }
 }
 

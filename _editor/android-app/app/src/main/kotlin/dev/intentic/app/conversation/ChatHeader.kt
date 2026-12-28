@@ -13,6 +13,7 @@ import androidx.annotation.StringRes
 import dev.intentic.app.R
 import dev.intentic.app.board.RingView
 import dev.intentic.app.core.Ring
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.Ui
 
 /**
@@ -73,12 +74,12 @@ class ChatHeader(
      * The title as it reads now; the agent's [ring] and its tray's [children]; what it changed,
      * [added] and [removed] lines (no pill while it changed nothing); and [status], the daemon's word, said by the ring.
      */
-    fun show(name: String, ring: Ring?, children: Int, added: Int?, removed: Int?, status: String?, live: Boolean) {
+    fun show(name: String, ring: Ring?, children: Int, added: Int?, removed: Int?, status: String?, live: Boolean, separate: Boolean, words: Vocabulary) {
         if (title.text != name) title.text = name
         title.contentDescription = name + context.getString(R.string.agents_agent_detail_switch_chat)
         this.ring.visibility = if (ring == null) View.GONE else View.VISIBLE
         ring?.let { this.ring.show(it, quiet = false, children = children) }
-        this.ring.contentDescription = context.getString(statusWord(status, live))
+        this.ring.contentDescription = context.getString(statusWord(status, live, separate, words))
         this.ring.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         val changed = (added ?: 0) > 0 || (removed ?: 0) > 0
         diff.visibility = if (changed) View.VISIBLE else View.GONE
@@ -95,16 +96,20 @@ class ChatHeader(
         const val HEIGHT = 56
         private const val RING = 24f
 
-        /** What the ring says to TalkBack: the daemon's status word, and whether a turn is live here right now. */
+        /**
+         * What the ring says to TalkBack: the daemon's status word, whether a turn is live here right now, and whether
+         * its finished work is kept [separate].
+         */
         @StringRes
-        fun statusWord(status: String?, live: Boolean): Int =
+        fun statusWord(status: String?, live: Boolean, separate: Boolean, words: Vocabulary): Int =
             when {
                 live || status == "running" -> R.string.shared_running
                 status == "resuming" -> R.string.agents_agent_status_resuming
-                status == "landing" -> R.string.agents_words_landing
+                status == "landing" -> words.landing
                 status == "awaiting" -> R.string.shared_needs
-                status == "landed" -> R.string.agents_agent_status_landed
-                status == "ready" -> R.string.agents_agent_status_ready_to_land
+                status == "landed" -> words.landed
+                separate -> R.string.agents_agent_status_kept_separate
+                status == "ready" -> words.readyToLand
                 status == "conflict" -> R.string.agents_agent_status_conflict
                 status == "interrupted" -> R.string.agents_agent_status_interrupted
                 status == "error" -> R.string.agents_agent_status_error

@@ -67,6 +67,18 @@ test "messages and programs" {
     }
 }
 
+test "how a sandbox runs" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("counts.json")?
+        let said: Vec<(str, AudienceRead)> = samples.checked<AudienceRead>("MemberAudienceSchema")?
+        assert named(said, "run hands-off, in plain words").hands_off()
+        assert !named(said, "run hands-on, in git's words").hands_off()
+        // Git's own where it does not say.
+        assert !named(said, "a sandbox from before the mode, where nobody chose").hands_off()
+        samples.contract.daemon_routes([AUDIENCE])?
+    }
+}
+
 test "needs you" {
     provide { std.sys.Host, mobile.syntax.Onig } {
         let samples: Samples = Samples.load("counts.json")?
@@ -104,7 +116,7 @@ test "needs you" {
             let written: std.json.Value = without(whole, "whenAway", "leftAt")?
             assert jsonx.encode<std.json.Value>(overlaid(written, jsonx.to_value<SettingsRead>(read))?) == jsonx.encode<std.json.Value>(whole)
         }
-        for key in ["S2sThreadsListSchema", "S2sContactTasksSchema", "PanelsListSchema", "RunTargetsListSchema", "DeviceRunsSchema"] {
+        for key in ["S2sThreadsListSchema", "S2sContactTasksSchema", "PanelsListSchema", "RunTargetsListSchema", "DeviceRunsSchema", "MemberAudienceSchema"] {
             let _ = samples.checked<std.json.Value>(key)?
         }
         samples.finish()?

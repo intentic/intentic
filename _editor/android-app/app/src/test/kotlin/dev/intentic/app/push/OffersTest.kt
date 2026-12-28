@@ -12,6 +12,7 @@ import dev.intentic.app.core.CardQuestion
 import dev.intentic.app.core.CardRow
 import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.PermissionDecision
+import dev.intentic.app.state.Vocabulary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -146,8 +147,22 @@ class OffersTest {
         val offer = Offers.of(notice("turn-cnv_1", waiting = false), null, ready, canLand = true)
         assertEquals(listOf(Move.LAND, Move.REVIEW), moves(offer))
         assertEquals(ready, offer.ready)
+        assertEquals(listOf(R.string.agents_words_land_now, R.string.shared_review), offer.acts.map { it.label.res })
         // Who may not land it is told the news, and may answer it.
         assertEquals(listOf(Move.OPEN, Move.REPLY), moves(Offers.of(notice("turn-cnv_1", waiting = false), null, ready, canLand = false)))
+    }
+
+    @Test
+    fun aHandsOffSandboxOffersItInPlainWordsAndLeavesWhatIsKeptSeparate() {
+        val ready = boardCard("cnv_1", status = "ready", title = "Annual pricing copy")
+        val offer = Offers.of(notice("turn-cnv_1", waiting = false), null, ready, canLand = true, words = Vocabulary.MAKER)
+        assertEquals(listOf(Move.LAND, Move.REVIEW), moves(offer))
+        assertEquals(listOf(R.string.views_vocabulary_accept, R.string.views_vocabulary_look), offer.acts.map { it.label.res })
+        assertEquals(Words(R.string.views_vocabulary_accepted), offer.acts[0].settled)
+        // A person told this work to stay where it is: its turn's end is news, and nobody is asked to take it.
+        val kept = Offers.of(notice("turn-cnv_1", waiting = false), null, ready.copy(keptSeparate = true), canLand = true, words = Vocabulary.MAKER)
+        assertEquals(listOf(Move.OPEN, Move.REPLY), moves(kept))
+        assertNull(kept.ready)
     }
 
     @Test

@@ -16,6 +16,8 @@ pub struct SessionFacts {
     pub reactions: Vec<CardReaction>
     /// Its own answer to landing by itself; absent follows the sandbox (`SessionDefaults`).
     pub auto_land: Option<bool> = .None
+    /// Its finished work stays in its own copy because a person said so, in a hands-off sandbox: said as it is, asking for nothing.
+    pub kept_separate: bool
     /// Its own answer to going ahead without asking; absent follows the sandbox.
     pub proceed: Option<bool> = .None
     pub auto_approve: Option<AutoApproveMark> = .None

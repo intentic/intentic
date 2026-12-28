@@ -117,6 +117,10 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
             "id": "cnv_asks", "status": "awaiting", "provider": "claude", "harness": "native",
             "updatedAt": 1_760_870_461_000_i64, "run": "r1",
             "attention": {"plan": false, "question": true, "permission": false, "capability": false, "credential": false, "conflict": false},
+        }, {
+            "id": "cnv_held", "status": "ready", "provider": "claude", "harness": "native",
+            "updatedAt": 1_760_870_461_000_i64, "autoLand": false, "board": {"lane": "finished", "why": "none"},
+            "attention": {"plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false},
         }],
         "rev": 7,
         "held": [{"id": "held_1", "automationId": "inbox-triage", "createdAt": 1_760_870_000_000_i64, "title": "A new support mail"}],
@@ -228,6 +232,16 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
     .await;
     answers(
         &server,
+        "/settings/audience",
+        named(
+            counts,
+            "MemberAudienceSchema",
+            "run hands-off, in plain words",
+        ),
+    )
+    .await;
+    answers(
+        &server,
         "/system/hosts",
         named(counts, "HostsListSchema", "two computers, one away"),
     )
@@ -277,6 +291,22 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
     tokio::time::sleep(Duration::from_millis(800)).await;
     assert_eq!(asked(&server, "/agents/attention/mine").await, 0);
     assert_eq!(asked(&server, "/git/changes").await, 0);
+    // Nor has the sandbox said how it runs: its rows speak git's words.
+    let opened = core.call(Request::OpenSpecimen {
+        agent: "cnv_read".into(),
+        json: json!([{"role": "notice", "text": "Landed.", "noticeCode": {"code": "landed", "params": {}}}])
+            .to_string(),
+    });
+    until(
+        &events,
+        |event| matches!(event, Event::Reply { id, .. } if *id == opened),
+    );
+    let row = || {
+        let rows = core.conversation("cnv_read").unwrap();
+        let mut rows = rows.lock().unwrap();
+        rows.rendered(0).unwrap().1.text.clone()
+    };
+    assert!(row().contains("· Landed"), "{}", row());
 
     core.call(Request::Visible { visible: true });
     let wanted = BarCounts {
@@ -299,14 +329,19 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
             defer: false,
             left_at: None,
         }),
+        hands_off: true,
     };
     let seen = all(
         &events,
         &[
             &|event| matches!(event, Event::Counts { sandbox, counts } if *sandbox == open && BarCounts { needs: Vec::new(), ..counts.clone() } == wanted),
             &|event| matches!(event, Event::Waiting { sandboxes } if !sandboxes.is_empty()),
+            // (2026-12-28) The app said git's words in a hands-off sandbox, where the web says plain ones: the board and
+            // the rows are said again in its words.
+            &|event| matches!(event, Event::Board { cards, .. } if cards.iter().any(|card| card.kept_separate == Some(true))),
         ],
     );
+    assert!(row().contains("· Accepted"), "{}", row());
     // Redesign area 3 (shell): More's "Needs you" is the daemon's list in its order, less the row only an app on a
     // computer can mend.
     let Event::Counts { counts, .. } = &seen[0] else {

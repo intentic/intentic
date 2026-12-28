@@ -726,3 +726,30 @@ shell.mobileMenu.pinSandbox
 shell.mobileMenu.shortcutName
 shell.mobileMenu.pinFailed
 shell.mobileMenu.sandboxUnavailable
+
+# The plain words a hands-off sandbox says in place of git's (state/Vocabulary.kt, the web's `maker` column); the few it
+# shares with other surfaces stand with those, above.
+views.plain.assistants
+views.plain.newConversation
+views.plain.untitledConversation
+views.plain.laneActiveEmpty
+views.vocabulary.accepting
+views.vocabulary.acceptAgain
+views.vocabulary.accepted
+views.vocabulary.readyToAccept
+views.vocabulary.couldntAccept
+views.vocabulary.acceptWhileAssistantStill
+views.vocabulary.assistantStillWritingAccepting
+views.vocabulary.acceptAnyway
+views.vocabulary.throwAway
+views.vocabulary.throwAwayDraft
+views.vocabulary.throwAwayAssistantsDraft
+views.vocabulary.go
+views.vocabulary.look
+views.vocabulary.whatChanged
+chat.composerIntent.plain.placeholderIdle
+chat.composerIntent.plain.placeholderSteer
+chat.composerIntent.plain.placeholderEdit
+chat.composerIntent.plain.hintSteer
+chat.composerMore.plain.mode
+chat.composerMore.plain.modeNote

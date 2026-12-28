@@ -86,12 +86,15 @@ internal object PreviewStage : Application.ActivityLifecycleCallbacks {
     }
 
     /**
-     * How the preview's sandbox answers for work nobody answered for: `hands-off` lands it by itself and says so in plain
-     * words, `unsaid` has not said, and any other holds it for a press.
+     * How the preview's sandbox answers for work nobody answered for: `hands-off` lands it by itself, `unsaid` has not
+     * said, and any other holds it for a press.
      */
     fun defaults(mode: String?): Outcome = Outcome.SessionDefaults(OutcomeSessionDefaultsInner(
-        landsByDefault = (mode == "hands-off").takeIf { mode != "unsaid" }, proceedsByDefault = false, handsOff = mode == "hands-off",
+        landsByDefault = (mode == "hands-off").takeIf { mode != "unsaid" }, proceedsByDefault = false,
     ))
+
+    /** Whether it says so, and all the rest, in the web's plain words. */
+    fun handsOff(mode: String?): Boolean = mode == "hands-off"
 
     private fun turnTo(activity: Activity, way: String?) {
         activity.requestedOrientation = when (way) {

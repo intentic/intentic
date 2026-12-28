@@ -209,6 +209,177 @@ pub const SHARED_SUBAGENT: Word = Word {
     pl: "Podagent"
 }
 
+/// `chat.toolWords.ask`
+pub const CHAT_TOOL_WORDS_ASK: Word = Word {
+    en: "Asking you a question"
+    de: "Stellt Ihnen eine Frage"
+    es: "Te está haciendo una pregunta"
+    fr: "Vous pose une question"
+    pl: "Zadaje Ci pytanie"
+}
+
+/// `chat.toolWords.browser`
+pub const CHAT_TOOL_WORDS_BROWSER: Word = Word {
+    en: "Using the browser"
+    de: "Nutzt den Browser"
+    es: "Usando el navegador"
+    fr: "Utilise le navigateur"
+    pl: "Korzysta z przeglądarki"
+}
+
+/// `chat.toolWords.checks`
+pub const CHAT_TOOL_WORDS_CHECKS: Word = Word {
+    en: "Running checks"
+    de: "Führt Prüfungen aus"
+    es: "Ejecutando comprobaciones"
+    fr: "Exécute des vérifications"
+    pl: "Uruchamia sprawdzenia"
+}
+
+/// `chat.toolWords.command`
+pub const CHAT_TOOL_WORDS_COMMAND: Word = Word {
+    en: "Running a task"
+    de: "Führt eine Aufgabe aus"
+    es: "Ejecutando una tarea"
+    fr: "Exécute une tâche"
+    pl: "Wykonuje zadanie"
+}
+
+/// `chat.toolWords.connected`
+pub const CHAT_TOOL_WORDS_CONNECTED: Word = Word {
+    en: "Using a connected tool"
+    de: "Nutzt ein verbundenes Werkzeug"
+    es: "Usando una herramienta conectada"
+    fr: "Utilise un outil connecté"
+    pl: "Korzysta z podłączonego narzędzia"
+}
+
+/// `chat.toolWords.edit`
+pub const CHAT_TOOL_WORDS_EDIT: Word = Word {
+    en: "Editing a file"
+    de: "Bearbeitet eine Datei"
+    es: "Editando un archivo"
+    fr: "Modifie un fichier"
+    pl: "Edytuje plik"
+}
+
+/// `chat.toolWords.editNamed`
+pub const CHAT_TOOL_WORDS_EDIT_NAMED: Word = Word {
+    en: "Editing {file}"
+    de: "Bearbeitet {file}"
+    es: "Editando {file}"
+    fr: "Modifie {file}"
+    pl: "Edytuje {file}"
+}
+
+/// `chat.toolWords.helper`
+pub const CHAT_TOOL_WORDS_HELPER: Word = Word {
+    en: "Working with a helper"
+    de: "Arbeitet mit einem Helfer"
+    es: "Trabajando con un ayudante"
+    fr: "Travaille avec un assistant"
+    pl: "Pracuje z pomocnikiem"
+}
+
+/// `chat.toolWords.helperName`
+pub const CHAT_TOOL_WORDS_HELPER_NAME: Word = Word {
+    en: "Helper"
+    de: "Helfer"
+    es: "Ayudante"
+    fr: "Assistant"
+    pl: "Pomocnik"
+}
+
+/// `chat.toolWords.install`
+pub const CHAT_TOOL_WORDS_INSTALL: Word = Word {
+    en: "Installing something"
+    de: "Installiert etwas"
+    es: "Instalando algo"
+    fr: "Installe un élément"
+    pl: "Instaluje coś"
+}
+
+/// `chat.toolWords.lookThrough`
+pub const CHAT_TOOL_WORDS_LOOK_THROUGH: Word = Word {
+    en: "Looking through the project"
+    de: "Sieht sich das Projekt an"
+    es: "Revisando el proyecto"
+    fr: "Parcourt le projet"
+    pl: "Przegląda projekt"
+}
+
+/// `chat.toolWords.other`
+pub const CHAT_TOOL_WORDS_OTHER: Word = Word {
+    en: "Working on it"
+    de: "Arbeitet daran"
+    es: "Trabajando en ello"
+    fr: "Travaille dessus"
+    pl: "Pracuje nad tym"
+}
+
+/// `chat.toolWords.page`
+pub const CHAT_TOOL_WORDS_PAGE: Word = Word {
+    en: "Showing you a page"
+    de: "Zeigt Ihnen eine Seite"
+    es: "Mostrándote una página"
+    fr: "Vous montre une page"
+    pl: "Pokazuje Ci stronę"
+}
+
+/// `chat.toolWords.plan`
+pub const CHAT_TOOL_WORDS_PLAN: Word = Word {
+    en: "Updating its to-do list"
+    de: "Aktualisiert seine To-do-Liste"
+    es: "Actualizando su lista de tareas"
+    fr: "Met à jour sa liste de tâches"
+    pl: "Aktualizuje swoją listę zadań"
+}
+
+/// `chat.toolWords.read`
+pub const CHAT_TOOL_WORDS_READ: Word = Word {
+    en: "Reading a file"
+    de: "Liest eine Datei"
+    es: "Leyendo un archivo"
+    fr: "Lit un fichier"
+    pl: "Czyta plik"
+}
+
+/// `chat.toolWords.readNamed`
+pub const CHAT_TOOL_WORDS_READ_NAMED: Word = Word {
+    en: "Reading {file}"
+    de: "Liest {file}"
+    es: "Leyendo {file}"
+    fr: "Lit {file}"
+    pl: "Czyta {file}"
+}
+
+/// `chat.toolWords.search`
+pub const CHAT_TOOL_WORDS_SEARCH: Word = Word {
+    en: "Searching the project"
+    de: "Durchsucht das Projekt"
+    es: "Buscando en el proyecto"
+    fr: "Recherche dans le projet"
+    pl: "Przeszukuje projekt"
+}
+
+/// `chat.toolWords.webPage`
+pub const CHAT_TOOL_WORDS_WEB_PAGE: Word = Word {
+    en: "Reading a web page"
+    de: "Liest eine Webseite"
+    es: "Leyendo una página web"
+    fr: "Lit une page web"
+    pl: "Czyta stronę internetową"
+}
+
+/// `chat.toolWords.webSearch`
+pub const CHAT_TOOL_WORDS_WEB_SEARCH: Word = Word {
+    en: "Searching the web"
+    de: "Sucht im Web"
+    es: "Buscando en la web"
+    fr: "Recherche sur le web"
+    pl: "Szuka w sieci"
+}
+
 /// `chat.chatTodoList.advance`
 pub const CHAT_CHAT_TODO_LIST_ADVANCE: Word = Word {
     en: "{before}→{done} of {total}"
@@ -857,6 +1028,87 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_REBASE_BLOCKED: Word = Word {
     pl: "Nie udało się przenieść gałęzi w {repos}; scalenie może wymagać rozwiązania konfliktów."
 }
 
+/// `chat.sandboxNotice.maker.landed`
+pub const CHAT_SANDBOX_NOTICE_MAKER_LANDED: Word = Word {
+    en: "Accepted into your files."
+    de: "In Ihre Dateien übernommen."
+    es: "Aceptado en tus archivos."
+    fr: "Accepté dans vos fichiers."
+    pl: "Przyjęto do Twoich plików."
+}
+
+/// `chat.sandboxNotice.maker.homeLanded`
+pub const CHAT_SANDBOX_NOTICE_MAKER_HOME_LANDED: Word = Word {
+    en: "Accepted into your files and saved as a version."
+    de: "In Ihre Dateien übernommen und als Version gespeichert."
+    es: "Aceptado en tus archivos y guardado como versión."
+    fr: "Accepté dans vos fichiers et enregistré comme version."
+    pl: "Przyjęto do Twoich plików i zapisano jako wersję."
+}
+
+/// `chat.sandboxNotice.maker.landHeld`
+pub const CHAT_SANDBOX_NOTICE_MAKER_LAND_HELD: Word = Word {
+    en: "Finished: its changes are in its draft, not in your files."
+    de: "Fertig: die Änderungen liegen im Entwurf, nicht in Ihren Dateien."
+    es: "Terminado: sus cambios están en su borrador, no en tus archivos."
+    fr: "Terminé : ses changements sont dans son brouillon, pas dans vos fichiers."
+    pl: "Gotowe: zmiany są w szkicu, nie w Twoich plikach."
+}
+
+/// `chat.sandboxNotice.maker.landConflict`
+pub const CHAT_SANDBOX_NOTICE_MAKER_LAND_CONFLICT: Word = Word {
+    en: "{count} file couldn't be accepted in {repos}: see the assistant's changes.|{count} files couldn't be accepted in {repos}: see the assistant's changes."
+    de: "{count} Datei konnte in {repos} nicht übernommen werden: siehe Änderungen des Assistenten.|{count} Dateien konnten in {repos} nicht übernommen werden: siehe Änderungen des Assistenten."
+    es: "{count} archivo no se pudo aceptar en {repos}: mira los cambios del asistente.|{count} archivos no se pudieron aceptar en {repos}: mira los cambios del asistente."
+    fr: "{count} fichier n'a pas pu être accepté dans {repos} : voyez les modifications de l'assistant.|{count} fichiers n'ont pas pu être acceptés dans {repos} : voyez les modifications de l'assistant."
+    pl: "Nie udało się przyjąć {count} pliku w {repos}: zobacz zmiany asystenta.|Nie udało się przyjąć {count} plików w {repos}: zobacz zmiany asystenta.|Nie udało się przyjąć {count} plików w {repos}: zobacz zmiany asystenta."
+}
+
+/// `chat.sandboxNotice.maker.intoParent`
+pub const CHAT_SANDBOX_NOTICE_MAKER_INTO_PARENT: Word = Word {
+    en: "Changes went into the parent assistant's draft; they arrive with it."
+    de: "Änderungen gingen in den Entwurf des übergeordneten Assistenten; sie kommen mit ihm."
+    es: "Los cambios fueron al borrador del asistente principal; llegan con él."
+    fr: "Modifications envoyées dans le brouillon de l'assistant parent ; elles arrivent avec lui."
+    pl: "Zmiany trafiły do szkicu asystenta nadrzędnego; dotrą razem z nim."
+}
+
+/// `chat.sandboxNotice.maker.intoParentClash`
+pub const CHAT_SANDBOX_NOTICE_MAKER_INTO_PARENT_CLASH: Word = Word {
+    en: "{count} file clashes with the parent assistant's edits; it was told.|{count} files clash with the parent assistant's edits; it was told."
+    de: "{count} Datei kollidiert mit Änderungen des übergeordneten Assistenten; er weiß es.|{count} Dateien kollidieren mit Änderungen des übergeordneten Assistenten; er weiß es."
+    es: "{count} archivo choca con las ediciones del asistente principal; se le avisó.|{count} archivos chocan con las ediciones del asistente principal; se le avisó."
+    fr: "{count} fichier entre en conflit avec l'assistant parent ; il a été informé.|{count} fichiers entrent en conflit avec l'assistant parent ; il a été informé."
+    pl: "{count} plik koliduje ze zmianami asystenta nadrzędnego; on o tym wie.|{count} pliki kolidują ze zmianami asystenta nadrzędnego; on o tym wie.|{count} plików koliduje ze zmianami asystenta nadrzędnego; on o tym wie."
+}
+
+/// `chat.sandboxNotice.maker.rebased`
+pub const CHAT_SANDBOX_NOTICE_MAKER_REBASED: Word = Word {
+    en: "The draft caught up with your latest {count} change while it waited.|The draft caught up with your latest {count} changes while it waited."
+    de: "Der Entwurf holte Ihre neueste {count} Änderung ein, während er wartete.|Der Entwurf holte Ihre neuesten {count} Änderungen ein, während er wartete."
+    es: "El borrador se puso al día con tu último cambio mientras esperaba.|El borrador se puso al día con tus últimos {count} cambios mientras esperaba."
+    fr: "Le brouillon a rattrapé votre dernière modification ({count}) pendant qu'il attendait.|Le brouillon a rattrapé vos {count} dernières modifications pendant qu'il attendait."
+    pl: "Szkic dogonił Twoją ostatnią {count} zmianę, gdy czekał.|Szkic dogonił Twoje ostatnie {count} zmiany, gdy czekał.|Szkic dogonił Twoje ostatnie {count} zmian, gdy czekał."
+}
+
+/// `chat.sandboxNotice.maker.rebasedBetweenTools`
+pub const CHAT_SANDBOX_NOTICE_MAKER_REBASED_BETWEEN_TOOLS: Word = Word {
+    en: "The draft caught up with {count} newer change mid-turn; its files untouched.|The draft caught up with {count} newer changes mid-turn; its files untouched."
+    de: "Der Entwurf holte mitten im Zug {count} neuere Änderung ein; seine Dateien unberührt.|Der Entwurf holte mitten im Zug {count} neuere Änderungen ein; seine Dateien unberührt."
+    es: "El borrador se puso al día con {count} cambio nuevo a mitad del turno; sus archivos intactos.|El borrador se puso al día con {count} cambios nuevos a mitad del turno; sus archivos intactos."
+    fr: "Le brouillon a rattrapé {count} modification récente en plein tour ; ses fichiers intacts.|Le brouillon a rattrapé {count} modifications récentes en plein tour ; ses fichiers intacts."
+    pl: "Szkic dogonił {count} nowszą zmianę w trakcie tury; jego pliki nietknięte.|Szkic dogonił {count} nowsze zmiany w trakcie tury; jego pliki nietknięte.|Szkic dogonił {count} nowszych zmian w trakcie tury; jego pliki nietknięte."
+}
+
+/// `chat.sandboxNotice.maker.rebaseBlocked`
+pub const CHAT_SANDBOX_NOTICE_MAKER_REBASE_BLOCKED: Word = Word {
+    en: "Couldn't update the draft in {repos}; accepting it may need a fix."
+    de: "Entwurf in {repos} nicht aktualisierbar; die Übernahme braucht evtl. eine Korrektur."
+    es: "No se pudo actualizar el borrador en {repos}; aceptarlo puede requerir un arreglo."
+    fr: "Impossible de mettre à jour le brouillon dans {repos} ; l'accepter pourra demander une correction."
+    pl: "Nie udało się uzupełnić szkicu w {repos}; przyjęcie może wymagać poprawki."
+}
+
 /// `chat.sandboxNotice.resumed.auth`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_AUTH: Word = Word {
     en: "Sign-in renewed; picked up where it left off."
@@ -1181,6 +1433,42 @@ pub const CHAT_SANDBOX_NOTICE_FRESH_START_RECENT: Word = Word {
     pl: ", od najnowszych wiadomości."
 }
 
+/// `chat.sandboxNotice.freshStart.plain.budget`
+pub const CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_BUDGET: Word = Word {
+    en: "Memory full, so it started fresh"
+    de: "Gedächtnis voll, also neu angefangen"
+    es: "Memoria llena, así que empezó de nuevo"
+    fr: "Mémoire pleine, il est donc reparti de zéro"
+    pl: "Pamięć pełna, więc zaczął od nowa"
+}
+
+/// `chat.sandboxNotice.freshStart.plain.cold`
+pub const CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_COLD: Word = Word {
+    en: "Quiet for a while, so it started fresh"
+    de: "Eine Weile still, also neu angefangen"
+    es: "Tranquilo un rato, así que empezó de nuevo"
+    fr: "Calme depuis un moment, il est donc reparti de zéro"
+    pl: "Chwilę milczał, więc zaczął od nowa"
+}
+
+/// `chat.sandboxNotice.freshStart.plain.summary`
+pub const CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_SUMMARY: Word = Word {
+    en: ", from a summary."
+    de: ", ab einer Zusammenfassung."
+    es: ", desde un resumen."
+    fr: ", à partir d'un résumé."
+    pl: ", od streszczenia."
+}
+
+/// `chat.sandboxNotice.freshStart.plain.recent`
+pub const CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_RECENT: Word = Word {
+    en: ", from its latest messages."
+    de: ", ab den neuesten Nachrichten."
+    es: ", desde sus últimos mensajes."
+    fr: ", à partir de ses derniers messages."
+    pl: ", od najnowszych wiadomości."
+}
+
 /// `chat.sandboxNotice.accountMoved.refused`
 pub const CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_REFUSED: Word = Word {
     en: "Ran on {to}: {from}'s plan or organization doesn't allow it."
@@ -1388,6 +1676,60 @@ pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_INTO_PARENT_CLASH: Word = Word {
     pl: "Kolizja z agentem nadrzędnym"
 }
 
+/// `chat.noticeReceipt.land.maker.landed`
+pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_LANDED: Word = Word {
+    en: "Accepted"
+    de: "Übernommen"
+    es: "Aceptado"
+    fr: "Accepté"
+    pl: "Przyjęto"
+}
+
+/// `chat.noticeReceipt.land.maker.homeLanded`
+pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_HOME_LANDED: Word = Word {
+    en: "Accepted and saved"
+    de: "Übernommen und gespeichert"
+    es: "Aceptado y guardado"
+    fr: "Accepté et enregistré"
+    pl: "Przyjęto i zapisano"
+}
+
+/// `chat.noticeReceipt.land.maker.landHeld`
+pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_LAND_HELD: Word = Word {
+    en: "Kept in its draft"
+    de: "Bleibt im Entwurf"
+    es: "Se queda en su borrador"
+    fr: "Reste dans son brouillon"
+    pl: "Zostaje w szkicu"
+}
+
+/// `chat.noticeReceipt.land.maker.landConflict`
+pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_LAND_CONFLICT: Word = Word {
+    en: "{count} file wasn't accepted|{count} files weren't accepted"
+    de: "{count} Datei nicht übernommen|{count} Dateien nicht übernommen"
+    es: "{count} archivo no se aceptó|{count} archivos no se aceptaron"
+    fr: "{count} fichier non accepté|{count} fichiers non acceptés"
+    pl: "Nie przyjęto {count} pliku|Nie przyjęto {count} plików|Nie przyjęto {count} plików"
+}
+
+/// `chat.noticeReceipt.land.maker.intoParent`
+pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_INTO_PARENT: Word = Word {
+    en: "In the parent's draft"
+    de: "Im Entwurf des übergeordneten Assistenten"
+    es: "En el borrador del asistente padre"
+    fr: "Dans le brouillon de l'assistant parent"
+    pl: "W szkicu asystenta nadrzędnego"
+}
+
+/// `chat.noticeReceipt.land.maker.intoParentClash`
+pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_INTO_PARENT_CLASH: Word = Word {
+    en: "Clashes with the parent"
+    de: "Kollidiert mit dem übergeordneten Assistenten"
+    es: "Choca con el asistente padre"
+    fr: "En conflit avec l'assistant parent"
+    pl: "Kolizja z asystentem nadrzędnym"
+}
+
 /// `chat.noticeArrival.reported`
 pub const CHAT_NOTICE_ARRIVAL_REPORTED: Word = Word {
     en: "{count} subagent reported|{count} subagents reported"
@@ -1512,6 +1854,24 @@ pub const CHAT_NOTICE_ARRIVAL_KIND_WATCH: Word = Word {
     es: "Vigilancia"
     fr: "Surveillance"
     pl: "Obserwacja"
+}
+
+/// `chat.noticeArrival.kind.plain.report`
+pub const CHAT_NOTICE_ARRIVAL_KIND_PLAIN_REPORT: Word = Word {
+    en: "Helper's report"
+    de: "Bericht des Helfers"
+    es: "Informe del ayudante"
+    fr: "Rapport d'assistant"
+    pl: "Raport pomocnika"
+}
+
+/// `chat.noticeArrival.kind.plain.reports`
+pub const CHAT_NOTICE_ARRIVAL_KIND_PLAIN_REPORTS: Word = Word {
+    en: "Helpers' reports"
+    de: "Berichte der Helfer"
+    es: "Informes de ayudantes"
+    fr: "Rapports d'assistants"
+    pl: "Raporty pomocników"
 }
 
 /// `chat.noticeArrival.verification.verified`

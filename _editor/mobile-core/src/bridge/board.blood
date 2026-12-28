@@ -100,6 +100,9 @@ pub struct BoardCard {
     /// What is booked in it for later, which carries it on by itself: the card says when, and offers to send it now
     /// ([`Request::SendBooked`]) in place of Continue. Absent while a turn runs.
     pub booked: Option<Booked> = .None
+    /// Its finished work stays in its own copy because a person said so, in a hands-off sandbox: the card says that, and its
+    /// menu alone offers to take the work. Absent otherwise.
+    pub kept_separate: Option<bool> = .None
 }
 
 /// What was picked for a conversation's next turn. What it leaves out stays the conversation's own on the provider it

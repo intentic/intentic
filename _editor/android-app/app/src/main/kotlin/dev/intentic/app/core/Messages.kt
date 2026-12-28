@@ -324,7 +324,10 @@ data class BarCounts (
 	val live: UInt? = null,
 	/// What the open sandbox's agents do while the owner is away, for the board's moon; absent until read, from a sandbox
 	/// that keeps no such setting, and below a maintainer, who may not change it (the web's `settings.set`).
-	val whenAway: WhenAway? = null
+	val whenAway: WhenAway? = null,
+	/// The open sandbox runs hands-off, whose words are the web's plain ones for everyone on it (`vocabulary.ts`'s maker
+	/// column); git's own until it has said so.
+	val handsOff: Boolean? = null
 )
 
 /// A waiting card's ask as the board card answers it where it is drawn (redesign area 2). The answer sheet reads the
@@ -636,7 +639,10 @@ data class BoardCard (
 	val continues: Boolean? = null,
 	/// What is booked in it for later, which carries it on by itself: the card says when, and offers to send it now
 	/// ([`Request::SendBooked`]) in place of Continue. Absent while a turn runs.
-	val booked: Booked? = null
+	val booked: Booked? = null,
+	/// Its finished work stays in its own copy because a person said so, in a hands-off sandbox: the card says that, and its
+	/// menu alone offers to take the work. Absent otherwise.
+	val keptSeparate: Boolean? = null
 )
 
 @Serializable
@@ -1147,6 +1153,8 @@ data class SessionFacts (
 	val reactions: List<CardReaction>,
 	/// Its own answer to landing by itself; absent follows the sandbox (`SessionDefaults`).
 	val autoLand: Boolean? = null,
+	/// Its finished work stays in its own copy because a person said so, in a hands-off sandbox: said as it is, asking for nothing.
+	val keptSeparate: Boolean,
 	/// Its own answer to going ahead without asking; absent follows the sandbox.
 	val proceed: Boolean? = null,
 	val autoApprove: AutoApproveMark? = null,
@@ -1527,9 +1535,7 @@ data class OutcomeSessionDefaultsInner (
 	/// Whether finished work lands by itself; absent when the sandbox would not say, which is no answer to show.
 	val landsByDefault: Boolean? = null,
 	/// Reads false when the sandbox would not say (a reader below maintainer).
-	val proceedsByDefault: Boolean,
-	/// The sandbox runs hands-off, whose words for landing are the web's plain ones.
-	val handsOff: Boolean
+	val proceedsByDefault: Boolean
 )
 
 /// Generated type representing the anonymous struct variant `Asks` of the `Outcome` Rust enum
@@ -1630,6 +1636,14 @@ data class OutcomeCardsInner (
 	val cards: List<BoardCard>
 )
 
+/// Generated type representing the anonymous struct variant `Card` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeCardInner (
+	val card: BoardCard? = null,
+	/// That sandbox runs hands-off, open here or not: which words the notification says its work in.
+	val handsOff: Boolean
+)
+
 /// Generated type representing the anonymous struct variant `Deleted` of the `Outcome` Rust enum
 @Serializable
 data class OutcomeDeletedInner (
@@ -1728,6 +1742,10 @@ sealed class Outcome {
 	@Serializable
 	@SerialName("Cards")
 	data class Cards(val content: OutcomeCardsInner): Outcome()
+	/// One conversation's card, for a notification about it; absent when its daemon has no such agent or it is archived.
+	@Serializable
+	@SerialName("Card")
+	data class Card(val content: OutcomeCardInner): Outcome()
 	/// How many deleted sandboxes can still come back.
 	@Serializable
 	@SerialName("Deleted")
@@ -2520,8 +2538,7 @@ sealed class Request {
 	@SerialName("DeletedSandboxes")
 	object DeletedSandboxes: Request()
 	/// `agent`'s card in `sandbox`, read fresh from its daemon (`GET /agents/{id}`), for a notification to offer what
-	/// the card would (Land on work ready to land): answered with [`Outcome::Cards`], holding that one card, or none
-	/// when the daemon lists no such live agent.
+	/// the card would (Land on work ready to land): answered with [`Outcome::Card`].
 	@Serializable
 	@SerialName("NotifyCard")
 	data class NotifyCard(val content: RequestNotifyCardInner): Request()

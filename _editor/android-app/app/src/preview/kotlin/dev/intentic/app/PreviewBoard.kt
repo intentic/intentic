@@ -114,7 +114,8 @@ import java.util.UUID
  * start shows it too. `--ez newagent true` opens the New agent sheet over it, `--ez dictate true` the sheet with
  * dictation, `--es fork p1` a fork of that card's conversation in it, and `--ez unconnected true` has no model connected;
  * a share sent here (`-a android.intent.action.SEND …`) is handed on to the app as another app's would be. `--es mode
- * hands-off` (or `unsaid`) is how the sandbox lands finished work ([PreviewStage.defaults]).
+ * hands-off` (or `unsaid`) is how the sandbox runs: how it lands finished work ([PreviewStage.defaults]) and the words it
+ * says it in, with one card's work kept separate.
  * The requests the sheet makes of a sandbox (who reads a new agent, the models, the runners, an upload, the draft, the
  * first message) are answered here ([Calls.preview]): a sent one puts its card at the top of Active, as the core does.
  */
@@ -166,7 +167,7 @@ class PreviewBoard : Activity() {
             )
         val asks = FixtureAsks.reset()
         val running = intent.getBooleanExtra("running", true)
-        val cards = listOf(
+        val cards = (listOf(
             // The mock's Attention lane: a question answered on the card, a plan, work ready to land, a failure.
             card("q1", "Pick the checkout flow for annual plans", BoardLane.Attention, 2 * minute, "awaiting")
                 .copy(standing = Standing.Question, ring = ring(4, 1, 1, asking = true), checklistDone = 1u, checklistTotal = 4u, ask = asks.getValue("q1").board),
@@ -208,7 +209,10 @@ class PreviewBoard : Activity() {
             card("f1", "Phase 0 skeleton", BoardLane.Finished, 3 * 60 * minute, "landed").copy(ring = ring(seal = RingSeal.Closed, filled = 1)),
             card("f2", "Fix the flaky upload test", BoardLane.Finished, 2 * 24 * 60 * minute, "stopped").copy(standing = Standing.Stopped),
             card("f3", "Older work", BoardLane.Finished, 9 * 24 * 60 * minute).copy(watching = true),
-        ).map { if (running) it else it.copy(working = false, startedAt = null) }
+        ) + listOf(
+            card("f4", "Try the new checkout layout", BoardLane.Finished, 10 * 24 * 60 * minute, "ready")
+                .copy(keptSeparate = true, diffFiles = 4u, diffInsertions = 38u, diffDeletions = 9u),
+        ).filter { PreviewStage.handsOff(mode) }).map { if (running) it else it.copy(working = false, startedAt = null) }
         // Their logos: acme-shop's an uploaded picture, website's made with the web's Stylize logo, side-project's an
         // uploaded SVG, docs-site none. `--es logo svg` opens the board on that SVG.
         val sandboxes = listOf(
@@ -227,7 +231,7 @@ class PreviewBoard : Activity() {
         val counts = BarCounts(
             agents = 0u, workspace = 6u, messages = 2u, running = running, more = 0u,
             needs = listOf(NeedsRow(kind = NeedsKind.Unread, owed = true, count = 2u), NeedsRow(kind = NeedsKind.Contacts, owed = true, count = 1u)),
-            live = 3u, whenAway = away,
+            live = 3u, whenAway = away, handsOff = PreviewStage.handsOff(mode),
         )
         FixtureAsks.counts = counts
         // The account's deleted sandboxes that can still come back, as the platform would say them.

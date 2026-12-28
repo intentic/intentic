@@ -25,7 +25,9 @@ import dev.intentic.app.core.NeedsRow
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.push.NotifyPermission
+import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.Lift
 import dev.intentic.app.ui.Plate
 import dev.intentic.app.ui.Shadow
@@ -262,7 +264,7 @@ class MoreView(
         group.visibility = shown
         for (row in rows) {
             val answered = whereNeeds(row.kind)
-            group.addView(menuRow(answered.icon, sentence(row), null, wrap = true) { place(answered.path, activity.getString(answered.label)) })
+            group.addView(menuRow(answered.icon, sentence(row), null, wrap = true) { place(answered.path, activity.getString(answered.label(AppState.snapshot.words))) })
         }
         divide(group)
     }
@@ -488,31 +490,31 @@ class MoreView(
         const val VALUE_WIDTH = 200
 
         /** Where a row is answered, under the name its page goes by, and the row's glyph. */
-        private class Answered(val icon: Int, val path: String, val label: Int)
+        private class Answered(val icon: Int, val path: String, val label: (Vocabulary) -> Int)
 
         // As `sandboxAttention.ts` points them.
         private fun whereNeeds(kind: NeedsKind): Answered =
             when (kind) {
-                NeedsKind.Disk -> Answered(R.drawable.glyph_database, "/sandbox#sandbox-storage", R.string.sandbox_access_profiles_sandbox)
-                NeedsKind.Gpu -> Answered(R.drawable.glyph_exclamation_triangle, "/sandbox", R.string.sandbox_access_profiles_sandbox)
+                NeedsKind.Disk -> Answered(R.drawable.glyph_database, "/sandbox#sandbox-storage") { R.string.sandbox_access_profiles_sandbox }
+                NeedsKind.Gpu -> Answered(R.drawable.glyph_exclamation_triangle, "/sandbox") { R.string.sandbox_access_profiles_sandbox }
                 NeedsKind.Away, NeedsKind.Uninstalled, NeedsKind.Unlinked, NeedsKind.Sync, NeedsKind.Ports ->
-                    Answered(R.drawable.glyph_desktop, DEVICES, R.string.sandbox_words_devices_section)
+                    Answered(R.drawable.glyph_desktop, DEVICES) { R.string.sandbox_words_devices_section }
                 NeedsKind.CiDiskUnkept, NeedsKind.CiDiskStopped, NeedsKind.CiDiskFailing, NeedsKind.CiDiskShort, NeedsKind.CiDiskHeld ->
-                    Answered(R.drawable.glyph_database, DEVICES, R.string.sandbox_words_devices_section)
-                NeedsKind.Backup -> Answered(R.drawable.glyph_cloud_upload, "/workspace?panel=changes", R.string.shared_changes)
-                NeedsKind.NoAccount -> Answered(R.drawable.glyph_sparkles, "/sandbox/models", R.string.shared_models)
+                    Answered(R.drawable.glyph_database, DEVICES) { R.string.sandbox_words_devices_section }
+                NeedsKind.Backup -> Answered(R.drawable.glyph_cloud_upload, "/workspace?panel=changes", Vocabulary::changes)
+                NeedsKind.NoAccount -> Answered(R.drawable.glyph_sparkles, "/sandbox/models") { R.string.shared_models }
                 NeedsKind.Rebuild, NeedsKind.Apply ->
-                    Answered(R.drawable.glyph_exclamation_triangle, "/sandbox/environment#sandbox-rebuild", R.string.sandbox_words_environment)
-                NeedsKind.Building -> Answered(R.drawable.glyph_box, "/sandbox/environment#sandbox-rebuild", R.string.sandbox_words_environment)
-                NeedsKind.Proposal -> Answered(R.drawable.glyph_exclamation_triangle, "/sandbox/environment", R.string.sandbox_words_environment)
-                NeedsKind.MovedExtension -> Answered(R.drawable.glyph_extensions, "$CAPABILITIES/extension", R.string.shared_capabilities)
-                NeedsKind.Extensions -> Answered(R.drawable.glyph_extensions, "/sandbox/extensions", R.string.sandbox_sandbox_nav_extensions)
-                NeedsKind.NoRemote -> Answered(R.drawable.glyph_code, "/sandbox/environment#sandbox-publish", R.string.sandbox_words_environment)
+                    Answered(R.drawable.glyph_exclamation_triangle, "/sandbox/environment#sandbox-rebuild") { R.string.sandbox_words_environment }
+                NeedsKind.Building -> Answered(R.drawable.glyph_box, "/sandbox/environment#sandbox-rebuild") { R.string.sandbox_words_environment }
+                NeedsKind.Proposal -> Answered(R.drawable.glyph_exclamation_triangle, "/sandbox/environment") { R.string.sandbox_words_environment }
+                NeedsKind.MovedExtension -> Answered(R.drawable.glyph_extensions, "$CAPABILITIES/extension") { R.string.shared_capabilities }
+                NeedsKind.Extensions -> Answered(R.drawable.glyph_extensions, "/sandbox/extensions") { R.string.sandbox_sandbox_nav_extensions }
+                NeedsKind.NoRemote -> Answered(R.drawable.glyph_code, "/sandbox/environment#sandbox-publish") { R.string.sandbox_words_environment }
                 NeedsKind.Update, NeedsKind.UpdateReady ->
-                    Answered(R.drawable.glyph_arrow_circle_up, "/sandbox#sandbox-update-action", R.string.sandbox_access_profiles_sandbox)
-                NeedsKind.Access -> Answered(R.drawable.glyph_users, "/sandbox/access", R.string.sandbox_words_access)
-                NeedsKind.Unread -> Answered(R.drawable.glyph_envelope, "/messages", R.string.sandbox_messages_view_title)
-                NeedsKind.Contacts -> Answered(R.drawable.glyph_users, "/messages", R.string.sandbox_messages_view_title)
+                    Answered(R.drawable.glyph_arrow_circle_up, "/sandbox#sandbox-update-action") { R.string.sandbox_access_profiles_sandbox }
+                NeedsKind.Access -> Answered(R.drawable.glyph_users, "/sandbox/access") { R.string.sandbox_words_access }
+                NeedsKind.Unread -> Answered(R.drawable.glyph_envelope, "/messages") { R.string.sandbox_messages_view_title }
+                NeedsKind.Contacts -> Answered(R.drawable.glyph_users, "/messages") { R.string.sandbox_messages_view_title }
             }
     }
 }

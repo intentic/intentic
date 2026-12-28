@@ -19,6 +19,7 @@ import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.EndingKind
 import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.core.SessionJob
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.padForBars
@@ -87,10 +88,10 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
     /**
      * The strips and the land card, from the session's facts as they last came; nothing changes while they read the same.
      * [ships]: the reader may land here and stop what a turn left running (maintainer and up), so is offered it. [answers]:
-     * they may speak in this chat, so are asked what its last reply left for them.
+     * they may speak in this chat, so are asked what its last reply left for them. [words]: the sandbox's own for landing.
      */
-    fun strips(facts: SessionFacts?, live: Boolean, editing: Editing?, ships: Boolean, answers: Boolean) {
-        val state = listOf(facts, live, editing, ships, answers)
+    fun strips(facts: SessionFacts?, live: Boolean, editing: Editing?, ships: Boolean, answers: Boolean, words: Vocabulary) {
+        val state = listOf(facts, live, editing, ships, answers, words)
         if (state == shownStrips) return
         shownStrips = state
         strips.removeAllViews()
@@ -105,7 +106,7 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
         elsewhere = facts?.elsewhere?.takeIf { answers && !assistant && !facts.archived }.orEmpty().map { DeckItem.Elsewhere(it) }
         // The assistant's work lands by itself, or waits on somebody who may land it.
         land = if (!assistant && ships && facts != null && !facts.archived && !live && facts.status == "ready") {
-            DeckItem.Land(facts.diffFiles?.toInt(), (facts.diffInsertions ?: 0u).toInt(), (facts.diffDeletions ?: 0u).toInt())
+            DeckItem.Land(facts.diffFiles?.toInt(), (facts.diffInsertions ?: 0u).toInt(), (facts.diffDeletions ?: 0u).toInt(), facts.keptSeparate, words)
         } else null
         deal()
         if (facts == null) return
@@ -144,7 +145,7 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
         if (assistant) return
         jobs(facts.jobs, ships)
         when (facts.status) {
-            "landing" -> add(strip(null, R.color.link, context.getString(R.string.agents_words_landing), null))
+            "landing" -> add(strip(null, R.color.link, context.getString(words.landing), null))
             "conflict" -> add(strip(R.drawable.ic_status_warning, R.color.warning, context.getString(R.string.agents_agent_status_land_conflict), null,
                 quiet(R.string.agents_agent_status_see_what_blocked) { host.review() }))
         }

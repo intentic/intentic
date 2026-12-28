@@ -117,6 +117,8 @@ pub struct AgentSummary {
     // Area 4 (conversation chrome): what the session sheet and the strips over the composer read.
     /// Its own answer to whether finished work lands by itself; absent follows the sandbox's.
     @jsonx.Json(omit: true) pub auto_land: Option<bool> = .None
+    /// Set where somebody who may not land it asked for it to be; only its presence is read.
+    @jsonx.Json(omit: true) pub land_requested: Option<std.json.Value> = .None
     /// Its own answer to whether its turns go ahead without asking; absent follows its starter or the guardrails.
     @jsonx.Json(omit: true) pub proceed_without_asking: Option<bool> = .None
     /// The reader's own answer to how much of it reaches them; nobody else's is sent.

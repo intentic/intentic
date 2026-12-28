@@ -19,7 +19,8 @@ fn session_facts(core: Core, agent: str, errand: mobile.net.Errand) -> Option<mo
     for one in all { if one.id == agent { summary = .Some(one.clone()) } }
     if summary is .None { summary = (try asked<mobile.wire.AgentSummary>(core, sandbox, .Held, get(mobile.wire.CARD.path_with([("id", agent.clone())])), errand)).ok() }
     let summary: mobile.wire.AgentSummary = summary?
-    let facts = mobile.chrome.facts(summary, all[..], reader(core, sandbox))
+    let plain: bool = Shared.with_mutex(core.state) { mut s => s.tally.is_plain(sandbox) }
+    let facts = mobile.chrome.facts(summary, all[..], reader(core, sandbox), plain)
     facts.secrets = takes_secrets(core, sandbox)
     if !tells_when_done(core, sandbox) { facts.tell_when_done = .None }
     facts.left = mobile.left.left_over(summary, on_their_way(core, sandbox, summary)[..], facts.secrets)
@@ -62,7 +63,7 @@ fn answer_left(core: Core, agent: str, answers: Vec<mobile.bridge.LeftAnswer>, o
 }
 
 fn session_defaults(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } {
-    let .Ok(sandbox) = (try open_sandbox(core)) else { return .SessionDefaults { proceeds_by_default: false, hands_off: false } }
+    let .Ok(sandbox) = (try open_sandbox(core)) else { return .SessionDefaults { proceeds_by_default: false } }
     let wants: Vec<Want> = [
         .From { sandbox: sandbox.clone(), way: .Held, route: get(mobile.wire.SETTINGS.path) },
         .From { sandbox, way: .Held, route: get(mobile.wire.GUARDRAILS.path) },
@@ -72,7 +73,6 @@ fn session_defaults(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outc
     .SessionDefaults {
         lands_by_default: if settings is .Some(said) { .Some(said.lands_by_default()) } else { .None }
         proceeds_by_default: if (try read_of<mobile.wire.GuardrailsView>(answers[1])) is .Ok(view_of) { view_of.proceeds_by_default() } else { false }
-        hands_off: if settings is .Some(said) { said.hands_off() } else { false }
     }
 }
 

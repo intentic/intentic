@@ -7,6 +7,7 @@ import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.LeftItem
 import dev.intentic.app.core.LeftKind
 import dev.intentic.app.core.LeftOver
+import dev.intentic.app.state.Vocabulary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -19,7 +20,7 @@ class DeckItemTest {
     )
     private val need = DeckItem.Elsewhere(AskElsewhere(agent = "a1", need = "n1", title = "Approve the release"))
     private val chat = DeckItem.Elsewhere(AskElsewhere(agent = "b2", title = "Rename the billing module"))
-    private val land = DeckItem.Land(files = 7, added = 64, removed = 12)
+    private val land = DeckItem.Land(files = 7, added = 64, removed = 12, separate = false, words = Vocabulary.DEVELOPER)
 
     private fun left(vararg kinds: LeftKind) =
         DeckItem.Left(LeftOver("run", kinds.mapIndexed { at, kind -> LeftItem("i$at", "", kind, secret = false) }), secrets = true)

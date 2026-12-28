@@ -12,12 +12,20 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 /// The app's settings every row reads: "Always show steps", and the phone's offset from UTC for a row's clock.
 static STEPS: AtomicBool = AtomicBool::new(false);
 static CLOCK_OFFSET: AtomicI32 = AtomicI32::new(0);
+/// The open sandbox runs hands-off ([`Context::plain`]).
+static PLAIN: AtomicBool = AtomicBool::new(false);
 
 /// Sets what [`Context`] reads for every row; whether anything changed.
 pub fn settle(steps: bool, offset_minutes: i32) -> bool {
     let steps_changed = STEPS.swap(steps, Ordering::Relaxed) != steps;
     let clock_changed = CLOCK_OFFSET.swap(offset_minutes, Ordering::Relaxed) != offset_minutes;
     steps_changed || clock_changed
+}
+
+/// Sets the words the open sandbox speaks: the web's plain ones where it runs hands-off, git's where it does not.
+/// Whether they changed.
+pub fn speak(plain: bool) -> bool {
+    PLAIN.swap(plain, Ordering::Relaxed) != plain
 }
 
 /// A turn's receipt: how it went, and the notices it counts instead of drawing (noticeLayout.ts on the web).
@@ -54,6 +62,9 @@ pub struct Context {
     /// The documents listed under the last answer of the turn.
     pub documents: Vec<String>,
     pub clock_offset: i32,
+    /// What an agent did and where its work went are said in the web's plain words rather than git's and the tools' own
+    /// (`useAudience`'s maker).
+    pub plain: bool,
     /// Drawn elsewhere: counted on its turn's receipt, or in the group an earlier row draws.
     pub hidden: bool,
     /// For a checklist after the turn's first: the snapshot before it, which it is drawn against. Absent, it is drawn
@@ -298,6 +309,7 @@ pub fn context(
         live: live_from.is_some_and(|from| index >= from),
         always_steps: STEPS.load(Ordering::Relaxed),
         clock_offset: CLOCK_OFFSET.load(Ordering::Relaxed),
+        plain: PLAIN.load(Ordering::Relaxed),
         ..Context::default()
     };
     let Some(row) = rows.get(index) else {

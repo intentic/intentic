@@ -5,6 +5,7 @@ import dev.intentic.app.core.BoardLane
 import dev.intentic.app.core.DraftCard
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SandboxWaiting
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.usage.Gauge
 
 /** One row of the board's list: a lane's heading, a card with its tray, or the archive's heading while it is open. */
@@ -19,7 +20,8 @@ sealed interface BoardRow {
      * [evidence]: what the filter found said in its chat, quoted under its title (`CardEvidence.vue`); [ask]: the
      * answer it carries while it waits on the reader (redesign area 5), worked out by the board, not per bind;
      * [settled]: the reader's press here has dealt with what it waited on, before the core says so; [unsent]: words
-     * written to it and not sent.
+     * written to it and not sent; [words]: those of the sandbox it is in, on the row so that a card drawn in one mode's is
+     * drawn again when the mode is switched.
      */
     data class Card(
         val card: BoardCard,
@@ -28,6 +30,7 @@ sealed interface BoardRow {
         val ask: AskForm? = null,
         val settled: Boolean = false,
         val unsent: String? = null,
+        val words: Vocabulary = Vocabulary.DEVELOPER,
     ) : BoardRow
 
     /**

@@ -102,7 +102,7 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
 
         .Fold { agent, index, part } => fold(core, agent, index, part)
         .RowSettings { locale, show_steps, utc_offset_minutes } =>
-            settle(core, mobile.conversation.Settings { steps: show_steps, clock_offset: utc_offset_minutes, locale: mobile.words.Locale.of(locale) })
+            settle(core, show_steps, utc_offset_minutes, mobile.words.Locale.of(locale))
         .OpenSpecimen { agent, json } => {
             let rows = jsonx.decode<Vec<mobile.wire.TranscriptRow>>(json) catch { jsonx.Bad { .. } => return refused("the specimen does not read") }
             show(core, agent, rows)

@@ -174,6 +174,9 @@ pub struct AgentSummary {
     /// Its own answer to whether finished work lands by itself; absent follows the sandbox's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_land: Option<bool>,
+    /// Set where somebody who may not land it asked for it to be; only its presence is read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub land_requested: Option<serde_json::Value>,
     /// Its own answer to whether its turns go ahead without asking; absent follows its starter or the guardrails.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proceed_without_asking: Option<bool>,

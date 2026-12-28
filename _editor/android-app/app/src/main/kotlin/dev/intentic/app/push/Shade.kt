@@ -20,6 +20,7 @@ import dev.intentic.app.board.CardWords
 import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.state.AppState
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.MainActivity
 import dev.intentic.app.web.PlaceLink
 
@@ -275,25 +276,29 @@ class Shade(private val context: Context) {
         return PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    // Work ready to land says so; any other turn's end is its conversation's: which one, and how it ended.
+    // Work ready to land says so, in the title or, in plain words, under the conversation's name; any other turn's end is
+    // its conversation's: which one, and how it ended.
     private fun worded(notice: Notice, offer: Offer): Notice {
-        offer.ready?.let { card -> return notice.copy(title = readyTitle(card) ?: notice.title, body = readyBody(card)) }
+        offer.ready?.let { card -> return notice.copy(title = readyTitle(card, offer.words) ?: notice.title, body = readyBody(card, offer.words)) }
         val card = offer.turn ?: return notice
         val title = card.title ?: return notice
-        return notice.copy(title = title, body = CardWords.failure(context, card)?.text ?: context.getString(R.string.shell_desktop_signal_finished))
+        return notice.copy(title = title, body = CardWords.failure(context, card, offer.words)?.text ?: context.getString(R.string.shell_desktop_signal_finished))
     }
 
-    private fun readyTitle(card: BoardCard): String? = card.title?.let { context.getString(R.string.shell_phone_notifications_ready_to_land, it) }
+    private fun readyTitle(card: BoardCard, words: Vocabulary): String? =
+        card.title?.let { if (words.plain) it else context.getString(R.string.shell_phone_notifications_ready_to_land, it) }
 
-    // `+64 −12 · 7 files · annual-copy`: what it wrote and where, as the mock's shade and the session's name say it.
-    private fun readyBody(card: BoardCard): String {
+    // `+64 −12 · 7 files · annual-copy`: what it wrote and where, as the mock's shade and the session's name say it. In
+    // plain words "Ready to accept · +64 −12 · 7 files": the title is the conversation's alone, and no branch is spoken of.
+    private fun readyBody(card: BoardCard, words: Vocabulary): String {
         val parts = ArrayList<String>()
+        if (words.plain) parts.add(context.getString(words.readyToLand))
         val added = card.diffInsertions
         val removed = card.diffDeletions
         if (added != null || removed != null) parts.add("+${added ?: 0u} −${removed ?: 0u}")
         card.diffFiles?.let { files -> parts.add(context.resources.getQuantityString(R.plurals.chat_chat_land_strip_files, files.toInt(), files.toInt())) }
-        card.branch?.let { parts.add(it.removePrefix("agent/")) }
-        return parts.joinToString(" · ").ifEmpty { context.getString(R.string.agents_agent_status_ready_to_land) }
+        card.branch?.takeUnless { words.plain }?.let { parts.add(it.removePrefix("agent/")) }
+        return parts.joinToString(" · ").ifEmpty { context.getString(words.readyToLand) }
     }
 
     private fun say(words: Words): String =

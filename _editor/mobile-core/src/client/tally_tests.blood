@@ -12,9 +12,9 @@ test "the moon reads what agents do while the owner is away" {
 test "a workspace file or ref makes the changes stale and state files their own reads" {
     assert for_paths(["src/a.ts"]) == CHANGES
     assert for_paths([".intentic/records/turns/x.json"]) == 0
-    assert for_paths([".intentic/config/settings.json"]) == CHANGES | SETTINGS
+    assert for_paths([".intentic/config/settings.json"]) == CHANGES | SETTINGS | AUDIENCE
     assert for_paths([".intentic/config/capabilities.json"]) == CHANGES
-    assert for_paths([]) == CHANGES | SETTINGS
+    assert for_paths([]) == CHANGES | SETTINGS | AUDIENCE
     assert for_domains(["messages", "ports"]) == MESSAGES
     assert for_domains(["hosts", "needs-you"]) == HOSTS | NEEDS
     assert for_domains(["approvals"]) == HELD
@@ -34,7 +34,7 @@ test "the bar counts what this reader is shown" {
     tally.threads = .Some(true)
     // Rows somebody owes, the messages aside: they are the Messages tile's. A writer is shown no Devices and may not change what agents do
     // while the owner is away.
-    assert tally.counts() == mobile.bridge.BarCounts { agents: 3, workspace: .Some(6), messages: .Some(2), running: true, more: 2, needs: rows }
+    assert tally.counts() == mobile.bridge.BarCounts { agents: 3, workspace: .Some(6), messages: .Some(2), running: true, more: 2, needs: rows, hands_off: false }
     tally.tier = .Some(.Owner)
     let owner = tally.counts()
     assert owner.agents == 5
@@ -47,6 +47,9 @@ test "the bar counts what this reader is shown" {
     tally.tier = .Some(.Guest)
     let guest = tally.counts()
     assert guest.messages is .None && guest.more == 0 && guest.needs.len() == 0
+    // How the sandbox runs is said to everyone: it picks the words they read.
+    tally.kept.hands_off = .Some(true)
+    assert tally.counts().hands_off
 }
 
 test "a row is said only where the phone has words for it" {

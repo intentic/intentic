@@ -29,8 +29,8 @@ class PicksTest {
     // "Off" cleared the choice in a sandbox that lands by itself too, and the work a person had held landed.
     @Test
     fun workIsHeldWhereTheSandboxLandsItAndLandsWhereItHoldsIt() {
-        val lands = Landing(byDefault = true, plain = true)
-        val holds = Landing(byDefault = false, plain = false)
+        val lands = Landing(byDefault = true)
+        val holds = Landing(byDefault = false)
         val picks = Picks()
         // Nothing picked: the sandbox's own answer is shown, and none is sent.
         assertEquals(true, picks.landsIn(lands))
@@ -53,7 +53,7 @@ class PicksTest {
     // One that says nothing takes the hold on what it was cut from.
     @Test
     fun aForkAlwaysSaysWhetherItsWorkLands() {
-        val lands = Landing(byDefault = true, plain = true)
+        val lands = Landing(byDefault = true)
         val picks = Picks(lands = false)
         picks.land(true, lands, fork = true)
         assertEquals(true, picks.options(emptyList(), opening = true).lands)

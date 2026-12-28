@@ -21,6 +21,7 @@ import dev.intentic.app.R
 import dev.intentic.app.core.AutoApproveMark
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.CardAnswer
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.Ui
 import kotlin.math.ceil
 
@@ -57,7 +58,7 @@ interface CardActs {
 /**
  * One agent's card, a line tall where its title is: its ring, its title, its standing's word, and how long its turn has
  * run or how long ago it answered. Under them, only where there is something to say: how the last turn failed; what the
- * filter found said in it; the reader's own words to it, kept and not sent; what it waits on the reader for, with its fastest answer ([CardAsk]); Land now beside what
+ * filter found said in it; the reader's own words to it, kept and not sent; what it waits on the reader for, with its fastest answer ([CardAsk]); the press that lands its work beside what
  * there is to land, Send now beside when what is booked in it goes, or Continue on a turn that stopped short; its reactions; and the agents it started, in its tray. The
  * step a running turn is on is the web board's to show, which has the room. A word the card says again below it is left
  * off ([CardWords.chipShown]). The head is one TalkBack stop that opens the chat, and its long press is the card's menu;
@@ -78,8 +79,9 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
     }
     private val mark = side(topMargin = 2)
-    // Landed work's tick: the one resting state worth a mark, as it is done and out of the reader's hands.
-    private val landed = side(topMargin = 2).apply { setImageDrawable(ui.icon(R.drawable.ic_check, R.color.success)) }
+    // How finished work rests where that is worth a mark: a tick for what landed, done and out of the reader's hands, and
+    // the branch for what a person told to stay in its own copy, which would else look like nothing was made.
+    private val rests = side(topMargin = 2)
     // How long the turn has run, in the accent, while one does; else how long ago the last one answered.
     private val age = ui.text("", Ui.Type.META, R.color.subtle).apply {
         maxLines = 1
@@ -115,7 +117,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     private val pad = ui.dp(Ui.CARD_PADDING)
     private val body = ui.column(
         // The age and the chip sit on the title's own line: the row's baselines, which its text views have and its marks do not.
-        ui.row(title, chip, mark, landed, age).apply { gravity = Gravity.TOP },
+        ui.row(title, chip, mark, rests, age).apply { gravity = Gravity.TOP },
         failed,
         evidence,
         unsent,
@@ -132,7 +134,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         addView(body)
     }
     // Land now: the land pill, its tick before its word (CardLandPresses' accent tier in the success tone).
-    private val landing = ui.land(context.getString(R.string.agents_words_land_now)) { card?.let(acts::land) }.apply {
+    private val landing = ui.land("") { card?.let(acts::land) }.apply {
         accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -179,6 +181,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     // A waiting card's answer, made the first time this view shows one (redesign area 5).
     private var ask: CardAsk? = null
     private var card: BoardCard? = null
+    private var words = Vocabulary.DEVELOPER
     private val reached = Rect()
     private var opened = false
     // Whether anything stands under the head.
@@ -236,11 +239,14 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     fun bind(row: BoardRow.Card, now: Long) {
         val card = row.card
         this.card = card
+        words = row.words
         bindAsk(card, row.ask)
         title.text = titleOf(card)
         mark.visibility = if (card.autoApprove == null) GONE else VISIBLE
         mark.setImageDrawable(ui.icon(R.drawable.ic_board_bolt, if (card.autoApprove == AutoApproveMark.Own) R.color.accent else R.color.subtle))
-        landed.visibility = if (card.status == "landed") VISIBLE else GONE
+        val rest = if (card.status == "landed") R.drawable.ic_check else if (card.keptSeparate == true) R.drawable.ic_branch else null
+        rests.visibility = if (rest == null) GONE else VISIBLE
+        rests.setImageDrawable(rest?.let { ui.icon(it, if (card.keptSeparate == true) R.color.subtle else R.color.success) })
         bindWords(card, row)
         evidence.visibility = if (row.evidence == null) GONE else VISIBLE
         row.evidence?.let { evidence.text = quoted(it) }
@@ -248,7 +254,8 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         unsent.text = row.unsent?.let(::drafted)
         lands.visibility = if (offersLand(card)) VISIBLE else GONE
         written.text = written(card)
-        landing.contentDescription = "${context.getString(R.string.agents_words_land_now)}, ${title.text}"
+        landing.setText(words.land)
+        landing.contentDescription = "${landing.text}, ${title.text}"
         carryOn.visibility = if (card.continues == true && !card.archived && !row.settled) VISIBLE else GONE
         carryOn.contentDescription = "${carryOn.text}, ${title.text}"
         booked.visibility = if (card.booked != null && !card.archived && !row.settled) VISIBLE else GONE
@@ -325,14 +332,14 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     // The standing's word and how the last turn failed, neither where the title and its age say everything; and the age,
     // a clock while a turn runs.
     private fun bindWords(card: BoardCard, row: BoardRow.Card) {
-        val chipped = CardWords.chip(context, card)?.takeIf { CardWords.chipShown(card, row.ask, row.settled) }
+        val chipped = CardWords.chip(context, card, words)?.takeIf { CardWords.chipShown(card, row.ask, row.settled) }
         chip.visibility = if (chipped == null) GONE else VISIBLE
         if (chipped != null) {
             chip.text = chipped.text
             ui.tone(chip, chipped.ink, chipped.wash)
             chip.setCompoundDrawablesRelative(if (chipped.family) small(R.drawable.ic_board_subagents, chipped.ink, 12) else null, null, null, null)
         }
-        val line = if (row.settled) null else CardWords.failure(context, card)
+        val line = if (row.settled) null else CardWords.failure(context, card, words)
         // What its last reply asks of the reader, answered in the chat a press opens.
         val asked = card.asked?.takeIf { line == null && !row.settled }?.replace("`", "")
         failed.visibility = if (line == null && asked == null) GONE else VISIBLE
@@ -389,7 +396,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         head.contentDescription = describe(card)
         for ((child, corner) in riderClocks) {
             corner.moveTo(clockOf(child, now))
-            (corner.parent as? View)?.contentDescription = "${titleOf(child)}, ${CardWords.status(context, child.status)}, ${corner.text}"
+            (corner.parent as? View)?.contentDescription = "${titleOf(child)}, ${CardWords.status(context, child, words)}, ${corner.text}"
         }
     }
 
@@ -399,7 +406,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     }
 
     private fun describe(card: BoardCard): String {
-        val chipped = CardWords.chip(context, card)?.text ?: if (card.working) context.getString(R.string.ui_status_working) else CardWords.status(context, card.status)
+        val chipped = CardWords.chip(context, card, words)?.text ?: if (card.working) context.getString(R.string.ui_status_working) else CardWords.status(context, card, words)
         val total = card.ring.segments.toInt()
         val checklist = if ((card.checklistTotal ?: 0u) > 0u) "${card.ring.filled}/$total" else null
         val approve = when (card.autoApprove) {
@@ -421,7 +428,8 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         ).joinToString(", ")
     }
 
-    private fun offersLand(card: BoardCard) = acts.canShip && !card.archived && card.status == "ready"
+    // Not on work kept separate, which asks nothing of the reader: its menu takes it.
+    private fun offersLand(card: BoardCard) = acts.canShip && !card.archived && card.status == "ready" && card.keptSeparate != true
 
     private fun bindReactions(card: BoardCard) {
         reactions.removeAllViews()
@@ -479,7 +487,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(8) }
         }
-        val chipped = CardWords.chip(context, child)
+        val chipped = CardWords.chip(context, child, words)
         val corner = ui.chip().apply {
             text = chipped?.text ?: clockOf(child, System.currentTimeMillis())
             ui.tone(this, chipped?.ink ?: if (child.working) R.color.accent else R.color.muted, chipped?.wash ?: android.R.color.transparent)
@@ -492,7 +500,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
             background = ui.ripple()
             isClickable = true
             isLongClickable = true
-            contentDescription = listOfNotNull(name.text, chipped?.text ?: CardWords.status(context, child.status), corner.text.takeIf { chipped == null }).joinToString(", ")
+            contentDescription = listOfNotNull(name.text, chipped?.text ?: CardWords.status(context, child, words), corner.text.takeIf { chipped == null }).joinToString(", ")
             for (piece in listOf(name, corner)) piece.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             setOnClickListener { acts.open(child) }
             setOnLongClickListener {
@@ -524,7 +532,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     }
 
     private fun titleOf(card: BoardCard): String =
-        card.title?.takeIf { it.isNotBlank() } ?: context.getString(R.string.agents_agent_status_untitled_agent)
+        card.title?.takeIf { it.isNotBlank() } ?: context.getString(words.untitledAgent)
 
     // A press that opens and shuts rows, as TalkBack says a disclosure: expanded or collapsed.
     private class Discloses(private val open: () -> Boolean) : AccessibilityDelegate() {

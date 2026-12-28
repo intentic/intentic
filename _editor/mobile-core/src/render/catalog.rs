@@ -211,6 +211,177 @@ pub const SHARED_SUBAGENT: Word = Word([
     &[&[T("Podagent")]],
 ]);
 
+/// `chat.toolWords.ask`
+pub const CHAT_TOOL_WORDS_ASK: Word = Word([
+    &[&[T("Asking you a question")]],
+    &[&[T("Stellt Ihnen eine Frage")]],
+    &[&[T("Te está haciendo una pregunta")]],
+    &[&[T("Vous pose une question")]],
+    &[&[T("Zadaje Ci pytanie")]],
+]);
+
+/// `chat.toolWords.browser`
+pub const CHAT_TOOL_WORDS_BROWSER: Word = Word([
+    &[&[T("Using the browser")]],
+    &[&[T("Nutzt den Browser")]],
+    &[&[T("Usando el navegador")]],
+    &[&[T("Utilise le navigateur")]],
+    &[&[T("Korzysta z przeglądarki")]],
+]);
+
+/// `chat.toolWords.checks`
+pub const CHAT_TOOL_WORDS_CHECKS: Word = Word([
+    &[&[T("Running checks")]],
+    &[&[T("Führt Prüfungen aus")]],
+    &[&[T("Ejecutando comprobaciones")]],
+    &[&[T("Exécute des vérifications")]],
+    &[&[T("Uruchamia sprawdzenia")]],
+]);
+
+/// `chat.toolWords.command`
+pub const CHAT_TOOL_WORDS_COMMAND: Word = Word([
+    &[&[T("Running a task")]],
+    &[&[T("Führt eine Aufgabe aus")]],
+    &[&[T("Ejecutando una tarea")]],
+    &[&[T("Exécute une tâche")]],
+    &[&[T("Wykonuje zadanie")]],
+]);
+
+/// `chat.toolWords.connected`
+pub const CHAT_TOOL_WORDS_CONNECTED: Word = Word([
+    &[&[T("Using a connected tool")]],
+    &[&[T("Nutzt ein verbundenes Werkzeug")]],
+    &[&[T("Usando una herramienta conectada")]],
+    &[&[T("Utilise un outil connecté")]],
+    &[&[T("Korzysta z podłączonego narzędzia")]],
+]);
+
+/// `chat.toolWords.edit`
+pub const CHAT_TOOL_WORDS_EDIT: Word = Word([
+    &[&[T("Editing a file")]],
+    &[&[T("Bearbeitet eine Datei")]],
+    &[&[T("Editando un archivo")]],
+    &[&[T("Modifie un fichier")]],
+    &[&[T("Edytuje plik")]],
+]);
+
+/// `chat.toolWords.editNamed`
+pub const CHAT_TOOL_WORDS_EDIT_NAMED: Word = Word([
+    &[&[T("Editing "), N("file")]],
+    &[&[T("Bearbeitet "), N("file")]],
+    &[&[T("Editando "), N("file")]],
+    &[&[T("Modifie "), N("file")]],
+    &[&[T("Edytuje "), N("file")]],
+]);
+
+/// `chat.toolWords.helper`
+pub const CHAT_TOOL_WORDS_HELPER: Word = Word([
+    &[&[T("Working with a helper")]],
+    &[&[T("Arbeitet mit einem Helfer")]],
+    &[&[T("Trabajando con un ayudante")]],
+    &[&[T("Travaille avec un assistant")]],
+    &[&[T("Pracuje z pomocnikiem")]],
+]);
+
+/// `chat.toolWords.helperName`
+pub const CHAT_TOOL_WORDS_HELPER_NAME: Word = Word([
+    &[&[T("Helper")]],
+    &[&[T("Helfer")]],
+    &[&[T("Ayudante")]],
+    &[&[T("Assistant")]],
+    &[&[T("Pomocnik")]],
+]);
+
+/// `chat.toolWords.install`
+pub const CHAT_TOOL_WORDS_INSTALL: Word = Word([
+    &[&[T("Installing something")]],
+    &[&[T("Installiert etwas")]],
+    &[&[T("Instalando algo")]],
+    &[&[T("Installe un élément")]],
+    &[&[T("Instaluje coś")]],
+]);
+
+/// `chat.toolWords.lookThrough`
+pub const CHAT_TOOL_WORDS_LOOK_THROUGH: Word = Word([
+    &[&[T("Looking through the project")]],
+    &[&[T("Sieht sich das Projekt an")]],
+    &[&[T("Revisando el proyecto")]],
+    &[&[T("Parcourt le projet")]],
+    &[&[T("Przegląda projekt")]],
+]);
+
+/// `chat.toolWords.other`
+pub const CHAT_TOOL_WORDS_OTHER: Word = Word([
+    &[&[T("Working on it")]],
+    &[&[T("Arbeitet daran")]],
+    &[&[T("Trabajando en ello")]],
+    &[&[T("Travaille dessus")]],
+    &[&[T("Pracuje nad tym")]],
+]);
+
+/// `chat.toolWords.page`
+pub const CHAT_TOOL_WORDS_PAGE: Word = Word([
+    &[&[T("Showing you a page")]],
+    &[&[T("Zeigt Ihnen eine Seite")]],
+    &[&[T("Mostrándote una página")]],
+    &[&[T("Vous montre une page")]],
+    &[&[T("Pokazuje Ci stronę")]],
+]);
+
+/// `chat.toolWords.plan`
+pub const CHAT_TOOL_WORDS_PLAN: Word = Word([
+    &[&[T("Updating its to-do list")]],
+    &[&[T("Aktualisiert seine To-do-Liste")]],
+    &[&[T("Actualizando su lista de tareas")]],
+    &[&[T("Met à jour sa liste de tâches")]],
+    &[&[T("Aktualizuje swoją listę zadań")]],
+]);
+
+/// `chat.toolWords.read`
+pub const CHAT_TOOL_WORDS_READ: Word = Word([
+    &[&[T("Reading a file")]],
+    &[&[T("Liest eine Datei")]],
+    &[&[T("Leyendo un archivo")]],
+    &[&[T("Lit un fichier")]],
+    &[&[T("Czyta plik")]],
+]);
+
+/// `chat.toolWords.readNamed`
+pub const CHAT_TOOL_WORDS_READ_NAMED: Word = Word([
+    &[&[T("Reading "), N("file")]],
+    &[&[T("Liest "), N("file")]],
+    &[&[T("Leyendo "), N("file")]],
+    &[&[T("Lit "), N("file")]],
+    &[&[T("Czyta "), N("file")]],
+]);
+
+/// `chat.toolWords.search`
+pub const CHAT_TOOL_WORDS_SEARCH: Word = Word([
+    &[&[T("Searching the project")]],
+    &[&[T("Durchsucht das Projekt")]],
+    &[&[T("Buscando en el proyecto")]],
+    &[&[T("Recherche dans le projet")]],
+    &[&[T("Przeszukuje projekt")]],
+]);
+
+/// `chat.toolWords.webPage`
+pub const CHAT_TOOL_WORDS_WEB_PAGE: Word = Word([
+    &[&[T("Reading a web page")]],
+    &[&[T("Liest eine Webseite")]],
+    &[&[T("Leyendo una página web")]],
+    &[&[T("Lit une page web")]],
+    &[&[T("Czyta stronę internetową")]],
+]);
+
+/// `chat.toolWords.webSearch`
+pub const CHAT_TOOL_WORDS_WEB_SEARCH: Word = Word([
+    &[&[T("Searching the web")]],
+    &[&[T("Sucht im Web")]],
+    &[&[T("Buscando en la web")]],
+    &[&[T("Recherche sur le web")]],
+    &[&[T("Szuka w sieci")]],
+]);
+
 /// `chat.chatTodoList.advance`
 pub const CHAT_CHAT_TODO_LIST_ADVANCE: Word = Word([
     &[&[N("before"), T("→"), N("done"), T(" of "), N("total")]],
@@ -859,6 +1030,87 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_REBASE_BLOCKED: Word = Word([
     &[&[T("Nie udało się przenieść gałęzi w "), N("repos"), T("; scalenie może wymagać rozwiązania konfliktów.")]],
 ]);
 
+/// `chat.sandboxNotice.maker.landed`
+pub const CHAT_SANDBOX_NOTICE_MAKER_LANDED: Word = Word([
+    &[&[T("Accepted into your files.")]],
+    &[&[T("In Ihre Dateien übernommen.")]],
+    &[&[T("Aceptado en tus archivos.")]],
+    &[&[T("Accepté dans vos fichiers.")]],
+    &[&[T("Przyjęto do Twoich plików.")]],
+]);
+
+/// `chat.sandboxNotice.maker.homeLanded`
+pub const CHAT_SANDBOX_NOTICE_MAKER_HOME_LANDED: Word = Word([
+    &[&[T("Accepted into your files and saved as a version.")]],
+    &[&[T("In Ihre Dateien übernommen und als Version gespeichert.")]],
+    &[&[T("Aceptado en tus archivos y guardado como versión.")]],
+    &[&[T("Accepté dans vos fichiers et enregistré comme version.")]],
+    &[&[T("Przyjęto do Twoich plików i zapisano jako wersję.")]],
+]);
+
+/// `chat.sandboxNotice.maker.landHeld`
+pub const CHAT_SANDBOX_NOTICE_MAKER_LAND_HELD: Word = Word([
+    &[&[T("Finished: its changes are in its draft, not in your files.")]],
+    &[&[T("Fertig: die Änderungen liegen im Entwurf, nicht in Ihren Dateien.")]],
+    &[&[T("Terminado: sus cambios están en su borrador, no en tus archivos.")]],
+    &[&[T("Terminé : ses changements sont dans son brouillon, pas dans vos fichiers.")]],
+    &[&[T("Gotowe: zmiany są w szkicu, nie w Twoich plikach.")]],
+]);
+
+/// `chat.sandboxNotice.maker.landConflict`
+pub const CHAT_SANDBOX_NOTICE_MAKER_LAND_CONFLICT: Word = Word([
+    &[&[N("count"), T(" file couldn't be accepted in "), N("repos"), T(": see the assistant's changes.")], &[N("count"), T(" files couldn't be accepted in "), N("repos"), T(": see the assistant's changes.")]],
+    &[&[N("count"), T(" Datei konnte in "), N("repos"), T(" nicht übernommen werden: siehe Änderungen des Assistenten.")], &[N("count"), T(" Dateien konnten in "), N("repos"), T(" nicht übernommen werden: siehe Änderungen des Assistenten.")]],
+    &[&[N("count"), T(" archivo no se pudo aceptar en "), N("repos"), T(": mira los cambios del asistente.")], &[N("count"), T(" archivos no se pudieron aceptar en "), N("repos"), T(": mira los cambios del asistente.")]],
+    &[&[N("count"), T(" fichier n'a pas pu être accepté dans "), N("repos"), T(" : voyez les modifications de l'assistant.")], &[N("count"), T(" fichiers n'ont pas pu être acceptés dans "), N("repos"), T(" : voyez les modifications de l'assistant.")]],
+    &[&[T("Nie udało się przyjąć "), N("count"), T(" pliku w "), N("repos"), T(": zobacz zmiany asystenta.")], &[T("Nie udało się przyjąć "), N("count"), T(" plików w "), N("repos"), T(": zobacz zmiany asystenta.")], &[T("Nie udało się przyjąć "), N("count"), T(" plików w "), N("repos"), T(": zobacz zmiany asystenta.")]],
+]);
+
+/// `chat.sandboxNotice.maker.intoParent`
+pub const CHAT_SANDBOX_NOTICE_MAKER_INTO_PARENT: Word = Word([
+    &[&[T("Changes went into the parent assistant's draft; they arrive with it.")]],
+    &[&[T("Änderungen gingen in den Entwurf des übergeordneten Assistenten; sie kommen mit ihm.")]],
+    &[&[T("Los cambios fueron al borrador del asistente principal; llegan con él.")]],
+    &[&[T("Modifications envoyées dans le brouillon de l'assistant parent ; elles arrivent avec lui.")]],
+    &[&[T("Zmiany trafiły do szkicu asystenta nadrzędnego; dotrą razem z nim.")]],
+]);
+
+/// `chat.sandboxNotice.maker.intoParentClash`
+pub const CHAT_SANDBOX_NOTICE_MAKER_INTO_PARENT_CLASH: Word = Word([
+    &[&[N("count"), T(" file clashes with the parent assistant's edits; it was told.")], &[N("count"), T(" files clash with the parent assistant's edits; it was told.")]],
+    &[&[N("count"), T(" Datei kollidiert mit Änderungen des übergeordneten Assistenten; er weiß es.")], &[N("count"), T(" Dateien kollidieren mit Änderungen des übergeordneten Assistenten; er weiß es.")]],
+    &[&[N("count"), T(" archivo choca con las ediciones del asistente principal; se le avisó.")], &[N("count"), T(" archivos chocan con las ediciones del asistente principal; se le avisó.")]],
+    &[&[N("count"), T(" fichier entre en conflit avec l'assistant parent ; il a été informé.")], &[N("count"), T(" fichiers entrent en conflit avec l'assistant parent ; il a été informé.")]],
+    &[&[N("count"), T(" plik koliduje ze zmianami asystenta nadrzędnego; on o tym wie.")], &[N("count"), T(" pliki kolidują ze zmianami asystenta nadrzędnego; on o tym wie.")], &[N("count"), T(" plików koliduje ze zmianami asystenta nadrzędnego; on o tym wie.")]],
+]);
+
+/// `chat.sandboxNotice.maker.rebased`
+pub const CHAT_SANDBOX_NOTICE_MAKER_REBASED: Word = Word([
+    &[&[T("The draft caught up with your latest "), N("count"), T(" change while it waited.")], &[T("The draft caught up with your latest "), N("count"), T(" changes while it waited.")]],
+    &[&[T("Der Entwurf holte Ihre neueste "), N("count"), T(" Änderung ein, während er wartete.")], &[T("Der Entwurf holte Ihre neuesten "), N("count"), T(" Änderungen ein, während er wartete.")]],
+    &[&[T("El borrador se puso al día con tu último cambio mientras esperaba.")], &[T("El borrador se puso al día con tus últimos "), N("count"), T(" cambios mientras esperaba.")]],
+    &[&[T("Le brouillon a rattrapé votre dernière modification ("), N("count"), T(") pendant qu'il attendait.")], &[T("Le brouillon a rattrapé vos "), N("count"), T(" dernières modifications pendant qu'il attendait.")]],
+    &[&[T("Szkic dogonił Twoją ostatnią "), N("count"), T(" zmianę, gdy czekał.")], &[T("Szkic dogonił Twoje ostatnie "), N("count"), T(" zmiany, gdy czekał.")], &[T("Szkic dogonił Twoje ostatnie "), N("count"), T(" zmian, gdy czekał.")]],
+]);
+
+/// `chat.sandboxNotice.maker.rebasedBetweenTools`
+pub const CHAT_SANDBOX_NOTICE_MAKER_REBASED_BETWEEN_TOOLS: Word = Word([
+    &[&[T("The draft caught up with "), N("count"), T(" newer change mid-turn; its files untouched.")], &[T("The draft caught up with "), N("count"), T(" newer changes mid-turn; its files untouched.")]],
+    &[&[T("Der Entwurf holte mitten im Zug "), N("count"), T(" neuere Änderung ein; seine Dateien unberührt.")], &[T("Der Entwurf holte mitten im Zug "), N("count"), T(" neuere Änderungen ein; seine Dateien unberührt.")]],
+    &[&[T("El borrador se puso al día con "), N("count"), T(" cambio nuevo a mitad del turno; sus archivos intactos.")], &[T("El borrador se puso al día con "), N("count"), T(" cambios nuevos a mitad del turno; sus archivos intactos.")]],
+    &[&[T("Le brouillon a rattrapé "), N("count"), T(" modification récente en plein tour ; ses fichiers intacts.")], &[T("Le brouillon a rattrapé "), N("count"), T(" modifications récentes en plein tour ; ses fichiers intacts.")]],
+    &[&[T("Szkic dogonił "), N("count"), T(" nowszą zmianę w trakcie tury; jego pliki nietknięte.")], &[T("Szkic dogonił "), N("count"), T(" nowsze zmiany w trakcie tury; jego pliki nietknięte.")], &[T("Szkic dogonił "), N("count"), T(" nowszych zmian w trakcie tury; jego pliki nietknięte.")]],
+]);
+
+/// `chat.sandboxNotice.maker.rebaseBlocked`
+pub const CHAT_SANDBOX_NOTICE_MAKER_REBASE_BLOCKED: Word = Word([
+    &[&[T("Couldn't update the draft in "), N("repos"), T("; accepting it may need a fix.")]],
+    &[&[T("Entwurf in "), N("repos"), T(" nicht aktualisierbar; die Übernahme braucht evtl. eine Korrektur.")]],
+    &[&[T("No se pudo actualizar el borrador en "), N("repos"), T("; aceptarlo puede requerir un arreglo.")]],
+    &[&[T("Impossible de mettre à jour le brouillon dans "), N("repos"), T(" ; l'accepter pourra demander une correction.")]],
+    &[&[T("Nie udało się uzupełnić szkicu w "), N("repos"), T("; przyjęcie może wymagać poprawki.")]],
+]);
+
 /// `chat.sandboxNotice.resumed.auth`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_AUTH: Word = Word([
     &[&[T("Sign-in renewed; picked up where it left off.")]],
@@ -1183,6 +1435,42 @@ pub const CHAT_SANDBOX_NOTICE_FRESH_START_RECENT: Word = Word([
     &[&[T(", od najnowszych wiadomości.")]],
 ]);
 
+/// `chat.sandboxNotice.freshStart.plain.budget`
+pub const CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_BUDGET: Word = Word([
+    &[&[T("Memory full, so it started fresh")]],
+    &[&[T("Gedächtnis voll, also neu angefangen")]],
+    &[&[T("Memoria llena, así que empezó de nuevo")]],
+    &[&[T("Mémoire pleine, il est donc reparti de zéro")]],
+    &[&[T("Pamięć pełna, więc zaczął od nowa")]],
+]);
+
+/// `chat.sandboxNotice.freshStart.plain.cold`
+pub const CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_COLD: Word = Word([
+    &[&[T("Quiet for a while, so it started fresh")]],
+    &[&[T("Eine Weile still, also neu angefangen")]],
+    &[&[T("Tranquilo un rato, así que empezó de nuevo")]],
+    &[&[T("Calme depuis un moment, il est donc reparti de zéro")]],
+    &[&[T("Chwilę milczał, więc zaczął od nowa")]],
+]);
+
+/// `chat.sandboxNotice.freshStart.plain.summary`
+pub const CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_SUMMARY: Word = Word([
+    &[&[T(", from a summary.")]],
+    &[&[T(", ab einer Zusammenfassung.")]],
+    &[&[T(", desde un resumen.")]],
+    &[&[T(", à partir d'un résumé.")]],
+    &[&[T(", od streszczenia.")]],
+]);
+
+/// `chat.sandboxNotice.freshStart.plain.recent`
+pub const CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_RECENT: Word = Word([
+    &[&[T(", from its latest messages.")]],
+    &[&[T(", ab den neuesten Nachrichten.")]],
+    &[&[T(", desde sus últimos mensajes.")]],
+    &[&[T(", à partir de ses derniers messages.")]],
+    &[&[T(", od najnowszych wiadomości.")]],
+]);
+
 /// `chat.sandboxNotice.accountMoved.refused`
 pub const CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_REFUSED: Word = Word([
     &[&[T("Ran on "), N("to"), T(": "), N("from"), T("'s plan or organization doesn't allow it.")]],
@@ -1390,6 +1678,60 @@ pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_INTO_PARENT_CLASH: Word = Word([
     &[&[T("Kolizja z agentem nadrzędnym")]],
 ]);
 
+/// `chat.noticeReceipt.land.maker.landed`
+pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_LANDED: Word = Word([
+    &[&[T("Accepted")]],
+    &[&[T("Übernommen")]],
+    &[&[T("Aceptado")]],
+    &[&[T("Accepté")]],
+    &[&[T("Przyjęto")]],
+]);
+
+/// `chat.noticeReceipt.land.maker.homeLanded`
+pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_HOME_LANDED: Word = Word([
+    &[&[T("Accepted and saved")]],
+    &[&[T("Übernommen und gespeichert")]],
+    &[&[T("Aceptado y guardado")]],
+    &[&[T("Accepté et enregistré")]],
+    &[&[T("Przyjęto i zapisano")]],
+]);
+
+/// `chat.noticeReceipt.land.maker.landHeld`
+pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_LAND_HELD: Word = Word([
+    &[&[T("Kept in its draft")]],
+    &[&[T("Bleibt im Entwurf")]],
+    &[&[T("Se queda en su borrador")]],
+    &[&[T("Reste dans son brouillon")]],
+    &[&[T("Zostaje w szkicu")]],
+]);
+
+/// `chat.noticeReceipt.land.maker.landConflict`
+pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_LAND_CONFLICT: Word = Word([
+    &[&[N("count"), T(" file wasn't accepted")], &[N("count"), T(" files weren't accepted")]],
+    &[&[N("count"), T(" Datei nicht übernommen")], &[N("count"), T(" Dateien nicht übernommen")]],
+    &[&[N("count"), T(" archivo no se aceptó")], &[N("count"), T(" archivos no se aceptaron")]],
+    &[&[N("count"), T(" fichier non accepté")], &[N("count"), T(" fichiers non acceptés")]],
+    &[&[T("Nie przyjęto "), N("count"), T(" pliku")], &[T("Nie przyjęto "), N("count"), T(" plików")], &[T("Nie przyjęto "), N("count"), T(" plików")]],
+]);
+
+/// `chat.noticeReceipt.land.maker.intoParent`
+pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_INTO_PARENT: Word = Word([
+    &[&[T("In the parent's draft")]],
+    &[&[T("Im Entwurf des übergeordneten Assistenten")]],
+    &[&[T("En el borrador del asistente padre")]],
+    &[&[T("Dans le brouillon de l'assistant parent")]],
+    &[&[T("W szkicu asystenta nadrzędnego")]],
+]);
+
+/// `chat.noticeReceipt.land.maker.intoParentClash`
+pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_INTO_PARENT_CLASH: Word = Word([
+    &[&[T("Clashes with the parent")]],
+    &[&[T("Kollidiert mit dem übergeordneten Assistenten")]],
+    &[&[T("Choca con el asistente padre")]],
+    &[&[T("En conflit avec l'assistant parent")]],
+    &[&[T("Kolizja z asystentem nadrzędnym")]],
+]);
+
 /// `chat.noticeArrival.reported`
 pub const CHAT_NOTICE_ARRIVAL_REPORTED: Word = Word([
     &[&[N("count"), T(" subagent reported")], &[N("count"), T(" subagents reported")]],
@@ -1514,6 +1856,24 @@ pub const CHAT_NOTICE_ARRIVAL_KIND_WATCH: Word = Word([
     &[&[T("Vigilancia")]],
     &[&[T("Surveillance")]],
     &[&[T("Obserwacja")]],
+]);
+
+/// `chat.noticeArrival.kind.plain.report`
+pub const CHAT_NOTICE_ARRIVAL_KIND_PLAIN_REPORT: Word = Word([
+    &[&[T("Helper's report")]],
+    &[&[T("Bericht des Helfers")]],
+    &[&[T("Informe del ayudante")]],
+    &[&[T("Rapport d'assistant")]],
+    &[&[T("Raport pomocnika")]],
+]);
+
+/// `chat.noticeArrival.kind.plain.reports`
+pub const CHAT_NOTICE_ARRIVAL_KIND_PLAIN_REPORTS: Word = Word([
+    &[&[T("Helpers' reports")]],
+    &[&[T("Berichte der Helfer")]],
+    &[&[T("Informes de ayudantes")]],
+    &[&[T("Rapports d'assistants")]],
+    &[&[T("Raporty pomocników")]],
 ]);
 
 /// `chat.noticeArrival.verification.verified`

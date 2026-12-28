@@ -13,6 +13,9 @@ pub struct Settings {
     pub clock_offset: i32 = 0
     /// The language the core's own words are in.
     pub locale: mobile.words.Locale = .En
+    /// The open sandbox runs hands-off: what an agent did and where its work went are said in the web's plain words rather than
+    /// git's and the tools' own (`useAudience`'s maker).
+    pub plain: bool = false
 }
 
 /// What a press in one row turned from how it starts.

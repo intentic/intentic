@@ -413,8 +413,7 @@ pub enum Request {
     // Redesign area 7 (notifications): what a notification reads and says in a sandbox with nothing open, from a core
     // a notification started too.
     /// `agent`'s card in `sandbox`, read fresh from its daemon (`GET /agents/{id}`), for a notification to offer what
-    /// the card would (Land on work ready to land): answered with [`Outcome::Cards`], holding that one card, or none
-    /// when the daemon lists no such live agent.
+    /// the card would (Land on work ready to land): answered with [`Outcome::Card`].
     NotifyCard {
         sandbox: String,
         agent: String,
@@ -986,7 +985,7 @@ pub enum Outcome {
     },
     // Area 4 (conversation chrome).
     SessionFacts {
-        facts: Option<SessionFacts>,
+        facts: Option<Box<SessionFacts>>,
     },
     #[serde(rename_all = "camelCase")]
     SessionDefaults {
@@ -994,8 +993,6 @@ pub enum Outcome {
         lands_by_default: Option<bool>,
         /// Reads false when the sandbox would not say (a reader below maintainer).
         proceeds_by_default: bool,
-        /// The sandbox runs hands-off, whose words for landing are the web's plain ones.
-        hands_off: bool,
     },
     Asks {
         asks: Vec<AskCard>,
@@ -1060,6 +1057,13 @@ pub enum Outcome {
     /// Cards outside the board's own roster (the archive), drawn as the board draws its own.
     Cards {
         cards: Vec<BoardCard>,
+    },
+    /// One conversation's card, for a notification about it; absent when its daemon has no such agent or it is archived.
+    #[serde(rename_all = "camelCase")]
+    Card {
+        card: Option<Box<BoardCard>>,
+        /// That sandbox runs hands-off, open here or not: which words the notification says its work in.
+        hands_off: bool,
     },
     // Redesign area 3 (shell).
     /// How many deleted sandboxes can still come back.
@@ -1273,6 +1277,9 @@ pub struct BoardCard {
     /// What is booked in it for later, which carries it on by itself: the card says when, and offers to send it now
     /// ([`Request::SendBooked`]) in place of Continue. Absent while a turn runs.
     pub booked: Option<Booked>,
+    /// Its finished work stays in its own copy because a person said so, in a hands-off sandbox: the card says that, and its
+    /// menu alone offers to take the work. Absent otherwise.
+    pub kept_separate: Option<bool>,
 }
 
 /// What was picked for a conversation's next turn. What it leaves out stays the conversation's own on the provider it
@@ -1340,6 +1347,10 @@ pub struct BarCounts {
     /// that keeps no such setting, and below a maintainer, who may not change it (the web's `settings.set`).
     #[serde(default)]
     pub when_away: Option<WhenAway>,
+    /// The open sandbox runs hands-off, whose words are the web's plain ones for everyone on it (`vocabulary.ts`'s maker
+    /// column); git's own until it has said so.
+    #[serde(default)]
+    pub hands_off: bool,
 }
 
 /// What a sandbox's agents do while the owner is away (redesign area 3b; `WhenAwaySchema`), as the web's board reads it
@@ -1674,6 +1685,8 @@ pub struct SessionFacts {
     pub reactions: Vec<CardReaction>,
     /// Its own answer to landing by itself; absent follows the sandbox (`SessionDefaults`).
     pub auto_land: Option<bool>,
+    /// Its finished work stays in its own copy because a person said so, in a hands-off sandbox: said as it is, asking for nothing.
+    pub kept_separate: bool,
     /// Its own answer to going ahead without asking; absent follows the sandbox.
     pub proceed: Option<bool>,
     pub auto_approve: Option<AutoApproveMark>,

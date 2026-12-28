@@ -42,7 +42,7 @@ impl Client {
         let done = match request {
             Request::SessionFacts { agent } => {
                 return Outcome::SessionFacts {
-                    facts: self.session_facts(&agent).await,
+                    facts: self.session_facts(&agent).await.map(Box::new),
                 };
             }
             Request::SessionDefaults => return self.session_defaults().await,
@@ -134,7 +134,7 @@ impl Client {
             }
         };
         let reader = self.reader(&sandbox).await;
-        let mut facts = facts(&summary, &all, reader.as_deref());
+        let mut facts = facts(&summary, &all, reader.as_deref(), self.is_plain(&sandbox));
         facts.secrets = self.takes_secrets(&sandbox);
         facts.tell_when_done = facts
             .tell_when_done
@@ -219,7 +219,6 @@ impl Client {
         Outcome::SessionDefaults {
             lands_by_default: settings.as_ref().map(SettingsRules::lands_by_default),
             proceeds_by_default: guardrails.is_ok_and(|rules| rules.proceeds_by_default()),
-            hands_off: settings.is_some_and(|settings| settings.hands_off()),
         }
     }
 
@@ -447,11 +446,12 @@ fn actions_at(held: &Conversation, index: usize) -> Option<MessageActions> {
 }
 
 /// The session as the app draws it, for `reader` (the web's `notifyLevelOf`, `tookPart`, `wayOutOf`). `all` names the
-/// agent something booked waits on.
+/// agent something booked waits on; `plain` says its sandbox runs hands-off.
 pub(crate) fn facts(
     summary: &AgentSummary,
     all: &[AgentSummary],
     reader: Option<&str>,
+    plain: bool,
 ) -> SessionFacts {
     let waits = goes_booked(summary);
     let took_part = reader.is_some_and(|reader| {
@@ -521,6 +521,7 @@ pub(crate) fn facts(
         archived: summary.archived_at.is_some(),
         reactions,
         auto_land: summary.auto_land,
+        kept_separate: super::board::kept_separate(summary, plain),
         proceed: summary.proceed_without_asking,
         auto_approve: summary.auto_approve.as_ref().and_then(|mark| match mark {
             agents::AutoApprove::Own => Some(AutoApproveMark::Own),
@@ -813,14 +814,14 @@ mod tests {
     fn offers_to_say_when_it_is_done_while_an_ending_is_to_come_or_was_asked_for() {
         let ada = Some("ada@example.com");
         let going = summary(serde_json::json!({"status": "running"}));
-        assert_eq!(facts(&going, &[], ada).tell_when_done, Some(false));
-        assert_eq!(facts(&going, &[], None).tell_when_done, None);
+        assert_eq!(facts(&going, &[], ada, false).tell_when_done, Some(false));
+        assert_eq!(facts(&going, &[], None, false).tell_when_done, None);
         let rests = summary(serde_json::json!({}));
-        assert_eq!(facts(&rests, &[], ada).tell_when_done, None);
+        assert_eq!(facts(&rests, &[], ada, false).tell_when_done, None);
         let asked = summary(serde_json::json!({"tellWhenDone": ["Ada@example.com"]}));
-        assert_eq!(facts(&asked, &[], ada).tell_when_done, Some(true));
+        assert_eq!(facts(&asked, &[], ada, false).tell_when_done, Some(true));
         assert_eq!(
-            facts(&asked, &[], Some("bo@example.com")).tell_when_done,
+            facts(&asked, &[], Some("bo@example.com"), false).tell_when_done,
             None
         );
     }
@@ -829,30 +830,30 @@ mod tests {
     fn hears_everything_of_a_conversation_it_took_part_in_unless_it_said_otherwise() {
         let started = summary(serde_json::json!({"startedBy": "Ada@example.com"}));
         assert_eq!(
-            facts(&started, &[], Some("ada@example.com")).notify,
+            facts(&started, &[], Some("ada@example.com"), false).notify,
             Some(NotifyLevel::All)
         );
         assert_eq!(
-            facts(&started, &[], Some("bo@example.com")).notify,
+            facts(&started, &[], Some("bo@example.com"), false).notify,
             Some(NotifyLevel::Nothing)
         );
         let quiet = summary(serde_json::json!({
             "startedBy": "ada@example.com",
             "notify": [{"email": "ada@example.com", "level": "asks", "at": 2}],
         }));
-        let read = facts(&quiet, &[], Some("ada@example.com"));
+        let read = facts(&quiet, &[], Some("ada@example.com"), false);
         assert_eq!(read.notify, Some(NotifyLevel::Asks));
         assert_eq!(read.notify_default, NotifyLevel::All);
-        assert_eq!(facts(&quiet, &[], None).notify, None);
+        assert_eq!(facts(&quiet, &[], None, false).notify, None);
     }
 
     #[test]
     fn offers_a_way_out_only_of_a_wall_the_turn_keeps_hitting() {
         let once = summary(serde_json::json!({"status": "error", "failure": "boom"}));
-        assert_eq!(facts(&once, &[], None).way_out, None);
+        assert_eq!(facts(&once, &[], None, false).way_out, None);
         let twice = summary(serde_json::json!({"status": "error", "failureRepeats": 3}));
         assert_eq!(
-            facts(&twice, &[], None).way_out,
+            facts(&twice, &[], None, false).way_out,
             Some(WayOut {
                 workspace: false,
                 repeats: 3
@@ -860,7 +861,7 @@ mod tests {
         );
         let broken =
             summary(serde_json::json!({"status": "error", "failureCode": "workspace-broken"}));
-        assert!(facts(&broken, &[], None).way_out.unwrap().workspace);
+        assert!(facts(&broken, &[], None, false).way_out.unwrap().workspace);
     }
 
     /// 2026-12-27, summer-38wr: its card and its strip said a stopped turn and Continue, where the web said it goes by
@@ -876,7 +877,7 @@ mod tests {
                 {"id": "later", "text": "And the tests", "voice": "person", "queuedAt": 2, "revision": 1, "until": 1798600000000_i64},
             ]},
         }));
-        let read = facts(&spent, &[], None);
+        let read = facts(&spent, &[], None, false);
         assert_eq!(
             read.booked,
             Some(Booked {
@@ -889,10 +890,10 @@ mod tests {
         assert_eq!(booked_ids(&spent), Some(vec!["go".to_owned()]));
         // While a turn runs, and once it is filed away, nothing waits to be sent sooner.
         spent.status = AgentStatus::Running;
-        assert_eq!(facts(&spent, &[], None).booked, None);
+        assert_eq!(facts(&spent, &[], None, false).booked, None);
         spent.status = AgentStatus::Error;
         spent.archived_at = Some(crate::wire::Millis(9));
-        assert_eq!(facts(&spent, &[], None).booked, None);
+        assert_eq!(facts(&spent, &[], None, false).booked, None);
     }
 
     #[test]
@@ -936,7 +937,7 @@ mod tests {
             "autoApprove": "own",
             "jobs": [{"id": "j1", "label": "vite", "session": "s", "startedAt": 5}, {"id": "j2", "label": "done", "session": "s", "startedAt": 5, "endedAt": 6}],
         }));
-        let read = facts(&held, &[], Some("bo@example.com"));
+        let read = facts(&held, &[], Some("bo@example.com"), false);
         assert_eq!(
             read.press,
             Some(SessionPress {
@@ -951,7 +952,7 @@ mod tests {
         assert_eq!(read.auto_approve, Some(AutoApproveMark::Own));
         assert_eq!(read.jobs.len(), 1);
         let none = summary(serde_json::json!({"press": {"kind": "none"}}));
-        assert_eq!(facts(&none, &[], None).press, None);
+        assert_eq!(facts(&none, &[], None, false).press, None);
     }
 
     #[test]

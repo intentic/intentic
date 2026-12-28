@@ -463,7 +463,7 @@ impl Client {
         let list: AgentsList = self.read(&sandbox, ARCHIVED.path).await?;
         let me: Option<String> = self.stored(|store| store.get(super::EMAIL));
         Ok(Outcome::Cards {
-            cards: super::board::archived(&list.agents, me.as_deref()),
+            cards: super::board::archived(&list.agents, me.as_deref(), self.is_plain(&sandbox)),
         })
     }
 }

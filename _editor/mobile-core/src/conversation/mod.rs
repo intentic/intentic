@@ -10,6 +10,9 @@ mod notices;
 pub mod row;
 mod steps;
 mod stretch;
+mod tool_words;
+
+pub(crate) use tool_words::plain_words;
 
 use crate::render::{Rendered, settled::Settled};
 use crate::wire::attach::{AgentTranscript, TranscriptPatch};

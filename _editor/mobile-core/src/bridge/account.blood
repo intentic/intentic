@@ -129,6 +129,9 @@ pub struct BarCounts {
     /// What the open sandbox's agents do while the owner is away, for the board's moon; absent until read, from a sandbox
     /// that keeps no such setting, and below a maintainer, who may not change it (the web's `settings.set`).
     pub when_away: Option<WhenAway> = .None
+    /// The open sandbox runs hands-off, whose words are the web's plain ones for everyone on it (`vocabulary.ts`'s maker
+    /// column); git's own until it has said so.
+    @jsonx.Json(default: true) pub hands_off: bool
 }
 
 /// What a sandbox's agents do while the owner is away (redesign area 3b; `WhenAwaySchema`), as the web's board reads it

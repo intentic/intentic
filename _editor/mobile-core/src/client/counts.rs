@@ -9,8 +9,8 @@
 //! moved (a workspace path, a ref, a runtime domain). Reads asked for within half a second go as one round. What was
 //! read is kept per sandbox, so a cold start says the last counts with the board.
 
-use super::daemon::Reads;
-use super::{Client, State};
+use super::daemon::{Reads, Way};
+use super::{Client, State, conversations};
 use crate::bridge::{
     BarCounts, BoardCard, BoardLane, Event, NeedsKind, NeedsRow, Outcome, WhenAway,
 };
@@ -18,9 +18,9 @@ use crate::net::HttpError;
 use crate::session::SessionError;
 use crate::wire::agents::{AGENTS, AgentsList};
 use crate::wire::counts::{
-    CiDiskKind, DeviceRuns, HOSTS, Hosts, NEEDS_YOU, NeedsYou, NeedsYouRow, NeedsYouWhat, PANELS,
-    Panels, RUN_TARGETS, RUNS_ACTIVE, Removing, RunTargets, S2sTasks, S2sThreads, SETTINGS,
-    SETTINGS_PATCH, SettingsRead, TASKS, THREADS, runs_query,
+    AUDIENCE, AudienceRead, CiDiskKind, DeviceRuns, HOSTS, Hosts, NEEDS_YOU, NeedsYou, NeedsYouRow,
+    NeedsYouWhat, PANELS, Panels, RUN_TARGETS, RUNS_ACTIVE, Removing, RunTargets, S2sTasks,
+    S2sThreads, SETTINGS, SETTINGS_PATCH, SettingsRead, TASKS, THREADS, runs_query,
 };
 use crate::wire::events::Hello;
 use crate::wire::git::{CHANGES as GIT_CHANGES, GitChanges};
@@ -42,7 +42,9 @@ pub(super) mod reads {
     pub const SETTINGS: u32 = 1 << 5;
     pub const HOSTS: u32 = 1 << 6;
     pub const HELD: u32 = 1 << 7;
-    pub const ALL: u32 = (1 << 8) - 1;
+    /// How the sandbox runs, which picks the words for everyone on it.
+    pub const AUDIENCE: u32 = 1 << 8;
+    pub const ALL: u32 = (1 << 9) - 1;
 }
 
 /// How long a round waits for the frames after the one that asked for it, so a burst of them is one read.
@@ -74,6 +76,16 @@ struct Kept {
     live: Option<u32>,
     #[serde(default)]
     when_away: Option<WhenAway>,
+    /// The sandbox runs hands-off; absent until it said how it runs.
+    #[serde(default)]
+    hands_off: Option<bool>,
+}
+
+impl Kept {
+    /// The sandbox speaks the web's plain words.
+    fn plain(&self) -> bool {
+        self.hands_off == Some(true)
+    }
 }
 
 /// The open sandbox's counts and the reads that keep them.
@@ -143,6 +155,7 @@ impl Tally {
                 .when_away
                 .clone()
                 .filter(|_| self.at_least(MemberTier::Maintainer)),
+            hands_off: kept.plain(),
         }
     }
 }
@@ -245,16 +258,16 @@ fn for_older_daemon() -> NeedsYou {
 }
 
 /// The reads a `workspaceChanged` frame's `paths` make stale: the workspace's changes for a file of its own (the
-/// sandbox's unversioned state under `.intentic/` aside), and the settings for theirs. No paths means anything may have
-/// moved.
+/// sandbox's unversioned state under `.intentic/` aside), and the settings and how the sandbox runs for theirs. No paths
+/// means anything may have moved.
 pub(super) fn for_paths(paths: &[String]) -> u32 {
     if paths.is_empty() {
-        return reads::CHANGES | reads::SETTINGS;
+        return reads::CHANGES | reads::SETTINGS | reads::AUDIENCE;
     }
     paths.iter().fold(0, |stale, path| {
         stale
             | match path.strip_prefix(".intentic/") {
-                Some("config/settings.json") => reads::CHANGES | reads::SETTINGS,
+                Some("config/settings.json") => reads::CHANGES | reads::SETTINGS | reads::AUDIENCE,
                 Some(state) if !state.starts_with("config/") => 0,
                 _ => reads::CHANGES,
             }
@@ -287,6 +300,7 @@ enum Found {
     Settings(Option<WhenAway>),
     Hosts(u32),
     Held(u32),
+    HandsOff(bool),
 }
 
 /// What a round reads: the bits asked for, for whom, and what the daemon's hello said it serves.
@@ -327,6 +341,7 @@ fn keep(kept: &mut Kept, found: Vec<Option<Found>>) {
             Found::Settings(when_away) => kept.when_away = when_away,
             Found::Hosts(live) => kept.live = Some(live),
             Found::Held(held) => kept.held = held,
+            Found::HandsOff(hands_off) => kept.hands_off = Some(hands_off),
         }
     }
 }
@@ -356,6 +371,31 @@ impl Client {
             }
         }
         self.say_counts();
+        conversations::speak(self, self.is_plain(sandbox));
+    }
+
+    /// `sandbox` speaks the web's plain words: it is the open one, and runs hands-off.
+    pub(super) fn is_plain(&self, sandbox: &str) -> bool {
+        self.tally
+            .lock()
+            .is_ok_and(|tally| tally.sandbox.as_deref() == Some(sandbox) && tally.kept.plain())
+    }
+
+    /// Whether `sandbox`, open here or not, runs hands-off: as its counts keep it, else as its daemon says.
+    pub(super) async fn runs_hands_off(&self, sandbox: &str) -> bool {
+        let kept: Option<Kept> = self.stored(|store| store.get_json(&counts_key(sandbox)));
+        if let Some(said) = kept.and_then(|kept| kept.hands_off) {
+            return said;
+        }
+        let read: Result<AudienceRead, SessionError> =
+            self.get(sandbox, Way::Any, AUDIENCE.path).await;
+        match read {
+            Ok(read) => read.hands_off(),
+            Err(error) => {
+                log::info!("how {sandbox} runs: {error}");
+                false
+            }
+        }
     }
 
     /// The board was said: its Attention cards are the Agents tile's count (a child's call lifts its host's card,
@@ -588,6 +628,12 @@ impl Client {
                 }));
             }
         }
+        if wants(reads::AUDIENCE) {
+            round.push(Box::pin(async move {
+                let read: AudienceRead = daemon.get(AUDIENCE.path).await.ok()?;
+                Some(Found::HandsOff(read.hands_off()))
+            }));
+        }
         if wants(reads::HELD) {
             round.push(Box::pin(async move {
                 let list: AgentsList = daemon.get(AGENTS.path).await.ok()?;
@@ -604,7 +650,8 @@ impl Client {
         self.counted_in(sandbox, None, change);
     }
 
-    /// The same, where the counts are still those of `turn`.
+    /// The same, where the counts are still those of `turn`. Where the sandbox turned out to run another way, its rows and
+    /// its board are said again in the other words.
     fn counted_in(&self, sandbox: &str, turn: Option<u64>, change: impl FnOnce(&mut Kept)) {
         let Ok(mut tally) = self.tally.lock() else {
             return;
@@ -619,8 +666,13 @@ impl Client {
             let kept = tally.kept.clone();
             self.stored(|store| store.put_json(&counts_key(sandbox), &kept));
         }
+        let plain = tally.kept.plain();
         drop(tally);
         self.say_counts();
+        if plain != before.plain() {
+            conversations::speak(self, plain);
+            self.say_kept_board(sandbox);
+        }
     }
 
     fn say_counts(&self) {
@@ -738,7 +790,7 @@ mod tests {
         assert_eq!(paths(&[".intentic/records/turns/x.json"]), 0);
         assert_eq!(
             paths(&[".intentic/config/settings.json"]),
-            reads::CHANGES | reads::SETTINGS
+            reads::CHANGES | reads::SETTINGS | reads::AUDIENCE
         );
         assert_ne!(paths(&[]) & reads::CHANGES, 0);
         let domains =
@@ -796,6 +848,7 @@ mod tests {
                 // A writer is shown no Devices and may not change what agents do while the owner is away.
                 live: None,
                 when_away: None,
+                hands_off: false,
             }
         );
         tally.tier = Some(MemberTier::Owner);
@@ -811,6 +864,9 @@ mod tests {
         let guest = tally.counts();
         assert_eq!((guest.messages, guest.more), (None, 0));
         assert!(guest.needs.is_empty());
+        // How the sandbox runs is said to everyone: it picks the words they read.
+        tally.kept.hands_off = Some(true);
+        assert!(tally.counts().hands_off);
     }
 
     #[test]

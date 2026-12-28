@@ -1,5 +1,5 @@
 //! What a notification reads and does in a sandbox that is not open (redesign area 7), against a fake platform and a
-//! fake daemon: one agent's card read fresh (ready to land), an agent the daemon no longer has, a Reply said to an agent
+//! fake daemon: one agent's card read fresh (its work kept separate), an agent the daemon no longer has, a Reply said to an agent
 //! as a message, a ringing call declined, and an answer to an ask already answered elsewhere, which the daemon refuses as `NOT_FOUND`. One test
 //! per binary: the core is one per process.
 
@@ -61,7 +61,7 @@ async fn a_notification_reads_its_card_replies_and_meets_an_answered_ask() {
     session["expiresAt"] = json!(4_102_444_800_000_i64);
     let ready = json!({
         "id": "cnv_ready", "title": "Annual pricing copy", "status": "ready", "provider": "claude",
-        "harness": "native", "updatedAt": 1_760_870_461_000_i64, "branch": "agent/cnv_ready",
+        "harness": "native", "updatedAt": 1_760_870_461_000_i64, "branch": "agent/cnv_ready", "autoLand": false,
         "attention": {"plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false},
     });
 
@@ -101,6 +101,11 @@ async fn a_notification_reads_its_card_replies_and_meets_an_answered_ask() {
     Mock::given(method("GET"))
         .and(path("/agents/cnv_ready"))
         .respond_with(ResponseTemplate::new(200).set_body_json(&ready))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/settings/audience"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"mode": "hands-off"})))
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -166,25 +171,34 @@ async fn a_notification_reads_its_card_replies_and_meets_an_answered_ask() {
     });
     reply(&events, signed_in);
 
-    // The card, read fresh in a sandbox that is not open: its work is ready to land.
+    // The card, read fresh in a sandbox that is not open and with the words that sandbox speaks: its work is ready, and
+    // kept where it is on purpose.
     let read = core.call(Request::NotifyCard {
         sandbox: OTHER.into(),
         agent: "cnv_ready".into(),
     });
     let outcome = reply(&events, read);
-    let Outcome::Cards { cards } = outcome else {
+    let Outcome::Card {
+        card: Some(card),
+        hands_off: true,
+    } = outcome
+    else {
         panic!("no card came: {outcome:?}")
     };
-    assert_eq!(cards.len(), 1);
-    assert_eq!(cards[0].status, "ready");
-    assert_eq!(cards[0].title.as_deref(), Some("Annual pricing copy"));
+    assert_eq!(card.status, "ready");
+    assert_eq!(card.title.as_deref(), Some("Annual pricing copy"));
+    assert_eq!(card.kept_separate, Some(true));
 
     // An agent the daemon no longer has: no card, and no failure.
     let gone = core.call(Request::NotifyCard {
         sandbox: OTHER.into(),
         agent: "cnv_gone".into(),
     });
-    assert_eq!(reply(&events, gone), Outcome::Cards { cards: Vec::new() });
+    let none = Outcome::Card {
+        card: None,
+        hands_off: false,
+    };
+    assert_eq!(reply(&events, gone), none);
 
     // A Reply that answers no card goes to the agent as a message.
     let said = core.call(Request::NotifyMessage {

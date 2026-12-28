@@ -23,6 +23,7 @@ import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.StartBranch
 import dev.intentic.app.shell.sandboxLogo
 import dev.intentic.app.state.AppState
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.web.WebActivity
 import java.util.Calendar
@@ -75,7 +76,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         }
     }
 
-    /** Reads [landing] again: its rules and its mode can have been switched on the web since. [then] once it is known. */
+    /** Reads [landing] again: its rules can have been switched on the web since. [then] once it is known. */
     fun loadLanding(then: () -> Unit) {
         val asked = AppState.snapshot
         if (!SandboxSheet.atLeast(asked.openSandbox?.role, "maintainer")) {
@@ -86,7 +87,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             // Another sandbox opened meanwhile is asked for itself.
             if (outcome !is Outcome.SessionDefaults || AppState.snapshot.open != asked.open) return@send
             // One that would not say this time leaves what it said before.
-            landing = Landing(outcome.content.landsByDefault ?: return@send, outcome.content.handsOff)
+            landing = Landing(outcome.content.landsByDefault ?: return@send)
             then()
         }
     }
@@ -257,22 +258,22 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     fun title(control: Control): String =
         words(
             when (control) {
-                Control.MODE -> R.string.chat_words_agent_mode
+                Control.MODE -> vocabulary.mode
                 Control.PLACEMENT -> R.string.chat_words_where_runs
                 Control.START -> R.string.chat_composer_more_start_from
                 Control.ROLE -> R.string.chat_words_acts
-                Control.LAND -> if (landing?.plain == true) R.string.chat_composer_more_plain_keep_separate else R.string.chat_composer_more_land_when_done
+                Control.LAND -> if (vocabulary.plain) R.string.chat_composer_more_plain_keep_separate else R.string.chat_composer_more_land_when_done
             },
         )
 
     private fun note(control: Control): String =
         words(
             when (control) {
-                Control.MODE -> R.string.chat_composer_more_how_much_may_do
+                Control.MODE -> vocabulary.modeNote
                 Control.PLACEMENT -> R.string.chat_composer_more_where_runs_note
                 Control.START -> R.string.chat_composer_more_start_from_note
                 Control.ROLE -> R.string.chat_composer_more_one_roles_accounts_only
-                Control.LAND -> if (landing?.plain == true) R.string.chat_composer_more_plain_keep_separate_note else R.string.chat_composer_more_land_when_done_note
+                Control.LAND -> if (vocabulary.plain) R.string.chat_composer_more_plain_keep_separate_note else R.string.chat_composer_more_land_when_done_note
             },
         )
 
@@ -309,7 +310,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     private fun landWords(on: Int, off: Int): String =
         words(
             when {
-                landing?.plain != true -> if (lands) on else off
+                !vocabulary.plain -> if (lands) on else off
                 lands -> R.string.chat_composer_quick_pick_plain_goes_in_itself
                 else -> R.string.agents_agent_status_kept_separate
             },
@@ -325,7 +326,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         )
 
     fun mode() {
-        PickSheet(activity, ui, words(R.string.chat_words_agent_mode)).fill { sheet ->
+        PickSheet(activity, ui, title(Control.MODE)).fill { sheet ->
             MODES.forEach { (mode, note) ->
                 sheet.row(modeLabel(mode), words(note), checked = picks.mode == mode) {
                     picks.mode = mode
@@ -494,7 +495,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                     changed()
                     sheet.dismiss()
                 }
-            if (landing.plain) {
+            if (vocabulary.plain) {
                 choice(true, R.string.chat_composer_quick_pick_plain_goes_in_itself, null)
                 choice(false, R.string.agents_agent_status_kept_separate, R.string.chat_composer_more_plain_keep_separate_note)
             } else {
@@ -623,7 +624,10 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         AppState.snapshot.board.orEmpty().filter { it.id != agent && it.parent == null }.sortedByDescending { it.updatedAt }
 
     fun cardTitle(id: String): String =
-        AppState.snapshot.board?.firstOrNull { it.id == id }?.title ?: words(R.string.agents_agent_status_untitled_agent)
+        AppState.snapshot.board?.firstOrNull { it.id == id }?.title ?: words(vocabulary.untitledAgent)
+
+    /** The open sandbox's words for what the composer picks and names. */
+    private val vocabulary: Vocabulary get() = AppState.snapshot.words
 
     private fun words(id: Int, vararg args: Any): String = activity.getString(id, *args)
 

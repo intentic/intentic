@@ -13,8 +13,8 @@ use crate::wire::agents::{AGENT, AgentSummary};
 use crate::wire::push::DECLINE_CALL;
 
 impl Client {
-    /// `agent`'s card in `sandbox` (`Request::NotifyCard`): the one card, or none when the daemon has no such agent or
-    /// it is archived.
+    /// `agent`'s card in `sandbox` (`Request::NotifyCard`), none when the daemon has no such agent or it is archived,
+    /// and the words to say it in.
     pub(super) async fn notify_card(
         &self,
         sandbox: String,
@@ -25,13 +25,20 @@ impl Client {
         let summary = match read {
             Ok(summary) => summary,
             Err(SessionError::Http(HttpError::Status { status: 404, .. })) => {
-                return Ok(Outcome::Cards { cards: Vec::new() });
+                return Ok(Outcome::Card {
+                    card: None,
+                    hands_off: false,
+                });
             }
             Err(error) => return Err(error),
         };
         let me: Option<String> = self.stored(|store| store.get(super::EMAIL));
-        Ok(Outcome::Cards {
-            cards: super::board::cards(&[summary], me.as_deref()),
+        let hands_off = self.runs_hands_off(&sandbox).await;
+        Ok(Outcome::Card {
+            card: super::board::cards(&[summary], me.as_deref(), hands_off)
+                .pop()
+                .map(Box::new),
+            hands_off,
         })
     }
 

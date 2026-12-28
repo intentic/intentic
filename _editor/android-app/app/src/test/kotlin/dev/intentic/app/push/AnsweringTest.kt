@@ -12,6 +12,7 @@ import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestAnswerInner
 import dev.intentic.app.core.RequestLandInner
 import dev.intentic.app.core.RequestNotifyMessageInner
+import dev.intentic.app.state.Vocabulary
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -91,5 +92,9 @@ class AnsweringTest {
         assertEquals(listOf<Settled>(Settled.Failed(Words(R.string.agents_agent_status_couldnt_land, arg = "src/pricing.ts, src/copy.ts"), null)), settled)
         val (_, landed) = run(Press(notice.copy(tag = "turn-cnv_1"), land), Outcome.Done)
         assertEquals(listOf<Settled>(Settled.Answered(Words(R.string.agents_agent_status_landed))), landed)
+        // In a hands-off sandbox's words, the files under them.
+        val accept = Act(Move.LAND, Words(R.string.views_vocabulary_accept), words = Vocabulary.MAKER)
+        val (_, refused) = run(Press(notice.copy(tag = "turn-cnv_1"), accept), Outcome.Failed(OutcomeFailedInner("src/pricing.ts", "LAND_REFUSED")))
+        assertEquals(listOf<Settled>(Settled.Failed(Words(R.string.views_vocabulary_couldnt_accept), "src/pricing.ts")), refused)
     }
 }

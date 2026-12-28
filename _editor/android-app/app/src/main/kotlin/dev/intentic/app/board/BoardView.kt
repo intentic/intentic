@@ -296,7 +296,7 @@ class BoardView(
         header.away(next.barCounts?.whenAway)
         // A new count for the bar, or a watch that found nothing new, is not the board's: no row is diffed for it.
         if (drawnOnce && !sandboxChanged && next.board === before.board && next.sandboxes === before.sandboxes && next.link == before.link &&
-            next.session == before.session && nextElsewhere == elsewhere && nextUsage == usage && next.drafts === before.drafts
+            next.session == before.session && nextElsewhere == elsewhere && nextUsage == usage && next.drafts === before.drafts && next.words == before.words
         ) {
             return
         }
@@ -356,6 +356,7 @@ class BoardView(
         val board = snapshot.board?.filter { it.id !in hidden }
         val drafts = if (archiveOpen) emptyList() else snapshot.fresh.filter { it.agent !in discarded }
         val unsent = snapshot.unsent.associate { it.agent to it.said() }
+        val said = snapshot.words
         val rows = if (archiveOpen) {
             archiveRows(archive.orEmpty(), filter, trays)
         } else {
@@ -368,7 +369,7 @@ class BoardView(
                     unsent = unsent[row.card.id],
                 )
             } + archiveHits(archive.orEmpty(), filter, trays)
-        }
+        }.map { if (it is BoardRow.Card) it.copy(words = said) else it }
         this.rows = rows
         shown = if (archiveOpen) archive.orEmpty() else board.orEmpty()
         cards.submitList(rows) {
@@ -402,7 +403,7 @@ class BoardView(
         snapshot.board == null -> linkWord?.takeIf { linkSaid }?.say(activity, snapshot.openSandbox?.name.orEmpty())
         filter.searching -> activity.getString(R.string.agents_agents_view_no_agent_yours_mentions, filter.term).takeUnless { asking }
         archiveOpen -> null
-        else -> activity.getString(R.string.agents_agents_view_no_agents_working_start)
+        else -> activity.getString(snapshot.words.laneActiveEmpty)
     }
 
     private fun linkStands(word: LinkWord?) {
@@ -516,7 +517,7 @@ class BoardView(
             archive(listOf(card.id))
             return
         }
-        val title = card.title?.takeIf { it.isNotBlank() } ?: activity.getString(R.string.agents_agent_status_untitled_agent)
+        val title = card.title?.takeIf { it.isNotBlank() } ?: activity.getString(snapshot.words.untitledAgent)
         val all = listOf(card.id) + riders
         android.app.AlertDialog.Builder(activity)
             .setTitle(activity.resources.getQuantityString(R.plurals.agents_agents_view_archive_family, riders.size, title, riders.size))

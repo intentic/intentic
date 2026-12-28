@@ -189,7 +189,7 @@ pub fn render(row: &TranscriptRow, context: &Context) -> (i32, Rendered) {
             }
             Role::Notice => {
                 if context.receipt.is_none() {
-                    notices::notice(&mut builder, row);
+                    notices::notice(&mut builder, row, context.plain);
                     // A conversation that started fresh holds here what its fresh session was told, summary and all.
                     if has_notes(row) {
                         builder.push("\n");

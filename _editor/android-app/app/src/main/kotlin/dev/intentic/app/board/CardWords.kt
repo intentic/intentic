@@ -8,6 +8,7 @@ import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.FailureKind
 import dev.intentic.app.core.LandFailed
 import dev.intentic.app.core.Standing
+import dev.intentic.app.state.Vocabulary
 
 /** A card's corner pill: its word, and the ink and wash it wears (`agentStatus-chips.ts` tones). */
 data class Chip(val text: String, @ColorRes val ink: Int, @ColorRes val wash: Int, val family: Boolean)
@@ -17,11 +18,12 @@ data class FailureLine(val text: String, val danger: Boolean)
 
 /**
  * The words a card says, from the web's catalog by way of the core's verdicts (`BoardCard.standing`,
- * `failure_kind`, `land_failure`): never the daemon's own status word, which "idle" and "awaiting" showed raw before.
+ * `failure_kind`, `land_failure`): never the daemon's own status word, which "idle" and "awaiting" showed raw before. The
+ * sandbox's [Vocabulary] says those about landing.
  */
 object CardWords {
     /** The corner's word, or null where the card rests and its glyph speaks instead. */
-    fun chip(context: Context, card: BoardCard): Chip? {
+    fun chip(context: Context, card: BoardCard, words: Vocabulary): Chip? {
         val standing = card.standing ?: return null
         val word = when {
             // At one calling child the word is that child's own; above one the corner counts them (`familyChip`).
@@ -30,7 +32,7 @@ object CardWords {
                 card.familyCalls.toInt(),
                 card.familyCalls.toInt(),
             )
-            else -> word(context, standing, card.failureKind)
+            else -> word(context, standing, card.failureKind, words)
         }
         val family = card.familyCalls > 0u
         return when (standing) {
@@ -59,7 +61,7 @@ object CardWords {
     // Endings whose sentence says the word again; a land's needs its chip, which its line goes on from ([failure]).
     private val FAILED = setOf(Standing.Error, Standing.Failure, Standing.Held, Standing.Limit)
 
-    fun word(context: Context, standing: Standing, kind: FailureKind?): String =
+    private fun word(context: Context, standing: Standing, kind: FailureKind?, words: Vocabulary): String =
         context.getString(
             when (standing) {
                 Standing.Limit -> R.string.agents_agent_status_limit
@@ -72,7 +74,7 @@ object CardWords {
                 Standing.Permission -> R.string.agents_agent_status_permission
                 Standing.LandConflict -> R.string.agents_agent_status_land_conflict
                 Standing.Edits -> R.string.agents_agent_status_edits
-                Standing.CouldntLand -> R.string.agents_agent_status_couldnt_land_chip
+                Standing.CouldntLand -> words.couldntLand
                 Standing.NeedsInput -> R.string.agents_agent_status_needs_input
                 Standing.Failure -> kind?.let(::kindWord) ?: R.string.agents_agent_status_error
                 Standing.Error -> R.string.agents_agent_status_error
@@ -145,31 +147,31 @@ object CardWords {
      * The one line a card spends on how its last turn ended (`cardFailure`): a land that broke in the reader's words,
      * else the sandbox's own sentence where it worded it, else this build's line for the failure's kind.
      */
-    fun failure(context: Context, card: BoardCard): FailureLine? {
+    fun failure(context: Context, card: BoardCard, words: Vocabulary): FailureLine? {
         card.landFailure?.let { why ->
             val land = landLine(why)?.let(context::getString) ?: card.landSaid.orEmpty()
             val said = land.replaceFirstChar { it.titlecase() }
-            return FailureLine(if (card.standing == Standing.CouldntLand) said else context.getString(R.string.agents_agent_status_couldnt_land, land), danger = true)
+            return FailureLine(if (card.standing == Standing.CouldntLand) said else words.refused(context, land), danger = true)
         }
-        val words = card.failure?.takeIf { it.isNotBlank() } ?: return null
+        val said = card.failure?.takeIf { it.isNotBlank() } ?: return null
         val kind = card.failureKind
-        val line = if (card.failureOwn || kind == null) words else kindLine(kind)?.let(context::getString)?.removeSuffix(".") ?: words
+        val line = if (card.failureOwn || kind == null) said else kindLine(kind)?.let(context::getString)?.removeSuffix(".") ?: said
         return FailureLine(line, danger = kind == null || kind == FailureKind.CutShort)
     }
 
-    /** The resting glyph's word for TalkBack, read off the daemon's status (`statusMeta`). */
-    fun status(context: Context, status: String): String =
+    /** The resting glyph's word for TalkBack, read off the daemon's status and what was asked of it (`agentStandingMeta`). */
+    fun status(context: Context, card: BoardCard, words: Vocabulary): String =
         context.getString(
-            when (status) {
+            if (card.keptSeparate == true) R.string.agents_agent_status_kept_separate else when (card.status) {
                 "working", "starting" -> R.string.shared_running
                 "stopping" -> R.string.agents_agent_status_stopping
                 "finishing" -> R.string.agents_agent_status_finishing
                 "resuming" -> R.string.agents_agent_status_resuming
                 "awaiting" -> R.string.shared_needs
                 "conflict" -> R.string.agents_agent_status_conflict
-                "landed" -> R.string.agents_agent_status_landed
-                "ready" -> R.string.agents_agent_status_ready_to_land
-                "landing" -> R.string.agents_words_landing
+                "landed" -> words.landed
+                "ready" -> words.readyToLand
+                "landing" -> words.landing
                 "error", "failed" -> R.string.agents_agent_status_error
                 "interrupted" -> R.string.agents_agent_status_interrupted
                 "stopped" -> R.string.agents_agent_status_stopped

@@ -81,12 +81,7 @@ fn session_changes_and_reads() {
         .iter()
         .map(|(_, settings)| settings.lands_by_default())
         .collect();
-    assert_eq!(lands, [false, true, true]);
-    let hands_off: Vec<bool> = read
-        .iter()
-        .map(|(_, settings)| settings.hands_off())
-        .collect();
-    assert_eq!(hands_off, [false, false, true]);
+    assert_eq!(lands, [false, true]);
     area_one_acts(&mut samples);
     samples.finish();
     for route in [

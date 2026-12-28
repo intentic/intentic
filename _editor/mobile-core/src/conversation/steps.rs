@@ -6,7 +6,8 @@ use super::row::{
     HANG, PART_STEPS, PART_TOOLS, clock, cut, elapsed, folds, glyph, latest, mono, more, opener,
     thinking_whole,
 };
-use super::stretch::{self, KINDS, Steps, Stretch, Tally, thought_key};
+use super::stretch::{self, KINDS, Steps, Stretch, Tally, is_named, thought_key};
+use super::tool_words::plain_words;
 use crate::render::catalog as w;
 use crate::render::words::Arg;
 use crate::render::{
@@ -40,7 +41,7 @@ pub fn steps(builder: &mut Builder, context: &Context) {
     builder.block(false);
     let open = context.always_steps || context.is_open(PART_STEPS);
     if !context.always_steps {
-        band(builder, stretch, open);
+        band(builder, stretch, open, context.plain);
     }
     if !open {
         return;
@@ -71,7 +72,7 @@ pub fn steps(builder: &mut Builder, context: &Context) {
 }
 
 /// Leave a whole second line for what the agent is doing now.
-fn band(builder: &mut Builder, stretch: &Stretch, open: bool) {
+fn band(builder: &mut Builder, stretch: &Stretch, open: bool, plain: bool) {
     let t = &stretch.tally;
     let start = builder.utf16();
     opener(builder, open);
@@ -105,7 +106,7 @@ fn band(builder: &mut Builder, stretch: &Stretch, open: bool) {
         kinds(builder, t);
     }
     if stretch.live && !open {
-        doing(builder, t);
+        doing(builder, t, plain);
     }
     folds(builder, start, PART_STEPS);
     builder.span(start, builder.utf16(), SPAN_SIZE, META);
@@ -139,7 +140,7 @@ fn kinds(builder: &mut Builder, tally: &Tally) {
     builder.span(end, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
 }
 
-fn doing(builder: &mut Builder, t: &Tally) {
+fn doing(builder: &mut Builder, t: &Tally, plain: bool) {
     if t.thought.is_empty() && t.name.is_empty() {
         return;
     }
@@ -147,6 +148,13 @@ fn doing(builder: &mut Builder, t: &Tally) {
     let at = builder.utf16();
     if !t.thought.is_empty() {
         builder.styled(&cut(&t.thought, NOW_CHARS), SPAN_THINKING, 0);
+    } else if plain {
+        let words = if t.about.is_empty() {
+            plain_words(&t.name, Some(&t.target), t.kind.as_ref(), true)
+        } else {
+            t.about.clone()
+        };
+        builder.push(&cut(&words, NOW_CHARS));
     } else if t.command {
         mono(builder, &cut(command_line(&t.target), NOW_CHARS));
     } else {
@@ -206,13 +214,15 @@ fn job(builder: &mut Builder, job: &BackgroundJob, context: &Context, index: &mu
     let start = builder.utf16();
     builder.icon(glyph::TERMINAL, TONE_SUBTLE);
     let at = builder.utf16();
-    if job.command.starts_with(job.label.trim()) {
-        mono(builder, &cut(command_line(&job.label), COMMAND_CHARS));
-    } else {
+    if is_named(job) {
         builder.push(&cut(
             job.label.trim().lines().next().unwrap_or(""),
             COMMAND_CHARS,
         ));
+    } else if context.plain {
+        builder.push(&plain_words("Bash", Some(&job.command), None, false));
+    } else {
+        mono(builder, &cut(command_line(&job.label), COMMAND_CHARS));
     }
     builder.span(at, builder.utf16(), SPAN_TONE, TONE_MUTED);
     builder.push("\t");
@@ -337,14 +347,19 @@ fn group(builder: &mut Builder, tools: &[Tool], context: &Context, depth: usize,
     let failed = tools.iter().any(|tool| tool.status == ToolStatus::Failed);
     builder.icon(icon(first), if failed { TONE_DANGER } else { TONE_SUBTLE });
     let name = builder.utf16();
-    builder.push(&name_of(first));
+    builder.push(&name_of(first, context.plain));
     builder.span(
         name,
         builder.utf16(),
         SPAN_TONE,
         if failed { TONE_DANGER } else { TONE_MUTED },
     );
-    if let Some(target) = first.target.as_deref().filter(|target| !target.is_empty()) {
+    let unsaid = context.plain && first.category == ToolKind::Execute;
+    if let Some(target) = first
+        .target
+        .as_deref()
+        .filter(|target| !target.is_empty() && !unsaid)
+    {
         builder.push("  ");
         let at = builder.utf16();
         mono(builder, &cut(target, TARGET_CHARS));
@@ -425,10 +440,24 @@ fn icon(tool: &Tool) -> i32 {
     }
 }
 
-/// A call's name as a developer reads it: an MCP wire id as words (`Subagents · wait`), a subagent as one.
-fn name_of(tool: &Tool) -> String {
+/// A call's name as its reader reads it: a developer an MCP wire id as words (`Subagents · wait`) and a subagent as one,
+/// a reader of plain words the act itself.
+fn name_of(tool: &Tool, plain: bool) -> String {
     if delegates(tool) {
-        return crate::render::words::said(&w::SHARED_SUBAGENT, None, &[]);
+        let word = if plain {
+            &w::CHAT_TOOL_WORDS_HELPER_NAME
+        } else {
+            &w::SHARED_SUBAGENT
+        };
+        return crate::render::words::said(word, None, &[]);
+    }
+    if plain {
+        return plain_words(
+            &tool.name,
+            tool.target.as_deref(),
+            Some(&tool.category),
+            false,
+        );
     }
     if let Some(rest) = tool.name.strip_prefix("mcp__")
         && let Some((server, name)) = rest.split_once("__")
@@ -658,14 +687,23 @@ fn tool(builder: &mut Builder, tool: &Tool, context: &Context, depth: usize, ind
     };
     builder.icon(status, tone);
     let ink = if failed { TONE_DANGER } else { TONE_MUTED };
-    if let Some(command) = command {
+    if execute && context.plain {
+        // What the agent said it is for, else the act: its command line is under the press.
+        let about = tool.description.as_deref().unwrap_or("").trim();
+        let at = builder.utf16();
+        match about.lines().next() {
+            Some(about) => builder.push(&cut(about, COMMAND_CHARS)),
+            None => builder.push(&name_of(tool, true)),
+        }
+        builder.span(at, builder.utf16(), SPAN_TONE, ink);
+    } else if let Some(command) = command {
         // A command's row is its command line, the name said nothing more (ChatToolCard's `commandLine`).
         let at = builder.utf16();
         mono(builder, &cut(command_line(command), COMMAND_CHARS));
         builder.span(at, builder.utf16(), SPAN_TONE, ink);
     } else {
         let at = builder.utf16();
-        builder.push(&name_of(tool));
+        builder.push(&name_of(tool, context.plain));
         builder.span(at, builder.utf16(), SPAN_TONE, ink);
         if let Some(subagent) = subagent {
             let about: Vec<&str> = [

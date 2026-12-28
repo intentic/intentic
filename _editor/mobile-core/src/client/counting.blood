@@ -16,6 +16,7 @@ fn counts_for(core: Core, mut s: State, sandbox: str) needs { Events, Process, m
         s.tally.kept = kept_json<mobile.counts.Kept>(core, counts_key(sandbox)) ?? std.Default.default<mobile.counts.Kept>()
         s.tally_turn += 1
     }
+    speak(core, s.tally.is_plain(sandbox))
     say_counts(mut s)
 }
 
@@ -29,10 +30,16 @@ priv fn say_counts(mut s: State) needs { Events } {
     Events.say(.Counts { sandbox, counts })
 }
 
-/// The tally's counts were `before`: they are kept where they changed, and said.
+/// The tally's counts were `before`: they are kept where they changed, and said. Where the sandbox turned out to run another way, its
+/// rows and its board are said again in the other words.
 priv fn recounted(core: Core, mut s: State, before: mobile.counts.Kept) needs { Events, Process, mobile.store.Sqlite } {
-    if s.tally.kept != before && s.tally.sandbox is .Some(sandbox) { keep_json(core, counts_key(sandbox), s.tally.kept) }
+    let .Some(sandbox) = s.tally.sandbox.clone() else { return }
+    if s.tally.kept != before { keep_json(core, counts_key(sandbox), s.tally.kept) }
     say_counts(mut s)
+    let plain = s.tally.is_plain(sandbox)
+    if plain == (before.hands_off == .Some(true)) { return }
+    speak(core, plain)
+    say_board(core, mut s, sandbox, roster(core, sandbox))
 }
 
 /// The board was said: its Attention cards are the Agents tile's count.
@@ -149,6 +156,7 @@ enum Found {
     Settings(Option<mobile.bridge.WhenAway>)
     Hosts(u32)
     Held(u32)
+    HandsOff(bool)
 }
 
 priv fn Counted.asks(c: Counted) -> Vec<(u32, str)> {
@@ -156,7 +164,7 @@ priv fn Counted.asks(c: Counted) -> Vec<(u32, str)> {
     let guest = c.tier is .Some(.Guest)
     // Run is a maintainer's: it starts programs on the owner's computers.
     let maintains = rank >= mobile.wire.MemberTier.rank(.Maintainer)
-    let all: [(u32, bool, str); 8] = [
+    let all: [(u32, bool, str); 9] = [
         (mobile.counts.CHANGES, true, mobile.wire.CHANGES.path),
         (mobile.counts.MESSAGES, !guest && c.threads, mobile.wire.THREADS.path),
         (mobile.counts.PANELS, maintains, mobile.wire.PANELS.path),
@@ -165,6 +173,7 @@ priv fn Counted.asks(c: Counted) -> Vec<(u32, str)> {
         (mobile.counts.SETTINGS, !guest, mobile.wire.SETTINGS.path),
         (mobile.counts.HOSTS, !guest, mobile.wire.HOSTS.path),
         (mobile.counts.HELD, true, mobile.wire.AGENTS.path),
+        (mobile.counts.AUDIENCE, true, mobile.wire.AUDIENCE.path),
     ]
     let wanted: Vec<(u32, str)> = []
     for i in 0..all.len() {
@@ -232,6 +241,7 @@ priv fn found_in(read: u32, answer: Result<mobile.net.Told, mobile.session.Sessi
         r if r == mobile.counts.NEEDS => .Needs(mobile.counts.needs_rows(read_of<mobile.wire.NeedsYou>(answer)?.rows))
         r if r == mobile.counts.SETTINGS => .Settings(mobile.counts.away_of(read_of<mobile.wire.SettingsRead>(answer)?))
         r if r == mobile.counts.HOSTS => .Hosts(read_of<mobile.wire.Hosts>(answer)?.live())
+        r if r == mobile.counts.AUDIENCE => .HandsOff(read_of<mobile.wire.AudienceRead>(answer)?.hands_off())
         _ => .Held(read_of<mobile.wire.AgentsList>(answer)?.held.len().to_u32())
     }
 }
@@ -249,6 +259,7 @@ priv fn put(mut kept: mobile.counts.Kept, found: Found) {
         .Settings(when_away) => kept.when_away = when_away.clone()
         .Hosts(live) => kept.live = .Some(live)
         .Held(held) => kept.held = held
+        .HandsOff(hands_off) => kept.hands_off = .Some(hands_off)
     }
 }
 

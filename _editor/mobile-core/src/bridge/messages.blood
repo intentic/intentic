@@ -394,8 +394,7 @@ pub enum Request {
 
     // What a notification reads and says in a sandbox with nothing open, from a core a notification started too.
     /// `agent`'s card in `sandbox`, read fresh from its daemon (`GET /agents/{id}`), for a notification to offer what
-    /// the card would (Land on work ready to land): answered with [`Outcome::Cards`], holding that one card, or none
-    /// when the daemon lists no such live agent.
+    /// the card would (Land on work ready to land): answered with [`Outcome::Card`].
     NotifyCard {
         sandbox: str
         agent: str
@@ -560,8 +559,6 @@ pub enum Outcome {
         lands_by_default: Option<bool> = .None
         /// Reads false when the sandbox would not say (a reader below maintainer).
         proceeds_by_default: bool
-        /// The sandbox runs hands-off, whose words for landing are the web's plain ones.
-        hands_off: bool
     }
     Asks {
         asks: Vec<AskCard>
@@ -622,6 +619,12 @@ pub enum Outcome {
     /// Cards outside the board's own roster (the archive), drawn as the board draws its own.
     Cards {
         cards: Vec<BoardCard>
+    }
+    /// One conversation's card, for a notification about it; absent when its daemon has no such agent or it is archived.
+    @jsonx.Json(rename_all: "camelCase") Card {
+        card: Option<BoardCard> = .None
+        /// That sandbox runs hands-off, open here or not: which words the notification says its work in.
+        hands_off: bool
     }
     /// How many deleted sandboxes can still come back.
     Deleted {

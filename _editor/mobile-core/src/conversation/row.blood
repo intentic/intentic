@@ -95,7 +95,7 @@ priv fn body(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Co
                 return KIND_ASSISTANT
             }
             if c.receipt is .None {
-                notice(mut b, row)
+                notice(mut b, row, c.settings.plain)
                 // A conversation that started fresh holds here what its fresh session was told, summary and all.
                 if has_notes(row) {
                     b.push("\n")

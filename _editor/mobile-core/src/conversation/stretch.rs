@@ -5,7 +5,9 @@ use super::layout::{folds_into_receipt, starts_turn};
 use super::row::{cut, glyph, has_notes, latest};
 use super::steps::{delegates, key, walk};
 use crate::wire::cards::CardStatus;
-use crate::wire::transcript::{Role, Tool, ToolContent, ToolKind, ToolStatus, TranscriptRow};
+use crate::wire::transcript::{
+    BackgroundJob, Role, Tool, ToolContent, ToolKind, ToolStatus, TranscriptRow,
+};
 
 #[derive(Debug, Clone, Default)]
 pub enum Steps {
@@ -32,10 +34,14 @@ pub struct Tally {
     pub failed: i64,
     pub failing: bool,
     pub kinds: [i64; KINDS.len()],
-    /// What the last call acted on, or the thought that followed it, while live.
+    /// The last call, or the last job started, or the thought that followed it, while live.
     pub name: String,
     pub target: String,
+    pub kind: Option<ToolKind>,
+    /// It is said by its command.
     pub command: bool,
+    /// The agent's own words for it, where it gave some.
+    pub about: String,
     pub thought: String,
 }
 
@@ -94,9 +100,16 @@ impl Tally {
             self.kinds[2] += 1;
             self.failing = false;
             if live {
-                self.name.clone_from(&job.label);
-                self.target.clear();
-                self.command = false;
+                let named = is_named(job);
+                let label = job.label.clone();
+                (self.name, self.target) = if named {
+                    (label.clone(), String::new())
+                } else {
+                    ("Bash".to_owned(), job.command.clone())
+                };
+                self.kind = None;
+                self.command = !named;
+                self.about = if named { label } else { String::new() };
                 self.thought.clear();
             }
         }
@@ -109,11 +122,22 @@ impl Tally {
             if live {
                 self.name.clone_from(&tool.name);
                 self.target = tool.target.clone().unwrap_or_default();
+                self.kind = Some(tool.category.clone());
                 self.command = tool.category == ToolKind::Execute && !delegates(tool);
+                self.about = tool
+                    .description
+                    .clone()
+                    .filter(|_| self.command)
+                    .unwrap_or_default();
                 self.thought.clear();
             }
         }
     }
+}
+
+/// Whether a job started in the background has a name of its own; one without is called by its command.
+pub fn is_named(job: &BackgroundJob) -> bool {
+    !job.command.starts_with(job.label.trim())
 }
 
 pub fn holds_steps(row: &TranscriptRow) -> bool {

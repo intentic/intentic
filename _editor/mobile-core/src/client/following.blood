@@ -297,9 +297,19 @@ fn fold(core: Core, agent: str, index: u32, part: u32) needs { Events } {
     Shared.release_mutex(move held)
 }
 
-/// What every row reads changed: every open conversation is drawn again.
-fn settle(core: Core, settings: mobile.conversation.Settings) needs { Events } {
-    let open = Shared.with_mutex(core.rooms) { mut rooms => rooms.set(settings) }
+/// The app's settings every row reads: every open conversation is drawn again.
+fn settle(core: Core, steps: bool, clock_offset: i32, locale: mobile.words.Locale) needs { Events } {
+    let (settings, open) = Shared.with_mutex(core.rooms) { mut rooms => rooms.set(steps, clock_offset, locale) }
+    drawn_again(settings, move open)
+}
+
+/// The same for the words the open sandbox speaks: the web's plain ones where it runs hands-off, git's where it does not.
+fn speak(core: Core, plain: bool) needs { Events } {
+    let (settings, open) = Shared.with_mutex(core.rooms) { mut rooms => rooms.speak(plain) }
+    drawn_again(settings, move open)
+}
+
+priv fn drawn_again(settings: mobile.conversation.Settings, move open: Vec<mobile.conversation.Room>) needs { Events } {
     open.drain_with { move room =>
         Shared.with_mutex(room.rows) { mut c => if c.set(settings) is .Some(change) { say_rows(room.agent, c, change) } }
         mobile.conversation.Room.release(move room)

@@ -336,6 +336,7 @@ fn started_card(started: &Started) -> BoardCard {
         picked: None,
         continues: None,
         booked: None,
+        kept_separate: None,
     }
 }
 

@@ -52,24 +52,32 @@ fn flag(params: Option<&Params>, name: &str) -> bool {
 
 /// The notice's line in the reader's language, said from its code; `false`, with nothing written, where only its
 /// own text can say it (a code this build does not know, a failure in the provider's words, a switch named by the
-/// provider catalog).
-pub fn said(builder: &mut Builder, row: &TranscriptRow) -> bool {
+/// provider catalog). In git's words, or the web's `plain` ones for a hands-off sandbox (`LAND_WORDS`).
+pub fn said(builder: &mut Builder, row: &TranscriptRow, plain: bool) -> bool {
     let Some(code) = notice_code(row) else {
         return false;
     };
     let params = params(row);
-    let plain: Option<&Word> = match code {
+    let fixed: Option<&Word> = match code {
         "compacted" => Some(&w::CHAT_SANDBOX_NOTICE_COMPACTED),
         "stopped" => Some(&w::CHAT_SANDBOX_NOTICE_STOPPED),
         "questionDismissed" => Some(&w::CHAT_SANDBOX_NOTICE_QUESTION_DISMISSED),
         "planApproved" => Some(&w::CHAT_SANDBOX_NOTICE_PLAN_APPROVED),
         "keptPlanning" => Some(&w::CHAT_SANDBOX_NOTICE_KEPT_PLANNING),
         "restartInterrupted" => Some(&w::CHAT_SANDBOX_NOTICE_RESTART_INTERRUPTED),
-        "landHeld" => Some(&w::CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_HELD),
-        "intoParent" => Some(&w::CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT),
+        "landHeld" => Some(if plain {
+            &w::CHAT_SANDBOX_NOTICE_MAKER_LAND_HELD
+        } else {
+            &w::CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_HELD
+        }),
+        "intoParent" => Some(if plain {
+            &w::CHAT_SANDBOX_NOTICE_MAKER_INTO_PARENT
+        } else {
+            &w::CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT
+        }),
         _ => None,
     };
-    if let Some(word) = plain {
+    if let Some(word) = fixed {
         builder.say(word, &[]);
         return true;
     }
@@ -78,10 +86,11 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow) -> bool {
         "landed" => {
             let land = params.is_some_and(|params| params.contains_key("land"));
             builder.say(
-                if land {
-                    &w::CHAT_SANDBOX_NOTICE_DEVELOPER_HOME_LANDED
-                } else {
-                    &w::CHAT_SANDBOX_NOTICE_DEVELOPER_LANDED
+                match (plain, land) {
+                    (false, false) => &w::CHAT_SANDBOX_NOTICE_DEVELOPER_LANDED,
+                    (false, true) => &w::CHAT_SANDBOX_NOTICE_DEVELOPER_HOME_LANDED,
+                    (true, false) => &w::CHAT_SANDBOX_NOTICE_MAKER_LANDED,
+                    (true, true) => &w::CHAT_SANDBOX_NOTICE_MAKER_HOME_LANDED,
                 },
                 &[],
             );
@@ -98,14 +107,22 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow) -> bool {
         "landConflict" => {
             let files = number(params, "files").unwrap_or(0);
             builder.count(
-                &w::CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_CONFLICT,
+                if plain {
+                    &w::CHAT_SANDBOX_NOTICE_MAKER_LAND_CONFLICT
+                } else {
+                    &w::CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_CONFLICT
+                },
                 files,
                 &[("count", Arg::N(files)), ("repos", s("repos"))],
             );
         }
         "intoParentClash" => {
             builder.count(
-                &w::CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT_CLASH,
+                if plain {
+                    &w::CHAT_SANDBOX_NOTICE_MAKER_INTO_PARENT_CLASH
+                } else {
+                    &w::CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT_CLASH
+                },
                 number(params, "files").unwrap_or(0),
                 &[],
             );
@@ -119,6 +136,11 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow) -> bool {
             if commits > 0 {
                 if text(params, "cause") == Some("between-tools") {
                     match text(params, "base") {
+                        _ if plain => builder.count(
+                            &w::CHAT_SANDBOX_NOTICE_MAKER_REBASED_BETWEEN_TOOLS,
+                            commits,
+                            &[],
+                        ),
                         Some(base) => builder.count(
                             &w::CHAT_SANDBOX_NOTICE_DEVELOPER_REBASED_BETWEEN_TOOLS_ON,
                             commits,
@@ -131,7 +153,15 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow) -> bool {
                         ),
                     }
                 } else {
-                    builder.count(&w::CHAT_SANDBOX_NOTICE_DEVELOPER_REBASED, commits, &[]);
+                    builder.count(
+                        if plain {
+                            &w::CHAT_SANDBOX_NOTICE_MAKER_REBASED
+                        } else {
+                            &w::CHAT_SANDBOX_NOTICE_DEVELOPER_REBASED
+                        },
+                        commits,
+                        &[],
+                    );
                 }
             }
             if let Some(repos) = blocked {
@@ -139,7 +169,11 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow) -> bool {
                     builder.push(" ");
                 }
                 builder.say(
-                    &w::CHAT_SANDBOX_NOTICE_DEVELOPER_REBASE_BLOCKED,
+                    if plain {
+                        &w::CHAT_SANDBOX_NOTICE_MAKER_REBASE_BLOCKED
+                    } else {
+                        &w::CHAT_SANDBOX_NOTICE_DEVELOPER_REBASE_BLOCKED
+                    },
                     &[("repos", Arg::S(repos))],
                 );
             }
@@ -202,6 +236,25 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow) -> bool {
             ),
         },
         "handedOff" => handed_off(builder, params),
+        // Neither a token count nor a model's name, which say nothing to who reads plain words.
+        "freshStart" if plain => {
+            let why = match text(params, "why").unwrap_or("") {
+                "budget" => &w::CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_BUDGET,
+                "cold" => &w::CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_COLD,
+                "asked" => &w::CHAT_SANDBOX_NOTICE_FRESH_START_ASKED,
+                "cleared" => &w::CHAT_SANDBOX_NOTICE_FRESH_START_CLEARED,
+                _ => return false,
+            };
+            builder.say(why, &[]);
+            builder.say(
+                if flag(params, "summarized") {
+                    &w::CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_SUMMARY
+                } else {
+                    &w::CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_RECENT
+                },
+                &[],
+            );
+        }
         "freshStart" => {
             let from = text(params, "from");
             match (text(params, "why").unwrap_or(""), from) {
@@ -402,12 +455,12 @@ fn land_tone(code: &str) -> Option<i32> {
 }
 
 /// A notice in the column: its glyph, then its line in the meta tier.
-pub fn notice(builder: &mut Builder, row: &TranscriptRow) {
+pub fn notice(builder: &mut Builder, row: &TranscriptRow, plain: bool) {
     let (icon, tone) = look(row);
     let start = builder.utf16();
     builder.icon(icon, tone);
     let at = builder.utf16();
-    if !said(builder, row) {
+    if !said(builder, row, plain) {
         let failed =
             notice_code(row).is_some_and(|code| super::layout::FAILURE_CODES.contains(&code));
         let words = if failed {
@@ -420,6 +473,32 @@ pub fn notice(builder: &mut Builder, row: &TranscriptRow) {
     builder.span(at, builder.utf16(), SPAN_TONE, TONE_MUTED);
     builder.span(start, builder.utf16(), SPAN_SIZE, META);
     builder.hung(start, 2);
+}
+
+/// Where a turn's work went, as its receipt says it; `home` for a land its own commit follows.
+fn landing(code: &str, home: bool) -> Option<&'static Word> {
+    match code {
+        "landed" if home => Some(&w::CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_HOME_LANDED),
+        "landed" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LANDED),
+        "landHeld" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LAND_HELD),
+        "intoParent" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_INTO_PARENT),
+        "landConflict" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LAND_CONFLICT),
+        "intoParentClash" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_INTO_PARENT_CLASH),
+        _ => None,
+    }
+}
+
+/// The same in the plain words of a hands-off sandbox.
+fn accepting(code: &str, home: bool) -> Option<&'static Word> {
+    match code {
+        "landed" if home => Some(&w::CHAT_NOTICE_RECEIPT_LAND_MAKER_HOME_LANDED),
+        "landed" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_MAKER_LANDED),
+        "landHeld" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_MAKER_LAND_HELD),
+        "intoParent" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_MAKER_INTO_PARENT),
+        "landConflict" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_MAKER_LAND_CONFLICT),
+        "intoParentClash" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_MAKER_INTO_PARENT_CLASH),
+        _ => None,
+    }
 }
 
 /// A turn's receipt at its foot (NoticeReceipt.vue): how it ended and how long it ran, where its work went, and how many
@@ -453,16 +532,11 @@ pub fn receipt(builder: &mut Builder, receipt: &Receipt, context: &Context) {
     if let Some(land) = &receipt.land {
         let code = notice_code(land).unwrap_or("");
         let params = params(land);
-        let word = match code {
-            "landed" if params.is_some_and(|params| params.contains_key("land")) => {
-                Some(&w::CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_HOME_LANDED)
-            }
-            "landed" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LANDED),
-            "landHeld" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LAND_HELD),
-            "intoParent" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_INTO_PARENT),
-            "landConflict" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LAND_CONFLICT),
-            "intoParentClash" => Some(&w::CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_INTO_PARENT_CLASH),
-            _ => None,
+        let home = params.is_some_and(|params| params.contains_key("land"));
+        let word = if context.plain {
+            accepting(code, home)
+        } else {
+            landing(code, home)
         };
         if let Some(word) = word {
             if said_any {
@@ -514,7 +588,7 @@ pub fn receipt(builder: &mut Builder, receipt: &Receipt, context: &Context) {
     if open {
         for row in &receipt.notices {
             builder.push("\n");
-            notice(builder, row);
+            notice(builder, row, context.plain);
         }
     }
 }
@@ -579,7 +653,7 @@ fn gist(said: &str) -> Option<String> {
 }
 
 /// What arrived, its kind in a word or two (NoticeArrival.vue `kindOf`).
-fn kind_of(row: &TranscriptRow) -> &'static Word {
+fn kind_of(row: &TranscriptRow, plain: bool) -> &'static Word {
     if let Some(sandbox) = row
         .agent_words
         .as_ref()
@@ -598,6 +672,7 @@ fn kind_of(row: &TranscriptRow) -> &'static Word {
             &w::CHAT_NOTICE_ARRIVAL_KIND_REVIEW
         }
         Some(words) if words.review.as_deref() == Some("test") => &w::CHAT_NOTICE_ARRIVAL_KIND_TEST,
+        Some(_) if plain => &w::CHAT_NOTICE_ARRIVAL_KIND_PLAIN_REPORT,
         Some(_) => &w::CHAT_NOTICE_ARRIVAL_KIND_REPORT,
     }
 }
@@ -682,7 +757,7 @@ fn single(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     let start = builder.utf16();
     builder.icon(parts.icon, parts.tone);
     let at = builder.utf16();
-    builder.say(kind_of(row), &[]);
+    builder.say(kind_of(row, context.plain), &[]);
     builder.span(at, builder.utf16(), SPAN_TONE, TONE_MUTED);
     // A plain finish is the green tick, and a peer's "sent a message" is what its kind already says.
     if let Some(outcome) = parts.outcome.filter(|_| {
@@ -943,7 +1018,12 @@ fn group(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     let named = lead
         .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '—' | '–' | '/' | '-'));
     if !named.is_empty() {
-        builder.styled_say(&w::CHAT_NOTICE_ARRIVAL_KIND_REPORTS, TONE_MUTED);
+        let kind = if context.plain {
+            &w::CHAT_NOTICE_ARRIVAL_KIND_PLAIN_REPORTS
+        } else {
+            &w::CHAT_NOTICE_ARRIVAL_KIND_REPORTS
+        };
+        builder.styled_say(kind, TONE_MUTED);
         builder.push("  ");
     }
     let at = builder.utf16();

@@ -11,6 +11,7 @@ import dev.intentic.app.conversation.ConversationActivity
 import dev.intentic.app.conversation.LeftDrafts
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.AskElsewhere
+import dev.intentic.app.core.BarCounts
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
 import dev.intentic.app.core.Booked
@@ -20,6 +21,7 @@ import dev.intentic.app.core.CardRow
 import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventBoardInner
+import dev.intentic.app.core.EventCountsInner
 import dev.intentic.app.core.EventSandboxesInner
 import dev.intentic.app.core.LeftItem
 import dev.intentic.app.core.LeftKind
@@ -60,13 +62,14 @@ internal const val FIXTURE = "soft-deletes.json"
  * ([PreviewOdd]) the same way, and `--es file /tmp/rows.json` the rows of a file this app can read: a recorded chat, drawn
  * on this computer.
  *
- * `--es state running` (or `ready`, `idle`) gives the fixture a card on a made-up board and the session's facts, so the
- * header has its ring and `+64 −12`, `ready` puts the land row in the deck, and `booked` has a Continue wait for its time. `--es left one` (or `open`, `errand`,
+ * `--es state running` (or `ready`, `separate`, `idle`) gives the fixture a card on a made-up board and the session's facts, so the
+ * header has its ring and `+64 −12`, `ready` puts the land row in the deck, `separate` the same work kept out of the files, and `booked` has a Continue wait for its time. `--es left one` (or `open`, `errand`,
  * `secret`, `offers`, `several`) has its last reply leave that for the reader, which the deck answers, and `--ez elsewhere true` a need of
  * its own and another chat's card wait beside it. `--es ask open` (or `secret`, `choices`) has the turn wait on that question, and
  * `--ez refused true` has every answer refused as one whose secret could not be stored. With a state it runs on Claude's
  * account `studio`: `--es account work` (or `lab`, signed out) puts it on another, and `none` on none, which leaves it to the sandbox.
- * `--es mode hands-off` (or `unsaid`) is how the sandbox lands finished work ([PreviewStage.defaults]).
+ * `--es mode hands-off` (or `unsaid`) is how the sandbox runs: how it lands finished work ([PreviewStage.defaults]) and the
+ * words it says it in.
  */
 class PreviewConversation : ConversationActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,6 +134,7 @@ class PreviewConversation : ConversationActivity() {
             ring = Ring(segments = 5u, filled = if (running) 2u else 5u, active = if (running) 1u else 0u, asking = false, seal = if (running) RingSeal.Active else RingSeal.Open),
             answeredAt = now, calls = false, archived = false, canArchive = true, clearable = false, familyGoing = false, watching = false,
             reactions = emptyList(), branch = "agent/$FIXTURE_AGENT", diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u,
+            keptSeparate = (state == SEPARATE).takeIf { it },
             model = "claude-opus-5-6", effort = "xhigh", provider = "claude", account = (intent.getStringExtra("account") ?: "studio").takeIf { it != "none" },
         )
         val riders = (1..3).map { at ->
@@ -139,12 +143,17 @@ class PreviewConversation : ConversationActivity() {
         listOf(
             Event.Board(EventBoardInner(sandbox = SANDBOX, cards = listOf(card) + riders)),
             PreviewModels.usageEvent(SANDBOX, null),
+            Event.Counts(EventCountsInner(SANDBOX, BarCounts(agents = 0u, workspace = 0u, messages = 0u, running = false, more = 0u, needs = emptyList(), handsOff = PreviewStage.handsOff(intent.getStringExtra("mode"))))),
             Event.Sandboxes(EventSandboxesInner(sandboxes = listOf(SandboxRow(id = SANDBOX, name = "preview", role = "owner", asleep = false, placement = Placement.Own, shared = false, unfinished = false)), open = SANDBOX)),
         ).forEach(AppState::apply)
     }
 
-    // A Continue is booked where a turn died.
-    private fun statusOf(state: String) = if (state == "booked") "error" else state
+    // A Continue is booked where a turn died, and work kept separate is as done as any that is ready.
+    private fun statusOf(state: String) = when (state) {
+        "booked" -> "error"
+        SEPARATE -> "ready"
+        else -> state
+    }
 
     override fun readFacts(agent: String, read: (Outcome) -> Unit) {
         val left = intent.getStringExtra("left")?.let(::leftOver)
@@ -153,6 +162,7 @@ class PreviewConversation : ConversationActivity() {
         read(Outcome.SessionFacts(OutcomeSessionFactsInner(SessionFacts(
             title = TITLE, status = statusOf(state), writing = running, branch = "agent/$agent", archived = false, reactions = emptyList(),
             notify = NotifyLevel.All, notifyDefault = NotifyLevel.All, tellWhenDone = if (running) false else null, diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u, jobs = emptyList(), left = left, secrets = true,
+            keptSeparate = state == SEPARATE,
             elsewhere = if (!intent.getBooleanExtra("elsewhere", false)) emptyList() else listOf(
                 AskElsewhere(agent = agent, need = "need-1", title = "Approve the release of 2.4 to production"),
                 AskElsewhere(agent = "rider1", title = "Rename the billing module"),
@@ -233,6 +243,7 @@ class PreviewConversation : ConversationActivity() {
     }
 
     private companion object {
+        const val SEPARATE = "separate"
         const val TAG = "Spike"
         const val SPECIMEN = "specimen.json"
         /** One entry of the long block of code. */

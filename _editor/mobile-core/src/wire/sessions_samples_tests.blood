@@ -61,10 +61,8 @@ test "session changes and reads" {
         // The settings hold a hundred fields; the land rule's view is checked against the rules' own schema.
         let settings: view std.json.Value = samples.contract.schema("SandboxSettingsSchema")?
         let lands: Vec<bool> = []
-        let hands_off: Vec<bool> = []
         for read in samples.decoded<SettingsRules>("SettingsRules")? {
             lands.push(read.1.lands_by_default())
-            hands_off.push(read.1.hands_off())
             for one in read.1.rules {
                 // The view drops the id and label it does not read; the schema requires them.
                 let whole: std.BTreeMap<str, std.json.Value> = jsonx.decode<std.BTreeMap<str, std.json.Value>>(jsonx.encode<SettingsRule>(one))?
@@ -73,8 +71,7 @@ test "session changes and reads" {
                 fits(rule_schema(settings)?, jsonx.to_value<std.BTreeMap<str, std.json.Value>>(whole), read.0)?
             }
         }
-        assert lands == [false, true, true]
-        assert hands_off == [false, false, true]
+        assert lands == [false, true]
         shared_acts(mut samples)?
         samples.finish()?
         samples.contract.daemon_routes([AUTO_LAND, PROCEED, NOTIFY, TELL_WHEN_DONE, DISCARD, STOP_JOB, REWIND, SETTINGS, GUARDRAILS, CARD, SET_ASIDE_LEFT_OPEN, KEEP_SECRET])?

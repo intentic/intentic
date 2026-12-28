@@ -16,6 +16,7 @@ import dev.intentic.app.board.CardWords
 import dev.intentic.app.board.RingView
 import dev.intentic.app.board.ageOf
 import dev.intentic.app.core.BoardCard
+import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
 
 /**
@@ -38,7 +39,8 @@ class ChatsSheet(private val activity: Activity, private val current: String?, p
                 marginEnd = ui.dp(16)
             }
         })
-        val untitled = activity.getString(R.string.agents_agent_status_untitled_agent)
+        val said = AppState.snapshot.words
+        val untitled = activity.getString(said.untitledAgent)
         val ages = AgeText(activity)
         val now = System.currentTimeMillis()
         val newest = cards.sortedByDescending { it.updatedAt }
@@ -47,7 +49,7 @@ class ChatsSheet(private val activity: Activity, private val current: String?, p
             sheet.list.removeAllViews()
             val words = query.trim()
             if (words.isEmpty()) {
-                sheet.row(R.drawable.ic_add, activity.getString(R.string.chat_words_new_agent), tint = R.color.link, ink = R.color.link) {
+                sheet.row(R.drawable.ic_add, activity.getString(said.newAgent), tint = R.color.link, ink = R.color.link) {
                     sheet.dismiss()
                     pick(null)
                 }
@@ -85,8 +87,9 @@ class ChatsSheet(private val activity: Activity, private val current: String?, p
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        val chip = CardWords.chip(activity, card)
-        val stands = chip?.text ?: CardWords.status(activity, card.status)
+        val words = AppState.snapshot.words
+        val chip = CardWords.chip(activity, card, words)
+        val stands = chip?.text ?: CardWords.status(activity, card, words)
         val said = SpannableStringBuilder(stands).apply {
             setSpan(ForegroundColorSpan(ui.color(chip?.ink ?: R.color.subtle)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             append(" · ").append(age)

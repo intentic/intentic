@@ -83,13 +83,29 @@ fn notification(core: Core, sandbox: str, tag: str, errand: mobile.net.Errand) -
     }
 }
 
-/// `agent`'s card in `sandbox`: the one card, or none when the daemon has no such agent or it is archived.
+/// `agent`'s card in `sandbox`, none when the daemon has no such agent or it is archived, and the words to say it in.
 fn notify_card(core: Core, sandbox: str, agent: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
     match (try asked<mobile.wire.AgentSummary>(core, sandbox, .Any, get(mobile.wire.AGENT.path_with([("id", agent.clone())])), errand)) {
-        .Ok(summary) => .Cards { cards: mobile.board.cards([summary], kept(core, EMAIL)) }
+        .Ok(summary) => {
+            let hands_off = runs_hands_off(core, sandbox, errand)
+            let cards = mobile.board.cards([summary], mobile.board.Reader { email: kept(core, EMAIL), plain: hands_off, locale: core.locale() })
+            .Card { card: cards.get_cloned(0), hands_off }
+        }
         .Err(why) => {
             if !is_status(why, 404) { fail why }
-            .Cards { cards: [] }
+            .Card { card: .None, hands_off: false }
+        }
+    }
+}
+
+/// Whether `sandbox`, open here or not, runs hands-off: as its counts keep it, else as its daemon says.
+priv fn runs_hands_off(core: Core, sandbox: str, errand: mobile.net.Errand) -> bool needs { Means } {
+    if kept_json<mobile.counts.Kept>(core, counts_key(sandbox)) is .Some(kept) && kept.hands_off is .Some(said) { return said }
+    match (try asked<mobile.wire.AudienceRead>(core, sandbox, .Any, get(mobile.wire.AUDIENCE.path), errand)) {
+        .Ok(read) => read.hands_off()
+        .Err(why) => {
+            note("how $sandbox runs: ${why.message()}")
+            false
         }
     }
 }

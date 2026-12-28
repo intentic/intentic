@@ -284,18 +284,16 @@ async fn lists_the_models_with_what_each_provider_let_be_read() {
         defaults(),
         Outcome::SessionDefaults {
             lands_by_default: None,
-            proceeds_by_default: false,
-            hands_off: false
+            proceeds_by_default: false
         }
     );
-    let settings = samples("sessions")["unschemed:SettingsRules"]["lands, run hands-off"].clone();
+    let settings = samples("sessions")["unschemed:SettingsRules"]["lands by itself"].clone();
     answers(&server, "/settings", bearer, 200, settings).await;
     assert_eq!(
         defaults(),
         Outcome::SessionDefaults {
             lands_by_default: Some(true),
-            proceeds_by_default: false,
-            hands_off: true
+            proceeds_by_default: false
         }
     );
 }

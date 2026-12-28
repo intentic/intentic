@@ -15,6 +15,7 @@ fn tool(id: &str, status: ToolStatus) -> Tool {
         category: ToolKind::Read,
         status,
         target: Some("api/src/users.ts".into()),
+        description: None,
         locations: None,
         content: None,
         children: None,

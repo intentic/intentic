@@ -3,8 +3,8 @@
 
 use crate::contract::{Samples, assert_daemon_route};
 use intentic_mobile::wire::counts::{
-    self, AgentsAttention, CiDiskKind, DeviceRuns, Hosts, NeedsYou, NeedsYouWhat, Panels, Removing,
-    RunState, RunTargets, S2sTaskState, S2sTasks, S2sThreads, SettingsRead,
+    self, AgentsAttention, AudienceRead, CiDiskKind, DeviceRuns, Hosts, NeedsYou, NeedsYouWhat,
+    Panels, Removing, RunState, RunTargets, S2sTaskState, S2sTasks, S2sThreads, SettingsRead,
 };
 use intentic_mobile::wire::git::GitChanges;
 use serde_json::Value;
@@ -154,9 +154,16 @@ fn tiles_and_needs_you() {
         );
     }
 
+    let said = samples.checked::<AudienceRead>("MemberAudienceSchema");
+    assert!(named(&said, "run hands-off, in plain words").hands_off());
+    assert!(!named(&said, "run hands-on, in git's words").hands_off());
+    // Git's own where it does not say.
+    assert!(!named(&said, "a sandbox from before the mode, where nobody chose").hands_off());
+
     samples.finish();
 
     for route in [
+        counts::AUDIENCE,
         counts::THREADS,
         counts::TASKS,
         counts::PANELS,

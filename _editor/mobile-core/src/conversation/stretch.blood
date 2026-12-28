@@ -33,10 +33,14 @@ struct Tally {
     failing: bool = false
     /// How many of each kind, in the order of [[KINDS]].
     kinds: Vec<i64> = [0, 0, 0, 0, 0, 0, 0]
-    /// What the last call acted on, and whether it is a command: said while the stretch is being written.
+    /// The last call, or the last job started: said while the stretch is being written.
     name: str = ""
     target: str = ""
+    kind: Option<mobile.wire.ToolKind> = .None
+    /// It is said by its command.
     command: bool = false
+    /// The agent's own words for it, where it gave some.
+    about: str = ""
     /// Its last thought, where that came after the last call.
     thought: str = ""
 }
@@ -70,9 +74,12 @@ fn Tally.add(mut t: Tally, row: mobile.wire.TranscriptRow, live: bool) {
         t.kinds[2] += 1
         t.failing = false
         if live {
-            t.name = job.label.clone()
-            t.target = ""
-            t.command = false
+            let named: bool = is_named(job)
+            t.name = if named { job.label.clone() } else { "Bash" }
+            t.target = if named { "" } else { job.command.clone() }
+            t.kind = .None
+            t.command = !named
+            t.about = if named { job.label.clone() } else { "" }
             t.thought = ""
         }
     }
@@ -85,11 +92,16 @@ fn Tally.add(mut t: Tally, row: mobile.wire.TranscriptRow, live: bool) {
         if live {
             t.name = tool.name.clone()
             t.target = tool.target.clone() ?? ""
+            t.kind = .Some(tool.category.clone())
             t.command = tool.category is .Execute && !delegates(tool)
+            t.about = if t.command { tool.description.clone() ?? "" } else { "" }
             t.thought = ""
         }
     }
 }
+
+/// Whether a job started in the background has a name of its own; one without is called by its command.
+fn is_named(job: mobile.wire.BackgroundJob) -> bool { !job.command.starts_with(trimmed(job.label)) }
 
 /// How much of a thought tells it from another.
 priv const THOUGHT_KEYED: u64 = 48

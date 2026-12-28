@@ -1,11 +1,13 @@
 package dev.intentic.app.state
 
 import dev.intentic.app.boardCard
+import dev.intentic.app.core.BarCounts
 import dev.intentic.app.core.BoardLane
 import dev.intentic.app.core.DraftCard
 import dev.intentic.app.core.DraftWords
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventBoardInner
+import dev.intentic.app.core.EventCountsInner
 import dev.intentic.app.core.EventDraftsInner
 import dev.intentic.app.core.EventLinkInner
 import dev.intentic.app.core.EventSandboxesInner
@@ -63,6 +65,20 @@ class SnapshotTest {
         assertEquals(listOf(unsent), one.unsent)
         val two = one.with(listing("s2", row, sandboxRow("s2", "two")))
         assertEquals(emptyList<Any>(), two.usage + two.fresh + two.unsent)
+    }
+
+    @Test
+    fun theWordsAreTheOpenSandboxs() {
+        fun counts(sandbox: String, handsOff: Boolean?) = Event.Counts(
+            EventCountsInner(sandbox, BarCounts(agents = 0u, workspace = 0u, messages = 0u, running = false, more = 0u, needs = emptyList(), handsOff = handsOff)),
+        )
+        // Git's own until it has said how it runs, then its own, whatever the one opened before it says.
+        val said = Snapshot().with(signedIn).with(listing("s1", row, sandboxRow("s2", "two", "owner")))
+        assertEquals(Vocabulary.DEVELOPER, said.words)
+        val both = said.with(counts("s1", handsOff = true)).with(counts("s2", handsOff = null))
+        assertEquals(Vocabulary.MAKER, both.words)
+        assertEquals(Vocabulary.DEVELOPER, both.with(listing("s2", row, sandboxRow("s2", "two", "owner"))).words)
+        assertEquals(Vocabulary.DEVELOPER, both.with(counts("s1", handsOff = null)).words)
     }
 
     @Test

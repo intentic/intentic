@@ -4,15 +4,22 @@
 /// what its long press may offer (`cardMenu.ts`, `cardSwipe.ts`).
 namespace mobile.board
 
+/// Who the cards are drawn for: the signed-in address, for the reactions it wears, and the words their sandbox speaks.
+pub struct Reader {
+    pub email: Option<str> = .None
+    pub plain: bool = false
+    pub locale: mobile.words.Locale = .En
+}
+
 /// The live board: archived agents left off, children folded into their host's tray, newest activity first (a card its children
-/// lifted into Attention by their newest call). `me` is the signed-in address, for the reactions it wears.
-pub fn cards(agents: [mobile.wire.AgentSummary], me: Option<str>) -> Vec<mobile.bridge.BoardCard> {
+/// lifted into Attention by their newest call).
+pub fn cards(agents: [mobile.wire.AgentSummary], reader: Reader) -> Vec<mobile.bridge.BoardCard> {
     let live = [agent.clone() for agent in agents if agent.archived_at is .None]
     let folded = mobile.wire.fold(live)
     let ordered: Vec<(i64, mobile.bridge.BoardCard)> = []
     for agent in live {
         let called = folded.called_at.get_cloned(agent.id) ?? agent.updated_at.at
-        ordered.push((std.num.max(called, agent.updated_at.at), card(agent, live, folded, me)))
+        ordered.push((std.num.max(called, agent.updated_at.at), card(agent, live, folded, reader)))
     }
     ordered.sort_by { a, b => b.0.cmp(a.0) }
     let found: Vec<mobile.bridge.BoardCard> = []
@@ -21,9 +28,9 @@ pub fn cards(agents: [mobile.wire.AgentSummary], me: Option<str>) -> Vec<mobile.
 }
 
 /// The archive's cards: no family lifts, nothing calls, every press but Restore withheld.
-pub fn archived(agents: [mobile.wire.AgentSummary], me: Option<str>) -> Vec<mobile.bridge.BoardCard> {
+pub fn archived(agents: [mobile.wire.AgentSummary], reader: Reader) -> Vec<mobile.bridge.BoardCard> {
     let folded: mobile.wire.Fold = std.Default.default<mobile.wire.Fold>()
-    let found = [card(agent, agents, folded, me) for agent in agents]
+    let found = [card(agent, agents, folded, reader) for agent in agents]
     // Whole milliseconds, which is what they came as.
     found.sort_by { a, b => filed_at(b).cmp(filed_at(a)) }
     found
@@ -31,7 +38,13 @@ pub fn archived(agents: [mobile.wire.AgentSummary], me: Option<str>) -> Vec<mobi
 
 priv fn filed_at(card: mobile.bridge.BoardCard) -> i64 { (card.archived_at ?? card.updated_at).to_i64() }
 
-priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], folded: mobile.wire.Fold, me: Option<str>) -> mobile.bridge.BoardCard {
+/// Its work stays in a copy of its own on purpose, so nobody is asked to land it. Only a hands-off sandbox says so, where work lands
+/// by itself otherwise (the web's `keptSeparate`).
+pub fn kept_separate(agent: mobile.wire.AgentSummary, plain: bool) -> bool {
+    plain && agent.status is .Ready && agent.auto_land == .Some(false) && agent.land_requested is .None
+}
+
+priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], folded: mobile.wire.Fold, reader: Reader) -> mobile.bridge.BoardCard {
     let own_lane = agent.lane()
     // The children calling the reader through this card, the newest call first.
     let calls: u32 = 0
@@ -56,7 +69,7 @@ priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], f
         working: agent.turn_working()
         unread: agent.unread()
         model: agent.model.clone()
-        activity: activity(agent)
+        activity: activity(agent, reader)
         failure: failure(agent)
         updated_at: agent.updated_at.at.to_f64()
         parent: agent.parent()
@@ -84,7 +97,7 @@ priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], f
         clearable: can_archive(agent) && !agent.turn_in_flight() && agent.next is .None
         family_going: agent.family_going()
         watching: agent.awaiting_wake == .Some(true)
-        reactions: reactions(agent, me)
+        reactions: reactions(agent, reader.email)
         // Filled in from what the core keeps beside the roster (asks, conversations just started).
         ask: .None
         diff_files: match agent.diff { .Some(diff) => .Some(diff.files.to_u32()), .None => .None }
@@ -105,6 +118,7 @@ priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], f
         }
         continues: if mobile.chrome.continues(agent) { .Some(true) } else { .None }
         booked: mobile.chrome.booked(agent, all)
+        kept_separate: if kept_separate(agent, reader.plain) { .Some(true) } else { .None }
     }
 }
 
@@ -118,10 +132,11 @@ pub fn auto_approve(agent: mobile.wire.AgentSummary) -> Option<mobile.bridge.Aut
     }
 }
 
-priv fn activity(agent: mobile.wire.AgentSummary) -> Option<str> {
+priv fn activity(agent: mobile.wire.AgentSummary, reader: Reader) -> Option<str> {
     let .Some(doing) = agent.activity else { return .None }
     if doing.todo is .Some(step) { return .Some(step.clone()) }
     let .Some(tool) = doing.tool else { return .None }
+    if reader.plain { return .Some(mobile.conversation.plain_words(reader.locale, tool, doing.target, .None, true)) }
     .Some(if doing.target is .Some(target) { "$tool $target" } else { tool.clone() })
 }
 

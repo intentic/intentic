@@ -87,7 +87,7 @@ priv fn unmarked(mut out: std.bytes.Bytes, text: str) {
 }
 
 /// What arrived, its kind in a word or two (NoticeArrival.vue `kindOf`).
-priv fn kind_of(row: mobile.wire.TranscriptRow) -> mobile.words.Word {
+priv fn kind_of(row: mobile.wire.TranscriptRow, plain: bool) -> mobile.words.Word {
     let .Some(words) = row.agent_words else { return mobile.words.CHAT_NOTICE_ARRIVAL_KIND_WATCH }
     if words.sandbox is .Some(sandbox) {
         return if sandbox.sent == "task" {
@@ -100,7 +100,7 @@ priv fn kind_of(row: mobile.wire.TranscriptRow) -> mobile.words.Word {
     match words.review ?? "" {
         "review" => mobile.words.CHAT_NOTICE_ARRIVAL_KIND_REVIEW,
         "test" => mobile.words.CHAT_NOTICE_ARRIVAL_KIND_TEST,
-        _ => mobile.words.CHAT_NOTICE_ARRIVAL_KIND_REPORT,
+        _ => if plain { mobile.words.CHAT_NOTICE_ARRIVAL_KIND_PLAIN_REPORT } else { mobile.words.CHAT_NOTICE_ARRIVAL_KIND_REPORT },
     }
 }
 
@@ -154,7 +154,7 @@ priv fn single(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
     let open: bool = opens && c.pressed.is_open(PART_ARRIVAL)
     let start: i32 = b.at()
     b.icon(icon, tone)
-    b.say_toned(kind_of(row), mobile.render.TONE_MUTED)
+    b.say_toned(kind_of(row, c.settings.plain), mobile.render.TONE_MUTED)
     if outcome(row) is .Some(word) {
         b.toned(" · ", mobile.render.TONE_SUBTLE)
         b.say_toned(word, tone)
@@ -335,7 +335,12 @@ priv fn reports(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c:
     let start: i32 = b.at()
     b.icon(glyph.USERS, if failed > 0 { mobile.render.TONE_DANGER } else { mobile.render.TONE_SUCCESS })
     if named.len() > 0 {
-        b.say_toned(mobile.words.CHAT_NOTICE_ARRIVAL_KIND_REPORTS, mobile.render.TONE_MUTED)
+        let kind: mobile.words.Word = if c.settings.plain {
+            mobile.words.CHAT_NOTICE_ARRIVAL_KIND_PLAIN_REPORTS
+        } else {
+            mobile.words.CHAT_NOTICE_ARRIVAL_KIND_REPORTS
+        }
+        b.say_toned(kind, mobile.render.TONE_MUTED)
         b.push("  ")
         b.styled(cut(named, NAME_CHARS), mobile.render.SPAN_BOLD, 0)
     } else {

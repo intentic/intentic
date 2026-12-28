@@ -17,7 +17,9 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.core.graphics.ColorUtils
 import dev.intentic.app.R
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.between
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -53,7 +55,7 @@ internal fun fitName(label: String, room: Float, base: Float, least: Float, wide
  */
 @SuppressLint("ViewConstructor")
 internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(ui.context) {
-    private val label = context.getString(tab.label)
+    private var label = context.getString(tab.label(Vocabulary.DEVELOPER))
     private val outline: Drawable = ui.icon(tab.glyph, R.color.muted)
     private val filled: Drawable = ui.icon(tab.picked, R.color.link)
     private val rest = ui.color(R.color.muted)
@@ -153,6 +155,14 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
             invalidate()
         }
 
+    /** How far the folded tabs' circle has closed about this tile, 0 to 1: its name stands inside the circle then. */
+    var gathered = 0f
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     var running = false
         set(value) {
             if (field == value) return
@@ -161,6 +171,15 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
             turn()
             describe()
         }
+
+    /** Its name in [words], measured with the others' as the dock next lays its tiles out. */
+    fun speaks(words: Vocabulary) {
+        val next = context.getString(tab.label(words))
+        if (next == label) return
+        label = next
+        describe()
+        requestLayout()
+    }
 
     // Whether the tile is on screen: the dock shown, the window too.
     private var seen = false
@@ -248,7 +267,7 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
     override fun onDraw(canvas: Canvas) {
         outline.draw(canvas)
         if (filled.alpha > 0) filled.draw(canvas)
-        canvas.drawText(shownName, 0, shownName.length, width / 2f, nameY, name)
+        drawName(canvas)
         if (folded) return drawDot(canvas)
         if (badgeText.isEmpty()) return
         // The count's pill over the glyph's upper right (`.badge`, a size smaller), ringed in the glass.
@@ -263,6 +282,18 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
         canvas.drawRoundRect(badgeBox, radius, radius, badgeFill)
         val baseline = badgeBox.centerY() - (badgeInk.descent() + badgeInk.ascent()) / 2
         canvas.drawText(badgeText, badgeBox.centerX(), baseline, badgeInk)
+    }
+
+    // Smaller as the circle closes on it, where the name is wider than the circle is down there; whole in it, as a tile among
+    // five on a narrow phone has less room than the circle does.
+    private fun drawName(canvas: Canvas) {
+        val shown = if (folded) words else shownName
+        val wide = name.measureText(shown, 0, shown.length)
+        val size = between(1f, (ui.px(CIRCLE_NAME) / wide).coerceAtMost(1f), gathered)
+        canvas.save()
+        canvas.scale(size, size, width / 2f, nameY)
+        canvas.drawText(shown, 0, shown.length, width / 2f, nameY, name)
+        canvas.restore()
     }
 
     // Where a count would stand, with no number: which tab it is of is read once they are open.
@@ -317,6 +348,8 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
         const val MOST_SCALE = 1.3f
         /** What a name leaves of its tile's width. */
         const val NAME_ROOM = 4
+        /** The circle's width where the name stands in it, less a hair at either side. */
+        const val CIRCLE_NAME = 46f
         const val BADGE_HEIGHT = 16f
         const val DOT = 9f
         const val MARK = 10

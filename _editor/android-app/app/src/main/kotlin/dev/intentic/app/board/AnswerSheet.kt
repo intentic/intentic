@@ -28,6 +28,7 @@ import dev.intentic.app.conversation.AskCardView
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.CardAnswer
+import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.SheetFrame
 import dev.intentic.app.ui.Ui
@@ -362,7 +363,7 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
         }
 
     private fun titleOf(card: BoardCard): String =
-        card.title?.takeIf { it.isNotBlank() } ?: context.getString(R.string.agents_agent_status_untitled_agent)
+        card.title?.takeIf { it.isNotBlank() } ?: context.getString(AppState.snapshot.words.untitledAgent)
 
     /**
      * The pages side by side: the one shown, and its neighbours a width to either side, moved by translation only. As

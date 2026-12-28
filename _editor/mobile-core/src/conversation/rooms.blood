@@ -181,11 +181,17 @@ pub fn Rooms.follow_afresh(mut r: Rooms) -> Vec<Room> {
     mine
 }
 
-/// What every row reads from now on. Answers a hold on each conversation that is open, for the caller to set the same on it
-/// and release: a conversation may be busy, and the list must not wait for it.
-pub fn Rooms.set(mut r: Rooms, settings: Settings) -> Vec<Room> {
-    r.settings = settings
-    r.all()
+/// The settings the app keeps, from now on. Answers what every row reads, and a hold on each conversation that is open, for the
+/// caller to set the same on it and release: a conversation may be busy, and the list must not wait for it.
+pub fn Rooms.set(mut r: Rooms, steps: bool, clock_offset: i32, locale: mobile.words.Locale) -> (Settings, Vec<Room>) {
+    r.settings = Settings { steps, clock_offset, locale, plain: r.settings.plain }
+    (r.settings, r.all())
+}
+
+/// The words the open sandbox speaks, from now on; answers as [[set]] does.
+pub fn Rooms.speak(mut r: Rooms, plain: bool) -> (Settings, Vec<Room>) {
+    r.settings.plain = plain
+    (r.settings, r.all())
 }
 
 /// A hold on each conversation that is open.

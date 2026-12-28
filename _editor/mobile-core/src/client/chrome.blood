@@ -10,8 +10,8 @@ priv const WORKSPACE_WALLS: [str; 1] = ["workspace-broken"]
 priv fn same(a: str, b: str) -> bool { std.text.eq_ignore_ascii_case(a, b) }
 
 /// The session as the app draws it, for `reader` (the web's `notifyLevelOf`, `tookPart`, `wayOutOf`). `all` names the agent
-/// something booked waits on.
-pub fn facts(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], reader: Option<str>) -> mobile.bridge.SessionFacts {
+/// something booked waits on; `plain` says its sandbox runs hands-off.
+pub fn facts(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], reader: Option<str>, plain: bool) -> mobile.bridge.SessionFacts {
     let waits = goes_booked(summary)
     let default: mobile.bridge.NotifyLevel = if reader is .Some(reader) && took_part(summary, reader) { .All } else { .Nothing }
     let jobs: Vec<mobile.bridge.SessionJob> = []
@@ -33,6 +33,7 @@ pub fn facts(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary],
         archived: summary.archived_at is .Some(_)
         reactions: mobile.board.reactions(summary, reader)
         auto_land: summary.auto_land
+        kept_separate: mobile.board.kept_separate(summary, plain)
         proceed: summary.proceed_without_asking
         auto_approve: mobile.board.auto_approve(summary)
         notify: match reader { .Some(reader) => .Some(chosen(summary, reader) ?? default), .None => .None }

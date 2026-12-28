@@ -35,6 +35,7 @@ import dev.intentic.app.core.RequestStopFamilyInner
 import dev.intentic.app.core.RequestStopWatchingInner
 import dev.intentic.app.core.RequestTellWhenDoneInner
 import dev.intentic.app.core.SessionFacts
+import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.askTitle
 
@@ -55,6 +56,7 @@ class SessionSheet(
     /** The web's `canShip`: maintainer and up, who land, discard, stop a family and mark auto-approve. */
     private val ships = SandboxSheet.atLeast(role, "maintainer")
     private val drives = SandboxSheet.atLeast(role, "collaborator")
+    private val words = AppState.snapshot.words
 
     fun show(facts: SessionFacts, card: BoardCard?, defaults: OutcomeSessionDefaultsInner?, live: Boolean) {
         val sheet = Sheet(activity, null)
@@ -63,7 +65,7 @@ class SessionSheet(
             action()
         }
         val named = facts.title?.takeIf { it.isNotBlank() }
-        sheet.heading(named ?: activity.getString(R.string.agents_agent_status_untitled_agent), if (!drives) null else {
+        sheet.heading(named ?: activity.getString(words.untitledAgent), if (!drives) null else {
             ui.iconButton(R.drawable.ic_msg_edit, activity.getString(R.string.ui_action_rename)) {
                 sheet.dismiss()
                 askTitle(activity, named.orEmpty()) { send(Request.Rename(RequestRenameInner(agent, it))) }
@@ -81,16 +83,21 @@ class SessionSheet(
                 tint = R.color.link, ink = R.color.link, onClick = press { send(Request.Restore(RequestRestoreInner(listOf(agent)))) })
         } else if (drives) {
             sheet.row(R.drawable.ic_session_archive, activity.getString(R.string.agents_agent_session_menu_archive),
-                activity.getString(if (live) R.string.agents_words_wait_agent_turn_to else R.string.agents_agent_session_menu_branch_diff_conversation_kept),
+                hint(live, R.string.agents_agent_session_menu_branch_diff_conversation_kept),
                 enabled = !live, onClick = press { send(Request.Archive(RequestArchiveInner(listOf(agent)))) })
         }
         if (ships) {
-            sheet.row(R.drawable.ic_session_discard, activity.getString(R.string.ui_action_discard),
-                activity.getString(if (live) R.string.agents_words_wait_agent_turn_to else R.string.agents_agent_session_menu_drops_agents_branch_worktree),
+            sheet.row(R.drawable.ic_session_discard, activity.getString(words.discard),
+                hint(live, R.string.agents_agent_session_menu_drops_agents_branch_worktree),
                 tint = R.color.danger, ink = R.color.danger, enabled = !live, onClick = press { confirmDiscard(facts.diffFiles?.toInt() ?: 0) })
         }
         sheet.show()
     }
+
+    // What a press that ends the conversation does to its branch, which a hands-off sandbox does not speak of; or that a turn
+    // running now is waited for, in either.
+    private fun hint(live: Boolean, branch: Int): String? =
+        if (live) activity.getString(R.string.agents_words_wait_agent_turn_to) else activity.getString(branch).takeUnless { words.plain }
 
     // What there is to do now: land what it has written, and stop what goes on by itself.
     private fun now(sheet: Sheet, facts: SessionFacts, card: BoardCard?, live: Boolean, press: (() -> Unit) -> (Sheet.Row) -> Unit) {
@@ -99,10 +106,11 @@ class SessionSheet(
             val again = facts.status == "conflict"
             sheet.row(
                 R.drawable.ic_check,
-                activity.getString(if (again) R.string.agents_agent_session_menu_try_land_again else R.string.agents_words_land_now),
+                activity.getString(if (again) words.retryLand else words.land),
                 when {
                     facts.writing -> activity.getString(R.string.agents_agent_session_menu_agent_still_writing_youll)
-                    again -> activity.getString(R.string.agents_agent_session_menu_lands_if_conflicts_gone)
+                    // Said in git's words alone: Accept again says as much by itself.
+                    again -> activity.getString(R.string.agents_agent_session_menu_lands_if_conflicts_gone).takeUnless { words.plain }
                     live -> activity.getString(R.string.agents_agent_session_menu_applies_what_agent_written)
                     else -> activity.getString(R.string.agents_agent_session_menu_applies_change_s_to, pending.toString())
                 },
@@ -129,7 +137,7 @@ class SessionSheet(
         val lands = facts.autoLand ?: defaults?.landsByDefault
         if (ships && facts.branch != null && lands != null) {
             // A hands-off sandbox lands everything, so the web asks there what is kept out of it (`composerMore.ts`).
-            val keeps = defaults?.handsOff == true
+            val keeps = words.plain
             sheet.toggle(if (keeps) R.drawable.ic_branch else R.drawable.ic_session_land,
                 activity.getString(if (keeps) R.string.chat_composer_more_plain_keep_separate else R.string.chat_composer_more_land_when_done),
                 activity.getString(if (keeps) R.string.chat_composer_more_plain_keep_separate_note else R.string.chat_composer_more_land_when_done_note),
@@ -253,20 +261,20 @@ class SessionSheet(
     // The agent is still writing: landing now takes its work as it stands, which the person says yes to first.
     private fun confirmLand() {
         AlertDialog.Builder(activity)
-            .setTitle(R.string.views_vocabulary_land_while_agent_working)
-            .setMessage(R.string.views_vocabulary_agent_still_writing_landing)
-            .setPositiveButton(R.string.views_vocabulary_land_anyway) { _, _ -> land() }
+            .setTitle(words.landWhileWorking)
+            .setMessage(words.landWhileWorkingBody)
+            .setPositiveButton(words.landAnyway) { _, _ -> land() }
             .setNegativeButton(R.string.ui_action_cancel, null)
             .show()
     }
 
     private fun confirmDiscard(files: Int) {
-        val lead = activity.getString(R.string.views_vocabulary_delete_agents_branch_worktree)
-        val tail = activity.getString(R.string.views_vocabulary_conversations_isolated_history_go)
+        val lead = activity.getString(words.discardBodyLead)
+        val tail = activity.getString(words.discardBodyTail)
         AlertDialog.Builder(activity)
-            .setTitle(R.string.views_vocabulary_discard_agents_work)
+            .setTitle(words.discardHeader)
             .setMessage(activity.resources.getQuantityString(R.plurals.agents_agent_detail_discard_body, files, lead, files.toString(), tail))
-            .setPositiveButton(R.string.ui_action_discard) { _, _ ->
+            .setPositiveButton(words.discard) { _, _ ->
                 Calls.send(Request.Discard(RequestDiscardInner(agent))) { outcome ->
                     if (outcome is Outcome.Failed) toast(outcome.content.message) else discarded()
                 }

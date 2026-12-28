@@ -1,0 +1,46 @@
+/// The words a reader of plain words sees for a call: the act, never the tool or the shell line (`toolWords.test.ts`).
+namespace mobile.conversation
+
+priv fn said(name: str, target: Option<str>) -> str { plain_words(.En, name, target, .None, true) }
+
+test "reads a shell line by the programs it starts" {
+    for (line, words) in [
+        ("cd /work/intentic/_editor/ui/src && cat components/countBadge.ts; rg -n \"small|size=\" -n components", "Looking through the project"),
+        ("cd /work && pnpm test src", "Running checks"),
+        ("npx tsc --noEmit", "Running checks"),
+        ("CI=1 ./node_modules/.bin/vitest run", "Running checks"),
+        ("pnpm add left-pad", "Installing something"),
+        // Past an `export` that only sets the PATH, and into a subshell.
+        (
+            "cd /work/intentic && export PATH=/opt/sandbox/heavy-shims:$$PATH; (pnpm --filter @intentic/sandbox test registry 2>&1 | tail -5)",
+            "Running checks",
+        ),
+        // Not guessed at, and never printed.
+        ("./deploy.sh --prod && curl https://x.test", "Running a task"),
+        ("cd /work", "Running a task"),
+        ("", "Running a task"),
+    ] { assert said("Bash", .Some(line.clone())) == words }
+    assert said("Bash", .None) == "Running a task"
+}
+
+test "names a file by its own name only, never a target that is no file" {
+    assert said("Read", .Some("/work/app/src/main.ts")) == "Reading main.ts"
+    assert said("Read", .Some("main.ts")) == "Reading main.ts"
+    assert said("Read", .Some("/work/app/")) == "Reading app"
+    assert said("Edit", .Some("some words")) == "Editing a file"
+    assert said("Read", .Some("src/*.ts")) == "Reading a file"
+    assert said("Read", .Some("Makefile")) == "Reading a file"
+    // The row that shows the path beside the phrase leaves it out of it.
+    assert plain_words(.En, "Read", .Some("/work/app/src/main.ts"), .None, false) == "Reading a file"
+}
+
+test "places a tool by its name, then its shape, then its kind" {
+    for (name, words) in [
+        ("Grep", "Searching the project"), ("WebSearch", "Searching the web"), ("WebFetch", "Reading a web page"), ("Browser click", "Using the browser"),
+        ("Task", "Working with a helper"), ("mcp__subagents__wait", "Working with a helper"), ("mcp__linear__list_issues", "Using a connected tool"),
+        ("TodoWrite", "Updating its to-do list"), ("Show page", "Showing you a page"), ("tool_search", "Searching the project"), ("Sleep", "Working on it"),
+    ] { assert said(name, .None) == words }
+    assert plain_words(.En, "sql", .None, .Some(.Execute), true) == "Running a task"
+    assert plain_words(.En, "patch", .Some("src/app.ts"), .Some(.Delete), true) == "Editing app.ts"
+    assert plain_words(.En, "curl", .None, .Some(.Fetch), true) == "Reading a web page"
+}

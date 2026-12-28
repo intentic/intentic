@@ -121,6 +121,34 @@ test "a daemon that does not judge what needs the reader is asked nothing of it"
     }
 }
 
+// (2026-12-28) The app said git's words in a hands-off sandbox, where the web says plain ones.
+test "a sandbox's words are kept with its counts, and said again on its rows and its board when it runs another way" {
+    provide { Props.Real } {
+        let hello = sample_of("events", "SystemEventSchema", "hello")
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            let held = mobile.board.agent("cnv_held", "ready")
+            held.auto_land = .Some(false)
+            s.platform(["sbx_1"])
+            s.daemon("sbx_1", [held])
+            s.fake.on("GET", "/sbx_1/events", streaming([hello, HEARTBEAT]))
+            s.fake.on("GET", "/sbx_1/settings/audience", json(sample_of("counts", "MemberAudienceSchema", "run hands-off")))
+            let _ = s.begin(.SignInWithGoogle { id_token: "google-id-token" })
+            s.link("sbx_1", .Live)
+            assert s.call(.OpenSpecimen { agent: "cnv_read", json: r#"[{"role": "notice", "text": "Landed.", "noticeCode": {"code": "landed", "params": {}}}]"# }) == .Done
+            assert s.text("cnv_read", 0).contains("· Landed")
+            let _ = s.begin(.Visible { visible: true })
+            let _ = s.until("the mode") { event => event is .Counts { counts, .. } && counts.hands_off }
+            let _ = s.until("the row again") { event => event is .Rows { agent, .. } && agent == "cnv_read" }
+            assert s.text("cnv_read", 0).contains("· Accepted")
+            let _ = s.until("the board again") { event => event is .Board { cards, .. } && cards.len() == 1 && cards[0].kept_separate == .Some(true) }
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
 priv fn row(id: str, seen: bool, address: bool) -> mobile.wire.SandboxSummary {
     mobile.wire.SandboxSummary {
         id: id.clone(), name: id.clone(), provided_address: false

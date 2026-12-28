@@ -67,6 +67,9 @@ data class Snapshot(
     /** The open sandbox's bar counts, or null before the core has said them. */
     val barCounts: BarCounts? get() = open?.let(counts::get)
 
+    /** The open sandbox's words for landing and for the agents themselves; git's until it has said how it runs. */
+    val words: Vocabulary get() = Vocabulary.of(handsOff = barCounts?.handsOff == true)
+
     /** What the open sandbox's accounts have left; empty before it has said, or where the reader may not see them. */
     val usage: List<ProviderUsage> get() = open?.let(usages::get).orEmpty()
 

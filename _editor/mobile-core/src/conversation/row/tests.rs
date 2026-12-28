@@ -465,6 +465,127 @@ fn says_a_notice_in_the_readers_language_from_its_code() {
     });
 }
 
+/// The row drawn alone in a hands-off sandbox, with `parts` pressed open.
+fn plainly(row: &TranscriptRow, parts: u128, keys: &[u64]) -> String {
+    let rows = std::slice::from_ref(row);
+    let context = Context {
+        plain: true,
+        ..layout::context(rows, 0, parts, keys, None)
+    };
+    shown(&render(row, &context).1)
+}
+
+// (2026-12-28) The app said git's words in a hands-off sandbox, where the web says plain ones.
+#[test]
+fn says_a_hands_off_sandboxs_notices_in_plain_words() {
+    use serde_json::json;
+    for (code, params, words) in [
+        ("landed", json!({}), "Accepted into your files."),
+        (
+            "landed",
+            json!({"land": "l1"}),
+            "Accepted into your files and saved as a version.",
+        ),
+        (
+            "landHeld",
+            json!({}),
+            "Finished: its changes are in its draft, not in your files.",
+        ),
+        (
+            "landConflict",
+            json!({"files": 2, "repos": "app"}),
+            "2 files couldn't be accepted in app: see the assistant's changes.",
+        ),
+        (
+            "intoParent",
+            json!({}),
+            "Changes went into the parent assistant's draft; they arrive with it.",
+        ),
+        (
+            "synced",
+            json!({"commits": 1, "cause": "between-tools", "base": "abc"}),
+            "The draft caught up with 1 newer change mid-turn; its files untouched.",
+        ),
+        (
+            "synced",
+            json!({"commits": 0, "blocked": "app"}),
+            "Couldn't update the draft in app; accepting it may need a fix.",
+        ),
+        // Neither a token count nor a model's name.
+        (
+            "freshStart",
+            json!({"why": "budget", "from": "190k", "summarized": true, "model": "Haiku"}),
+            "Memory full, so it started fresh, from a summary.",
+        ),
+        (
+            "freshStart",
+            json!({"why": "cleared"}),
+            "History cleared: started fresh, from its latest messages.",
+        ),
+        // The same for everyone.
+        ("stopped", json!({}), "Stopped."),
+    ] {
+        let row = notice(json!({"code": code, "params": params}), "-");
+        let context = Context {
+            plain: true,
+            ..Context::default()
+        };
+        assert_eq!(shown(&render(&row, &context).1), format!("◇ {words}"));
+    }
+}
+
+#[test]
+fn names_what_an_agent_did_in_plain_words_its_command_under_the_press() {
+    let answer = row(serde_json::json!({
+        "role": "assistant", "text": "Done.",
+        "backgroundJob": {"id": "j", "label": "pnpm dev --host", "command": "pnpm dev --host", "startedAt": 1_760_870_700_000_i64},
+        "tools": [
+            {"id": "a", "name": "Bash", "category": "execute", "status": "completed", "target": "cd /work && pnpm test"},
+            {"id": "b", "name": "Bash", "category": "execute", "status": "completed", "target": "git status", "description": "Show what changed"},
+            {"id": "c", "name": "Read", "category": "read", "status": "completed", "target": "src/app.ts"},
+            {"id": "d", "name": "Agent", "category": "generic", "status": "completed", "subagent": {"kind": "subagent", "status": "completed", "description": "Map the UI"}},
+            {"id": "e", "name": "Bash", "category": "execute", "status": "completed", "target": "ls"},
+            {"id": "f", "name": "Bash", "category": "execute", "status": "completed", "target": "ls"},
+            {"id": "g", "name": "Bash", "category": "execute", "status": "completed", "target": "ls"},
+        ],
+    }));
+    let text = plainly(&answer, 1 << PART_STEPS, &[]);
+    assert!(text.contains("◇ Running a task\t"), "{text}");
+    assert!(
+        text.contains("◇ Running checks\n◇ Show what changed\n◇ Reading a file  src/app.ts\n◇ Helper  Map the UI\n◇ Looking through the project\t×3\n"),
+        "{text}"
+    );
+    assert!(!text.contains("pnpm") && !text.contains("git status"));
+    // Pressed, a command is there to read: its row numbers after the job's.
+    let key = stretch::key_in(std::slice::from_ref(&answer), 0, 1).unwrap();
+    let text = plainly(&answer, 1 << PART_STEPS, &[key]);
+    assert!(
+        text.contains("◇ Running checks\n$ cd /work && pnpm test\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_receipt_and_a_report_speak_the_sandboxs_words() {
+    let report = report("cnv_x", "Fix login", false, "All done.");
+    assert!(plainly(&report, 0, &[]).starts_with("◇ Helper's report\t"));
+    let rows = [
+        row(serde_json::json!({"role": "user", "text": "Go"})),
+        row(serde_json::json!({"role": "assistant", "text": "Done."})),
+        notice(serde_json::json!({"code": "landHeld", "params": {}}), "-"),
+    ];
+    let said: String = (0..rows.len())
+        .map(|index| {
+            let context = Context {
+                plain: true,
+                ..layout::context(&rows, index, 0, &[], None)
+            };
+            shown(&render(&rows[index], &context).1)
+        })
+        .collect();
+    assert!(said.contains("· Kept in its draft"), "{said}");
+}
+
 fn report(from: &str, title: &str, failed: bool, said: &str) -> TranscriptRow {
     let sent = format!(
         "Report from a subagent you started: `{from}` (\"{title}\") {}.\nVerification: failing — the last check it ran did not pass.\n\n{said}\n\nIts changes are in its own worktree.",

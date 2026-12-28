@@ -97,7 +97,8 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
     private val ui = Ui(activity)
     private val composer = Composer(activity, ui, ::send, {}, Composer.Form.SHEET)
 
-    private val name = activity.getString(R.string.chat_words_new_agent)
+    // What this makes, in the open sandbox's words: a new agent, or a new conversation.
+    private val name get() = activity.getString(AppState.snapshot.words.newAgent)
 
     private val scrim = View(activity).apply {
         setBackgroundColor(ui.color(R.color.scrim))
@@ -119,7 +120,8 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         for (index in 0 until childCount) getChildAt(index).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     // A share may be for a conversation there already is: who gets it is a pill of its own then, before where.
-    private val who = pill(::pickWho, ui.text(name, Ui.Type.META, R.color.muted), chevron())
+    private val whoName = ui.text(name, Ui.Type.META, R.color.muted)
+    private val who = pill(::pickWho, whoName, chevron())
     private val pills = HorizontalScrollView(activity).apply {
         isHorizontalScrollBarEnabled = false
         clipToPadding = false
@@ -462,7 +464,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         val source = AppState.snapshot.board?.firstOrNull { it.id == of.conversationId }
         fork = of
         composer.fork(of.conversationId, words, source)
-        val name = source?.title ?: activity.getString(R.string.agents_agent_status_untitled_agent)
+        val name = source?.title ?: activity.getString(AppState.snapshot.words.untitledAgent)
         val said = SpannableStringBuilder(activity.getString(R.string.chat_chat_fork_line_forked)).apply {
             setSpan(ForegroundColorSpan(ui.color(R.color.muted)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             append(' ').append(ui.coded(name))
@@ -554,6 +556,10 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         live = snapshot.link is LinkState.Live
         if (live && !wasLive) composer.catchUp()
         drawWhere()
+        if (whoName.text.toString() != name) {
+            whoName.text = name
+            ViewCompat.setAccessibilityPaneTitle(card, name)
+        }
         val before = awaiting ?: return
         snapshot.board.orEmpty().firstOrNull { it.startedHere != null && it.id !in before }?.let { reveal(it.id) }
     }

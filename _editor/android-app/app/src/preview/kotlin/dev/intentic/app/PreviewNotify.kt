@@ -28,6 +28,7 @@ import dev.intentic.app.push.Notice
 import dev.intentic.app.push.Offers
 import dev.intentic.app.push.Shade
 import dev.intentic.app.state.AppState
+import dev.intentic.app.state.Vocabulary
 
 /**
  * Preview builds only. Posts the approved mock's "Answer from the shade" notifications (a question, a plan, a permission,
@@ -37,7 +38,8 @@ import dev.intentic.app.state.AppState
  * A press goes through the real receiver; only the sandbox is stood in for. Each answer crosses the core (a Ping, after
  * the core has started), then is answered as `--es answer` says: `done` (the default), `fail` (the sandbox could not be
  * reached), or `gone` (someone answered it first). A process started afresh by a press has no stand-in, and meets the
- * real core: signed out, it fails, which shows the failure. `--es only q` (or `plan`, `perm`, `copy`, `finished`) posts one of them.
+ * real core: signed out, it fails, which shows the failure. `--es only q` (or `plan`, `perm`, `copy`, `finished`) posts one of
+ * them, and `--es mode hands-off` says them in that sandbox's plain words.
  */
 class PreviewNotify : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,6 +52,7 @@ class PreviewNotify : Activity() {
                 Calls.send(Request.Ping(RequestPingInner("notify"))) { answered(standIn(answer, request)) }
             }
         }
+        val words = Vocabulary.of(PreviewStage.handsOff(intent.getStringExtra("mode")))
         val shade = Shade(applicationContext)
         // After the core's own first words (signed out, no sandboxes), so the sandbox named here is the one kept.
         CoreStart.then {
@@ -57,7 +60,7 @@ class PreviewNotify : Activity() {
                 AppState.apply(Event.Sandboxes(EventSandboxesInner(sandboxes = listOf(ACME), open = ACME.id)))
                 for ((notice, asks, card) in notices()) {
                     if (only != null && !notice.tag.endsWith(only)) continue
-                    shade.post(notice, Offers.of(notice, asks, card, canLand = true))
+                    shade.post(notice, Offers.of(notice, asks, card, canLand = true, words = words))
                 }
             }, SETTLE_MS)
         }

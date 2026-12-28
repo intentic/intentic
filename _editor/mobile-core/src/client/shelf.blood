@@ -64,9 +64,14 @@ priv fn tier_word(tier: mobile.wire.MemberTier) -> str {
     }
 }
 
+/// Who `sandbox`'s cards are drawn for.
+fn reader_of(core: Core, s: State, sandbox: str) -> mobile.board.Reader needs { Process, mobile.store.Sqlite } {
+    mobile.board.Reader { email: kept(core, EMAIL), plain: s.tally.is_plain(sandbox), locale: core.locale() }
+}
+
 /// Says `sandbox`'s board, with what is kept beside its roster laid over the cards.
 fn say_board(core: Core, mut s: State, sandbox: str, agents: Vec<mobile.wire.AgentSummary>) needs { Events, Process, mobile.store.Sqlite } {
-    let cards = mobile.board.cards(agents, kept(core, EMAIL))
+    let cards = mobile.board.cards(agents, reader_of(core, s, sandbox))
     dress(core, mut s, sandbox, agents, mut cards)
     count_board(core, mut s, sandbox, cards)
     Events.say(.Board { sandbox: sandbox.clone(), cards })

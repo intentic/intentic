@@ -27,6 +27,27 @@ chat.chatToolCard.kiloTokens
 chat.chatToolCard.more
 shared.subagent
 
+# What a call is called in a hands-off sandbox, whose readers write no code (the web's `toolWords.ts`).
+chat.toolWords.ask
+chat.toolWords.browser
+chat.toolWords.checks
+chat.toolWords.command
+chat.toolWords.connected
+chat.toolWords.edit
+chat.toolWords.editNamed
+chat.toolWords.helper
+chat.toolWords.helperName
+chat.toolWords.install
+chat.toolWords.lookThrough
+chat.toolWords.other
+chat.toolWords.page
+chat.toolWords.plan
+chat.toolWords.read
+chat.toolWords.readNamed
+chat.toolWords.search
+chat.toolWords.webPage
+chat.toolWords.webSearch
+
 # The checklist's line for what moved.
 chat.chatTodoList.advance
 chat.chatTodoList.stillOpen
@@ -104,6 +125,15 @@ chat.sandboxNotice.developer.rebased
 chat.sandboxNotice.developer.rebasedBetweenTools
 chat.sandboxNotice.developer.rebasedBetweenToolsOn
 chat.sandboxNotice.developer.rebaseBlocked
+chat.sandboxNotice.maker.landed
+chat.sandboxNotice.maker.homeLanded
+chat.sandboxNotice.maker.landHeld
+chat.sandboxNotice.maker.landConflict
+chat.sandboxNotice.maker.intoParent
+chat.sandboxNotice.maker.intoParentClash
+chat.sandboxNotice.maker.rebased
+chat.sandboxNotice.maker.rebasedBetweenTools
+chat.sandboxNotice.maker.rebaseBlocked
 chat.sandboxNotice.resumed.auth
 chat.sandboxNotice.resumed.outage
 chat.sandboxNotice.resumed.offline
@@ -140,6 +170,10 @@ chat.sandboxNotice.freshStart.cleared
 chat.sandboxNotice.freshStart.summary
 chat.sandboxNotice.freshStart.summaryBy
 chat.sandboxNotice.freshStart.recent
+chat.sandboxNotice.freshStart.plain.budget
+chat.sandboxNotice.freshStart.plain.cold
+chat.sandboxNotice.freshStart.plain.summary
+chat.sandboxNotice.freshStart.plain.recent
 chat.sandboxNotice.accountMoved.refused
 chat.sandboxNotice.accountMoved.spent
 chat.sandboxNotice.accountMoved.reach
@@ -165,6 +199,12 @@ chat.noticeReceipt.land.developer.landHeld
 chat.noticeReceipt.land.developer.landConflict
 chat.noticeReceipt.land.developer.intoParent
 chat.noticeReceipt.land.developer.intoParentClash
+chat.noticeReceipt.land.maker.landed
+chat.noticeReceipt.land.maker.homeLanded
+chat.noticeReceipt.land.maker.landHeld
+chat.noticeReceipt.land.maker.landConflict
+chat.noticeReceipt.land.maker.intoParent
+chat.noticeReceipt.land.maker.intoParentClash
 
 # What arrived for the agent: reports, messages, watches; news of its subagents.
 chat.noticeArrival.reported
@@ -181,6 +221,8 @@ chat.noticeArrival.kind.message
 chat.noticeArrival.kind.sandboxTask
 chat.noticeArrival.kind.sandboxMessage
 chat.noticeArrival.kind.watch
+chat.noticeArrival.kind.plain.report
+chat.noticeArrival.kind.plain.reports
 chat.noticeArrival.verification.verified
 chat.noticeArrival.verification.failing
 chat.noticeArrival.verification.unproven

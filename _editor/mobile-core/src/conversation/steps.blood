@@ -22,7 +22,7 @@ fn steps(mut b: mobile.render.Builder, c: Context) {
     let .Here(s) = c.steps else { return }
     b.block(false)
     let open: bool = c.settings.steps || c.pressed.is_open(PART_STEPS)
-    if !c.settings.steps { band(mut b, s, open) }
+    if !c.settings.steps { band(mut b, s, open, c.settings.plain) }
     if !open { return }
     let index: u32 = 0
     for row in s.rows {
@@ -36,7 +36,7 @@ fn steps(mut b: mobile.render.Builder, c: Context) {
 
 /// The line the steps fold under: how many, how many failed, and at the far edge what they were. While they are still being taken,
 /// what is being done now is a second line, as a phone has no room for it beside the count.
-priv fn band(mut b: mobile.render.Builder, s: Stretch, open: bool) {
+priv fn band(mut b: mobile.render.Builder, s: Stretch, open: bool, plain: bool) {
     let t: view Tally = s.tally
     let start: i32 = b.at()
     opener(mut b, open)
@@ -53,7 +53,7 @@ priv fn band(mut b: mobile.render.Builder, s: Stretch, open: bool) {
         b.span(at, b.at(), mobile.render.SPAN_TONE, if t.failing && !s.live && !s.led { mobile.render.TONE_DANGER } else { mobile.render.TONE_SUBTLE })
     }
     if !thoughts { kinds(mut b, t) }
-    if s.live && !open { doing(mut b, t) }
+    if s.live && !open { doing(mut b, t, plain) }
     folds(mut b, start, PART_STEPS)
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
 }
@@ -76,12 +76,14 @@ priv fn kinds(mut b: mobile.render.Builder, t: Tally) {
 }
 
 /// What a stretch does now: its last call, or what it thought since.
-priv fn doing(mut b: mobile.render.Builder, t: Tally) {
+priv fn doing(mut b: mobile.render.Builder, t: Tally, plain: bool) {
     if t.thought.len() == 0 && t.name.len() == 0 { return }
     b.push("\n")
     let at: i32 = b.at()
     if t.thought.len() > 0 {
         b.styled(cut(t.thought, NOW_CHARS), mobile.render.SPAN_THINKING, 0)
+    } else if plain {
+        b.push(cut(if t.about.len() > 0 { t.about.clone() } else { plain_words(b.locale, t.name, .Some(t.target.clone()), t.kind, true) }, NOW_CHARS))
     } else if t.command {
         mono(mut b, cut(command_line(t.target), NOW_CHARS))
     } else {
@@ -136,11 +138,14 @@ priv fn job(mut b: mobile.render.Builder, started: mobile.wire.BackgroundJob, c:
     b.line()
     let start: i32 = b.at()
     b.icon(glyph.TERMINAL, mobile.render.TONE_SUBTLE)
-    // One started without a name of its own is called by its command.
-    let named: bool = !started.command.starts_with(trimmed(started.label))
     let at: i32 = b.at()
-    let label: str = cut(if named { first_line(trimmed(started.label)) } else { command_line(started.label) }, COMMAND_CHARS)
-    if named { b.push(label) } else { mono(mut b, label) }
+    if is_named(started) {
+        b.push(cut(first_line(trimmed(started.label)), COMMAND_CHARS))
+    } else if c.settings.plain {
+        b.push(plain_words(c.settings.locale, "Bash", .Some(started.command.clone()), .None, false))
+    } else {
+        mono(mut b, cut(command_line(started.label), COMMAND_CHARS))
+    }
     b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
     b.push("\t")
     let end: i32 = b.at()
@@ -238,8 +243,8 @@ priv fn group(mut b: mobile.render.Builder, tools: [mobile.wire.Tool], c: Contex
     b.line()
     let start: i32 = b.at()
     b.icon(icon_of(first), if failed { mobile.render.TONE_DANGER } else { mobile.render.TONE_SUBTLE })
-    b.toned(name_of(first, c.settings.locale), if failed { mobile.render.TONE_DANGER } else { mobile.render.TONE_MUTED })
-    if first.target is .Some(target) && target.len() > 0 {
+    b.toned(name_of(first, c.settings), if failed { mobile.render.TONE_DANGER } else { mobile.render.TONE_MUTED })
+    if first.target is .Some(target) && target.len() > 0 && !(c.settings.plain && first.category is .Execute) {
         b.push("  ")
         let at: i32 = b.at()
         mono(mut b, cut(target, TARGET_CHARS))
@@ -305,9 +310,14 @@ priv fn icon_of(tool: mobile.wire.Tool) -> i32 {
     }
 }
 
-/// A call's name as a developer reads it: an MCP wire id as words (`Subagents · wait`), a subagent as one.
-priv fn name_of(tool: mobile.wire.Tool, locale: mobile.words.Locale) -> str {
-    if delegates(tool) { return mobile.render.said(locale, mobile.words.SHARED_SUBAGENT, .None) { _b, _name => () } }
+/// A call's name as its reader reads it: a developer an MCP wire id as words (`Subagents · wait`) and a subagent as one, a reader
+/// of plain words the act itself.
+priv fn name_of(tool: mobile.wire.Tool, settings: Settings) -> str {
+    if delegates(tool) {
+        let word: mobile.words.Word = if settings.plain { mobile.words.CHAT_TOOL_WORDS_HELPER_NAME } else { mobile.words.SHARED_SUBAGENT }
+        return mobile.render.said(settings.locale, word, .None) { _b, _name => () }
+    }
+    if settings.plain { return plain_words(settings.locale, tool.name, tool.target, .Some(tool.category.clone()), false) }
     if tool.name.starts_with("mcp__") && (try tool.name.find_from("__", 5)) is .Ok(at) && at > 5 && at + 2 < tool.name.len() {
         return "${capital(spoken(tool.name[5..at]))} · ${spoken(tool.name[at + 2..])}"
     }
@@ -399,7 +409,6 @@ priv fn call(mut b: mobile.render.Builder, tool: mobile.wire.Tool, c: Context, d
     let text: str = text_of(tool)
     let failed: bool = tool.status is .Failed
     let children: view Vec<mobile.wire.Tool> = tool.children ?? []
-    // A command's row is its command line, the name said nothing more (ChatToolCard's `commandLine`).
     let command: str = if tool.category is .Execute && !delegates(tool) { tool.target.clone() ?? "" } else { "" }
     let opens: bool = has_more(tool, text) || command.len() > 0
     // Open while it runs or once it failed; a press turns that over and keeps it.
@@ -414,12 +423,17 @@ priv fn call(mut b: mobile.render.Builder, tool: mobile.wire.Tool, c: Context, d
         b.icon(icon_of(tool), if failed { mobile.render.TONE_DANGER } else { mobile.render.TONE_SUBTLE })
     }
     let ink: i32 = if failed { mobile.render.TONE_DANGER } else { mobile.render.TONE_MUTED }
-    if command.len() > 0 {
+    if c.settings.plain && tool.category is .Execute && !delegates(tool) {
+        // What the agent said it is for, else the act: its command line is under the press.
+        let about: str = trimmed(tool.description ?? "").to_owned()
+        b.toned(if about.len() > 0 { cut(first_line(about), COMMAND_CHARS) } else { name_of(tool, c.settings) }, ink)
+    } else if command.len() > 0 {
+        // A command's row is its command line, the name said nothing more (ChatToolCard's `commandLine`).
         let at: i32 = b.at()
         mono(mut b, cut(command_line(command), COMMAND_CHARS))
         b.span(at, b.at(), mobile.render.SPAN_TONE, ink)
     } else {
-        b.toned(name_of(tool, c.settings.locale), ink)
+        b.toned(name_of(tool, c.settings), ink)
         acted_on(mut b, tool)
     }
     // A subagent still working says what it does now and what it spent.

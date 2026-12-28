@@ -26,6 +26,9 @@ pub const SETTINGS: Endpoint = Endpoint::get("/settings");
 /// Some of the settings changed and the rest left as they stand, each one sent whole: the board's moon (redesign area
 /// 3b). A maintainer's.
 pub const SETTINGS_PATCH: Endpoint = Endpoint::post("/settings/patch");
+/// [`AudienceRead`]: how the sandbox runs, which picks the words for everyone on it. Open to every member, unlike the
+/// settings themselves.
+pub const AUDIENCE: Endpoint = Endpoint::get("/settings/audience");
 
 /// [`RUNS_ACTIVE`]'s query (`DeviceRunsQuerySchema`): `?device=<id>`.
 pub fn runs_query(device: &str) -> String {
@@ -428,6 +431,21 @@ pub struct AgentsAttention {
     pub needs_you: u32,
     /// Conversations working now.
     pub working: u32,
+}
+
+/// `MemberAudienceSchema`, of which the app reads how the sandbox runs.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AudienceRead {
+    /// `hands-on` or `hands-off`; absent from a daemon from before the mode, which runs hands-on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+}
+
+impl AudienceRead {
+    /// The web's `audienceOfMode`: a hands-off sandbox speaks plain words to everyone on it, any other git's own.
+    pub fn hands_off(&self) -> bool {
+        self.mode.as_deref() == Some("hands-off")
+    }
 }
 
 /// The part of `ServedSettingsSchema` the app reads: what agents do while the owner is away (redesign area 3b). Read

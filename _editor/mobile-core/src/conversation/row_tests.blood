@@ -251,6 +251,75 @@ test "says a notice in the reader's language from its code" {
     }
 }
 
+/// The row drawn alone in a hands-off sandbox, with `parts` pressed open.
+priv fn plainly(row: mobile.wire.TranscriptRow, parts: [u32]) -> str needs { mobile.syntax.Colours } {
+    shown(render(row, context_of([row.clone()], 0, pressing(parts), .None, Settings { plain: true })))
+}
+
+// (2026-12-28) The app said git's words in a hands-off sandbox, where the web says plain ones.
+test "says a hands-off sandbox's notices in plain words" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            for (code, params, words) in [
+                ("landed", "{}", "Accepted into your files."),
+                ("landed", "{\"land\":\"l1\"}", "Accepted into your files and saved as a version."),
+                ("landHeld", "{}", "Finished: its changes are in its draft, not in your files."),
+                ("landConflict", "{\"files\":2,\"repos\":\"app\"}", "2 files couldn't be accepted in app: see the assistant's changes."),
+                ("intoParent", "{}", "Changes went into the parent assistant's draft; they arrive with it."),
+                ("synced", "{\"commits\":1,\"cause\":\"between-tools\",\"base\":\"abc\"}", "The draft caught up with 1 newer change mid-turn; its files untouched."),
+                ("synced", "{\"commits\":0,\"blocked\":\"app\"}", "Couldn't update the draft in app; accepting it may need a fix."),
+                // Neither a token count nor a model's name.
+                ("freshStart", "{\"why\":\"budget\",\"from\":\"190k\",\"summarized\":true,\"model\":\"Haiku\"}", "Memory full, so it started fresh, from a summary."),
+                ("freshStart", "{\"why\":\"cleared\"}", "History cleared: started fresh, from its latest messages."),
+                // The same for everyone.
+                ("stopped", "{}", "Stopped."),
+            ] {
+                let row = read_row("{\"role\":\"notice\",\"text\":\"-\",\"noticeCode\":{\"code\":\"$code\",\"params\":$params}}")?
+                assert shown(render(row, Context { settings: Settings { plain: true } })) == "◇ $words"
+            }
+        }
+    }
+}
+
+test "names what an agent did in plain words, its command under the press" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let row = read_row(r#"{"role":"assistant","text":"Done.","backgroundJob":{"id":"j","label":"pnpm dev --host","command":"pnpm dev --host","startedAt":1760870700000},"tools":[
+                {"id":"a","name":"Bash","category":"execute","status":"completed","target":"cd /work && pnpm test"},
+                {"id":"b","name":"Bash","category":"execute","status":"completed","target":"git status","description":"Show what changed"},
+                {"id":"c","name":"Read","category":"read","status":"completed","target":"src/app.ts"},
+                {"id":"d","name":"Agent","category":"generic","status":"completed","subagent":{"kind":"subagent","status":"completed","description":"Map the UI"}},
+                {"id":"e","name":"Bash","category":"execute","status":"completed","target":"ls"},
+                {"id":"f","name":"Bash","category":"execute","status":"completed","target":"ls"},
+                {"id":"g","name":"Bash","category":"execute","status":"completed","target":"ls"}]}"#)?
+            let text = plainly(row, [PART_STEPS])
+            assert text.contains("◇ Running a task\t")
+            assert text.contains("◇ Running checks\n◇ Show what changed\n◇ Reading a file  src/app.ts\n◇ Helper  Map the UI\n◇ Looking through the project\t×3\n")
+            assert !text.contains("pnpm") && !text.contains("git status")
+            // Pressed, a command is there to read: its row numbers after the job's.
+            let pressed = pressing([PART_STEPS])
+            if key_in([row.clone()], 0, 1) is .Some(key) { pressed.turn_key(key) }
+            assert shown(render(row, context_of([row.clone()], 0, pressed, .None, Settings { plain: true }))).contains("◇ Running checks\n$$ cd /work && pnpm test\n")
+        }
+    }
+}
+
+test "a receipt and a report speak the sandbox's words" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let report = read_row(r#"{"role":"user","text":"-","openedAt":1760870700000,"agentWords":{"kind":"report","from":"cnv_x","title":"Fix login","sent":"[head]\n\nAll done.\n\n[foot]"}}"#)?
+            assert plainly(report, []).starts_with("◇ Helper's report\t")
+            let rows = [
+                read_row(r#"{"role":"user","text":"Go"}"#)?, read_row(r#"{"role":"assistant","text":"Done."}"#)?,
+                read_row(r#"{"role":"notice","text":"-","noticeCode":{"code":"watching","params":{"note":"CI","every":"1m"}}}"#)?,
+                read_row(r#"{"role":"notice","text":"-","noticeCode":{"code":"landHeld","params":{}}}"#)?,
+            ]
+            let said = std.text.join([shown(render(rows[i], context_of(rows, i, Pressed {}, .None, Settings { plain: true }))) for i in 0..rows.len()], "\n")
+            assert said.contains("Kept in its draft")
+        }
+    }
+}
+
 test "draws a report as one line that opens to its words" {
     provide { mobile.syntax.Onig } {
         provide { mobile.syntax.Colours.Own } {

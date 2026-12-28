@@ -14,6 +14,7 @@ import dev.intentic.app.R
 import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.core.BarCounts
 import dev.intentic.app.state.Snapshot
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.Settle
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.between
@@ -23,14 +24,15 @@ import kotlin.math.abs
  * The root screens the dock moves between: the web phone's rail (`MobileRail.vue`, `sectionTiles.ts`) turned along the
  * foot, its tiles in a fixed order. The web keeps a reader's pins (`railPins.ts`) in the page's own storage, which the
  * app cannot read without the page up, so the order is the rail's default one. A web tab's [path] is the page's route,
- * on the open sandbox. [picked] is the glyph the picked tab wears: its outline with the closed shapes filled.
+ * on the open sandbox. [picked] is the glyph the picked tab wears: its outline with the closed shapes filled. [label] is
+ * its name in the open sandbox's words: Agents and Workspace, or Assistants and Files.
  */
-enum class Tab(val glyph: Int, val picked: Int, val label: Int, val path: String?) {
-    AGENTS(R.drawable.glyph_robot, R.drawable.glyph_robot_picked, R.string.shared_agents, null),
-    WORKSPACE(R.drawable.glyph_folder, R.drawable.glyph_folder_picked, R.string.shared_workspace, "/workspace"),
-    MESSAGES(R.drawable.glyph_envelope, R.drawable.glyph_envelope_picked, R.string.sandbox_messages_view_title, "/messages"),
-    RUN(R.drawable.glyph_apps, R.drawable.glyph_apps_picked, R.string.run_view_title, "/ext/run"),
-    MORE(R.drawable.glyph_ellipsis, R.drawable.glyph_ellipsis_picked, R.string.browsers_browsers_more, null),
+enum class Tab(val glyph: Int, val picked: Int, val path: String?, val label: (Vocabulary) -> Int) {
+    AGENTS(R.drawable.glyph_robot, R.drawable.glyph_robot_picked, null, Vocabulary::agents),
+    WORKSPACE(R.drawable.glyph_folder, R.drawable.glyph_folder_picked, "/workspace", Vocabulary::workspace),
+    MESSAGES(R.drawable.glyph_envelope, R.drawable.glyph_envelope_picked, "/messages", { R.string.sandbox_messages_view_title }),
+    RUN(R.drawable.glyph_apps, R.drawable.glyph_apps_picked, "/ext/run", { R.string.run_view_title }),
+    MORE(R.drawable.glyph_ellipsis, R.drawable.glyph_ellipsis_picked, null, { R.string.browsers_browsers_more }),
     ;
 
     val web: Boolean get() = path != null
@@ -209,6 +211,12 @@ class Dock(private val ui: Ui, private val pick: (Tab) -> Unit, write: () -> Uni
         tiles.getValue(Tab.MORE).count = next?.more?.toInt() ?: 0
         // Folded, the board's tile says for the ones behind it that something waits there.
         tiles.getValue(Tab.AGENTS).others = listOf(Tab.WORKSPACE, Tab.MESSAGES, Tab.MORE).any { tiles.getValue(it).count > 0 }
+    }
+
+    /** The tabs and the line in the open sandbox's words. */
+    fun speaks(words: Vocabulary) {
+        for (tile in tiles.values) tile.speaks(words)
+        line.speaks(words)
     }
 
     // ---- The line.

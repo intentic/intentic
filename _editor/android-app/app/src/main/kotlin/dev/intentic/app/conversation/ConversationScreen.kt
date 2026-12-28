@@ -317,7 +317,8 @@ class ConversationScreen(
     private fun render() {
         val board = AppState.snapshot.board
         val card = board?.firstOrNull { it.id == agent }
-        val title = facts?.title ?: card?.title ?: activity.getString(R.string.agents_agent_status_untitled_agent)
+        val words = AppState.snapshot.words
+        val title = facts?.title ?: card?.title ?: activity.getString(words.untitledAgent)
         // The launcher's shortcut to this conversation (redesign area 6), named again once its title is known. None to the
         // assistant: the app opens on it.
         if (header != null && title != shortcutTitle) {
@@ -332,9 +333,11 @@ class ConversationScreen(
             removed = (facts?.diffDeletions ?: card?.diffDeletions)?.toInt(),
             status = facts?.status ?: card?.status,
             live = transcript.live,
+            separate = facts?.keptSeparate ?: (card?.keptSeparate == true),
+            words = words,
         )
         val role = AppState.snapshot.openSandbox?.role
-        dock.strips(facts, transcript.live, editing, ships = SandboxSheet.atLeast(role, "maintainer"), answers = frame != null || SandboxSheet.atLeast(role, "collaborator"))
+        dock.strips(facts, transcript.live, editing, ships = SandboxSheet.atLeast(role, "maintainer"), answers = frame != null || SandboxSheet.atLeast(role, "collaborator"), words = words)
         placeholder()
     }
 
@@ -344,7 +347,7 @@ class ConversationScreen(
     private fun placeholder() {
         val card = answering()
         when {
-            editing != null -> composer.intent(activity.getString(R.string.chat_composer_intent_placeholder_edit))
+            editing != null -> composer.intent(activity.getString(AppState.snapshot.words.askAgain))
             card?.card?.kind == CardRowKind.Plan ->
                 composer.intent(activity.getString(R.string.chat_composer_intent_placeholder_plan), activity.getString(R.string.chat_composer_intent_hint_plan))
             card != null ->

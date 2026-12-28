@@ -21,7 +21,11 @@ fn boot(core: Core) needs { Means } {
         say_session(s)
         // Signed in and never told of any: what the platform answers is the first word about them.
         if s.platform is .None || s.listed { say_sandboxes(core, s) }
-        if s.open is .Some(open) { say_board(core, mut s, open, roster(core, open)) }
+        if s.open is .Some(open) {
+            // The words its board is said in are kept with its counts.
+            counts_for(core, mut s, open)
+            say_board(core, mut s, open, roster(core, open))
+        }
         (s.visit.share(), s.cookie())
     }
     Shared.with(core.said) { said => said.notify_all() }

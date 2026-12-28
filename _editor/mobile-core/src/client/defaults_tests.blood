@@ -13,16 +13,16 @@ test "says how a sandbox lands work only once it has said so" {
             s.link("sbx_1", .Live)
 
             s.fake.on("GET", "/sbx_1/settings", refusal(403, r#"{"defined":false,"code":"FORBIDDEN","status":403,"message":"Forbidden"}"#))
-            assert s.call(.SessionDefaults) == .SessionDefaults { proceeds_by_default: false, hands_off: false }
+            assert s.call(.SessionDefaults) == .SessionDefaults { proceeds_by_default: false }
 
             s.fake.clear("/sbx_1/settings")
             s.fake.on("GET", "/sbx_1/settings", json(sample_of("sessions", "unschemed:SettingsRules", "holds, a narrower rule first")))
-            assert s.call(.SessionDefaults) == .SessionDefaults { lands_by_default: .Some(false), proceeds_by_default: false, hands_off: false }
+            assert s.call(.SessionDefaults) == .SessionDefaults { lands_by_default: .Some(false), proceeds_by_default: false }
 
             s.fake.clear("/sbx_1/settings")
-            s.fake.on("GET", "/sbx_1/settings", json(sample_of("sessions", "unschemed:SettingsRules", "lands, run hands-off")))
+            s.fake.on("GET", "/sbx_1/settings", json(sample_of("sessions", "unschemed:SettingsRules", "lands by itself")))
             s.fake.on("GET", "/sbx_1/guardrails", json(sample_of("sessions", "GuardrailsViewSchema", "comfort")))
-            assert s.call(.SessionDefaults) == .SessionDefaults { lands_by_default: .Some(true), proceeds_by_default: true, hands_off: true }
+            assert s.call(.SessionDefaults) == .SessionDefaults { lands_by_default: .Some(true), proceeds_by_default: true }
             s.finish(move hands)
         }
         s.close()

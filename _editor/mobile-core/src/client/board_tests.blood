@@ -9,7 +9,7 @@ fn agent(id: str, status: str) -> mobile.wire.AgentSummary {
 }
 
 priv fn one(agent: mobile.wire.AgentSummary) -> mobile.bridge.BoardCard {
-    let found = cards([agent.clone()], .Some("ada@example.com"))
+    let found = cards([agent.clone()], Reader { email: .Some("ada@example.com") })
     found[0].clone()
 }
 
@@ -150,6 +150,36 @@ test "a running turn names its step, or else its tool" {
     assert one(working).activity == .Some("Edit src/row.rs")
 }
 
+test "a hands-off sandbox says what an agent does in plain words" {
+    let running = agent("a", "running")
+    let plain = Reader { plain: true }
+    running.activity = .Some(mobile.wire.AgentActivity { tool: .Some("Bash"), target: .Some("cd /work && pnpm test src") })
+    assert cards([running.clone()], plain)[0].activity == .Some("Running checks")
+    running.activity = .Some(mobile.wire.AgentActivity { tool: .Some("Edit"), target: .Some("src/app.ts") })
+    assert cards([running.clone()], plain)[0].activity == .Some("Editing app.ts")
+    assert cards([running.clone()], Reader { plain: true, locale: .Pl })[0].activity != .Some("Editing app.ts")
+    // The step it is on is the agent's own words either way.
+    running.activity = .Some(mobile.wire.AgentActivity { tool: .Some("Edit"), todo: .Some("Fix the parser") })
+    assert cards([running], plain)[0].activity == .Some("Fix the parser")
+}
+
+// (2026-12-28) A card held on purpose asked for a landing nobody was waiting for.
+test "work held on purpose is kept separate, in a hands-off sandbox alone" {
+    let held = agent("a", "ready")
+    let plain = Reader { plain: true }
+    // Ready with no answer of its own: it is on its way in.
+    assert cards([held.clone()], plain)[0].kept_separate is .None
+    held.auto_land = .Some(false)
+    assert cards([held.clone()], plain)[0].kept_separate == .Some(true)
+    assert one(held).kept_separate is .None
+    // Somebody asked for it to go in: it waits on a yes again.
+    held.land_requested = .Some(jsonx.decode<std.json.Value>(r#"{"email": "bo@example.com"}"#)?)
+    assert cards([held.clone()], plain)[0].kept_separate is .None
+    held.land_requested = .None
+    held.status = .Landed
+    assert cards([held], plain)[0].kept_separate is .None
+}
+
 test "children ride their parent's tray and lift it when they call" {
     let parent = agent("p", "idle")
     let child = agent("c", "running")
@@ -157,7 +187,7 @@ test "children ride their parent's tray and lift it when they call" {
     child.attention.plan = true
     let ready = agent("r", "ready")
     ready.started_by = .Some("agent:p")
-    let board = cards([parent, child, ready], .None)
+    let board = cards([parent, child, ready], Reader {})
     for card in board {
         match card.id {
             "c" => {
@@ -232,6 +262,6 @@ test "the newest comes first, and the archive by when it was filed" {
     gone.archived_at = at(3000)
     let gone_later = agent("d", "idle")
     gone_later.archived_at = at(4000)
-    assert [card.id.clone() for card in cards([old, new, gone.clone()], .None)] == ["b", "a"]
-    assert [card.id.clone() for card in archived([gone, gone_later], .None)] == ["d", "c"]
+    assert [card.id.clone() for card in cards([old, new, gone.clone()], Reader {})] == ["b", "a"]
+    assert [card.id.clone() for card in archived([gone, gone_later], Reader {})] == ["d", "c"]
 }

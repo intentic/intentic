@@ -16,7 +16,9 @@ pub const NEEDS: u32 = 1 << 4
 pub const SETTINGS: u32 = 1 << 5
 pub const HOSTS: u32 = 1 << 6
 pub const HELD: u32 = 1 << 7
-pub const ALL: u32 = (1 << 8) - 1
+/// How the sandbox runs, which picks the words for everyone on it.
+pub const AUDIENCE: u32 = 1 << 8
+pub const ALL: u32 = (1 << 9) - 1
 
 /// The counts' parts as last read, kept for each sandbox.
 @derive(jsonx.Json, Eq, Default)
@@ -35,6 +37,8 @@ pub struct Kept {
     /// More's Devices row and the board's moon.
     pub live: Option<u32> = .None
     pub when_away: Option<mobile.bridge.WhenAway> = .None
+    /// The sandbox runs hands-off; absent until it said how it runs.
+    pub hands_off: Option<bool> = .None
 }
 
 /// The open sandbox's counts and the reads that keep them.
@@ -64,6 +68,9 @@ pub fn Tally.at_least(t: Tally, floor: mobile.wire.MemberTier) -> bool { t.tier 
 
 pub fn Tally.is_guest(t: Tally) -> bool { t.tier is .Some(.Guest) }
 
+/// `sandbox` speaks the web's plain words: it is the open one, and runs hands-off.
+pub fn Tally.is_plain(t: Tally, sandbox: str) -> bool { t.is_of(sandbox) && t.kept.hands_off == .Some(true) }
+
 pub fn Tally.serves_threads(t: Tally) -> bool { t.threads != .Some(false) }
 
 pub fn Tally.counts(t: Tally) -> mobile.bridge.BarCounts {
@@ -82,6 +89,7 @@ pub fn Tally.counts(t: Tally) -> mobile.bridge.BarCounts {
         // Devices and the moon are a maintainer's (the web's Devices floor, and `settings.set`).
         live: if maintains { kept.live } else { .None }
         when_away: if maintains { kept.when_away.clone() } else { .None }
+        hands_off: kept.hands_off == .Some(true)
     }
 }
 
@@ -152,12 +160,12 @@ priv fn needs_row(row: mobile.wire.NeedsYouRow) -> Option<mobile.bridge.NeedsRow
 pub fn for_older_daemon() -> Vec<mobile.bridge.NeedsRow> { [mobile.bridge.NeedsRow { kind: .Update, owed: false, count: 0 }] }
 
 /// The reads a `workspaceChanged` frame's `paths` make stale: the workspace's changes for a file of its own (the sandbox's unversioned
-/// state under `.intentic/` aside), and the settings for theirs. No paths means anything may have moved.
+/// state under `.intentic/` aside), and the settings and how the sandbox runs for theirs. No paths means anything may have moved.
 pub fn for_paths(paths: [str]) -> u32 {
-    if paths.is_empty() { return CHANGES | SETTINGS }
+    if paths.is_empty() { return CHANGES | SETTINGS | AUDIENCE }
     let stale: u32 = 0
     for path in paths {
-        if path == ".intentic/config/settings.json" { stale |= SETTINGS }
+        if path == ".intentic/config/settings.json" { stale |= SETTINGS | AUDIENCE }
         if !path.starts_with(".intentic/") || path.starts_with(".intentic/config/") { stale |= CHANGES }
     }
     stale

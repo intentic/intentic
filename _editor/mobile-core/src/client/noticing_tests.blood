@@ -12,17 +12,21 @@ test "a notification reads its card, replies and meets an answered ask" {
             let ready = mobile.board.agent("cnv_ready", "ready")
             ready.title = .Some("Annual pricing copy")
             ready.branch = .Some("agent/cnv_ready")
+            ready.auto_land = .Some(false)
+            s.fake.on("GET", "/sbx_other/settings/audience", json(sample_of("counts", "MemberAudienceSchema", "run hands-off")))
             s.fake.on("GET", "/sbx_other/agents/cnv_ready", json(jsonx.encode(ready)))
             s.fake.on("GET", "/sbx_other/agents/cnv_gone", refusal(404, r#"{"code":"NOT_FOUND","message":"no such agent"}"#))
             s.fake.on("POST", "/sbx_other/agent", json(r#"{"delivered":"started","run":"r9"}"#))
             s.fake.on("POST", "/sbx_other/agent/reply", refusal(404, r#"{"code":"NOT_FOUND","message":"no pending permission for that request"}"#))
             s.sign_in()
 
-            // The card, read fresh in a sandbox that is not open: its work is ready to land.
+            // The card, read fresh in a sandbox that is not open and with the words that sandbox speaks: its work is ready, and kept
+            // where it is on purpose.
             let read = s.call(.NotifyCard { sandbox: "sbx_other", agent: "cnv_ready" })
-            assert read is .Cards { cards } && cards.len() == 1 && cards[0].status == "ready" && cards[0].title == .Some("Annual pricing copy")
+            assert read is .Card { card, hands_off } && hands_off && card is .Some(card) && card.status == "ready"
+            assert read is .Card { card, .. } && card is .Some(card) && card.title == .Some("Annual pricing copy") && card.kept_separate == .Some(true)
             // An agent the daemon no longer has: no card, and no failure.
-            assert s.call(.NotifyCard { sandbox: "sbx_other", agent: "cnv_gone" }) == .Cards { cards: [] }
+            assert s.call(.NotifyCard { sandbox: "sbx_other", agent: "cnv_gone" }) == .Card { card: .None, hands_off: false }
             // A Reply that answers no card goes to the agent as a message.
             assert s.call(.NotifyMessage { sandbox: "sbx_other", agent: "cnv_ready", text: "Ship it after lunch" }) == .Sent { agent: "cnv_ready", queued: false }
             let said = jsonx.decode<std.json.Value>(s.fake.expect("/sbx_other/agent", 1).body) ?? .Null

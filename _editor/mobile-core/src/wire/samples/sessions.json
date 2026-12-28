@@ -250,21 +250,6 @@
         }
       ]
     },
-    "lands, run hands-off": {
-      "mode": "hands-off",
-      "rules": [
-        {
-          "id": "auto-land",
-          "label": "Land finished work automatically",
-          "moment": "agent.finished",
-          "enabled": true,
-          "action": {
-            "kind": "verdict",
-            "verdict": "allow"
-          }
-        }
-      ]
-    },
     "holds, a narrower rule first": {
       "rules": [
         {

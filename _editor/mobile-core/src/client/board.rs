@@ -13,8 +13,9 @@ use crate::wire::agents::{
 use crate::wire::lanes::{Fold, Lane, fold};
 
 /// The live board: archived agents left off, children folded into their host's tray, newest activity first (a card
-/// its children lifted into Attention by their newest call). `me` is the signed-in address, for the reactions it wears.
-pub(super) fn cards(agents: &[AgentSummary], me: Option<&str>) -> Vec<BoardCard> {
+/// its children lifted into Attention by their newest call). `me` is the signed-in address, for the reactions it wears;
+/// `plain` says their sandbox runs hands-off.
+pub(super) fn cards(agents: &[AgentSummary], me: Option<&str>, plain: bool) -> Vec<BoardCard> {
     let live: Vec<AgentSummary> = agents
         .iter()
         .filter(|agent| agent.archived_at.is_none())
@@ -30,7 +31,7 @@ pub(super) fn cards(agents: &[AgentSummary], me: Option<&str>) -> Vec<BoardCard>
                 .copied()
                 .unwrap_or(agent.updated_at.0)
                 .max(agent.updated_at.0);
-            (order, card(agent, &live, &folded, me))
+            (order, card(agent, &live, &folded, me, plain))
         })
         .collect();
     cards.sort_by_key(|card| std::cmp::Reverse(card.0));
@@ -38,11 +39,11 @@ pub(super) fn cards(agents: &[AgentSummary], me: Option<&str>) -> Vec<BoardCard>
 }
 
 /// The archive's cards: no family lifts, nothing calls, every press but Restore withheld.
-pub(super) fn archived(agents: &[AgentSummary], me: Option<&str>) -> Vec<BoardCard> {
+pub(super) fn archived(agents: &[AgentSummary], me: Option<&str>, plain: bool) -> Vec<BoardCard> {
     let none = Fold::default();
     let mut cards: Vec<BoardCard> = agents
         .iter()
-        .map(|agent| card(agent, agents, &none, me))
+        .map(|agent| card(agent, agents, &none, me, plain))
         .collect();
     cards.sort_by(|a, b| {
         let at = |card: &BoardCard| card.archived_at.unwrap_or(card.updated_at);
@@ -51,11 +52,27 @@ pub(super) fn archived(agents: &[AgentSummary], me: Option<&str>) -> Vec<BoardCa
     cards
 }
 
-fn card(agent: &AgentSummary, all: &[AgentSummary], folded: &Fold, me: Option<&str>) -> BoardCard {
+/// Its work stays in a copy of its own on purpose, so nobody is asked to land it. Only a hands-off sandbox says so, where
+/// work lands by itself otherwise (the web's `keptSeparate`).
+pub(super) fn kept_separate(agent: &AgentSummary, plain: bool) -> bool {
+    plain
+        && agent.status == AgentStatus::Ready
+        && agent.auto_land == Some(false)
+        && agent.land_requested.is_none()
+}
+
+fn card(
+    agent: &AgentSummary,
+    all: &[AgentSummary],
+    folded: &Fold,
+    me: Option<&str>,
+    plain: bool,
+) -> BoardCard {
     let activity = agent.activity.as_ref().and_then(|activity| {
         activity.todo.clone().or_else(|| {
             let tool = activity.tool.as_deref()?;
             Some(match activity.target.as_deref() {
+                target if plain => crate::conversation::plain_words(tool, target, None, true),
                 Some(target) => format!("{tool} {target}"),
                 None => tool.to_owned(),
             })
@@ -155,6 +172,7 @@ fn card(agent: &AgentSummary, all: &[AgentSummary], folded: &Fold, me: Option<&s
         }),
         continues: super::chrome::continues(agent).then_some(true),
         booked: super::chrome::booked(agent, all),
+        kept_separate: kept_separate(agent, plain).then_some(true),
     }
 }
 
@@ -507,7 +525,7 @@ mod tests {
     }
 
     fn one(agent: &AgentSummary) -> BoardCard {
-        cards(std::slice::from_ref(agent), Some("ada@example.com")).remove(0)
+        cards(std::slice::from_ref(agent), Some("ada@example.com"), false).remove(0)
     }
 
     // (2026-12-28) The card named neither, and the phone's picker read "Any account" over an agent running on one.
@@ -710,7 +728,7 @@ mod tests {
         child.attention.plan = true;
         let mut ready = agent("r", "ready");
         ready.started_by = Some("agent:p".into());
-        let board = cards(&[parent, child, ready], None);
+        let board = cards(&[parent, child, ready], None, false);
         let card = |id: &str| board.iter().find(|card| card.id == id).unwrap();
         assert_eq!(card("c").host.as_deref(), Some("p"));
         assert!(card("c").calls);
@@ -740,6 +758,49 @@ mod tests {
         let mut spent = agent("b", "error");
         spent.press = press("limit");
         assert_eq!(one(&spent).continues, None);
+    }
+
+    fn plainly(agent: &AgentSummary) -> BoardCard {
+        cards(std::slice::from_ref(agent), None, true).remove(0)
+    }
+
+    #[test]
+    fn a_hands_off_sandbox_says_what_an_agent_does_in_plain_words() {
+        let mut running = agent("a", "running");
+        let mut doing = |activity: serde_json::Value| {
+            running.activity = Some(serde_json::from_value(activity).unwrap());
+            plainly(&running).activity.unwrap()
+        };
+        assert_eq!(
+            doing(serde_json::json!({ "tool": "Bash", "target": "cd /work && pnpm test src" })),
+            "Running checks"
+        );
+        assert_eq!(
+            doing(serde_json::json!({ "tool": "Edit", "target": "src/app.ts" })),
+            "Editing app.ts"
+        );
+        // The step it is on is the agent's own words either way.
+        assert_eq!(
+            doing(serde_json::json!({ "tool": "Edit", "todo": "Fix the parser" })),
+            "Fix the parser"
+        );
+    }
+
+    // (2026-12-28) A card held on purpose asked for a landing nobody was waiting for.
+    #[test]
+    fn work_held_on_purpose_is_kept_separate_in_a_hands_off_sandbox_alone() {
+        let mut held = agent("a", "ready");
+        // Ready with no answer of its own: it is on its way in.
+        assert_eq!(plainly(&held).kept_separate, None);
+        held.auto_land = Some(false);
+        assert_eq!(plainly(&held).kept_separate, Some(true));
+        assert_eq!(one(&held).kept_separate, None);
+        // Somebody asked for it to go in: it waits on a yes again.
+        held.land_requested = Some(serde_json::json!({ "email": "bo@example.com" }));
+        assert_eq!(plainly(&held).kept_separate, None);
+        held.land_requested = None;
+        held.status = AgentStatus::Landed;
+        assert_eq!(plainly(&held).kept_separate, None);
     }
 
     #[test]

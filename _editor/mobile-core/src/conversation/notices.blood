@@ -29,8 +29,8 @@ priv fn count_facts(mut b: mobile.render.Builder, word: mobile.words.Word, row: 
     b.fill(word, .Some(count)) { b, name => if name == number { b.number(count) } else { b.push(fact_text(row, name) ?? "") } }
 }
 
-/// The word of a notice that takes nothing.
-priv fn plain(code: str) -> Option<mobile.words.Word> {
+/// The word of a notice that takes nothing, in git's words or the web's plain ones for a hands-off sandbox (`LAND_WORDS`).
+priv fn fixed(code: str, plain: bool) -> Option<mobile.words.Word> {
     match code {
         "compacted" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_COMPACTED),
         "stopped" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_STOPPED),
@@ -38,8 +38,8 @@ priv fn plain(code: str) -> Option<mobile.words.Word> {
         "planApproved" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_PLAN_APPROVED),
         "keptPlanning" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_KEPT_PLANNING),
         "restartInterrupted" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_RESTART_INTERRUPTED),
-        "landHeld" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_HELD),
-        "intoParent" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT),
+        "landHeld" => .Some(if plain { mobile.words.CHAT_SANDBOX_NOTICE_MAKER_LAND_HELD } else { mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_HELD }),
+        "intoParent" => .Some(if plain { mobile.words.CHAT_SANDBOX_NOTICE_MAKER_INTO_PARENT } else { mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT }),
         _ => .None,
     }
 }
@@ -81,18 +81,20 @@ priv fn moved_account(why: str) -> Option<mobile.words.Word> {
 
 /// The notice's line in the reader's language, said from its code; `false`, with nothing written, where only its own text
 /// can say it (a code this build does not know, a failure in the provider's words, a switch named by the provider catalog).
-fn said_from_code(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) -> bool {
+fn said_from_code(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, plain: bool) -> bool {
     let code: view str = notice_code(row)
-    if plain(code) is .Some(word) {
+    if fixed(code, plain) is .Some(word) {
         b.say(word)
         return true
     }
     match code {
         "landed" => {
-            b.say(if fact(row, "land") is .Some(_) {
-                mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_HOME_LANDED
-            } else {
-                mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_LANDED
+            let home: bool = fact(row, "land") is .Some(_)
+            b.say(match (plain, home) {
+                (false, false) => mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_LANDED,
+                (false, true) => mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_HOME_LANDED,
+                (true, false) => mobile.words.CHAT_SANDBOX_NOTICE_MAKER_LANDED,
+                (true, true) => mobile.words.CHAT_SANDBOX_NOTICE_MAKER_HOME_LANDED,
             })
             let deps: i64 = fact_number(row, "deps")
             if deps > 0 {
@@ -104,9 +106,15 @@ fn said_from_code(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) 
                 }, deps)
             }
         },
-        "landConflict" => count_facts(mut b, mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_CONFLICT, row, fact_number(row, "files"), "count"),
-        "intoParentClash" => b.count(mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT_CLASH, fact_number(row, "files")),
-        "synced" => return synced(mut b, row),
+        "landConflict" => {
+            let word: mobile.words.Word = if plain { mobile.words.CHAT_SANDBOX_NOTICE_MAKER_LAND_CONFLICT } else { mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_CONFLICT }
+            count_facts(mut b, word, row, fact_number(row, "files"), "count")
+        },
+        "intoParentClash" => {
+            let word: mobile.words.Word = if plain { mobile.words.CHAT_SANDBOX_NOTICE_MAKER_INTO_PARENT_CLASH } else { mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT_CLASH }
+            b.count(word, fact_number(row, "files"))
+        },
+        "synced" => return synced(mut b, row, plain),
         "watching" => say_facts(mut b, mobile.words.CHAT_SANDBOX_NOTICE_WATCHING, row),
         "timeSet" => say_facts(mut b, mobile.words.CHAT_SANDBOX_NOTICE_TIME_SET, row),
         "resumed" => {
@@ -126,7 +134,7 @@ fn said_from_code(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) 
             }
         },
         "handedOff" => handed_off(mut b, row),
-        "freshStart" => return fresh_start(mut b, row),
+        "freshStart" => return if plain { fresh_start_plain(mut b, row) } else { fresh_start(mut b, row) },
         "accountMoved" => {
             let .Some(word) = moved_account(fact_text(row, "why") ?? "") else { return false }
             say_facts(mut b, word, row)
@@ -137,13 +145,15 @@ fn said_from_code(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) 
 }
 
 /// The conversation's copy brought up to the main line, and what of it could not be.
-priv fn synced(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) -> bool {
+priv fn synced(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, plain: bool) -> bool {
     let commits: i64 = fact_number(row, "commits")
     let blocked: Option<view str> = fact_text(row, "blocked")
     if commits == 0 && blocked is .None { return false }
     if commits > 0 {
         if fact_text(row, "cause") != .Some("between-tools") {
-            b.count(mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_REBASED, commits)
+            b.count(if plain { mobile.words.CHAT_SANDBOX_NOTICE_MAKER_REBASED } else { mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_REBASED }, commits)
+        } else if plain {
+            b.count(mobile.words.CHAT_SANDBOX_NOTICE_MAKER_REBASED_BETWEEN_TOOLS, commits)
         } else if fact_text(row, "base") is .Some(_) {
             count_facts(mut b, mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_REBASED_BETWEEN_TOOLS_ON, row, commits, "count")
         } else {
@@ -152,7 +162,8 @@ priv fn synced(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) -> 
     }
     if blocked is .Some(repos) {
         if commits > 0 { b.push(" ") }
-        b.fill(mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_REBASE_BLOCKED, .None) { b, _name => b.push(repos) }
+        let word: mobile.words.Word = if plain { mobile.words.CHAT_SANDBOX_NOTICE_MAKER_REBASE_BLOCKED } else { mobile.words.CHAT_SANDBOX_NOTICE_DEVELOPER_REBASE_BLOCKED }
+        b.fill(word, .None) { b, _name => b.push(repos) }
     }
     true
 }
@@ -182,6 +193,19 @@ priv fn fresh_start(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow
     } else {
         b.say(mobile.words.CHAT_SANDBOX_NOTICE_FRESH_START_SUMMARY)
     }
+    true
+}
+
+/// The same in plain words: neither a token count nor a model's name, which say nothing to who reads them.
+priv fn fresh_start_plain(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) -> bool {
+    b.say(match fact_text(row, "why") ?? "" {
+        "budget" => mobile.words.CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_BUDGET,
+        "cold" => mobile.words.CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_COLD,
+        "asked" => mobile.words.CHAT_SANDBOX_NOTICE_FRESH_START_ASKED,
+        "cleared" => mobile.words.CHAT_SANDBOX_NOTICE_FRESH_START_CLEARED,
+        _ => return false,
+    })
+    b.say(if fact_flag(row, "summarized") { mobile.words.CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_SUMMARY } else { mobile.words.CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_RECENT })
     true
 }
 
@@ -289,12 +313,12 @@ priv fn land_tone(code: str) -> Option<i32> {
 }
 
 /// A notice: its glyph, then its line in the meta tier.
-fn notice(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) {
+fn notice(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, plain: bool) {
     let (icon, tone) = look(row)
     let start: i32 = b.at()
     b.icon(icon, tone)
     let at: i32 = b.at()
-    if !said_from_code(mut b, row) {
+    if !said_from_code(mut b, row, plain) {
         let said: view str = if is_failure_code(notice_code(row)) { without_stderr(row.text) } else { row.text[..] }
         b.push(trimmed(said))
     }
@@ -304,7 +328,8 @@ fn notice(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) {
 }
 
 /// Where a turn's work went, as its receipt says it.
-priv fn landing(land: mobile.wire.TranscriptRow) -> Option<mobile.words.Word> {
+priv fn landing(land: mobile.wire.TranscriptRow, plain: bool) -> Option<mobile.words.Word> {
+    if plain { return accepting(land) }
     match notice_code(land) {
         "landed" => .Some(if fact(land, "land") is .Some(_) {
             mobile.words.CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_HOME_LANDED
@@ -315,6 +340,18 @@ priv fn landing(land: mobile.wire.TranscriptRow) -> Option<mobile.words.Word> {
         "intoParent" => .Some(mobile.words.CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_INTO_PARENT),
         "landConflict" => .Some(mobile.words.CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LAND_CONFLICT),
         "intoParentClash" => .Some(mobile.words.CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_INTO_PARENT_CLASH),
+        _ => .None,
+    }
+}
+
+/// The same in the plain words of a hands-off sandbox.
+priv fn accepting(land: mobile.wire.TranscriptRow) -> Option<mobile.words.Word> {
+    match notice_code(land) {
+        "landed" => .Some(if fact(land, "land") is .Some(_) { mobile.words.CHAT_NOTICE_RECEIPT_LAND_MAKER_HOME_LANDED } else { mobile.words.CHAT_NOTICE_RECEIPT_LAND_MAKER_LANDED }),
+        "landHeld" => .Some(mobile.words.CHAT_NOTICE_RECEIPT_LAND_MAKER_LAND_HELD),
+        "intoParent" => .Some(mobile.words.CHAT_NOTICE_RECEIPT_LAND_MAKER_INTO_PARENT),
+        "landConflict" => .Some(mobile.words.CHAT_NOTICE_RECEIPT_LAND_MAKER_LAND_CONFLICT),
+        "intoParentClash" => .Some(mobile.words.CHAT_NOTICE_RECEIPT_LAND_MAKER_INTO_PARENT_CLASH),
         _ => .None,
     }
 }
@@ -338,7 +375,7 @@ fn receipt_line(mut b: mobile.render.Builder, r: Receipt, c: Context) {
         }
         b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
     }
-    if r.land is .Some(land) && landing(land) is .Some(word) {
+    if r.land is .Some(land) && landing(land, c.settings.plain) is .Some(word) {
         if !r.live { b.toned(" · ", mobile.render.TONE_SUBTLE) }
         let at: i32 = b.at()
         b.count(word, fact_number(land, "files"))
@@ -357,7 +394,7 @@ fn receipt_line(mut b: mobile.render.Builder, r: Receipt, c: Context) {
     if open {
         for row in r.notices {
             b.push("\n")
-            notice(mut b, row)
+            notice(mut b, row, c.settings.plain)
         }
     }
 }

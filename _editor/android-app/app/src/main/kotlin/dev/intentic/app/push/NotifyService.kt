@@ -19,6 +19,7 @@ import dev.intentic.app.core.RequestPendingAsksInner
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.device.IntenticDevice
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -79,23 +80,24 @@ class NotifyService : FirebaseMessagingService() {
         }
         // Runs on Firebase's worker thread, which may wait: this is the window Android gives a message to be handled.
         val words = Waiting<Outcome>()
-        val read = Waiting<Pair<List<AskCard>?, BoardCard?>>()
+        val read = Waiting<Read>()
         val agent = sent.agent
         // An assistant's message and the summary have no card to answer or land: nothing to read, so they are drawn whole,
         // once, and ring once.
         val whole = sent.assistant || sent.summary
-        if (whole) read.put(null to null)
+        if (whole) read.put(Read())
         CoreStart.then {
             Calls.send(Request.Notification(RequestNotificationInner(sandbox = sandbox, tag = tag)), words::put)
             when {
                 whole -> Unit
-                agent == null || sandbox.isEmpty() -> read.put(null to null)
+                agent == null || sandbox.isEmpty() -> read.put(Read())
                 sent.asked != null -> Calls.send(Request.PendingAsks(RequestPendingAsksInner(agent = agent, sandbox = sandbox))) { outcome ->
-                    read.put((outcome as? Outcome.Asks)?.content?.asks to null)
+                    read.put(Read(asks = (outcome as? Outcome.Asks)?.content?.asks))
                 }
-                sent.tag.startsWith(Notice.NEED) -> read.put(null to null)
+                sent.tag.startsWith(Notice.NEED) -> read.put(Read())
                 else -> Calls.send(Request.NotifyCard(RequestNotifyCardInner(sandbox = sandbox, agent = agent))) { outcome ->
-                    read.put(null to (outcome as? Outcome.Cards)?.content?.cards?.firstOrNull())
+                    val said = (outcome as? Outcome.Card)?.content
+                    read.put(Read(card = said?.card, words = Vocabulary.of(handsOff = said?.handsOff == true)))
                 }
             }
         }
@@ -153,8 +155,11 @@ class NotifyService : FirebaseMessagingService() {
         words.take(NAME_MS)
     }
 
-    private fun offer(notice: Notice, read: Pair<List<AskCard>?, BoardCard?>): Offer =
-        Offers.of(notice, asks = read.first, card = read.second, canLand = Shade.canLand(notice.sandbox))
+    private fun offer(notice: Notice, read: Read): Offer =
+        Offers.of(notice, asks = read.asks, card = read.card, canLand = Shade.canLand(notice.sandbox), words = read.words)
+
+    /** What a notification is about, read from its sandbox: the asks its agent waits on, or its card and the words said there. */
+    private class Read(val asks: List<AskCard>? = null, val card: BoardCard? = null, val words: Vocabulary = Vocabulary.DEVELOPER)
 
     /** One answer from the core's thread, taken by the worker thread within a deadline. */
     private class Waiting<T : Any> {

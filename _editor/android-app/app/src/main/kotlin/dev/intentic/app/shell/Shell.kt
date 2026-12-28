@@ -222,6 +222,7 @@ class Shell(
         }
         tabs = tabsFor(next)
         dock.shown(tabs)
+        dock.speaks(next.words)
         dock.counts(next.barCounts)
         board.render(next)
         more?.render(next)

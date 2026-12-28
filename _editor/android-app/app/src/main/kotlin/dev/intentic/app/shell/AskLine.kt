@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageView
 import dev.intentic.app.R
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.between
 import dev.intentic.app.ui.part
@@ -28,8 +29,9 @@ data class Seed(val box: Rect, val words: Int?, val baseline: Int, val size: Flo
  */
 @SuppressLint("ViewConstructor")
 internal class AskLine(private val ui: Ui, private val glass: Glass, private val write: () -> Unit, private val dictate: () -> Unit) : ViewGroup(ui.context) {
-    private val hint = context.getString(R.string.chat_words_new_agent_ask)
-    private val name = context.getString(R.string.chat_words_new_agent)
+    private var said = Vocabulary.DEVELOPER
+    private var hint = context.getString(said.newAgentAsk)
+    private var name = context.getString(said.newAgent)
     private val words = ui.text("", Ui.Type.COMPOSER, R.color.subtle).apply {
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
@@ -89,8 +91,22 @@ internal class AskLine(private val ui: Ui, private val glass: Glass, private val
         val line = unsent.trim().replace(BREAKS, " ")
         if (line == this.unsent && words.contentDescription != null) return
         this.unsent = line
-        words.contentDescription = "$name, ${line.ifEmpty { hint }}"
-        words.setTextColor(ui.color(if (line.isEmpty()) R.color.subtle else R.color.content))
+        reads()
+    }
+
+    /** Asks for a new agent, or in the plain words of a hands-off sandbox for a new conversation. */
+    fun speaks(words: Vocabulary) {
+        if (words == said) return
+        said = words
+        hint = context.getString(words.newAgentAsk)
+        name = context.getString(words.newAgent)
+        plus.contentDescription = name
+        reads()
+    }
+
+    private fun reads() {
+        words.contentDescription = "$name, ${unsent.ifEmpty { hint }}"
+        words.setTextColor(ui.color(if (unsent.isEmpty()) R.color.subtle else R.color.content))
         fit(words.width)
     }
 

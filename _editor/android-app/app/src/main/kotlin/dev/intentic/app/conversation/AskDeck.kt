@@ -32,6 +32,7 @@ import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.LeftAnswer
 import dev.intentic.app.core.LeftKind
 import dev.intentic.app.core.LeftOver
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.Ui
 import kotlin.math.abs
 
@@ -51,7 +52,11 @@ sealed class DeckItem(val key: String, val waits: Boolean, val asks: Int) {
     /** The turn goes on without its answer, so it is asked for and holds nothing up. */
     data class Elsewhere(val ask: AskElsewhere) : DeckItem("\u0000at/${ask.agent}/${ask.need.orEmpty()}", waits = false, asks = 1)
 
-    data class Land(val files: Int?, val added: Int, val removed: Int) : DeckItem(LAND, waits = false, asks = 0)
+    /** [separate]: a person told the work to stay in its own copy, so the row says that and lights no press ([words]: the sandbox's). */
+    data class Land(val files: Int?, val added: Int, val removed: Int, val separate: Boolean, val words: Vocabulary) : DeckItem(LAND, waits = false, asks = 0) {
+        val title: Int get() = if (separate) R.string.agents_agent_status_kept_separate else words.readyToLand
+        val ink: Int get() = if (separate) R.color.muted else R.color.success
+    }
 
     companion object {
         const val LAND = "\u0000land"
@@ -189,7 +194,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         val keys = shown.map { it.key }
         // A card the reader has not seen opens the deck again: it is the next step there is. Offers alone are no step.
         val new = shown.filter { it.key !in seen }
-        if (new.any { it.waits || it is DeckItem.Land }) folded = false else if (new.isNotEmpty() && new.size == shown.size) folded = true
+        if (new.any { it.waits || it.toLand }) folded = false else if (new.isNotEmpty() && new.size == shown.size) folded = true
         seen = keys.toHashSet()
         if (shown == items && gone == shownGone) return
         shownGone = gone.toSet()
@@ -247,7 +252,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
             host.onTop(now)
         }
         if (items.isEmpty()) return
-        face(items[index].asks > 0 || items[index] is DeckItem.Land)
+        face(items[index].asks > 0 || items[index].toLand)
         val alone = isRow(items.singleOrNull())
         head.visibility = if (alone || low) View.GONE else View.VISIBLE
         pager.visibility = if (folded && !alone && !low) View.GONE else View.VISIBLE
@@ -266,6 +271,9 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         background = if (warm) ui.askFace() else ui.surface(R.color.line_subtle, radius = Ui.ASK_RADIUS.toInt())
     }
 
+    // Work whose land is the next step, as that of work kept separate is not.
+    private val DeckItem.toLand: Boolean get() = this is DeckItem.Land && !separate
+
     // Words an answer typed in the composer belongs under.
     private fun DeckItem.answered(): Boolean = this is DeckItem.Ask || this is DeckItem.Left && waits && left.items.size == 1
 
@@ -274,7 +282,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         val item = items[index]
         val word = when (item) {
             is DeckItem.Ask -> AskCardView.kindWord(context, item.ask.card.kind)
-            is DeckItem.Land -> context.getString(R.string.agents_agent_status_ready_to_land)
+            is DeckItem.Land -> context.getString(item.title)
             is DeckItem.Elsewhere -> context.getString(R.string.agents_agent_status_needs_you)
             is DeckItem.Left -> when {
                 !item.waits -> context.getString(R.string.chat_chat_left_open_could_also)
@@ -285,7 +293,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         glyph.setImageDrawable(
             when (item) {
                 is DeckItem.Ask -> ui.icon(AskCardView.kindGlyph(item.ask.card.kind), R.color.accent)
-                is DeckItem.Land -> ui.icon(R.drawable.glyph_git_branch, R.color.success)
+                is DeckItem.Land -> ui.icon(R.drawable.glyph_git_branch, item.ink)
                 is DeckItem.Elsewhere -> ui.icon(R.drawable.glyph_bell, R.color.accent)
                 is DeckItem.Left -> when {
                     !item.waits -> ui.icon(R.drawable.glyph_list_check, R.color.muted)
@@ -533,17 +541,20 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         }
     }
 
-    // The mock's land row: the branch glyph, "Ready to land" over what it changed (`+64 −12 · 7 files`), Review and Land now.
+    // The mock's land row: the branch glyph, "Ready to land" over what it changed (`+64 −12 · 7 files`), Review and Land now;
+    // or "Kept separate", both its presses alike (`ChatLandStrip.vue`).
     private fun land(item: DeckItem.Land): LineRow {
-        val review = ui.button(context.getString(R.string.shared_review), Ui.Tier.BORING) { host.review() }
-        val land = ui.button(context.getString(R.string.agents_words_land_now), Ui.Tier.ACCENT) { host.land() }.apply {
-            setCompoundDrawablesRelative(ui.icon(R.drawable.ic_check, R.color.button_accent_content).apply { setBounds(0, 0, ui.dp(14), ui.dp(14)) }, null, null, null)
+        val review = ui.button(context.getString(item.words.review), Ui.Tier.BORING) { host.review() }
+        val lit = if (item.separate) Ui.Tier.BORING else Ui.Tier.ACCENT
+        val land = ui.button(context.getString(item.words.land), lit) { host.land() }.apply {
+            val ink = if (item.separate) R.color.button_boring_content else R.color.button_accent_content
+            setCompoundDrawablesRelative(ui.icon(R.drawable.ic_check, ink).apply { setBounds(0, 0, ui.dp(14), ui.dp(14)) }, null, null, null)
             compoundDrawablePadding = ui.dp(6)
         }
         return LineRow(
             R.drawable.glyph_git_branch,
-            R.color.success,
-            ui.text(context.getString(R.string.agents_agent_status_ready_to_land), Ui.Type.ITEM),
+            item.ink,
+            ui.text(context.getString(item.title), Ui.Type.ITEM),
             ui.text(stats(item), Ui.Type.META, R.color.muted).apply { fontFeatureSettings = "'tnum' 1" },
             listOf(review, land),
         )

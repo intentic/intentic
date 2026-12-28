@@ -87,7 +87,9 @@ class Answering(
                 is Outcome.Failed -> when {
                     outcome.content.code == NOT_FOUND && press.act.move != Move.LAND && !isMessage(press) -> Settled.Gone
                     // The files that would not merge, by name: what the reader can act on.
-                    outcome.content.code == LAND_REFUSED -> Settled.Failed(Words(R.string.agents_agent_status_couldnt_land, arg = outcome.content.message), null)
+                    outcome.content.code == LAND_REFUSED ->
+                        if (press.act.words.plain) Settled.Failed(Words(press.act.words.couldntLand), outcome.content.message)
+                        else Settled.Failed(Words(R.string.agents_agent_status_couldnt_land, arg = outcome.content.message), null)
                     else -> Settled.Failed(failedWords(press), firstLine(outcome.content.message))
                 }
                 else -> Settled.Answered(settledWords(press))

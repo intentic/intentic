@@ -437,5 +437,10 @@
             "productAnalytics": true, "searchEngine": "brave", "recordAgentBrowsing": false,
             "aiNotice": { "show": false, "text": "" }
         }
+    },
+    "MemberAudienceSchema": {
+        "run hands-off, in plain words": { "audience": "maker", "mode": "hands-off" },
+        "run hands-on, in git's words": { "audience": "developer", "mode": "hands-on" },
+        "a sandbox from before the mode, where nobody chose": {}
     }
 }

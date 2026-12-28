@@ -91,6 +91,8 @@ pub struct Tool {
     pub status: ToolStatus
     /// What it acted on, in one line (a file, a command, an address): the card's summary line.
     @jsonx.Json(omit: true) pub target: Option<str> = .None
+    /// The agent's own words for what the call does, where its input carried them beside a target (a command's description).
+    @jsonx.Json(omit: true) pub description: Option<str> = .None
     @jsonx.Json(omit: true) pub locations: Option<Vec<ToolLocation>> = .None
     @jsonx.Json(omit: true) pub content: Option<Vec<ToolContent>> = .None
     @jsonx.Json(omit: true) pub children: Option<Vec<Tool>> = .None

@@ -1,0 +1,179 @@
+/// What a call is called for someone who does not write code: the act in plain words ("Reading a file", "Running checks") rather than
+/// the tool's own name and arguments ("Bash cd /work && rg …"), as the web says it to a maker (`lib/toolWords/toolWords.ts`). It never
+/// says more than it knows: a shell line it cannot place is "Running a task".
+namespace mobile.conversation
+
+/// Programs that only look: for code, or at what a file or folder holds. A line made of these alone is "looking through".
+priv const LOOKING: [str; 34] = [
+    "iq", "grep", "rg", "ag", "ack", "find", "fd", "fdfind", "locate", "ls", "tree", "cat", "sed", "head", "tail", "less", "more", "bat", "awk", "wc",
+    "stat", "file", "du", "pwd", "echo", "sort", "uniq", "cut", "jq", "diff", "readlink", "which", "test", "[",
+]
+
+/// Programs that run a project's own checks.
+priv const CHECKING: [str; 13] = [
+    "vitest", "jest", "pytest", "tsc", "eslint", "oxlint", "biome", "prettier", "cargo", "go", "mocha", "playwright", "lsp",
+]
+
+priv const PACKAGE_MANAGERS: [str; 11] = ["npm", "pnpm", "yarn", "bun", "pip", "pip3", "uv", "cargo", "apt", "apt-get", "brew"]
+priv const INSTALLS: [str; 5] = ["install", "add", "i", "ci", "sync"]
+priv const CHECKS: [str; 6] = ["test", "lint", "typecheck", "check", "build", "tsc"]
+
+priv fn among(list: [str], word: str) -> bool {
+    for one in list { if one == word { return true } }
+    false
+}
+
+/// The call as a short phrase. `named` puts a file's own name in it ("Reading app.ts"): the line of what an agent does now wants it,
+/// a row that shows the path beside the phrase does not.
+fn plain_words(
+    locale: mobile.words.Locale,
+    name: str,
+    target: Option<str>,
+    category: Option<mobile.wire.ToolKind>,
+    named: bool,
+) -> str {
+    let file: str = if named { (file_named(target ?? "") ?? "").to_owned() } else { "" }
+    let word: mobile.words.Word = word_of(name, target ?? "", category, file.len() > 0)
+    mobile.render.said(locale, word, .None) { b, _name => b.push(file) }
+}
+
+priv fn word_of(name: str, target: str, category: Option<mobile.wire.ToolKind>, file: bool) -> mobile.words.Word {
+    let read: mobile.words.Word = if file { mobile.words.CHAT_TOOL_WORDS_READ_NAMED } else { mobile.words.CHAT_TOOL_WORDS_READ }
+    let edit: mobile.words.Word = if file { mobile.words.CHAT_TOOL_WORDS_EDIT_NAMED } else { mobile.words.CHAT_TOOL_WORDS_EDIT }
+    let lower: str = std.text.ascii_lower_str(name)
+    // Tools by their name; what is not here is placed by its shape, and then by its kind.
+    match lower {
+        "bash" | "bashoutput" | "shell" | "run_command" => return command_word(target),
+        "read" => return read,
+        "edit" | "write" | "multiedit" | "notebookedit" => return edit,
+        "grep" | "glob" | "ls" | "list" | "find" => return mobile.words.CHAT_TOOL_WORDS_SEARCH,
+        "websearch" => return mobile.words.CHAT_TOOL_WORDS_WEB_SEARCH,
+        "webfetch" => return mobile.words.CHAT_TOOL_WORDS_WEB_PAGE,
+        "agent" | "task" => return mobile.words.CHAT_TOOL_WORDS_HELPER,
+        "askuserquestion" => return mobile.words.CHAT_TOOL_WORDS_ASK,
+        "todowrite" | "taskcreate" | "taskupdate" | "tasklist" | "taskget" => return mobile.words.CHAT_TOOL_WORDS_PLAN,
+        "show page" | "ask on a page" => return mobile.words.CHAT_TOOL_WORDS_PAGE,
+        _ => (),
+    }
+    if lower.starts_with("browser ") { return mobile.words.CHAT_TOOL_WORDS_BROWSER }
+    if lower.starts_with("mcp__subagents__") || lower.starts_with("mcp__custom-user-tools__") { return mobile.words.CHAT_TOOL_WORDS_HELPER }
+    if lower.starts_with("mcp__") { return mobile.words.CHAT_TOOL_WORDS_CONNECTED }
+    if lower.contains("search") { return mobile.words.CHAT_TOOL_WORDS_SEARCH }
+    match category {
+        .Some(.Execute) => command_word(target),
+        .Some(.Read) => read,
+        .Some(.Edit | .Delete | .Move) => edit,
+        .Some(.Search) => mobile.words.CHAT_TOOL_WORDS_SEARCH,
+        .Some(.Fetch) => mobile.words.CHAT_TOOL_WORDS_WEB_PAGE,
+        _ => mobile.words.CHAT_TOOL_WORDS_OTHER,
+    }
+}
+
+/// What a shell line does, by the programs it starts.
+priv fn command_word(line: str) -> mobile.words.Word {
+    let (any, installs, checks): (bool, bool, bool) = (false, false, false)
+    let looks: bool = true
+    let from: u64 = 0
+    while from <= line.len() {
+        let to: u64 = from
+        while to < line.len() && !splits(line, to) { to += 1 }
+        let statement: view str = unwrapped(line[from..to])
+        // `&&` and `||` are two bytes; the second starts an empty statement, which counts for none.
+        from = to + 1
+        if statement.len() == 0 { continue }
+        let program: str = head_of(statement)
+        // `cd` only moves and `export` only sets the stage; neither says what the line did there.
+        if program == "cd" || program == "export" { continue }
+        any = true
+        if among(PACKAGE_MANAGERS, program) {
+            if names_any(statement, INSTALLS) { installs = true }
+            if names_any(statement, CHECKS) { checks = true }
+        }
+        if among(CHECKING, program) { checks = true }
+        if !among(LOOKING, program) { looks = false }
+    }
+    if !any { return mobile.words.CHAT_TOOL_WORDS_COMMAND }
+    if installs { return mobile.words.CHAT_TOOL_WORDS_INSTALL }
+    if checks { return mobile.words.CHAT_TOOL_WORDS_CHECKS }
+    if looks { mobile.words.CHAT_TOOL_WORDS_LOOK_THROUGH } else { mobile.words.CHAT_TOOL_WORDS_COMMAND }
+}
+
+/// Whether one statement of a shell line ends at `at`: before `;`, a new line, `&&` or `||`.
+priv fn splits(line: str, at: u64) -> bool {
+    let c: u8 = line.byte(at)
+    if c == ';' || c == '\n' { return true }
+    if c != '&' && c != '|' { return false }
+    (at + 1 < line.len() && line.byte(at + 1) == c) || (at > 0 && line.byte(at - 1) == c)
+}
+
+/// A statement without the brackets of a subshell or a group round it, which are no part of the program it starts.
+priv fn unwrapped(statement: str) -> view str {
+    let whole: view str = trimmed(statement)
+    let from: u64 = 0
+    while from < whole.len() && (whole.byte(from) == '(' || whole.byte(from) == '{') { from += 1 }
+    let to: u64 = whole.len()
+    while to > from && (whole.byte(to - 1) == ')' || whole.byte(to - 1) == '}') { to -= 1 }
+    trimmed(whole[from..to])
+}
+
+/// The program a statement starts: past what it sets for it (`CI=1 …`), without the path it was called by, and for a runner
+/// (`npx tsc`) the program after it.
+priv fn head_of(statement: str) -> str {
+    let runs: bool = false
+    let from: u64 = 0
+    while from < statement.len() {
+        let to: u64 = from
+        while to < statement.len() && !std.text.is_ascii_space(statement.byte(to)) { to += 1 }
+        let word: view str = statement[from..to]
+        from = to + 1
+        if word.len() == 0 || is_setting(word) { continue }
+        if !runs && (word == "bunx" || word == "npx" || word == "pnpx") {
+            runs = true
+            continue
+        }
+        return file_name(word).to_owned()
+    }
+    ""
+}
+
+/// `NAME=value`, which a statement may open with.
+priv fn is_setting(word: str) -> bool {
+    let equals: u64 = word.find("=") ?? 0
+    if equals == 0 || std.text.is_ascii_digit(word.byte(0)) { return false }
+    for i in 0..equals { if !is_word(word.byte(i)) { return false } }
+    true
+}
+
+priv fn is_word(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' }
+
+/// Whether one of `words` stands in `statement` as a word of its own.
+priv fn names_any(statement: str, words: [str]) -> bool {
+    let from: u64 = 0
+    while from < statement.len() {
+        let to: u64 = from
+        while to < statement.len() && is_word(statement.byte(to)) { to += 1 }
+        if to > from && among(words, statement[from..to]) { return true }
+        from = to + 1
+    }
+    false
+}
+
+/// A file's own name, where `target` reads as a path and not as a sentence or a pattern; never the folders above it, which are the part
+/// a reader of plain words has no use for.
+priv fn file_named(target: str) -> Option<view str> {
+    let clean: view str = trimmed(target)
+    let slashed: bool = false
+    for i in 0..clean.len() {
+        let c: u8 = clean.byte(i)
+        if std.text.is_ascii_space(c) || c == '*' || c == '?' || c == '{' || c == '}' { return .None }
+        if c == '/' { slashed = true }
+    }
+    let to: u64 = clean.len()
+    while to > 0 && (clean.byte(to - 1) == '/' || clean.byte(to - 1) == '\\') { to -= 1 }
+    let from: u64 = to
+    while from > 0 && clean.byte(from - 1) != '/' && clean.byte(from - 1) != '\\' { from -= 1 }
+    if from == to { return .None }
+    let at: u64 = to
+    while at > from && std.text.is_ascii_alnum(clean.byte(at - 1)) { at -= 1 }
+    if slashed || (at > from && at < to && clean.byte(at - 1) == '.') { .Some(clean[from..to]) } else { .None }
+}

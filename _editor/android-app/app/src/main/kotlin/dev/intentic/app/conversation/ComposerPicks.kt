@@ -20,11 +20,8 @@ data class Composed(val text: String, val attachments: List<String>, val options
 /** No choice made: each keeps what the conversation already runs with. */
 fun noOptions(): SendOptions = SendOptions(mentions = emptyList(), auto = false, sendAfterTurn = false)
 
-/**
- * How the open sandbox answers for a conversation that gives no answer of its own: whether its finished work lands by
- * itself ([byDefault]), and whether that is said in the web's plain words ([plain]), as a hands-off sandbox says it.
- */
-data class Landing(val byDefault: Boolean, val plain: Boolean)
+/** How the open sandbox answers for a conversation that gives no answer of its own: whether its finished work lands by itself. */
+data class Landing(val byDefault: Boolean)
 
 /** The controls the composer's row and its More menu share (`composerMore.ts`), in the order both read them. */
 enum class Control { MODE, PLACEMENT, START, ROLE, LAND }

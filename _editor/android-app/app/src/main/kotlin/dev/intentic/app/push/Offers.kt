@@ -11,6 +11,7 @@ import dev.intentic.app.core.CardAnswerQuestionInner
 import dev.intentic.app.core.CardOption
 import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.PermissionDecision
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.web.PlaceLink
 import java.net.URI
 import java.net.URLDecoder
@@ -121,6 +122,8 @@ data class Act(
     val requestId: String? = null,
     /** What the notification says once the press went through; a Reply's says its words. */
     val settled: Words? = null,
+    /** What the sandbox calls landing, for a [Move.LAND] that is refused to say. */
+    val words: Vocabulary = Vocabulary.DEVELOPER,
 ) {
     /**
      * Android asks for the phone's lock first (12 and up): whatever tells an agent to go on, in the person's name, is not
@@ -138,9 +141,17 @@ data class Act(
  * What a notification offers once what it is about has been read: its buttons, or that it is settled already (an ask
  * answered elsewhere before the message arrived), the card when its work is ready to land, which it is reworded for, and
  * what it says opened out where that is more than its line: a permission's whole command, a plan's steps, the choices no
- * button had room for. `turn` is the card of a turn that ended, whose conversation it is then named after.
+ * button had room for. `turn` is the card of a turn that ended, whose conversation it is then named after. `words` are the
+ * sandbox's own for what it says of either.
  */
-data class Offer(val acts: List<Act>, val settled: Boolean = false, val ready: BoardCard? = null, val whole: String? = null, val turn: BoardCard? = null)
+data class Offer(
+    val acts: List<Act>,
+    val settled: Boolean = false,
+    val ready: BoardCard? = null,
+    val whole: String? = null,
+    val turn: BoardCard? = null,
+    val words: Vocabulary = Vocabulary.DEVELOPER,
+)
 
 /**
  * The buttons a notification shows (the approved mock's "Answer from the shade"), from the asks its agent waits on
@@ -149,7 +160,8 @@ data class Offer(val acts: List<Act>, val settled: Boolean = false, val ready: B
  *   secret: Open;
  * - a plan: Approve, Read plan; a permission: Allow once, Deny, Open, but no Allow for a command too long to be read
  *   here ([COMMAND]);
- * - work ready to land: Land now, Review;
+ * - work ready to land: Land now, Review, or in a hands-off sandbox Accept, Look; work kept separate there asks for
+ *   nothing, so its turn's end is news like any other;
  * - news about an agent, and what the assistant says: Open, Reply, whose words go to it as a message; anything else:
  *   Open.
  * Android shows three buttons at most, which is why a question of three choices opens instead.
@@ -168,9 +180,10 @@ object Offers {
 
     /**
      * `asks` absent: not read (or the read failed); `card` absent: not read, or the daemon lists no such live agent.
-     * `canLand`: the reader may land work in this sandbox (the web's `canShip`, maintainer and up).
+     * `canLand`: the reader may land work in this sandbox (the web's `canShip`, maintainer and up), which it calls by its
+     * own `words`.
      */
-    fun of(notice: Notice, asks: List<AskCard>?, card: BoardCard?, canLand: Boolean): Offer {
+    fun of(notice: Notice, asks: List<AskCard>?, card: BoardCard?, canLand: Boolean, words: Vocabulary = Vocabulary.DEVELOPER): Offer {
         val asked = notice.asked
         if (asked != null) {
             if (asks == null) return OPEN_ONLY
@@ -182,13 +195,13 @@ object Offers {
         }
         // The summary opens on one of the chats it counts, if on any: a reply or a landing there would be to that one alone.
         if (notice.tag.startsWith(Notice.NEED) || notice.summary) return OPEN_ONLY
-        if (card != null && canLand && !notice.assistant && !card.archived && card.status == READY) {
-            val land = Act(Move.LAND, Words(R.string.agents_words_land_now), settled = Words(R.string.agents_agent_status_landed))
-            return Offer(listOf(land, Act(Move.REVIEW, Words(R.string.shared_review))), ready = card)
+        if (card != null && canLand && !notice.assistant && !card.archived && card.status == READY && card.keptSeparate != true) {
+            val land = Act(Move.LAND, Words(words.land), settled = Words(words.landed), words = words)
+            return Offer(listOf(land, Act(Move.REVIEW, Words(words.review))), ready = card, words = words)
         }
         if (notice.agent != null && !notice.waiting) {
             val turn = card?.takeIf { notice.tag.startsWith(Notice.TURN) && !notice.assistant }
-            return Offer(listOf(open(), Act(Move.REPLY, Words(R.string.shell_phone_notifications_reply))), turn = turn)
+            return Offer(listOf(open(), Act(Move.REPLY, Words(R.string.shell_phone_notifications_reply))), turn = turn, words = words)
         }
         return OPEN_ONLY
     }

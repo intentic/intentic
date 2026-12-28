@@ -55,6 +55,7 @@ import dev.intentic.app.newagent.Ask
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.Ui
 
@@ -127,6 +128,9 @@ class Composer(
             menus.fork = value != null
         }
     private var openIn: String? = null
+
+    // The open sandbox's words, which its hint, its menus and the reader's press on Send say.
+    private var vocabulary = AppState.snapshot.words
     private var watching: AutoCloseable? = null
     private var listening: AutoCloseable? = null
 
@@ -211,7 +215,7 @@ class Composer(
     private val endReach = reach(right = short - gap)
     private val mic = Action(R.drawable.ic_mic, R.color.muted, null, R.string.chat_composer_voice_dictate)
     private val sendFace = Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, R.string.ui_action_send)
-    private val steerFace = Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, R.string.chat_composer_intent_hint_steer)
+    private val steerFaces = Vocabulary.entries.associateWith { Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, it.steer) }
     private val stopFace = Action(R.drawable.ic_pause, R.color.accent, R.color.primary_tint, R.string.chat_composer_intent_stop_turn)
     private val go = Press()
     private val beside = Press().apply { show(stopFace) }
@@ -895,6 +899,12 @@ class Composer(
             openIn = snapshot.open
             readDraft()
         }
+        if (snapshot.words != vocabulary) {
+            vocabulary = snapshot.words
+            chipsShown = null
+            refreshSend()
+            redraw()
+        }
         // What the reader's agents run is where a new one starts while nothing was picked, and they come after the list.
         if (sheet && started == Picks() && !snapshot.board.isNullOrEmpty()) listed()
         // The outbox goes once the sandbox answers again.
@@ -1023,7 +1033,7 @@ class Composer(
     private fun refreshSend() {
         val end = RowEnd.of(staged, running = turn == true, keeps = draftable)
         when (end.corner) {
-            RowEnd.Press.SEND -> (if (turn == true) steerFace else sendFace).let { go.show(it, answering ?: it.said) }
+            RowEnd.Press.SEND -> (if (turn == true) steerFaces.getValue(vocabulary) else sendFace).let { go.show(it, answering ?: it.said) }
             else -> go.show(mic)
         }
         beside.visibility = if (end.stops) View.VISIBLE else View.GONE
@@ -1039,17 +1049,18 @@ class Composer(
     }
 
     // The box's hint names what a message does now (`composerIntent.ts` placeholderFor): steer the running turn, or
-    // ask the model it goes to; with nothing connected, the task without a vendor. The assistant has no vendor either way.
+    // ask the model it goes to; with nothing connected, the task without a vendor. A hands-off sandbox and the assistant
+    // name no vendor either way.
     private fun refreshHint() {
         val provider = Catalog.provider(menus.current().first)?.label
         val hint = override ?: when {
             assistant -> words(R.string.chat_words_ask_anything)
             // The words of the line it grew out of, which it stands in the place of.
-            sheet -> words(R.string.chat_words_new_agent_ask)
+            sheet -> words(vocabulary.newAgentAsk)
+            vocabulary.plain -> vocabulary.ask(context, provider = null, turn = turn == true)
             Catalog.unconnected -> words(R.string.chat_composer_intent_unconnected_placeholder)
             opening && picks.auto || provider == null -> words(R.string.chat_words_ask_anything)
-            turn == true -> words(R.string.chat_composer_intent_placeholder_steer, provider)
-            else -> words(R.string.chat_composer_intent_placeholder_idle, provider)
+            else -> vocabulary.ask(context, provider, turn = turn == true)
         }
         // Setting it lays the box out again even where it says the same, and this is asked on every word an agent writes.
         if (hint != input.hint?.toString()) input.hint = hint

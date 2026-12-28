@@ -435,9 +435,19 @@ pub(super) fn fold(client: &'static Client, agent: &str, index: usize, part: u32
 pub(super) fn settle(client: &'static Client, locale: &str, steps: bool, offset_minutes: i32) {
     let worded = crate::render::words::set_locale(locale);
     let laid = crate::conversation::layout::settle(steps, offset_minutes);
-    if !(worded || laid) {
-        return;
+    if worded || laid {
+        drawn_again(client);
     }
+}
+
+/// The words the open sandbox speaks: the web's plain ones where it runs hands-off, git's where it does not.
+pub(super) fn speak(client: &Client, plain: bool) {
+    if crate::conversation::layout::speak(plain) {
+        drawn_again(client);
+    }
+}
+
+fn drawn_again(client: &Client) {
     let open: Vec<(String, Arc<Mutex<Conversation>>)> = match client.conversations.lock() {
         Ok(open) => open
             .iter()

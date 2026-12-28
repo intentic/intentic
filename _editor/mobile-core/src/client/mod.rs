@@ -526,6 +526,10 @@ impl Client {
             if state.platform.is_none() || state.listed {
                 self.say_sandboxes(&state);
             }
+            // The words its board is said in are kept with its counts.
+            if let Some(open) = &open {
+                self.counts_for(&state, open);
+            }
         }
         self.daemon_known.notify_waiters();
         if let Some(open) = &open {
@@ -1113,7 +1117,7 @@ impl Client {
 
     fn say_board(&self, sandbox: &str, agents: &[AgentSummary]) {
         let me: Option<String> = self.stored(|store| store.get(EMAIL));
-        let mut cards = board::cards(agents, me.as_deref());
+        let mut cards = board::cards(agents, me.as_deref(), self.is_plain(sandbox));
         self.dress(sandbox, agents, &mut cards);
         self.count_board(sandbox, &cards);
         self.emit(Event::Board {
