@@ -125,7 +125,7 @@ const plateRecipe = tv({
             warning: `bg-warning-plate text-plate-content`,
             danger: `bg-danger-plate text-plate-content`,
             info: `bg-info-plate text-plate-content`,
-            neutral: `bg-muted text-canvas`,
+            neutral: `bg-neutral-plate text-content`,
             primary: `bg-primary-plate text-plate-content`,
         },
     },

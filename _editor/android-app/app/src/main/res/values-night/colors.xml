@@ -34,6 +34,7 @@
     <color name="danger_plate">#FFC67C6F</color>
     <color name="info_plate">#FFE5C489</color>
     <color name="primary_plate">#FFC9A05C</color>
+    <color name="neutral_plate">#FF47423B</color>
     <color name="plate_content">#FF0F0D0A</color>
     <color name="series_1">#FFDE7514</color>
     <color name="series_2">#FF026FD7</color>

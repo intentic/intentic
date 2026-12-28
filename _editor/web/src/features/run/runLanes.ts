@@ -108,7 +108,7 @@ interface Declared {
 // What needs the reader first: a failure, then what is still on its way, then what is up.
 const ORDER = { failed: 0, starting: 1, unknown: 2, running: 3, done: 4, idle: 5 } as const satisfies Record<RunState, number>;
 const atRest = (item: RunItem): boolean => item.state === `idle` || item.state === `done`;
-const byState = (left: RunItem, right: RunItem): number => ORDER[left.state] - ORDER[right.state];
+export const byState = (left: RunItem, right: RunItem): number => ORDER[left.state] - ORDER[right.state];
 
 const sandboxState = (row: RunRow): RunState => {
     const target = row.sandbox;

@@ -18954,6 +18954,7 @@
             "agentTooOldShort": "Sein Agent ist zu alt, um Programme auszuführen",
             "runHere": "Hier ausführen…",
             "runHereLabel": "Eine App auf {device} ausführen",
+            "now": "Gerade",
             "nothingHere": "Hier läuft gerade nichts.",
             "waiting": "{count} App wartet darauf. | {count} Apps warten darauf.",
             "showMore": "{count} weitere anzeigen",

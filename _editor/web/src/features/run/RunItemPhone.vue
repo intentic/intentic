@@ -5,6 +5,7 @@
 import { type ActionItem, ActionSheet, Button, type ButtonTier, Icon, Row, toneDot, toneInk, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, ref } from "vue";
+import { placeName } from "./apps/appWords";
 import { RUN_ACTIONS } from "./runActions";
 import RunItemDetails from "./RunItemDetails.vue";
 import type { RunBlock } from "./runLanes";
@@ -12,12 +13,14 @@ import type { RunItemView } from "./useRunItem";
 
 const t = useT();
 
-const { of, block, showRepo } = defineProps<{
+const { of, block, showRepo, showPlace } = defineProps<{
     of: RunItemView;
     /** Why the lane's computer cannot take a press now. */
     block: RunBlock | undefined;
     /** Under "All repositories" a name alone does not say whose it is. */
     showRepo: boolean;
+    /** Outside its lane, whose head says it, the row says where it runs. */
+    showPlace?: boolean;
 }>();
 
 const actions = inject(RUN_ACTIONS)!;
@@ -106,6 +109,7 @@ const from = ref<HTMLElement>();
                     <span :class="toneDot(state.tone, `size-1.5 shrink-0 rounded-full`)" aria-hidden="true" />
                     <span class="min-w-0 shrink-0 max-w-full truncate" :class="toneInk(state.tone)">{{ state.words }}</span>
                 </template>
+                <span v-if="showPlace" class="max-w-32 shrink-0 truncate" data-run-place>{{ placeName(place) }}</span>
                 <span v-if="built?.warns !== undefined" class="min-w-0 truncate" :class="toneInk(`warning`)">{{ built.warns }}</span>
                 <span v-else-if="line !== undefined" class="min-w-0 truncate">{{ line }}</span>
             </span>

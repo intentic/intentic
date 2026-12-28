@@ -1,7 +1,8 @@
 <!-- THE APPS VIEW (the Run view until 2026-12-19, still at /ext/run so pins and links keep working): every app the
      repositories declare, where it runs, and what can be started where. One lane per place an app runs, the sandbox
      first and then each of the owner's computers, so a program running natively on another machine is in sight beside the
-     sandbox's own servers; the computers with nothing to list are a line each under them. Beside the lanes, an index of
+     sandbox's own servers; the computers with nothing to list are a line each under them. With more than one place, what
+     runs or fell over on any of them leads the page, since that is what the tile's badge counted (runIndex.ts nowFirst). Beside the lanes, an index of
      the places (runIndex.ts, `?show=`), once there is more than one. An app's window is its preview; its address, ports
      and Share are the details its row opens to, and every port the sandbox listens on is behind the Ports action. The
      repository picker at the top right narrows every lane to one repository, the open project to its own; a link from a
@@ -51,6 +52,7 @@ import { appPlaceOfLane, placesWithApps } from "./apps/nativeApps";
 import { APP_PRESSES, APPS_STATE, useAppPresses, useNativeApps } from "./apps/useNativeApps";
 import { RUN_ACTIONS, useRunActions } from "./runActions";
 import { showOf } from "./runIndex";
+import RunItemRow from "./RunItemRow.vue";
 import RunLane from "./RunLane.vue";
 import { hiddenActive, narrowLanes, runningCount } from "./runLanes";
 import RunQuiet from "./RunQuiet.vue";
@@ -100,7 +102,7 @@ const standing = useStanding(
 
 // What the page shows of all that, and the column beside it that says so (useRunIndex.ts).
 const index = useRunIndex({ route, router, all: allLanes, lanes, picked, state: nativeApps.state, read: standing });
-const { scope, search, shown, quiet, bare, running } = index;
+const { scope, search, now: nowItems, shown, quiet, bare, running } = index;
 
 const repoOptions = computed<PickerOption[]>(() =>
     inProject.value.map(({ repo, declared: file }) => {
@@ -313,6 +315,17 @@ const EXAMPLE = `{
                 </EmptyState>
 
                 <template v-if="standing || !mobile">
+                    <RowGroup v-if="nowItems.length > 0" :label="t(`run.view.now`)" data-run-now>
+                        <RunItemRow
+                            v-for="{ place, block, item } in nowItems"
+                            :key="`${place}:${item.key}`"
+                            :place="place"
+                            :block="block"
+                            :item="item"
+                            :show-repo="picked === undefined"
+                            show-place
+                        />
+                    </RowGroup>
                     <RunLane
                         v-for="place in shown"
                         :key="place.lane.place"

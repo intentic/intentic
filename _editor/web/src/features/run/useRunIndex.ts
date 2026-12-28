@@ -6,7 +6,7 @@ import { computed, type Ref } from "vue";
 import type { RouteLocationNormalizedLoaded, Router } from "vue-router";
 import { blockWords, placeGlyph, placeName } from "./apps/appWords";
 import { appPlaceOfLane, dockOf } from "./apps/nativeApps";
-import { countOf, isQuiet, type RunPlace, type RunScope, scopeOf, showOf, type Tally, tallyOf, viewOf } from "./runIndex";
+import { countOf, isQuiet, nowFirst, type RunPlace, type RunScope, scopeOf, showOf, type Tally, tallyOf, viewOf } from "./runIndex";
 import { narrowLane, type RunLane } from "./runLanes";
 
 // THE APPS VIEW'S INDEX, wired: which part of the lanes the address asks for (`?show=`), the words typed to find an app,
@@ -56,9 +56,12 @@ export function useRunIndex({ route, router, all, lanes, picked, state, read }: 
     // Which page that makes, for the lanes on it (RunLane.vue `on`).
     const page = computed(() => (alone.value ? `alone` : scope.value.kind === `all` && !searching.value ? `all` : `part`));
     const view = computed(() => viewOf(alone.value ? indexed.value : drawn.value, scope.value, search.value));
-    // On the page of everything, a computer with nothing to list is a line under the places that have something.
-    const quiet = computed(() => (page.value === `all` ? view.value.filter(isQuiet).map(({ lane }) => lane) : []));
-    const shown = computed(() => (page.value === `all` ? view.value.filter((place) => !isQuiet(place)) : view.value));
+    // On the page of everything, what is going on now leads the places it was taken from.
+    const led = computed(() => (page.value === `all` ? nowFirst(view.value) : { now: [], places: view.value }));
+    const now = computed(() => led.value.now);
+    // There, a computer with nothing to list is a line under the places that have something.
+    const quiet = computed(() => (page.value === `all` ? led.value.places.filter(isQuiet).map(({ lane }) => lane) : []));
+    const shown = computed(() => (page.value === `all` ? led.value.places.filter((place) => !isQuiet(place)) : led.value.places));
 
     const running = computed(() => countOf(viewOf(drawn.value, { kind: `running` }, ``)));
     const needing = computed(() => viewOf(drawn.value, { kind: `needs` }, ``));
@@ -117,5 +120,5 @@ export function useRunIndex({ route, router, all, lanes, picked, state, read }: 
         return scope.value.kind === `running` ? t(`run.view.nothingRunning`) : undefined;
     });
 
-    return { scope, setScope, search, page, shown, quiet, bare, running, whole, places };
+    return { scope, setScope, search, page, now, shown, quiet, bare, running, whole, places };
 }

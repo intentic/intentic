@@ -109,6 +109,7 @@
     --color-danger-plate:  var(--role-danger-plate);
     --color-info-plate:    var(--role-info-plate);
     --color-primary-plate: var(--role-primary-plate);
+    --color-neutral-plate: var(--role-neutral-plate);
     --color-plate-content: var(--role-plate-content);
 }
 
@@ -175,6 +176,9 @@
     --role-danger-plate:  var(--role-danger-fill);
     --role-info-plate:    var(--role-primary-fill);
     --role-primary-plate: var(--role-primary-fill);
+/* A count nobody has to act on: the page's own ink a quarter of the way up from its card, under that ink. Never `muted`
+   inverted, which in Sanctum is a sand a shade off the gold that means something waits (2026-12-28, the owner). */
+    --role-neutral-plate: color-mix(in oklab, var(--role-content) 22%, var(--role-card));
     --role-plate-content: var(--role-fill-content);
 
 /* A FIELD'S EDGE IS THE STRONG RULE AT REST, and darker under the pointer (primeng.css reads both). A field on the canvas

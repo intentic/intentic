@@ -1,6 +1,6 @@
 import type { AppJob, InstalledApp } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { DockItem } from "./apps/nativeApps";
-import { type RunPlace, type RunScope, scopeOf, showOf, tallyOf, viewOf } from "./runIndex";
+import { isQuiet, nowFirst, type RunPlace, type RunScope, scopeOf, showOf, tallyOf, viewOf } from "./runIndex";
 import type { RunItem, RunState } from "./runLanes";
 import { type RunRow, SANDBOX } from "./runRows";
 
@@ -70,6 +70,25 @@ test.each<[string, RunScope, string, unknown[]]>([
     [`every word of a search`, { kind: `running` }, ` LINT shop `, [[SANDBOX, `check`]]],
 ])(`lists %s`, (_what, scope, query, listed) => {
     expect(names(viewOf(PLACES, scope, query))).toEqual(listed);
+});
+
+test(`the page of every place opens on what runs or fell over anywhere, the most urgent first, and lists it nowhere else`, () => {
+    const { now, places } = nowFirst(PLACES);
+    expect(now.map(({ place: at, item: { row: app } }) => [at, app?.name])).toEqual([
+        [`rog`, `server`],
+        [`rog`, `client`],
+        [SANDBOX, `web`],
+    ]);
+    expect(names(places)).toEqual([[SANDBOX, `Firefox`, `GIMP`, `check`], [`rog`], [`omen`]]);
+    // A computer with nothing left is a line among those like it.
+    expect(places.map(isQuiet)).toEqual([false, true, true]);
+});
+
+test(`the sandbox with nothing left to list has no card, and a page of one place keeps its own order`, () => {
+    const busy = [place(SANDBOX, [item(`web`, `running`)]), place(`omen`, [], [item(`check`)])];
+    expect(names(nowFirst(busy).places)).toEqual([[`omen`, `check`]]);
+    const alone = busy.slice(0, 1);
+    expect(nowFirst(alone)).toEqual({ now: [], places: alone });
 });
 
 test(`a place points at the most urgent thing on it: a failure, then a question, then what runs`, () => {

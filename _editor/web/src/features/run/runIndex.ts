@@ -1,6 +1,6 @@
 import { deviceOfPlace, SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import { appPlaceOfLane, type DockItem, matcher } from "./apps/nativeApps";
-import type { RunItem, RunLane } from "./runLanes";
+import { byState, type RunBlock, type RunItem, type RunLane } from "./runLanes";
 import { SANDBOX } from "./runRows";
 
 /* THE APPS VIEW'S INDEX (2026-12-22): what the column beside the lanes names, and what each of its rows puts on the page.
@@ -93,6 +93,32 @@ export const viewOf = (places: readonly RunPlace[], scope: RunScope, query: stri
         case `place`:
             return places.filter(({ lane }) => lane.place === scope.place);
     }
+};
+
+// One app of what is going on now, taken off its place's lane, with the place its row then has to name.
+export interface NowItem {
+    readonly place: string;
+    readonly block: RunBlock | undefined;
+    readonly item: RunItem;
+}
+
+// THE PAGE OF EVERY PLACE OPENS ON WHAT ITS TILE COUNTS (2026-12-28). The rail's badge (runBadge.ts) is the failures and the
+// programs up on every lane, and one of them on the third computer down was under everything that could be started before
+// it, with nothing at the top of the page to say so. So they lead it together, the most urgent first, and are on no lane
+// under it: one row each. The sandbox with nothing left has no card; a computer like that is a line (isQuiet). A page of
+// one place needs none of it, since what runs there already leads its lane.
+export const nowFirst = (places: readonly RunPlace[]): { readonly now: readonly NowItem[]; readonly places: readonly RunPlace[] } => {
+    if (places.length < 2) {
+        return { now: [], places };
+    }
+    return {
+        now: places
+            .flatMap(({ lane }) => lane.active.map((item): NowItem => ({ place: lane.place, block: lane.block, item })))
+            .toSorted((left, right) => byState(left.item, right.item)),
+        places: places
+            .map((place): RunPlace => ({ ...place, lane: { ...place.lane, active: [] } }))
+            .filter((place) => place.lane.place !== SANDBOX || holds(place)),
+    };
 };
 
 // How many apps a view lists: what its row in the index counts.
