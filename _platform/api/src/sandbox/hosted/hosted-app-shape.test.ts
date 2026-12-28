@@ -27,18 +27,26 @@ const row = (appName: string, over: Record<string, unknown> = {}) => ({
     buildingId: null,
     ...over,
 });
-const prismaWith = (rows: unknown[]) => ({ hostedMachine: { findMany: jest.fn().mockResolvedValue(rows) } }) as unknown as PrismaClient;
+const corrected = jest.fn();
+// `changed`: how many rows a correction finds as they were read.
+const prismaWith = (rows: unknown[], changed = 1) =>
+    ({
+        hostedMachine: { findMany: jest.fn().mockResolvedValue(rows), updateMany: corrected.mockResolvedValue({ count: changed }) },
+    }) as unknown as PrismaClient;
 
 // A machine as Fly lists it: whose stamp, and how old.
-const machine = (id: string, platform: string | undefined, ageMinutes = 120) => ({
+const machine = (id: string, platform: string | undefined, ageMinutes = 120, volume = `vol-row`) => ({
     id,
     state: `started`,
     created_at: new Date(Date.now() - ageMinutes * 60_000).toISOString(),
-    config: { metadata: platform === undefined ? {} : { intentic_role: `sandbox`, intentic_platform: platform } },
+    config: {
+        metadata: platform === undefined ? {} : { intentic_role: `sandbox`, intentic_platform: platform },
+        mounts: [{ volume, path: `/data` }],
+    },
 });
 
 // Fly for these cases: each app's machines and volumes, and every DELETE recorded.
-const stubApps = (apps: Record<string, { machines: unknown[]; volumes?: string[] }>) => {
+const stubApps = (apps: Record<string, { machines: unknown[]; volumes?: (string | { id: string; state: string })[] }>) => {
     const deleted: string[] = [];
     stubGlobal(`fetch`, (url: URL | string, init?: RequestInit) => {
         const target = String(url);
@@ -51,13 +59,16 @@ const stubApps = (apps: Record<string, { machines: unknown[]; volumes?: string[]
         if (held === undefined) {
             return Promise.resolve(new Response(`{"error":"not found"}`, { status: 404 }));
         }
-        const body = kind === `machines` ? held.machines : (held.volumes ?? [`vol-row`]).map((id) => ({ id }));
+        const body = kind === `machines` ? held.machines : (held.volumes ?? [`vol-row`]).map((volume) => (typeof volume === `string` ? { id: volume, state: `created` } : volume));
         return Promise.resolve(new Response(JSON.stringify(body)));
     });
     return deleted;
 };
 
-afterEach(() => unstubAllGlobals());
+afterEach(() => {
+    unstubAllGlobals();
+    corrected.mockReset();
+});
 
 describe(`sweepHostedAppShapes`, () => {
     it(`destroys a machine of ours the row does not name, and leaves the row's machine and every volume`, async () => {
@@ -90,6 +101,40 @@ describe(`sweepHostedAppShapes`, () => {
         const deleted = stubApps({ "intentic-sbx-a": { machines } });
         expect(await sweepHostedAppShapes(prismaWith([row(`intentic-sbx-a`, over)]), config, logger)).toMatchObject({ destroyed: [], ...report });
         expect(deleted).toEqual([]);
+    });
+
+    // Fly moved the machine to another host: same machine, its files on a disk with a new id, the old one being deleted.
+    describe(`a machine that mounts another disk than its row names`, () => {
+        const moved = (state = `created`) => ({
+            "intentic-sbx-a": {
+                machines: [machine(`m-row`, INSTANCE, 120, `vol-moved`)],
+                volumes: [
+                    { id: `vol-row`, state: `pending_destroy` },
+                    { id: `vol-moved`, state },
+                ],
+            },
+        });
+
+        it(`has its row corrected, and neither disk reported`, async () => {
+            const deleted = stubApps(moved());
+            const report = await sweepHostedAppShapes(prismaWith([row(`intentic-sbx-a`)]), config, logger);
+            expect(corrected.mock.calls).toEqual([
+                [{ where: { appName: `intentic-sbx-a`, machineId: `m-row`, volumeId: `vol-row` }, data: { volumeId: `vol-moved` } }],
+            ]);
+            expect(report).toMatchObject({ followedVolumes: [`intentic-sbx-a/vol-moved`], strayVolumes: [] });
+            expect(deleted).toEqual([]);
+        });
+
+        it(`is not said to be corrected when the row changed meanwhile`, async () => {
+            stubApps(moved());
+            expect((await sweepHostedAppShapes(prismaWith([row(`intentic-sbx-a`)], 0), config, logger)).followedVolumes).toEqual([]);
+        });
+
+        it(`keeps its row when the disk it mounts is itself being destroyed`, async () => {
+            stubApps(moved(`pending_destroy`));
+            await sweepHostedAppShapes(prismaWith([row(`intentic-sbx-a`)]), config, logger);
+            expect(corrected).not.toHaveBeenCalled();
+        });
     });
 
     it(`destroys no more than its cap in one pass, and defers the rest`, async () => {

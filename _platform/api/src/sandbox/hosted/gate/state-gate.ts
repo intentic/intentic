@@ -9,7 +9,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import type { Config } from "../../../config.js";
 import { digestOf, parseImageRef } from "../build/hosted-image.js";
-import { execMachine, type FlyExecAnswer, type FlyMachineCurrent, getMachineConfig, stopMachine, updateMachine } from "../fly/fly.js";
+import { execMachine, type FlyExecAnswer, type FlyMachineCurrent, getMachineConfig, mountedVolume, stopMachine, updateMachine } from "../fly/fly.js";
 import { withHostedAppLock } from "../hosted-app-lock.js";
 import { ENV_PROJECT_DIR } from "../hosted-project.js";
 import { awaitDaemon, baselineOf, type DaemonVerdict } from "./daemon-health.js";
@@ -319,10 +319,25 @@ const imageBefore = (current: FlyMachineCurrent): string => {
     return marked !== undefined && marked !== `` ? marked : pinnedImage(current.config.image, current.imageDigest);
 };
 
+/* WHAT A MACHINE RUNS AND ON WHICH DISK: the image as a digest, and the volume it mounts. */
+export const heldBy = async (config: Config, machine: HostedGateMachine): Promise<{ readonly image: string; readonly volumeId: string | undefined }> => {
+    const current = await getMachineConfig(config.hosted.flyApiToken, machine.appName, machine.machineId);
+    return { image: imageBefore(current), volumeId: mountedVolume(current.config) };
+};
+
 /* THE IMAGE A MACHINE RUNS, as a digest: what a config replacement passes as its stock image when it must not change
  * the version (a resize, a move, a restore from the trash), so it has no state to convert and nothing to ask. */
-export const runningImageOf = async (config: Config, machine: HostedGateMachine): Promise<string> =>
-    imageBefore(await getMachineConfig(config.hosted.flyApiToken, machine.appName, machine.machineId));
+export const runningImageOf = async (config: Config, machine: HostedGateMachine): Promise<string> => (await heldBy(config, machine)).image;
+
+/* A CONFIG COMPOSED FROM THE MACHINE'S ROW, ON THE DISK THE MACHINE MOUNTS NOW. The row's volume id is behind from the
+ * moment Fly moves the machine until the daily shape check follows it (hosted-app-shape.ts), and an image change never
+ * changes the disk, so the machine's own mount always wins. */
+const onItsDisk = (config: FlyMachineConfig, current: FlyMachineCurrent): FlyMachineConfig => {
+    const volume = mountedVolume(current.config);
+    return volume === undefined ? config : { ...config, mounts: config.mounts.map((mount) => ({ ...mount, volume })) };
+};
+const composedOnItsDisk = (compose: HostedComposer | undefined, current: FlyMachineCurrent): HostedComposer | undefined =>
+    compose && ((image, environmentHash) => onItsDisk(compose(image, environmentHash), current));
 
 /* A VERSION TO GO BACK TO: the image, its recipe, and the config to put back around them. `fromRow` when it came off the
  * machine's row because the image the machine holds is on trial, which going back has to write down too. */
@@ -543,11 +558,12 @@ const switchInPlace = async (config: Config, machine: HostedGateMachine, pinned:
     await runAndJudge(config, { machine, previousImage: versions.lastGood.image, targetImage: pinned.image }, versions, false, options);
 };
 
-const gateAndSwitch = async (config: Config, machine: HostedGateMachine, requested: FlyMachineConfig, options: HostedSwitchOptions): Promise<void> => {
+const gateAndSwitch = async (config: Config, machine: HostedGateMachine, asked: FlyMachineConfig, options: HostedSwitchOptions): Promise<void> => {
     const { flyApiToken } = config.hosted;
     const [current, kept] = await Promise.all([getMachineConfig(flyApiToken, machine.appName, machine.machineId), keptVersionsOf(options.record)]);
+    const requested = onItsDisk(asked, current);
     const held = heldOf(current, requested, kept);
-    const versions: Versions = { held, lastGood: lastGoodOf(held, kept, options.compose) };
+    const versions: Versions = { held, lastGood: lastGoodOf(held, kept, composedOnItsDisk(options.compose, current)) };
     const pinned = await pinTarget(requested, options.logger);
     if (pinned.image === held.image && pinned.image.includes(`@sha256:`)) {
         await switchInPlace(config, machine, pinned, versions, options);
@@ -589,7 +605,7 @@ export const startOnTrial = async (
     const done = await withHostedAppLock(config, machine.appName, false, async () => {
         const [current, kept] = await Promise.all([getMachineConfig(config.hosted.flyApiToken, machine.appName, machine.machineId), keptVersionsOf(options.record)]);
         const held = heldOf(current, current.config, kept);
-        const versions: Versions = { held, lastGood: lastGoodOf(held, kept, options.compose) };
+        const versions: Versions = { held, lastGood: lastGoodOf(held, kept, composedOnItsDisk(options.compose, current)) };
         if (!versions.lastGood.fromRow) {
             await startAfterUpdate(config, machine);
             return true;

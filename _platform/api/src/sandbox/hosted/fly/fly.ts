@@ -387,6 +387,12 @@ export const getMachineConfig = async (token: string, app: string, machineId: st
     return { state: parsed.state, config, imageDigest: parsed.image_ref?.digest };
 };
 
+/* THE DISK A MACHINE REALLY HAS: the volume its config mounts, or undefined for one that mounts nothing (Fly leaves `mounts`
+ * out). Fly moves a machine to another host by itself, and its volume gets a new id there while the machine keeps its own,
+ * so a volume id written down earlier can name a disk Fly is deleting (seen 2026-12-28). */
+export const mountedVolume = (config: { readonly mounts?: readonly { readonly volume?: string | undefined }[] | undefined }): string | undefined =>
+    config.mounts?.[0]?.volume;
+
 // What a command run inside a started machine answered. Fly omits a field that is zero or empty.
 const execSchema = z.object({ exit_code: z.number().optional(), stdout: z.string().optional(), stderr: z.string().optional() });
 export interface FlyExecAnswer {
@@ -422,7 +428,12 @@ const machineListSchema = z.array(
         id: z.string(),
         state: z.string(),
         created_at: z.string().optional(),
-        config: z.object({ metadata: z.record(z.string(), z.string()).optional() }).optional(),
+        config: z
+            .object({
+                metadata: z.record(z.string(), z.string()).optional(),
+                mounts: z.array(z.object({ volume: z.string().optional() })).optional(),
+            })
+            .optional(),
     }),
 );
 
@@ -431,6 +442,8 @@ export interface FlyMachineSummary {
     readonly state: string;
     readonly createdAt: Date | undefined;
     readonly metadata: Record<string, string>;
+    // The disk it mounts (`mountedVolume`).
+    readonly volumeId?: string | undefined;
 }
 
 // An unparseable stamp drops rather than an Invalid Date; a NaN would silently poison every sum it reaches.
@@ -449,6 +462,7 @@ export const listMachines = async (token: string, app: string): Promise<FlyMachi
         state: machine.state,
         createdAt: parsedDate(machine.created_at),
         metadata: machine.config?.metadata ?? {},
+        volumeId: mountedVolume(machine.config ?? {}),
     }));
 };
 
@@ -457,7 +471,13 @@ export const listMachines = async (token: string, app: string): Promise<FlyMachi
 // a provision that adopts the volume (hosted.ts): a machine has to be made where its volume is, and the row states the
 // disk it really has.
 const volumeListSchema = z.array(
-    z.object({ id: z.string(), created_at: z.string().optional(), region: z.string().optional(), size_gb: z.number().optional() }),
+    z.object({
+        id: z.string(),
+        state: z.string().optional(),
+        created_at: z.string().optional(),
+        region: z.string().optional(),
+        size_gb: z.number().optional(),
+    }),
 );
 
 export interface FlyVolumeSummary {
@@ -465,11 +485,19 @@ export interface FlyVolumeSummary {
     readonly createdAt: Date | undefined;
     readonly region?: string | undefined;
     readonly sizeGb?: number | undefined;
+    // On its way out (`scheduling_destroy`, `pending_destroy`, `destroying`), which Fly goes on listing for hours.
+    readonly dying?: boolean;
 }
 
 export const listVolumes = async (token: string, app: string): Promise<FlyVolumeSummary[]> => {
     const parsed = volumeListSchema.parse(await call(token, `GET`, `/apps/${encodeURIComponent(app)}/volumes`));
-    return parsed.map((volume) => ({ id: volume.id, createdAt: parsedDate(volume.created_at), region: volume.region, sizeGb: volume.size_gb }));
+    return parsed.map((volume) => ({
+        id: volume.id,
+        createdAt: parsedDate(volume.created_at),
+        region: volume.region,
+        sizeGb: volume.size_gb,
+        dying: volume.state?.includes(`destroy`) ?? false,
+    }));
 };
 
 // Start answers 200; an already-running machine answers an error naming its state, which hosted.ts treats as success

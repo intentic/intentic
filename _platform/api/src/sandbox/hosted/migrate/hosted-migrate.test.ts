@@ -206,6 +206,20 @@ describe(`resizing where the machine stands`, () => {
         });
     });
 
+    // Fly moved the machine since its row was written: the snapshot and the growth belong to the disk it mounts now.
+    it(`snapshots, grows and keeps the disk the machine mounts, not the one its row still names`, async () => {
+        const fly = stubFly();
+        const [disk] = fly.volumes.values();
+        fly.volumes.set(`vol_moved`, { ...disk!, id: `vol_moved` });
+        seededMachine(fly).config = { image: RUNNING_TAG, mounts: [{ volume: `vol_moved`, path: `/data` }] };
+        await migrate(fakePrisma().prisma);
+
+        const touched = fly.calls.filter((call) => /\/volumes\/[^/]+\//u.test(call.path)).map((call) => /\/volumes\/([^/]+)/u.exec(call.path)?.[1]);
+        expect(new Set(touched)).toEqual(new Set([`vol_moved`]));
+        expect(fly.called(`PUT`, `/extend`)).toHaveLength(1);
+        expect(seededMachine(fly).config).toMatchObject({ mounts: [{ volume: `vol_moved`, path: `/data` }] });
+    });
+
     it(`puts the old guest back and says so when the sandbox never announces itself`, async () => {
         const fly = stubFly();
         const { prisma, migrations, state } = fakePrisma({ announces: false });

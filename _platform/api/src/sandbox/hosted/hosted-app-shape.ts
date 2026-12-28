@@ -1,12 +1,14 @@
 import type { PrismaClient } from "@intentic/prisma";
 import type { Logger } from "pino";
 import type { Config } from "../../config.js";
-import { destroyMachine, FLY_META_PLATFORM, listMachines, listVolumes } from "./fly/fly.js";
+import { destroyMachine, FLY_META_PLATFORM, type FlyVolumeSummary, listMachines, listVolumes } from "./fly/fly.js";
 import { withHostedAppLock } from "./hosted-app-lock.js";
 import { hostedEnabled, hostedInstanceId } from "./hosted.js";
 
 /* Daily, reconcile each HostedMachine app with its row: remove platform-stamped stray machines past grace, capped per pass.
  * Report unknown/foreign machines and all extra volumes without deleting them; a disk remains someone's data until proven otherwise.
+ * A row whose machine mounts another disk is corrected to that disk: Fly moves a machine to another host by itself, and its volume gets
+ * a new id there. The one it left is Fly's to delete, so a disk already being destroyed is not reported.
  * Skip builds, migrations and held locks; a missing row-named machine is reported for hosted-health to resolve before any cleanup. */
 
 // A machine this young may be one a provision or an adoption is making right now, under its own lock.
@@ -22,6 +24,8 @@ export type HostedShapeReport = {
     readonly deferred: readonly string[];
     readonly foreignMachines: readonly string[];
     readonly strayVolumes: readonly string[];
+    // Rows corrected to the disk their machine mounts.
+    readonly followedVolumes: readonly string[];
     readonly rowMachineMissing: readonly string[];
     // Apps left for the next pass: mid-change, locked, or not answered.
     readonly waiting: number;
@@ -40,15 +44,45 @@ interface ShapeTally {
     readonly deferred: string[];
     readonly foreignMachines: string[];
     readonly strayVolumes: string[];
+    readonly followedVolumes: string[];
     readonly rowMachineMissing: string[];
 }
 
+/* THE DISK THIS ROW'S MACHINE HAS, and the row corrected when it names another. Only a disk the app holds and Fly is keeping is
+ * followed. The write names what was read, so a row changed meanwhile is left for the next pass. */
+const followDisk = async (
+    prisma: PrismaClient,
+    logger: Logger,
+    row: ShapeRow,
+    mounted: string | undefined,
+    volumes: readonly FlyVolumeSummary[],
+    tally: ShapeTally,
+): Promise<string> => {
+    if (mounted === undefined || mounted === row.volumeId || !volumes.some((volume) => volume.id === mounted && volume.dying !== true)) {
+        return row.volumeId;
+    }
+    const { count } = await prisma.hostedMachine.updateMany({
+        where: { appName: row.appName, machineId: row.machineId, volumeId: row.volumeId },
+        data: { volumeId: mounted },
+    });
+    if (count > 0) {
+        logger.info(
+            { app: row.appName, machine: row.machineId, from: row.volumeId, to: mounted },
+            `hosted app shape: the machine mounts another disk than its row named; the row follows it`,
+        );
+        tally.followedVolumes.push(`${row.appName}/${mounted}`);
+    }
+    return mounted;
+};
+
 // One app against its row, under the app's lock. Answers false when Fly would not list it.
-const holdToShape = async (config: Config, logger: Logger, row: ShapeRow, tally: ShapeTally, now: number): Promise<boolean> => {
+const holdToShape = async (prisma: PrismaClient, config: Config, logger: Logger, row: ShapeRow, tally: ShapeTally, now: number): Promise<boolean> => {
     const { flyApiToken } = config.hosted;
     const [machines, volumes] = await Promise.all([listMachines(flyApiToken, row.appName), listVolumes(flyApiToken, row.appName)]);
     const instance = hostedInstanceId(config);
-    tally.strayVolumes.push(...volumes.filter((volume) => volume.id !== row.volumeId).map((volume) => `${row.appName}/${volume.id}`));
+    const mounted = machines.find((machine) => machine.id === row.machineId)?.volumeId;
+    const disk = await followDisk(prisma, logger, row, mounted, volumes, tally);
+    tally.strayVolumes.push(...volumes.filter((volume) => volume.id !== disk && volume.dying !== true).map((volume) => `${row.appName}/${volume.id}`));
     const others = machines.filter((machine) => machine.id !== row.machineId);
     tally.foreignMachines.push(
         ...others.filter((machine) => machine.metadata[FLY_META_PLATFORM] !== instance).map((machine) => `${row.appName}/${machine.id}`),
@@ -86,7 +120,7 @@ export const sweepHostedAppShapes = async (
     logger: Logger,
     now: () => number = Date.now,
 ): Promise<HostedShapeReport> => {
-    const tally: ShapeTally = { destroyed: [], deferred: [], foreignMachines: [], strayVolumes: [], rowMachineMissing: [] };
+    const tally: ShapeTally = { destroyed: [], deferred: [], foreignMachines: [], strayVolumes: [], followedVolumes: [], rowMachineMissing: [] };
     if (!hostedEnabled(config)) {
         return { apps: 0, waiting: 0, ...tally };
     }
@@ -101,7 +135,7 @@ export const sweepHostedAppShapes = async (
             continue;
         }
         // one app at a time, gentle on the provider
-        const held = await withHostedAppLock(config, row.appName, false, () => holdToShape(config, logger, row, tally, now())).catch(
+        const held = await withHostedAppLock(config, row.appName, false, () => holdToShape(prisma, config, logger, row, tally, now())).catch(
             (error: unknown) => {
                 logger.warn(
                     { err: error, app: row.appName },

@@ -21,7 +21,7 @@ import { hostedProjectOf } from "../hosted-project.js";
 import { hostedEnabled, hostedMachineConfig, type HostedProvisionArgs, startAfterUpdate } from "../hosted.js";
 import { hostedShapeFor, sameShape, shapeOfRow } from "../hosted-shape.js";
 import { openHostedStretch } from "../hosted-usage.js";
-import { runningImageOf } from "../gate/state-gate.js";
+import { heldBy } from "../gate/state-gate.js";
 
 /* Resize in place (same app, volume, host and region), growing the disk first if needed. Snapshot before any change and
  * retain it through a rollback. Never shrink disks on a downgrade: a Fly volume grows and never shrinks. */
@@ -319,14 +319,16 @@ export const migrateHosted = async (
         let applied = false;
         // The version a stock machine runs, pinned for everything below: a resize changes what the
         // sandbox runs on, never which version, so it has no stored state to convert (gate/state-gate.ts). An
-        // overlay machine names its own image already.
+        // overlay machine names its own image already. The disk is the one it mounts: the row's id is behind once Fly has
+        // moved the machine (hosted-app-shape.ts), and a snapshot of the old one would guard nothing.
         let pinned = machine;
         try {
-            pinned = machine.image === null ? { ...machine, image: await runningImageOf(config, machine) } : machine;
+            const held = await heldBy(config, machine);
+            pinned = { ...machine, image: machine.image ?? held.image, volumeId: held.volumeId ?? machine.volumeId };
             // Before anything: the disk as it is now, recoverable even after a rollback has put the machine back.
             await setState(prisma, row.id, `snapshotting`);
-            const snapshotId = await takeSnapshot(config, machine.appName, machine.volumeId, sleep);
-            await awaitSnapshot(config, machine.appName, machine.volumeId, snapshotId, sleep);
+            const snapshotId = await takeSnapshot(config, machine.appName, pinned.volumeId, sleep);
+            await awaitSnapshot(config, machine.appName, pinned.volumeId, snapshotId, sleep);
             await setState(prisma, row.id, `applying`, { snapshotId });
 
             applied = true;

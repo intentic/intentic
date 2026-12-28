@@ -182,6 +182,19 @@ describe(`switching a machine's image under the state gate`, () => {
         expect(stateOf(fly)).toBe(`started`);
     });
 
+    // Fly moved the machine since its row was written: `vol_1` is being deleted, and the owner's files are on `vol_moved`.
+    it.each([
+        [`onto another image`, NEW],
+        [`on the image it runs`, OLD],
+    ])(`keeps the disk the machine mounts, probe included, %s`, async (_, image) => {
+        const fly = seeded(`stopped`);
+        machineOf(fly).config = { ...OLD_CONFIG, mounts: [{ volume: `vol_moved`, path: `/data` }] };
+        await change({}, target(image));
+        const mounted = fly.called(`POST`, `/machines/m1`).map((call) => (call.body as { config: FlyMachineConfig }).config.mounts);
+        expect(new Set(mounted.map((mounts) => JSON.stringify(mounts)))).toEqual(new Set([JSON.stringify([{ volume: `vol_moved`, path: `/data` }])]));
+        expect(configOf(fly)).toMatchObject({ image });
+    });
+
     it(`leaves a stopped machine stopped when no start is asked for`, async () => {
         const fly = seeded(`stopped`);
         await change({ start: false });
@@ -468,6 +481,15 @@ describe(`an image on trial`, () => {
         expect(stateOf(fly)).toBe(`started`);
         // The row names the version it runs again, and keeps nothing before it.
         expect(row).toMatchObject({ image: null, environmentHash: null, previousImage: null, unprovenImage: null });
+    });
+
+    it(`goes back on the disk the machine mounts, not the one its row still names`, async () => {
+        const fly = onNew(`stopped`);
+        machineOf(fly).config = { ...machineOf(fly).config, mounts: [{ volume: `vol_moved`, path: `/data` }] };
+        fly.commands.answer = machineAnswers({ health: () => healthAnswer({ state: { journal: `failed` } }) });
+        const { record } = fakeGateRecord({ image: NEW, unprovenImage: NEW, previousImage: OLD });
+        await expect(startOnTrial(config, MACHINE, { record, compose: target, logger })).rejects.toMatchObject({ reason: `rolled-back` });
+        expect(configOf(fly)).toMatchObject({ image: OLD, mounts: [{ volume: `vol_moved`, path: `/data` }] });
     });
 
     it(`is judged when a change keeps its digest, and put back like any other`, async () => {

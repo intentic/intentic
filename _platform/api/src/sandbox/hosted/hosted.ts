@@ -33,6 +33,7 @@ import {
     listAppNames,
     listMachines,
     listVolumes,
+    mountedVolume,
     updateMachine,
 } from "./fly/fly.js";
 import { withHostedAppLock } from "./hosted-app-lock.js";
@@ -539,8 +540,7 @@ const adoptedVolume = async (
         return newest;
     }
     const current = await getMachineConfig(config.hosted.flyApiToken, appName, held.machineId);
-    // Fly's own config, whose `mounts` a machine that mounts nothing leaves out.
-    const mounted = (current.config as { readonly mounts?: readonly { readonly volume?: string }[] }).mounts?.[0]?.volume;
+    const mounted = mountedVolume(current.config);
     return mounted === undefined ? newest : (held.volumes.find((volume) => volume.id === mounted) ?? { id: mounted, createdAt: undefined });
 };
 
