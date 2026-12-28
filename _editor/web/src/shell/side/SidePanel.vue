@@ -442,14 +442,7 @@ commandsWhileMounted(() => [
                     class="min-w-0 items-center pl-2 after:ml-1.5 after:h-4 after:w-px after:shrink-0 after:bg-line empty:hidden"
                     :class="tab.id === shownSideActive ? `flex` : `hidden`"
                 ></div>
-                <SideBarActions
-                    :fills="beside ? fills : undefined"
-                    :home="activeTab === undefined ? undefined : activeHome?.label"
-                    :tuckable="!floating"
-                    @split="setSplit(fills)"
-                    @home="activeTab && openHome(activeTab)"
-                    @tuck="tuckAway"
-                />
+                <SideBarActions :home="activeTab === undefined ? undefined : activeHome?.label" @home="activeTab && openHome(activeTab)" />
             </div>
             <!-- Every body stays mounted and in place: a hidden preview is never detached (which would reload the app) and a
                  file keeps where it was scrolled to. Hidden ones are invisible and inert, so nothing in them takes focus.

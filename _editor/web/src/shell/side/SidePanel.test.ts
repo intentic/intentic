@@ -34,7 +34,7 @@ jest.doMock("../../models/conversations/panel/chatPanelLayout", () => ({
 jest.doMock("../../models/conversations/run/useChat", () => ({ useChat: () => ({ conversations: ref([]) }) }));
 
 const { default: SidePanel } = await import("./SidePanel.vue");
-const { closeAllTabs, closeTab, openBeside, setTucked, sideTabId, useSidePanel } = await import("../../workbench/side/sideTabs");
+const { closeAllTabs, closeTab, openBeside, setSplit, setTucked, sideTabId, useSidePanel } = await import("../../workbench/side/sideTabs");
 const { registerSideView } = await import("../../workbench/side/sideViews");
 const { chatSlot } = await import("../../workbench/window/panelSlots");
 const { focusComposer } = await import("../../models/conversations/tabs/useChat-tabs");
@@ -254,17 +254,14 @@ it(`fills the middle with what was opened beside the chat, and splits to bring t
     expect(aside()?.style.gridColumn).toBe(`workspace-start / side-end`);
     expect(tabs()?.classList.contains(`flex-1`)).toBe(true);
 
-    expect(button(host, `Fill middle`)).toBeNull();
-    button(host, `Show beside`)?.click();
+    setSplit(true);
     await settle();
     expect(panel.split.value).toBe(true);
     expect(aside()?.style.gridArea).toBe(`side`);
     expect(tabs()?.classList.contains(`flex-1`)).toBe(false);
     expect(tabs()?.style.flex).toContain(`0 1`);
 
-    // The press names, and draws, what it does next: split, it fills the middle again.
-    expect(button(host, `Show beside`)).toBeNull();
-    button(host, `Fill middle`)?.click();
+    setSplit(false);
     await settle();
     expect(panel.split.value).toBe(false);
 
@@ -285,7 +282,7 @@ describe(`tucked away`, () => {
         const slot = chatSlot.value;
         const body = host.querySelector(`.stub-body`);
 
-        button(host, `Tuck away`)?.click();
+        setTucked(true);
         await settle();
         expect(panel.tucked.value).toBe(true);
         expect(stripLabels(host)).toEqual([`Show Thing 1`, `Show Thing 2`]);
@@ -362,7 +359,6 @@ describe(`tucked away`, () => {
         const host = await mount({ floating: true });
 
         expect(strip(host)).toBeNull();
-        expect(button(host, `Tuck away`)).toBeNull();
         expect(host.querySelector(`.side-tabs`)?.hasAttribute(`inert`)).toBe(false);
     });
 

@@ -18,7 +18,7 @@ const panel = useSidePanel();
 export const besideChat = computed(() => chatInSidePanel.value && shownSideTabs.value.length > 0);
 
 // TUCKED AWAY: what was opened folds into its tabs' icons (SideTucked.vue), every body still mounted under it. The reader
-// tucks it (dragging the column's edge past half a pane, or its Tuck away button), and so does a window too narrow to give
+// tucks it (dragging the column's edge past half a pane), and so does a window too narrow to give
 // it a pane beside the chat. That one undoes itself when the window widens again; the reader's own tuck stays until they
 // bring it back.
 export const TUCKED_STRIP_PX = STRIP_PX;
