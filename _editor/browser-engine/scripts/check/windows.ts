@@ -631,14 +631,11 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
             await pause(300);
             spawnSync("xdotool", ["mousemove", String(AREA.x + 300), String(AREA.y + 300), "click", "3"], { env: { ...process.env, ...env } });
             await pause(900);
-            const ground = seen(306, 305);
-            // GTK mixes in fractions, so a part may come out one lower.
-            const off = [0, 2, 4].map((from) =>
-                Math.abs(Number.parseInt(ground.slice(from, from + 2), 16) - Number.parseInt("123456".slice(from, from + 2), 16)),
-            );
+            // Over the first line's words, and clear of the pointer at its corner, whose edge is in every picture.
+            const ground = seen(330, 304);
             spawnSync("xdotool", ["key", "Escape"], { env: { ...process.env, ...env } });
             await pause(300);
-            if (off.some((by) => by > 1)) {
+            if (ground !== "123456") {
                 throw new Error(ground);
             }
             return true;
@@ -794,8 +791,11 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         app.send({ do: "go", page: 12, url: `${at}/locked` });
         const { ask = 0, host, proxy } = await asked();
         refused = ask;
+        // What was there before this one has said the same of itself.
+        const before = app.words.length;
         app.send({ do: "answer", ask, yes: false });
-        await app.until("its page", ({ say, page, loading }) => say === "loading" && page === 12 && loading === false);
+        const isIn = ({ say, page, loading }: Word): boolean => say === "loading" && page === 12 && loading === false;
+        await app.until("its page", (word) => isIn(word) && app.words.indexOf(word) >= before);
         return new URL(host ?? "").origin === new URL(at).origin && proxy === false && (await app.run(12, "document.title")) === "out";
     });
     await check("and is asked about until they do", async () => {
