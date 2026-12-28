@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { LEAF_CRT, LEAF_KEY } from "@intentic/localhost-https/paths";
+import { startOperatorProblems } from "./admin/operator-watch.js";
 import { createApp } from "./app.js";
 import { CONFIG_SECRETS, loadConfig } from "./config.js";
 import { secretsKeyRefusal } from "./crypto.js";
@@ -145,6 +146,8 @@ startHostedHealth(prisma, config, logger);
 startHostedProbation(prisma, config, logger);
 // Provisions a sandbox end to end and waits for its daemon, off unless HOSTED_CANARY_MINUTES is set.
 startHostedCanary(prisma, config, logger);
+// Mails the operators the problems no sandbox of theirs has read (admin/operator-problems.ts).
+startOperatorProblems(prisma, config, logger);
 // Asks the edge whether it verifies hybrid grants with this platform's key, which decides the grants minted (edge-grants.ts).
 startEdgeGrantWatch(config, logger);
 // Orders and renews the edge's certificate, off unless INGRESS_PLATFORM_TOKEN is set (edge-certificate.ts).

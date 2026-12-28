@@ -5,6 +5,8 @@ import { forgetHostedHealthAlert, sweepHostedHealth } from "./hosted-health.js";
 import { forgetProviderCapacity, noteProviderAtCapacity } from "./hosted-capacity.js";
 import { fakeHostedAppLock } from "../../testing.js";
 import { hostedInstanceId } from "./hosted.js";
+import { mailUnreadProblems, readProblems } from "../../admin/operator-problems.js";
+import { operatorTables } from "../../admin/operator-problems.testing.js";
 
 jest.doMock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
@@ -19,6 +21,7 @@ const config = (over: Record<string, unknown> = {}): Config =>
         api: { url: `https://api.test` },
         admin: { emails: `` },
         email: { apiKey: ``, from: `` },
+        operator: { keyHash: `` },
         ingress: { url: `https://ingress.sbx.test`, signingKey: `k`, zone: `sbx.test` },
         hosted: {
             flyApiToken: `fly`,
@@ -86,6 +89,7 @@ const prismaWith = (
     deleted: string[] = [],
 ) => {
     const db = {
+        ...operatorTables(),
         sandbox: {
             count: jest
                 .fn()
@@ -149,6 +153,13 @@ const warm = (appName: string, region = `iad`) => ({ appName, region, state: `re
 const QUIET = config({ poolSize: 0, regionEu: `` });
 const mailing = (over: Config): Config => ({ ...over, admin: { emails: `ops@test` }, email: { apiKey: `k`, from: `i@test` } }) as never;
 
+// A pass and the mail after it, on a platform whose operators have no sandbox reading.
+const sweptAndMailed = async (prisma: PrismaClient, of: Config, now: () => number = Date.now) => {
+    const health = await sweepHostedHealth(prisma, of, logger, now);
+    await mailUnreadProblems({ prisma, config: of, logger }, now());
+    return health;
+};
+
 afterEach(() => {
     unstubAllGlobals();
     forgetHostedHealthAlert();
@@ -204,7 +215,7 @@ describe(`hosted health`, () => {
             { appName: `intentic-sbx-b`, strandedAt, strandedDetail: detail, sandbox: { lastSeenAt: new Date() } },
         ];
         const prisma = prismaWith([taken(`intentic-sbx-a`), taken(`intentic-sbx-b`)], [], undefined, stranded);
-        expect(await sweepHostedHealth(prisma, mailing(QUIET), logger)).toMatchObject({
+        expect(await sweptAndMailed(prisma, mailing(QUIET))).toMatchObject({
             stranded: [{ appName: `intentic-sbx-a`, detail }],
             healthy: false,
         });
@@ -222,8 +233,8 @@ describe(`hosted health`, () => {
         });
         const stranded = [{ appName: `intentic-sbx-a`, strandedAt: new Date(), strandedDetail: `boom`, sandbox: { lastSeenAt: null } }];
         const start = Date.now();
-        const sweepAt = (minutes: number) =>
-            sweepHostedHealth(prismaWith([taken(`intentic-sbx-a`)], [], undefined, stranded), mailing(QUIET), logger, () => start + minutes * 60_000);
+        const prisma = prismaWith([taken(`intentic-sbx-a`)], [], undefined, stranded);
+        const sweepAt = (minutes: number) => sweptAndMailed(prisma, mailing(QUIET), () => start + minutes * 60_000);
         const sentBy = async (minutes: number) => {
             await sweepAt(minutes);
             return mails.length;
@@ -239,7 +250,7 @@ describe(`hosted health`, () => {
         it(`drops a row whose app the provider answers 404 for, keeps the sandbox, and mails the lost disk once`, async () => {
             const { mails } = stubWorld({ answers: { "/apps/intentic-sbx-a": gone } });
             const prisma = prismaWith([taken(`intentic-sbx-a`)], []);
-            expect(await sweepHostedHealth(prisma, mailing(QUIET), logger)).toMatchObject({
+            expect(await sweptAndMailed(prisma, mailing(QUIET))).toMatchObject({
                 repaired: { appGone: [`intentic-sbx-a`] },
                 missing: [],
                 healthy: false,
@@ -286,11 +297,24 @@ describe(`hosted health`, () => {
     it(`names the refusing region, quotes the provider, and does not call the lane down for one region's refusal`, async () => {
         const { mails } = stubWorld({ apps: () => [`intentic-sbx-a`] });
         noteProviderAtCapacity(`arn`, `insufficient capacity to create volume`);
-        const health = await sweepHostedHealth(prismaWith([taken(`intentic-sbx-a`)], []), mailing(config({ poolSize: 0 })), logger);
+        const health = await sweptAndMailed(prismaWith([taken(`intentic-sbx-a`)], []), mailing(config({ poolSize: 0 })));
         expect(health?.capacity).toMatchObject({ full: true, reason: `provider`, refusals: [{ region: `arn` }] });
         expect(mails).toHaveLength(1);
         expect(mails[0]?.html).toContain(`insufficient capacity to create volume`);
         expect(mails[0]?.html).toContain(`Only sign-ups placed in arn are refused`);
+    });
+
+    it(`warns once four in five of the machines it may hold are taken, and not that it is full`, async () => {
+        const apps = Array.from({ length: 4 }, (_, index) => `intentic-sbx-${index}`);
+        stubWorld({ apps: () => apps });
+        const saidWith = async (maxMachines: number) => {
+            const prisma = prismaWith(apps.map((app) => taken(app)), []);
+            await sweepHostedHealth(prisma, config({ poolSize: 0, regionEu: ``, maxMachines }), logger);
+            return (await readProblems(prisma, Date.now())).map((problem) => problem.title);
+        };
+        expect(await saidWith(6)).toEqual([]);
+        expect(await saidWith(5)).toEqual([`The hosted lane is at 4 of 5 machines`]);
+        expect(await saidWith(4)).toEqual([`The hosted lane is out of machines (4 of 4 machines)`]);
     });
 
     // An unreleased image names itself with an empty string: the key is there, so nothing about that edge is stale.
@@ -315,7 +339,8 @@ describe(`hosted health`, () => {
                 return EDGE_OK;
             },
         });
-        const sweep = () => sweepHostedHealth(prismaWith([], []), mailing(QUIET), logger);
+        const prisma = prismaWith([], []);
+        const sweep = () => sweptAndMailed(prisma, mailing(QUIET));
         expect(await sweep()).toMatchObject({ edge: { reached: false }, healthy: false });
         // The edge came back: the miss is forgotten, so the next lone miss is a blip again.
         edgeUp = true;

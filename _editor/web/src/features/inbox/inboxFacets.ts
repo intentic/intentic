@@ -8,4 +8,5 @@ export const FACET_ICONS: Readonly<Record<InboxFacet, IconName>> = {
     ci: `bolt`,
     posthog: `usage`,
     sandboxes: `box`,
+    operations: `server`,
 };

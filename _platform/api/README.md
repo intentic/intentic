@@ -19,6 +19,7 @@ The editor calls it under `/rpc`. Machines (the sandbox, `ic`, the edge) call pl
 - [src/config.ts](src/config.ts): every setting, its env var and default.
 - [src/router.ts](src/router.ts): the `/rpc` handlers, one per domain.
 - [src/sandbox/hosted/hosted.ts](src/sandbox/hosted/hosted.ts): provisioning and waking hosted machines.
+- [src/admin/operator-problems.ts](src/admin/operator-problems.ts): the platform's open problems, read by the operator's sandbox with a key that reads nothing else, and mailed when no sandbox does.
 - [src/wallet/wallet-rules.ts](src/wallet/wallet-rules.ts): what a payment must pass before it is signed.
 
 ## Commands

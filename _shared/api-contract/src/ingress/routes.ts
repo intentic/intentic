@@ -86,6 +86,7 @@ import {
 } from "./directory-schemas.js";
 import { PoolSignalBodySchema, PoolSignalKeySchema, PoolSignalsBodySchema, PoolSignalsSchema } from "./pool-signal-schemas.js";
 import { CompatReportBodySchema, CompatSummarySchema } from "./compat-schemas.js";
+import { OperatorProblemsSchema } from "./operator-schemas.js";
 import { SandboxUsageSchema } from "./usage-schemas.js";
 import { SandboxConfigurationSchema } from "./configuration-schemas.js";
 import { HostedBuildStatusSchema, HostedSelfChangeBodySchema, HostedSelfChangedSchema } from "./hosted-self-schemas.js";
@@ -102,9 +103,9 @@ import {
 /* Shared root-level machine routes, registered by ingress.ts and called through platform-client.ts; preserve legacy paths and error/status formats.
  * A table supports header auth, forms, plain text and byte passthrough without changing older callers to oRPC's /rpc or error envelope.
  * ingressPath fills {param} segments; auth names the proof, body the request encoding, and answer the success encoding.
- * Connect, provisioning, report-key, platform-token and build-secret proofs stay distinct; refusals use IngressErrorSchema. */
+ * Connect, provisioning, report-key, platform-token, operator-key and build-secret proofs stay distinct; refusals use IngressErrorSchema. */
 
-export type IngressAuth = "connect" | "provisioning" | "install-key" | "report-key" | "platform-token" | "build-secret" | "code" | "none";
+export type IngressAuth = "connect" | "provisioning" | "install-key" | "report-key" | "platform-token" | "operator-key" | "build-secret" | "code" | "none";
 
 export interface IngressRouteSpec {
     readonly method: "GET" | "POST";
@@ -617,6 +618,8 @@ export const PLATFORM_INGRESS = {
         output: ShareListAnswerSchema,
     },
     identity: { method: "GET", path: "/api/identity", auth: "none", body: "none", answer: "json", output: PlatformIdentitySchema },
+    // (2026-12-28) What is wrong with the platform now, for its operator's sandbox; the key reads this and nothing else.
+    operatorProblems: { method: "GET", path: "/operator/problems", auth: "operator-key", body: "none", answer: "json", output: OperatorProblemsSchema },
     modelCatalog: { method: "GET", path: "/api/model-catalog", auth: "none", body: "none", answer: "json", output: BrowsingCatalogSchema },
 } as const satisfies Record<string, IngressRouteSpec>;
 

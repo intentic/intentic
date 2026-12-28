@@ -23,6 +23,7 @@ import { HOUR_MS, MINUTE_MS } from "../durations.js";
 import { prismaCodeAllowances } from "../sign-in.js";
 import type { ShareDeps } from "./share-context.js";
 import { expireDueShares, runSharePurges } from "./share-lifecycle.js";
+import { problemHappened } from "../admin/operator-problems.js";
 import { mailShareCode, mailShareReport } from "./share-mail.js";
 import { shareCodeHash, sharePassKeyOf } from "./share-pass.js";
 import { shareOriginOf } from "./share-rules.js";
@@ -251,8 +252,11 @@ export const report = async (deps: ShareDeps, id: string, body: ShareReportBody,
     });
     const sandbox = await deps.prisma.sandbox.findUnique({ where: { id: share.sandboxId }, select: { name: true } });
     const origin = shareOriginOf(deps.config) ?? ``;
-    deps.later(`report mail`, () =>
-        mailShareReport(deps, { id: share.id, ownerEmail: share.owner.email, sandboxName: sandbox?.name ?? ``, bytes: share.bytes, createdAt: share.createdAt }, body, origin),
-    );
+    deps.later(`report mail`, async () => {
+        await mailShareReport(deps, { id: share.id, ownerEmail: share.owner.email, sandboxName: sandbox?.name ?? ``, bytes: share.bytes, createdAt: share.createdAt }, body, origin);
+        // That there is one to judge; the link that opens it is the mail's alone.
+        const pointer = { key: `share:${share.id}`, severity: `warning`, title: `A shared link was reported`, detail: `The report is in the operators' mail, and the link under Shared links in the Platform admin panel.` } as const;
+        await problemHappened(deps.prisma, `report`, pointer, deps.now().getTime(), true);
+    });
     return { ok: true };
 };

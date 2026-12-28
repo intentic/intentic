@@ -13,7 +13,8 @@ import { type InboxBadgeWords, type InboxRow, inboxBadgeOf, inboxClaims, inboxRo
    and on every one of those boards (workbench/area/). Until then the column filtered the one list by facet (Issues & PRs,
    CI, PostHog) while the boards it duplicated (Issues & PRs, Pipelines, Product health) were glyphs in the page's corner,
    and a board, once open, lit no tile on the rail and listed none of the others. Each place wears what the reader owes in
-   it, by the rule the Inbox's tile counts by, so Everything's count is its places' sum. */
+   it, by the rule the Inbox's tile counts by. A source whose view keeps its own tile (`ownTile`) is no place: its rows are
+   in Everything alone. */
 
 /** A source's board, as the registry detected it. */
 interface InboxBoard {
@@ -26,9 +27,9 @@ interface InboxBoard {
 }
 
 // The boards in the order the Inbox reads its facets (inboxSources.ts INBOX_FACETS): what the owner's own users hit, the
-// forges, CI, PostHog. A board not named here follows, by name. Fixed rather than by what each holds now, so a place never
+// forges, CI, PostHog, what runs. A board not named here follows, by name. Fixed rather than by what each holds now, so a place never
 // moves under the reader's hand as findings come and go.
-const BOARD_ORDER: readonly string[] = [`issues`, `forge-inbox`, `pipelines`, `product-health`];
+const BOARD_ORDER: readonly string[] = [`issues`, `forge-inbox`, `pipelines`, `product-health`, `operations`];
 const rankOf = (board: InboxBoard): number => {
     const at = BOARD_ORDER.indexOf(board.view);
     return at === -1 ? BOARD_ORDER.length : at;
@@ -37,7 +38,7 @@ const rankOf = (board: InboxBoard): number => {
 const slugOf = (board: Pick<InboxBoard, `owner` | `view` | `key`>): string => `${board.owner}\n${board.view}\n${board.key}`;
 
 /** Whether the page a view draws is one of the Inbox's: the Inbox itself, or a source's board. Reactive. */
-export const inInbox = (view: string): boolean => view === INBOX_VIEW_ID || inboxSources().some((entry) => entry.source.view === view);
+export const inInbox = (view: string): boolean => view === INBOX_VIEW_ID || inboxSources().some((entry) => entry.source.view === view && entry.source.ownTile !== true);
 
 /** The boards the Inbox's sources name, among the views detected now. */
 const inboxBoardsOf = (active: readonly ActiveExtension[]): InboxBoard[] =>

@@ -18736,7 +18736,7 @@
         "title": "Bandeja",
         "all": "Todo",
         "empty": "Nada encontrado",
-        "emptyLine": "Lo que encuentran tus usuarios, las forjas, la CI y PostHog llega aquí.",
+        "emptyLine": "Lo que informan tus usuarios, las forjas, la CI, PostHog y tus servicios llega aquí.",
         "move": {
             "you": "Te toca",
             "agent": "Un agente se ocupa",

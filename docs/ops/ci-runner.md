@@ -12,7 +12,7 @@ The fleet is ten runners:
 | Computer | Workers | Light | Notes |
 | --- | --- | --- | --- |
 | omen, in WSL2 | 6 | 2 | |
-| radarsu-server | 1 | 1 | 32 GB of memory but two cores: a job takes up to three times as long as on omen, and a second worker would slow both. So no heavy jobs. It also runs the platform's standby. |
+| radarsu-server | 1 | 1 | 32 GB of memory but four cores: a job takes up to three times as long as on omen, and a second worker would slow both. So no heavy jobs. It also runs the platform's standby. |
 
 Workers carry `intentic`. omen's also carry `desktop`, which every heavy job asks for: Blood, desktop and `ic` checks, `e2e-platform`, release builds. While omen is off those jobs wait. `setup-linux-runner.sh` gives both labels, so take `desktop` off a slow machine on GitHub.
 

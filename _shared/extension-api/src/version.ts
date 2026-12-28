@@ -427,4 +427,8 @@
 // approvals queue refuses a yes to a post past it, where a card with `messageLimit` alone still only warns. Additive: an
 // older host ignores both and warns, so it needs no higher `engines.intentic` floor. The recorded surface grows the
 // manifest schema.
-export const extensionApiVersion = "2.102.0";
+// 2.103.0 (2026-12-28) lets the Inbox hold what goes wrong with things that run: the `operations` facet of an
+// `InboxFinding`, and `ownTile` on an `InboxSource`, whose view then keeps its tile on the rail instead of becoming one of
+// the Inbox's places. Additive: an older host draws the facet with no glyph and moves the view, so an extension that uses
+// either raises its `engines.intentic` floor to here or asks `api.apiVersion` first. The recorded surface is unchanged.
+export const extensionApiVersion = "2.103.0";

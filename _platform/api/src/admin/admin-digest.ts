@@ -4,9 +4,11 @@ import type { PrismaClient } from "@intentic/prisma";
 import type { Config } from "../config.js";
 import { operatorEmails, sendMail } from "../mail.js";
 import { adminAttention } from "./admin-attention.js";
+import { problemsAreRead } from "./operator-problems.js";
 
 // Attention feed pushed once a day rather than waiting to be pulled. Sends only when there is something to say, only to
-// ADMIN_EMAILS, at most once per UTC day (latched on the rollup row's `digestAt`, stamped before send).
+// ADMIN_EMAILS, at most once per UTC day (latched on the rollup row's `digestAt`, stamped before send). Not sent at all
+// while the operator's sandbox reads the same things from the problem list (operator-problems.ts).
 
 const TOP_ITEMS = 12;
 
@@ -28,7 +30,7 @@ export const sendAdminDigest = async (
     extra: readonly AdminDigestLine[] = [],
 ): Promise<void> => {
     const admins = operatorEmails(config);
-    if (admins.length === 0) {
+    if (admins.length === 0 || (await problemsAreRead(prisma, Date.now()))) {
         return;
     }
     // A conditional update wins the once-per-day latch exactly once even if two replicas raced past the job lock.

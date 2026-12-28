@@ -4,7 +4,8 @@ import type { InboxMountSource, MountTarget, RpcMessage } from "../../agent/tool
 import type { MountCall, MountEndpoints, RpcEndpoint } from "../../agent/tools/turn-mounts.routes.js";
 
 /* THE ONE INBOX OF FINDINGS (2026-12-19), the server every turn gets in place of one per extension that finds problems
-   in the work: the forges' open issues and pull requests (forge-inbox), what PostHog measures (product-health), what
+   in the work: the forges' open issues and pull requests (forge-inbox), what PostHog measures (product-health), what is
+   wrong with the things the owner runs (operations), what
    main's CI is known to fail on (pipelines), and whichever installed extension declares `contributes.tools.inbox`. Two
    tools where those three servers listed five: `findings` asks every source's list tool and joins their answers under
    the source's name, and `brief` asks the named source's brief tool. Each source keeps its tools and their words in its

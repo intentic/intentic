@@ -2,7 +2,7 @@ import type { AskSource, InboxSource } from "@intentic/extension-api";
 import { HOME_SEGMENT, homePath, insidePath, page, SANDBOX_PAGES, SANDBOX_SEGMENT } from "@intentic/sandbox-contract/app-routes";
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from "vue-router";
 import { registerAskSource } from "../../features/asks/askSources";
-import { registerInboxSource } from "../../features/inbox/inboxSources";
+import { inboxClaims, registerInboxSource } from "../../features/inbox/inboxSources";
 import { readRoutesOf, routeName } from "../../lib/routes/links";
 import { areaHomeOf, tileShows } from "./tileShows";
 
@@ -59,5 +59,17 @@ it(`files a source's board under the page that lists its source, and nothing els
     } finally {
         inboxHandle.dispose();
         asksHandle.dispose();
+    }
+});
+
+it(`leaves a view its own tile when its source asks to keep it`, async () => {
+    const handle = registerInboxSource(`deployments`, { ...source, view: `deployments`, ownTile: true });
+    try {
+        await router.push(insidePath(BOX, page.extension(`deployments`)));
+        expect(areaHomeOf(`deployments`)).toBeUndefined();
+        expect(inboxClaims(`deployments`, `deployments`)).toBe(false);
+        expect(tileShows(router.currentRoute.value, insidePath(BOX, page.extension(`inbox`)))).toBe(false);
+    } finally {
+        handle.dispose();
     }
 });

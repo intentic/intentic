@@ -2,8 +2,7 @@ import type { PrismaClient } from "@intentic/prisma";
 import type { Logger } from "pino";
 import type { Config } from "../../config.js";
 import { JOB_HOSTED_HEALTH, runExclusive } from "../../jobs-lock.js";
-import { linkEmail } from "../../mail.js";
-import { operatorAlert } from "../../admin/operator-alert.js";
+import { type OperatorFault, problemHappened, problemsStanding } from "../../admin/operator-problems.js";
 import { hostedCapacity, type HostedRefusal } from "./hosted-capacity.js";
 import { hostedFleet } from "./hosted-fleet.js";
 import { appRecordsOf, forgetHostedMachine, hostedEnabled, type OrphanSkip, sortUnknownApps } from "./hosted.js";
@@ -369,82 +368,89 @@ const capacityLine = (capacity: HostedHealth[`capacity`], regions: readonly stri
     return `Fly refused to create a machine for capacity in the last few minutes, with ${held} in the fleet. What it actually said: ${quoted}. That wording is the diagnosis — an allowance for this org is raised with Fly, while a region out of hardware is placed somewhere else instead, and the size of the fleet says nothing about which of the two this is. ${who}.`;
 };
 
-// Subject line: a broken edge leads, then a full fleet — both are happening to people right now rather than
-// to bookkeeping, and the edge is the one that makes every other reading here beside the point.
-const alertSubject = (health: HostedHealth): string => {
-    const said = [
-        health.edge?.fault === undefined ? `` : `the edge cannot serve hosted sandboxes`,
-        health.lane.fault === undefined ? `` : `no sandbox can be reached at its address`,
-        health.capacity.full
-            ? `the fleet is full (${health.capacity.used ?? `all`}${health.capacity.cap === 0 ? `` : ` of ${health.capacity.cap}`} machines)`
-            : ``,
-        health.missing.length > 0 ? `${health.missing.length} machine(s) gone` : ``,
-        health.repaired.appGone.length > 0 ? `${health.repaired.appGone.length} app(s) gone from the provider, rows dropped` : ``,
-        health.strangers.length > 0 ? `${health.strangers.length} app(s) another deployment is running` : ``,
-        health.stranded.length > 0 ? `${health.stranded.length} machine(s) stranded by a failed rollback` : ``,
-    ].filter((part) => part !== ``);
-    return `intentic hosted: ${said.join(`, `)}`;
-};
-
-// Reachability leads whichever reading established it: to the reader both mean their sandbox does not answer.
-const alertHeading = (health: HostedHealth): string => {
-    if (health.edge?.fault !== undefined || health.lane.fault !== undefined) {
-        return `Hosted sandboxes cannot be reached at their addresses`;
-    }
-    if (health.stranded.length > 0) {
-        return `A hosted update left machines on neither version`;
-    }
-    if (!health.capacity.full) {
-        return `The hosted fleet and the database disagree`;
-    }
-    // Naming the region in the heading, since a reader who is not in it should not be reading an outage.
-    const refusing = health.capacity.refusals.map((refusal) => refusal.region);
-    return refusing.length === 0 ? `The hosted lane has run out of machines` : `The hosted lane has run out of machines in ${andList(refusing)}`;
-};
-
 // Each machine with what the gate was doing, so the reader knows which image to put it back on.
 const strandedLine = (stranded: readonly StrandedMachine[]): string =>
-    `${stranded.length} sandbox machine(s) did not start on a new version, and putting the previous version back failed too, so they are on neither and their owners cannot use them: ${stranded.map((entry) => `${entry.appName} (${entry.detail})`).join(`; `)}. Put each back on the previous image with fly machine update, then have its owner restart it.`;
+    `They did not start on a new version, and putting the previous version back failed too, so they are on neither and their owners cannot use them: ${stranded.map((entry) => `${entry.appName} (${entry.detail})`).join(`; `)}. Put each back on the previous image with fly machine update, then have its owner restart it.`;
 
-const alertMail = (config: Config, health: HostedHealth) => ({
-    subject: alertSubject(health),
-    html: linkEmail({
-        heading: alertHeading(health),
-        body: [
-            // First, and in its own words: it is already a diagnosis, and it makes the rest moot while it stands.
-            health.edge?.fault ?? ``,
-            // Second: the sandboxes' own verdict, which stands whether or not the edge could explain it.
-            health.lane.fault ?? ``,
-            health.capacity.full ? capacityLine(health.capacity, configuredRegions(config)) : ``,
-            health.missing.length > 0
-                ? `${health.missing.length} sandbox row(s) point at Fly apps that no longer exist: ${health.missing.join(`, `)}.`
-                : ``,
-            health.repaired.appGone.length > 0
-                ? `${health.repaired.appGone.length} sandbox row(s) pointed at Fly apps the provider answered 404 for, so their disks are gone: ${health.repaired.appGone.join(`, `)}. Their machine records were dropped and the sandboxes kept, so each owner's next start builds a new machine; several at once is another deployment's reaper, or a person, deleting this fleet's apps.`
-                : ``,
-            health.strangers.length > 0
-                ? `${health.strangers.length} app(s) under this platform's prefix are running machines stamped by a DIFFERENT deployment: ${health.strangers.join(`, `)}. Another deployment is sharing this Fly org and credential, which is how a fleet gets destroyed out from under its rows.`
-                : ``,
-            health.stranded.length > 0 ? strandedLine(health.stranded) : ``,
-            ...health.stock
-                .filter((entry) => entry.warm < entry.target)
-                .map((entry) => `The ${entry.region} warm pool is at ${entry.warm} of ${entry.target}.`),
-        ]
-            .filter((line) => line !== ``)
-            .join(` `),
-        action: `Open the admin panel`,
-        link: config.webOrigin,
-    }),
-    link: config.webOrigin,
+const SOURCE = `hosted-health`;
+
+// A fleet this near its ceiling is said while there is still time to raise it.
+const NEARLY_FULL = 0.8;
+
+const heldOf = ({ used, cap }: HostedHealth[`capacity`]): string => `${used ?? `all`}${cap === 0 ? `` : ` of ${cap}`} machines`;
+
+// A full lane, or one that will be: never both, and neither while the provider's refusal is one region's to name.
+const capacityFault = (health: HostedHealth, regions: readonly string[]): OperatorFault | undefined => {
+    const { capacity } = health;
+    if (capacity.full) {
+        // Naming the region in the title, since a reader who is not in it should not be reading an outage.
+        const refusing = capacity.refusals.map((refusal) => refusal.region);
+        const short = health.stock.filter((entry) => entry.warm < entry.target).map((entry) => ` The ${entry.region} warm pool is at ${entry.warm} of ${entry.target}.`);
+        return {
+            key: `capacity`,
+            severity: `danger`,
+            title: `The hosted lane is out of machines${refusing.length === 0 ? `` : ` in ${andList(refusing)}`} (${heldOf(capacity)})`,
+            detail: `${capacityLine(capacity, regions)}${short.join(``)}`,
+        };
+    }
+    if (capacity.cap === 0 || capacity.used === undefined || capacity.used < capacity.cap * NEARLY_FULL) {
+        return undefined;
+    }
+    return {
+        key: `capacity-near`,
+        severity: `warning`,
+        title: `The hosted lane is at ${heldOf(capacity)}`,
+        detail: `At ${capacity.cap} nobody new is given one. Raise HOSTED_MAX_MACHINES, and the provider's own allowance with it, before then.`,
+    };
+};
+
+/* The faults worth telling an operator. Short stock is ordinary weather and is not one; a full fleet is, since no tick fixes
+ * it. An edge that cannot serve the lane always is: no tick fixes that either, and while it stands nobody reaches anything.
+ * `edgeConfirmed` is false for an unreached edge the previous tick did not also miss (see `edgeMissed`). */
+const standingFaults = (health: HostedHealth, edgeConfirmed: boolean, regions: readonly string[]): OperatorFault[] => {
+    const { edge, lane, missing, strangers, stranded } = health;
+    const faults: (OperatorFault | undefined)[] = [
+        edge?.fault !== undefined && edgeConfirmed
+            ? { key: `edge`, severity: `danger`, title: `The edge cannot serve hosted sandboxes`, detail: edge.fault }
+            : undefined,
+        lane.fault === undefined ? undefined : { key: `lane`, severity: `danger`, title: `No hosted sandbox can be reached at its address`, detail: lane.fault },
+        capacityFault(health, regions),
+        stranded.length === 0
+            ? undefined
+            : { key: `stranded`, severity: `danger`, title: `${stranded.length} machine(s) stranded by a failed rollback`, detail: strandedLine(stranded) },
+        missing.length === 0
+            ? undefined
+            : {
+                  key: `missing`,
+                  severity: `danger`,
+                  title: `${missing.length} hosted machine(s) are gone from Fly`,
+                  detail: `Their sandbox rows point at Fly apps that no longer exist: ${missing.join(`, `)}.`,
+              },
+        strangers.length === 0
+            ? undefined
+            : {
+                  key: `strangers`,
+                  severity: `danger`,
+                  title: `Another deployment is running ${strangers.length} app(s) in this Fly org`,
+                  detail: `They stand under this platform's prefix with another deployment's stamp: ${strangers.join(`, `)}. Sharing the org and its credential is how a fleet gets destroyed out from under its rows.`,
+              },
+    ];
+    return faults.filter((fault) => fault !== undefined);
+};
+
+// Said once: the pass that drops the rows is the only one that can still see them.
+const disksLost = (appGone: readonly string[], now: number): OperatorFault => ({
+    key: `app-gone:${now}`,
+    severity: `danger`,
+    title: `${appGone.length} hosted sandbox(es) lost their disk`,
+    detail: `Fly answered 404 for their apps: ${appGone.join(`, `)}. Their machine records were dropped and the sandboxes kept, so each owner's next start builds a new machine; several at once is another deployment's reaper, or a person, deleting this fleet's apps.`,
 });
-
-const alert = operatorAlert(`hosted health`);
 
 /* A DEPLOY IS NOT AN OUTAGE. The edge is rolled by the same push that restarts this API, and its machine relaunches in
  * seconds; the boot tick below runs at once, so it kept landing in that gap and mailing "no sandbox is reachable" on
  * every deploy (2026-10-01: edge relaunched 06:06:18–06:06:22, this probe failed at 06:06:20, every tick after read
- * it healthy). An edge it cannot reach therefore mails only when the PREVIOUS tick could not reach it either: a real
- * outage is mailed one tick later, a roll never. Process memory, so a restart starts unconfirmed, which is the point. */
+ * it healthy). An edge it cannot reach is therefore a fault only when the PREVIOUS tick could not reach it either: a real
+ * outage is told one tick later, a roll never. Process memory, so a restart starts unconfirmed, which is the point. */
 let edgeMissed = false;
 
 // What the log line leads with, in the same order the mail does: the edge first, because while it stands
@@ -474,23 +480,6 @@ const faultLine = (health: HostedHealth): string => {
 // landed — read on every tick as a check nobody had run.
 const edgeLine = (edge: EdgeReading | undefined): string => edge?.build ?? (edge === undefined ? `(not asked)` : `(unreleased build)`);
 
-// The kinds of fault worth a mail, each on a clock of its own (operator-alert.ts). Short stock is ordinary weather and isn't
-// mailed; a full fleet is, since no tick fixes it. An edge that cannot serve the lane always is: no tick fixes that either,
-// and while it stands nobody reaches anything. `edgeConfirmed` is false for an unreached edge the previous tick did not
-// also miss (see `edgeMissed`).
-const mailedFaults = (health: HostedHealth, edgeConfirmed: boolean): readonly string[] => {
-    const standing: Readonly<Record<string, boolean>> = {
-        edge: health.edge?.fault !== undefined && edgeConfirmed,
-        lane: health.lane.fault !== undefined,
-        capacity: health.capacity.full,
-        missing: health.missing.length > 0,
-        appGone: health.repaired.appGone.length > 0,
-        strangers: health.strangers.length > 0,
-        stranded: health.stranded.length > 0,
-    };
-    return Object.keys(standing).filter((fault) => standing[fault] === true);
-};
-
 /* THE READING AFTER THIS PASS'S REPAIRS: rows dropped for an app that is gone leave `missing`, and the pass that
  * dropped them is unhealthy once, so the loss of those disks is mailed; a machine gone inside a standing app is only
  * logged, since its disk is still there for the sandbox's next start. A repair that fails is logged and leaves the
@@ -505,7 +494,7 @@ const repairedReading = async (prisma: PrismaClient, config: Config, logger: Log
     return { ...after, healthy: healthyReading(after) && repaired.appGone.length === 0 };
 };
 
-// One pass: read, log, and mail what stands and was not mailed lately. Errors are the caller's to swallow; a health check that
+// One pass: read, log, and say what stands. Errors are the caller's to swallow; a health check that
 // takes the process down would be worse than the fault it watches for.
 export const sweepHostedHealth = async (
     prisma: PrismaClient,
@@ -520,6 +509,10 @@ export const sweepHostedHealth = async (
     const unreached = health.edge !== undefined && !health.edge.reached;
     const edgeConfirmed = !unreached || edgeMissed;
     edgeMissed = unreached;
+    await problemsStanding(prisma, SOURCE, standingFaults(health, edgeConfirmed, configuredRegions(config)), now());
+    if (health.repaired.appGone.length > 0) {
+        await problemHappened(prisma, SOURCE, disksLost(health.repaired.appGone, now()), now());
+    }
     // Litter and forgotten apps ride on both branches: neither affects health, and both would otherwise be invisible
     // on a healthy day.
     if (health.healthy) {
@@ -552,13 +545,11 @@ export const sweepHostedHealth = async (
         },
         faultLine(health),
     );
-    await alert.say(config, logger, mailedFaults(health, edgeConfirmed), alertMail(config, health), now());
     return health;
 };
 
 // Tests reset this latch; nothing else should touch it.
 export const forgetHostedHealthAlert = (): void => {
-    alert.forget();
     edgeMissed = false;
     machineCursor = 0;
 };

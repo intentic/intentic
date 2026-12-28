@@ -87,6 +87,13 @@ export const configSchema = z.object({
             mutations: z.stringbool().default(false),
         })
         .prefault({}),
+    // The SHA-256 (hex) of the key an operator's sandbox reads the platform's open problems with
+    // (admin/operator-problems.ts). Empty hands the list to nobody, and every problem is mailed at once.
+    operator: z
+        .object({
+            keyHash: z.string().default(``),
+        })
+        .prefault({}),
     // Which accounts are the team's own (internal-accounts.ts): their product analytics say `internal: true` and the
     // admin funnel leaves them out. Every ADMIN_EMAILS address and HOSTED_CANARY_EMAIL count already; this adds a
     // comma-separated list of further addresses (`qa@example.com`) and whole domains (`@example.com`) for test accounts.

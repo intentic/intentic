@@ -1740,3 +1740,34 @@ model SharePurge {
 
     @@map("share_purge")
 }
+
+// Something wrong with the platform that a person has to act on (admin/operator-problems.ts): one row per problem, opened by
+// the watch that found it and closed by it once gone. Names no person: a sandbox reads these with the operator's key.
+model OperatorProblem {
+    // The watch and its own name for the problem: `hosted-health:capacity`.
+    id         String    @id
+    source     String
+    severity   String
+    title      String
+    detail     String
+    openedAt   DateTime
+    // When it last began to stand: later than `openedAt` for one that went away and soon came back.
+    standsFrom DateTime
+    // The last pass that still found it.
+    foundAt    DateTime
+    closedAt   DateTime?
+    // Set for something that happened once and nothing can close: it leaves the list then.
+    expiresAt  DateTime?
+    mailedAt   DateTime?
+
+    @@index([source])
+    @@map("operator_problem")
+}
+
+// When a sandbox last read the open problems, which decides whether they are mailed instead. One row, `feed`.
+model OperatorFeedRead {
+    id     String   @id
+    readAt DateTime
+
+    @@map("operator_feed_read")
+}

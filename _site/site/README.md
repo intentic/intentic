@@ -9,6 +9,7 @@ The words come from [site-content](../site-content), the build integrations from
 - One line of [src/styles/look.css](src/styles/look.css) says which look the site wears, and no colour is written outside [src/styles/looks](src/styles/looks/README.md).
 - [DESIGN.md](DESIGN.md) is the design system. Compare real examples at `/kit/` in development.
 - A deploy under any Worker name other than `intentic` never reaches the live site.
+- Cloudflare builds the site only when this folder or one it is made from changes. The list is in the Worker's build settings, so a new source folder has to be added there.
 - `/<verb>/<arg>` install links run a script with the argument written into it. The verbs and their patterns are in `@intentic/constants` (`one-liner.ts`), shared with the app that hands them out.
 - The page counter and the AI-reader counter need `POSTHOG_KEY` (and `WIRE_SALT` for pages). Without the key nothing is counted.
 - `scripts/shots/` takes every picture of the app, here and on the repository's front page. The nightly pipeline runs it and commits what changed, so nobody retakes one by hand. `catalogue.mjs` is the list.

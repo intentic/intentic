@@ -11,14 +11,15 @@ export interface ViewSources<S> {
     /** Registering one view's source again replaces it, as a view's registration does. */
     readonly register: (owner: string, source: S) => Disposable;
     readonly all: () => readonly RegisteredSource<S>[];
-    /** Whether a view is a source's detail, reached from the page's rows rather than a tile of its own. Reactive. */
+    /** Whether a view is a source's detail, reached from the page's rows rather than a tile of its own. Reactive. A source
+     *  that keeps its tile (`ownTile`) hands over rows alone. */
     readonly claims: (owner: string, view: string) => boolean;
 }
 
 /** What each extension handed one page (Asks, the Inbox) to list, retired by whoever registered it. */
-export const viewSources = <S extends { readonly view: string }>(): ViewSources<S> => {
+export const viewSources = <S extends { readonly view: string; readonly ownTile?: boolean | undefined }>(): ViewSources<S> => {
     const registered = shallowRef<readonly RegisteredSource<S>[]>([]);
-    const claims = (owner: string, view: string): boolean => registered.value.some((entry) => entry.owner === owner && entry.source.view === view);
+    const claims = (owner: string, view: string): boolean => registered.value.some((entry) => entry.owner === owner && entry.source.view === view && entry.source.ownTile !== true);
     return {
         register: (owner, source) => {
             const entry: RegisteredSource<S> = { owner, source };

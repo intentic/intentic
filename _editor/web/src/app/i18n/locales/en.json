@@ -18736,7 +18736,7 @@
         "title": "Inbox",
         "all": "Everything",
         "empty": "Nothing found",
-        "emptyLine": "What your users, the forges, CI and PostHog find lands here.",
+        "emptyLine": "What your users, the forges, CI, PostHog and your services report lands here.",
         "move": {
             "you": "Your move",
             "agent": "An agent is on it",

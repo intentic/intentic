@@ -8,11 +8,10 @@ import type { Logger } from "pino";
 import type { Config } from "../../config.js";
 import { mintSandbox } from "../mint-sandbox.js";
 import { JOB_HOSTED_CANARY, runExclusive } from "../../jobs-lock.js";
-import { linkEmail } from "../../mail.js";
 import { HostedAtCapacity, hostedCapacity } from "./hosted-capacity.js";
 import { destroyHosted, hostedEnabled, provisionHosted } from "./hosted.js";
 import { migrateHosted } from "./migrate/hosted-migrate.js";
-import { operatorAlert } from "../../admin/operator-alert.js";
+import { type OperatorFault, problemsStanding } from "../../admin/operator-problems.js";
 
 // Runs the real provisioning path on its own sandbox and waits for the daemon's announce: the health sweep catches a
 // fleet going missing, not a lane that's intact but stopped working. Off unless HOSTED_CANARY_MINUTES is set; teardown
@@ -283,18 +282,14 @@ const migrationLeg = async (
     }
 };
 
-const failureMail = (config: Config, result: CanaryResult) => ({
-    subject: `intentic hosted: the provisioning canary failed`,
-    html: linkEmail({
-        heading: `A hosted machine could not be provisioned`,
-        body: `The canary ran the same path a new signup runs and it did not finish: ${result.detail}. Until this passes again, assume anyone choosing "start instantly" is meeting the same thing.`,
-        action: `Open the admin panel`,
-        link: config.webOrigin,
-    }),
-    link: config.webOrigin,
-});
+const SOURCE = `hosted-canary`;
 
-const alert = operatorAlert(`hosted canary`);
+const canaryFault = (result: CanaryResult): OperatorFault => ({
+    key: `provision`,
+    severity: `danger`,
+    title: `A new hosted machine could not be set up`,
+    detail: `The test that takes the path of a new sign-up did not finish: ${result.detail}. Until it passes again, assume anyone choosing "start instantly" meets the same.`,
+});
 
 const sweepHostedCanary = async (
     prisma: PrismaClient,
@@ -305,10 +300,11 @@ const sweepHostedCanary = async (
     const result = await runHostedCanary(prisma, config, logger);
     if (result.ok) {
         logger.info({ announcedInMs: result.announcedInMs, warm: result.warm }, `hosted canary: a new sandbox came up`);
+        await problemsStanding(prisma, SOURCE, [], now());
         return result;
     }
     logger.error({ detail: result.detail, warm: result.warm }, `hosted canary: a new sandbox did NOT come up`);
-    await alert.say(config, logger, [`canary`], failureMail(config, result), now());
+    await problemsStanding(prisma, SOURCE, [canaryFault(result)], now());
     return result;
 };
 

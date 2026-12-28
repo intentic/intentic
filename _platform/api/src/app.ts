@@ -16,6 +16,7 @@ import { shareDepsOf } from "./share/share-context.js";
 import { localHostname } from "@intentic/sandbox-contract/ids/hostnames";
 import { SANDBOX_ID } from "@intentic/sandbox-contract/ids/sandbox-id";
 import { acmeChallengeHolds, CloudflareTokenError, ensureLocalDnsRecord, setAcmeChallenge } from "./sandbox/cloudflare.js";
+import { operatorProblemRoutes } from "./admin/operator-problems.routes.js";
 import { edgeHttpRoutes } from "./sandbox/edge/edge.routes.js";
 import { announcedDomain } from "./sandbox/domain/sandbox-domain.js";
 import { hostReportHttpRoutes } from "./sandbox/host-report.js";
@@ -440,7 +441,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     });
 
     // What an edge machine fetches with the platform token: its certificate, and the sandboxes' own domains.
-    app.route(`/`, edgeHttpRoutes({ config, prisma }));
+    app.route(`/`, edgeHttpRoutes({ config, prisma })).route(`/`, operatorProblemRoutes({ config, prisma }));
 
     // The loopback certificate's DNS relay: a same-machine sandbox still needs a real cert for 127.0.0.1. Both routes take
     // `{ challenge? }` from a sandbox presenting its connect token, and act only on that sandbox's own record.

@@ -9,8 +9,9 @@ import type { Disposable } from "../disposable.js";
 
 // The source a finding is filed under, the Inbox's facets. `users`: the owner's own users, through the reporter SDK;
 // `forge`: an issue or pull request on GitHub or GitLab; `ci`: a pipeline; `posthog`: what PostHog measured; `sandboxes`:
-// a report another sandbox of the account sent.
-export type InboxFacet = "users" | "forge" | "ci" | "posthog" | "sandboxes";
+// a report another sandbox of the account sent; `operations` (2.103.0): something that runs, as a check, a deploy or the
+// service itself says it.
+export type InboxFacet = "users" | "forge" | "ci" | "posthog" | "sandboxes" | "operations";
 
 // Whose move it is: the reader's (counted on the Inbox's tile), an agent's (one is on it), or somebody else's (its
 // author, other people, a check still running). A finding nobody needs to move on at all is not handed over.
@@ -81,6 +82,9 @@ export interface InboxSource {
     // Inbox's tile and is listed among the Inbox's places, and is still opened by its address. Drawn with <SplitView>, it
     // gets the Inbox's column where its own index would dock, so it narrows in its header (RepoPicker) instead.
     readonly view: string;
+    // (2.103.0) The view keeps its own tile on the rail and is not one of the Inbox's places, for a view that is more than
+    // the findings it hands over. An older host ignores this and moves the view.
+    readonly ownTile?: boolean | undefined;
     // Read inside the host's computed, as a view's badge is: cheap, pure, reading module state a poll keeps.
     readonly findings: () => readonly InboxFinding[];
     // Opens one finding's detail: its own view on it, or a side view.

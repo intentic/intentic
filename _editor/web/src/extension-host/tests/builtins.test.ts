@@ -15,6 +15,7 @@ import { page } from "@intentic/sandbox-contract/app-routes";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { isIconName } from "@intentic/ui/icons";
+import * as operations from "@intentic/ext-operations";
 import * as productHealth from "@intentic/ext-product-health";
 import * as forgeInbox from "@intentic/ext-forge-inbox";
 
@@ -142,6 +143,7 @@ it.each([...builtinModules])(`%s registers only what its manifest declares, unde
 it.each([
     [`product-health`, productHealth],
     [`forge-inbox`, forgeInbox],
+    [`operations`, operations],
 ] as const)(`%s registers no view or poll without its backend`, (name, module) => {
     for (const available of [undefined, false]) {
         const { api, views } = capture({ available });

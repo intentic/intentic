@@ -98,6 +98,9 @@ services:
             ADMIN_MUTATIONS: ${ADMIN_MUTATIONS:-}
             # An admin needs a verified address with a Google account linked. `any` drops the Google requirement.
             ADMIN_SIGN_IN: ${ADMIN_SIGN_IN:-}
+            # The SHA-256 of the key your own sandbox reads this platform's problems with, into its Inbox (Deployments'
+            # "Problem feed" card). Unset, they are mailed to ADMIN_EMAILS.
+            OPERATOR_KEY_HASH: ${OPERATOR_KEY_HASH:-}
             ORGS_CREATION: ${ORGS_CREATION:-}
             # Email sign-in: a six-digit code mailed to the address (on unless `false`, and off in production while
             # EMAIL_API_KEY or EMAIL_FROM is unset).

@@ -8,6 +8,7 @@ import type { OrpcContext } from "../context.js";
 import { requireAdmin } from "../guards.js";
 import { adminAttention } from "./admin-attention.js";
 import { adminCosts } from "./admin-costs.js";
+import { operatorTables } from "./operator-problems.testing.js";
 import { sendAdminDigest } from "./admin-digest.js";
 import { adminFunnel } from "./admin-funnel.js";
 import { rollupAdminDaily } from "./admin-rollup.js";
@@ -193,14 +194,14 @@ it(`ages event-shaped rows off the attention feed, so a row nothing can ever cle
 });
 
 describe(`sendAdminDigest`, () => {
-    const digest = async (latchWins: boolean, findings: Parameters<typeof sendAdminDigest>[4]) => {
+    const digest = async (latchWins: boolean, findings: Parameters<typeof sendAdminDigest>[4], readAt?: Date) => {
         const sent: { to: string; html: string }[] = [];
         stubGlobal(`fetch`, async (_url: unknown, init: RequestInit) => {
             sent.push(JSON.parse(String(init.body)));
             return Response.json({});
         });
         const quiet = Object.fromEntries(Object.entries(QUIET).map(([table, rows]) => [table, { findMany: async () => rows }]));
-        const prisma = prismaOf({ ...quiet, adminDailyStat: { updateMany: async () => ({ count: latchWins ? 1 : 0 }) } });
+        const prisma = prismaOf({ ...quiet, ...operatorTables([], readAt === undefined ? [] : [{ id: `feed`, readAt }]), adminDailyStat: { updateMany: async () => ({ count: latchWins ? 1 : 0 }) } });
         const config = configWith({ emails: `${ADMIN}, ops@example.com` }, { email: { apiKey: `k`, from: `x@y.test` } });
         await sendAdminDigest(prisma, config, logger, `2026-08-24`, findings);
         return sent;
@@ -213,6 +214,8 @@ describe(`sendAdminDigest`, () => {
         expect(sent[0]?.html).toContain(`&lt;a href=x&gt;box`);
         expect(await digest(false, found)).toEqual([]);
         expect(await digest(true, [])).toEqual([]);
+        // The operators' sandbox reads the same from the problem list.
+        expect(await digest(true, found, new Date())).toEqual([]);
     });
 });
 

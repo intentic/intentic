@@ -1,4 +1,5 @@
 import { type AdminDigestLine, sendAdminDigest } from "./admin/admin-digest.js";
+import { type OperatorFault, problemsStanding, sweepProblems, UPKEEP_SOURCE } from "./admin/operator-problems.js";
 import { convergenceDigestLines, recentHostReports, upkeepConvergence } from "./admin/upkeep-convergence.js";
 import { rollupAdminDaily } from "./admin/admin-rollup.js";
 import { NEXT_DAEMON_FLOOR } from "@intentic/sandbox-contract/state/daemon-floor";
@@ -68,6 +69,8 @@ export const runRetention = async (
         sweepLapsedListings(prisma, now),
         // Compat reports older than a year; the summary counts only the last 180 days (compat/compat.routes.ts).
         prisma.compatReport.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - COMPAT_REPORT_MAX_AGE_MS) } } }),
+        // The operators' problems that closed months ago (admin/operator-problems.ts).
+        sweepProblems(prisma, now),
     ]);
     // Grants store lowercased emails (router.ts share), and so does an account's row (Better Auth). Decided inside
     // Postgres: every accepted membership is as old as an unclaimed one, so reading them here would load the whole table
@@ -88,6 +91,10 @@ export const runRetention = async (
         compatReports: compatReports.count,
     };
 };
+
+// The digest's lines as problems: one is the same as yesterday's when only its numbers moved.
+const upkeepFaults = (lines: readonly AdminDigestLine[]): OperatorFault[] =>
+    lines.map(({ severity, title, detail }) => ({ key: title.replaceAll(/\d+/gu, `#`), severity, title, detail: detail ?? `` }));
 
 // The digest's line on `names`, or none: `detail` gets the first few of them, and how many more.
 const linesOn = (names: readonly string[], severity: AdminDigestLine[`severity`], title: string, detail: (named: string) => string): AdminDigestLine[] =>
@@ -231,6 +238,7 @@ export const startRetention = (prisma: PrismaClient, config: Config, logger: Log
         // Last, so the day it rolls up reflects the sweeps above; the digest latches to once per day on that row.
         await step(logger, `admin rollup/digest`, async () => {
             const rollup = await rollupAdminDaily(prisma);
+            await problemsStanding(prisma, UPKEEP_SOURCE, upkeepFaults(findings), Date.now());
             await sendAdminDigest(prisma, config, logger, rollup.day, findings);
             // (2026-12-15) The platform's own day for product analytics (usage/platform-daily.ts), latched to the pass
             // that first rolls the day up, as the digest is.

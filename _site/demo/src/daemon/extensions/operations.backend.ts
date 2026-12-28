@@ -1,0 +1,98 @@
+import type { RawContext } from "@intentic/contract-serve";
+import { json } from "../../transport";
+import { putCard, workCard } from "../board/workCards";
+
+// The operations extension's backend namespace (its src/server/routes.ts): what is wrong with the services acme-shop runs,
+// and everything it watches. A press answers as the backend would: Investigate puts a card on the board, hiding takes the
+// problem out of sight.
+const OPERATIONS = `/x/intentic.operations`;
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+interface DemoProblem {
+    readonly id: string;
+    readonly where: string;
+    readonly severity: `danger` | `warning`;
+    readonly title: string;
+    readonly detail: string;
+    readonly url?: string;
+    readonly since: number;
+    readonly hidden: boolean;
+    readonly agent?: { readonly conversationId: string; readonly stance: string; readonly label: string; readonly said?: string; readonly hint: string; readonly ownerStep?: string };
+}
+
+const seed = (now: number): DemoProblem[] => [
+    {
+        id: `ops-checkout`,
+        where: `Checkout`,
+        severity: `danger`,
+        title: `Checkout`,
+        detail: `Answered HTTP 502`,
+        url: `https://shop.acme.example/health`,
+        since: now - 12 * MINUTE,
+        hidden: false,
+    },
+    {
+        id: `ops-disk`,
+        where: `warehouse`,
+        severity: `warning`,
+        title: `Disk nearly full on db-2`,
+        detail: `412 GB of 450 GB used. It grows by about 6 GB a day.`,
+        since: now - 5 * HOUR,
+        hidden: false,
+        agent: { conversationId: `ops-disk`, stance: `ended`, label: `Gave it back`, said: `ended`, hint: ``, ownerStep: `Delete the snapshots from before November on db-2, or give the volume 200 GB more.` },
+    },
+    {
+        id: `ops-backup`,
+        where: `Nightly backup`,
+        severity: `warning`,
+        title: `Nightly backup`,
+        detail: `finishedAt is 2026-12-26T02:14:00.000Z, too long ago`,
+        url: `https://backup.acme.example/last.json`,
+        since: now - 26 * HOUR,
+        hidden: false,
+        agent: { conversationId: `ops-backup`, stance: `working`, label: `Agent working`, said: `working`, hint: `An agent is working on this.` },
+    },
+];
+
+const watch = (kind: string, name: string, url: string, state: string, repo?: string) => ({ key: `${kind}:${name}`, kind, name, url, state, repo, readAt: Date.now() - MINUTE });
+const watches = () => [
+    watch(`feed`, `warehouse`, `https://warehouse.acme.example/problems`, `ok`),
+    watch(`check`, `Checkout`, `https://shop.acme.example/health`, `problem`, `web`),
+    watch(`check`, `Nightly backup`, `https://backup.acme.example/last.json`, `problem`, `web`),
+    watch(`check`, `Search`, `https://search.acme.example/status`, `failing`, `web`),
+    watch(`check`, `Storefront`, `https://shop.acme.example`, `ok`, `web`),
+];
+
+let problems: DemoProblem[] | undefined;
+const current = (): DemoProblem[] => {
+    problems ??= seed(Date.now());
+    return problems;
+};
+const snapshot = () => ({ problems: current(), watches: watches() });
+
+const press = (id: string, verb: string): Response => {
+    const target = current().find((each) => each.id === id);
+    if (target === undefined) {
+        return json({ error: `that problem is no longer open` }, 404);
+    }
+    const change = (patch: Partial<DemoProblem>): void => {
+        problems = current().map((each) => (each.id === id ? { ...each, ...patch } : each));
+    };
+    if (verb !== `fix`) {
+        change({ hidden: verb === `hide` });
+        return json({ ok: true });
+    }
+    putCard(workCard({ id, title: target.title, now: Date.now(), startIn: `web`, todo: `Read what the check saw` }));
+    change({ agent: { conversationId: id, stance: `working`, label: `Agent working`, said: `working`, hint: `An agent is working on this.` } });
+    return json({ conversationId: id });
+};
+
+const presses = Object.fromEntries(seed(0).flatMap(({ id }) => [`fix`, `hide`, `show`].map((verb) => [`POST ${OPERATIONS}/problems/${id}/${verb}`, () => press(id, verb)] as const)));
+
+export const operationsBackend = {
+    [`GET ${OPERATIONS}/snapshot`]: () => json(snapshot()),
+    [`POST ${OPERATIONS}/refresh`]: () => json(snapshot()),
+    ...presses,
+} satisfies Readonly<Record<string, (context: RawContext) => Response>>;

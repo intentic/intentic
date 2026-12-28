@@ -18736,7 +18736,7 @@
         "title": "Boîte de réception",
         "all": "Tout",
         "empty": "Rien de trouvé",
-        "emptyLine": "Ce que trouvent vos utilisateurs, les forges, la CI et PostHog arrive ici.",
+        "emptyLine": "Ce que signalent vos utilisateurs, les forges, la CI, PostHog et vos services arrive ici.",
         "move": {
             "you": "À vous",
             "agent": "Un agent s'en occupe",

@@ -38,6 +38,7 @@ To try a change first, run `extension dev <name> _extensions/<name>`.
 | [microsoft-365](microsoft-365) | Outlook, calendar and OneDrive. |
 | [network](network) | The Feed view. |
 | [onlyoffice](onlyoffice) | Office document editor. |
+| [operations](operations) | What is wrong with the things you run. |
 | [phones](phones) | Card pairing your Android phone. |
 | [pipelines](pipelines) | CI runs and fixes. |
 | [preview](preview) | Exposed ports and public files. |

@@ -18736,7 +18736,7 @@
         "title": "Skrzynka",
         "all": "Wszystko",
         "empty": "Nic nie znaleziono",
-        "emptyLine": "Tu trafia to, co znajdą twoi użytkownicy, forge, CI i PostHog.",
+        "emptyLine": "Tu trafia to, co zgłoszą twoi użytkownicy, forge, CI, PostHog i twoje usługi.",
         "move": {
             "you": "Twój ruch",
             "agent": "Agent się tym zajmuje",

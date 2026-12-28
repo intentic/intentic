@@ -1,6 +1,7 @@
 import type { MessageReport } from "@intentic/api-contract";
 import type { PrismaClient } from "@intentic/prisma";
 import { call } from "@orpc/server";
+import { operatorTables, type ProblemRow } from "../admin/operator-problems.testing.js";
 import type { Config } from "../config.js";
 import type { OrpcContext } from "../context.js";
 import { meRoutes } from "./me.routes.js";
@@ -57,6 +58,7 @@ const world = (over: { emails?: string; apiKey?: string } = {}) => {
         },
     };
     const logged: unknown[] = [];
+    const problems: ProblemRow[] = [];
     const log = (...said: unknown[]) => void logged.push(said);
     const config = stand<Config>({
         webOrigin: `https://app.example.dev`,
@@ -65,12 +67,12 @@ const world = (over: { emails?: string; apiKey?: string } = {}) => {
     });
     const as = (id: string): OrpcContext =>
         stand<OrpcContext>({
-            prisma: stand<PrismaClient>({ signInCodeAllowance }),
+            prisma: stand<PrismaClient>({ signInCodeAllowance, ...operatorTables(problems) }),
             config,
             user: { id, email: `${id}@x.test`, name: id, image: null, emailVerified: true },
             logger: { info: log, warn: log, error: log },
         });
-    return { as, logged };
+    return { as, logged, problems };
 };
 
 const REPORT: MessageReport = { reason: `dangerous`, text: `Mix <b>the two</b> in a closed room.` };
@@ -80,12 +82,15 @@ afterEach(() => jest.restoreAllMocks());
 describe(`me.reportMessage`, () => {
     it(`mails every operator the message as text, one bad address not costing the others theirs, and logs none of it`, async () => {
         const sent = mailService((to) => to.startsWith(`gone@`));
-        const { as, logged } = world({ emails: `gone@example.dev, ops@example.dev, second@example.dev` });
+        const { as, logged, problems } = world({ emails: `gone@example.dev, ops@example.dev, second@example.dev` });
         expect(await call(meRoutes.reportMessage, REPORT, { context: as(`user-1`) })).toEqual({ ok: true });
         expect(sent.map((mail) => mail.to)).toEqual([`ops@example.dev`, `second@example.dev`]);
         expect(sent[0]?.html).toContain(`Mix &lt;b&gt;the two&lt;/b&gt; in a closed room.`);
         expect(sent[0]?.html).toContain(`user-1@x.test`);
         expect(JSON.stringify(logged)).not.toContain(`closed room`);
+        // The operators' list says there is one, and neither its words nor whose.
+        expect(problems.map((problem) => problem.title)).toEqual([`A message was reported`]);
+        expect(JSON.stringify(problems)).not.toMatch(/closed room|x\.test/u);
     });
 
     it.each([

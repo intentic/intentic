@@ -370,6 +370,11 @@ COPY --from=trees extensions/pipelines/dist /opt/extensions/pipelines/dist
 # as connectors does, since the skill and the fragment resolve against it.
 COPY _extensions/product-health /opt/extensions/product-health
 COPY --from=trees extensions/product-health/dist /opt/extensions/product-health/dist
+# operations is both too (2026-12-28): its view is compiled into the web bundle, and its dist is the backend (`server.js`:
+# the checks repositories declare, the connected problem feeds, and the agent on each problem). Its Problem feed card's
+# skill resolves against the directory.
+COPY _extensions/operations /opt/extensions/operations
+COPY --from=trees extensions/operations/dist /opt/extensions/operations/dist
 # forge-inbox is both too (2026-12-15): its view (Issues & PRs) is compiled into the web bundle, and its dist is the
 # backend (`server.js`: the rounds over each mapped repository's open issues and pull requests, Fix and Review with agent,
 # the board's writes, its `forge` listener and the agent's `items` tools).

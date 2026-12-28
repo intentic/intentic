@@ -1,0 +1,34 @@
+{
+    "title": "Operacje",
+    "badge": {
+        "owed": "{count} problem | {count} problemy | {count} problemów"
+    },
+    "row": {
+        "fix": "Zbadaj",
+        "starting": "Kieruję agenta",
+        "hide": "Ukryj, aż się powtórzy",
+        "show": "Przestań ukrywać",
+        "openAddress": "Otwórz adres",
+        "ownerStep": "Twój krok"
+    },
+    "state": {
+        "ok": "OK",
+        "failing": "Zawodzi",
+        "problem": "Problem",
+        "unread": "Jeszcze nie odczytano"
+    },
+    "view": {
+        "refresh": "Sprawdź teraz",
+        "reading": "Odczytuję…",
+        "problems": "Problemy",
+        "hidden": "Ukryte",
+        "showHidden": "Pokaż ukryte ({count})",
+        "leaveHidden": "Zamknij ukryte",
+        "watched": "Obserwowane",
+        "allClear": "Brak problemów.",
+        "nothingWatched": "Nic nie jest obserwowane.",
+        "couldNotRead": "Nie udało się odczytać Operacji.",
+        "pressFailed": "Nie udało się.",
+        "gone": "Ten problem nie jest już otwarty."
+    }
+}

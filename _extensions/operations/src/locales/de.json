@@ -1,0 +1,34 @@
+{
+    "title": "Betrieb",
+    "badge": {
+        "owed": "{count} Problem | {count} Probleme"
+    },
+    "row": {
+        "fix": "Untersuchen",
+        "starting": "Ein Agent wird darauf angesetzt",
+        "hide": "Ausblenden, bis es wieder auftritt",
+        "show": "Wieder einblenden",
+        "openAddress": "Adresse öffnen",
+        "ownerStep": "Dein Schritt"
+    },
+    "state": {
+        "ok": "OK",
+        "failing": "Schlägt fehl",
+        "problem": "Problem",
+        "unread": "Noch nicht gelesen"
+    },
+    "view": {
+        "refresh": "Jetzt prüfen",
+        "reading": "Wird gelesen…",
+        "problems": "Probleme",
+        "hidden": "Ausgeblendet",
+        "showHidden": "Ausgeblendete anzeigen ({count})",
+        "leaveHidden": "Ausgeblendete schließen",
+        "watched": "Überwacht",
+        "allClear": "Keine Probleme.",
+        "nothingWatched": "Nichts wird überwacht.",
+        "couldNotRead": "Betrieb konnte nicht gelesen werden.",
+        "pressFailed": "Das hat nicht geklappt.",
+        "gone": "Dieses Problem ist nicht mehr offen."
+    }
+}

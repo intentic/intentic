@@ -19,6 +19,7 @@ import { pino } from "pino";
 import { z } from "zod";
 import { adminShares, setShareHeld } from "../admin/admin-shares.js";
 import type { Config } from "../config.js";
+import { operatorTables } from "../admin/operator-problems.testing.js";
 import { memoryDb, memoryTable } from "../memory-db.testing.js";
 import type { Mail } from "../mail.js";
 import { testConfig } from "../testing.js";
@@ -56,6 +57,7 @@ const shareRows = (now: () => Date) => {
     const created = () => ({ id: crypto.randomUUID(), createdAt: now() });
     const purge = () => ({ id: crypto.randomUUID(), key: null, at: now() });
     const { prisma } = memoryDb({
+        ...operatorTables(),
         signInCodeAllowance: memoryTable<{ key: string }>([], { uniques: [[`key`]] }),
         sandbox: memoryTable(SANDBOXES),
         share: memoryTable(shares, {

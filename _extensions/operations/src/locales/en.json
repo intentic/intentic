@@ -1,0 +1,34 @@
+{
+    "title": "Operations",
+    "badge": {
+        "owed": "{count} problem | {count} problems"
+    },
+    "row": {
+        "fix": "Investigate",
+        "starting": "Putting an agent on it",
+        "hide": "Hide until it happens again",
+        "show": "Stop hiding",
+        "openAddress": "Open address",
+        "ownerStep": "Your step"
+    },
+    "state": {
+        "ok": "OK",
+        "failing": "Failing",
+        "problem": "Problem",
+        "unread": "Not read yet"
+    },
+    "view": {
+        "refresh": "Check now",
+        "reading": "Reading…",
+        "problems": "Problems",
+        "hidden": "Hidden",
+        "showHidden": "Show hidden ({count})",
+        "leaveHidden": "Close hidden",
+        "watched": "Watched",
+        "allClear": "No problems.",
+        "nothingWatched": "Nothing is watched.",
+        "couldNotRead": "Couldn't read Operations.",
+        "pressFailed": "That didn't go through.",
+        "gone": "That problem is no longer open."
+    }
+}
