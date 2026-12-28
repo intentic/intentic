@@ -12,11 +12,11 @@ export const hosted = {
     // The same quiet, after a wake nobody was there for: a schedule or a message (idle-stop.ts ALARM_GRACE_MS).
     wakeGraceMinutes: 5,
     // Days unopened before removal, and the warning day (HOSTED_IDLE_DAYS, HOSTED_IDLE_WARN_DAYS); free plan only.
-    idleDays: 21,
-    idleWarnDays: 14,
+    idleDays: 14,
+    idleWarnDays: 4,
 } as const;
 
-// The free plan's removal window in weeks, for copy that says "three weeks".
+// The free plan's removal window in weeks, for copy that says "2 weeks".
 export const idleWeeks = Math.round(hosted.idleDays / 7);
 
 // The ramp's span as a person says it: "your first week", or "your first 10 days".
