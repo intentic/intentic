@@ -253,7 +253,10 @@ const heldFirst = (
     runner: string | undefined,
     placement: Placement,
 ): Placement => {
-    const trims = (): boolean => handoffWayOf(input, services.conversations.state(input.conversationId)?.resume.held) === "trim";
+    const trims = (): boolean => {
+        const resume = services.conversations.state(input.conversationId)?.resume;
+        return handoffWayOf(input, resume?.held ?? resume?.setAside) === "trim";
+    };
     if (runner !== undefined) {
         return placement;
     }

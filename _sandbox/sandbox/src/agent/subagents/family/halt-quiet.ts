@@ -3,6 +3,7 @@ import type { ConversationActors } from "../../../conversations/actor/conversati
 import { JOBS, jobFinished } from "../../tools/jobs/background-jobs.js";
 import { stopJob } from "../../tools/jobs/job-fates.js";
 import { cancelWatchersFor } from "../../verification/watchers.js";
+import type { HeldRecord } from "../../../conversations/actor/conversation-state.js";
 import type { HaltedBy } from "../../../conversations/actor/conversation-halt.js";
 
 // WHAT A HALTED CONVERSATION COULD STILL BE WOKEN BY, TAKEN AWAY (conversations/actor/conversation-halt.ts). Run once its turn has stopped, or at once
@@ -39,9 +40,16 @@ const stopJobs = async (deps: HaltQuietDeps, conversationId: string, by: HaltedB
     return stopped.filter(Boolean).length;
 };
 
+// The held turn that could still go again: the active one, else the one set aside with words the door refused, which is
+// held again once those are taken back (conversations/actor/turn-failure.ts withdrawRefusal).
+const heldHere = (deps: HaltQuietDeps, conversationId: string): HeldRecord | undefined => {
+    const resume = deps.conversations.state(conversationId)?.resume;
+    return resume?.held ?? resume?.setAside;
+};
+
 // The re-run the sandbox booked for it, dropped unless it already fired; one of a person's own turn stays theirs.
 const dropRerun = (deps: HaltQuietDeps, conversationId: string): boolean => {
-    const held = deps.conversations.state(conversationId)?.resume.held;
+    const held = heldHere(deps, conversationId);
     if (held === undefined || held.fired || held.input.speaker?.kind === "person") {
         return false;
     }
@@ -55,7 +63,7 @@ const dropRerun = (deps: HaltQuietDeps, conversationId: string): boolean => {
 // was dropped, while every cancel answered that there was nothing to cancel. A person's own booked re-run stays theirs.
 const withdrawPromise = (deps: HaltQuietDeps, conversationId: string): boolean => {
     const state = deps.conversations.state(conversationId);
-    const held = state?.resume.held;
+    const held = heldHere(deps, conversationId);
     if (state?.turn.resuming !== true || state.phase.kind === "running" || (held !== undefined && !held.fired)) {
         return false;
     }

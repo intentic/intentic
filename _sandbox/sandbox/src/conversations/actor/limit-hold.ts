@@ -96,6 +96,9 @@ export const StoredLimitHoldSchema = z.object({
     handoff: HandoffOfferSchema.optional(),
     // When the refusal was recorded: the resume pass never fires at a reopen instant at or before it (turn-resume.ts).
     recordedAt: z.number(),
+    // Added 2026-12-28, optional: set aside with words the door refused (conversation-state.ts ResumeRecords), which a
+    // restart keeps it behind. Absent on every other hold, and to an older build, which takes such a hold off at its boot.
+    setAside: z.literal(true).optional(),
 });
 export type StoredLimitHold = z.infer<typeof StoredLimitHoldSchema>;
 
@@ -107,9 +110,9 @@ export const keptHold = (held: HeldRecord | undefined): held is HeldRecord => he
  * the entry does not keep, or one whose turn this build cannot describe (it then lives as long as the daemon, and the
  * invariant "held-limit-turns-are-kept-for-a-restart" reports it: unkeptHoldReason).
  */
-export const storedLimitHold = (held: HeldRecord | undefined): StoredLimitHold | undefined => {
+export const storedLimitHold = (held: HeldRecord | undefined, aside = false): StoredLimitHold | undefined => {
     const parsed = parsedHold(held);
-    return parsed?.success === true ? parsed.data : undefined;
+    return parsed?.success === true ? { ...parsed.data, ...opt("setAside", aside ? (true as const) : undefined) } : undefined;
 };
 
 const parsedHold = (held: HeldRecord | undefined) => {
@@ -139,17 +142,18 @@ export const unkeptHoldReason = (held: HeldRecord | undefined): string | undefin
 /**
  * The hold an entry kept, as the actor holds it after a restart: only while the entry still ends in the refusal that
  * held it (the spent allowance, or a door that turns a whole turn away) and is not archived, so a hold an older build
- * left behind under a later turn never comes back.
+ * left behind under a later turn never comes back. One set aside stands behind the ending its refusal set aside with it.
  */
 export const restoredLimitHold = (entry: PersistedAgent | undefined): HeldRecord | undefined => {
     const stored = entry?.limitHold;
     if (stored === undefined || entry === undefined || entry.archivedAt !== undefined) {
         return undefined;
     }
-    if (!standsBehind(stored, entry.ending)) {
+    const ending = stored.setAside === true ? endingOver(entry.ending) : entry.ending;
+    if (ending === undefined || !standsBehind(stored, ending)) {
         return undefined;
     }
-    const { standing, input, run, sessionId, reason: _reason, tries, forkAt: _forkAt, reopensAt: _reopensAt, move: _move, onto: _onto, ...rest } = stored;
+    const { standing, input, run, sessionId, reason: _reason, tries, forkAt: _forkAt, reopensAt: _reopensAt, move: _move, onto: _onto, setAside: _setAside, ...rest } = stored;
     const { carryRefused: _carryRefused, turnedAway: _turnedAway, handoff: _handoff, offline: _offline, ...shared } = rest;
     const { speaker, actor, unseenRuns, resume, resumeAt, ...turn } = input;
     const base = {
@@ -196,6 +200,9 @@ const wallOf = (stored: StoredLimitHold) => {
     }
 };
 
+// The ending a refusal at the door set aside, while its words wait.
+const endingOver = (ending: PersistedAgent["ending"]): PersistedAgent["ending"] | undefined => (ending.kind === "failed" ? ending.over : undefined);
+
 // Whether the entry still ends in the wall that held the turn: a hold an older build left under a later turn is not one.
 const standsBehind = (stored: StoredLimitHold, ending: PersistedAgent["ending"]): boolean => {
     switch (stored.reason) {
@@ -231,7 +238,9 @@ const comingBack = (held: HeldRecord, entry: PersistedAgent | undefined): boolea
  * Puts back every spent allowance's hold its entry kept across the restart, so the resume pass fires a booked resend at
  * its reset and a booked move at once, as the daemon that made it would have, and a turn the sandbox starts meanwhile
  * (a watch, a queued report) finds the window still shut instead of spending a refusal on it. A door hold comes back
- * too, for its press, or for the memory release where low memory turned it away. Synchronous and first at boot, ahead of anything that could start a turn. Answers how many came back.
+ * too, for its press, or for the memory release where low memory turned it away. One set aside comes back set aside, to go
+ * with the words it waits behind. Synchronous and first at boot, ahead of anything that could start a turn. Answers how
+ * many came back.
  */
 export const restoreLimitHolds = (services: Pick<Services, "agents" | "conversations" | "logger">): number => {
     let restored = 0;
@@ -239,7 +248,7 @@ export const restoreLimitHolds = (services: Pick<Services, "agents" | "conversat
         const entry = services.agents.entry(conversationId);
         const held = restoredLimitHold(entry);
         if (held !== undefined) {
-            services.conversations.send(conversationId, { kind: "hold-restored", held });
+            services.conversations.send(conversationId, { kind: "hold-restored", held, ...opt("aside", entry?.limitHold?.setAside) });
             if (comingBack(held, entry) && services.conversations.state(conversationId)?.resume.held === held) {
                 services.conversations.send(conversationId, { kind: "resume-promised" });
             }

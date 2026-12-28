@@ -102,13 +102,16 @@ export const handoffWayOf = (input: RoutedTurn, held: HeldTurn | undefined): Han
 /**
  * Supersedes every pending resume of the turn's conversation, as the turn begins: the hold it answers with is what the
  * turn goes on from (a fresh session gets what the dead turn's ledgers measured). A turn called back before it was sent
- * replaced nothing, so the hold stands again.
+ * replaced nothing, so the hold stands again as it did; one the door turns away replaced nothing either, and its hold
+ * waits with its words (conversations/actor/turn-failure.ts onReturned).
  */
 export const replaceHeld = (services: Pick<Services, "conversations">, input: RoutedTurn): Replaced => {
     const { conversationId } = input;
+    const aside = services.conversations.state(conversationId)?.resume.held === undefined ? (true as const) : undefined;
     const held = services.conversations.send(conversationId, { kind: "resume-superseded" }).reply;
     if (held !== undefined) {
-        liveRunOf(services.conversations, conversationId)?.departure?.whenCalledBack(() => services.conversations.send(conversationId, { kind: "hold-restored", held }));
+        const restored = { kind: "hold-restored", held, ...opt("aside", aside) } as const;
+        liveRunOf(services.conversations, conversationId)?.departure?.whenCalledBack(() => services.conversations.send(conversationId, restored));
     }
     return { held, way: handoffWayOf(input, held) };
 };

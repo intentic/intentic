@@ -128,6 +128,9 @@ export interface TurnRuntime {
     // The ending this turn's `begin` replaced (turn-failure.ts endingSetAside), kept for a refusal at the door to go back
     // to once none of its words wait; spent once the words come back. Undefined before any turn began here since boot.
     readonly endingBefore: PriorEnding | undefined;
+    // The held turn this one took the place of (`resume-superseded`), kept as long as `endingBefore` and for the same
+    // refusal: turned away at the door, it took nobody's place (turn-failure.ts onReturned).
+    readonly heldBefore: HeldRecord | undefined;
     // What this turn's `begin` found on the entry, whole, for one called back unsent to leave as it was.
     readonly entryBefore: EntryBefore | undefined;
 }
@@ -161,6 +164,10 @@ export const windowShut = (held: HeldRecord | undefined, now: number): boolean =
 // The turn a wall stranded, until a press or the resume pass (turn-resume.ts) fires it or a new turn supersedes it.
 export interface ResumeRecords {
     readonly held: HeldRecord | undefined;
+    // (2026-12-28) The held turn a message took the place of before the door turned that message away, while its words
+    // wait. Nothing fires it and no card offers it: it goes with those words (`resume-superseded` answers it, as it does a
+    // hold), or is `held` again once none of them wait (turn-failure.ts withdrawRefusal).
+    readonly setAside: HeldRecord | undefined;
     // A re-mint in flight, so a slow one isn't refired by the next pass underneath itself.
     readonly authFiring: boolean;
     // Rungs the stop ladder has spent without the run getting anywhere. Kept apart from `held`, which every turn start
@@ -232,7 +239,7 @@ export interface RestoredGrant {
     readonly grantedAt: number;
 }
 
-const NO_RESUME: ResumeRecords = { held: undefined, authFiring: false, stopTries: 0 };
+const NO_RESUME: ResumeRecords = { held: undefined, setAside: undefined, authFiring: false, stopTries: 0 };
 
 export const NO_USAGE: TurnUsage = { costUsd: 0, inputTokens: 0, outputTokens: 0, toolUses: 0, subagents: 0 };
 
@@ -279,6 +286,7 @@ export const freshRuntime = (run?: string): TurnRuntime => ({
     landing: false,
     landingSince: undefined,
     endingBefore: undefined,
+    heldBefore: undefined,
     entryBefore: undefined,
 });
 

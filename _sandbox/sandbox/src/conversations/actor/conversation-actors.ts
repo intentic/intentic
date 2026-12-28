@@ -32,8 +32,9 @@ export interface ConversationBooks {
     readonly stopped: (id: string, now: number) => void;
     // The settled turn was turned away at the door, its words handed back (turn-failure.ts turnedAwayEntry).
     readonly turnedAway: (id: string, over: PriorEnding) => void;
-    // None of the words that refusal held wait any more: the entry goes back to the ending it set aside.
-    readonly withdrawRefusal: (id: string) => void;
+    // None of the words that refusal held wait any more: the entry goes back to the ending it set aside, its held turn
+    // held again where that came back too (`holds`).
+    readonly withdrawRefusal: (id: string, holds: boolean) => void;
     readonly bindSession: (id: string, sessionId: string, account: string | undefined) => void;
     readonly dropSession: (id: string) => void;
     readonly planTitle: (id: string, text: string) => void;
@@ -179,7 +180,7 @@ const effectsOn = (books: ConversationBooks): { readonly [K in ConversationEffec
     "entry-abandoned": (id, effect, now) => books.abandon(id, effect.failure, now),
     "entry-stopped": (id, _effect, now) => books.stopped(id, now),
     "entry-turned-away": (id, effect) => books.turnedAway(id, effect.over),
-    "refusal-withdrawn": (id) => books.withdrawRefusal(id),
+    "refusal-withdrawn": (id, effect) => books.withdrawRefusal(id, effect.holds),
     "session-bound": (id, effect) => books.bindSession(id, effect.sessionId, effect.account),
     "session-dropped": (id) => books.dropSession(id),
     "title-planned": (id, effect) => books.planTitle(id, effect.text),

@@ -143,7 +143,8 @@ export const checks = ({
         on: ["turn-settled", "sweep"],
         run: ({ fail }) => {
             const unkept = agents.ids().flatMap((id) => {
-                const reason = unkeptHoldReason(conversations.state(id)?.resume.held);
+                const resume = conversations.state(id)?.resume;
+                const reason = unkeptHoldReason(resume?.held ?? resume?.setAside);
                 return reason === undefined ? [] : [`${id} (${reason})`];
             });
             if (unkept.length > 0) {

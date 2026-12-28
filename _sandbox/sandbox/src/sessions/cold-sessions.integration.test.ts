@@ -109,6 +109,8 @@ test("a pass that cannot read the open files, or the history list, compresses no
     expect(await readdir(project)).toEqual([`${id}.jsonl`]);
 });
 
+const ASIDE = { input: { conversationId: "aside", prompt: "go" }, reason: "limit", ran: true, recordedAt: 1, fired: false, tries: 0 } as const;
+
 test("busy sessions are the live turns', and those of conversations that run again by themselves", () => {
     const later = { id: "m1", voice: "person" as const, queuedAt: 1, revision: 1, turn: { prompt: "later", conversationId: "queued" } };
     const entries = new Map([
@@ -116,11 +118,14 @@ test("busy sessions are the live turns', and those of conversations that run aga
         ["running", conversationEntry({ id: "running", sessionId: "s-running" })],
         ["queued", conversationEntry({ id: "queued", sessionId: "s-queued", queue: { items: [later], revision: 1 } })],
         ["resuming", conversationEntry({ id: "resuming", sessionId: "s-resuming" })],
+        ["aside", conversationEntry({ id: "aside" })],
     ]);
     const states = new Map([
         ["idle", idleConversation()],
         ["running", { ...idleConversation(), phase: { kind: "running" as const, startedAt: 1, parked: [], stopping: undefined } }],
         ["resuming", { ...idleConversation(), turn: { ...freshRuntime(), resuming: true } }],
+        // A held turn set aside while a message the door refused waits: it goes with that message.
+        ["aside", { ...idleConversation(), resume: { ...idleConversation().resume, setAside: { ...ASIDE, sessionId: "s-aside" } } }],
     ]);
     const busy = busySessions({
         agents: { ids: () => [...entries.keys()], entry: (id) => entries.get(id) },
@@ -131,7 +136,7 @@ test("busy sessions are the live turns', and those of conversations that run aga
             stranded: () => [],
         },
     });
-    expect([...busy].toSorted()).toEqual(["s-live", "s-queued", "s-resuming", "s-running"]);
+    expect([...busy].toSorted()).toEqual(["s-aside", "s-live", "s-queued", "s-resuming", "s-running"]);
 });
 
 // A runner's idle reclaim compresses by its own window (runners/reclaim/runner-reclaim.ts): a day, not a week.

@@ -894,7 +894,7 @@ describe("how many turns in a row ended on one failure", () => {
    since the card's `next` is derived from it, but the entry's stored hold is unchanged by it, so nothing is written. */
 describe("a spent allowance's hold read again by the pass", () => {
     const held = { input: { conversationId: "c1", prompt: "go" }, reason: "limit", ran: true, reopensAt: 100, recordedAt: 1_000, fired: false, tries: 0 } as const;
-    const holding: ConversationState = { ...idleConversation(), resume: { held, authFiring: false, stopTries: 0 } };
+    const holding: ConversationState = { ...idleConversation(), resume: { ...idleConversation().resume, held } };
     type HeldRead = Extract<ConversationEvent, { kind: "held-read" }>;
     const readOf = (judged: HeldRead["judged"], reading: HeldRead["reading"]): HeldRead => ({ kind: "held-read", judged, reading });
 

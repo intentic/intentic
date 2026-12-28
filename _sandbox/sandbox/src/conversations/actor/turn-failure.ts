@@ -5,7 +5,7 @@ import type { Ending, FailedEnding, PersistedAgent, PriorEnding } from "../regis
 import type { ConversationEffect, ConversationEvent, Decision } from "./conversation-decide.js";
 import { type QueueHold, returned, waitingOf } from "./conversation-queue.js";
 import type { ConversationState } from "./conversation-state.js";
-import { BROADCAST, withQueue } from "./decide/decision-parts.js";
+import { BROADCAST, withQueue, withResume } from "./decide/decision-parts.js";
 
 // What a failed turn's ending records on its conversation, read off the turn's error frame (conversation-decide.ts).
 
@@ -98,7 +98,12 @@ export const repeatedFailure = (
 /* A TURN TURNED AWAY AT THE DOOR WITH A PERSON'S WORDS HANDED BACK RAN NOTHING: refused before the model saw a word, it
    stands for the words it holds and nothing else. It keeps the ending its `begin` replaced (agents-store.ts `over`), and
    the card goes back to that ending once none of its words wait. On 2026-11-24 a person took back the one message a
-   memory refusal held (pollen-djsk), and the card sat in Attention as Held, holding nothing, its work long landed. */
+   memory refusal held (pollen-djsk), and the card sat in Attention as Held, holding nothing, its work long landed.
+
+   IT TOOK NO HELD TURN'S PLACE EITHER (2026-12-28). A turn supersedes what its conversation held as it is prepared, before
+   the door has answered. Turned away, the hold it superseded was gone with only the refused words back in the queue: a
+   message a spent allowance had refused unread stayed in the chat, the next one was refused for low memory, and the agent
+   was only ever sent the next one. The hold is set aside with the words (ResumeRecords.setAside) and goes where they go. */
 
 /**
  * What a turn's `begin` sets aside, for a refusal at the door to go back to: the conversation's ending, or the one an
@@ -132,16 +137,16 @@ export const turnedAwayEntry = (entry: PersistedAgent, over: PriorEnding): Persi
 
 /**
  * The entry once none of the words a refusal at the door held wait any more: back on the ending the refusal set aside. A
- * spent allowance's no longer holds a turn, since the turn the refusal turned away superseded that hold. An entry no such
- * refusal stands on is left as it is.
+ * spent allowance's holds a turn again only where the hold itself comes back (`holds`); one cancelled or fired since does
+ * not. An entry no such refusal stands on is left as it is.
  */
-export const withdrawnEntry = (entry: PersistedAgent): PersistedAgent => {
+export const withdrawnEntry = (entry: PersistedAgent, holds: boolean): PersistedAgent => {
     const { ending } = entry;
     if (ending.kind !== "failed" || ending.over === undefined) {
         return entry;
     }
     const { over } = ending;
-    return { ...entry, ending: over.kind === "limited" ? { ...over, held: false } : over };
+    return { ...entry, ending: over.kind === "limited" && !holds ? { ...over, held: false } : over };
 };
 
 // A begun turn or a rewind has the card; one starting or unwinding leaves it to the ending.
@@ -152,8 +157,9 @@ const held = ({ phase }: ConversationState): boolean => phase.kind === "running"
 
 /**
  * Words a refusal at the door or a call back handed back, at the queue's head and held. Only a turn that ran nothing hands words back,
- * so the settled turn was no turn at all: its refusal keeps the ending its `begin` set aside, and it is not counted. Once
- * only, and never under a turn begun since, whose `begin` set aside its own.
+ * so the settled turn was no turn at all: its refusal keeps the ending its `begin` set aside, it is not counted, and the
+ * held turn it superseded is set aside with the words, unless the refusal left a held turn of its own. Once only, and
+ * never under a turn begun since, whose `begin` set aside its own.
  */
 export const onReturned = (state: ConversationState, items: Extract<ConversationEvent, { kind: "queue-returned" }>["items"], hold?: QueueHold): Decision<undefined> => {
     const back = withQueue(state, returned(state.queue, items, hold), undefined);
@@ -161,12 +167,17 @@ export const onReturned = (state: ConversationState, items: Extract<Conversation
     if (over === undefined || held(state)) {
         return back;
     }
+    const { held: holds, setAside } = state.resume;
     // The entry first, so the persist that writes the queue carries both.
     const effects = back.effects.length > 0 ? back.effects : [{ kind: "persist" } as const, ...BROADCAST];
     return {
         // What a message said into it was to be rewound to goes too: with no row of its own on the record, it would be
         // filed under one the next turn draws (sessions/turn-transcript.ts recordSteerAnchors).
-        state: { ...back.state, turn: { ...back.state.turn, endingBefore: undefined }, steers: { ...back.state.steers, slots: [] } },
+        state: {
+            ...withResume(back.state, { setAside: holds === undefined ? (state.turn.heldBefore ?? setAside) : setAside }),
+            turn: { ...back.state.turn, endingBefore: undefined, heldBefore: undefined },
+            steers: { ...back.state.steers, slots: [] },
+        },
         effects: [{ kind: "entry-turned-away", over }, ...effects],
         reply: undefined,
     };
@@ -175,8 +186,9 @@ export const onReturned = (state: ConversationState, items: Extract<Conversation
 /**
  * Whatever the event, once it leaves none of the words a refusal at the door held waiting, with no turn running and no
  * held turn to speak for, the card goes back to the ending the refusal set aside: taken back, or booked for later, where
- * the booking speaks for itself. Read off the two states, as the kept hold is (conversation-decide.ts keepLimitHold), so
- * no way of emptying the queue can forget it.
+ * the booking speaks for itself. The held turn set aside with them is held again, for its press or its own booking. Read
+ * off the two states, as the kept hold is (conversation-decide.ts keepLimitHold), so no way of emptying the queue can
+ * forget it.
  */
 export const withdrawRefusal = <R>(before: ConversationState, decision: Decision<R>, entry: PersistedAgent | undefined): Decision<R> => {
     const { state, effects } = decision;
@@ -192,5 +204,10 @@ export const withdrawRefusal = <R>(before: ConversationState, decision: Decision
     }
     // Ahead of the event's own effects, so the persist and the broadcast it already makes carry the entry too.
     const owed = (kind: "persist" | "broadcast"): readonly ConversationEffect[] => (effects.some((effect) => effect.kind === kind) ? [] : [{ kind }]);
-    return { ...decision, effects: [{ kind: "refusal-withdrawn" }, ...effects, ...owed("persist"), ...owed("broadcast")] };
+    const { setAside } = state.resume;
+    return {
+        ...decision,
+        state: setAside === undefined ? state : withResume(state, { held: setAside, setAside: undefined }),
+        effects: [{ kind: "refusal-withdrawn", holds: setAside !== undefined }, ...effects, ...owed("persist"), ...owed("broadcast")],
+    };
 };

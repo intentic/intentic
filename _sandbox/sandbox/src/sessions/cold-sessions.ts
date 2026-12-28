@@ -46,8 +46,8 @@ export interface SessionHolders {
 
 /**
  * Every session a turn is running on, or that a conversation may resume by itself: one with words queued or booked, a
- * held turn (a weekly allowance holds one about as long as a session takes to go cold), an armed watch, a recovery
- * under way, a cache kept warm. Their files stay plain however long ago they were written.
+ * held turn (a weekly allowance holds one about as long as a session takes to go cold) or one set aside with words the
+ * door refused, an armed watch, a recovery under way, a cache kept warm. Their files stay plain however long ago they were written.
  */
 export const busySessions = (holders: SessionHolders): Set<string> => {
     const busy = new Set(holders.conversations.liveSessionIds());
@@ -68,6 +68,7 @@ export const busySessions = (holders: SessionHolders): Set<string> => {
             (state.phase.kind !== "idle" ||
                 state.queue.items.length > 0 ||
                 state.resume.held !== undefined ||
+                state.resume.setAside !== undefined ||
                 state.turn.resuming ||
                 state.watches.length > 0 ||
                 state.keepWarm !== undefined);
@@ -75,6 +76,7 @@ export const busySessions = (holders: SessionHolders): Set<string> => {
             add(entry?.sessionId);
             add(holders.conversations.sessionIdOf(id));
             add(state?.resume.held?.sessionId);
+            add(state?.resume.setAside?.sessionId);
         }
     }
     return busy;

@@ -21,7 +21,7 @@ import { BROADCAST, queueWrites, unchanged, withQueue, withResume } from "./deci
 import { onClaim, onRewindLeased, onRewindReleased, onRunEnded, refusesArchived, settledPhase } from "./decide/holder-decide.js";
 import { onGrantTaken } from "./decide/grant-decide.js";
 import { onSteerCaptured, onSteerReserved } from "./decide/steer-decide.js";
-import { onDropped, onHandoffChosen, onHeldFired, onHeldOffline, onHeldRead, onHeldRepointed, onKeepWarmArmed, onKeepWarmEnded, onKeepWarmRefreshed } from "./decide/held-decide.js";
+import { onDropped, onHandoffChosen, onHeldFired, onHeldOffline, onHeldRead, onHeldRepointed, onKeepWarmArmed, onKeepWarmEnded, onKeepWarmRefreshed, onSuperseded } from "./decide/held-decide.js";
 import {
     type Booking,
     edited,
@@ -35,7 +35,6 @@ import {
     rerouted,
     rescheduled,
     scheduled,
-    superseded,
     taken,
     type TurnQueue,
 } from "./conversation-queue.js";
@@ -173,7 +172,8 @@ export type ConversationEvent =
     | { readonly kind: "turn-held"; readonly held: HeldTurn }
     // A turn settled with nothing held: the run got somewhere, so the stop ladder starts from its first rung again.
     | { readonly kind: "turn-got-somewhere" }
-    // A new turn supersedes the pending resume; the held turn it replaces is the answer, for its ledgers.
+    // A new turn supersedes the pending resume; the held turn it replaces, or the one set aside with the words it goes out
+    // with, is the answer, for its words and its ledgers.
     | { readonly kind: "resume-superseded" }
     // A re-mint attempt starting or ending.
     | { readonly kind: "auth-firing"; readonly firing: boolean }
@@ -183,8 +183,9 @@ export type ConversationEvent =
     // the record the dispatcher decided on, as it read it: only that very record fires (onHeldFired).
     | { readonly kind: "held-fired"; readonly ladder: boolean; readonly judged: HeldRecord }
     // A hold the entry kept across a restart (limit-hold.ts), put back at boot, or one a turn superseded before it was
-    // called back; nothing for a conversation already holding or running a turn.
-    | { readonly kind: "hold-restored"; readonly held: HeldRecord }
+    // called back; nothing for a conversation already holding or running a turn. `aside`: it was set aside with words the
+    // door refused, and is again (conversation-state.ts ResumeRecords).
+    | { readonly kind: "hold-restored"; readonly held: HeldRecord; readonly aside?: true }
     // A spent stop ladder stands down: the hold stays for a press, never fired by the pass again; the count restarts.
     | { readonly kind: "ladder-spent" }
     // A person picked another account while a spent allowance held the turn: the booking follows the pick, at that
@@ -285,8 +286,9 @@ export type ConversationEffect =
     // The settled turn was turned away at the door, its words handed back: its refusal keeps `over`, the ending its
     // `begin` replaced, and it is not counted as a turn (turn-failure.ts turnedAwayEntry).
     | { readonly kind: "entry-turned-away"; readonly over: PriorEnding }
-    // None of the words a refusal at the door held wait any more: the entry goes back to the ending it set aside.
-    | { readonly kind: "refusal-withdrawn" }
+    // None of the words a refusal at the door held wait any more: the entry goes back to the ending it set aside. `holds`:
+    // the held turn set aside with it is held again.
+    | { readonly kind: "refusal-withdrawn"; readonly holds: boolean }
     // The session and the account that minted it, written through at once, fire-and-forget.
     | { readonly kind: "session-bound"; readonly sessionId: string; readonly account: string | undefined }
     | { readonly kind: "session-dropped" }
@@ -544,8 +546,15 @@ const onStop = (state: ConversationState, ending: StopEnding): Decision<undefine
 // while the card read Landed with no press, no strip and no question to answer (2026-11-04, keen-sable-4bzm: a child's
 // report held behind a spent weekly allowance, its work landed by hand, then booked to re-run two days later with
 // nothing on screen to call it off). A restart already dropped it (limit-hold.ts restoredLimitHold reads the ending).
-const settledResume = (state: ConversationState, ranTurn: boolean): ConversationState =>
-    !ranTurn && state.resume.held !== undefined && !state.resume.held.fired ? withResume(state, { held: undefined }) : state;
+// One set aside behind a refusal goes with that refusal's ending, which a settle that keeps the ending leaves standing.
+const settledResume = (state: ConversationState, flush: SettleFlush): ConversationState => {
+    if (flush.ranTurn) {
+        return state;
+    }
+    const { held, setAside } = state.resume;
+    const kept = { held: held?.fired === true ? held : undefined, setAside: flush.keepsEnding === true ? setAside : undefined };
+    return kept.held === held && kept.setAside === setAside ? state : withResume(state, kept);
+};
 
 // The turn's books go into the entry and are zeroed; the readings a card keeps showing stay. One whose entry is gone
 // writes nothing and keeps the books.
@@ -576,7 +585,7 @@ const onSettle = (state: ConversationState, entry: PersistedAgent | undefined, k
     };
     return {
         state: {
-            ...settledResume(state, flush.ranTurn),
+            ...settledResume(state, flush),
             phase,
             turn: {
                 ...turn,
@@ -587,8 +596,9 @@ const onSettle = (state: ConversationState, entry: PersistedAgent | undefined, k
                 reach: undefined,
                 review: undefined,
                 entryBefore: undefined,
-                // Called back, it is on the ending it found already: its words coming back to the queue change nothing.
-                endingBefore: running?.stopping === "unsent" ? undefined : turn.endingBefore,
+                // Called back, it is on the ending it found already, and what it took the place of is put back by the call
+                // back itself (handoff-way.ts replaceHeld): its words coming back to the queue change nothing.
+                ...(running?.stopping === "unsent" ? { endingBefore: undefined, heldBefore: undefined } : {}),
             },
         },
         effects: [{ kind: "entry-settled", flush }, { kind: "persist" }, { kind: "reprobe" }, { kind: "broadcast" }],
@@ -702,13 +712,13 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
     "session-cleared": (state, _event, _now, entry) => onSessionCleared(state, entry),
     "turn-held": (state, event, now) => onHeld(state, event.held, now),
     "turn-got-somewhere": (state) => unchanged(withResume(state, { stopTries: 0 }), undefined),
-    "resume-superseded": (state) => withQueue(withResume(state, { held: undefined }), superseded(state.queue), state.resume.held),
+    "resume-superseded": onSuperseded,
     "auth-firing": (state, event) => unchanged(withResume(state, { authFiring: event.firing }), undefined),
     "resume-dropped": (state, event, _now, entry) => onDropped(state, event.cancelled === true, entry),
     "held-fired": (state, event) => onHeldFired(state, event.ladder, event.judged),
     "hold-restored": (state, event) =>
         state.resume.held === undefined && (state.phase.kind === "idle" || state.phase.kind === "closing")
-            ? { state: withResume(state, { held: event.held }), effects: BROADCAST, reply: undefined }
+            ? { state: withResume(state, event.aside === true ? { setAside: event.held } : { held: event.held }), effects: BROADCAST, reply: undefined }
             : unchanged(state, undefined),
     "held-repointed": (state, event) => onHeldRepointed(state, event),
     "held-read": (state, event) => onHeldRead(state, event),
@@ -770,14 +780,22 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
 // A kept hold (a spent allowance's, or a door's) goes onto the entry whenever it changes, whichever event changed it (a
 // refusal holds it, a pick re-points it, a fire, a new turn or a drop ends it), so a restart finds the booking the owner
 // answered for (limit-hold.ts). Read off the two states rather than told by each handler, so no way of moving a hold can forget it.
+// One set aside with words the door refused is kept the same way, and says so.
 const keepLimitHold = <R>(before: ConversationState, decision: Decision<R>): Decision<R> => {
-    const was = before.resume.held;
-    const is = decision.state.resume.held;
-    if (was === is || (!keptHold(was) && !keptHold(is)) || onlyReadAgain(was, is)) {
+    const was = standingHold(before);
+    const is = standingHold(decision.state);
+    const moved = was.aside !== is.aside || (was.hold !== is.hold && !onlyReadAgain(was.hold, is.hold));
+    if (!moved || (!keptHold(was.hold) && !keptHold(is.hold))) {
         return decision;
     }
-    return { ...decision, effects: [...decision.effects, { kind: "hold-written", hold: storedLimitHold(is) }, { kind: "persist" }] };
+    return { ...decision, effects: [...decision.effects, { kind: "hold-written", hold: storedLimitHold(is.hold, is.aside) }, { kind: "persist" }] };
 };
+
+// The one held turn the entry has room for: the active one, else the one set aside.
+const standingHold = ({ resume: { held, setAside } }: ConversationState): { readonly hold: HeldRecord | undefined; readonly aside: boolean } => ({
+    hold: held ?? setAside,
+    aside: held === undefined && setAside !== undefined,
+});
 
 // A hold whose only change is what the pass read about it (`held-read`): the stored record leaves the reading out, so
 // there is nothing new to write. Every other key is the very value it was, since onHeldRead spreads the record.
@@ -799,9 +817,10 @@ export const decide = <E extends ConversationEvent>(
     now: number,
     entry: PersistedAgent | undefined,
 ): Decision<ReplyOf<E>> =>
-    withdrawRefusal(
+    // The kept hold last: a refusal withdrawn moves it too.
+    keepLimitHold(
         state,
-        keepLimitHold(
+        withdrawRefusal(
             state,
             (HANDLERS[event.kind] as unknown as (state: ConversationState, event: E, now: number, entry: PersistedAgent | undefined) => Decision<ReplyOf<E>>)(
                 state,
@@ -809,6 +828,6 @@ export const decide = <E extends ConversationEvent>(
                 now,
                 entry,
             ),
+            entry,
         ),
-        entry,
     );

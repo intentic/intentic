@@ -893,7 +893,7 @@ export const createFleet = (
         abandon: (id, failure, now) => rewrite(id, (entry) => ({ ...entry, ending: { kind: "failed", ...opt("failure", failure), own: true }, updatedAt: now })),
         stopped: (id, now) => rewrite(id, (entry) => ({ ...entry, ending: { kind: "stopped" }, updatedAt: now })),
         turnedAway: (id, over) => rewrite(id, (entry) => turnedAwayEntry(entry, over)),
-        withdrawRefusal: (id) => rewrite(id, withdrawnEntry),
+        withdrawRefusal: (id, holds) => rewrite(id, (entry) => withdrawnEntry(entry, holds)),
         // Written through at once, not only at the settle: a daemon killed mid-turn otherwise loses the only key into the
         // provider's session store. Fire-and-forget.
         bindSession: (id, sessionId, account) => {

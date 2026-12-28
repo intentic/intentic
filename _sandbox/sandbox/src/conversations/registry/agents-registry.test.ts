@@ -2138,3 +2138,116 @@ describe("a refusal at the door that held a person's words", () => {
         expect(agents.entry("c1")?.totals.turns).toBe(2);
     });
 });
+
+/* AND TAKES NO HELD TURN'S PLACE (turn-failure.ts, ResumeRecords.setAside). A turn supersedes what its conversation held
+   before the door answers it. Turned away, it left the held turn gone with only its own words waiting, so a message a
+   spent allowance had refused unread was never sent (2026-12-28). */
+describe("a held turn whose place a turn took before the door turned that turn away", () => {
+    // c1 held on a spent allowance, then `count` messages in a row turned away for memory.
+    const behindRefusals = async (store: FleetStore = memoryStore(), count = 1) => {
+        const fleet = await doorFleet(store);
+        await spentTurn(fleet.conversations);
+        const held = heldBy(fleet.conversations);
+        // Turned away once it has superseded what the conversation held, as a turn is while it is prepared.
+        const refusedOver = async (at: number, ...items: ReturnType<typeof heldWords>[]) => {
+            await beginTurn(fleet.conversations, turn({ prompt: items.map((item) => item.turn.prompt).join("\n\n") }), at);
+            const replaced = fleet.conversations.send("c1", { kind: "resume-superseded" }).reply;
+            fleet.conversations.send("c1", { kind: "queue-taken", ids: items.map((item) => item.id) });
+            fleet.conversations.send("c1", { kind: "frame", frame: MEMORY_REFUSAL }, at);
+            await fleet.conversations.send("c1", { kind: "settle" }, at + 1_000).settled;
+            await fleet.conversations.send("c1", { kind: "queue-returned", items }, at + 1_000).settled;
+            return replaced;
+        };
+        for (const nth of Array.from({ length: count }).keys()) {
+            expect(await refusedOver(DOOR_NOW + nth * 60_000, heldWords("m-1", "Second"))).toEqual(held);
+        }
+        return { ...fleet, held, refusedOver };
+    };
+    const resumeOf = (conversations: Conversations) => conversations.state("c1")?.resume;
+
+    it("waits with the refused words, fired by nothing, and is what the next turn takes the place of", async () => {
+        const { conversations, card, held } = await behindRefusals();
+        expect(resumeOf(conversations)).toMatchObject({ held: undefined, setAside: held });
+        expect(conversations.stranded()).toEqual([]);
+        // The card is the refusal's, as it is with nothing set aside.
+        expect(card()).toMatchObject({ failureCode: "sandbox-memory-low", next: { kind: "room" } });
+        expect(card()?.limitHeld).toBeUndefined();
+
+        await beginTurn(conversations, turn({ prompt: "Second" }), DOOR_NOW + 600_000);
+        expect(conversations.send("c1", { kind: "resume-superseded" }).reply).toEqual(held);
+        expect(resumeOf(conversations)).toMatchObject({ held: undefined, setAside: undefined });
+    });
+
+    it("is still there after several refusals in a row", async () => {
+        const { conversations, held } = await behindRefusals(memoryStore(), 3);
+        expect(resumeOf(conversations)).toMatchObject({ held: undefined, setAside: held });
+    });
+
+    it("waits with the words again when the turn that took both is called back before it was sent", async () => {
+        const { conversations, held, takeBack } = await behindRefusals();
+        await beginTurn(conversations, turn({ prompt: "Second" }), DOOR_NOW + 600_000);
+        conversations.send("c1", { kind: "resume-superseded" });
+        conversations.send("c1", { kind: "queue-taken", ids: ["m-1"] });
+        conversations.send("c1", { kind: "stop", ending: "unsent" });
+        await conversations.send("c1", { kind: "settle" }, DOOR_NOW + 601_000).settled;
+        // As the call back puts it, then the words (handoff-way.ts replaceHeld, carried-words.ts handBack).
+        conversations.send("c1", { kind: "hold-restored", held, aside: true });
+        await conversations.send("c1", { kind: "queue-returned", items: [heldWords("m-1", "Second")], hold: "stopped" }).settled;
+        expect(resumeOf(conversations)).toMatchObject({ held: undefined, setAside: held });
+        await takeBack("m-1");
+        expect(resumeOf(conversations)).toMatchObject({ held, setAside: undefined });
+    });
+
+    it("is held again, booking and all, once the refused words are taken back", async () => {
+        const { conversations, agents, card, held, takeBack } = await behindRefusals();
+        await takeBack("m-1");
+        expect(resumeOf(conversations)).toMatchObject({ held, setAside: undefined });
+        expect(conversations.stranded()).toEqual([{ conversationId: "c1", record: held }]);
+        expect(agents.entry("c1")?.ending).toMatchObject({ kind: "limited", held: true });
+        expect(agents.entry("c1")?.limitHold?.setAside).toBeUndefined();
+        expect(card()).toMatchObject({ failureCode: "rate_limit", limitHeld: true });
+    });
+
+    it("outlives a restart where it waited, and one after the words were taken back", async () => {
+        const store = memoryStore();
+        const { held } = await behindRefusals(store);
+        const { reading: _reading, ...kept } = held;
+
+        const waiting = await restartOn(store);
+        expect(waiting.restored).toBe(1);
+        expect(resumeOf(waiting.conversations)).toMatchObject({ held: undefined, setAside: kept });
+        const words = waiting.conversations.queued("c1").items[0];
+        await waiting.conversations.send("c1", { kind: "queue-removed", id: "m-1", revision: words?.revision ?? -1 }).settled;
+        expect(resumeOf(waiting.conversations)).toMatchObject({ held: kept, setAside: undefined });
+
+        const after = await restartOn(store);
+        expect(resumeOf(after.conversations)).toMatchObject({ held: kept, setAside: undefined });
+        expect(after.registry.get("c1")).toMatchObject({ limitHeld: true });
+    });
+
+    it("goes with a cancel, so taking the words back holds nothing", async () => {
+        const { conversations, agents, takeBack } = await behindRefusals();
+        await conversations.send("c1", { kind: "resume-dropped", cancelled: true }).settled;
+        expect(agents.entry("c1")?.limitHold).toBeUndefined();
+        await takeBack("m-1");
+        expect(resumeOf(conversations)).toMatchObject({ held: undefined, setAside: undefined });
+        expect(agents.entry("c1")?.ending).toMatchObject({ kind: "limited", held: false });
+    });
+
+    it("goes with the refusal's ending when the work is landed by hand, and stays where the ending does", async () => {
+        const kept = await behindRefusals();
+        await kept.conversations.send("c1", { kind: "settle", keepsEnding: true }).settled;
+        expect(resumeOf(kept.conversations)).toMatchObject({ setAside: kept.held });
+        const landed = await behindRefusals();
+        await landed.conversations.send("c1", { kind: "settle" }).settled;
+        expect(resumeOf(landed.conversations)).toMatchObject({ held: undefined, setAside: undefined });
+    });
+
+    it("stays the active hold where the refused turn never took its place", async () => {
+        const { conversations, turnedAway } = await doorFleet();
+        await spentTurn(conversations);
+        const held = heldBy(conversations);
+        await turnedAway(DOOR_NOW, heldWords("m-1", "Second"));
+        expect(resumeOf(conversations)).toMatchObject({ held, setAside: undefined });
+    });
+});

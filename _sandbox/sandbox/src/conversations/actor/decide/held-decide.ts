@@ -5,7 +5,8 @@ import type { ConversationEvent, Decision } from "../conversation-decide.js";
 import type { ConversationState, HeldRecord } from "../conversation-state.js";
 import type { PersistedAgent } from "../../registry/agents-store.js";
 import type { HeldReading } from "../limit-booking.js";
-import { BROADCAST, unchanged, withResume } from "./decision-parts.js";
+import { superseded } from "../conversation-queue.js";
+import { BROADCAST, unchanged, withQueue, withResume } from "./decision-parts.js";
 
 // How a conversation's holds move by their own events. A held turn once it is held: a person's pick of an account
 // re-points it, the resume pass reads where it can go and fires it, a person picks how it continues, and a drop takes it
@@ -143,6 +144,16 @@ export const onKeepWarmEnded = (
     };
 };
 
+// A turn taking the place of what the conversation holds, the active hold or the one set aside with refused words. It is
+// kept on the turn until the door has answered, since a turn turned away took nobody's place (turn-failure.ts
+// onReturned). Said twice by one turn, the second finds nothing and leaves what the first kept.
+export const onSuperseded = (state: ConversationState): Decision<HeldRecord | undefined> => {
+    const { held, setAside } = state.resume;
+    const replaced = held ?? setAside;
+    const free = withResume(state, { held: undefined, setAside: undefined });
+    return withQueue({ ...free, turn: { ...free.turn, heldBefore: replaced ?? state.turn.heldBefore } }, superseded(state.queue), replaced);
+};
+
 /* A booked re-run taken away: the resume pass done with it, or a cancel. Told to every window, since the card's `next`
    reads the hold. The card's word that the turn is coming back (`resuming`) goes with it while no turn runs: kept, it
    read "resuming" for good with nothing booked behind it. On 2026-11-30 (issue #62) a parent cancelled a child whose
@@ -150,13 +161,16 @@ export const onKeepWarmEnded = (
    after, and every later cancel answered that there was nothing to cancel. A cancel's drop files that turn as stopped, as
    a cancel of a live turn is: its failure was never filed, being booked to come back (comingBackNow), so the entry still
    read as the turn before it. Every other drop has its re-run under way, which holds the card as a turn on its way
-   (conversation-holdings.ts) until it begins, or has nothing left to carry it on. */
+   (conversation-holdings.ts) until it begins, or has nothing left to carry it on. A cancel takes a hold set aside with
+   refused words too, or taking those words back would hold the cancelled turn again. */
 export const onDropped = (state: ConversationState, cancelled: boolean, entry: PersistedAgent | undefined): Decision<undefined> => {
     const withdrawn = state.turn.resuming && state.phase.kind !== "running";
-    if (state.resume.held === undefined && !withdrawn) {
+    const { held, setAside } = state.resume;
+    const kept = cancelled ? undefined : setAside;
+    if (held === undefined && kept === setAside && !withdrawn) {
         return unchanged(state, undefined);
     }
-    const dropped = withResume(state, { held: undefined });
+    const dropped = withResume(state, { held: undefined, setAside: kept });
     const next = withdrawn ? { ...dropped, turn: { ...dropped.turn, resuming: false } } : dropped;
     const stopped = withdrawn && cancelled && entry !== undefined;
     return { state: next, effects: stopped ? [{ kind: "entry-stopped" }, { kind: "persist" }, ...BROADCAST] : BROADCAST, reply: undefined };

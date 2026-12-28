@@ -13,6 +13,7 @@ import { offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { createApp } from "../../app.js";
 import type { Services } from "../../composition.js";
+import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { RESET_GRACE_MS } from "../../conversations/actor/limit-booking.js";
 import { clientFor, collect, errorCode, proven } from "../../harness/route-client.testing.js";
 import { gitOut, realCheckout } from "../../harness/route-fakes.testing.js";
@@ -727,9 +728,16 @@ describe("a press on what was held for memory goes, though memory had room for a
         let reading = first;
         let at = 0;
         // Every look is a new reading: the clock moves past what a reading is reused for.
-        const resources = createResourceBudget({ read: async () => reading, now: () => (at += 1_100), sampleMs: 0 });
+        const looks = { before: async (): Promise<void> => undefined };
+        const read = async (): Promise<MemoryReading> => {
+            await looks.before();
+            return reading;
+        };
+        const resources = createResourceBudget({ read, now: () => (at += 1_100), sampleMs: 0 });
         const prompts: string[] = [];
         const daemon = services({
+            // Signed in, so what is said is a person's.
+            auth: { authorize: async () => proven("owner@example.com", "owner"), authorizeOwner: async () => {} },
             resources,
             async *agent(request) {
                 prompts.push(request.spec.prompt);
@@ -739,11 +747,13 @@ describe("a press on what was held for memory goes, though memory had room for a
                 yield { kind: "done" };
             },
         });
-        const client = clientFor(createApp(daemon));
+        const client = clientFor(createApp(daemon), { bearer: "owner" });
         return {
             client,
             daemon,
             prompts,
+            // What each look at memory waits for first: a turn takes one as it is planned, with nothing of it sent yet.
+            looks,
             turnedAway: (conversationId: string, code: string): Promise<void> =>
                 waitFor(() => {
                     expect(daemon.conversations.running(conversationId)).toBe(false);
@@ -806,6 +816,98 @@ describe("a press on what was held for memory goes, though memory had room for a
         await waitFor(async () => expect(await queueOf(client, conversationId)).toMatchObject({ items: [{ id: "m-first" }], paused: "refused" }), SETTLES);
         await client.agent.queueResume({ conversationId });
         await waitFor(() => expect(prompts).toHaveLength(2), SETTLES);
+    });
+
+    // 2026-12-28: a spent allowance refused the first message unread, and low memory the next. Only the next one was ever
+    // sent: the first stood in the chat as said, and the agent never got it.
+    describe("with an earlier message a spent allowance refused unread", () => {
+        const conversationId = "conv-unread";
+        const say = (client: Client, prompt: string, messageId: string) => runAgentTurn(client, { prompt, conversationId, isolated: true, messageId });
+        const bothRefused = async () => {
+            const fleet = flickering(ROOMY, "rate_limit");
+            const { client, daemon, prompts, turnedAway, flicker } = fleet;
+            await say(client, "fix the pipeline", "m-first");
+            await waitFor(() => {
+                expect(daemon.conversations.running(conversationId)).toBe(false);
+                expect(daemon.conversations.state(conversationId)?.resume.held).toMatchObject({ reason: "limit", ran: false });
+            }, SETTLES);
+
+            await flicker();
+            await say(client, "and then deploy it", "m-second");
+            await turnedAway(conversationId, "sandbox-memory-low");
+            await waitFor(async () => expect(await queueOf(client, conversationId)).toMatchObject({ items: [{ id: "m-second" }], paused: "refused" }), SETTLES);
+            expect(prompts).toHaveLength(1);
+            return fleet;
+        };
+
+        it("both reach the agent, in the order they were said, once the second is let go", async () => {
+            const { client, daemon, prompts, flicker } = await bothRefused();
+
+            await flicker();
+            await client.agent.queueResume({ conversationId, ids: ["m-second"] });
+            await waitFor(() => expect(prompts).toHaveLength(2), SETTLES);
+            expect(prompts[1]).toContain("fix the pipeline\n\nand then deploy it");
+            // Said once: nothing is left to send the first one again.
+            await waitFor(() => expect(daemon.conversations.running(conversationId)).toBe(false), SETTLES);
+            expect(daemon.conversations.state(conversationId)?.resume).toMatchObject({ held: undefined, setAside: undefined });
+            expect(daemon.agents.entry(conversationId)?.limitHold).toBeUndefined();
+        });
+
+        it("both reach the agent when a third message sends them along", async () => {
+            const { client, prompts, flicker } = await bothRefused();
+
+            await flicker();
+            await say(client, "go ahead", "m-third");
+            await waitFor(() => expect(prompts).toHaveLength(2), SETTLES);
+            expect(prompts[1]).toContain("fix the pipeline\n\nand then deploy it\n\ngo ahead");
+        });
+
+        it("the first is still held when a press on the second is stopped before it leaves, and both go in the end", async () => {
+            const { client, daemon, prompts, turnedAway, flicker, looks } = await bothRefused();
+            const resume = () => daemon.conversations.state(conversationId)?.resume;
+            const first = resume()?.setAside;
+            expect(first).toMatchObject({ reason: "limit" });
+            await flicker();
+            const planned = Promise.withResolvers<void>();
+            const letGo = Promise.withResolvers<void>();
+            looks.before = async () => {
+                if (resume()?.held === undefined && resume()?.setAside === undefined) {
+                    planned.resolve();
+                    await letGo.promise;
+                }
+            };
+            await client.agent.queueResume({ conversationId, ids: ["m-second"] });
+            await planned.promise;
+            const stopping = client.agent.stop({ conversationId, messageId: "m-second" });
+            await waitFor(() => expect(turnRunOf(daemon.conversations, conversationId)?.departure?.calledBack).toBe(true), SETTLES);
+            letGo.resolve();
+            expect((await stopping).unsent?.messages).toEqual(["m-second"]);
+            // Its own hold again, as before the refusal: the press had taken the refused words out of the queue.
+            expect(resume()).toMatchObject({ held: first, setAside: undefined });
+            expect(prompts).toHaveLength(1);
+
+            // Held by the Stop now, not by the refusal: the door says once more that memory is short, then the press goes.
+            await client.agent.queueResume({ conversationId, ids: ["m-second"] });
+            await turnedAway(conversationId, "sandbox-memory-low");
+            await waitFor(() => expect(resume()).toMatchObject({ held: undefined, setAside: first }), SETTLES);
+            await client.agent.queueResume({ conversationId, ids: ["m-second"] });
+            await waitFor(() => expect(prompts).toHaveLength(2), SETTLES);
+            expect(prompts[1]).toContain("fix the pipeline\n\nand then deploy it");
+        });
+
+        it("the first is held for its own press again once the second is taken back", async () => {
+            const { client, daemon, prompts } = await bothRefused();
+            const waiting = (await queueOf(client, conversationId))?.items[0];
+
+            await client.agent.queueRemove({ conversationId, id: "m-second", revision: waiting?.revision ?? -1 });
+            expect(daemon.conversations.state(conversationId)?.resume.held).toMatchObject({ reason: "limit", input: { prompt: expect.stringContaining("fix the pipeline") } });
+            expect(await cardOf(client, conversationId)).toMatchObject({ failureCode: "rate_limit", limitHeld: true });
+
+            await client.agent.resume({ conversationId });
+            await waitFor(() => expect(prompts).toHaveLength(2), SETTLES);
+            expect(prompts[1]).toContain("fix the pipeline");
+            expect(prompts[1]).not.toContain("and then deploy it");
+        });
     });
 });
 

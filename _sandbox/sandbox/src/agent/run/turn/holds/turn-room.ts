@@ -84,7 +84,8 @@ export const roomBeforeSetup = (services: RoomDeps, input: RoutedTurn, signal: A
             if (admission.verdict === "run") {
                 return undefined;
             }
-            // It takes the place of the turn the conversation held, as one refused while it was planned did.
+            // It takes the place of the turn the conversation held, as one refused while it was planned does: a person's words
+            // go back to the queue with that turn set aside beside them (conversations/actor/turn-failure.ts onReturned).
             replaceHeld(services, input);
             const memory = admission.verdict === "refuse" ? admission.memory : undefined;
             return refusalFrame({ code: "sandbox-memory-low", message: admission.message, ...opt("memory", memory) }, input.unattended === true);
