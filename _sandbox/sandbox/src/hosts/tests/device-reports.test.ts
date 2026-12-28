@@ -700,6 +700,7 @@ const runnerServices = (
         platformUrl?: string;
         // The owner-approved custom section of the environment, the one input of the overlay given here.
         custom?: string;
+        baseImage?: string;
         settings?: Record<string, unknown>;
         features?: string[];
         // The frame the machine ends its flow with.
@@ -718,7 +719,7 @@ const runnerServices = (
             sandbox: {
                 publicUrl: overrides.publicUrl ?? "https://sandbox-x.intentic.dev",
                 vm: false,
-                baseImage: "",
+                baseImage: overrides.baseImage ?? "",
                 image: "ghcr.io/intentic/sandbox:stable",
                 baseDigest: "",
                 environmentHash: "",
@@ -866,6 +867,16 @@ test("starting a runner ships the approved overlay with its pinning hash and the
     expect(flow.definition).toContain("chatPages = false");
     expect(flow.definition).not.toContain("[[capabilities]]");
     expect(flow.definition).not.toContain("secrets");
+});
+
+// The image a checkout builds is a local tag of the computer that built it: a runner on any other could never start.
+test("a sandbox built from a checkout ships its runner's overlay on the published image", async () => {
+    const { services, sent } = runnerServices({ custom: "RUN true", baseImage: "intentic-sandbox:dev" });
+    await drain(manageDeviceSandbox(services, "rog", { op: "runner-up", slug: "rig" }));
+    const { overlay = "", overlayHash } = sent[0] ?? {};
+    expect(overlay.match(/^FROM .*$/gmu)).toEqual(["FROM ghcr.io/intentic/sandbox:stable"]);
+    expect(overlay).toContain("RUN true");
+    expect(overlayHash).toBe(sha256Hex(overlay));
 });
 
 // A setup code exists only on the platform that minted it; a device left to its default redeems it at production.

@@ -159,6 +159,19 @@ const composeNow = async (services: Services): Promise<ComposedOverlay | undefin
 export const composeEnvironment = async (services: Services): Promise<ComposedOverlay | undefined> =>
     await queueOnFile(approvedPath(services), () => composeNow(services));
 
+// The overlay a new runner is built from: this sandbox's, extending the published image where this one was built from a
+// checkout. That image is a local tag of the computer that built it, so on any other the runner failed before it started
+// (2026-12-28, radarsu-worker), and a runner follows the published release anyway (ic recreate.rs update_leaves_checkout).
+export const runnerOverlay = async (services: Services): Promise<ComposedOverlay | undefined> => {
+    const own = await composeEnvironment(services);
+    const { base } = runningBuild(services.config.sandbox);
+    if (own === undefined || !builtFromCheckout({ base })) {
+        return own;
+    }
+    const content = own.content.replace(`\nFROM ${base}\n`, `\nFROM ${RELEASE_IMAGE}\n`);
+    return { content, hash: sha256Hex(content) };
+};
+
 // The overlay this sandbox wants now, where it is one it does not run.
 export const overlayWaiting = async (services: Services): Promise<ComposedOverlay | undefined> => {
     const wanted = await composeEnvironment(services);

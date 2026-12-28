@@ -2,7 +2,7 @@ import type { DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devic
 import { ORPCError } from "@orpc/server";
 import type { Services } from "../../composition.js";
 import { emitDefinitionToml, settingsDefinition } from "../../definition/definition.js";
-import { composeEnvironment } from "../../environment/overlay.js";
+import { runnerOverlay } from "../../environment/overlay.js";
 import { opt } from "../../opt.js";
 
 /* flows/: what the daemon decides about a machine's sandbox flow before relaying it (device-reports.ts
@@ -33,9 +33,9 @@ export const runnerUpFlow = async (services: Services, hostId: string, input: De
         .then((settings) => (Object.keys(settings.settings).length === 0 ? undefined : emitDefinitionToml(settings)))
         // settings ride along best-effort; the runner is built without them, never refused
         .catch(() => undefined);
-    // The overlay this sandbox wants, composed now; none is no overlay, and a compose that failed throws, or the runner
-    // would be built without it.
-    const overlay = await composeEnvironment(services);
+    // The overlay this sandbox wants, composed now on a base the machine can pull; none is no overlay, and a compose that
+    // failed throws, or the runner would be built without it.
+    const overlay = await runnerOverlay(services);
     return {
         ...input,
         parentUrl,
