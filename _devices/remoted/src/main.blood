@@ -19,9 +19,9 @@ bundle LinuxSenses = { cast.opus.Native, audio.pulse.Native, camera.v4l.Native }
 bundle WindowsSenses = { cast.opus.Native, cast.win.native.Native, camera.media_foundation.Native }
 
 /// The C behind a Windows computer's screens, beside what it hears with, and behind a Linux one's.
-bundle WindowsScreens = { cast.nvenc.Native, cast.openh264.Native }
+bundle WindowsScreens = { cast.aom.Native, cast.nvenc.Native, cast.openh264.Native }
 bundle LinuxScreens = {
-    cast.nvenc.Native, cast.openh264.Native, cast.vaapi.Native, cast.x11.Native, media.desk.Native, media.wayland.bus.Native,
+    cast.aom.Native, cast.nvenc.Native, cast.openh264.Native, cast.vaapi.Native, cast.x11.Native, media.desk.Native, media.wayland.bus.Native,
     media.wayland.pipewire.Native, std.sys.Dns,
 }
 
@@ -36,7 +36,7 @@ pub fn main() -> u8 needs { Computer } {
             provide {
                 awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, Build, file_watch.Native, reactor.Native,
                 terminals.Native, std.sys.Env.Snapshot, std.tasks.PoolTasks, std.sys.Poll.Live, cast.opus.Native, cast.win.native.Native,
-                camera.media_foundation.Native, cast.nvenc.Native, cast.openh264.Native, std.os.Libc,
+                camera.media_foundation.Native, cast.aom.Native, cast.nvenc.Native, cast.openh264.Native, std.os.Libc,
             } {
                 // Not returned from `main`, whose exit status is one byte: a command's code has 32 bits.
                 service.windows.Native.exit(on_windows(args, std.os.cpu_count()))
@@ -49,8 +49,8 @@ pub fn main() -> u8 needs { Computer } {
     } {
         let code: u32 = if std.os.target() is .Linux {
             provide {
-                cast.opus.Native, audio.pulse.Native, camera.v4l.Native, cast.nvenc.Native, cast.openh264.Native, cast.vaapi.Native,
-                cast.x11.Native, media.desk.Native, media.wayland.bus.Native, media.wayland.pipewire.Native, std.sys.Dns.Live, std.os.Libc,
+                cast.opus.Native, audio.pulse.Native, camera.v4l.Native, cast.aom.Native, cast.nvenc.Native, cast.openh264.Native,
+                cast.vaapi.Native, cast.x11.Native, media.desk.Native, media.wayland.bus.Native, media.wayland.pipewire.Native, std.sys.Dns.Live, std.os.Libc,
             } { on_linux(args, std.os.cpu_count()) }
         } else {
             on_unlisted(args)
@@ -119,10 +119,12 @@ priv fn with_screens(args: command.Args, kept: std.sync.Shared<std.sync.Mutex<Ve
     needs { Outside, Senses, LinuxScreens, std.Log } {
     provide { cast.encoder.Encoders.Nothing, cast.vaapi.Libva.Live, cast.nvenc.Driver.Live } {
         provide { cast.openh264.Encoder } {
-            provide { cast.vaapi.Encoder(cast.vaapi.Settings.of_environment()) } {
-                provide { cast.nvenc.Encoder(cast.nvenc.Settings.of_environment()) } {
-                    let token_file: Option<str> = media.linux.token_file()
-                    provide { media.wayland.Portal(token_file) } { provide { media.linux.Linux(settings) } { run(args, kept) } }
+            provide { cast.aom.Encoder } {
+                provide { cast.vaapi.Encoder(cast.vaapi.Settings.of_environment()) } {
+                    provide { cast.nvenc.Encoder(cast.nvenc.Settings.of_environment()) } {
+                        let token_file: Option<str> = media.linux.token_file()
+                        provide { media.wayland.Portal(token_file) } { provide { media.linux.Linux(settings) } { run(args, kept) } }
+                    }
                 }
             }
         }

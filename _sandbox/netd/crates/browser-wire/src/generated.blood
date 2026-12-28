@@ -51,6 +51,8 @@ pub fn manifest() -> str {
             ("losslessQuery", text(browser_wire.MEDIA_LOSSLESS_QUERY)),
             ("packedQuery", text(browser_wire.MEDIA_PACKED_QUERY)),
             ("av1Query", text(browser_wire.MEDIA_AV1_QUERY)),
+            ("av1Slow", text(browser_wire.MEDIA_AV1_SLOW)),
+            ("h264Query", text(browser_wire.MEDIA_H264_QUERY)),
             ("listenerHeader", text(browser_wire.MEDIA_LISTENER_HEADER)),
             ("loopback", text(browser_wire.MEDIA_LOOPBACK)),
             ("rtcChannels", jsonx.object(channels)),

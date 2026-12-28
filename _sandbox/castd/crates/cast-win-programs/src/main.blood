@@ -25,15 +25,15 @@ bundle Computer = {
     cast.win.displays.Displays, cast.win.session.Desk, cast.win.words.Words, cast.win.placeholder.Painter,
     cast.win.gpu.Gpus, cast.win.duplicate.Duplication, cast.win.gdi.Shots, cast.win.mft.Transform, cast.win.input.Keyboard,
     cast.win.clipboard.Board, cast.win.sound.Wasapi, cast.win.sounds.Devices, cast.win.helper.Helper, cast.win.select.Tested,
-    cast.nvenc.Driver, cast.openh264.Native, cast.convert.Convert,
+    cast.nvenc.Driver, cast.aom.Native, cast.openh264.Native, cast.convert.Convert,
 }
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio } {
     let args: Vec<str> = std.os.args()
     let command: str = if args.is_empty() { "" } else { args[0].clone() }
     provide {
-        std.sys.Poll.Live, std.tasks.PoolTasks, Told, cast.win.native.Native, Stage, cast.nvenc.Native, cast.openh264.Native,
-        cast.convert.Convert.Portable,
+        std.sys.Poll.Live, std.tasks.PoolTasks, Told, cast.win.native.Native, Stage, cast.nvenc.Native, cast.aom.Native,
+        cast.openh264.Native, cast.convert.Convert.Portable,
     } {
         cast.win.native.start()
         provide { cast.win.native.Windows, cast.nvenc.Driver.Live, cast.win.select.Tested.Kept, cast.win.helper.Helper.Nothing } {

@@ -43,8 +43,8 @@ pub fn show(ready: Ready, settings: cast.win.select.Settings, hub: cast.hub.Hub,
     needs {
         cast.win.duplicate.Duplication, cast.win.displays.Displays, cast.win.session.Desk, cast.win.session.Status,
         cast.win.placeholder.Painter, cast.win.gdi.Shots, cast.win.gpu.Gpus, cast.win.helper.Helper, cast.win.words.Words,
-        cast.win.input.Keyboard, cast.win.clipboard.Board, cast.win.mft.Transform, cast.nvenc.Driver, cast.openh264.Native,
-        cast.convert.Convert, std.tasks.Tasks, std.sys.Clock, std.sys.Net, std.sys.Poll, std.Log,
+        cast.win.input.Keyboard, cast.win.clipboard.Board, cast.win.mft.Transform, cast.nvenc.Driver, cast.aom.Native,
+        cast.openh264.Native, cast.convert.Convert, std.tasks.Tasks, std.sys.Clock, std.sys.Net, std.sys.Poll, std.Log,
     } fails { cast.video.VideoError } {
     let ended: std.Result<(), cast.video.VideoError> = .Ok(())
     provide {
@@ -52,14 +52,16 @@ pub fn show(ready: Ready, settings: cast.win.select.Settings, hub: cast.hub.Hub,
         cast.win.gpu.Bench.On(ready.choice.luid), cast.encoder.Encoders.Nothing,
     } {
         provide { cast.win.select.OnBench, cast.openh264.Encoder } {
-            provide { cast.nvenc.TextureEncoder(settings.nvenc) } {
-                provide { cast.win.mft.Encoder(settings.mf, ready.choice.adapter), cast.win.input.Typist } {
-                    provide { cast.win.helper.Forward(ready.display.id) } {
-                        provide { cast.win.monitor.Monitor(monitor_options(ready, settings)) } {
-                            // Input that comes before the capture has found the monitor lands on it all the same.
-                            cast.win.place.Place.put(
-                                cast.win.place.Geometry.of(ready.display.rect), ready.display.scale)
-                            ended = try pipeline(ready.video, hub, input, mut poller)
+            provide { cast.aom.Encoder } {
+                provide { cast.nvenc.TextureEncoder(settings.nvenc) } {
+                    provide { cast.win.mft.Encoder(settings.mf, ready.choice.adapter), cast.win.input.Typist } {
+                        provide { cast.win.helper.Forward(ready.display.id) } {
+                            provide { cast.win.monitor.Monitor(monitor_options(ready, settings)) } {
+                                // Input that comes before the capture has found the monitor lands on it all the same.
+                                cast.win.place.Place.put(
+                                    cast.win.place.Geometry.of(ready.display.rect), ready.display.scale)
+                                ended = try pipeline(ready.video, hub, input, mut poller)
+                            }
                         }
                     }
                 }

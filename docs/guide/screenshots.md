@@ -26,4 +26,4 @@ Add **Ctrl** to any of them for the sandbox. On a keyboard without **PrtSc**, **
 
 It stays for a few seconds. From it, edit the picture, send it to the sandbox, hand it to an agent, save it to Downloads or copy the text on it. Text is read in the sandbox and needs its `privacy` image pack.
 
-A recording is an MP4 in your Downloads and on the clipboard.
+A recording is a WebM file (VP9 and Opus) in your Downloads and on the clipboard. Every browser plays it.

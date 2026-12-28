@@ -1,4 +1,5 @@
-//! Recording a part of a monitor, by `wf-recorder`: H.264 in an MP4, which every browser, phone and chat plays.
+//! Recording a part of a monitor, by `wf-recorder`: VP9 and Opus in a WebM, which every browser plays and nobody pays for.
+//! The image's recorder packs nothing else (`_hosts/os/nix/desktop.nix`).
 
 use std::fs::File;
 use std::io::{self, BufRead as _, BufReader, Read, Seek, SeekFrom};
@@ -40,13 +41,23 @@ fn words(output: &str, part: Rect, sound: Sound, frames: u32, file: &Path) -> Ve
         "--output",
         output,
         "--codec",
-        "libx264",
+        "libvpx-vp9",
         "--pixel-format",
         "yuv420p",
         "--codec-param",
-        "preset=veryfast",
+        "deadline=realtime",
         "--codec-param",
-        "crf=20",
+        "cpu-used=8",
+        "--codec-param",
+        "row-mt=1",
+        "--codec-param",
+        "tile-columns=2",
+        // As fine as it takes, whatever that comes to: scrolling text 42 dB from the screen, in 4 Mbit/s at 60 frames of
+        // full HD, for 20 ms of one core a frame (2026-12-27).
+        "--codec-param",
+        "crf=36",
+        "--codec-param",
+        "b=0",
         // Said of its pixels, and true of them: the recorder calls them full-range otherwise, and players draw white grey.
         "--filter",
         "scale=out_color_matrix=bt709:out_range=tv",
@@ -69,11 +80,13 @@ fn words(output: &str, part: Rect, sound: Sound, frames: u32, file: &Path) -> Ve
     } = part;
     words.extend(["--geometry".into(), format!("{x},{y} {width}x{height}")]);
     words.extend(["--framerate".into(), frames.to_string()]);
-    match sound {
-        Sound::None => {}
-        Sound::Computer => words.push("--audio=@DEFAULT_MONITOR@".into()),
-        Sound::Microphone => words.push("--audio=@DEFAULT_SOURCE@".into()),
-    }
+    let heard = match sound {
+        Sound::None => None,
+        Sound::Computer => Some("--audio=@DEFAULT_MONITOR@"),
+        Sound::Microphone => Some("--audio=@DEFAULT_SOURCE@"),
+    };
+    words.extend(heard.map(str::to_string));
+    words.extend(heard.map(|_| "--audio-codec=libopus".into()));
     words.extend(["--file".into(), file.display().to_string()]);
     words
 }
@@ -138,7 +151,7 @@ impl Recorder {
         self.end.clone()
     }
 
-    /// Ends it, and the file with its index, without which nothing plays it. Blocks for the moment that takes.
+    /// Ends it, and the file with its index, without which it plays but cannot be gone through. Blocks for the moment that takes.
     pub fn stop(mut self) -> Result<PathBuf, String> {
         self.interrupt();
         if !self.end.comes(Some(ENDS_WITHIN)) {
@@ -164,7 +177,7 @@ impl Recorder {
     }
 
     fn whole(self) -> Result<PathBuf, String> {
-        match File::open(&self.file).and_then(has_index) {
+        match File::open(&self.file).and_then(is_whole) {
             Ok(true) => Ok(self.file),
             Ok(false) => {
                 // As large as it was long, and on a disk that may be full of it.
@@ -176,34 +189,54 @@ impl Recorder {
     }
 }
 
-/// Whether an MP4 has all of the index it is played by, which is written last. The file is one box after another, each with
-/// its length and its name first (ISO/IEC 14496-12).
-fn has_index(mut file: impl Read + Seek) -> io::Result<bool> {
+/// Whether a WebM is all there. Its header is followed by one element with the rest, whose length says that it is not known
+/// until everything is written, the index last (RFC 8794, 6.2).
+fn is_whole(mut file: impl Read + Seek) -> io::Result<bool> {
     let ends = file.seek(SeekFrom::End(0))?;
-    let mut at = 0;
-    while at + 16 <= ends {
-        file.seek(SeekFrom::Start(at))?;
-        let mut head = [0; 16];
-        file.read_exact(&mut head)?;
-        let [a, b, c, d, name @ .., _, _, _, _, _, _, _, _] = head;
-        let long = match u32::from_be_bytes([a, b, c, d]) {
-            // Too long for the four bytes: in the eight after the name.
-            1 => u64::from_be_bytes([
-                head[8], head[9], head[10], head[11], head[12], head[13], head[14], head[15],
-            ]),
-            long => long.into(),
-        };
-        let next = at.saturating_add(long);
-        if &name == b"moov" {
-            return Ok(next <= ends);
-        }
-        // One without a length goes on to the end: it was still being written.
-        if long < 8 {
-            return Ok(false);
-        }
-        at = next;
+    file.rewind()?;
+    let within = |long: Option<u64>, at: u64| long.and_then(|long| at.checked_add(long));
+    let (HEADER, long) = element(&mut file)? else {
+        return Ok(false);
+    };
+    let at = file.stream_position()?;
+    let Some(rest) = within(long, at).filter(|rest| *rest < ends) else {
+        return Ok(false);
+    };
+    file.seek(SeekFrom::Start(rest))?;
+    let (SEGMENT, long) = element(&mut file)? else {
+        return Ok(false);
+    };
+    let at = file.stream_position()?;
+    Ok(within(long, at).is_some_and(|last| last <= ends))
+}
+
+const HEADER: [u8; 4] = [0x1a, 0x45, 0xdf, 0xa3];
+const SEGMENT: [u8; 4] = [0x18, 0x53, 0x80, 0x67];
+
+/// An element's name, of four bytes, and its length, which is as many bytes long as its first one has zeros before its first
+/// one. None while the length is not known: every other bit is one.
+fn element(file: &mut impl Read) -> io::Result<([u8; 4], Option<u64>)> {
+    let (mut name, mut first) = ([0; 4], [0; 1]);
+    if !filled(file, &mut name)? || !filled(file, &mut first)? {
+        return Ok((name, None));
     }
-    Ok(false)
+    let more = first[0].leading_zeros() as usize;
+    let mut bytes = [0; 8];
+    if more > 7 || !filled(file, &mut bytes[8 - more..])? {
+        return Ok((name, None));
+    }
+    let bits = 7 * (more + 1);
+    let ones = (1 << bits) - 1;
+    let long = (u64::from(first[0]) << (8 * more) | u64::from_be_bytes(bytes)) & ones;
+    Ok((name, (long != ones).then_some(long)))
+}
+
+/// Whether the file went on for as long as `bytes`.
+fn filled(file: &mut impl Read, bytes: &mut [u8]) -> io::Result<bool> {
+    match file.read_exact(bytes) {
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+        read => read.map(|()| true),
+    }
 }
 
 const ENDS_WITHIN: Duration = Duration::from_secs(8);
@@ -312,7 +345,7 @@ mod tests {
             width: 640,
             height: 480,
         };
-        words("DP-1", part, sound, 60, Path::new("/tmp/a b.mp4")).join(" ")
+        words("DP-1", part, sound, 60, Path::new("/tmp/a b.webm")).join(" ")
     }
 
     #[test]
@@ -321,15 +354,16 @@ mod tests {
         assert!(silent.contains("--output DP-1"), "{silent}");
         assert!(silent.contains("--geometry 1920,32 640x480"), "{silent}");
         assert!(
-            silent.ends_with("--framerate 60 --file /tmp/a b.mp4"),
+            silent.ends_with("--framerate 60 --file /tmp/a b.webm"),
             "{silent}"
         );
         assert!(silent.contains("--no-damage"), "a still screen: {silent}");
         assert!(!silent.contains("--audio"), "{silent}");
+        assert!(silent.contains("--codec libvpx-vp9"), "{silent}");
         for word in ["out_range=tv", "color_range=tv", "colorspace=bt709"] {
             assert!(silent.contains(word), "white is white: {silent}");
         }
-        assert!(said(Sound::Computer).contains("--audio=@DEFAULT_MONITOR@"));
+        assert!(said(Sound::Computer).contains("--audio=@DEFAULT_MONITOR@ --audio-codec=libopus"));
         assert!(said(Sound::Microphone).contains("--audio=@DEFAULT_SOURCE@"));
     }
 
@@ -355,7 +389,7 @@ mod tests {
             let (tell, hear) = mpsc::channel();
             let mut command = Command::new("sh");
             command
-                .args(["-c", "echo \"Output #0, mp4\" >&2; exec cat"])
+                .args(["-c", "echo \"Output #0, webm\" >&2; exec cat"])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped());
@@ -373,27 +407,21 @@ mod tests {
     }
 
     #[test]
-    fn a_recording_is_whole_once_all_of_its_index_is_there() {
-        let of = |name: &[u8; 4], long: u32, holds: usize| {
-            [&long.to_be_bytes()[..], name, &vec![7; holds][..]].concat()
+    fn a_recording_is_whole_once_its_length_is_written_and_all_of_it_is_there() {
+        let whole = |parts: &[&[u8]]| is_whole(io::Cursor::new(parts.concat())).unwrap();
+        let begins = [&HEADER[..], &[0x84], &[7; 4]].concat();
+        let of = |long: u64| {
+            let [_, long @ ..] = long.to_be_bytes();
+            [&SEGMENT[..], &[1], &long].concat()
         };
-        let whole = |boxes: &[Vec<u8>]| has_index(io::Cursor::new(boxes.concat())).unwrap();
-        let (begins, index) = (of(b"ftyp", 32, 24), of(b"moov", 40, 32));
-        // A box of its own before the frames, with nothing in it.
-        let free = of(b"free", 8, 0);
-        let frames = of(b"mdat", 108, 100);
-        assert!(whole(&[begins.clone(), free, frames.clone(), index]));
-        assert!(!whole(&[begins.clone(), frames.clone()]), "no index");
-        let cut = of(b"moov", 40, 20);
-        assert!(!whole(&[begins.clone(), frames, cut]), "a full disk");
-        assert!(!whole(&[begins, of(b"mdat", 0, 100)]), "ended at once");
-        assert!(!whole(&[]));
-        let mut long = [&1u32.to_be_bytes()[..], b"mdat", &116u64.to_be_bytes()].concat();
-        long.extend([7; 100]);
-        assert!(
-            whole(&[long, of(b"moov", 16, 8)]),
-            "four gigabytes and more"
-        );
+        let not_known = [&SEGMENT[..], &[1], &[0xff; 7]].concat();
+        assert!(whole(&[&begins, &of(100), &[7; 100]]));
+        assert!(whole(&[&begins, &SEGMENT, &[0x40, 100], &[7; 100]]));
+        assert!(!whole(&[&begins, &not_known, &[7; 100]]), "ended at once");
+        assert!(!whole(&[&begins, &of(100), &[7; 99]]), "a full disk");
+        assert!(!whole(&[&begins, &of(u64::MAX >> 9), &[7; 99]]));
+        assert!(!whole(&[&begins, &SEGMENT]) && !whole(&[&begins]));
+        assert!(!whole(&[]) && !whole(&[b"\0\0\0\x20ftypisom", &[7; 100]]));
     }
 
     #[test]

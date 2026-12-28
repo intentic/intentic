@@ -86,11 +86,32 @@ describe.skipIf(!ffmpeg.runs)(ffmpeg.title("a recording or video the browser can
         expect((await readFile(rendition.path)).includes("crf=40.0")).toBe(true);
     });
 
+    test("a browser that plays no licensed codec is handed Opus, and VP9 with Opus, beside the others' rendition", async () => {
+        const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
+        const take = join(root, "take.wav");
+        writeTone(take, "adpcm_ima_wav");
+        const sound = made(await playableMedia(root, take, "free"));
+        expect([sound.type, codecOf(sound.path)]).toEqual(["audio/webm", "opus"]);
+
+        const clip = join(root, "clip.mp4");
+        writeClip(clip, "321x241", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-vf", "crop=320:240"]);
+        const video = made(await playableMedia(root, clip, "free"));
+        expect(video.type).toBe("video/webm");
+        expect(probe(video.path, "v:0", "codec_name,pix_fmt,width,height")).toBe("vp9,320,240,yuv420p");
+        expect(codecOf(video.path)).toBe("opus");
+        expect(made(await playableMedia(root, clip)).type).toBe("video/mp4");
+
+        // VP8 in a Matroska is what such a browser decodes already: moved, not made VP9.
+        const moved = join(root, "clip.mkv");
+        writeClip(moved, "320x240", ["-c:v", "libvpx", "-pix_fmt", "yuv420p"]);
+        expect(probe(made(await playableMedia(root, moved, "free")).path, "v:0", "codec_name")).toBe("vp8");
+    });
+
     test("answers that it is still being made when it takes longer than one request waits", async () => {
         const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
         const clip = join(root, "clip.wmv");
         writeClip(clip, "320x240", ["-c:v", "wmv2"]);
-        expect(await playableMedia(root, clip, 0)).toBe("rendering");
+        expect(await playableMedia(root, clip, "licensed", 0)).toBe("rendering");
         // The render went on without the request that started it; the next ask finds it.
         expect(made(await playableMedia(root, clip)).type).toBe("video/mp4");
     });

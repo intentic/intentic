@@ -34,6 +34,7 @@ class FakeLiveScreen : LiveScreen {
     var keyframes = 0
     var slowed = 0
     var box: Box? = null
+    var free = false
     override fun start(to: Audience) {
         audience = to
     }
@@ -42,6 +43,9 @@ class FakeLiveScreen : LiveScreen {
     }
     override fun fit(box: Box) {
         this.box = box
+    }
+    override fun withoutH264(asked: Boolean) {
+        free = asked
     }
     override fun keyframe() {
         keyframes += 1
@@ -162,6 +166,17 @@ class MirrorTest {
         assertEquals(200, far.ask("GET /info HTTP/1.1\nhost: x\n\n").first)
         assertEquals(200 to 0, far.ask("POST /viewers/drop?read_write=1 HTTP/1.1\nhost: x\ncontent-length: 2\n\n{}").let { (status, body) -> status to JSONObject(body).getInt("dropped") })
         assertEquals(404, far.ask("GET /terminals HTTP/1.1\nhost: x\n\n").first)
+    }
+
+    @Test
+    fun `everybody is sent VP9 while one of them plays no H264`() {
+        viewer()
+        eventually("the screen starts") { screen.audience != null }
+        assertFalse(screen.free)
+        val other = viewer("${mint()}&av1=1&h264=0")
+        eventually("the codec changes for the one that plays no other") { screen.free }
+        other.hangUp()
+        eventually("it changes back once that one left") { !screen.free }
     }
 
     @Test
@@ -316,7 +331,7 @@ class MirrorTest {
     fun `a viewer whose pictures were all left out before they went still gets its next keyframe`() {
         val sent = ByteArrayOutputStream()
         val keyframes = AtomicInteger()
-        val viewer = Viewer(ServerWebSocket(ByteArrayInputStream(ByteArray(0)), sent), Claims(Mirror.SUBJECT, 121_000, false, 1_000), { clock }, { keyframes.incrementAndGet() }, {})
+        val viewer = Viewer(ServerWebSocket(ByteArrayInputStream(ByteArray(0)), sent), Claims(Mirror.SUBJECT, 121_000, false, 1_000), true, { clock }, { keyframes.incrementAndGet() }, {})
         viewer.hello("hello")
         viewer.show(Picture("k1".toByteArray(), key = true))
         repeat(3) { viewer.show(Picture("d$it".toByteArray(), key = false)) }

@@ -32,8 +32,8 @@ After five minutes alone, with the lid closed, or at a short press of the power 
 ## What to expect
 
 - **PrtSc** takes [screenshots and recordings](screenshots.md).
-- Protected video (Netflix) plays from the browser's second start on.
-- With a security chip (TPM 2.0) the PC encrypts its disk and opens it by itself. Without one, only if you set a passphrase.
+- YouTube plays. Netflix, X, Instagram, Twitch and Spotify do not: they need licensed codecs.
+- With a security chip (TPM 2.0) the PC encrypts its disk and opens it by itself. Without one, set a passphrase.
 - Updates start at the next restart. One whose sandboxes do not come up is undone.
 - NVIDIA cards work from the GTX 16 and RTX 20 on ([licence](https://www.nvidia.com/en-us/drivers/nvidia-license/)). For a sandbox, run `ic os trust <sandbox>` and turn on **GPU access** in its Docker capability.
 - Bluetooth devices pair in System settings, or from the bar while Bluetooth is on.

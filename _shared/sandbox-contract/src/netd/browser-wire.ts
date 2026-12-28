@@ -95,8 +95,14 @@ export const MEDIA_PACKED_QUERY = "packed";
 
 // The query parameter (`av1=1`) a viewer adds to say it decodes AV1 in full colour (`av01.1`, 4:4:4) as fast as pictures
 // come. castd sends H.264 unless every viewer of the window said so, and may go from one codec to the other while they
-// watch: a fresh `hello` names the codec, and the next picture is a keyframe.
+// watch: a fresh `hello` names the codec, and the next picture is a keyframe. `av1=slow`: it decodes it, but not as fast, or
+// at too high a price for its battery, so it is sent AV1 only beside a viewer that plays nothing else.
 export const MEDIA_AV1_QUERY = "av1";
+export const MEDIA_AV1_SLOW = "slow";
+
+// The query parameter (`h264=0`) a viewer adds to say it plays no H.264: a browser that goes out without the licence for it,
+// as Intentic's own does. It is sent AV1 or nothing.
+export const MEDIA_H264_QUERY = "h264";
 
 // The DataChannels a viewer opens on a peer connection straight to castd (browser-wire's RTC_CHANNELS), each with the
 // reliability it must be opened with: `media` (castd's JSON and video, in order, every one), `audio` (Opus packets, none

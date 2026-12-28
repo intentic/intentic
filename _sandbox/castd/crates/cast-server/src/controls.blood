@@ -37,7 +37,7 @@ priv fn box_of(query: Query) -> Option<cast.viewer.WantSize> {
 
 fn Server.pin<T: Copy + std.Storable, M: std.Portable>(
     mut s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene, stream: reactor.Stream, query: Query,
-) {
+) needs { std.sys.Clock } {
     let .Some(want) = box_of(query) else {
         send(mut l, stream, wrong(400, "width and height must be 1 to 16384 CSS pixels, scale 0.25 to 8"))
         return

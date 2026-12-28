@@ -1,5 +1,6 @@
-/// Minimal MP4 writer for recordings: the H.264 castd already sends, rewrapped without re-encoding. Frames arrive only
-/// when the screen changes, so each sample lasts until the next one (variable frame rate).
+/// Minimal MP4 writer for recordings: the H.264 or AV1 castd already sends, rewrapped without re-encoding. Frames arrive only
+/// when the screen changes, so each sample lasts until the next one (variable frame rate). A recording is all in the codec
+/// of its first frame.
 namespace cast.mp4
 
 /// Why a recording could not be made.
@@ -11,7 +12,7 @@ pub fn BadMovie.why(b: BadMovie) -> str {
     }
 }
 
-/// One encoded frame: time since the recording started (ms), keyframe, Annex B data.
+/// One encoded frame: time since the recording started (ms), keyframe, and its data: H.264 in Annex B, or AV1's units.
 pub struct Frame {
     pub ms: u64
     pub key: bool
@@ -88,20 +89,24 @@ priv fn joined(parts: [Vec<u8>]) -> Vec<u8> {
 const MATRIX: [u32; 9] = [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x4000_0000]
 
 /// One sample of the track as moov describes it: when it starts, whether a decoder can start there, and its size in mdat
-/// (its NAL units, each behind a 4-byte length).
+/// (its NAL units, each behind a 4-byte length, or AV1's units as they are).
 @derive(Copy)
 priv struct Sample { ms: u64, key: bool, size: u64 }
 
 /// An access unit's NAL units as an MP4 sample keeps them (parameter sets and delimiters left out), and the SPS and PPS it
-/// carries, if any.
+/// carries, if any. One of AV1 is a single part, kept whole.
 priv struct Unit {
+    is_av1: bool
     units: Vec<Nal>
     sps: Option<Nal>
     pps: Option<Nal>
 }
 
 priv fn unit_of(data: [u8]) -> Unit {
-    let u: Unit = Unit { units: [], sps: .None, pps: .None }
+    if cast.av1.is_picture(data) {
+        return Unit { is_av1: true, units: [Nal { from: 0, to: data.len() }], sps: .None, pps: .None }
+    }
+    let u: Unit = Unit { is_av1: false, units: [], sps: .None, pps: .None }
     for n in nals(data) {
         match data[n.from] & 0x1f {
             7 => if u.sps is .None { u.sps = .Some(n) },
@@ -113,51 +118,83 @@ priv fn unit_of(data: [u8]) -> Unit {
     u
 }
 
-priv fn Unit.size(u: Unit) -> u64 { u.units.fold(0u64, { sum, n => sum + (n.to - n.from) + 4 }) }
+priv fn Unit.size(u: Unit) -> u64 {
+    let before: u64 = if u.is_av1 { 0 } else { 4 }
+    u.units.fold(0u64, { sum, n => sum + (n.to - n.from) + before })
+}
 
 priv fn Unit.write(u: Unit, data: [u8], mut out: std.bytes.Bytes) {
     for n in u.units {
-        out.push_u32_be((n.to - n.from).to_u32())
+        if !u.is_av1 { out.push_u32_be((n.to - n.from).to_u32()) }
         out.push_bytes(data[n.from..n.to])
     }
 }
 
 /// What a decoder needs before the first sample.
-priv struct Params { sps: Vec<u8>, pps: Vec<u8> }
+priv enum Params {
+    Avc { sps: Vec<u8>, pps: Vec<u8> }
+    Av1 { header: cast.av1.Header, unit: Vec<u8> }
+}
 
-/// The parameter sets of a keyframe.
+/// The parameter sets of a keyframe, or its sequence header.
 priv fn params_of(u: Unit, data: [u8]) -> Params fails { BadMovie } {
+    if u.is_av1 {
+        let .Some(header) = cast.av1.header_of(data) else { fail .Movie { why: "keyframe without a sequence header" } }
+        return .Av1 { header, unit: data[header.unit.at..header.unit.to].to_vec() }
+    }
     let .Some(sps) = u.sps else { fail .Movie { why: "keyframe without SPS" } }
     let .Some(pps) = u.pps else { fail .Movie { why: "keyframe without PPS" } }
-    Params { sps: data[sps.from..sps.to].to_vec(), pps: data[pps.from..pps.to].to_vec() }
+    let (sps, pps): (Vec<u8>, Vec<u8>) = (data[sps.from..sps.to].to_vec(), data[pps.from..pps.to].to_vec())
+    if sps.len() < 4 || sps.len() > 0xffff { fail .Movie { why: "bad SPS" } }
+    if pps.len() > 0xffff { fail .Movie { why: "bad PPS" } }
+    .Avc { sps, pps }
+}
+
+/// What names the codec in the track's sample entry, and the box with what its decoder needs.
+priv fn Params.entry(p: Params) -> (str, Vec<u8>) {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    match p {
+        .Avc { sps, pps } => {
+            out.push_bytes([1, sps[1], sps[2], sps[3], 0xff, 0xe1])
+            out.push_u16_be(sps.len().to_u16())
+            out.push_bytes(sps)
+            out.push_byte(1)
+            out.push_u16_be(pps.len().to_u16())
+            out.push_bytes(pps)
+            match sps[1] {
+                // 4:2:0, 8-bit, no SPS extensions.
+                100 | 110 | 122 | 144 => out.push_bytes([0xfd, 0xf8, 0xf8, 0]),
+                _ => {}
+            }
+            ("avc1", boxed("avcC", out.view_of()))
+        },
+        .Av1 { header, unit } => {
+            // Version 1, then the tier over 8 bits a colour; the high profile keeps every pixel's (no subsampling bits),
+            // the main one every fourth's.
+            let colour: u8 = if header.profile == 1 { 0 } else { 0x0c }
+            let tier: u8 = if header.is_high_tier { 0x80 } else { 0 }
+            out.push_bytes([0x81, (header.profile << 5) | header.level, tier | colour, 0])
+            out.push_bytes(unit)
+            ("av01", boxed("av1C", out.view_of()))
+        },
+    }
 }
 
 /// The track's one sample entry: its size and the decoder's parameter sets.
 priv fn sample_entry(p: Params, width: u32, height: u32) -> Vec<u8> {
-    let avcc: std.bytes.Bytes = std.bytes.Bytes.new()
-    avcc.push_bytes([1, p.sps[1], p.sps[2], p.sps[3], 0xff, 0xe1])
-    avcc.push_u16_be(p.sps.len().to_u16())
-    avcc.push_bytes(p.sps)
-    avcc.push_byte(1)
-    avcc.push_u16_be(p.pps.len().to_u16())
-    avcc.push_bytes(p.pps)
-    match p.sps[1] {
-        // 4:2:0, 8-bit, no SPS extensions.
-        100 | 110 | 122 | 144 => avcc.push_bytes([0xfd, 0xf8, 0xf8, 0]),
-        _ => {}
-    }
-    let avc1: std.bytes.Bytes = std.bytes.Bytes.new()
-    avc1.push_bytes([0u8; 6])
-    avc1.push_u16_be(1) // data reference index
-    avc1.push_bytes([0u8; 16])
-    avc1.push_u16_be(width.to_u16())
-    avc1.push_u16_be(height.to_u16())
-    avc1.push_bytes(words([0x48_0000, 0x48_0000, 0]))
-    avc1.push_u16_be(1) // frame count
-    avc1.push_bytes([0u8; 32]) // compressor name
-    avc1.push_bytes([0, 0x18, 0xff, 0xff]) // depth, pre-defined
-    avc1.push_bytes(boxed("avcC", avcc.view_of()))
-    full_box("stsd", 0, joined([words([1]), boxed("avc1", avc1.view_of())]))
+    let (name, needs): (str, Vec<u8>) = p.entry()
+    let entry: std.bytes.Bytes = std.bytes.Bytes.new()
+    entry.push_bytes([0u8; 6])
+    entry.push_u16_be(1) // data reference index
+    entry.push_bytes([0u8; 16])
+    entry.push_u16_be(width.to_u16())
+    entry.push_u16_be(height.to_u16())
+    entry.push_bytes(words([0x48_0000, 0x48_0000, 0]))
+    entry.push_u16_be(1) // frame count
+    entry.push_bytes([0u8; 32]) // compressor name
+    entry.push_bytes([0, 0x18, 0xff, 0xff]) // depth, pre-defined
+    entry.push_bytes(needs)
+    full_box("stsd", 0, joined([words([1]), boxed(name, entry.view_of())]))
 }
 
 /// How long each sample lasts: until the next one, the last until `end_ms` or one frame, whichever is longer.
@@ -173,10 +210,7 @@ priv fn durations_of(samples: Vec<Sample>, end_ms: u64) -> Vec<u32> {
 
 /// The moov box for `samples` (the first a keyframe), with its one chunk offset at `chunk_offset`: where mdat's payload
 /// starts in the file.
-priv fn moov(samples: Vec<Sample>, p: Params, width: u32, height: u32, end_ms: u64, chunk_offset: u32) -> Vec<u8>
-    fails { BadMovie } {
-    if p.sps.len() < 4 || p.sps.len() > 0xffff { fail .Movie { why: "bad SPS" } }
-    if p.pps.len() > 0xffff { fail .Movie { why: "bad PPS" } }
+priv fn moov(samples: Vec<Sample>, p: Params, width: u32, height: u32, end_ms: u64, chunk_offset: u32) -> Vec<u8> {
     let n: u32 = samples.len().to_u32()
     let durations: Vec<u32> = durations_of(samples, end_ms)
     let total: u32 = durations.fold(0u64, { sum, d => sum + d.to_u64() }).to_u32()
@@ -248,11 +282,11 @@ pub fn write(frames: Vec<Frame>, width: u32, height: u32, end_ms: u64) -> Vec<u8
     let head: Vec<u8> = ftyp()
     // moov goes first, so a player can start before the whole file has arrived. Its size does not depend on the chunk
     // offset, so it is sized with none: the samples start right after ftyp, moov and mdat's header.
-    let probe: Vec<u8> = moov(samples, p, width, height, end_ms, 0)?
+    let probe: Vec<u8> = moov(samples, p, width, height, end_ms, 0)
     let offset: u64 = head.len() + probe.len() + 8
     let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(offset + payload)
     out.push_bytes(head)
-    out.push_bytes(moov(samples, p, width, height, end_ms, offset.to_u32())?)
+    out.push_bytes(moov(samples, p, width, height, end_ms, offset.to_u32()))
     out.push_u32_be(payload.to_u32() + 8)
     out.push_str("mdat")
     for i in 0..frames.len() { units[i].write(frames[i].data, mut out) }
@@ -282,8 +316,7 @@ pub fn Streaming.head(_: Streaming) -> Vec<u8> {
 /// Whether no sample has been written yet.
 pub fn Streaming.is_empty(s: Streaming) -> bool { s.samples.is_empty() }
 
-/// Appends the frame's sample to `out`. Frames before the first keyframe that carries SPS and PPS are skipped: nothing
-/// could decode them.
+/// Appends the frame's sample to `out`. Frames before the first keyframe that carries what its decoder needs are skipped.
 pub fn Streaming.push(mut s: Streaming, ms: u64, key: bool, data: [u8], mut out: std.bytes.Bytes) {
     let u: Unit = unit_of(data)
     if s.params is .None {
@@ -314,7 +347,7 @@ pub struct Tail {
 pub fn Streaming.finish(s: Streaming, width: u32, height: u32, end_ms: u64) -> Tail fails { BadMovie } {
     let .Some(p) = s.params else { fail .Movie { why: "no frames were recorded" } }
     let payload_at: u64 = size_at() + 8
-    let end: Vec<u8> = moov(s.samples, p, width, height, end_ms, payload_at.to_u32())?
+    let end: Vec<u8> = moov(s.samples, p, width, height, end_ms, payload_at.to_u32())
     let size: std.bytes.Bytes = std.bytes.Bytes.new()
     size.push_u64_be(16 + s.written)
     let length: u64 = payload_at + s.written + end.len()

@@ -7,7 +7,7 @@
 ///   the stop), so neither castd nor the daemon ever holds the video; `stop` then answers `{"file", "bytes"}`. The name is a
 ///   plain file name ending `.mp4`, never a path, and is never written over.
 ///
-/// A recording is the H.264 stream the pipeline already encodes, rewrapped as MP4: it joins as one more viewer that
+/// A recording is the stream the pipeline already encodes, H.264 or AV1, rewrapped as MP4: it joins as one more viewer that
 /// acknowledges frames at once, so it costs almost no CPU and never slows real viewers down. Like the stream, it holds frames
 /// only when the screen changes, and it doesn't include the cursor (viewers draw it locally).
 namespace cast.record

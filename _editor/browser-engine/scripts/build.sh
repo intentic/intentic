@@ -69,15 +69,16 @@ fetch() {
 
 configure() {
   (cd "$src/cef" && CEF_ENABLE_AMD64=1 CEF_INSTALL_SYSROOT=amd64 GN_DEFINES="${GN_DEFINES:?}" GN_OUT_CONFIGS="$config" python3 tools/gclient_hook.py)
-  decoders
+  licences
 }
 
-# Whether H.264 and AAC would be decoded, asked before the hours it takes to find out by playing one.
-decoders() {
-  local codec
-  for codec in h264dec 'aac/aacdec[a-z_]*'; do
-    grep -rqE --include='*.ninja' "libavcodec/$codec\\.c" "$out/obj/third_party/ffmpeg" || fail "no decoder would be built from $codec"
-  done
+# Whether anything that takes a licence would be in it, asked before the hours it takes to build. One that is always built
+# shows that the look finds what is there.
+licences() {
+  local ffmpeg="$out/obj/third_party/ffmpeg" found
+  grep -rqE --include='*.ninja' 'libavcodec/(opus/dec|libopusdec|vorbisdec)[a-z_]*\.c' "$ffmpeg" || fail "ffmpeg's files are not where they were: $ffmpeg"
+  found="$(grep -rhoE --include='*.ninja' 'libavcodec/(h264dec|hevc/hevcdec|hevcdec|aac/aacdec[a-z_]*|aacdec[a-z_]*)\.c' "$ffmpeg" | sort -u | paste -sd' ' || true)"
+  [[ -z "$found" ]] || fail "each copy would take a licence for $found"
 }
 
 compile() {

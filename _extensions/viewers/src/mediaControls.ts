@@ -17,11 +17,15 @@ export const seekTargets: Readonly<Record<string, number>> = {
     L: 10,
 };
 
-// The address of a recording rendered for any browser (GET /workspace/media's `playable`), for a player whose element
-// couldn't decode the file itself. Only a streamed address has one: a blob: URL is bytes this page already holds, and an
+// H.264 with AAC, as nearly every browser plays them; our own engine and some Linux builds carry neither.
+const LICENSED = `video/mp4; codecs="avc1.42E01E, mp4a.40.2"`;
+const playsLicensed = (): boolean => document.createElement(`video`).canPlayType(LICENSED) !== ``;
+
+// The address of a recording rendered for this browser (GET /workspace/media's `playable`: H.264 and AAC, or with `free`
+// VP9 and Opus for one that plays neither), for a player whose element couldn't decode the file itself. Only a streamed address has one: a blob: URL is bytes this page already holds, and an
 // address already asking for the rendition has nothing further to ask for.
-export const playableSource = (src: string): string | undefined =>
-    /\/workspace\/media\?/.test(src) && !/[?&]playable=/.test(src) ? `${src}&playable=1` : undefined;
+export const playableSource = (src: string, licensed: () => boolean = playsLicensed): string | undefined =>
+    /\/workspace\/media\?/.test(src) && !/[?&]playable=/.test(src) ? `${src}&playable=${licensed() ? `1` : `free`}` : undefined;
 
 // Seconds between asks where the daemon names none.
 const DEFAULT_RETRY_S = 2;

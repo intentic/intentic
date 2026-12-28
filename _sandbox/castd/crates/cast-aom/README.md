@@ -22,10 +22,12 @@ It takes about one core where x264 takes a third of one, 5 ms a picture, and 14 
 ## Rules
 
 - Only software decodes AV1 in full colour, so a viewer must have said that it does (`av1=1` on the media socket).
+- A viewer that plays no H.264 (`h264=0`: Intentic's own browser, which carries no licensed codec) gets AV1 however slow it is, and everybody
+  beside it too. Remoted makes AV1 for such a viewer alone.
 - libaom's own rate control is off: it moves a few steps a picture, too slow for a page that opens. [rate.blood](src/rate.blood) picks each picture's
   quantizer.
 - An access unit has no temporal delimiter, and each of its parts says its own size. RTP and the web viewer rely on both.
-- Only Linux is built, x64 and arm64. The build needs `cmake`, `perl` and `nasm`.
+- Built for Linux (x64 and arm64) and, for remoted, Windows x64. The build needs `cmake`, `perl` and `nasm`.
 
 ## Key files
 

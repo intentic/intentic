@@ -8,7 +8,7 @@ A platform brings a screen source, a capture, an input sink and optionally sound
 
 - A capture that fails for good ends the pipeline with a reason. A program with one screen exits on that; one with more must start it again.
 - Nothing here links a library or opens a socket, so its tests run anywhere, on a clock of their own.
-- One encoder serves every viewer of a window, so one viewer that takes only H.264, or a recording, puts all of them on H.264.
+- One encoder serves every viewer of a window, so one that takes only H.264, or only AV1, decides for all of them; of two that cannot agree, the first. A recording keeps the codec it began in.
 - A change of codec restarts the stream like a resize: every viewer gets a new `hello`, then a keyframe. Frame numbers run on, so a late ack never counts for a new frame.
 - Test NVIDIA, VA-API and Windows paths on real hardware. Some drivers crash or return empty pictures, so a long-lived daemon tries an encoder in a child process first.
 

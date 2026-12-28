@@ -36,9 +36,21 @@ pub fn unit_at(data: [u8], at: u64) -> Option<Unit> {
 
 priv fn byte(data: [u8], at: u64) -> Option<u8> { if at < data.len() { .Some(data[at]) } else { .None } }
 
-/// The codec string a browser knows the stream by (`av01.1.08M.08`: profile, level and tier, bits), read off the first
-/// sequence header in `data`. None without one, or for one that begins with clock timing, which nothing here writes.
-pub fn codec_string(data: [u8]) -> Option<str> {
+/// Whether `data` is a picture of an AV1 stream, where the others here are H.264 in Annex B, which begins with a zero.
+pub fn is_picture(data: [u8]) -> bool { !data.is_empty() && data[0] != 0 && unit_at(data, 0) is .Some(_) }
+
+/// What a stream's sequence header says of it, and where that is.
+@derive(Copy, Eq, Show)
+pub struct Header {
+    pub profile: u8
+    pub level: u8
+    pub is_high_tier: bool
+    pub unit: Unit
+}
+
+/// The first sequence header in `data`. None without one, or for one that begins with clock timing, which nothing here
+/// writes.
+pub fn header_of(data: [u8]) -> Option<Header> {
     let at: u64 = 0
     while unit_at(data, at) is .Some(u) {
         at = u.to
@@ -49,9 +61,18 @@ pub fn codec_string(data: [u8]) -> Option<str> {
         for i in 0..4u64 { bits = (bits << 8) | data[u.from + i].to_u32() }
         if ((bits >> 26) & 1) != 0 { return .None }
         let level: u32 = (bits >> 3) & 31
-        let tier: str = if level > 7 && ((bits >> 2) & 1) == 1 { "H" } else { "M" }
-        let two: str = if level < 10 { "0$level" } else { "$level" }
-        return .Some("av01.${bits >> 29}.$two$tier.08")
+        return .Some(Header {
+            profile: (bits >> 29).to_u8(), level: level.to_u8(), is_high_tier: level > 7 && ((bits >> 2) & 1) == 1, unit: u,
+        })
     }
     .None
+}
+
+/// The codec string a browser knows the stream by (`av01.1.08M.08`: profile, level and tier, bits), read off the first
+/// sequence header in `data`.
+pub fn codec_string(data: [u8]) -> Option<str> {
+    let h: Header = header_of(data)?
+    let tier: str = if h.is_high_tier { "H" } else { "M" }
+    let level: str = if h.level < 10 { "0${h.level}" } else { "${h.level}" }
+    .Some("av01.${h.profile}.$level$tier.08")
 }

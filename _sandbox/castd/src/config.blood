@@ -44,7 +44,8 @@ pub const USAGE: str = r#"castd: one window's picture, sound and input on a Unix
   --not-before MS        refuse media tokens minted before this (ms since the epoch): a drop the daemon asked of the
                          castd before this one, carried over a restart
   --av1 B                encode in AV1, in full colour, while every viewer takes it and this computer keeps up; H.264
-                         otherwise, and always where --encoder found a GPU's (default: true)
+                         otherwise, and where --encoder found a GPU's. A viewer that plays no H.264 is sent AV1
+                         whatever this says, except with --stripes above 1 (default: true)
   --encoder NAME         x264 (the default), nvenc, or auto: the first GPU encoder present that passes castd's
                          self-test, else x264
 "#

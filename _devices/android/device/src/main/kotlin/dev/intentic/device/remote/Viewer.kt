@@ -14,6 +14,8 @@ class Picture(val bytes: ByteArray, val key: Boolean)
 internal class Viewer(
     private val socket: ServerWebSocket,
     claims: Claims,
+    /** A browser says when it does not (`h264=0`). */
+    val playsH264: Boolean,
     private val now: () -> Long,
     /** This viewer cannot go on without a keyframe. */
     private val wantsKey: () -> Unit,

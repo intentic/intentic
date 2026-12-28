@@ -295,7 +295,7 @@ priv fn Watch.returned(mut w: Watch, hub: cast.hub.Hub, move d: cast.encode.Done
         for i in 0..s.clients.len() {
             if s.clients[i].takes_video() { decode = std.num.max(decode, s.clients[i].decode_us.to_u64() * 1000 / 2) }
         }
-        s.choice.took(std.num.max(ns, decode), w.fps, s.target_kbps, at)
+        s.choice.took(s.call(), std.num.max(ns, decode), w.fps, s.target_kbps, at)
     })
     if slow {
         std.Log.info("AV1 does not keep up with this screen: H.264 for a while (${ns / MS} ms to encode a picture, ${decode / MS} ms of the slowest viewer's to decode it)")

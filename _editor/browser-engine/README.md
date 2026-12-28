@@ -13,7 +13,7 @@ The browser's windows are in a program of their own, `window/`, which the app st
 ## Rules
 
 - Raise `SPEAKS` in `wire/` with every change to the words, which a test asks for. The app leaves an engine that speaks another version alone and uses WebKitGTK.
-- H.264 and AAC are decoded in software. Both are licensed: shipping takes Via LA's licences.
+- It plays VP9, AV1 and Opus. H.264, H.265 and AAC take a licence for each copy that goes out, so the build stops if one of their decoders would be in it, and a check asks whether sites hear that they do not play. A site that has nothing else (Netflix, X, Instagram, Twitch) plays no video.
 - An app fetches only the engine its own `engine.json` names, by its hash.
 - A patch in `patches/` is a commit on CEF's own repository, and one that no longer fits stops the build. Chromium's go into CEF's own patch list.
 - The `cef` crate in `window/Cargo.toml` must be of the engine's major version or a later one.
@@ -21,7 +21,7 @@ The browser's windows are in a program of their own, `window/`, which the app st
 - Chromium's own page about a bad certificate stays, since only it can let somebody go on. The app takes one line out and puts its own way back in, by names `windows.ts` checks (`MADE_OURS` in the app's `engine/page.rs`).
 - The browser writes no core dumps: a crashed page is reported only once its dump is written.
 - Checks run as an ordinary user with the page sandbox on, which on Ubuntu takes an AppArmor profile.
-- The graphics chip decodes video where the system has libva and the chip's driver, which Intentic OS brings for Intel and AMD ([desktop.nix](../../_hosts/os/nix/desktop.nix)). Protected video is always the processor's.
+- The graphics chip decodes VP9 and AV1 where the system has libva and the chip's driver, which Intentic OS brings for Intel and AMD ([desktop.nix](../../_hosts/os/nix/desktop.nix)). Protected video is always the processor's.
 - Protected video plays from the second start on: the engine fetches Google's Widevine itself ([decoder.rs](window/src/decoder.rs)). We never ship it. Sites get its software level, which some limit to a lower resolution.
 
 ## Commands

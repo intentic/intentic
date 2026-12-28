@@ -289,13 +289,14 @@ pub fn Hub.join(h: Hub, who: cast.viewer.Joining, queue: std.sync.Channel<cast.m
 
 /// Starts a viewer's stream: its `hello`, what it needs to draw the pointer, and a keyframe as soon as one is made.
 /// `token_exp` is its token's expiry (ms since 1970).
-pub fn Hub.watch(h: Hub, id: u64, token_exp: u64) {
+pub fn Hub.watch(h: Hub, id: u64, token_exp: u64) needs { std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
     h.state.with({ mut s =>
         let .Some(i) = s.find(id) else { return }
         s.clients[i].token_exp = token_exp
         s.clients[i].begun = true
         s.clients[i].watching = true
-        s.greet(i)
+        s.greet(i, now)
         if s.cursor is .Some(json) { s.clients[i].send(.Text { json: json.clone() }) }
         if s.pointer is .Some(p) { s.clients[i].send(.Pointer { json: p.json.clone() }) }
     })
@@ -343,53 +344,75 @@ fn State.hello(s: State, c: cast.viewer.Client) -> str {
 priv fn yes(on: bool) -> Option<bool> { if on { .Some(true) } else { .None } }
 
 /// Tells a viewer what the picture is. One that does not take its codec hears it once the capture loop has opened the
-/// encoders of the other, which its joining asks for ([[State.recode]]).
-priv fn State.greet(mut s: State, i: u64) {
-    s.clients[i].greeted = s.clients[i].who.av1 || !s.choice.av1
+/// encoders of the other, which its joining asks for ([[State.recode]]), or at once where that will not happen: it then says
+/// itself that it cannot play this.
+priv fn State.greet(mut s: State, i: u64, now: u64) {
+    let who: cast.viewer.Joining = s.clients[i].who
+    let plays: bool = if s.choice.av1 { who.takes.av1() } else { who.takes.h264() }
+    s.clients[i].greeted = !s.recode(now) || (plays && !who.internal)
     if !s.clients[i].greeted { return }
+    // A recording's file is all in one codec, so it keeps the one it began in.
+    if who.internal { s.clients[i].who.takes = if s.choice.av1 { .Av1 } else { .H264 } }
     let json: str = s.hello(s.clients[i])
     s.clients[i].send(.Hello { json })
 }
 
-/// Whether every viewer that watches takes AV1, and whether one of them has a picture by now. None while nobody watches.
-priv fn State.audience(s: State) -> Option<(bool, bool)> {
+/// What the viewers that watch take together, and whether one of them has a picture by now. None while nobody watches.
+priv fn State.audience(s: State) -> Option<(cast.choice.Call, bool)> {
     let some: bool = false
-    let taken: bool = true
+    let call: cast.choice.Call = .Av1
+    // The first that plays one codec alone has its way.
+    let settled: bool = false
     let shown: bool = false
     for i in 0..s.clients.len() {
         if !s.clients[i].watching { continue }
         some = true
-        taken = taken && s.clients[i].who.av1
         shown = shown || (s.clients[i].greeted && s.clients[i].stream != .Wants { late: false })
+        if settled { continue }
+        match s.clients[i].who.takes {
+            .H264 => {
+                call = .H264
+                settled = true
+            },
+            .Av1 => {
+                call = .Av1Alone
+                settled = true
+            },
+            .EitherButH264 => call = .H264,
+            .Either => {},
+        }
     }
-    if some { .Some((taken, shown)) } else { .None }
+    if some { .Some((call, shown)) } else { .None }
 }
+
+/// What the viewers call for ([[cast.choice.Choice.took]] judges by it).
+fn State.call(s: State) -> cast.choice.Call { if s.audience() is .Some((call, _)) { call } else { .Av1 } }
 
 /// Whether the picture should be in the other codec by now, so that the capture loop opens it again.
 fn State.recode(s: State, now: u64) -> bool {
-    let .Some((taken, shown)) = s.audience() else { return false }
-    s.choice.wants(taken, shown, now) != s.choice.av1
+    let .Some((call, shown)) = s.audience() else { return false }
+    s.choice.wants(call, shown, now) != s.choice.av1
 }
 
 /// How long until a picture that stays as it is may go back to AV1.
 fn State.recodes_in(s: State, now: u64) -> Option<u64> {
-    let .Some((taken, _)) = s.audience() else { return .None }
-    s.choice.returns(taken, now)
+    let .Some((call, _)) = s.audience() else { return .None }
+    s.choice.returns(call, now)
 }
 
 /// Whether the encoders that open now are to be AV1's: as whoever watches takes it, and AV1 for nobody yet.
 fn State.opens_av1(s: State, now: u64) -> bool {
-    let (taken, shown): (bool, bool) = s.audience() ?? (true, false)
-    s.choice.wants(taken, shown, now)
+    let (call, shown): (cast.choice.Call, bool) = s.audience() ?? (.Av1, false)
+    s.choice.wants(call, shown, now)
 }
 
 /// After the stream restarts (a new size, scale or codec): every viewer needs the new geometry and a keyframe, and acks for the old
 /// stream's frames no longer apply. One that joined and is not watching yet is told by [[Hub.watch]], and would hear it twice.
-fn State.restart_clients(mut s: State) {
+fn State.restart_clients(mut s: State, now: u64) {
     s.key_coming = false
     for i in 0..s.clients.len() {
         s.clients[i].restart_video()
-        if s.clients[i].begun { s.greet(i) }
+        if s.clients[i].begun { s.greet(i, now) }
     }
 }
 
@@ -430,7 +453,7 @@ pub fn Hub.note_input(h: Hub, id: u64) needs { std.sys.Clock } {
         s.clients[i].last_input = now
         if before == .Some(i) || s.pinned is .Some(_) { return .Nothing }
         match s.clients[i].want_size {
-            .Some(want) => s.request_resize(want),
+            .Some(want) => s.request_resize(want, now),
             .None => .Nothing,
         }
     })
@@ -477,13 +500,13 @@ priv fn Hub.change(h: Hub, f: |mut State| -> Asked) -> Option<cast.geometry.Size
 }
 
 /// Asks the capture loop for the screen `want` makes.
-priv fn State.request_resize(mut s: State, want: cast.viewer.WantSize) -> Asked {
+priv fn State.request_resize(mut s: State, want: cast.viewer.WantSize, now: u64) -> Asked {
     let same_scale: bool = (s.scale - want.scale).abs() < 1.0e-6
     let .Some(limits) = s.limits else {
         // The screen keeps its size; the scale is still the viewer's.
         if same_scale { return .Nothing }
         s.scale = want.scale
-        s.restart_clients()
+        s.restart_clients(now)
         return .Scaled
     }
     let size: cast.geometry.Size = limits.fit(pixels(want.width, want.scale), pixels(want.height, want.scale))
@@ -496,25 +519,27 @@ priv fn pixels(css: u32, scale: f64) -> u32 { (css.to_f64() * scale).round().to_
 
 /// A viewer's box asks for `want`. Applied when it drives the window, or nobody does yet; ignored when it is no size
 /// ([[cast.viewer.WantSize.sane]]).
-pub fn Hub.resize(h: Hub, id: u64, want: cast.viewer.WantSize) {
+pub fn Hub.resize(h: Hub, id: u64, want: cast.viewer.WantSize) needs { std.sys.Clock } {
     if !want.sane() { return }
+    let now: u64 = std.sys.Clock.now()
     let _ = h.change({ mut s =>
         let .Some(i) = s.find(id) else { return .Nothing }
         s.clients[i].want_size = .Some(want)
         if s.pinned is .Some(_) { return .Nothing }
         let driver: Option<u64> = s.driver()
-        if driver is .None || driver == .Some(i) { s.request_resize(want) } else { .Nothing }
+        if driver is .None || driver == .Some(i) { s.request_resize(want, now) } else { .Nothing }
     })
 }
 
 /// Pins the screen to `want` (the program emulating a phone), or with None hands it back to the driving viewer's box, else
 /// to the box a viewer asked for last. Answers the screen size it asked for, if a resize is under way.
-pub fn Hub.pin(h: Hub, want: Option<cast.viewer.WantSize>) -> Option<cast.geometry.Size> {
+pub fn Hub.pin(h: Hub, want: Option<cast.viewer.WantSize>) -> Option<cast.geometry.Size> needs { std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
     h.change({ mut s =>
         s.pinned = want
         let next: Option<cast.viewer.WantSize> = if want is .None { s.handed_back() } else { want }
         match next {
-            .Some(size) => s.request_resize(size),
+            .Some(size) => s.request_resize(size, now),
             .None => .Nothing,
         }
     })

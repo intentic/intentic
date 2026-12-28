@@ -1,12 +1,11 @@
 import {
     type BrowserMediaClientMessage,
-    MEDIA_AV1_QUERY,
     MEDIA_CLOSE_CODES,
     MEDIA_LOSSLESS_QUERY,
     MEDIA_PACKED_QUERY,
 } from "@intentic/sandbox-contract/browser-wire";
 import { liveSocket, type LiveLink, type LiveSocket } from "../../../client/session/liveSocket";
-import { av1 } from "./av1Viewer";
+import { codecs } from "./codecViewer";
 import { type MediaOffer, tokenReadOnly } from "./mediaMessages";
 import type { MediaWorker } from "./mediaWorker";
 import type { FromWorker } from "./worker/workerWire";
@@ -19,8 +18,8 @@ import type { FromWorker } from "./worker/workerWire";
 // driving one) dials again. A token's `expiresAt` is never read against this computer's clock, which may be minutes off
 // castd's: the latest token is dialled, and castd says when it will not take one. Every dial asks for an exact picture:
 // castd sends its pixels as they are to a viewer that reaches it on this computer's loopback (MEDIA_LOSSLESS_QUERY), and
-// packed to one across a network (MEDIA_PACKED_QUERY); the decode worker draws either, and a stream with neither. A browser
-// that decodes AV1 fast enough (av1Viewer.ts) says so (MEDIA_AV1_QUERY).
+// packed to one across a network (MEDIA_PACKED_QUERY); the decode worker draws either, and a stream with neither. And it says
+// which codecs this browser is to be sent (codecViewer.ts).
 
 export interface MediaSocketOptions {
     readonly worker: () => MediaWorker;
@@ -33,8 +32,6 @@ export interface MediaSocketOptions {
     readonly onDrop: () => void;
     // Whether the edge in front of the sandbox declared WebTransport, so the socket may ride its session.
     readonly webTransport?: () => boolean;
-    // Whether this browser is to be sent AV1: a test's own answer; the browser's by default.
-    readonly av1?: () => Promise<boolean>;
 }
 
 export interface MediaSocket {
@@ -151,9 +148,9 @@ export const mediaSocket = (options: MediaSocketOptions): MediaSocket => {
             if (offer === undefined || base === undefined) {
                 return undefined;
             }
-            const codecs = (await (options.av1 ?? av1.takes)()) ? `&${MEDIA_AV1_QUERY}=1` : ``;
+            const plays = await codecs.query();
             dialled = { path: offer.path, readOnly: tokenReadOnly(offer.token) };
-            return `${wsBase(base)}${offer.path}?token=${encodeURIComponent(offer.token)}&${MEDIA_LOSSLESS_QUERY}=1&${MEDIA_PACKED_QUERY}=1${codecs}`;
+            return `${wsBase(base)}${offer.path}?token=${encodeURIComponent(offer.token)}&${MEDIA_LOSSLESS_QUERY}=1&${MEDIA_PACKED_QUERY}=1${plays}`;
         },
         open: (url, link) => {
             counter += 1;

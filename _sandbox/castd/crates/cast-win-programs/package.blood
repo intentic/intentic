@@ -8,6 +8,7 @@ Package {
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio, .Scheduler]
     deps: [
         Dep { name: "browser_wire", source: .Path { path: "../../../netd/crates/browser-wire" }, caps: [] }
+        Dep { name: "cast_aom", source: .Path { path: "../cast-aom" }, caps: [], allow_ffi: true }
         Dep { name: "cast_core", source: .Path { path: "../cast-core" }, caps: [.Clock, .Net, .Scheduler], allow_ffi: true }
         Dep { name: "cast_nvenc", source: .Path { path: "../cast-nvenc" }, caps: [.Env, .Fs], allow_ffi: true }
         Dep { name: "cast_openh264", source: .Path { path: "../cast-openh264" }, caps: [], allow_ffi: true }

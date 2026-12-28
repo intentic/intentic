@@ -4,7 +4,7 @@
 #
 #   scripts/check/run.sh <engine folder> [x11|wayland]…     both, side by side, when neither is named
 #
-# The engine folder is one of engine.sh, which makes one of any CEF package (a stock one plays no H.264). Needs g++, make,
+# The engine folder is one of engine.sh, which makes one of any CEF package. Needs g++, make,
 # python3, node, and Xvfb or Weston. Exits 1 when an answer is wrong.
 set -uo pipefail
 

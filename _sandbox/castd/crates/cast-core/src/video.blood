@@ -39,8 +39,8 @@ pub struct VideoConfig {
     pub coalesce: u64
     pub stripes: u32
     pub adaptive_threads: bool
-    /// Whether the program has an AV1 encoder (`Kind.Aom`) and may use it: choice.blood says when it does.
-    pub av1: bool
+    /// Whether the program has an AV1 encoder (`Kind.Aom`), and for whom: choice.blood says when it uses it.
+    pub av1: cast.choice.Offer
     /// The encoders to open for a picture in H.264, the first that can: the one `--encoder` selected (`cast.encoder.select`), then
     /// whatever takes over a picture it cannot open at.
     pub encoders: Vec<cast.encoder.Kind>
@@ -148,7 +148,7 @@ priv fn open(cfg: VideoConfig, hub: cast.hub.Hub, news: std.sys.Waker) -> Pictur
         if c.codec is .Some(codec) { s.codec = codec.clone() }
         s.stripes = c.stripes.len()
         // With the picture, not after it: a viewer that joined between the two heard this hello twice.
-        s.restart_clients()
+        s.restart_clients(now)
     })
     hub.tell()
     let Coders { stripes, format, .. } = move c

@@ -32,7 +32,8 @@ bundle Seeing = {
 /// A monitor's picture, its input and its sound.
 bundle Showing = {
     cast.win.duplicate.Duplication, cast.win.placeholder.Painter, cast.win.gdi.Shots, cast.win.helper.Helper, cast.win.input.Keyboard,
-    cast.win.clipboard.Board, cast.win.sound.Wasapi, cast.audio.Opus, cast.openh264.Native, std.sys.Net, std.sys.Poll, std.tasks.Tasks,
+    cast.win.clipboard.Board, cast.win.sound.Wasapi, cast.audio.Opus, cast.aom.Native, cast.openh264.Native, std.sys.Net, std.sys.Poll,
+    std.tasks.Tasks,
 }
 
 /// What Windows' screens are shown by, read before there are tasks.

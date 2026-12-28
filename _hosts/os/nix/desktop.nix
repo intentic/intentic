@@ -7,6 +7,27 @@
 let
   inherit (pkgs) lib;
 
+  # What the image plays, records and streams is VP9, AV1 and Opus, which are free to pass on. H.264, H.265 and AAC take a
+  # licence for each computer they go out to, so none of it comes along: ./free-codecs.sh reads the finished list and the
+  # engine and says what does. The four packages below brought it.
+  #
+  # Sound: PipeWire without ffmpeg, which it only used to play files from a terminal, and without AAC for headphones,
+  # which then take LDAC, aptX, LC3, Opus or SBC. Only what is named with it here is built again; a name bound here goes
+  # before the one in `pkgs`, also below `with pkgs`.
+  pipewire = pkgs.pipewire.overrideAttrs (was: {
+    buildInputs = lib.filter (p: !lib.elem (lib.getName p) [ "ffmpeg-headless" "fdk-aac" ]) was.buildInputs;
+    mesonFlags = was.mesonFlags ++ map (o: lib.mesonEnable o false) [ "ffmpeg" "pw-cat-ffmpeg" "bluez5-codec-aac" "installed_tests" "docs" "man" ];
+    outputs = lib.subtractLists [ "doc" "man" "installedTests" ] was.outputs;
+  });
+  wireplumber = pkgs.wireplumber.override { inherit pipewire; };
+  # Flatpak was looked at for what its own programs are called over D-Bus, and brought a picture library that reads H.265.
+  xdg-desktop-portal = (pkgs.xdg-desktop-portal.override { inherit pipewire; }).overrideAttrs (was: {
+    buildInputs = lib.filter (p: lib.getName p != "flatpak") was.buildInputs;
+    mesonFlags = was.mesonFlags ++ [ (lib.mesonEnable "flatpak-interfaces" false) ];
+    doCheck = false;
+  });
+  xdg-desktop-portal-wlr = pkgs.xdg-desktop-portal-wlr.override { inherit pipewire; };
+
   unpacked = pkgs.runCommand "intentic-desktop-unpacked" { nativeBuildInputs = [ pkgs.dpkg ]; } ''
     dpkg-deb -x ${/. + deb} $out
     dpkg-deb -f ${/. + deb} Version | tr -d '\n' > $out/version
@@ -19,7 +40,7 @@ let
     src = unpacked;
     nativeBuildInputs = with pkgs; [ autoPatchelfHook wrapGAppsHook3 ];
     buildInputs = with pkgs; [ webkitgtk_4_1 gtk3 libsoup_3 glib-networking libayatana-appindicator stdenv.cc.cc.lib ]
-      ++ (with gst_all_1; [ gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad pkgs.pipewire ]);
+      ++ (with gst_all_1; [ gstreamer gst-plugins-base gst-plugins-good pipewire ]);
     # The app says where it is when it starts the program that needs it.
     autoPatchelfIgnoreMissingDeps = [ "libcef.so" ];
     dontStrip = true;
@@ -68,9 +89,31 @@ let
   sway = pkgs.sway-unwrapped.overrideAttrs (was: { patches = was.patches ++ [ ./sway-unseen.patch ]; });
 
   # The Print Screen key's clipboard and recorder (the app's shell/capture.rs), without what only their packages bring: a
-  # wrapper that finds what kind a file is, which the app says itself, and all that ffmpeg can do beyond H.264 and AAC.
+  # wrapper that finds what kind a file is, which the app says itself, and all that ffmpeg can do beyond VP9 and Opus in WebM.
   clipboard = pkgs.wl-clipboard.overrideAttrs { postInstall = ""; };
-  recorder = pkgs.wf-recorder.override { ffmpeg_8 = pkgs.ffmpeg_8-headless; };
+  recorder = pkgs.wf-recorder.override {
+    inherit pipewire;
+    x264 = null;
+    ffmpeg_8 = (pkgs.ffmpeg_8-headless.override {
+      withHeadlessDeps = false;
+      withGPL = false;
+      withVpx = true;
+      withOpus = true;
+      buildAvcodec = true;
+      buildAvdevice = true;
+      buildAvfilter = true;
+      buildAvformat = true;
+      buildAvutil = true;
+      buildSwresample = true;
+      buildSwscale = true;
+    }).overrideAttrs (was: {
+      doCheck = false;
+      configureFlags = was.configureFlags ++ [
+        "--disable-encoders" "--disable-decoders" "--disable-parsers" "--disable-demuxers" "--disable-muxers" "--disable-hwaccels"
+        "--disable-protocols" "--enable-encoder=libvpx_vp9,libopus" "--enable-muxer=webm" "--enable-protocol=file"
+      ];
+    });
+  };
 
   programs = with pkgs; [
     seatd dbus sway swaybg swaylock mako grim clipboard recorder
@@ -137,7 +180,7 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts pr
     loads ${pkgs.webkitgtk_4_1}/libexec/webkit2gtk-4.1/{WebKitNetworkProcess,WebKitWebProcess}
     loads ${engine}/libcef.so; ls ${engine}/{icudtl.dat,*.pak,v8_context_snapshot.bin}
     # What they find by looking in a folder, and is linked to nothing.
-    find -L ${pkgs.pipewire}/lib/{spa-0.2,pipewire-0.3} ${pkgs.wireplumber}/{lib/wireplumber-0.5,share/wireplumber} \
+    find -L ${pipewire}/lib/{spa-0.2,pipewire-0.3} ${wireplumber}/{lib/wireplumber-0.5,share/wireplumber} \
       ${pkgs.fontconfig.out}/etc ${pkgs.libinput.out}/share/libinput ${pkgs.xkeyboard_config}/share/X11/xkb/{rules,symbols,compat,keycodes,types} \
       ${pkgs.glib-networking}/lib/gio/modules ${pkgs.mesa}/share/drirc.d -type f -size -4M
     find ${pkgs.noto-fonts}/share/fonts -name 'NotoSans*.ttf' | grep -E 'NotoSans(-Regular|-Bold|\[.*\])?\.ttf$'

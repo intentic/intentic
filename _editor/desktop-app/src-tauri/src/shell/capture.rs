@@ -655,7 +655,7 @@ fn send(app: &AppHandle) {
         let put = match &taken.video {
             Some(video) => delivery::put(
                 &to.slug,
-                &format!("{}.mp4", taken.name),
+                &format!("{}.webm", taken.name),
                 || std::fs::File::open(&video.file),
                 waking,
             ),
@@ -815,7 +815,7 @@ fn record(
         .app_cache_dir()
         .map_err(|error| error.to_string())?;
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    let file = folder.join("recording.mp4");
+    let file = folder.join("recording.webm");
     let pixels = u64::from(area.width) * u64::from(area.height);
     // The screen it was chosen on is gone from the monitor by the first frame.
     std::thread::sleep(Duration::from_millis(60));
@@ -888,7 +888,7 @@ fn stopped(app: &AppHandle, recording: Recording) -> Result<(), String> {
         let file = names::free(
             &downloads(app)?,
             &format!("Recording-{name}"),
-            "mp4",
+            "webm",
             Path::exists,
         );
         if std::fs::rename(&made, &file).is_err() {

@@ -2,9 +2,11 @@
 /// encoder's, 4:2:0 ones ('i') H.264's.
 namespace cast.pipeline
 
-priv fn with_av1() -> cast.video.VideoConfig { cast.video.VideoConfig { av1: true, encoders: [.X264], ..config() } }
+priv fn with_av1() -> cast.video.VideoConfig { cast.video.VideoConfig { av1: .Always, encoders: [.X264], ..config() } }
 
-priv fn takes_av1() -> cast.viewer.Joining { cast.viewer.Joining { av1: true, ..cast.viewer.Joining.plain() } }
+priv fn that(takes: cast.choice.Takes) -> cast.viewer.Joining { cast.viewer.Joining { takes, ..cast.viewer.Joining.plain() } }
+
+priv fn takes_av1() -> cast.viewer.Joining { that(.Either) }
 
 /// The next hello, whatever pictures come before it.
 priv fn Viewer.told(v: Viewer, hub: cast.hub.Hub) -> Seen needs { std.sys.Clock } {
@@ -88,7 +90,7 @@ priv fn recorded(hub: cast.hub.Hub) needs { std.sys.Clock, Easel } {
     v.release()
 }
 
-test "a recording is H.264" {
+test "a recording is H.264 where it can be" {
     provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 0) } {
         on_stage({ hub => recorded(hub) })?
     }
@@ -156,4 +158,76 @@ priv layer NoAv1: cast.encoder.Encoders needs { cast.encoder.Encoders } {
     }
     fn sharper(id: u64) -> bool { cast.encoder.Encoders.sharper(id) }
     fn close(id: u64) { cast.encoder.Encoders.close(id) }
+}
+
+priv fn alone(hub: cast.hub.Hub) needs { std.sys.Clock, Easel } {
+    // One that decodes AV1 slowly is sent H.264 while nobody calls for the other.
+    let phone: Viewer = Viewer.new(hub, that(.EitherButH264))
+    while phone.told(hub) != small(false) {}
+    assert phone.next(hub).shows('i', true, 0x20)
+    let v: Viewer = Viewer.new(hub, that(.Av1))
+    assert v.told(hub) == small(true) && phone.told(hub) == small(true)
+    assert v.next(hub).shows('f', true, 0x20) && phone.next(hub).shows('f', true, 0x20)
+    // The encoder is as slow as the one in the test above, and stays.
+    assert paint_until_told(hub, v, 2500) is .None
+    // A recording takes what there is, and keeps it after whoever called for it has left.
+    let file: Viewer = Viewer.new(hub, .recorder())
+    assert file.told(hub) == small(true)
+    hub.leave(v.id)
+    v.release()
+    assert paint_until_told(hub, file, 500) is .None
+    hub.leave(file.id)
+    file.release()
+    let told: Option<Seen> = .None
+    while told is .None { told = paint_until_told(hub, phone, 500) }
+    assert told == .Some(small(false))
+    phone.release()
+}
+
+test "a viewer that plays no H.264 has AV1 for as long as it watches, however slow that is" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 30_000_000) } {
+        on_stage({ hub => alone(hub) })?
+    }
+}
+
+priv fn at_odds(hub: cast.hub.Hub) needs { std.sys.Clock, Easel } {
+    let plain: Viewer = Viewer.new(hub, .plain())
+    while plain.told(hub) != small(false) {}
+    assert plain.next(hub).shows('i', true, 0x20)
+    // The first has its way. The other hears at once what there is, and says itself that it cannot play it.
+    let v: Viewer = Viewer.new(hub, that(.Av1))
+    assert v.told(hub) == small(false)
+    assert paint_until_told(hub, plain, 300) is .None
+    hub.leave(plain.id)
+    plain.release()
+    let next: Seen = v.told(hub)
+    while next != small(true) { next = v.told(hub) }
+    v.release()
+}
+
+test "of two viewers with no codec in common the first has its way" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 0) } {
+        on_stage({ hub => at_odds(hub) })?
+    }
+}
+
+priv fn kept(hub: cast.hub.Hub) needs { std.sys.Clock, Easel } {
+    let v: Viewer = Viewer.new(hub, takes_av1())
+    while v.next(hub) is .Hello { .. } {}
+    let file: Viewer = Viewer.new(hub, .recorder())
+    assert file.told(hub) == small(false) && file.next(hub).shows('i', true, 0x20)
+    let other: Viewer = Viewer.new(hub, that(.Av1))
+    assert other.told(hub) == small(false)
+    assert paint_until_told(hub, file, 300) is .None
+    hub.leave(file.id)
+    file.release()
+    while other.told(hub) != small(true) {}
+    other.release()
+    v.release()
+}
+
+test "a recording ends in the codec it began in, whoever comes" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 0) } {
+        on_stage({ hub => kept(hub) })?
+    }
 }

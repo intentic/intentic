@@ -1,6 +1,6 @@
 import type { BrowserMediaClientMessage, MediaCursor } from "@intentic/sandbox-contract/browser-wire";
 import { ref, type Ref, shallowRef } from "vue";
-import { av1 } from "./av1Viewer";
+import { codecs } from "./codecViewer";
 import { type ClipboardOut, stageClipboard } from "./clipboardOut";
 import { blankCursorImage, cursorCss, DOT_CURSOR, saysHidden, supportsImageSetCursor } from "./cursorCss";
 import type { FrameWindow } from "./displayRate";
@@ -360,9 +360,8 @@ export const mediaPicture = (options: MediaPictureOptions): MediaPicture => {
         peerSend: peer.peerSend,
         // AV1 this browser said it takes and cannot decode after all: castd is dialled again as one that takes H.264.
         retried: () => {
-            const again = hello.value?.codec.startsWith(`av01.`) === true;
+            const again = hello.value?.codec.startsWith(`av01.`) === true && codecs.refuse();
             if (again) {
-                av1.refuse();
                 socket.live.connect();
             }
             return again;

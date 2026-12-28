@@ -441,7 +441,8 @@ pub layer Screen(
         let now: cast.geometry.Size = begun?
         size.with({ mut at => at = .Some(now) })
         cast.capture.Opened {
-            area: cast.geometry.Rect { x: 0, y: 0, w: now.w, h: now.h }, screen: now, cropped: false, formats: [.I420, .Bgra], ready: .Some(bell),
+            area: cast.geometry.Rect { x: 0, y: 0, w: now.w, h: now.h }, screen: now, cropped: false, formats: [.I420, .I444, .Bgra],
+            ready: .Some(bell),
         }
     }
     fn pump(mut damage: cast.capture.Damage) -> cast.capture.Pumped fails { cast.capture.ScreenError } {

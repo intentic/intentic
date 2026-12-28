@@ -130,7 +130,7 @@ pub layer Monitor(options: Options): cast.capture.Screen
         cast.win.session.Desk.ring(bell, true)
         let area: cast.geometry.Rect = cast.geometry.Rect { x: 0, y: 0, w: o.size.w, h: o.size.h }
         let screen: cast.geometry.Size = o.size
-        let formats: Vec<cast.frame.Format> = if o.is_on_gpu() { [.Native, .I420, .Bgra] } else { [.I420, .Bgra] }
+        let formats: Vec<cast.frame.Format> = if o.is_on_gpu() { [.Native, .I420, .I444, .Bgra] } else { [.I420, .I444, .Bgra] }
         put(now_open, move o)
         cast.capture.Opened { area, screen, cropped: false, formats, ready: .Some(bell.socket) }
     }

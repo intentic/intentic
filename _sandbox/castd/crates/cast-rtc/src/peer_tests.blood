@@ -21,6 +21,8 @@ test "a viewer that may be sent av1 needs a type for it beside h264's" {
     assert types([h264(102, 0x42), av1], Pictures { av1: true }) == [102, 45]
     // One that says nothing of AV1 is sent none, whatever its browser offers.
     assert types([h264(102, 0x42), av1], Pictures {}) == [102]
+    // A browser without H.264 offers none, and needs none.
+    assert types([av1], Pictures { h264: false, av1: true }) == [45]
     // Without either the pictures stay on `media`, which carries both.
     assert types([h264(102, 0x42)], Pictures { av1: true }).is_empty() && types([av1], Pictures { av1: true }).is_empty()
 }

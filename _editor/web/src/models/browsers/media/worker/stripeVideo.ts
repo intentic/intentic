@@ -136,11 +136,11 @@ const keyframePolicy = (seams: Pick<DecodeSeams, `now` | `post`>, send: StripeVi
     };
 };
 
-// AV1's units as they come: each of their parts says its own size, and a keyframe carries the stream's header, so the
-// decoder needs no description.
+// AV1's units, and VP9's (a phone's), as they come: each of their parts says its own size, and a keyframe carries the
+// stream's header, so the decoder needs no description.
 const wholeInput: AvcInput = { take: (unit, _key, fresh) => (fresh ? { data: unit, configure: {} } : { data: unit }) };
 
-const inputOf = (codec: string): AvcInput => (codec.startsWith(`av01.`) ? wholeInput : avcInput());
+const inputOf = (codec: string): AvcInput => (codec.startsWith(`avc1.`) ? avcInput() : wholeInput);
 
 // The stripe at the header's index, made at its first message.
 const stripeOf = (stripes: Map<number, Stripe>, header: MediaHeader, codec: string): Stripe => {

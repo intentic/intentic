@@ -21,8 +21,14 @@ describe(`formatDuration`, () => {
 describe(`playableSource`, () => {
     it(`asks a streamed address for its rendition, once`, () => {
         const src = `https://box.example/workspace/media?path=take.aiff&ticket=t1`;
-        expect(playableSource(src)).toBe(`${src}&playable=1`);
-        expect(playableSource(`${src}&playable=1`)).toBeUndefined();
+        const licensed = () => true;
+        expect(playableSource(src, licensed)).toBe(`${src}&playable=1`);
+        expect(playableSource(`${src}&playable=1`, licensed)).toBeUndefined();
+    });
+
+    it(`asks for the free kind where the browser plays no H.264`, () => {
+        const src = `https://box.example/workspace/media?path=take.aiff&ticket=t1`;
+        expect(playableSource(src, () => false)).toBe(`${src}&playable=free`);
     });
 
     it(`has nothing to ask of bytes the page already holds`, () => {

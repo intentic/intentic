@@ -67,3 +67,29 @@ test "moov first and chunk offset points at the samples" {
     assert offset == pos(file, b"mdat") + 4
     assert file[offset..].to_vec() == SAMPLES.to_vec()
 }
+
+/// AV1 as libaom writes it: a sequence header (high profile, level 4.0), then a frame.
+const AV1_KEY: [u8; 12] = [0x0a, 0x06, 0x20, 0x00, 0x00, 0x42, 0xab, 0xcd, 0x32, 0x02, 0x11, 0x22]
+const AV1_DELTA: [u8; 4] = [0x32, 0x02, 0x33, 0x44]
+
+test "a recording in av1 keeps its units as they are, and says what a decoder needs" {
+    let frames: Vec<Frame> =
+        [Frame { ms: 0, key: true, data: AV1_KEY.to_vec() }, Frame { ms: 40, key: false, data: AV1_DELTA.to_vec() }]
+    let file: Vec<u8> = write(frames, 64, 32, 100)?
+    let at: u64 = pos(file, b"av1C")
+    assert pos(file, b"av01") < at && pos(file, b"avcC") == file.len()
+    // Version 1, high profile at level 8, main tier, 8 bits in every colour, then the sequence header.
+    assert file[at + 4..at + 8].to_vec() == [0x81u8, 0x28, 0, 0] && file[at + 8..at + 16].to_vec() == AV1_KEY[0..8].to_vec()
+    assert std.bytes.load_u32_be(file, at - 4) == 20
+    let offset: u64 = std.bytes.load_u32_be(file, pos(file, b"stco") + 12).to_u64()
+    assert file[offset..offset + 12].to_vec() == AV1_KEY.to_vec() && file[offset + 12..].to_vec() == AV1_DELTA.to_vec()
+
+    let s: Streaming = Streaming.new()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    s.push(0, false, AV1_DELTA, mut out)
+    assert s.is_empty()
+    for f in frames { s.push(f.ms, f.key, f.data, mut out) }
+    assert out.len() == 16 && pos(s.finish(64, 32, 100)?.moov, b"av1C") > 0
+    // A keyframe without its header is none.
+    assert (try write([Frame { ms: 0, key: true, data: AV1_DELTA.to_vec() }], 64, 32, 100)).is_err()
+}

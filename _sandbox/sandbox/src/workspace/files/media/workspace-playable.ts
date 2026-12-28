@@ -8,10 +8,12 @@ import { contentTypeForPath } from "../workspace-files-download.js";
 import { isVideo, mediaTool, videoToolsPresent } from "./workspace-video.js";
 
 // What the reader's browser can't show, made so it can, once, and kept per version of the file so a reopen streams it at
-// once. A recording or a video goes through ffmpeg into an MP4 box every engine plays. A recording (AIFF and CAF outside
+// once. A recording or a video goes through ffmpeg into an MP4 box nearly every engine plays. A recording (AIFF and CAF outside
 // Safari, WMA, AMR, a WAV holding ADPCM or 64-bit floats) becomes AAC. A video (AVI, WMV, FLV, MPEG, a Matroska or a
 // phone's HEVC outside the browsers that decode it) becomes H.264 and AAC; one whose picture is already H.264 is only
-// moved into the new box, which takes seconds however long it runs. A picture only Safari draws (HEIC, TIFF) becomes a
+// moved into the new box, which takes seconds however long it runs. A browser that carries no licensed codec (our own
+// engine, some Linux builds) plays neither of those two and asks for the free kind instead: Opus, and VP9 with Opus, in
+// a WebM box. That stays the exception, since not every Safari plays it. A picture only Safari draws (HEIC, TIFF) becomes a
 // WebP every engine draws: its first page or primary image, turned upright, fitted inside 8192 px. ImageMagick reads both
 // where it is installed (HEIC through libheif, which assembles an iPhone's tiled picture; TIFF through libtiff, every
 // compression); without it sharp reads a TIFF, and a HEIC has none: sharp's libheif decodes AV1 only, and ffmpeg decodes
@@ -39,6 +41,9 @@ const MAX_CACHED = 64;
 // full would take as long again for nothing the reader sees.
 const VIDEO_EDGE = 1920;
 
+/** What the asking browser plays: H.264 and AAC, as nearly all do, or only codecs that need no licence. */
+export type Plays = "licensed" | "free";
+
 interface Rendering {
     // Bumped when its encoding changes, so renditions made at old settings are not served.
     readonly encoding: string;
@@ -64,8 +69,34 @@ const firstThatFinishes = async (attempts: readonly (readonly string[])[], outpu
     return false;
 };
 
-// ffmpeg making an MP4 of `target` at `output`, `args` between them.
-const intoMp4 = (target: string, args: readonly string[], output: string): readonly string[] => [
+// What each kind of browser is handed: the box, the sound's encoder, the video's encoder at its settings, and the
+// pictures it decodes as they stand.
+interface Kind {
+    readonly box: readonly string[];
+    readonly sound: string;
+    readonly picture: readonly string[];
+    readonly asItStands: RegExp;
+}
+
+const KINDS: Readonly<Record<Plays, Kind>> = {
+    licensed: {
+        // The index up front, so the player can start and seek before it has read to the end.
+        box: ["-movflags", "+faststart", "-f", "mp4"],
+        sound: "aac",
+        picture: ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"],
+        asItStands: /^h264,(yuv420p|yuvj420p)$/,
+    },
+    free: {
+        box: ["-f", "webm"],
+        sound: "libopus",
+        // The settings that keep VP9 near veryfast's time: a reader waits for this.
+        picture: ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6", "-row-mt", "1", "-tile-columns", "2", "-crf", "34", "-b:v", "0"],
+        asItStands: /^(vp8|vp9|av1),(yuv420p|yuvj420p)$/,
+    },
+};
+
+// ffmpeg making `kind`'s box of `target` at `output`, `args` between them.
+const into = (kind: Kind, target: string, args: readonly string[], output: string): readonly string[] => [
     "ffmpeg",
     "-v",
     "error",
@@ -74,41 +105,36 @@ const intoMp4 = (target: string, args: readonly string[], output: string): reado
     "-i",
     target,
     ...args,
-    // The index up front, so the player can start and seek before it has read to the end.
-    "-movflags",
-    "+faststart",
-    "-f",
-    "mp4",
+    ...kind.box,
     output,
 ];
 
-const AUDIO: Rendering = {
-    encoding: "aac-192k-v1",
-    extension: "m4a",
-    type: "audio/mp4",
-    // The first audio stream only: no cover art (an attached picture would make the box a video), no subtitles.
-    make: (target, output) =>
-        firstThatFinishes([intoMp4(target, ["-map", "0:a:0", "-vn", "-sn", "-dn", "-c:a", "aac", "-b:a", "192k"], output)], output, AUDIO_TIMEOUT_MS),
+// The first audio stream only: no cover art (an attached picture would make the box a video), no subtitles.
+const audioIn = (plays: Plays, rendering: Omit<Rendering, "make">): Rendering => ({
+    ...rendering,
+    make: (target, output) => {
+        const { sound } = KINDS[plays];
+        const args = ["-map", "0:a:0", "-vn", "-sn", "-dn", "-c:a", sound, "-b:a", "192k"];
+        return firstThatFinishes([into(KINDS[plays], target, args, output)], output, AUDIO_TIMEOUT_MS);
+    },
+});
+
+const AUDIO: Readonly<Record<Plays, Rendering>> = {
+    licensed: audioIn("licensed", { encoding: "aac-192k-v1", extension: "m4a", type: "audio/mp4" }),
+    free: audioIn("free", { encoding: "opus-192k-v1", extension: "weba", type: "audio/webm" }),
 };
 
-// Whether the first video stream is a picture every browser decodes as it stands: H.264 in 8-bit 4:2:0. Asked so a file
-// that only came in a box the browser refuses (an AVI, a Matroska) is moved rather than re-encoded.
-const decodesAsItStands = async (target: string): Promise<boolean> => {
+// Whether the first video stream is a picture this kind of browser decodes as it stands: its codec, in 8-bit 4:2:0. Asked
+// so a file that only came in a box the browser refuses (an AVI, a Matroska) is moved rather than re-encoded.
+const decodesAsItStands = async (kind: Kind, target: string): Promise<boolean> => {
     const argv = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt", "-of", "csv=p=0", target];
     const ran = await mediaTool(argv, PROBE_TIMEOUT_MS);
-    return ran.exitCode === 0 && /^h264,(yuv420p|yuvj420p)$/.test(ran.stdout.trim());
+    return ran.exitCode === 0 && kind.asItStands.test(ran.stdout.trim());
 };
 
-// The first picture and, where there is one, the first sound: no subtitles or data streams an MP4 can't carry.
+// The first picture and, where there is one, the first sound: no subtitles or data streams the box can't carry.
 const VIDEO_STREAMS = ["-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"] as const;
-const VIDEO_SOUND = ["-c:a", "aac", "-b:a", "160k"] as const;
-const REENCODED = [
-    "-c:v",
-    "libx264",
-    "-preset",
-    "veryfast",
-    "-crf",
-    "23",
+const PICTURE_SHAPE = [
     // 8-bit 4:2:0, what every decoder takes; a 10-bit or 4:4:4 source is the usual reason a browser refuses one.
     "-pix_fmt",
     "yuv420p",
@@ -117,21 +143,22 @@ const REENCODED = [
     `scale=w='min(${VIDEO_EDGE},iw)':h='min(${VIDEO_EDGE},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,
 ] as const;
 
-const VIDEO: Rendering = {
-    encoding: "h264-aac-v1",
-    extension: "mp4",
-    type: "video/mp4",
-    // A picture that decodes as it stands is moved first; a box that can't hand it over whole (an AVI without timestamps)
-    // falls back to the re-encode every other picture gets.
-    make: async (target, output) =>
-        firstThatFinishes(
-            [
-                ...((await decodesAsItStands(target)) ? [intoMp4(target, [...VIDEO_STREAMS, "-c:v", "copy", ...VIDEO_SOUND], output)] : []),
-                intoMp4(target, [...VIDEO_STREAMS, ...REENCODED, ...VIDEO_SOUND], output),
-            ],
-            output,
-            VIDEO_TIMEOUT_MS,
-        ),
+// A picture that decodes as it stands is moved first; a box that can't hand it over whole (an AVI without timestamps)
+// falls back to the re-encode every other picture gets.
+const videoIn = (plays: Plays, rendering: Omit<Rendering, "make">): Rendering => ({
+    ...rendering,
+    make: async (target, output) => {
+        const kind = KINDS[plays];
+        const sound = ["-c:a", kind.sound, "-b:a", "160k"];
+        const moved = into(kind, target, [...VIDEO_STREAMS, "-c:v", "copy", ...sound], output);
+        const encoded = into(kind, target, [...VIDEO_STREAMS, ...kind.picture, ...PICTURE_SHAPE, ...sound], output);
+        return firstThatFinishes((await decodesAsItStands(kind, target)) ? [moved, encoded] : [encoded], output, VIDEO_TIMEOUT_MS);
+    },
+});
+
+const VIDEO: Readonly<Record<Plays, Rendering>> = {
+    licensed: videoIn("licensed", { encoding: "h264-aac-v1", extension: "mp4", type: "video/mp4" }),
+    free: videoIn("free", { encoding: "vp9-opus-v1", extension: "webm", type: "video/webm" }),
 };
 
 // The longest side a picture keeps, never enlarged: more than a screen shows whole, well inside WebP's own 16383, and a
@@ -257,13 +284,13 @@ const pictureRendering = async (coder: PictureCoder): Promise<Rendering | undefi
     return coder === "tiff" ? TIFF_BY_SHARP : undefined;
 };
 
-// How `path` is rendered here, or undefined where it is nothing this renders or the tool it needs isn't here.
-const renderingFor = async (path: string): Promise<Rendering | undefined> => {
+// How `path` is rendered here for a browser that plays `plays`, or undefined where it is nothing this renders or the tool it needs isn't here.
+const renderingFor = async (path: string, plays: Plays): Promise<Rendering | undefined> => {
     const coder = PICTURE_CODERS.get(extname(path).toLowerCase());
     if (coder !== undefined) {
         return pictureRendering(coder);
     }
-    const rendering = isVideo(path) ? VIDEO : isAudio(path) ? AUDIO : undefined;
+    const rendering = isVideo(path) ? VIDEO[plays] : isAudio(path) ? AUDIO[plays] : undefined;
     return rendering !== undefined && (await videoToolsPresent()) ? rendering : undefined;
 };
 
@@ -304,13 +331,18 @@ export interface Playable {
 }
 
 /**
- * A rendition of `target` every browser plays or draws, made now if this version of the file has none yet: its path and
- * type, or "rendering" when it is still being made after `waitMs` (the render goes on, and asking again later finds it).
+ * A rendition of `target` a browser that plays `plays` can show, made now if this version of the file has none yet: its
+ * path and type, or "rendering" when it is still being made after `waitMs` (the render goes on, and asking again later finds it).
  * Undefined when it is no recording, video or picture this renders, the tool it needs isn't here, or that tool can't
  * read it.
  */
-export const playableMedia = async (root: string, target: string, waitMs: number = READY_WAIT_MS): Promise<Playable | "rendering" | undefined> => {
-    const rendering = await renderingFor(target);
+export const playableMedia = async (
+    root: string,
+    target: string,
+    plays: Plays = "licensed",
+    waitMs: number = READY_WAIT_MS,
+): Promise<Playable | "rendering" | undefined> => {
+    const rendering = await renderingFor(target, plays);
     if (rendering === undefined) {
         return undefined;
     }
@@ -339,24 +371,24 @@ interface MediaSource {
 }
 
 /**
- * What GET /workspace/media streams for `target`: the file itself, or with `playable` its rendition, or why neither: the
- * file is gone (404), a rendition was asked for and none can be made here (415), or it is still being made (503, with
+ * What GET /workspace/media streams for `target`: the file itself, or with `playable` (what the asking browser plays) its
+ * rendition, or why neither: the file is gone (404), a rendition was asked for and none can be made here (415), or it is still being made (503, with
  * the Retry-After the player asks again after).
  */
 export const mediaSourceFor = async (
     root: string,
     target: string,
-    playable: boolean,
+    playable: Plays | undefined,
     sizeOf: (file: string) => Promise<number | undefined>,
 ): Promise<MediaSource | { readonly error: string; readonly status: 404 | 415 | 503; readonly headers?: Readonly<Record<string, string>> }> => {
     const size = await sizeOf(target);
     if (size === undefined) {
         return { error: "not found", status: 404 };
     }
-    if (!playable) {
+    if (playable === undefined) {
         return { path: target, type: contentTypeForPath(target), size };
     }
-    const rendition = await playableMedia(root, target);
+    const rendition = await playableMedia(root, target, playable);
     if (rendition === "rendering") {
         return { error: "a playable rendition of this file is still being made", status: 503, headers: { "Retry-After": "2", "Cache-Control": "no-store" } };
     }

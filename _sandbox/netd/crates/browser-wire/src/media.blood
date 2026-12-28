@@ -80,7 +80,15 @@ pub const MEDIA_PACKED_QUERY: str = "packed"
 /// The query parameter a viewer adds (`av1=1`, 2026-12-25) to say it decodes AV1 in full colour (`av01.1`, 4:4:4) as fast as
 /// pictures come. castd sends H.264 to every viewer of a window unless each of them said so, and may go from one codec to
 /// the other while they watch: a fresh `hello` names the codec, and the next picture is a keyframe.
+///
+/// `av1=slow` (2026-12-27) says that it decodes it, but not as fast, or at too high a price for its battery: it is sent AV1
+/// only beside a viewer that plays nothing else.
 pub const MEDIA_AV1_QUERY: str = "av1"
+pub const MEDIA_AV1_SLOW: str = "slow"
+
+/// The query parameter a viewer adds (`h264=0`, 2026-12-27) to say it plays no H.264: a browser that goes out without the
+/// licence for it, as Intentic's own does. It is sent AV1 or nothing.
+pub const MEDIA_H264_QUERY: str = "h264"
 
 /// The request header netd sets on a media socket's upgrade it relays from the sandbox's loopback port, valued
 /// [`MEDIA_LOOPBACK`]: the browser that dialled runs on the computer the sandbox runs on. netd strips it from every

@@ -60,6 +60,12 @@ jobs:
       - name: The kernel, the base and the desktop's programs
         run: OS_ONLY=inputs sg nix-users -c "_hosts/os/build.sh $OS_WORK/out"
 
+      # Before the hours the rest takes: an image with H.264 or AAC in it would need a licence for each copy.
+      - name: Nothing in it takes a codec licence
+        run: |
+          . "$OS_WORK/inputs"
+          _hosts/os/nix/free-codecs.sh "$DESKTOP_PATHS"
+
       - name: The image that is published
         run: |
           . "$OS_WORK/inputs"

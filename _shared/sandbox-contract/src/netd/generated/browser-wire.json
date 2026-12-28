@@ -1,6 +1,7 @@
 {
   "browserMedia": {
     "av1Query": "av1",
+    "av1Slow": "slow",
     "client": {
       "$defs": {
         "ClipboardContent": {
@@ -496,6 +497,7 @@
       "key": 1,
       "refine": 2
     },
+    "h264Query": "h264",
     "headerLen": 16,
     "kinds": {
       "audio": 2,

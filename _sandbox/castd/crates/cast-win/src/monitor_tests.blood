@@ -104,7 +104,7 @@ test "a frame is a copy on the GPU when the encoder is on the monitor's" {
             provide { Monitor(options()) } {
                 cast.win.duplicate.Stage.Hand.brings(whole())
                 let o: cast.capture.Opened = cast.capture.Screen.open(.None, news)?
-                assert o.formats == [.Native, .I420, .Bgra] && o.screen == cast.geometry.Size { w: 1920, h: 1080 }
+                assert o.formats == [.Native, .I420, .I444, .Bgra] && o.screen == cast.geometry.Size { w: 1920, h: 1080 }
                 assert o.ready is .Some(_) && Viewers.Hand.heard() == "scale 1.0"
                 // The mirror's handle is closed as soon as it is open here.
                 assert cast.win.gpu.Notes.told() == "gpu 1 on 7, mirror 44 on gpu 1, handle 44 closed"
@@ -149,7 +149,7 @@ test "an encoder on another GPU has the changed rows cross through memory" {
                 for _i in 0..2u32 {
                     cast.win.duplicate.Stage.Hand.brings(whole())
                     let o: cast.capture.Opened = cast.capture.Screen.open(.None, news)?
-                    assert o.formats == [.Native, .I420, .Bgra]
+                    assert o.formats == [.Native, .I420, .I444, .Bgra]
                     let f: cast.frame.Frame = cast.capture.Screen.new_frame(.Native)?
                     cast.capture.Screen.fill(mut f, band, 1)?
                 }
@@ -167,7 +167,7 @@ test "an encoder on another GPU has the changed rows cross through memory" {
             provide { Monitor(options()) } {
                 cast.win.duplicate.Stage.Hand.brings(whole())
                 let o: cast.capture.Opened = cast.capture.Screen.open(.None, news)?
-                assert o.formats == [.I420, .Bgra]
+                assert o.formats == [.I420, .I444, .Bgra]
                 let f: cast.frame.Frame = cast.capture.Screen.new_frame(.Bgra)?
                 cast.capture.Screen.grab(band)?
                 cast.capture.Screen.fill(mut f, band, 1)?
@@ -227,7 +227,7 @@ test "GDI stands in where duplication is not offered, and leaves once it is" {
                 cast.win.duplicate.Stage.Hand.answers([cast.win.duplicate.UNSUPPORTED])
                 cast.win.gdi.Shots.Hand.reads(0, [0])
                 let o: cast.capture.Opened = cast.capture.Screen.open(.None, news)?
-                assert o.formats == [.I420, .Bgra]
+                assert o.formats == [.I420, .I444, .Bgra]
                 let status: cast.win.session.CaptureStatus = cast.win.session.Status.now()
                 assert status.via == "gdi"
                 assert status.reason == .Some("desktop duplication is not offered here (Refused. (0x887A0004))")
@@ -249,7 +249,7 @@ test "GDI stands in where duplication is not offered, and leaves once it is" {
                 assert pumped(5000) == "reopen"
                 cast.win.duplicate.Stage.Hand.answers([0])
                 cast.win.duplicate.Stage.Hand.brings(whole())
-                assert cast.capture.Screen.open(.None, news)?.formats == [.Native, .I420, .Bgra]
+                assert cast.capture.Screen.open(.None, news)?.formats == [.Native, .I420, .I444, .Bgra]
                 assert cast.win.session.Status.now().via == "dxgi"
             }
         }
@@ -293,7 +293,7 @@ test "GDI stands in where there is no device to duplicate with" {
             provide { Monitor(options()) } {
                 cast.win.duplicate.Stage.Hand.monitor(.Some("A"), cast.win.duplicate.NO_DEVICE)
                 cast.win.gdi.Shots.Hand.reads(0, [0])
-                assert cast.capture.Screen.open(.None, news)?.formats == [.I420, .Bgra]
+                assert cast.capture.Screen.open(.None, news)?.formats == [.I420, .I444, .Bgra]
                 let status: cast.win.session.CaptureStatus = cast.win.session.Status.now()
                 assert status.via == "gdi"
                 assert status.reason == .Some("desktop duplication does not work here (no device on it)")

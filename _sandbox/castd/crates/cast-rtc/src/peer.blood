@@ -42,7 +42,8 @@ pub struct Pictures {
     pub trackable: bool = false
     /// The stream's `profile_idc` (from its codec string) while it is H.264, to pick the payload type that names that profile.
     pub profile: Option<u8> = .None
-    /// This viewer may be sent AV1, now or later.
+    /// Which of the two this viewer may be sent, now or later.
+    pub h264: bool = true
     pub av1: bool = false
     /// Where the track's congestion control starts, and the most castd would ever send, kbit/s.
     pub start_kbps: u32 = 0
@@ -181,8 +182,8 @@ priv fn Peer.opened(mut p: Peer, channel: u16, label: str, now: u64) {
 }
 
 /// The payload types a viewer's pictures go out under, of what it said it takes: H.264's in packetization mode 1, with the
-/// profile the stream is where it named one, and AV1's when it may be sent that. None when one of them is missing, since a
-/// stream may go from either to the other at any picture.
+/// profile the stream is where it named one, and AV1's, each when it may be sent that. None when one of them is missing,
+/// since a stream may go from either to the other at any picture.
 priv fn chosen(codecs: Vec<rtc.sdp.Codec>, pictures: Pictures) -> Option<Vec<rtc.sdp.Codec>> {
     let h264: Option<rtc.sdp.Codec> = .None
     let av1: Option<rtc.sdp.Codec> = .None
@@ -193,8 +194,10 @@ priv fn chosen(codecs: Vec<rtc.sdp.Codec>, pictures: Pictures) -> Option<Vec<rtc
             h264 = .Some(codec)
         }
     }
-    if !pictures.av1 { return .Some([h264?]) }
-    .Some([h264?, av1?])
+    let out: Vec<rtc.sdp.Codec> = []
+    if pictures.h264 { out.push(h264?) }
+    if pictures.av1 { out.push(av1?) }
+    if out.is_empty() { .None } else { .Some(out) }
 }
 
 priv fn is_profile(codec: Option<rtc.sdp.Codec>, profile: Option<u8>) -> bool {

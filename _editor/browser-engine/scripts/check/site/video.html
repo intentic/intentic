@@ -22,19 +22,38 @@
             return false;
         }
     };
-    // H.264 and AAC as a plain file, then the same bytes through MediaSource, which is how YouTube and most players feed it.
-    window.h264File = () => attempt(async () => (video.src = "h264.mp4"));
-    window.h264Stream = () =>
+    // AV1 and Opus as a plain file, then the same bytes through MediaSource, which is how YouTube and most players feed it.
+    window.av1File = () => attempt(async () => (video.src = "av1.mp4"));
+    window.av1Stream = () =>
         attempt(async () => {
             const source = new MediaSource();
             video.src = URL.createObjectURL(source);
             await new Promise((done) => (source.onsourceopen = done));
-            const buffer = source.addSourceBuffer('video/mp4; codecs="avc1.4D401E, mp4a.40.2"');
-            buffer.appendBuffer(await (await fetch("h264.mp4")).arrayBuffer());
+            const buffer = source.addSourceBuffer('video/mp4; codecs="av01.0.01M.08, opus"');
+            buffer.appendBuffer(await (await fetch("av1.mp4")).arrayBuffer());
             await new Promise((done) => (buffer.onupdateend = done));
             source.endOfStream();
         });
-    // VP9 needs no licence, so every engine must play it. The engine records its own clip.
+    // Everything a site can ask about what takes a licence, and is told yes. It has to hear no: then it sends something else
+    // where it has that, and says so where it has not.
+    window.licensed = async () => {
+        const kinds = ['video/mp4; codecs="avc1.4D401E"', 'video/mp4; codecs="hvc1.1.6.L93.B0"', 'audio/mp4; codecs="mp4a.40.2"', "audio/aac"];
+        const said = kinds.filter((kind) => video.canPlayType(kind) !== "" || MediaSource.isTypeSupported(kind));
+        const decodes = [
+            [VideoDecoder, { codec: "avc1.4D401E" }],
+            [VideoDecoder, { codec: "hvc1.1.6.L93.B0" }],
+            [AudioDecoder, { codec: "mp4a.40.2", sampleRate: 48000, numberOfChannels: 2 }],
+        ];
+        for (const [decoder, config] of decodes) {
+            const { supported } = await decoder.isConfigSupported(config).catch(() => ({ supported: false }));
+            if (supported) said.push(`${decoder.name} ${config.codec}`);
+        }
+        for (const { mimeType } of RTCRtpReceiver.getCapabilities("video").codecs) {
+            if (/h26[45]/i.test(mimeType)) said.push(`calls in ${mimeType}`);
+        }
+        return said.join(", ");
+    };
+    // VP9, the way YouTube sends most of what it has. The engine records its own clip.
     window.vp9 = () =>
         attempt(async () => {
             const canvas = document.createElement("canvas");

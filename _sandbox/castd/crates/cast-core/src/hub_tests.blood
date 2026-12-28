@@ -307,12 +307,12 @@ test "a picture that opens as a viewer joins is told to it once, and a hidden vi
         let q: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
         defer q.close_drain({ move m => m.drop() })
         let id: u64 = h.join(.plain(), q)
-        h.state.with({ mut s => s.restart_clients() })
+        h.state.with({ mut s => s.restart_clients(0) })
         assert heard(q).len() == 0
         h.watch(id, std.u64.MAX)
         assert heard(q).len() == 1
         h.show(id, false)
-        h.state.with({ mut s => s.restart_clients() })
+        h.state.with({ mut s => s.restart_clients(0) })
         assert heard(q).len() == 1
         std.sys.Poll.close(mut p)?
     }

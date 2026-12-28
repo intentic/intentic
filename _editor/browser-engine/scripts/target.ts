@@ -59,9 +59,9 @@ const cefChromiumOf = (compatibility: string): string => {
 
 const GN_DEFINES = [
     "is_official_build=true",
-    // H.264 and AAC, by Chrome's own decoders. Both are licensed for each copy that goes out.
-    "proprietary_codecs=true",
-    "ffmpeg_branding=Chrome",
+    // VP9, AV1 and Opus, which nobody is paid for. H.264, H.265 and AAC take a licence for each copy that goes out.
+    "proprietary_codecs=false",
+    "ffmpeg_branding=Chromium",
     // The media library as a file of its own, which its licence (LGPL) wants replaceable.
     "is_component_ffmpeg=true",
     "use_sysroot=true",

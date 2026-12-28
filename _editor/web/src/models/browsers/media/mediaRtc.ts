@@ -136,13 +136,13 @@ const timeout = (run: () => void, ms: number): (() => void) => {
 const LABELS: readonly RtcChannelLabel[] = [`media`, `audio`, `input`, `pointer`];
 
 // The codecs a track is asked for in: castd's H.264 in packetization mode 1 (the profiles this browser receives), its AV1
-// in full colour (profile 1), and the retransmission format that goes with them. None when this browser receives no
-// H.264, which castd may go back to at any picture.
+// in full colour (profile 1), and the retransmission format that goes with them. castd leaves the pictures on the socket when
+// one it may send this viewer is missing (codecViewer.ts says which those are).
 const trackCodecs = (codecs: readonly RTCRtpCodec[]): RTCRtpCodec[] => {
     const named = (mimeType: string, parameters: RegExp): RTCRtpCodec[] =>
         codecs.filter((codec) => codec.mimeType.toLowerCase() === mimeType && parameters.test(codec.sdpFmtpLine ?? ``));
-    const h264 = named(`video/h264`, /packetization-mode=1/);
-    return h264.length === 0 ? [] : [...h264, ...named(`video/av1`, /(^|;)\s*profile=1\b/), ...named(`video/rtx`, /^/)];
+    const pictures = [...named(`video/h264`, /packetization-mode=1/), ...named(`video/av1`, /(^|;)\s*profile=1\b/)];
+    return pictures.length === 0 ? [] : [...pictures, ...named(`video/rtx`, /^/)];
 };
 
 const browserCodecs = (): readonly RTCRtpCodec[] | undefined =>

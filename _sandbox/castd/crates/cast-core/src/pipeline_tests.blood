@@ -281,7 +281,7 @@ fn config() -> cast.video.VideoConfig {
         coalesce: 0,
         stripes: 1,
         adaptive_threads: true,
-        av1: false,
+        av1: .Never,
         encoders: [.Nvenc, .Vaapi],
     }
 }

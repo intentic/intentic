@@ -2,10 +2,13 @@
 /// takes a fraction of the bits H.264 needs for less (cast-aom's README). It asks more of everybody, so it is used while
 /// all of this holds, and H.264 otherwise:
 ///
-/// - The program has an AV1 encoder, and it opened at this size.
-/// - Every viewer of the picture says it decodes AV1 in full colour. One encoder serves them all, and a recording's file
-///   holds H.264.
+/// - The program prefers it ([[Offer]]), and it opened at this size.
+/// - Every viewer of the picture says it decodes AV1 in full colour as fast as pictures come ([[Takes]]). One encoder
+///   serves them all.
 /// - The encoder keeps up with a busy screen ([[Choice.took]]). A game at full size may not leave a processor time for it.
+///
+/// A viewer that plays no H.264 is sent AV1 whatever that costs, or it would see nothing. Beside one that plays nothing but
+/// H.264, the one that came first has its way.
 ///
 /// A change of codec opens the encoders again, as a resize does: every viewer hears a new `hello` and starts from a
 /// keyframe. So H.264 comes at once when something needs it, and AV1 returns only once the screen is calm. Times are the
@@ -43,10 +46,42 @@ const REST: u64 = 10_000 * MS
 const REST_MAX: u64 = 600_000 * MS
 const AGAIN: u64 = 60_000 * MS
 
+/// Which codecs a viewer plays, and which it is to be sent where there is a choice.
+@derive(Copy, Eq, Show)
+pub enum Takes {
+    H264
+    /// It decodes AV1 slowly, or at too high a price for its battery; or it holds whatever comes, as a recording does.
+    EitherButH264
+    Either
+    /// A browser that goes out without the licence for H.264.
+    Av1
+}
+
+pub fn Takes.h264(t: Takes) -> bool { t != .Av1 }
+pub fn Takes.av1(t: Takes) -> bool { t != .H264 }
+
+/// What the viewers of a picture take together.
+@derive(Copy, Eq, Show)
+pub enum Call {
+    H264
+    /// Every one of them, as fast as it comes.
+    Av1
+    /// One of them plays nothing else.
+    Av1Alone
+}
+
+/// Whether a program makes AV1.
+@derive(Copy, Eq, Show)
+pub enum Offer {
+    Never
+    /// For a viewer that plays nothing else: where a graphics chip makes H.264, or there is one processor to spare.
+    WhereNeeded
+    Always
+}
+
 @derive(Copy)
 pub struct Choice {
-    /// The program can make AV1.
-    priv offered: bool
+    priv offer: Offer
     /// What the picture is now.
     pub av1: bool
     /// The busy pictures since AV1 opened, and how long they take, smoothed, in nanoseconds.
@@ -56,28 +91,39 @@ pub struct Choice {
     priv opened: u64
     priv until: u64
     priv rest: u64
+    /// AV1 did not open: nobody gets any until then.
+    priv barred: u64
     /// When a large part of the screen last changed.
     priv busy: u64
 }
 
 pub fn Choice.new() -> Choice {
-    Choice { offered: false, av1: false, pictures: 0, takes: 0.0, opened: 0, until: 0, rest: REST, busy: 0 }
+    Choice {
+        offer: .Never, av1: false, pictures: 0, takes: 0.0, opened: 0, until: 0, rest: REST, barred: 0, busy: 0,
+    }
 }
 
-/// Says whether the program can make AV1, before the first picture.
-pub fn Choice.offer(mut c: Choice, can: bool) { c.offered = can }
+/// Says whether the program makes AV1, before the first picture.
+pub fn Choice.offer(mut c: Choice, offer: Offer) { c.offer = offer }
 
-/// Whether the picture should be AV1 now. `taken` when every viewer takes it, `shown` when some viewer has a picture that
-/// changing the codec would start over.
-pub fn Choice.wants(c: Choice, taken: bool, shown: bool, now: u64) -> bool {
-    if !c.offered || !taken || now < c.until { return false }
-    c.av1 || !shown || now.saturating_sub(c.busy) >= CALM
+/// Whether the picture should be AV1 now. `shown` when some viewer has a picture that changing the codec would start over.
+pub fn Choice.wants(c: Choice, call: Call, shown: bool, now: u64) -> bool {
+    if now < c.barred { return false }
+    match call {
+        .H264 => false,
+        .Av1Alone => c.offer != .Never,
+        .Av1 => c.offer == .Always && now >= c.until && (c.av1 || !shown || now.saturating_sub(c.busy) >= CALM),
+    }
 }
 
 /// How long until AV1 may return to a screen that stays as it is. None when it is there, or cannot be.
-pub fn Choice.returns(c: Choice, taken: bool, now: u64) -> Option<u64> {
-    if !c.offered || !taken || c.av1 { return .None }
-    .Some(std.num.max(c.until, c.busy + CALM).saturating_sub(now))
+pub fn Choice.returns(c: Choice, call: Call, now: u64) -> Option<u64> {
+    if c.av1 { return .None }
+    match call {
+        .Av1Alone if c.offer != .Never => .Some(c.barred.saturating_sub(now)),
+        .Av1 if c.offer == .Always => .Some(std.num.max(std.num.max(c.until, c.barred), c.busy + CALM).saturating_sub(now)),
+        _ => .None,
+    }
 }
 
 /// The encoders opened: AV1's when `av1`.
@@ -91,16 +137,16 @@ pub fn Choice.opened(mut c: Choice, av1: bool, now: u64) {
 /// AV1 could not open at this picture's size, for `why` the program logs: H.264 for the longest rest.
 pub fn Choice.failed(mut c: Choice, now: u64) {
     c.av1 = false
-    c.until = now + REST_MAX
+    c.barred = now + REST_MAX
 }
 
 /// A picture that changed a large part of the screen was taken.
 pub fn Choice.busy(mut c: Choice, now: u64) { c.busy = now }
 
 /// A busy AV1 picture took `took` to encode, or a viewer that long to decode, while the screen shows `fps` a second and the
-/// link carries `kbps`. True when that settles it: too slow, and H.264 for a while.
-pub fn Choice.took(mut c: Choice, took: u64, fps: u32, kbps: u32, now: u64) -> bool {
-    if !c.av1 { return false }
+/// link carries `kbps`. True when that settles it: too slow, and H.264 for a while. Never for a viewer that has nothing else.
+pub fn Choice.took(mut c: Choice, call: Call, took: u64, fps: u32, kbps: u32, now: u64) -> bool {
+    if !c.av1 || call == .Av1Alone { return false }
     c.pictures += 1
     let frame: f64 = 1.0e9 / std.num.clamp(fps, 1u32, PACE).to_f64()
     let said: f64 = took.to_f64().min(frame * LATEST)

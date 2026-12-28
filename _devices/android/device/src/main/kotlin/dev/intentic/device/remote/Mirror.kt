@@ -22,6 +22,9 @@ interface LiveScreen {
     /** The largest box anybody shows it in. */
     fun fit(box: Box)
 
+    /** Whether somebody watching plays no H.264, so that everybody is sent VP9, which every browser plays. */
+    fun withoutH264(asked: Boolean)
+
     /** Somebody cannot go on without a keyframe. */
     fun keyframe()
 
@@ -141,7 +144,7 @@ class Mirror(
         }
         HttpAnswer.webSocket(output, accept)
         val socket = ServerWebSocket(input, output)
-        val viewer = Viewer(socket, claims, now, screen::keyframe, screen::slower)
+        val viewer = Viewer(socket, claims, request.query["h264"] != "0", now, screen::keyframe, screen::slower)
         val touch = ViewerInput(hands) { viewer.say(MediaWire.clipboard(it)) }
         join(viewer)
         writers.execute { viewer.write(screen::rate) }
@@ -191,6 +194,7 @@ class Mirror(
         }
         attend()
         watching(count)
+        suit()
         show()
         screen.keyframe()
     }
@@ -205,6 +209,7 @@ class Mirror(
         }
         attend()
         fit()
+        suit()
         show()
         watching(count)
     }
@@ -213,6 +218,9 @@ class Mirror(
 
     /** The picture is as large as the largest view of it. */
     private fun fit() = synchronized(lock) { viewers.mapNotNull { it.box }.maxByOrNull { it.width.toLong() * it.height } }?.let(screen::fit)
+
+    /** The pictures are in a codec everybody watching plays. */
+    private fun suit() = screen.withoutH264(synchronized(lock) { viewers.any { !it.playsH264 } })
 
     /** The screen is only drawn while somebody has it in sight. */
     private fun show() = synchronized(lock) {

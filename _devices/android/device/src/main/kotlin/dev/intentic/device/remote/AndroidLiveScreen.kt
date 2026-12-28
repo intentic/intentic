@@ -43,7 +43,7 @@ class AndroidLiveScreen(
     private val note: (String) -> Unit,
 ) : LiveScreen {
     /** What is drawn now, and how: anything about it changing takes a new encoder. */
-    private data class Plan(val live: Boolean, val width: Int, val height: Int, val phoneWidth: Int)
+    private data class Plan(val live: Boolean, val codec: ScreenCodec, val width: Int, val height: Int, val phoneWidth: Int)
 
     private inner class Drawing(val plan: Plan, val encoder: ScreenEncoder) {
         var stills: AutoCloseable? = null
@@ -63,6 +63,7 @@ class AndroidLiveScreen(
     private var audience: Audience? = null
     private var drawing: Drawing? = null
     private var box = PictureSize.UNASKED
+    private var codec = ScreenCodec.H264
     private var longest = 0
     private var standby: Standby? = null
 
@@ -110,6 +111,18 @@ class AndroidLiveScreen(
         }, LATER, SystemClock.uptimeMillis() + REST_MS)
     }
 
+    override fun withoutH264(asked: Boolean) {
+        worker.post {
+            val wanted = if (asked) ScreenCodec.VP9 else ScreenCodec.H264
+            if (wanted != codec) {
+                codec = wanted
+                // What the other encoder refused says nothing of this one.
+                longest = 0
+                refresh()
+            }
+        }
+    }
+
     override fun keyframe() {
         worker.post {
             val now = drawing ?: return@post
@@ -145,7 +158,7 @@ class AndroidLiveScreen(
         while (longest < PictureSize.LONGEST.size) {
             val phone = ScreenMetrics.size(context).let { Extent(it.width, it.height) }
             val size = PictureSize.of(phone, box, PictureSize.LONGEST[longest])
-            val plan = Plan(live, size.width, size.height, phone.width)
+            val plan = Plan(live, codec, size.width, size.height, phone.width)
             if (plan == drawing?.plan) {
                 return
             }
@@ -154,7 +167,7 @@ class AndroidLiveScreen(
                 draw(plan, size)
                 return
             } catch (refused: IOException) {
-                note("The phone's encoder refused a picture of ${size.width} by ${size.height}")
+                note("The phone's $codec encoder refused a picture of ${size.width} by ${size.height}")
                 longest += 1
             }
         }
@@ -164,7 +177,7 @@ class AndroidLiveScreen(
         pace.sized(size)
         rate = pace.rate
         lateinit var mine: Drawing
-        val encoder = ScreenEncoder(plan.width, plan.height, rate, worker, object : ScreenEncoder.Listener {
+        val encoder = ScreenEncoder(plan.codec, plan.width, plan.height, rate, worker, object : ScreenEncoder.Listener {
             override fun began(codec: String) {
                 mine.codec = codec
                 val perPoint = context.resources.displayMetrics.density * plan.width / plan.phoneWidth

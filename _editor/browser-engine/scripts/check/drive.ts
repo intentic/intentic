@@ -189,8 +189,15 @@ const videoChecks = async (): Promise<void> => {
     await ask(`open ${site}/video.html web`);
     const video = await pageAt("/video.html");
     await check("VP9 video plays", async () => (await video.run("vp9()")) === true);
-    await check("H.264 plays from a file", async () => (await video.run("h264File()")) === true);
-    await check("H.264 plays as a stream", async () => (await video.run("h264Stream()")) === true);
+    await check("AV1 and Opus play from a file", async () => (await video.run("av1File()")) === true);
+    await check("AV1 and Opus play as a stream", async () => (await video.run("av1Stream()")) === true);
+    await check("sites hear that H.264, H.265 and AAC do not play", async () => {
+        const said = String(await video.run("licensed()"));
+        if (said !== "") {
+            throw new Error(`it says it plays ${said}`);
+        }
+        return true;
+    });
 };
 
 // Only in the default profile, where CEF keeps extensions.

@@ -227,7 +227,8 @@ const createWorkspaceBytesRoutes = (services: WorkspaceBytesRoutesDeps) => ({
 
     // GET /workspace/media: range-streamed reads for a `<video>`, unlike /workspace/raw's whole-file answer; no byte
     // cap since nothing is buffered. `playable` streams a rendition instead, made once per version of the file
-    // (workspace-playable.ts): a recording or video the browser couldn't decode as an MP4 every engine plays (ffmpeg), a
+    // (workspace-playable.ts): a recording or video the browser couldn't decode as an MP4 nearly every engine plays, or
+    // with `playable=free` as a WebM for one that carries no licensed codec (ffmpeg), a
     // HEIC or TIFF picture only Safari draws as a WebP every engine draws (ImageMagick, or sharp for a TIFF without it);
     // 415 where there is no such rendition to make, 503 with Retry-After while it is still being made.
     // Auth is a query-string ticket (minted via workspace.mediaTicket, bound to one path) since a media element can't
@@ -246,8 +247,9 @@ const createWorkspaceBytesRoutes = (services: WorkspaceBytesRoutesDeps) => ({
         if (services.auth !== undefined && !services.mediaTickets.valid(c.req.query("ticket") ?? "", target)) {
             return c.json({ error: "unauthorized" }, 401);
         }
-        const wantsPlayable = c.req.query("playable") !== undefined;
-        const source = await mediaSourceFor(services.workspace.root, target, wantsPlayable, (file) => services.files.size(file));
+        const asked = c.req.query("playable");
+        const playable = asked === undefined ? undefined : asked === "free" ? "free" : "licensed";
+        const source = await mediaSourceFor(services.workspace.root, target, playable, (file) => services.files.size(file));
         if ("error" in source) {
             return c.json({ error: source.error }, source.status, source.headers);
         }

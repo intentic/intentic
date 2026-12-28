@@ -10,11 +10,26 @@ import android.view.Surface
 import java.io.IOException
 import java.nio.ByteBuffer
 
+/** What the screen is encoded in. [H264] is the phone's chip at work, which costs its battery least. */
+internal enum class ScreenCodec(val mime: String) {
+    H264(MediaFormat.MIMETYPE_VIDEO_AVC),
+
+    /** For a browser that carries no licensed codec. Few chips encode it, so mostly the processor does. */
+    VP9(MediaFormat.MIMETYPE_VIDEO_VP9),
+}
+
 /**
- * The phone's own H.264 encoder: what is drawn on [surface] comes out as Annex B pictures, each keyframe with the
- * parameter sets a decoder starts from. Everything it tells comes on [handler]'s thread.
+ * The phone's own encoder of [kind]: what is drawn on [surface] comes out as pictures, H.264 in Annex B form with each
+ * keyframe carrying the parameter sets a decoder starts from. Everything it tells comes on [handler]'s thread.
  */
-internal class ScreenEncoder(val width: Int, val height: Int, bitsPerSecond: Int, handler: Handler, private val listener: Listener) {
+internal class ScreenEncoder(
+    private val kind: ScreenCodec,
+    val width: Int,
+    val height: Int,
+    bitsPerSecond: Int,
+    handler: Handler,
+    private val listener: Listener,
+) {
     interface Listener {
         /** The stream's codec string, before its first picture. */
         fun began(codec: String)
@@ -24,7 +39,11 @@ internal class ScreenEncoder(val width: Int, val height: Int, bitsPerSecond: Int
         fun broke(why: Exception)
     }
 
-    private val codec: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+    private val codec: MediaCodec = try {
+        MediaCodec.createEncoderByType(kind.mime)
+    } catch (error: IllegalArgumentException) {
+        throw IOException("this phone encodes no $kind", error)
+    }
     private var parameterSets = ByteArray(0)
     private var closed = false
 
@@ -69,7 +88,7 @@ internal class ScreenEncoder(val width: Int, val height: Int, bitsPerSecond: Int
     }
 
     private fun format(bitsPerSecond: Int): MediaFormat =
-        MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+        MediaFormat.createVideoFormat(kind.mime, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitsPerSecond)
             setInteger(MediaFormat.KEY_FRAME_RATE, 60)
@@ -90,6 +109,10 @@ internal class ScreenEncoder(val width: Int, val height: Int, bitsPerSecond: Int
         override fun onInputBufferAvailable(codec: MediaCodec, index: Int) = Unit
 
         override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+            // A VP9 keyframe says all a decoder needs.
+            if (kind == ScreenCodec.VP9) {
+                return if (closed) Unit else listener.began(VP9)
+            }
             val sets = listOfNotNull(format.getByteBuffer("csd-0"), format.getByteBuffer("csd-1")).map(::bytesOf)
             if (closed || sets.isEmpty()) {
                 return
@@ -110,7 +133,8 @@ internal class ScreenEncoder(val width: Int, val height: Int, bitsPerSecond: Int
                 }
                 if (picture != null) {
                     val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-                    listener.encoded(Picture(if (key && !AnnexB.startsWithParameters(picture)) parameterSets + picture else picture, key))
+                    val bare = kind == ScreenCodec.H264 && key && !AnnexB.startsWithParameters(picture)
+                    listener.encoded(Picture(if (bare) parameterSets + picture else picture, key))
                 }
             }
             codec.releaseOutputBuffer(index, false)
@@ -128,6 +152,9 @@ internal class ScreenEncoder(val width: Int, val height: Int, bitsPerSecond: Int
     private companion object {
         const val KEYFRAME_EVERY_S = 10
         const val SETTLE_US = 100_000L
+
+        /** Profile 0, 8 bits, at the level of the largest picture sent. */
+        const val VP9 = "vp09.00.51.08"
     }
 }
 
