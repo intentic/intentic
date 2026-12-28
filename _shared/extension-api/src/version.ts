@@ -431,4 +431,7 @@
 // `InboxFinding`, and `ownTile` on an `InboxSource`, whose view then keeps its tile on the rail instead of becoming one of
 // the Inbox's places. Additive: an older host draws the facet with no glyph and moves the view, so an extension that uses
 // either raises its `engines.intentic` floor to here or asks `api.apiVersion` first. The recorded surface is unchanged.
-export const extensionApiVersion = "2.103.0";
+// 2.104.0 (2026-12-28) lets an extension be one of the sandbox's apps: `app` as a view's `surface`, listed with its programs
+// and opened alone, its window the view's whole. An older host refuses a manifest that names it, so an extension that uses it
+// raises its `engines.intentic` floor to here. The recorded surface grows the manifest schema.
+export const extensionApiVersion = "2.104.0";

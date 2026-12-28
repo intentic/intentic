@@ -54,6 +54,8 @@ const mount = async (now: LocalBrowserState = state, whose = roster) => {
         onAgents: quiet,
         onAgentsAsk: quiet,
         watchAgents: async () => undefined,
+        playing: async () => [],
+        onPlaying: quiet,
         systemPanel,
     });
     const place = document.createElement(`div`);
