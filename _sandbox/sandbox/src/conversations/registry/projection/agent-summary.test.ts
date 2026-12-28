@@ -33,13 +33,13 @@ test("shows the live turn's context fill, else what the last settled turn of the
     ]);
 });
 
-// A home starts fresh by itself. One on a runner may ask as any other does: its runner starts the session.
-test("says starting fresh pays by how large the context is, on a runner too, and never of a home", () => {
+// A home starts fresh by itself, and a fresh session on a runner would start without the record kept here.
+test("says starting fresh pays by how large the context is, never of a home nor of a conversation on a runner", () => {
     const filled = (tokens: number, over: Partial<PersistedAgent> = {}) =>
         liveReadings(conversationEntry({ sessionId: "s-1", context: { tokens, window: 1_000_000, session: "s-1" }, ...over }), undefined).freshPays;
     expect([80_000, 120_000, 210_000].map((tokens) => filled(tokens))).toEqual([undefined, "cold", "now"]);
     expect(filled(210_000, { identity: { home: true } })).toBeUndefined();
-    expect(filled(210_000, { placement: { kind: "worktree", branch: "agent/c1", repos: [], runner: "runner-1" } })).toBe("now");
+    expect(filled(210_000, { placement: { kind: "worktree", branch: "agent/c1", repos: [], runner: "runner-1" } })).toBeUndefined();
 });
 
 // 2026-12-24: half of what flew a card into Attention asked nobody anything.
