@@ -17,7 +17,7 @@ if [ ! -f "$cache/src/CMakeLists.txt" ]; then
   tmp="$(mktemp -d "$cache/.stage.XXXXXX")"
   trap 'rm -rf "$tmp"' EXIT
   echo "==> aws-lc $VERSION" >&2
-  curl -fsSL --retry 3 -o "$tmp/src.tar.gz" "https://github.com/aws/aws-lc/archive/refs/tags/v$VERSION.tar.gz"
+  curl -fsSL --retry 5 --retry-all-errors -o "$tmp/src.tar.gz" "https://github.com/aws/aws-lc/archive/refs/tags/v$VERSION.tar.gz"
   echo "$SHA256  $tmp/src.tar.gz" | sha256sum -c --quiet -
   mkdir "$tmp/src"
   # The test vectors are most of the archive and build nothing here.

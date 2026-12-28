@@ -17,7 +17,7 @@ if [ ! -f "$cache/src/lib/ngtcp2_conn.c" ]; then
   tmp="$(mktemp -d "$cache/.stage.XXXXXX")"
   trap 'rm -rf "$tmp"' EXIT
   echo "==> ngtcp2 $NGTCP2_VERSION" >&2
-  curl -fsSL --retry 3 -o "$tmp/src.tar.xz" \
+  curl -fsSL --retry 5 --retry-all-errors -o "$tmp/src.tar.xz" \
     "https://github.com/ngtcp2/ngtcp2/releases/download/v$NGTCP2_VERSION/ngtcp2-$NGTCP2_VERSION.tar.xz"
   echo "$NGTCP2_SHA256  $tmp/src.tar.xz" | sha256sum -c --quiet -
   mkdir "$tmp/src"

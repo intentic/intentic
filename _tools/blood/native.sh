@@ -14,7 +14,7 @@ native_source() {
   mkdir -p "$root"
   tmp="$(mktemp -d "$root/.stage.XXXXXX")"
   echo "==> $url" >&2
-  curl -fsSL --retry 3 -o "$tmp/archive" "$url"
+  curl -fsSL --retry 5 --retry-all-errors -o "$tmp/archive" "$url"
   case "$sha" in
     tar:*) gzip -dc "$tmp/archive" > "$tmp/tar" && mv "$tmp/tar" "$tmp/archive" ;;
   esac

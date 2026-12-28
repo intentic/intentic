@@ -19,7 +19,7 @@ if [ ! -s "$dir/std-store/sysroot.k2" ]; then
   tmp="$(mktemp -d "$root/toolchains/.stage.XXXXXX")"
   trap 'chmod -R u+w "$tmp" 2>/dev/null || true; rm -rf "$tmp"' EXIT
   say "==> blood $BLOOD_VERSION ($host)"
-  curl -fsSL --retry 3 -o "$tmp/blood.tar.gz" \
+  curl -fsSL --retry 5 --retry-all-errors -o "$tmp/blood.tar.gz" \
     "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-$host.tar.gz"
   # The pin, not the release's own checksum file: whoever can replace the archive can replace that file too.
   echo "$sha  $tmp/blood.tar.gz" | sha256sum -c --quiet - >&2
