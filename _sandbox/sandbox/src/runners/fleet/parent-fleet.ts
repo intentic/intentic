@@ -58,29 +58,58 @@ export interface ParentFleetWriteAsk {
 /** One fleet read asked of the parent, or a write with `write`: `rest` is the path after `/fleet` with its query. */
 export type ParentFleetCall = (rest: string, conversationId: string, signal?: AbortSignal, write?: ParentFleetWriteAsk) => Promise<ParentDoorAnswer>;
 
-/** One ask of a door of the parent's, for `conversationId`: `door` is the header only that door answers with. */
-export const askParentDoor = async (
-    identity: RunnerIdentity,
-    conversationId: string,
-    ask: { readonly url: string; readonly door: string; readonly timeoutMs: number; readonly signal?: AbortSignal | undefined; readonly body?: string; readonly headers?: Record<string, string> },
-): Promise<ParentDoorAnswer> => {
-    const timeout = AbortSignal.timeout(ask.timeoutMs);
+/** What a door of the parent's says as it starts to answer: its response, the body still to read, or why there is none. */
+export type OpenedDoor = { readonly kind: "opened"; readonly response: Response } | Exclude<ParentDoorAnswer, { readonly kind: "answered" }>;
+
+export interface ParentDoorAsk {
+    readonly url: string;
+    // The header only that door answers with.
+    readonly door: string;
+    readonly signal?: AbortSignal | undefined;
+    readonly body?: string;
+    readonly headers?: Record<string, string>;
+}
+
+/** One ask of a door of the parent's, for `conversationId`, its answer handed on unread: an answer too large to hold. */
+export const openParentDoor = async (identity: RunnerIdentity, conversationId: string, ask: ParentDoorAsk): Promise<OpenedDoor> => {
     try {
         const response = await fetch(ask.url, {
             headers: { authorization: `Bearer ${identity.token}`, [RUNNER_FLEET_CONVERSATION_HEADER]: conversationId, ...ask.headers },
-            signal: ask.signal === undefined ? timeout : AbortSignal.any([ask.signal, timeout]),
+            ...(ask.signal === undefined ? {} : { signal: ask.signal }),
             ...(ask.body === undefined ? {} : { method: "POST", body: ask.body }),
         });
         if (response.headers.get(ask.door) === null) {
+            await response.body?.cancel();
             // A proxy's 502 or a daemon that cannot read its enrollments is a parent not answering, not one without the door.
             return response.status >= 500 ? { kind: "unreachable", message: `it answered ${response.status}` } : { kind: "no-door", status: response.status };
         }
+        if (response.status !== 404) {
+            return { kind: "opened", response };
+        }
         const body = await response.text();
-        return response.status === 404 && parseJsonWith(body, RunnerFleetNotPlacedSchema) !== undefined
-            ? { kind: "not-placed" }
-            : { kind: "answered", status: response.status, body };
+        return parseJsonWith(body, RunnerFleetNotPlacedSchema) === undefined
+            ? { kind: "opened", response: new Response(body, { status: response.status, headers: response.headers }) }
+            : { kind: "not-placed" };
     } catch (error) {
-        return { kind: "unreachable", message: timeout.aborted ? `no answer in ${Math.round(ask.timeoutMs / 1000)}s` : errorMessage(error) };
+        return { kind: "unreachable", message: errorMessage(error) };
+    }
+};
+
+/** One ask of a door of the parent's, for `conversationId`, read whole within `timeoutMs`. */
+export const askParentDoor = async (identity: RunnerIdentity, conversationId: string, ask: ParentDoorAsk & { readonly timeoutMs: number }): Promise<ParentDoorAnswer> => {
+    const timeout = AbortSignal.timeout(ask.timeoutMs);
+    const unanswered = (message: string): ParentDoorAnswer => ({
+        kind: "unreachable",
+        message: timeout.aborted ? `no answer in ${Math.round(ask.timeoutMs / 1000)}s` : message,
+    });
+    const opened = await openParentDoor(identity, conversationId, { ...ask, signal: ask.signal === undefined ? timeout : AbortSignal.any([ask.signal, timeout]) });
+    if (opened.kind !== "opened") {
+        return opened.kind === "unreachable" ? unanswered(opened.message) : opened;
+    }
+    try {
+        return { kind: "answered", status: opened.response.status, body: await opened.response.text() };
+    } catch (error) {
+        return unanswered(errorMessage(error));
     }
 };
 

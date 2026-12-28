@@ -7,6 +7,7 @@ import { startRunnerLink } from "./runner-link.js";
 import type { RunnerCardStops } from "./live/runner-live-wiring.js";
 import { parentUplink } from "./uplink/parent-uplink.js";
 import { parentWake } from "./ownership/wake.js";
+import { parentFilesCall } from "./files/parent-files.js";
 import { parentFleetCall } from "./fleet/parent-fleet.js";
 import { parentSubagentCall } from "./fleet/parent-subagents.js";
 import { parentSignIns } from "./sign-ins/parent-sign-ins.js";
@@ -71,6 +72,8 @@ export const startRunnerMode = async (services: Services, env: RunnerModeEnv | u
         fleet: parentFleetCall(identity),
         // And the subagents its turns supervise are the parent's: spawned, placed, supervised and landed there.
         subagents: parentSubagentCall(identity),
+        // And the files git does not carry here are the parent's to hand over, by path, to a turn that asks (`bring`).
+        files: parentFilesCall(identity),
     };
     // What waited for the parent, from before a restart too, goes to it each time the link is up.
     startRunnerLink(services, identity, working, { ...opt("stops", stops), connected: waking.queue.kick });

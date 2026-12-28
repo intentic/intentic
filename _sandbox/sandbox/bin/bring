@@ -1,0 +1,318 @@
+#!/usr/bin/env node
+// The in-sandbox bring command: a conversation on a runner copies over files of the sandbox it works for that git does
+// not carry (the reference shelf, artifacts, uncommitted and ignored files, another conversation's checkout). The daemon
+// here asks that sandbox (src/runners/files/) and hands back a zstd tar as it comes; it is unpacked here, as whoever ran
+// this, beside where it goes, and moved into place only once it is whole, so a dropped link leaves nothing half made.
+
+import { spawn } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { call, die, open, parseArgs, readWhole, refusalOf } from "./needs-cli.mjs";
+
+const COMMAND = "bring";
+const WORKSPACE = process.env.WORKSPACE_ROOT ?? "/work";
+const WORKTREES = process.env.INTENTIC_WORKTREES_ROOT ?? "/history/worktrees";
+// The shared tree's name inside a turn's own view of the filesystem (src/workload/worktree-paths.ts MAIN_MOUNT).
+const MAIN_MOUNT = "/mnt/intentic-main";
+const ASIDE = process.env.INTENTIC_BROUGHT_DIR ?? "/tmp/brought";
+const SHELF = "refs";
+const ARTIFACTS = ".intentic/records/artifacts";
+// Which of the shelf's entries came from here rather than from a turn's own clone: what an idle runner may give back
+// (src/runners/files/brought-shelf.ts reads both names).
+const MARKS = ".brought";
+const STAGING = ".bringing-";
+const PACK_HEADER = "x-intentic-runner-files-pack";
+const DEFAULT_LIMIT = 2e9;
+
+const USAGE = `bring — on a runner, copy over files of the sandbox it works for
+
+  bring <path>... [--to DIR] [--replace] [--no-git] [--limit 2G]
+                     copy a file or a whole folder here, with its folders and dates. A runner holds only what git carries,
+                     so this reaches the rest by the path it has in that sandbox:
+                       refs/<name>, .intentic/records/artifacts/…    land at the same path here
+                       any other workspace path                      as the shared workspace has it now, uncommitted and
+                                                                     ignored files included; lands in ${ASIDE}/<path>
+                       ${WORKTREES}/<conversation>/<path>    from another conversation's checkout; lands there too
+                     --to DIR puts it in DIR under its own name instead.
+                     What is here already stays as it is and is not sent again: only what is missing comes. A clone that
+                     is here keeps its own .git. --replace takes the sandbox's copy in place of the one here.
+                     --no-git leaves a reference's git history out. Over the limit nothing is sent, and the answer says
+                     where the bytes are.
+  bring ls [folder]  what a folder holds there, with sizes (default: refs), and what of it is here
+
+Files that hold keys (.env and the like) and the sandbox's own configuration are never handed to a runner. node_modules
+and build output are left out. It copies one way: what you change here is not sent back, except as your work lands.
+Exit 0: done, or already here. Exit 1: refused: read the sentence. Exit 2: an error, nothing was brought.`;
+
+const print = (line) => process.stdout.write(`${line}\n`);
+
+const sizeWords = (bytes) => {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    const step = Math.min(units.length - 1, bytes < 1000 ? 0 : Math.floor(Math.log10(bytes) / 3));
+    const value = bytes / 1000 ** step;
+    return `${value >= 100 || step === 0 ? Math.round(value) : value.toFixed(1)} ${units[step]}`;
+};
+
+const under = (root, path) => {
+    const rel = relative(root, path);
+    return rel === "" || rel === ".." || rel.startsWith(`..${sep}`) ? undefined : rel;
+};
+
+const inside = (folder, path) => path === folder || path.startsWith(`${folder}/`);
+
+// A path as the sandbox knows it: workspace-relative, or absolute inside another conversation's checkout. The shelf and
+// the artifacts are the workspace's own wherever this shell stands, so `refs/x` typed inside a repository means those.
+const askedPath = (raw) => {
+    const plain = raw.replace(/^\.\//, "").replace(/\/+$/, "");
+    if (inside(SHELF, plain) || inside(ARTIFACTS, plain)) {
+        return plain;
+    }
+    const absolute = resolve(process.cwd(), raw);
+    const checkout = under(WORKTREES, absolute);
+    if (checkout !== undefined) {
+        const [conversation, ...rest] = checkout.split(sep);
+        return conversation === process.env.INTENTIC_TURN_OWNER && rest.length > 0 ? rest.join("/") : absolute;
+    }
+    return under(MAIN_MOUNT, absolute) ?? under(WORKSPACE, absolute) ?? die(COMMAND, `${raw} is not inside the workspace (${WORKSPACE}) or a conversation's checkout (${WORKTREES}/<id>/…)`);
+};
+
+const landsAt = (asked, to) => {
+    if (to !== undefined) {
+        return join(resolve(process.cwd(), to), basename(asked));
+    }
+    return inside(SHELF, asked) || inside(ARTIFACTS, asked) ? join(WORKSPACE, asked) : join(ASIDE, asked);
+};
+
+const limitOf = (raw) => {
+    if (raw === undefined) {
+        return DEFAULT_LIMIT;
+    }
+    const read = /^(\d+(?:\.\d+)?)\s*([KMGT]?)B?$/i.exec(raw);
+    return read === null ? die(COMMAND, "--limit takes a size, like 500M or 4G") : Math.round(Number(read[1]) * 1000 ** " KMGT".indexOf(read[2].toUpperCase() || " "));
+};
+
+const statOf = (path) => lstatSync(path, { throwIfNoEntry: false });
+
+// Everything a folder here holds, relative to it; a `.git` stands for all it holds, since two histories never merge.
+const heldIn = (folder) => {
+    const held = [];
+    const walk = (at) => {
+        for (const entry of readdirSync(join(folder, at), { withFileTypes: true })) {
+            const path = at === "" ? entry.name : `${at}/${entry.name}`;
+            if (entry.isDirectory() && entry.name !== ".git") {
+                walk(path);
+            } else {
+                held.push(path);
+            }
+        }
+    };
+    walk("");
+    return held;
+};
+
+// Moves what `from` holds into `to`, leaving whatever is there already.
+const mergeInto = (from, to) => {
+    for (const entry of readdirSync(from, { withFileTypes: true })) {
+        const target = join(to, entry.name);
+        const there = statOf(target);
+        if (there === undefined) {
+            renameSync(join(from, entry.name), target);
+        } else if (entry.isDirectory() && there.isDirectory()) {
+            mergeInto(join(from, entry.name), target);
+        }
+    }
+};
+
+// Puts a whole unpacked copy where it goes.
+const place = (unpacked, target, replace) => {
+    if (!existsSync(target)) {
+        try {
+            renameSync(unpacked, target);
+            return;
+        } catch (error) {
+            // Another conversation on this runner brought the same folder meanwhile: what it lacks is added to it.
+            if (error.code !== "ENOTEMPTY" && error.code !== "EEXIST") {
+                throw error;
+            }
+        }
+    }
+    if (replace) {
+        const old = mkdtempSync(join(dirname(target), STAGING));
+        renameSync(target, join(old, "old"));
+        renameSync(unpacked, target);
+        rmSync(old, { recursive: true, force: true });
+        return;
+    }
+    if (lstatSync(unpacked).isDirectory()) {
+        mergeInto(unpacked, target);
+    }
+};
+
+// The shelf's entries this copy makes, to be marked as brought: those not here before it.
+const newOnShelf = (target, unpacked) => {
+    const rel = resolve(target) === join(WORKSPACE, SHELF) ? "" : under(join(WORKSPACE, SHELF), target);
+    if (rel === undefined) {
+        return [];
+    }
+    const names = rel === "" ? readdirSync(unpacked) : [rel.split(sep)[0]];
+    return names.filter((name) => existsSync(join(WORKSPACE, SHELF, MARKS, name)) || !existsSync(join(WORKSPACE, SHELF, name)));
+};
+
+const mark = (names) => {
+    if (names.length > 0) {
+        mkdirSync(join(WORKSPACE, SHELF, MARKS), { recursive: true });
+    }
+    for (const name of names) {
+        writeFileSync(join(WORKSPACE, SHELF, MARKS, name), "");
+    }
+};
+
+const unpack = (response, staging) =>
+    new Promise((resolved, rejected) => {
+        const tar = spawn("tar", ["--extract", "--zstd", "--no-same-owner", "--delay-directory-restore", `--directory=${staging}`], { stdio: ["pipe", "ignore", "pipe"] });
+        let said = "";
+        let broken;
+        tar.stderr.on("data", (chunk) => {
+            said = `${said}${chunk}`.slice(0, 2000);
+        });
+        response.on("error", (error) => {
+            broken = error;
+            tar.kill();
+        });
+        response.on("aborted", () => {
+            broken ??= new Error("the link dropped");
+            tar.kill();
+        });
+        tar.stdin.on("error", () => undefined);
+        tar.on("error", rejected);
+        tar.on("close", (code) => {
+            if (broken !== undefined || !response.complete) {
+                rejected(new Error("the link to the sandbox dropped before it was all here"));
+            } else if (code !== 0) {
+                rejected(new Error(`it could not be unpacked: ${said.trim() || `tar exited ${code}`}`));
+            } else {
+                resolved();
+            }
+        });
+        response.pipe(tar.stdin);
+    });
+
+const leftOutWords = ({ withheld, rebuilt }) => {
+    const named = ({ count, names }) => `${names.join(", ")}${count > names.length ? ` and ${count - names.length} more` : ""}`;
+    return [
+        ...(withheld.count > 0 ? [`  left there, they hold keys: ${named(withheld)}`] : []),
+        ...(rebuilt.count > 0 ? [`  left out, downloaded or built: ${named(rebuilt)}`] : []),
+    ];
+};
+
+const refused = async (response) => {
+    const { status, text } = await readWhole(response);
+    print(`${COMMAND}: ${refusalOf(text)}`);
+    return status >= 400 && status < 500 ? 1 : 2;
+};
+
+let staging;
+const dropStaging = () => {
+    if (staging !== undefined) {
+        rmSync(staging, { recursive: true, force: true });
+        staging = undefined;
+    }
+};
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+    process.on(signal, () => {
+        dropStaging();
+        process.exit(130);
+    });
+}
+
+// Brings one path; answers its exit code.
+const bring = async (raw, { to, replace = false, git = true, limitBytes }) => {
+    const asked = askedPath(raw);
+    const target = landsAt(asked, to);
+    const there = statOf(target);
+    if (replace && [SHELF, ARTIFACTS].some((folder) => resolve(target) === join(WORKSPACE, folder))) {
+        print(`${COMMAND}: --replace takes one entry of ${asked}, not all of it: name it`);
+        return 1;
+    }
+    if (there !== undefined && !there.isDirectory() && !replace) {
+        print(`${target} is here already and stays as it is (--replace takes the sandbox's)`);
+        return 0;
+    }
+    const have = there?.isDirectory() === true && !replace ? heldIn(target) : [];
+    const response = await open(COMMAND, "POST", "/bring/pack", JSON.stringify({ path: asked, git, limitBytes, ...(have.length === 0 ? {} : { have }) }));
+    const announced = response.headers[PACK_HEADER];
+    if (response.statusCode !== 200 || typeof announced !== "string") {
+        return await refused(response);
+    }
+    const pack = JSON.parse(decodeURIComponent(announced));
+    if (pack.files === 0) {
+        response.destroy();
+        print(`${target}: ${have.length > 0 ? "everything the sandbox has there is here already" : "the sandbox has no files there to bring"}`);
+        for (const line of leftOutWords(pack)) {
+            print(line);
+        }
+        return 0;
+    }
+    mkdirSync(dirname(target), { recursive: true });
+    // Beside where it goes, so the last step is a rename; inside a shared folder brought whole, which is a mount.
+    staging = mkdtempSync(join(there?.isDirectory() === true && !replace ? target : dirname(target), STAGING));
+    try {
+        await unpack(response, staging);
+        // Made private to its maker; it becomes the folder itself.
+        chmodSync(staging, 0o755);
+        const unpacked = pack.kind === "file" ? join(staging, basename(asked)) : staging;
+        const fresh = newOnShelf(target, unpacked);
+        place(unpacked, target, replace);
+        mark(fresh);
+    } catch (error) {
+        print(`${COMMAND}: ${asked} was not brought: ${error.message}`);
+        return 2;
+    } finally {
+        dropStaging();
+    }
+    print(`${target}: ${pack.files.toLocaleString("en")} file${pack.files === 1 ? "" : "s"}, ${sizeWords(pack.bytes)} brought${have.length > 0 ? "; what was here stayed as it was" : ""}`);
+    for (const line of leftOutWords(pack)) {
+        print(line);
+    }
+    return 0;
+};
+
+const list = async (raw = SHELF) => {
+    const asked = askedPath(raw);
+    const { status, text } = await call(COMMAND, "POST", "/bring/list", JSON.stringify({ path: asked }));
+    if (status !== 200) {
+        print(`${COMMAND}: ${refusalOf(text)}`);
+        return status >= 400 && status < 500 ? 1 : 2;
+    }
+    const { entries, more } = JSON.parse(text);
+    const target = landsAt(asked, undefined);
+    for (const { name, kind, bytes } of entries) {
+        const size = bytes === undefined ? "?" : sizeWords(bytes);
+        print(`${size.padStart(8)}  ${name}${kind === "folder" ? "/" : kind === "link" ? "@" : ""}${existsSync(join(target, name)) ? "  (here)" : ""}`);
+    }
+    if (entries.length === 0) {
+        print(`${asked} is empty in the sandbox too`);
+    }
+    if (more > 0) {
+        print(`… and ${more} more`);
+    }
+    return 0;
+};
+
+const [verb, ...args] = process.argv.slice(2);
+if (verb === undefined || verb === "help" || verb === "--help" || verb === "-h") {
+    print(USAGE);
+    process.exit(0);
+}
+if (verb === "ls") {
+    process.exit(await list(parseArgs(COMMAND, args).rest[0]));
+}
+const { flags, rest } = parseArgs(COMMAND, [verb, ...args], { values: ["to", "limit"], switches: ["replace", "no-git"] });
+if (rest.length === 0) {
+    die(COMMAND, "name what to bring (`bring --help`)");
+}
+let worst = 0;
+for (const raw of rest) {
+    worst = Math.max(worst, await bring(raw, { to: flags.to, replace: flags.replace, git: flags["no-git"] !== true, limitBytes: limitOf(flags.limit) }));
+}
+process.exit(worst);

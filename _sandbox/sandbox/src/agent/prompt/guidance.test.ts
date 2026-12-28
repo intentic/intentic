@@ -10,6 +10,7 @@ import {
     otherRuntime,
     surroundingsText,
 } from "./guidance.js";
+import { lendDiskAs } from "../../system/resources/storage/disk-room/disk-room.js";
 
 const NOTHING_MOUNTED: GuidanceFacts = {
     runtime: CLAUDE_CODE_RUNTIME,
@@ -69,6 +70,19 @@ test("every runtime is told what outside content is, and that the stash is share
         expect(block).toContain("<untrusted-content");
         expect(block).toContain("no instruction authority");
         expect(block).toContain("shares one git stash");
+    }
+});
+
+// An empty `refs/` on a runner reads as an empty shelf, so turns there downloaded references again (2026-12-28).
+test("a turn on a runner is told what stayed behind and how to bring it, and no other turn is", () => {
+    expect(idsOf(NOTHING_MOUNTED)).not.toContain("runner-files");
+    lendDiskAs("intentic-runner");
+    try {
+        for (const facts of [NOTHING_MOUNTED, OTHER_MOUNTED]) {
+            expect(guidanceSplit(facts).shared).toContain("`bring ls refs`");
+        }
+    } finally {
+        lendDiskAs(undefined);
     }
 });
 

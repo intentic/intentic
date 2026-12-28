@@ -15,6 +15,7 @@ import type { MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
 import type { Said, Unsaid } from "../seams/turn-starter.js";
 import type { RunnerIdentity } from "./runner-identity.js";
 import type { ParentSubagentCall } from "./fleet/parent-subagents.js";
+import type { ParentFilesCall } from "./files/parent-files.js";
 import type { ParentFleetCall } from "./fleet/parent-fleet.js";
 import type { ParentSignIns } from "./sign-ins/parent-sign-ins.js";
 
@@ -39,6 +40,8 @@ export interface ParentCredentials {
     readonly fleet?: ParentFleetCall;
     // Has the parent run a subagents tool one of its conversations' turns called here (runners/fleet/parent-subagents.ts).
     readonly subagents?: ParentSubagentCall;
+    // Asks the parent for files of its own, for one of its conversations' turns running here (runners/files/bring.routes.ts).
+    readonly files?: ParentFilesCall;
 }
 
 /** The parent answered, and not with a yes: apart from one that never answered, which a caller may ask again. */

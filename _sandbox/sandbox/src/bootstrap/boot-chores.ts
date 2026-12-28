@@ -37,6 +37,7 @@ import { reapBelowByShare } from "../system/resources/storage/disk-room/disk-sha
 import { activeDiskStorage, readLastStorageScan, resolveStorageRoots } from "../system/resources/storage/disk-storage.js";
 import { storageScanChore } from "../system/resources/storage/weekly-scan/storage-scan-chore.js";
 import { expireLeftovers, leftoversRelief } from "../system/resources/storage/pressure-reliefs.js";
+import { dropBrought } from "../runners/files/brought-shelf.js";
 import { handedBack, runnerReclaimChore } from "../runners/reclaim/runner-reclaim.js";
 import { CHILD_CHECKOUT_IDLE_GRACE_MS, idleChildCheckoutsRelief, retireIdleChildCheckouts } from "../agent/subagents/checkouts/child-checkout-retirement.js";
 import { mainIncrementalRelief } from "../conversations/worktrees/build-outputs/main-incremental.js";
@@ -318,8 +319,10 @@ const runnerReclaimChoreOf = (phase: BootPhase): Chore => {
                 { due: (agent) => runnerCheckoutByAge(agent, now, quietMs), confirm: (entry) => handedBack(parentHolds, entry.id, entry.placement.repos) },
                 runningJobs,
             ),
-        leftovers: (keepMs) =>
-            expireLeftovers({ roots: () => resolveStorageRoots(services.workspace.root, config.historyRoot), now: Date.now }, keepMs, async () => false),
+        // What `bring` copied to the shelf goes with them: the parent keeps the original (runners/files/brought-shelf.ts).
+        leftovers: async (keepMs) =>
+            (await expireLeftovers({ roots: () => resolveStorageRoots(services.workspace.root, config.historyRoot), now: Date.now }, keepMs, async () => false)) +
+            (await dropBrought(services.workspace.root, keepMs)),
         sessions: async (coldMs) => void (await sweepColdSessions({ ...coldSessionsDepsOf(phase), coldMs }, Date.now())),
         docker: () => pruneRunnerDocker({ processes: services.processes, conversations: services.conversations, logger }),
         rejected: () => hostRejection(),

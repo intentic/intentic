@@ -225,6 +225,39 @@ export const RunnerSubagentResultSchema = z.object({
 });
 export type RunnerSubagentResult = z.infer<typeof RunnerSubagentResultSchema>;
 
+// The files door (2026-12-28): a runner's turn bringing over what git does not carry to it, by path: the reference shelf
+// (`refs/`), the artifacts folder, files the shared workspace holds uncommitted or ignored, another conversation's
+// checkout. `list` answers what a folder holds as JSON; `pack` answers a zstd tar of everything under the path, what it
+// holds said in RUNNER_FILES_PACK_HEADER (URI-encoded JSON of RunnerFilesPackSchema). Read only: nothing is written here.
+// Trust and refusals are the fleet door's: the runner's own bearer, for a conversation the parent placed on it.
+export const runnerFilesPath = "/system/runners/files";
+export const RUNNER_FILES_ASKS = ["list", "pack"] as const;
+export type RunnerFilesAsk = (typeof RUNNER_FILES_ASKS)[number];
+export const runnerFilesUrl = (parentUrl: string, ask: RunnerFilesAsk): string => `${parentUrl.replace(/\/$/, "")}${runnerFilesPath}/${ask}`;
+// Set on every answer this door gives a runner it knows, as RUNNER_FLEET_DOOR_HEADER is on the fleet door's.
+export const RUNNER_FILES_DOOR_HEADER = "x-intentic-runner-files";
+export const RUNNER_FILES_PACK_HEADER = "x-intentic-runner-files-pack";
+export const RunnerFilesRequestSchema = z.object({
+    // Workspace-relative, or a path inside another conversation's checkout as this sandbox names it.
+    path: z.string().min(1).max(4096),
+    // What the runner already has under it, relative to `path`, left out of the pack; an entry stands for all it holds.
+    have: z.array(z.string()).max(1_000_000).optional(),
+    // False leaves a repository's own `.git` out.
+    git: z.boolean().optional(),
+    // A pack over this is refused with what takes the room, not sent.
+    limitBytes: z.number().int().positive().optional(),
+});
+export type RunnerFilesRequest = z.infer<typeof RunnerFilesRequestSchema>;
+export const RunnerFilesPackSchema = z.object({
+    kind: z.enum(["file", "folder"]),
+    files: z.number(),
+    bytes: z.number(),
+    // Left out of the pack, a few by name: files that hold keys by their name, and folders a tool builds or downloads.
+    withheld: z.object({ count: z.number(), names: z.array(z.string()) }),
+    rebuilt: z.object({ count: z.number(), names: z.array(z.string()) }),
+});
+export type RunnerFilesPack = z.infer<typeof RunnerFilesPackSchema>;
+
 export const RunnerCredentialRequestSchema = z.object({
     // Provider as the turn names it (absent = claude); an open vocabulary, including endpoint/<id>.
     agent: z.string().optional(),

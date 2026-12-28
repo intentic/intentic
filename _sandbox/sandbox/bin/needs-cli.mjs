@@ -56,22 +56,11 @@ const token = (command) => {
     }
 };
 
-// One loopback call, held open for as long as the daemon holds it (see the header note). `bytes` is the answer as it
-// came, for a route that answers a file; `text` decodes it whole, so a character split across two chunks stays whole.
-// `onChunk` hears a streamed answer as it arrives (its status, then each piece), beside the whole of it at the end.
-export const call = (command, method, path, body, { headers = {}, onChunk } = {}) =>
+// One loopback call, answered as its response starts: `body` is a string, or nothing. For an answer read as it comes (an
+// archive); anything else is `call`'s.
+export const open = (command, method, path, body, { headers = {} } = {}) =>
     new Promise((resolve, reject) => {
-        const req = request({ host: "127.0.0.1", port: PORT, path, method, headers }, (response) => {
-            const chunks = [];
-            response.on("data", (chunk) => {
-                chunks.push(chunk);
-                onChunk?.(response, chunk);
-            });
-            response.on("end", () => {
-                const bytes = Buffer.concat(chunks);
-                resolve({ status: response.statusCode ?? 502, text: bytes.toString("utf8"), bytes });
-            });
-        });
+        const req = request({ host: "127.0.0.1", port: PORT, path, method, headers }, resolve);
         req.on("error", reject);
         req.setHeader("x-intentic-agent", token(command));
         if (CONVERSATION !== "") {
@@ -86,6 +75,26 @@ export const call = (command, method, path, body, { headers = {}, onChunk } = {}
         }
         req.end(body);
     });
+
+// A response read whole. `bytes` is the answer as it came, for a route that answers a file; `text` decodes it whole, so a
+// character split across two chunks stays whole. `onChunk` hears a streamed answer as it arrives (its status, then each
+// piece), beside the whole of it at the end.
+export const readWhole = (response, onChunk) =>
+    new Promise((resolve, reject) => {
+        const chunks = [];
+        response.on("data", (chunk) => {
+            chunks.push(chunk);
+            onChunk?.(response, chunk);
+        });
+        response.on("error", reject);
+        response.on("end", () => {
+            const bytes = Buffer.concat(chunks);
+            resolve({ status: response.statusCode ?? 502, text: bytes.toString("utf8"), bytes });
+        });
+    });
+
+// One loopback call, held open for as long as the daemon holds it (see the header note).
+export const call = async (command, method, path, body, { headers, onChunk } = {}) => readWhole(await open(command, method, path, body, { headers }), onChunk);
 
 // An oRPC refusal's sentence, with the fields a schema refused: beside them it says only "Input validation failed", which
 // names nothing to fix. Worded as the editor words it (client/sandbox/sandboxHttpError.ts).

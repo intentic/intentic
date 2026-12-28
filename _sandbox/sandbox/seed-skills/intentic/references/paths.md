@@ -5,6 +5,7 @@
 /work/refs/                          reference shelf: read, cite by path, clone a studied codebase into it (blobless),
                                      never edit what is there. Read-only in a fenced conversation, which clones under
                                      $TMPDIR instead
+                                     A runner's own shelf holds only what was copied there: `bring ls refs`, `bring refs/<name>`
 /work/public/                        every file in it is on the public internet, served from here only while this
                                      sandbox runs (Share's Live, of a file or folder). For a link that opens while the sandbox is off,
                                      `share-links create <path>` (a Snapshot)

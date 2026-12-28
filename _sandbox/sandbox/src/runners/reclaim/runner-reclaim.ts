@@ -26,7 +26,8 @@ import { opt } from "../../opt.js";
    - the compiler cache (the rust-cache pack's sccache) down to SCCACHE_IDLE_CAP_BYTES, its least recently used first,
      and all of it after LONG_IDLE_WINDOWS windows; only while no sccache server runs
    - the files its turns left (artifacts, browser captures), which went home to the parent as each turn ended
-     (held-turns/runner-artifacts.ts), and its Claude sessions compressed rather than plain
+     (held-turns/runner-artifacts.ts), with the references a turn brought over from the parent's shelf
+     (files/brought-shelf.ts), and its Claude sessions compressed rather than plain
    - what its Docker engine no longer uses, where it runs one (capabilities/handlers/docker-prune.ts)
    Never a tree a line holds, a conversation with a turn or anything else under way, or anything used within the window;
    and only on a runner, never on the parent sandbox.

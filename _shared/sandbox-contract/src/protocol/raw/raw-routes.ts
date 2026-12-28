@@ -159,6 +159,10 @@ export const RAW_ROUTES = {
     // One conversation's debug bundle (schemas/diagnostics.ts): `agents bundle`, and the editor's download of it. It
     // carries the daemon's log lines about it, so a person reads it at the floor the logs are read at.
     "GET /fleet/{handle}/bundle": { agent: true, floor: "maintainer", control: "never" },
+    // The `bring` command on a runner: files of the sandbox it works for, asked of that sandbox's files door for the turn
+    // that proves it is one of its conversations'. Anywhere else both say the files are already here.
+    "POST /bring/list": { agent: true, control: "never" },
+    "POST /bring/pack": { agent: true, control: "never", stream: true },
     // The `diagnostics` command: one read-only question of the daemon's records, or of a contact's with `on`.
     "POST /diagnostics": { agent: true, floor: "maintainer", control: "never" },
     // The `devices push` CLI: a program the agent built, carried to one of the owner's computers in chunks; held to the
@@ -339,6 +343,9 @@ export const RAW_ROUTES = {
     // A runner's turn calling one of its `subagents` tools for the conversation it was placed there for (runner-protocol.ts
     // runnerSubagentsPath), run here as that conversation's turn running here runs it. A `wait` parks for up to 31 minutes.
     "POST /system/runners/subagents/{tool}": { auth: "door", control: "never", stream: true },
+    // A runner's turn bringing over files git does not carry there (runner-protocol.ts runnerFilesPath): read only.
+    "POST /system/runners/files/list": { auth: "door", control: "never" },
+    "POST /system/runners/files/pack": { auth: "door", control: "never", lane: "bulk", stream: true },
     [`ALL ${runnerTranslatorPath}/*` as const]: { auth: "door", control: "never" },
     // A runner reading this sandbox's sign-ins in place of its own (runner-protocol.ts runnerSignInsUrl), and sending a model
     // request through it to the source those sign-ins are for. The second is held open while a model streams its answer.
