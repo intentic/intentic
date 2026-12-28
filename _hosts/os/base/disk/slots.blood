@@ -43,6 +43,11 @@ pub fn kernel_file(label: str) -> str { if label == PART_ROOT_A { "\\EFI\\intent
 /// The one file every firmware tries when its settings are lost. It is always the last system that proved
 /// itself.
 const FALLBACK: str = "/EFI/BOOT/BOOTX64.EFI"
+/// The same system once more, for an entry of its own in the firmware's menu: a start from it stops at the recovery menu
+/// (recovery.blood).
+const RECOVERY_FILE: str = "\\EFI\\intentic\\recovery.efi"
+/// The root hash of the system in those two files.
+const PROVEN: str = "/var/lib/os/proven"
 
 pub const BOOT_AT: str = "/run/os/boot"
 
@@ -54,17 +59,18 @@ pub fn open_boot(node: str) needs { Kernel } fails { std.os.Errno } {
 }
 pub fn close_boot() needs { Kernel } { let _ = try unmount(BOOT_AT) }
 
-/// Puts a kernel on a disk's boot partition, for a slot and, if asked, as the fallback.
+/// Puts a kernel on a disk's boot partition, for a slot and, if asked, as the fallback and the recovery's too.
 pub fn put_kernel(node: str, kernel: str, label: str, fallback: bool) needs { Kernel } fails { std.os.Errno } {
     let bytes = read_file(kernel)?
     open_boot(node)?
     defer close_boot()
     for d in ["/EFI", "/EFI/BOOT", "/EFI/intentic"] { mkdir("$BOOT_AT$d", 0o700)? }
     save_file("$BOOT_AT${boot_path(label)}", bytes.view_of(), 0o600)?
-    if fallback { save_file("$BOOT_AT$FALLBACK", bytes.view_of(), 0o600)? }
+    if fallback { for path in [FALLBACK, slashes(RECOVERY_FILE)] { save_file("$BOOT_AT$path", bytes.view_of(), 0o600)? } }
 }
 
-/// Copies out the kernel a slot starts with, or the only one there is on the installer's stick.
+/// Copies out the kernel a slot starts with. A stick has the one for the first slot of a disk there, beside its own; one
+/// that was put together from a release's parts has a single kernel for both.
 pub fn fetch_kernel(node: str, label: str, to: str) needs { Kernel } fails { std.os.Errno } {
     open_boot(node)?
     defer close_boot()
@@ -73,7 +79,27 @@ pub fn fetch_kernel(node: str, label: str, to: str) needs { Kernel } fails { std
     save_file(to, bytes.view_of(), 0o600)?
 }
 
-priv fn boot_path(label: str) -> str { kernel_file(label).replace("\\", "/") }
+/// The kernel a stick itself starts with.
+pub fn stick_kernel(node: str) -> std.bytes.Bytes needs { Kernel } fails { std.os.Errno } {
+    open_boot(node)?
+    defer close_boot()
+    read_file("$BOOT_AT$FALLBACK")?
+}
+
+priv fn boot_path(label: str) -> str { slashes(kernel_file(label)) }
+priv fn slashes(file: str) -> str { file.replace("\\", "/") }
+
+/// The slot whose kernel is the last that proved itself, or none when the boot partition does not say.
+pub fn proven_slot(node: str) -> str needs { Kernel } {
+    open_boot(node) catch { std.os.Errno { .. } => return "" }
+    defer close_boot()
+    let proven = read_file("$BOOT_AT$FALLBACK") catch { std.os.Errno { .. } => return "" }
+    for label in [PART_ROOT_A, PART_ROOT_B] {
+        let own = read_file("$BOOT_AT${boot_path(label)}") catch { std.os.Errno { .. } => continue }
+        if own.view_of() == proven.view_of() { return label.clone() }
+    }
+    ""
+}
 
 /// Names a slot after the image now in it, in both copies of the disk's table. The kernel's own list is
 /// read at the next start.
@@ -111,12 +137,34 @@ pub fn name_slot(disk: str, label: str, uuid: str) needs { Kernel } fails { std.
 
 /// The firmware entry that starts a slot of this disk, made if it is not there.
 pub fn entry_for(disk: str, label: str) -> u64 needs { Kernel } fails { std.os.Errno } {
+    entry_to(disk, if label == PART_ROOT_A { "Intentic OS" } else { "Intentic OS (second)" }, kernel_file(label))?
+}
+
+priv fn entry_to(disk: str, title: str, file: str) -> u64 needs { Kernel } fails { std.os.Errno } {
     let .Some(boot) = slice_on(disk, PART_BOOT) else { fail std.os.Errno { code: ENOENT } }
     let block = sysfs_number("/sys/block/$disk/queue/logical_block_size")
     let first = sysfs_number("/sys/class/block/${boot.node}/start") * 512 / block
     let number = sysfs_number("/sys/class/block/${boot.node}/partition")
-    let title = if label == PART_ROOT_A { "Intentic OS" } else { "Intentic OS (second)" }
-    add_boot_entry(title, number, first, boot.sectors * 512 / block, boot.uuid, kernel_file(label))?
+    add_boot_entry(title, number, first, boot.sectors * 512 / block, boot.uuid, file)?
+}
+
+/// Has the firmware start this slot from now on, and offer the recovery menu in its own.
+pub fn start_from_now_on(disk: str, label: str) needs { Kernel } fails { std.os.Errno } {
+    if !has_firmware_variables() { return () }
+    start_first(entry_for(disk, label)?)?
+    // Last, where nobody comes by it without looking for it. A firmware with no room left for it still starts the system.
+    try {
+        let recovery = entry_to(disk, "Intentic OS recovery", RECOVERY_FILE)?
+        let order = boot_order()
+        if !order.contains(recovery) { order.push(recovery); set_boot_order(order)? }
+    } catch { std.os.Errno { code } => warn("boot", "the firmware's menu has no recovery entry: ${errno_text(code)}") }
+}
+
+/// Whether this start was picked in the firmware's menu to get to the recovery menu.
+pub fn started_for_recovery() -> bool needs { Kernel } {
+    let .Some(id) = boot_current() else { return false }
+    let .Some(entry) = efi_get(entry_name(id)) else { return false }
+    match read_entry(id, entry) { .Some(e) => same_file(e.file, RECOVERY_FILE), .None => false }
 }
 
 /// Makes an entry the one the firmware starts from now on.
@@ -127,6 +175,14 @@ pub fn start_first(entry: u64) needs { Kernel } fails { std.os.Errno } {
 }
 
 // ---- trying a new system
+
+/// At start: a system that was put in its slot from a stick is not noted yet, since the data was closed then.
+pub fn note_running() needs { Kernel } {
+    let .Some(root) = root_slice() else { return () }
+    let hash = root_hash()
+    let noted = std.json.decode<SlotNote>(read_text(note_path(root.label)) ?? "") catch { std.json.Bad { .. } => SlotNote { release: release(), hash: "" } }
+    if noted.hash != hash { note_slot(root.label, release(), hash) }
+}
 
 /// At start: says whether this is a trial, and takes note of one that did not make it.
 pub fn look_at_trial() needs { Kernel } {
@@ -155,15 +211,33 @@ pub fn keep() -> Option<str> needs { Kernel } {
     if slice_on(root.disk, PART_DATA).is_none() { return .Some("this system is not installed") }
     let .Some(boot) = slice_on(root.disk, PART_BOOT) else { return .Some("this disk has no boot partition") }
     try {
-        if has_firmware_variables() { start_first(entry_for(root.disk, root.label)?)? }
         fetch_kernel(boot.node, root.label, "/run/os/kernel.efi")?
         put_kernel(boot.node, "/run/os/kernel.efi", root.label, true)?
         unlink("/run/os/kernel.efi")?
+        start_from_now_on(root.disk, root.label)?
+        note_proven(root_hash())?
     } catch { std.os.Errno { code } => return .Some("could not keep it: ${errno_text(code)}") }
     trust_this()
     let _ = try unlink(TRIAL)
     let _ = try unlink("/run/os/trial")
     .None
+}
+
+pub fn note_proven(hash: str) needs { Kernel } fails { std.os.Errno } { save_file(PROVEN, hash, 0o644)? }
+
+/// Whether the running system is the one that is started when all else is lost.
+pub fn is_proven() -> bool needs { Kernel } { (read_text(PROVEN) ?? "") == root_hash() }
+
+/// Whether the running system is started from the disk that holds the data, and not from a stick.
+pub fn on_its_disk() -> bool needs { Kernel } { root_slice() is .Some(root) && slice_on(root.disk, PART_DATA).is_some() }
+
+/// The version in the slot that does not run, or none.
+pub fn other_version() -> str needs { Kernel } {
+    let .Some(root) = root_slice() else { return "" }
+    for s in slots(root.disk) {
+        if s.name != root.label && s.release is .Some(r) { return r.version.clone() }
+    }
+    ""
 }
 
 /// Starts the other slot's system next time, and from then on.

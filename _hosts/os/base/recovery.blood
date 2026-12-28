@@ -1,0 +1,264 @@
+/// The recovery menu: where a start stops for a person before the data is used.
+///
+/// It comes up when somebody picked "Intentic OS recovery" in the firmware's menu or asked the running system for it, by
+/// itself after three starts in a row that never got as far as working, and when the data cannot be read. PID 1 leaves why in
+/// a file and starts nothing that needs the data until it hears from here.
+///
+/// Anybody at the keyboard gets here, past the lock on the screen. So nothing here shows what is on the disk, takes the lock
+/// away or opens a shell, and whatever is changed is set aside and not deleted.
+namespace base
+
+/// Why this start waits for somebody: `asked`, `failing` or `unreadable`.
+pub const ASKING: str = "/run/os/recovery"
+/// There when this start came from the recovery entry.
+pub const FROM_MENU: str = "/run/os/from-recovery-entry"
+/// Asked for on the running system, for its next start.
+const WANTED_NEXT: str = "/var/lib/os/recovery-asked"
+/// How many starts in a row did not get as far as working.
+const STARTS: str = "/var/lib/os/starts"
+const TOO_MANY: u64 = 3
+
+/// Why this start is to stop, or nothing. `there` is whether the data is in place.
+pub fn reason_to_ask(there: bool) -> str needs { Kernel } {
+    // Without a device there is no data yet, and the installer talks instead.
+    if !there { return if (read_text(DATA_DEVICE) ?? "") == "" { "" } else { "unreadable" } }
+    let asked = exists(WANTED_NEXT) || exists(FROM_MENU)
+    let _ = try unlink(WANTED_NEXT)
+    if asked { "asked" } else { if failed_starts() >= TOO_MANY { "failing" } else { "" } }
+}
+
+pub fn ask_at_next_start() -> Option<str> needs { Kernel } {
+    if !exists("/var/lib/os") { return .Some("this system is not installed") }
+    save_file(WANTED_NEXT, "", 0o644) catch { std.os.Errno { code } => return .Some("could not keep it: ${errno_text(code)}") }
+    .None
+}
+
+priv fn failed_starts() -> u64 needs { Kernel } { sysfs_number(STARTS) }
+
+/// Counts this start until it proves itself ([[starts_well]]). The power may go the next moment, so it is on the disk when this
+/// returns; a file that is moved into its place is not.
+pub fn count_start() needs { Kernel } {
+    let count = "${failed_starts() + 1}\n"
+    let _ = try {
+        let fd = open(STARTS, O_WRONLY | O_CREAT | O_TRUNC, 0o644)?
+        defer close(fd)
+        write_all(fd, count)?
+        fsync(fd)?
+    }
+}
+
+pub fn starts_well() needs { Kernel } { let _ = try unlink(STARTS) }
+
+// ---- the menu
+
+@derive(Copy, std.Eq) enum Way { Go, Other, Screen, Engine, Disk, Off }
+
+/// What the owner set for the screen, the keyboard and the mouse, and where it goes when they want what the PC came with.
+const SCREEN_SETTINGS: str = "/var/lib/intentic-os/etc/sway.d"
+
+/// Talks to whoever is there until the start goes on or ends.
+pub fn recovery_talk() needs { Kernel } {
+    let why = read_text(ASKING) ?? ""
+    let tty = open("/dev/tty1", O_RDWR, 0) catch { std.os.Errno { .. } => { if why != "unreadable" { go_on() } else { sleep_ms(60_000) }; return () } }
+    defer close(tty)
+    let _ = ioctl(tty, 0x540e, 0) catch { std.os.Errno { .. } => 0i64 }
+    show(tty, "\x1b[2J\x1b[H\n  Intentic OS recovery\n\n  ${reason_text(why)}\n  Nothing here deletes your files or your sandboxes.\n")
+    // Somebody who turns to the machine finds the menu. One nobody sits at starts in the end.
+    let patience: u64 = match why { "failing" => 60, "asked" => 300, _ => 0 }
+    while true {
+        let ways = ways_out(read_text(ASKING) ?? "")
+        show(tty, "\n")
+        for i in 0..ways.len() { show(tty, "    ${i + 1}  ${way_text(ways[i])}\n") }
+        if patience > 0 { show(tty, "\n  It starts as usual after $patience seconds.") }
+        show(tty, "\n  Number: ")
+        if patience > 0 && !typed_within(tty, patience * 1000) { show(tty, "\n\n  Starting.\n"); go_on(); return () }
+        patience = 0
+        let pick = std.num.parse_u64(hear_line(tty)) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        if pick == 0 || pick > ways.len() { continue }
+        show(tty, "\n")
+        if go_that_way(tty, ways[pick - 1]) { return () }
+    }
+}
+
+fn reason_text(why: str) -> str {
+    match why {
+        "failing" => "The last $TOO_MANY starts did not get as far as working."
+        "unreadable" => "The disk opened, but what is on it cannot be read."
+        _ => "This PC was asked to stop here before it starts."
+    }
+}
+
+/// What makes sense now. With the data unreadable nothing can start on it, whichever system does.
+priv fn ways_out(why: str) -> Vec<Way> needs { Kernel } {
+    if why == "unreadable" { return [Way.Disk, Way.Off] }
+    let out: Vec<Way> = [Way.Go]
+    if other_version() != "" { out.push(Way.Other) }
+    if has_desktop() && list_dir(SCREEN_SETTINGS).len() > 0 { out.push(Way.Screen) }
+    if exists(NO_ENGINE) { out.push(Way.Engine) }
+    out.push(Way.Disk)
+    out.push(Way.Off)
+    out
+}
+
+priv fn way_text(w: Way) -> str needs { Kernel } {
+    match w {
+        .Go => "Start as usual"
+        .Other => "Start version ${other_version()} instead of ${release().version}, from now on"
+        .Screen => "Start with the screen, keyboard and mouse settings this PC came with"
+        .Engine => "Start with a new container engine, and keep the files of every sandbox"
+        .Disk => "Check the disk and repair it"
+        .Off => "Turn the PC off"
+    }
+}
+
+/// Does it. True when this start is over or goes on, and nobody is to be asked again.
+priv fn go_that_way(tty: i32, w: Way) -> bool needs { Kernel } {
+    match w {
+        .Go => { show(tty, "  Starting.\n"); go_on(); true }
+        .Off => { show(tty, "  Turning off.\n"); starts_well(); kill(1, SIGUSR2); true }
+        .Other => {
+            if go_back() is .Some(why) { show(tty, "  That did not work: $why.\n"); return false }
+            show(tty, "  Restarting.\n")
+            starts_well()
+            kill(1, SIGUSR1)
+            true
+        }
+        .Screen => {
+            let to = set_aside(SCREEN_SETTINGS) catch { std.os.Errno { code } => { show(tty, "  That did not work: ${errno_text(code)}.\n"); return false } }
+            say("recovery", "the screen's settings are in $to")
+            show(tty, "  Your settings are kept in $to.\n  Starting.\n")
+            go_on()
+            true
+        }
+        .Engine => {
+            new_engine() catch { std.os.Errno { code } => { show(tty, "  That did not work: ${errno_text(code)}.\n"); return false } }
+            show(tty, "  Connect each sandbox again from its page. Its files are waiting for it.\n  Starting.\n")
+            go_on()
+            true
+        }
+        .Disk => mend_disk(tty)
+    }
+}
+
+/// Gives a folder another name beside its own, which nothing reads. Answers which.
+priv fn set_aside(path: str) -> str needs { Kernel } fails { std.os.Errno } {
+    let n: u64 = 1
+    while exists("$path.aside-$n") { n += 1 }
+    rename(path, "$path.aside-$n")?
+    "$path.aside-$n"
+}
+
+/// Lets PID 1 go on with the start, which counts from the beginning again.
+priv fn go_on() needs { Kernel } {
+    starts_well()
+    let _ = try unlink(ASKING)
+    kill(1, SIGHUP)
+}
+
+// ---- the container engine
+
+/// There from a start whose engine did not come up until one whose does.
+pub const NO_ENGINE: str = "/var/lib/os/engine-failed"
+/// There on the start that began with a new engine.
+const NEW_ENGINE: str = "/run/os/new-engine"
+const ENGINE_STATE: str = "/var/lib/docker"
+const IMAGES: str = "/var/lib/containerd"
+
+/// Takes away what the engine wrote down about its containers and images, which a system of any version stumbles over. What
+/// the sandboxes hold is in its volumes. Those are never moved, not even for a moment in which the power could go.
+priv fn new_engine() needs { Kernel } fails { std.os.Errno } {
+    // Done before and still no engine: then it is its list of volumes too, which it makes again out of their folders.
+    let again = exists("$ENGINE_STATE.aside-1")
+    let n: u64 = 1
+    while exists("$ENGINE_STATE.aside-$n") { n += 1 }
+    let to = "$ENGINE_STATE.aside-$n"
+    mkdir(to, 0o700)?
+    for name in list_dir(ENGINE_STATE) { if name != "volumes" { rename("$ENGINE_STATE/$name", "$to/$name")? } }
+    if again && exists("$ENGINE_STATE/volumes/metadata.db") { rename("$ENGINE_STATE/volumes/metadata.db", "$to/metadata.db")? }
+    if exists(IMAGES) { let _ = set_aside(IMAGES)? }
+    save_file(NEW_ENGINE, "", 0o644)?
+    say("recovery", "what the container engine knew is in $to")
+}
+
+/// Images take many gigabytes, and nobody but the system can delete them there. So they go once a later start has worked
+/// without them.
+pub fn clear_old_engine() needs { Kernel } {
+    if exists(NEW_ENGINE) || exists(NO_ENGINE) { return () }
+    for name in list_dir("/var/lib") {
+        if !name.starts_with("docker.aside-") && !name.starts_with("containerd.aside-") { continue }
+        let f = fork_into(-1, 0) catch { std.os.Errno { .. } => return () }
+        if f.pid == 0 {
+            let _ = try exec("/usr/bin/busybox", ["rm", "-rf", "/var/lib/$name"], ["PATH=/usr/bin"])
+            exit(127)
+        }
+        let _ = wait_for(f.pid)
+        close(f.pidfd)
+    }
+}
+
+// ---- the disk
+
+/// Puts the file system in order, which only works while nobody uses it. False when it is as it was.
+priv fn mend_disk(tty: i32) -> bool needs { Kernel } {
+    let device = read_text(DATA_DEVICE) ?? ""
+    if !let_data_go() { show(tty, "  Something still uses the disk. Restart the PC and try again.\n"); return false }
+    show(tty, "  Checking. This takes some minutes on a large disk.\n")
+    let code = xfs_repair(device, false)
+    if code == 2 {
+        // Its log could not be written out, which mounting it does.
+        show(tty, "\n  The last changes before the PC went down cannot be read. The disk can be repaired without them.\n  Files you saved in the last seconds may be missing. Type REPAIR to go on: ")
+        if hear_line(tty) != "REPAIR" { show(tty, "\n  Nothing was changed.\n"); return back_in_place() }
+        show(tty, "\n")
+        code = xfs_repair(device, true)
+    }
+    say("recovery", "xfs_repair ended with $code")
+    show(tty, if code == 0 { "  The disk is in order.\n" } else { "  The disk could not be repaired. It may be failing.\n" })
+    back_in_place()
+}
+
+/// The data where it was before. True when it was not there and now is, which is all this start waited for.
+priv fn back_in_place() -> bool needs { Kernel } {
+    let was = read_text(ASKING) ?? ""
+    let there = mount_data()
+    if !there { let _ = try save_file(ASKING, "unreadable", 0o644) }
+    if there && was == "unreadable" { go_on(); return true }
+    false
+}
+
+priv fn let_data_go() -> bool needs { Kernel } {
+    for at in ["/var", DATA] {
+        let gone = !is_mounted(at)
+        for _ in 0..50 {
+            if gone { break }
+            let _ = try unmount_idle(at)
+            gone = !is_mounted(at)
+            if !gone { sleep_ms(20) }
+        }
+        if !gone { return false }
+    }
+    true
+}
+
+priv fn is_mounted(at: str) -> bool needs { Kernel } {
+    for line in (read_text("/proc/mounts") ?? "").lines() {
+        let w = words(line.clone())
+        if w.len() > 1 && w[1] == at { return true }
+    }
+    false
+}
+
+/// `without_log` gives up what the log holds, for one that cannot be read. Answers what the program does: 0 is a file system
+/// in order, 2 a log that has to go first.
+priv fn xfs_repair(device: str, without_log: bool) -> u64 needs { Kernel } {
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => return 1 }
+    if f.pid == 0 {
+        let args: Vec<str> = ["xfs_repair"]
+        if without_log { args.push("-L") }
+        args.push(device.clone())
+        let _ = try exec("/usr/bin/xfs_repair", args, ["PATH=/usr/bin"])
+        exit(127)
+    }
+    let code = exit_code(wait_for(f.pid))
+    close(f.pidfd)
+    code
+}

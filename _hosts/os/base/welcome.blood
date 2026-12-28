@@ -7,7 +7,7 @@ pub const KEY_ON_SCREEN: str = "/run/os/key-on-screen"
 
 pub fn welcome_service() needs { Kernel, std.sys.Env } {
     // Until then the console may be asking for a key.
-    while !exists(DATA_KNOWN) { sleep_ms(5) }
+    while !exists(DATA_KNOWN) { if exists(ASKING) { recovery_talk() }; sleep_ms(5) }
     // An installed desktop goes straight to its own screen.
     if has_desktop() && exists("/var/lib/os") { return () }
     let tty = open(TTY, O_RDWR, 0) catch { std.os.Errno { .. } => { while true { sleep_ms(3_600_000) }; return () } }
@@ -65,16 +65,36 @@ priv fn install_talk(tty: i32) needs { Kernel } {
         show(tty, "  This system runs from the stick. Which disk should it be installed on?\n\n")
         for i in 0..list.len() {
             let d = list[i].path
-            let holds = if list[i].holds.len() == 0 { "empty" } else { "holds ${std.text.join(list[i].holds, ", ")}" }
+            let holds = if can_be_repaired(list[i].holds) { "Intentic OS and what you keep on it" } else {
+                if list[i].holds.len() == 0 { "empty" } else { "holds ${std.text.join(list[i].holds, ", ")}" }
+            }
             show(tty, "    ${i + 1}  ${list[i].name}, ${size_text(list[i].bytes)}, $d ($holds)\n")
         }
         show(tty, "\n  Number: ")
         let pick = std.num.parse_u64(hear_line(tty)) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
         if pick == 0 || pick > list.len() { show(tty, "\n"); continue }
+        if can_be_repaired(list[pick - 1].holds) {
+            show(tty, "\n  Intentic OS is on this disk already.\n\n    1  Put the system on it again, and keep every file, sandbox and setting\n    2  Erase all of it and start over\n\n  Number: ")
+            let way = hear_line(tty)
+            if way == "1" { repair_on(tty, list[pick - 1].path); continue }
+            if way != "2" { show(tty, "  Nothing was changed.\n\n"); continue }
+        }
         show(tty, "\n  Everything on ${list[pick - 1].name} will be erased. Type ERASE to go on: ")
         if hear_line(tty) != "ERASE" { show(tty, "  Nothing was changed.\n\n"); continue }
         let _ = install_on(tty, list[pick - 1].path, true)
     }
+}
+
+/// Puts the system back on `disk` and restarts from there.
+priv fn repair_on(tty: i32, disk: str) needs { Kernel } {
+    show(tty, "\n  Copying the system. This takes a few minutes; leave the stick in.\n")
+    let said = ask(OWNER_SOCKET, Request.Repair { disk: disk.clone() }) catch { std.os.Errno { code } => errno_text(code) }
+    if said != "\"Done\"" { show(tty, "  That did not work: $said\n\n"); return () }
+    show(tty, "\n  Done. Everything else on the disk is as it was.\n\n  Take the stick out and press Enter to restart. If the PC then asks for the recovery key,\n  type the one you wrote down when you installed it.\n")
+    let _ = hear_line(tty)
+    let _ = try ask(OWNER_SOCKET, Request.Restart)
+    // The restart ends this too.
+    sleep_ms(60_000)
 }
 
 /// How long somebody who is there after all has to stop it.
@@ -103,7 +123,7 @@ priv fn install_alone(tty: i32) -> bool needs { Kernel } {
 }
 
 /// Whether something was typed within so many milliseconds.
-priv fn typed_within(tty: i32, ms: u64) -> bool needs { Kernel } {
+pub fn typed_within(tty: i32, ms: u64) -> bool needs { Kernel } {
     let ep = epoll() catch { std.os.Errno { .. } => { sleep_ms(ms); return false } }
     defer close(ep)
     epoll_add(ep, tty, 0) catch { std.os.Errno { .. } => { sleep_ms(ms); return false } }
@@ -130,6 +150,7 @@ priv fn install_on(tty: i32, disk: str, there: bool) -> bool needs { Kernel } {
     if waits {
         show(tty, if made.Installed.recovery != "" { "  Press Enter once the key is written down." } else { "  Press Enter to go on." })
         let _ = hear_line(tty)
+        if made.Installed.recovery != "" { note_key_on_paper() }
     }
     let_go()
     exists("/var/lib/os")

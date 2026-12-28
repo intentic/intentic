@@ -4,7 +4,7 @@ An operating system for running sandboxes: one Linux kernel, one static program 
 
 No boot loader, initial RAM disk, systemd or package manager: the firmware starts a signed kernel whose command line names the read-only root's hash.
 
-An update goes into the spare of two slots and starts once. It becomes permanent only after the engine and sandboxes answer.
+An update goes into the spare of two slots and starts once. It becomes permanent only after the engine and sandboxes answer and the desktop shows a window.
 
 ## Rules
 
@@ -16,6 +16,7 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - It is proven on one real PC, a laptop with a security chip and two graphics chips.
 - Losing a release key ends updates: machines take new keys only from a release signed with the old ones ([Releases](#releases)).
 - No microphone for sandboxes or SSH server.
+- A stick's root has another partition id than the same root on a disk, and a kernel of its own that looks for it ([image/assemble.sh](image/assemble.sh)). With one id for both, a stick with the version a PC has would start the PC's copy.
 - Bluetooth is proven with emulated devices ([test/bluetooth.py](test/bluetooth.py)), not with real ones. The base runs BlueZ and a message bus of its own only while the machine has an adapter and Bluetooth is on.
 - Only the base writes the panel's brightness. Whatever turns it down for a while asks for that (`DimScreen`). A dark screen is switched off instead, and a sleep puts the brightness back.
 
@@ -62,6 +63,15 @@ The `os-jurek` app of the Run targets updates such a PC from the checkout, its a
 
 Installing erases the PC's disk. `test/rehearse.py` runs all of it against a virtual PC; run it before changing anything in `metal/`.
 
+## When it breaks
+
+[The guide](../../docs/guide/intentic-os-recovery.md) says what somebody can do. What keeps it working:
+
+- Only an install erases the data partition. A repair from the stick writes one slot and the boot files.
+- `/EFI/BOOT/BOOTX64.EFI` and `/EFI/intentic/recovery.efi` are always the last system that proved itself.
+- Anybody at the keyboard reaches the recovery menu, past the lock. So it shows nothing from the disk, takes no lock away and opens no shell.
+- Whatever in the data can stop both slots needs an entry there ([base/recovery.blood](base/recovery.blood)): a published image has no other way in.
+
 ## A stick that says where the PC belongs
 
 A key file beside `EFI` on the install stick connects the PC by itself after every install. A stick may carry several:
@@ -102,7 +112,8 @@ A dark or locked screen stops nothing. Asleep, the hardware stops, and every san
 
 - [base/init/init.blood](base/init/init.blood): PID 1, in order.
 - [base/init/services.blood](base/init/services.blood): the services and what each waits for.
-- [base/install.blood](base/install.blood): installing.
+- [base/install.blood](base/install.blood) and [base/repair.blood](base/repair.blood): installing, and putting the system back.
+- [base/recovery.blood](base/recovery.blood) and [base/verdict.blood](base/verdict.blood): the recovery menu, and when a start counts as good.
 - [base/bluetooth.blood](base/bluetooth.blood) and [base/backlight.blood](base/backlight.blood): Bluetooth and brightness.
 - [base/control/wire.blood](base/control/wire.blood): every request a machine accepts.
 - [test/system.py](test/system.py): what is known to work.

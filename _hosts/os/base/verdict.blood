@@ -5,38 +5,87 @@ namespace base
 
 /// How long the engine may take to answer on a slow disk after a crash, before a new system counts as bad.
 const PATIENCE_MS: u64 = 120_000
+/// How long the engine has to stay once it answers. One that cannot read what it wrote answers for a moment before it ends.
+const STAYS_MS: u64 = 2_000
+/// How long a start has to go on working before the ones that failed before it are forgotten.
+const STEADY_MS: u64 = 60_000
+/// There once the engine runs and the screen shows something.
+const WORKS: str = "/run/os/works"
+/// There when a window was on the screen as the machine last went down in order. Only then is a start held to its screen: on
+/// a machine that nobody looks at there may be none.
+const SCREEN_WORKED: str = "/var/lib/os/screen-worked"
 
 pub fn verdict_service() needs { Kernel } {
+    count_start()
     trust_again()
     let trial = exists("/run/os/trial")
     let until = now_ms() + PATIENCE_MS
     // An engine that keeps ending will not come right by waiting for it.
-    while !service_up("engine") && now_ms() < until && crashes_of("engine") < 6 { sleep_ms(if trial { 50 } else { 500 }) }
-    let problem: Option<str> = if !service_up("engine") {
+    let stays = engine_stays()
+    while !stays && now_ms() < until && crashes_of("engine") < 6 { sleep_ms(if trial { 50 } else { 500 }); stays = engine_stays() }
+    let problem: Option<str> = if !stays {
+        let _ = try save_file(NO_ENGINE, "", 0o644)
         .Some("the container engine did not start")
     } else {
-        sandboxes_problem()
+        let _ = try unlink(NO_ENGINE)
+        screen_problem()
+    }
+    let worked_at = now_ms()
+    if problem is .None {
+        let _ = try save_file(WORKS, "", 0o644)
+        problem = sandboxes_problem()
     }
     match problem {
         .None => {
             say("verdict", "good after ${now_ms()} ms")
-            if !trial { return () }
-            if keep() is .Some(why) { warn("verdict", why); return () }
-            say("verdict", "the new system stays")
+            // Also one that somebody went back to, or picked in the firmware's menu: what works now is what is started when all
+            // else is lost.
+            if trial || on_its_disk() && !is_proven() {
+                if keep() is .Some(why) { warn("verdict", why) } else { say("verdict", if trial { "the new system stays" } else { "this system stays" }) }
+            }
         }
         .Some(why) => {
             warn("verdict", why)
             if trial {
                 warn("verdict", "going back to the system before it")
                 kill(1, SIGUSR1)
+                return ()
             }
         }
     }
+    if !exists(WORKS) { return () }
+    let steady = worked_at + STEADY_MS
+    if now_ms() < steady { sleep_ms(steady - now_ms()) }
+    starts_well()
+    clear_old_engine()
+    keep_room()
+}
+
+/// On the way down in order, so a start that worked is not among those that did not, however short it was.
+pub fn note_how_it_went() needs { Kernel } {
+    if !exists(WORKS) { return () }
+    starts_well()
+    if !has_desktop() { return () }
+    let _ = if shows_a_window() { try save_file(SCREEN_WORKED, "", 0o644) } else { try unlink(SCREEN_WORKED) }
+}
+
+priv fn screen_problem() -> Option<str> needs { Kernel } {
+    if !has_desktop() || !exists(SCREEN_WORKED) { return .None }
+    let until = now_ms() + PATIENCE_MS
+    while now_ms() < until { if shows_a_window() { return .None }; sleep_ms(500) }
+    .Some("the screen shows no window")
 }
 
 pub fn service_up(name: str) -> bool needs { Kernel } {
     for s in move service_states() { if s.name == name && s.state == "up" { return true } }
     false
+}
+
+priv fn engine_stays() -> bool needs { Kernel } {
+    if !service_up("engine") { return false }
+    let crashes = crashes_of("engine")
+    sleep_ms(STAYS_MS)
+    service_up("engine") && crashes_of("engine") == crashes
 }
 
 priv fn crashes_of(name: str) -> u64 needs { Kernel } {

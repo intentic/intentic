@@ -24,6 +24,8 @@ pub fn client(args: Vec<str>) -> u8 needs { Kernel, std.sys.Env, std.sys.Stdio }
             if !(words.len() == 3 || asks) || words[2] != "--erase" { return usage() }
             Request.Install { disk: words[1].clone(), erase: true, passphrase: if asks { typed() } else { "" } }
         }
+        "repair" => if words.len() == 2 { Request.Repair { disk: words[1].clone() } } else { return usage() }
+        "recovery" => Request.Recovery
         "wifi" => if words.len() == 1 { Request.Wifi { scan: true } } else { match words[1] {
             "join" => if words.len() == 3 { Request.JoinWifi { ssid: words[2].clone(), password: typed() } } else { return usage() }
             "forget" => if words.len() == 3 { Request.ForgetWifi { ssid: words[2].clone() } } else { return usage() }
@@ -61,7 +63,7 @@ priv fn seconds_from_now(typed: str) -> u64 needs { Kernel } {
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("usage: os [status|services|disks|network|restart|off|keep|back|unlock|recovery-key|computer]\n       os sleep [<seconds>]\n       os stage <folder>\n       os install <disk> --erase [--passphrase]\n       os timezone <Area/City>\n       os wifi [join <network>|forget <network>|on|off]\n       os bluetooth <on|off>\n       os brightness [<1 to 100>]\n       os dim <on|off>\n       os drives [open <device>|eject <device>]\n       os attest <random bytes in hexadecimal>")
+    std.sys.Stdio.eprintln("usage: os [status|services|disks|network|restart|off|keep|back|unlock|recovery|recovery-key|computer]\n       os sleep [<seconds>]\n       os stage <folder>\n       os install <disk> --erase [--passphrase]\n       os repair <disk>\n       os timezone <Area/City>\n       os wifi [join <network>|forget <network>|on|off]\n       os bluetooth <on|off>\n       os brightness [<1 to 100>]\n       os dim <on|off>\n       os drives [open <device>|eject <device>]\n       os attest <random bytes in hexadecimal>")
     2
 }
 

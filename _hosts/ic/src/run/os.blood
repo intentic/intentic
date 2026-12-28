@@ -37,7 +37,7 @@ fn os(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
             ic.os.update.run(ic.os.update.Args { check, json, apply, scheduled })?,
         .Rollback { apply, .. } => ic.os.update.rollback(apply)?,
         .Channel { name } => ic.os.update.channel(name)?,
-        .Reboot { .. } => ic.os.reboot.orderly()?,
+        .Reboot { recovery, .. } => if recovery { ic.os.reboot.to_recovery()? } else { ic.os.reboot.orderly()? },
         .Shutdown { .. } => ic.os.reboot.shutdown()?,
         .Record => ic.os.reboot.record()?,
         .Health { wait } => ic.os.health.run(wait)?,

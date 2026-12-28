@@ -182,6 +182,8 @@ pub struct Standing {
     pub rollback: Option<Image>,
     /// The next start goes back to it.
     pub rollback_queued: bool,
+    /// The owner has the disk's recovery key on paper; None for a disk that opens by itself.
+    pub key_on_paper: Option<bool>,
 }
 
 /// Where the machine stands, as the base says it.
@@ -237,6 +239,9 @@ pub fn between(status: &Value, channel: &str, offer: Option<&Value>) -> Standing
         staged: held.clone().filter(|_| staged),
         rollback: held.filter(|_| !staged),
         rollback_queued: !staged && other.is_some_and(|slot| slot["next"] == true),
+        key_on_paper: status["keyOnPaper"]
+            .as_bool()
+            .filter(|_| status["guard"] != "nothing"),
     }
 }
 
@@ -541,6 +546,7 @@ mod tests {
                 staged: Some(image("1.1", "bb")),
                 rollback: None,
                 rollback_queued: false,
+                key_on_paper: None,
             }
         );
     }

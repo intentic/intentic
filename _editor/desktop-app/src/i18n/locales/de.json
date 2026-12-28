@@ -453,6 +453,7 @@
                 "sandboxes": "{count} Sandbox | {count} Sandboxes",
                 "restart": "Wartet auf einen Neustart",
                 "failing": "Problem gefunden",
+                "keyNotKept": "Schlüssel nicht notiert",
                 "bluetoothOff": "Aus",
                 "bluetoothOn": "An",
                 "connected": "{count} Gerät verbunden | {count} Geräte verbunden",
@@ -508,6 +509,7 @@
             "channel": "Kanal wird gewechselt",
             "channelTo": "Wechsel zu {channel}",
             "reboot": "Dieser Computer wird neu gestartet",
+            "recovery": "Neustart ins Wiederherstellungsmenü",
             "shutdown": "Dieser Computer wird heruntergefahren"
         },
         "keepsGoing": "Das Schließen dieses Fensters hält den Vorgang nicht an.",
@@ -519,6 +521,7 @@
             "rollback": "Die Rückkehr wurde nicht abgeschlossen",
             "channel": "Der Wechsel wurde nicht abgeschlossen",
             "reboot": "Der Neustart hat nicht stattgefunden",
+            "recovery": "Der Neustart hat nicht stattgefunden",
             "shutdown": "Dieser Computer wurde nicht heruntergefahren"
         },
         "timedOut": "Der Vorgang wurde nach einer Stunde angehalten.",
@@ -532,12 +535,22 @@
         "checking": "Wird geprüft…",
         "checkForUpdates": "Nach Updates suchen",
         "rollBack": "Zurücksetzen",
+        "recovery": {
+            "key": "Wiederherstellungsschlüssel",
+            "keyNotKept": "Noch nicht notiert",
+            "show": "Anzeigen",
+            "keyFailed": "Der Wiederherstellungsschlüssel konnte nicht angezeigt werden",
+            "menu": "Wiederherstellungsmenü",
+            "open": "Dorthin neu starten"
+        },
         "confirm": {
             "restartTitle": "Diesen Computer neu starten?",
             "restartUpdate": "Intentic OS startet in seiner neuen Version neu. Jede Sandbox auf diesem Computer startet mit ihm neu, und ihre laufenden Durchgänge werden danach fortgesetzt.",
             "restartRollback": "Intentic OS startet in seiner vorherigen Version neu. Jede Sandbox auf diesem Computer startet mit ihm neu, und ihre laufenden Durchgänge werden danach fortgesetzt.",
             "restartRollbackTo": "Intentic OS startet in Version {version} neu. Jede Sandbox auf diesem Computer startet mit ihm neu, und ihre laufenden Durchgänge werden danach fortgesetzt.",
             "restart": "Jetzt neu starten",
+            "recoveryTitle": "Ins Wiederherstellungsmenü neu starten?",
+            "recovery": "Dieser Computer startet in ein Menü, in dem Sie eine andere Version starten, den Datenträger reparieren oder die Bildschirmeinstellungen zurücksetzen können. Ihre Sandboxes kommen zurück, sobald Sie ihn normal starten.",
             "rollbackTitle": "Zur vorherigen Version zurückkehren?",
             "rollbackTitleTo": "Zu Version {version} zurückkehren?",
             "rollback": "Dieser Computer startet beim nächsten Neustart die vorherige Version von Intentic OS. Bis dahin ändert sich nichts.",

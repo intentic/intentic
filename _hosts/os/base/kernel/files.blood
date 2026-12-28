@@ -52,6 +52,17 @@ pub fn pwrite_all(fd: i32, buf: [u8], at: u64) needs { Kernel } fails { std.os.E
 
 pub fn fsync(fd: i32) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(74, fd.to_u64(), 0, 0, 0, 0, 0)? }
 
+/// Gives an open file so many bytes of the disk without writing them.
+pub fn hold(fd: i32, bytes: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(285, fd.to_u64(), 0, 0, bytes, 0, 0)? }
+
+/// The bytes there are on the file system at `path`, and how many of them are free.
+pub fn room_on(path: str) -> (u64, u64) needs { Kernel } fails { std.os.Errno } {
+    let b = zeros(120)
+    let _ = Kernel.p1m2(137, z(path), mut b, 0)?
+    let block = le64(b, 8)
+    (le64(b, 16) * block, le64(b, 32) * block)
+}
+
 /// Every byte of a file, sysfs and procfs included, whose size is not known before reading.
 pub fn read_file(path: str) -> std.bytes.Bytes needs { Kernel } fails { std.os.Errno } {
     let fd = open(path, O_RDONLY, 0)?

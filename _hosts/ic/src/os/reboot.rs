@@ -116,6 +116,16 @@ pub fn orderly() -> Result<()> {
     go_down(Down::Reboot)
 }
 
+/// `ic os reboot --recovery`: the next start stops at the recovery menu, for whoever sits at the machine.
+pub fn to_recovery() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    if super::screen::from_an_agent() {
+        crate::util::bail!("Only the owner can stop this machine at its recovery menu: somebody has to be at its keyboard. This command came from an agent, so nothing was changed; `ic os reboot` restarts it.");
+    }
+    base::tell(&json!("Recovery"), DOWN_LIMIT)?;
+    orderly()
+}
+
 /// `ic os shutdown`: the owner's, at the machine.
 pub fn shutdown() -> Result<()> {
     #[cfg(target_os = "linux")]

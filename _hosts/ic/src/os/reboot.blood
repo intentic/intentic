@@ -72,6 +72,17 @@ const DOWN_LIMIT: std.time.Duration = std.time.seconds(60)
 /// The orderly reboot every `--apply` and `ic os reboot` ends in.
 pub fn orderly() needs { ic.Device } fails { ic.Fail } { go_down(REBOOT)? }
 
+/// `ic os reboot --recovery`: the next start stops at the recovery menu, for whoever sits at the machine.
+pub fn to_recovery() needs { ic.Device } fails { ic.Fail } {
+    if std.os.target() is .Linux && ic.os.screen.from_an_agent() {
+        fail ic.Fail {
+            said: "Only the owner can stop this machine at its recovery menu: somebody has to be at its keyboard. This command came from an agent, so nothing was changed; `ic os reboot` restarts it.",
+        }
+    }
+    ic.os.base.tell(.Recovery, DOWN_LIMIT)?
+    orderly()?
+}
+
 /// `ic os shutdown`: the owner's, at the machine.
 pub fn shutdown() needs { ic.Device } fails { ic.Fail } {
     if std.os.target() is .Linux && ic.os.screen.from_an_agent() {

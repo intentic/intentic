@@ -33,3 +33,11 @@ test "firmware takes the boot partition for FAT32, whatever the disk's block siz
         assert le32(b, 36).to_u64() * block / 4 >= clusters + 2
     }
 }
+
+test "a disk keeps a hundredth back for the day it is full, and nothing while it has not got plenty" {
+    let gb: u64 = 1 << 30
+    assert room_to_keep(200 * gb, 100 * gb) == 2 * gb
+    assert room_to_keep(2000 * gb, 100 * gb) == 4 * gb
+    assert room_to_keep(16 * gb, 10 * gb) == gb / 4
+    assert room_to_keep(200 * gb, 7 * gb) == 0
+}

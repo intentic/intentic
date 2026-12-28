@@ -226,6 +226,10 @@ enum OsCommand {
     /// Reboot the orderly way: each running sandbox asked to resume what the reboot cuts, which sandboxes run recorded
     /// for the next boot's health check, then the machine told to restart
     Reboot {
+        /// Stop at the recovery menu on the way up: the version before, the screen's settings as new, the disk checked. It
+        /// needs somebody at the keyboard, and is refused to an agent's command
+        #[arg(long)]
+        recovery: bool,
         /// Leave the agents' turns the reboot cuts for you instead of having each sandbox pick them up again
         #[arg(long = "no-resume")]
         no_resume: bool,
@@ -2528,7 +2532,17 @@ fn run_os(command: OsCommand) -> util::Result<()> {
             resumed(no_resume, || os::update::rollback(apply))
         }
         OsCommand::Channel { name } => os::update::channel(&name),
-        OsCommand::Reboot { no_resume } => resumed(no_resume, os::reboot::orderly),
+        OsCommand::Reboot {
+            recovery,
+            no_resume,
+        } => resumed(
+            no_resume,
+            if recovery {
+                os::reboot::to_recovery
+            } else {
+                os::reboot::orderly
+            },
+        ),
         OsCommand::Shutdown { no_resume } => resumed(no_resume, os::reboot::shutdown),
         OsCommand::Record => os::reboot::record(),
         OsCommand::Health { wait } => os::health::run(wait),
@@ -3454,7 +3468,10 @@ mod tests {
         assert!(matches!(os(&["channel", "beta"]), OsCommand::Channel { name } if name == "beta"));
         assert!(matches!(
             os(&["reboot"]),
-            OsCommand::Reboot { no_resume: false }
+            OsCommand::Reboot {
+                recovery: false,
+                no_resume: false
+            }
         ));
         assert!(matches!(
             os(&["shutdown"]),

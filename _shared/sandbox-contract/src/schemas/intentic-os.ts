@@ -108,6 +108,9 @@ export const IntenticOsStatusSchema = z.object({
     // The last image that failed here, until a newer one boots green; null when none did. Absent from an ic before
     // 2026-12-07, which kept no such record.
     failedUpdate: IntenticOsFailedUpdateSchema.nullable().optional(),
+    // Whether the owner has the disk's recovery key written down; null for a disk that opens by itself. Absent from an ic
+    // before 2026-12-28, which did not say.
+    keyOnPaper: z.boolean().nullable().optional(),
 });
 export type IntenticOsStatus = z.infer<typeof IntenticOsStatusSchema>;
 

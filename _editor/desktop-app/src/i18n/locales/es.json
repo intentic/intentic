@@ -453,6 +453,7 @@
                 "sandboxes": "{count} sandbox | {count} sandboxes",
                 "restart": "Pendiente de reiniciar",
                 "failing": "Hay un problema",
+                "keyNotKept": "Clave de recuperación sin anotar",
                 "bluetoothOff": "Desactivado",
                 "bluetoothOn": "Activado",
                 "connected": "{count} dispositivo conectado | {count} dispositivos conectados",
@@ -508,6 +509,7 @@
             "channel": "Cambiando de canal",
             "channelTo": "Cambiando a {channel}",
             "reboot": "Reiniciando este ordenador",
+            "recovery": "Reiniciando en el menú de recuperación",
             "shutdown": "Apagando este ordenador"
         },
         "keepsGoing": "Cerrar esta ventana no lo detiene.",
@@ -519,6 +521,7 @@
             "rollback": "La vuelta atrás no terminó",
             "channel": "El cambio de canal no terminó",
             "reboot": "El reinicio no se produjo",
+            "recovery": "El reinicio no se produjo",
             "shutdown": "Este ordenador no se apagó"
         },
         "timedOut": "Se detuvo al cabo de una hora.",
@@ -532,12 +535,22 @@
         "checking": "Comprobando…",
         "checkForUpdates": "Buscar actualizaciones",
         "rollBack": "Volver atrás",
+        "recovery": {
+            "key": "Clave de recuperación",
+            "keyNotKept": "Aún sin anotar",
+            "show": "Mostrar",
+            "keyFailed": "No se pudo mostrar la clave de recuperación",
+            "menu": "Menú de recuperación",
+            "open": "Reiniciar en él"
+        },
         "confirm": {
             "restartTitle": "¿Reiniciar este ordenador?",
             "restartUpdate": "Intentic OS se reinicia en su nueva versión. Cada sandbox de este ordenador se reinicia con él, y sus turnos en curso se reanudan después.",
             "restartRollback": "Intentic OS se reinicia en su versión anterior. Cada sandbox de este ordenador se reinicia con él, y sus turnos en curso se reanudan después.",
             "restartRollbackTo": "Intentic OS se reinicia en la versión {version}. Cada sandbox de este ordenador se reinicia con él, y sus turnos en curso se reanudan después.",
             "restart": "Reiniciar ahora",
+            "recoveryTitle": "¿Reiniciar en el menú de recuperación?",
+            "recovery": "Este ordenador se reinicia en un menú donde puedes iniciar otra versión, reparar el disco o restablecer los ajustes de pantalla. Tus sandboxes vuelven cuando lo inicies de forma normal.",
             "rollbackTitle": "¿Volver a la versión anterior?",
             "rollbackTitleTo": "¿Volver a la versión {version}?",
             "rollback": "Este ordenador arranca la versión anterior de Intentic OS la próxima vez que se reinicie. Hasta entonces no cambia nada.",

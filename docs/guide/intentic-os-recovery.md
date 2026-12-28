@@ -1,0 +1,37 @@
+# When Intentic OS breaks
+
+Your files, sandboxes and settings are apart from the system, so it can be put back without touching them.
+
+Before anything breaks, write the **recovery key** down: **System settings ▸ System ▸ Recovery key ▸ Show**. Without it, a disk that this PC can no longer open by itself is lost.
+
+## What went wrong
+
+| | Do this |
+| --- | --- |
+| An update does not start, or shows no screen | Nothing. The PC goes back to the version before by itself. |
+| The new version works badly | **System settings ▸ System ▸ Roll back**. It is not installed again by itself. |
+| The screen stays dark or unreadable | Open the recovery menu and start with the settings the PC came with. |
+| It does not get as far as working | Turn it off and on. After three such starts the recovery menu opens by itself. |
+| The disk is full, and no sandbox starts | Restart: some room is kept back for that. Then delete what you can. |
+| It does not start at all | Repair it from the stick. |
+
+## The recovery menu
+
+**System settings ▸ System ▸ Recovery menu** restarts into it. Without a screen for that, pick **Intentic OS recovery** in the PC's own boot menu, which F12, F9 or Esc opens as it starts.
+
+It starts the other version, puts the screen settings aside, checks the disk, or gives the sandboxes a new container engine. Nothing in it deletes your files.
+
+After a new container engine, connect each sandbox again from its page. It finds its files.
+
+## Repair from the stick
+
+1. Write the [newest image](https://intentic.dev/os/) to a USB stick, as [for an install](intentic-os.md).
+2. Start the PC from the stick and pick the disk marked **Intentic OS and what you keep on it**.
+3. Choose **1, Put the system on it again**. Number 2 erases everything.
+4. Take the stick out. If the PC asks for the recovery key, type it once.
+
+## When the PC itself is broken
+
+Put its disk into another PC. The recovery key opens it: Intentic OS asks for it once, and any Linux opens it too.
+
+A disk that dies takes everything with it but what was elsewhere: repositories online, and a sandbox you [copied](copy-sandbox.md) to another computer.

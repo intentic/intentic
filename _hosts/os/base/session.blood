@@ -31,6 +31,38 @@ pub fn session_service() needs { Kernel } {
     } catch { std.os.Errno { code } => warn("session", errno_text(code)) }
 }
 
+/// Whether a program has a window on the owner's screen, by sway's own account of what is open.
+pub fn shows_a_window() -> bool needs { Kernel } { (tree_of_windows() catch { std.os.Errno { .. } => return false }).contains("\"app_id\": \"") }
+
+priv fn tree_of_windows() -> str needs { Kernel } fails { std.os.Errno } {
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)?
+    defer close(fd)
+    // One that hangs answers nothing.
+    read_timeout(fd, 2000)?
+    connect(fd, unix_address("/run/user/$OWNER/sway.sock"))?
+    // Its messages: a word, how long what follows is, and what it is about, which is 4 for the tree.
+    let question = zeros(14)
+    put_bytes(mut question, 0, "i3-ipc")
+    put32(mut question, 10, 4)
+    write_all(fd, question)?
+    let head = read_whole(fd, 14)?
+    let size = le32(head, 6).to_u64()
+    if size > 16 << 20 { fail std.os.Errno { code: EINVAL } }
+    let tree = read_whole(fd, size)?
+    std.text.from_utf8_slice(tree) catch { std.Malformed { .. } => fail std.os.Errno { code: EINVAL } }
+}
+
+priv fn read_whole(fd: i32, bytes: u64) -> Vec<u8> needs { Kernel } fails { std.os.Errno } {
+    let b = zeros(bytes)
+    let got: u64 = 0
+    while got < bytes {
+        let n = read(fd, mut b[got..bytes])?
+        if n == 0 { fail std.os.Errno { code: EIO } }
+        got += n
+    }
+    b
+}
+
 /// What the owner's programs need to find the screen, its sound and each other. The names are fixed, so a program that
 /// was there before the session finds it too.
 pub fn desktop_environment() -> Vec<str> {

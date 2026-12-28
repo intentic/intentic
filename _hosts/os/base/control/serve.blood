@@ -60,16 +60,43 @@ priv fn serve_one(c: i32, owner: bool) needs { Kernel, std.sys.Env } {
 /// Asked for by the owner's account, the key goes to the machine's own screen and not into the answer: a program that
 /// runs as the owner, or somebody far away who drives one, does not get to read it.
 priv fn show_key(key: str) -> Reply needs { Kernel } {
+    if exists("/run/user/$OWNER/sway.sock") { return show_key_beside_session(key) }
     let tty = open("/dev/tty1", O_WRONLY | O_NOCTTY, 0) catch { std.os.Errno { .. } => return Reply.Refused { why: "this machine has no screen to show it on" } }
     defer close(tty)
     show(tty, "\n\n  This disk's recovery key. Write it down and keep it away from the machine:\n\n    $key\n\n")
     Reply.Done
 }
 
+/// How long the key stays when nobody presses Enter.
+const KEY_FOR_MS: u64 = 300_000
+
+/// The session has the first terminal, and what is written there is behind it. So the key goes to the second one, which no
+/// program of the owner's can look at, and the screen goes there and back.
+priv fn show_key_beside_session(key: str) -> Reply needs { Kernel } {
+    let tty = open("/dev/tty2", O_RDWR | O_NOCTTY, 0) catch { std.os.Errno { .. } => return Reply.Refused { why: "this machine has no screen to show it on" } }
+    defer close(tty)
+    let f = fork_into(-1, 0) catch { std.os.Errno { code } => return Reply.Refused { why: errno_text(code) } }
+    if f.pid != 0 { close(f.pidfd); return Reply.Done }
+    // The answer is not held up by whoever is reading.
+    setsid()
+    dup_to(tty, 3) catch { std.os.Errno { .. } => exit(1) }
+    close_from(4)
+    show(3, "\x1b[2J\x1b[H\n  This disk's recovery key. If this PC can no longer open the disk, only this\n  key will. Write it down and keep it away from the PC:\n\n    $key\n\n  Press Enter once it is written down.")
+    switch_terminal(3, 2)
+    if typed_within(3, KEY_FOR_MS) { let _ = hear_line(3); note_key_on_paper() }
+    show(3, "\x1b[2J\x1b[3J\x1b[H")
+    switch_terminal(3, 1)
+    exit(0)
+    Reply.Done
+}
+
+/// The session lets go of the screen and takes it back by itself, as it does for the keys that switch terminals.
+priv fn switch_terminal(tty: i32, to: u64) needs { Kernel } { let _ = ioctl(tty, 0x5606, to) catch { std.os.Errno { .. } => 0i64 } }
+
 priv fn send(c: i32, r: Reply) needs { Kernel } { let _ = try write_all(c, "${reply_text(r)}\n") }
 
 priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
-    let waits = match r { .Status | .Install { .. } | .Stage { .. } | .GoBack | .Keep | .TimeZone { .. } => true, _ => false }
+    let waits = match r { .Status | .Install { .. } | .Repair { .. } | .Recovery | .Stage { .. } | .GoBack | .Keep | .TimeZone { .. } => true, _ => false }
     if waits { wait_for_data() }
     match r {
         .Status => Reply.Status(status())
@@ -96,6 +123,8 @@ priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
             let recovery = install(disk, erase, passphrase) catch { No { why } => return Reply.Refused { why } }
             Reply.Installed { recovery }
         }
+        .Repair { disk } => done(repair(disk))
+        .Recovery => done(ask_at_next_start())
         .Unlock { words } => done(open_by_words(words))
         .RecoveryKey => {
             let .Some(key) = recovery_key() else { return Reply.Refused { why: "this disk has no recovery key" } }
@@ -144,6 +173,7 @@ pub fn status() -> StatusReply needs { Kernel } {
         trial: exists("/run/os/trial")
         installed: slice_on(here, PART_DATA).is_some()
         guard: guarded_by(here)
+        keyOnPaper: key_on_paper()
         locked: exists(LOCKED)
         installing
         failed: failed_update()

@@ -17,7 +17,8 @@ base's daily update (`--scheduled`) stages, and the owner approves the reboot fr
 
 A system that failed here is never staged again (update_trial.rs): `ic os update` asks the channel first and stops
 before downloading when its newest is one whose first start the base went back from, and it records each digest it stages
-so the next start can say whether it stuck. */
+so the next start can say whether it stuck. One that the owner went back from stays on the disk beside the one that runs,
+and the daily update does not put it in place for the next start again; asked for by hand it comes back. */
 
 /// What `ic os update` was asked to do.
 pub struct Args {
@@ -49,6 +50,13 @@ pub fn run(args: Args) -> Result<()> {
         crate::ui::warn(&failed_sentence(&offered["failed"]));
         return Ok(());
     }
+    if let Some(version) = left_behind(&before).filter(|_| args.scheduled) {
+        crate::ui::quiet(&format!(
+            "This machine was taken back from the newest OS image ({version}), so it is not staged by itself. The \
+             channel's next image is; ic os update stages this one."
+        ));
+        return Ok(());
+    }
     crate::ui::note("downloading the newest OS image of this machine's channel and staging it for the next boot…");
     base::stage(None)?;
     let Some(staged) = base::standing()?.staged else {
@@ -71,6 +79,14 @@ pub fn run(args: Args) -> Result<()> {
     }
     crate::ui::note(&format!("staged {version}; rebooting into it."));
     reboot::orderly()
+}
+
+/// The channel's newest version when it is the system that a rollback goes to: this machine ran it, and was taken back.
+/// Pure.
+fn left_behind(standing: &Standing) -> Option<&str> {
+    let newest = standing.newest.as_ref()?;
+    let other = standing.rollback.as_ref()?;
+    (other.digest == newest.digest).then_some(newest.version.as_str())
 }
 
 /// `ic os update --check`: ask the channel for its newest, then say how that compares.

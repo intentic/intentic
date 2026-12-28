@@ -453,6 +453,7 @@
                 "sandboxes": "{count} sandbox | {count} sandboxes",
                 "restart": "Waiting for a restart",
                 "failing": "Problem found",
+                "keyNotKept": "Recovery key not written down",
                 "bluetoothOff": "Off",
                 "bluetoothOn": "On",
                 "connected": "{count} device connected | {count} devices connected",
@@ -508,6 +509,7 @@
             "channel": "Switching channel",
             "channelTo": "Switching to {channel}",
             "reboot": "Restarting this computer",
+            "recovery": "Restarting into the recovery menu",
             "shutdown": "Shutting down this computer"
         },
         "keepsGoing": "Closing this window doesn't stop it.",
@@ -519,6 +521,7 @@
             "rollback": "Going back didn't finish",
             "channel": "The switch didn't finish",
             "reboot": "The restart didn't happen",
+            "recovery": "The restart didn't happen",
             "shutdown": "This computer didn't shut down"
         },
         "timedOut": "It was stopped after an hour.",
@@ -532,12 +535,22 @@
         "checking": "Checking…",
         "checkForUpdates": "Check for updates",
         "rollBack": "Roll back",
+        "recovery": {
+            "key": "Recovery key",
+            "keyNotKept": "Not written down yet",
+            "show": "Show",
+            "keyFailed": "The recovery key couldn't be shown",
+            "menu": "Recovery menu",
+            "open": "Restart into it"
+        },
         "confirm": {
             "restartTitle": "Restart this computer?",
             "restartUpdate": "Intentic OS restarts into its new version. Every sandbox on this computer restarts with it, and their running turns resume after.",
             "restartRollback": "Intentic OS restarts into its previous version. Every sandbox on this computer restarts with it, and their running turns resume after.",
             "restartRollbackTo": "Intentic OS restarts into version {version}. Every sandbox on this computer restarts with it, and their running turns resume after.",
             "restart": "Restart now",
+            "recoveryTitle": "Restart into the recovery menu?",
+            "recovery": "This computer restarts into a menu where you can start another version, repair the disk or reset the screen settings. Your sandboxes come back once you start it as usual.",
             "rollbackTitle": "Go back to the previous version?",
             "rollbackTitleTo": "Go back to version {version}?",
             "rollback": "This computer starts the previous version of Intentic OS the next time it restarts. Nothing changes until then.",

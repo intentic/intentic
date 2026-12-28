@@ -453,6 +453,7 @@
                 "sandboxes": "{count} sandbox | {count} sandboxes",
                 "restart": "Redémarrage en attente",
                 "failing": "Problème détecté",
+                "keyNotKept": "Clé de récupération non notée",
                 "bluetoothOff": "Désactivé",
                 "bluetoothOn": "Activé",
                 "connected": "{count} appareil connecté | {count} appareils connectés",
@@ -508,6 +509,7 @@
             "channel": "Changement de canal",
             "channelTo": "Passage à {channel}",
             "reboot": "Redémarrage de cet ordinateur",
+            "recovery": "Redémarrage dans le menu de récupération",
             "shutdown": "Extinction de cet ordinateur"
         },
         "keepsGoing": "Fermer cette fenêtre ne l'arrête pas.",
@@ -519,6 +521,7 @@
             "rollback": "Le retour en arrière ne s'est pas terminé",
             "channel": "Le changement de canal ne s'est pas terminé",
             "reboot": "Le redémarrage n'a pas eu lieu",
+            "recovery": "Le redémarrage n'a pas eu lieu",
             "shutdown": "Cet ordinateur ne s’est pas éteint"
         },
         "timedOut": "Il a été arrêté au bout d'une heure.",
@@ -532,12 +535,22 @@
         "checking": "Vérification…",
         "checkForUpdates": "Rechercher des mises à jour",
         "rollBack": "Revenir en arrière",
+        "recovery": {
+            "key": "Clé de récupération",
+            "keyNotKept": "Pas encore notée",
+            "show": "Afficher",
+            "keyFailed": "La clé de récupération n’a pas pu être affichée",
+            "menu": "Menu de récupération",
+            "open": "Y redémarrer"
+        },
         "confirm": {
             "restartTitle": "Redémarrer cet ordinateur ?",
             "restartUpdate": "Intentic OS redémarre sur sa nouvelle version. Chaque sandbox de cet ordinateur redémarre avec lui, et ses tours en cours reprennent ensuite.",
             "restartRollback": "Intentic OS redémarre sur sa version précédente. Chaque sandbox de cet ordinateur redémarre avec lui, et ses tours en cours reprennent ensuite.",
             "restartRollbackTo": "Intentic OS redémarre sur la version {version}. Chaque sandbox de cet ordinateur redémarre avec lui, et ses tours en cours reprennent ensuite.",
             "restart": "Redémarrer maintenant",
+            "recoveryTitle": "Redémarrer dans le menu de récupération ?",
+            "recovery": "Cet ordinateur redémarre dans un menu où vous pouvez lancer une autre version, réparer le disque ou réinitialiser les réglages d’écran. Vos sandboxes reviennent dès que vous le démarrez normalement.",
             "rollbackTitle": "Revenir à la version précédente ?",
             "rollbackTitleTo": "Revenir à la version {version} ?",
             "rollback": "Cet ordinateur démarre la version précédente d'Intentic OS au prochain redémarrage. Rien ne change d'ici là.",

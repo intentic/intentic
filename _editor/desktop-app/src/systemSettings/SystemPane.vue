@@ -10,13 +10,16 @@ import {
     osCheck,
     osCheckError,
     osChecking,
+    osKeyError,
     osRun,
     osRunEnd,
     osRunError,
     osState,
     restartOs,
+    restartToRecovery,
     rollBackOs,
     showOsLog,
+    showRecoveryKey,
     switchOsChannel,
 } from "../device/intenticOs/system";
 import {
@@ -36,7 +39,8 @@ import {
 
 // THE SYSTEM: the version this computer runs, its boot's health, and one step with it (look for an update, download the
 // one found, restart into the one that waits), whichever comes next. While a change runs, its lines; after, how it ended.
-// Under it the quieter choices: which versions this computer gets, the one before, and how sandboxes are kept apart.
+// Under it the quieter choices: which versions this computer gets, the one before, and how sandboxes are kept apart. Last,
+// what helps on the day it will not start: the disk's recovery key, and the menu that repairs it.
 
 const t = useT();
 
@@ -182,7 +186,7 @@ const isolation = computed(() => (status.value === undefined ? undefined : isola
                     </template>
                 </template>
                 <!-- Under way: every line ic prints, as it prints it. -->
-                <template v-if="osRun && osRun.verb !== `reboot` && osRun.verb !== `shutdown`" #below>
+                <template v-if="osRun && osRun.verb !== `reboot` && osRun.verb !== `recovery` && osRun.verb !== `shutdown`" #below>
                     <DeviceRunLog :lines="osRun.lines" :running="true" :note="t(`desktop.os.keepsGoing`)" />
                 </template>
             </Row>
@@ -221,6 +225,41 @@ const isolation = computed(() => (status.value === undefined ? undefined : isola
             <RowNote v-if="isolation?.vmMissing" icon="exclamation-circle" tone="warning">
                 {{ isolation.mode === `vm` ? t(`desktop.os.vmMissing.vm`) : t(`desktop.os.vmMissing.auto`) }}
             </RowNote>
+        </RowGroup>
+
+        <!-- A system older than the recovery menu says nothing of the key, and has neither. -->
+        <RowGroup v-if="status.keyOnPaper !== undefined">
+            <Row
+                v-if="status.keyOnPaper !== null"
+                icon="key"
+                :tone="status.keyOnPaper ? undefined : `warning`"
+                :title="t(`desktop.os.recovery.key`)"
+                :description="status.keyOnPaper ? undefined : t(`desktop.os.recovery.keyNotKept`)"
+            >
+                <template #control>
+                    <Button
+                        size="small"
+                        :tier="status.keyOnPaper ? `boring` : `accent`"
+                        :label="t(`desktop.os.recovery.show`)"
+                        @click="() => void showRecoveryKey()"
+                    />
+                </template>
+            </Row>
+            <RowNote v-if="osKeyError" icon="exclamation-circle" tone="warning">
+                <span class="block">{{ t(`desktop.os.recovery.keyFailed`) }}</span>
+                <span class="block font-mono text-2xs break-words">{{ osKeyError }}</span>
+            </RowNote>
+            <Row icon="wrench" :title="t(`desktop.os.recovery.menu`)">
+                <template #control>
+                    <Button
+                        size="small"
+                        tier="boring"
+                        :disabled="running"
+                        :label="t(`desktop.os.recovery.open`)"
+                        @click="() => void restartToRecovery()"
+                    />
+                </template>
+            </Row>
         </RowGroup>
     </div>
 </template>

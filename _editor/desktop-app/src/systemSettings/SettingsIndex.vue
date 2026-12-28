@@ -114,8 +114,11 @@ const systemNow = computed<Standing>(() => {
     if (waitingOf(status) !== undefined) {
         return { icon: `arrow-circle-up`, now: t(`desktop.os.settings.now.restart`), tone: `info` };
     }
-    return healthOf(status).verdict === `failing`
-        ? { icon: `linux`, now: t(`desktop.os.settings.now.failing`), tone: `danger` }
+    if (healthOf(status).verdict === `failing`) {
+        return { icon: `linux`, now: t(`desktop.os.settings.now.failing`), tone: `danger` };
+    }
+    return status.keyOnPaper === false
+        ? { icon: `key`, now: t(`desktop.os.settings.now.keyNotKept`), tone: `warning` }
         : { icon: `linux`, now: status.version };
 });
 

@@ -453,6 +453,7 @@
                 "sandboxes": "{count} sandbox | {count} sandboxy | {count} sandboxów",
                 "restart": "Czeka na ponowne uruchomienie",
                 "failing": "Wykryto problem",
+                "keyNotKept": "Klucz odzyskiwania niezapisany",
                 "bluetoothOff": "Wyłączony",
                 "bluetoothOn": "Włączony",
                 "connected": "{count} urządzenie połączone | {count} urządzenia połączone | {count} urządzeń połączonych",
@@ -508,6 +509,7 @@
             "channel": "Zmiana kanału",
             "channelTo": "Przełączanie na kanał {channel}",
             "reboot": "Ponowne uruchamianie tego komputera",
+            "recovery": "Ponowne uruchamianie do menu odzyskiwania",
             "shutdown": "Wyłączanie tego komputera"
         },
         "keepsGoing": "Zamknięcie tego okna go nie zatrzyma.",
@@ -519,6 +521,7 @@
             "rollback": "Powrót nie został ukończony",
             "channel": "Zmiana kanału nie została ukończona",
             "reboot": "Ponowne uruchomienie nie nastąpiło",
+            "recovery": "Ponowne uruchomienie nie nastąpiło",
             "shutdown": "Ten komputer się nie wyłączył"
         },
         "timedOut": "Zmianę zatrzymano po godzinie.",
@@ -532,12 +535,22 @@
         "checking": "Sprawdzanie…",
         "checkForUpdates": "Sprawdź aktualizacje",
         "rollBack": "Wróć do poprzedniej",
+        "recovery": {
+            "key": "Klucz odzyskiwania",
+            "keyNotKept": "Jeszcze niezapisany",
+            "show": "Pokaż",
+            "keyFailed": "Nie udało się pokazać klucza odzyskiwania",
+            "menu": "Menu odzyskiwania",
+            "open": "Uruchom do menu"
+        },
         "confirm": {
             "restartTitle": "Uruchomić ponownie ten komputer?",
             "restartUpdate": "Intentic OS uruchomi się w nowej wersji. Każdy sandbox na tym komputerze uruchomi się ponownie razem z nim, a jego trwające tury wznowią się potem.",
             "restartRollback": "Intentic OS uruchomi się w poprzedniej wersji. Każdy sandbox na tym komputerze uruchomi się ponownie razem z nim, a jego trwające tury wznowią się potem.",
             "restartRollbackTo": "Intentic OS uruchomi się w wersji {version}. Każdy sandbox na tym komputerze uruchomi się ponownie razem z nim, a jego trwające tury wznowią się potem.",
             "restart": "Uruchom ponownie teraz",
+            "recoveryTitle": "Uruchomić ponownie do menu odzyskiwania?",
+            "recovery": "Ten komputer uruchomi się ponownie do menu, w którym możesz uruchomić inną wersję, naprawić dysk lub przywrócić ustawienia ekranu. Sandboxy wrócą, gdy uruchomisz go zwyczajnie.",
             "rollbackTitle": "Wrócić do poprzedniej wersji?",
             "rollbackTitleTo": "Wrócić do wersji {version}?",
             "rollback": "Przy następnym uruchomieniu ten komputer wystartuje z poprzednią wersją Intentic OS. Do tego czasu nic się nie zmienia.",

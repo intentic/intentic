@@ -33,6 +33,7 @@ let calls: { command: string; args: Record<string, unknown> }[] = [];
 let status: IntenticOsStatus | null | Error = BOOTED;
 let yes = true;
 let changing: () => OsRunEnd | Promise<OsRunEnd> = () => ended();
+let showing: () => null = () => null;
 
 const asked = (command: string) => calls.filter((call) => call.command === command);
 /** What was asked, in the order it was, each answered with `yes` as it comes up. */
@@ -71,8 +72,11 @@ beforeEach(() => {
                 return status;
             case `os_update`:
             case `os_reboot`:
+            case `os_reboot_to_recovery`:
             case `os_shutdown`:
                 return changing();
+            case `os_show_recovery_key`:
+                return showing();
             default:
                 return null;
         }
@@ -129,6 +133,7 @@ it(`restarts into a staged update only at the reader's yes, saying every sandbox
 
     yes = true;
     changing = () => ended({ apply: true });
+    showing = () => null;
     await system.restartOs();
     expect(asked(`os_update`)).toEqual([{ command: `os_update`, args: { apply: true } }]);
     expect(system.osRunEnd.value).toEqual(ended({ apply: true }));
@@ -144,6 +149,40 @@ it(`restarts into a queued rollback with a plain restart, naming the version it 
     expect(questions[0]).toContain(`version 2026.10.06.0`);
     expect(asked(`os_reboot`)).toHaveLength(1);
     expect(asked(`os_rollback`)).toHaveLength(0);
+});
+
+it(`restarts into the recovery menu once the reader says yes`, async () => {
+    const system = await loadAnswered();
+    await system.loadOs();
+    yes = false;
+    await system.restartToRecovery();
+    expect(asked(`os_reboot_to_recovery`)).toHaveLength(0);
+
+    yes = true;
+    changing = () => ended({ verb: `recovery`, apply: true });
+    await system.restartToRecovery();
+    expect(asked(`os_reboot_to_recovery`)).toHaveLength(1);
+    expect(asked(`os_reboot`)).toHaveLength(0);
+    expect(system.osRunEnd.value).toEqual(ended({ verb: `recovery`, apply: true }));
+});
+
+it(`asks for the recovery key on the screen and reads the status once it is gone from there`, async () => {
+    const system = await load();
+    status = { ...BOOTED, keyOnPaper: false };
+    await system.loadOs();
+    showing = () => {
+        status = { ...BOOTED, keyOnPaper: true };
+        return null;
+    };
+    await system.showRecoveryKey();
+    expect(asked(`os_show_recovery_key`)).toHaveLength(1);
+    expect(system.osState.value?.keyOnPaper).toBe(true);
+
+    showing = () => {
+        throw new Error(`the system did not answer within 10s`);
+    };
+    await system.showRecoveryKey();
+    expect(system.osKeyError.value).toContain(`did not answer`);
 });
 
 it(`takes a second question for a no to the first, and asks nothing while a change runs`, async () => {

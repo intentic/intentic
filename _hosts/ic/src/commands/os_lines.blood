@@ -73,6 +73,10 @@ priv fn os_spec() -> ic.cli.Spec {
             Reboot the orderly way: each running sandbox asked to resume what the reboot cuts, which sandboxes run
             recorded for the next boot's health check, then the machine told to restart
             """, [
+            ic.cli.flag("recovery", """
+                Stop at the recovery menu on the way up: the version before, the screen's settings as new, the disk
+                checked. It needs somebody at the keyboard, and is refused to an agent's command
+                """),
             ic.cli.flag("no_resume", """
                 Leave the agents' turns the reboot cuts for you instead of having each sandbox pick them up again
                 """),

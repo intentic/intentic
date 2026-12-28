@@ -7,7 +7,8 @@
 ///
 /// A system that failed here is never staged again ([[ic.os.update_trial]]): `ic os update` asks the channel first and
 /// stops before downloading when its newest is one whose first start the base went back from, and it records each digest
-/// it stages so the next start can say whether it stuck.
+/// it stages so the next start can say whether it stuck. One that the owner went back from stays on the disk beside the
+/// one that runs, and the daily update does not put it in place for the next start again; asked for by hand it comes back.
 namespace ic.os.update
 
 const NOT_RECORDED: str = "the staged system was not recorded, so a failed start of it will not be remembered"
@@ -33,6 +34,9 @@ pub fn run(args: Args) needs { ic.Device } fails { ic.Fail } {
     let before = ic.os.base.release.standing()?
     let trials = ic.os.update_trial.settled(paths, before, .None, ic.util.now_ms())
     if failed_sentence(check_value(before, trials)) is .Some(why) { return ic.ui.Screen.warn(why) }
+    if args.scheduled && left_behind(before) is .Some(version) {
+        return ic.ui.Screen.quiet("This machine was taken back from the newest OS image ($version), so it is not staged by itself. The channel's next image is; ic os update stages this one.")
+    }
     ic.ui.Screen.note("downloading the newest OS image of this machine's channel and staging it for the next boot…")
     ic.os.base.release.stage()?
     let .Some(staged) = ic.os.base.release.standing()?.staged else {
@@ -50,6 +54,13 @@ pub fn run(args: Args) needs { ic.Device } fails { ic.Fail } {
     }
     ic.ui.Screen.note("staged $version; rebooting into it.")
     ic.os.reboot.orderly()?
+}
+
+/// The channel's newest version when it is the system that a rollback goes to: this machine ran it, and was taken back.
+fn left_behind(standing: ic.os.base.release.Standing) -> Option<str> {
+    let newest = standing.newest?
+    let other = standing.rollback?
+    if other.digest == newest.digest { .Some(newest.version.clone()) } else { .None }
 }
 
 /// `ic os update --check`: asks the channel for its newest, then says how that compares.

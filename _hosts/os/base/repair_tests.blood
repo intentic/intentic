@@ -1,0 +1,20 @@
+namespace base
+
+test "a disk is repaired when all of the system's places are on it" {
+    assert can_be_repaired([PART_BOOT, PART_ROOT_A, PART_ROOT_B, PART_DATA])
+    assert !can_be_repaired([PART_BOOT, PART_ROOT_A, PART_ROOT_B])
+    assert !can_be_repaired(["Basic data partition"])
+    assert !can_be_repaired([])
+}
+
+test "the last system that proved itself is not written over" {
+    assert slot_to_repair("a", "b", "new", PART_ROOT_A) == PART_ROOT_B
+    assert slot_to_repair("a", "b", "new", PART_ROOT_B) == PART_ROOT_A
+    // A boot partition that cannot be read says of neither that it worked.
+    assert slot_to_repair("a", "b", "new", "") == PART_ROOT_A
+}
+
+test "no two slots are called the same" {
+    assert slot_to_repair("same", "b", "same", PART_ROOT_A) == PART_ROOT_A
+    assert slot_to_repair("a", "same", "same", PART_ROOT_B) == PART_ROOT_B
+}

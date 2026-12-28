@@ -121,6 +121,23 @@ test "a system that failed here is not even downloaded" {
     }
 }
 
+test "a system the owner went back from comes again only when it is asked for" {
+    assert left_behind(gone_back()) == .Some("2026.10.14.0")
+    // A newer one is out, or what it can go back to is the older one, as after any update.
+    assert left_behind(gone_back(NEXT)) is .None && left_behind(ic.os.status.stands(NEWER, "", RUNNING, NEWER)) is .None
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        // 1.1 proved itself here, and 1.0 runs again since the owner went back to it.
+        let paths = ic.os.Paths.here()
+        ic.os.update_trial.write(paths, ic.os.update_trial.Trials { digests: [ic.os.update_trial.Entry { digest: "sha256:bb", version: .Some("1.1"), state: .Promoted, at: 1 }] })?
+        ic.os.base.release.machine([1, 2, 3], "")
+        ic.os.base.Replies.answers("\"Status\"", base.reply_text(.Status(ic.os.base.standing([("a", "1.0", "aa", true, true), ("b", "1.1", "bb", false, false)], ""))))
+        let _old = ic.os.base.status()?
+        fetch.Http.Stub.on(.Get, "https://a.test/os/stable.json", ic.os.base.release.body(std.json.encode(ic.os.base.release.offered("1.1", "bb", 0))))
+        run(Args { check: false, json: false, apply: false, scheduled: true })?
+        assert ic.os.base.release.fetched() == ["https://a.test/os/stable.json"] && ic.os.base.release.orders().is_empty()
+    }
+}
+
 test "a failed system the channel went back to during the download is never rebooted into" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         let paths = ic.os.Paths.here()

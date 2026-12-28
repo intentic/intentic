@@ -1,0 +1,41 @@
+/// Room kept back on the disk for the day it is full.
+///
+/// With nothing free the container engine does not start, and what fills the disk is mostly in a sandbox, which only that
+/// engine opens. So some of the disk is held by a file, and a start that finds the disk full deletes it: enough to get into
+/// the sandbox and clear up there.
+namespace base
+
+const KEPT_BACK: str = "/var/lib/os/kept-back"
+/// With less than this free a disk is full. Programs write some megabytes just to start.
+const FULL: u64 = 100 << 20
+
+/// How much to hold on a disk, or 0 while it has not got plenty. A hundredth is not missed, and four gigabytes start anything.
+pub fn room_to_keep(total: u64, free: u64) -> u64 {
+    let part = total / 100
+    let bytes = if part < 256 << 20 { 256u64 << 20 } else { if part > 4 << 30 { 4u64 << 30 } else { part } }
+    if free < bytes * 4 { 0 } else { bytes }
+}
+
+/// Before anything of this start writes.
+pub fn give_room() needs { Kernel } {
+    let (_, free) = room_on(DATA) catch { std.os.Errno { .. } => return () }
+    if free >= FULL || !exists(KEPT_BACK) { return () }
+    let _ = try unlink(KEPT_BACK)
+    warn("data", "the disk was full: what was kept back for that is free now")
+}
+
+/// Once a start has worked, so that a start in trouble has none of this in its way.
+pub fn keep_room() needs { Kernel } {
+    if exists(KEPT_BACK) || !exists("/var/lib/os") { return () }
+    let (total, free) = room_on(DATA) catch { std.os.Errno { .. } => return () }
+    let bytes = room_to_keep(total, free)
+    if bytes == 0 { return () }
+    try {
+        let fd = open(KEPT_BACK, O_WRONLY | O_CREAT, 0o600)?
+        defer close(fd)
+        hold(fd, bytes)?
+    } catch { std.os.Errno { code } => {
+        let _ = try unlink(KEPT_BACK)
+        warn("data", "no room could be kept back: ${errno_text(code)}")
+    } }
+}

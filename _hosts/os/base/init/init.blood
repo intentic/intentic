@@ -6,6 +6,8 @@ struct Init {
     edition: str
     running: Vec<Running>
     data: bool = false
+    /// The recovery menu was up, so this start is not stopped for it again.
+    asked: bool = false
 }
 
 pub fn init() needs { Kernel, std.sys.Env } {
@@ -51,8 +53,19 @@ pub fn init() needs { Kernel, std.sys.Env } {
 }
 
 priv fn take_data(mut me: Init) needs { Kernel } {
-    me.data = mount_data()
-    if me.data { say("init", "data after ${now_ms()} ms"); look_at_trial(); if has_desktop() { keep_screens() } }
+    // The recovery menu may have left it in place.
+    let there = exists("/var/lib/os") || mount_data()
+    if there { give_room() }
+    let why = if there && me.asked { "" } else { reason_to_ask(there) }
+    if why != "" {
+        // The welcome talks to whoever is there, and sends the same signal when the start may go on.
+        me.asked = true
+        warn("init", "waiting at the recovery menu: $why")
+        let _ = try save_file(ASKING, why, 0o644)
+        return ()
+    }
+    me.data = there
+    if me.data { say("init", "data after ${now_ms()} ms"); note_running(); look_at_trial(); if has_desktop() { keep_screens() } }
     name_machine(me.data)
     let _ = try save_file(DATA_KNOWN, if me.data { "yes" } else { "no" }, 0o644)
 }
@@ -208,6 +221,7 @@ priv fn write_state(me: Init) needs { Kernel } {
 /// Ends the machine's run: containers first and in good order, then the services, then the disk.
 priv fn stop(mut me: Init, how: Stop) needs { Kernel } {
     say("init", "stopping")
+    note_how_it_went()
     // The next start is held to the sandboxes that ran now.
     if exists("/usr/bin/ic") && service_up("engine") {
         let f = fork_into(-1, 0) catch { std.os.Errno { .. } => Forked { pid: -1, pidfd: -1 } }

@@ -6,7 +6,9 @@ import { revealLog } from "../../desktop";
 import {
     osChannel,
     osReboot,
+    osRebootToRecovery,
     osRollback,
+    osShowRecoveryKey,
     osShutdown,
     osStatus,
     osUpdate,
@@ -190,6 +192,30 @@ export const restartOs = (): Promise<void> => {
     return status !== undefined && restartOf(status) === `applyUpdate`
         ? change(`update`, true, () => osUpdate(true), question)
         : change(`reboot`, true, osReboot, question);
+};
+
+/** Restart into the menu that repairs this computer (another version, the disk's check, the screen settings it came with),
+ *  once the reader says yes. */
+export const restartToRecovery = (): Promise<void> =>
+    change(`recovery`, true, osRebootToRecovery, {
+        title: t(`desktop.os.confirm.recoveryTitle`),
+        body: t(`desktop.os.confirm.recovery`),
+        ok: t(`desktop.os.confirm.restart`),
+    });
+
+/** Why the disk's recovery key could not be put on the screen, in ic's words. */
+export const osKeyError = ref<string | undefined>(undefined);
+
+/** Put the disk's recovery key on this computer's own screen, until the reader has it written down. */
+export const showRecoveryKey = async (): Promise<void> => {
+    osKeyError.value = undefined;
+    try {
+        await osShowRecoveryKey();
+    } catch (error) {
+        osKeyError.value = String(error);
+        return;
+    }
+    await loadOs();
 };
 
 /** Turn this computer off, once the reader says yes. */

@@ -1,0 +1,79 @@
+/// Putting this system back on a disk that has it already, from the stick, and leaving everything else on it alone.
+///
+/// For the day a PC does not start any more. The data is not even opened, so this needs no key: the next start asks for the
+/// recovery key when the disk's lock does not know the system that is put there now.
+namespace base
+
+/// Whether a disk has this system on it, with room for two and its data. `holds` is what its partitions are called.
+pub fn can_be_repaired(holds: Vec<str>) -> bool {
+    for part in [PART_BOOT, PART_ROOT_A, PART_ROOT_B, PART_DATA] { if !holds.contains(part) { return false } }
+    true
+}
+
+/// The slot to write. The last system that proved itself stays, to go back to. One that is already called what the new one
+/// will be is written over whichever it is: the kernel finds its root by that name, and there may not be two of them.
+pub fn slot_to_repair(a: str, b: str, wanted: str, proven: str) -> str {
+    if a == wanted { return PART_ROOT_A }
+    if b == wanted || proven == PART_ROOT_A { return PART_ROOT_B }
+    PART_ROOT_A
+}
+
+/// Copies the running system from the stick into a slot of `disk` and has the firmware start it from now on. `None` once the
+/// stick can come out.
+pub fn repair(disk: str) -> Option<str> needs { Kernel } {
+    let .Some(root) = root_slice() else { return .Some("the running system is not a verified one") }
+    if slice_on(root.disk, PART_DATA).is_some() { return .Some("this system runs from its own disk: start the PC from the install stick") }
+    let .Some(from) = slice_on(root.disk, PART_BOOT) else { return .Some("the stick has no boot partition") }
+    let target: Option<Disk> = .None
+    for d in move disks() { if d.path == disk { target = .Some(d) } }
+    let .Some(t) = target else { return .Some("there is no disk $disk") }
+    if !can_be_repaired(t.holds) { return .Some("there is no Intentic OS on $disk") }
+    let mark = open(INSTALLING, O_WRONLY | O_CREAT | O_EXCL, 0o644) catch { std.os.Errno { .. } => return .Some("an install is under way") }
+    close(mark)
+    defer let_installing_go()
+    let began = now_ms()
+    let done: Result<Option<str>, std.os.Errno> = try { put_back(disk[5..disk.len()].clone(), root, from)? }
+    match done {
+        .Ok(.None) => { say("repair", "the system is back on $disk after ${now_ms() - began} ms; its data was not touched"); .None }
+        .Ok(.Some(why)) => .Some(why)
+        .Err(e) => .Some("it could not be put back: ${errno_text(e.code)}")
+    }
+}
+
+priv fn let_installing_go() needs { Kernel } { let _ = try unlink(INSTALLING) }
+
+priv fn put_back(name: str, root: Slice, from: Slice) -> Option<str> needs { Kernel } fails { std.os.Errno } {
+    let hash = root_hash()
+    let blocks = dm_blocks("root")
+    let bytes = (blocks + tree_blocks(blocks)) * 4096
+    let (.Some(a), .Some(b), .Some(boot)) = (slice_on(name, PART_ROOT_A), slice_on(name, PART_ROOT_B), slice_on(name, PART_BOOT)) else {
+        fail std.os.Errno { code: ENODEV }
+    }
+    let label = slot_to_repair(a.uuid, b.uuid, slot_uuid(hash), proven_slot(boot.node))
+    let slot = if label == PART_ROOT_A { a } else { b }
+    if bytes > slot.sectors * 512 { return .Some("the system does not fit its place") }
+    copy_image("/dev/${root.node}", "/dev/${slot.node}", bytes, INSTALLING)?
+    if !check_slot(slot, bytes, hash)? { return .Some("what the disk holds now is not what was written: the disk or the stick is damaged") }
+    name_slot(name, label, slot_uuid(hash))?
+    fetch_kernel(from.node, root.label, "/run/os/kernel.efi")?
+    put_kernel(boot.node, "/run/os/kernel.efi", label, true) catch {
+        std.os.Errno { code } => {
+            // Nothing is on it that is not put there again, but for the other system's kernel, and that cannot be read either.
+            warn("repair", "the boot partition is made anew: ${errno_text(code)}")
+            empty_boot(name, boot)?
+            put_kernel(boot.node, "/run/os/kernel.efi", label, true)?
+        }
+    }
+    unlink("/run/os/kernel.efi")?
+    start_from_now_on(name, label)?
+    efi_unset("BootNext")
+    .None
+}
+
+priv fn empty_boot(disk: str, boot: Slice) needs { Kernel } fails { std.os.Errno } {
+    let block = sysfs_number("/sys/block/$disk/queue/logical_block_size")
+    let fd = open("/dev/${boot.node}", O_RDWR | O_EXCL, 0)?
+    defer close(fd)
+    write_boot(fd, 0, boot.sectors * 512 / block, block)?
+    fsync(fd)?
+}

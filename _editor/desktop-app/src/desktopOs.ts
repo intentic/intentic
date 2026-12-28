@@ -12,7 +12,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
    and the changes System settings makes to it. The answers are ic's JSON (the contract's intentic-os schema). */
 
 /** A change to the OS, as every window hears it named. */
-export type OsVerb = `update` | `rollback` | `channel` | `reboot` | `shutdown`;
+export type OsVerb = `update` | `rollback` | `channel` | `reboot` | `recovery` | `shutdown`;
 
 /** How a change ended (os.rs `RunEnd`). */
 export interface OsRunEnd {
@@ -46,6 +46,11 @@ export const osUpdateCheck = (): Promise<IntenticOsUpdateCheck> => invoke(`os_up
 export const osUpdate = (apply: boolean): Promise<OsRunEnd> => invoke(`os_update`, { apply });
 export const osRollback = (apply: boolean): Promise<OsRunEnd> => invoke(`os_rollback`, { apply });
 export const osReboot = (): Promise<OsRunEnd> => invoke(`os_reboot`);
+/** Restart into the menu that repairs this computer, before anything on it starts. */
+export const osRebootToRecovery = (): Promise<OsRunEnd> => invoke(`os_reboot_to_recovery`);
+/** Put the disk's recovery key on this computer's own screen, beside the session, and answer once it is gone from there. It
+ *  never passes through the app. */
+export const osShowRecoveryKey = (): Promise<void> => invoke(`os_show_recovery_key`);
 export const osShutdown = (): Promise<OsRunEnd> => invoke(`os_shutdown`);
 export const osChannel = (channel: IntenticOsChannel): Promise<OsRunEnd> => invoke(`os_channel`, { channel });
 export const onOsRun = (handler: (event: OsRunEvent) => void): Promise<UnlistenFn> =>

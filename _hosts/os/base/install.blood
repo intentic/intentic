@@ -6,7 +6,7 @@
 /// restarts.
 namespace base
 
-const INSTALLING: str = "/run/os/installing"
+pub const INSTALLING: str = "/run/os/installing"
 /// The two keys every release is signed with: an RSA one, as its certificate, and an `hsig-root/1` one (Ed25519 and
 /// SLH-DSA, `_shared/pq-suite`), which holds when a quantum computer has broken RSA.
 const SIGNED_BY: str = "/usr/lib/os/release.x509"
@@ -73,10 +73,7 @@ priv fn lay_out(t: Disk, passphrase: str) -> (str, Keys) needs { Kernel } fails 
         let whole: [u8; 16] = [0; 16]
         put64(mut whole, 8, t.bytes)
         let _ = ioctl_buf(fd, 0x1277, mut whole) catch { std.os.Errno { .. } => 0i64 }
-        let boot_at = parts[0].first * t.block
-        let boot = fat32(parts[0].last - parts[0].first + 1, t.block, clock_ns(0) & 0xffffffff)
-        pwrite_all(fd, zeros(boot[boot.len() - 1].0 + 65536), boot_at)?
-        for b in boot { pwrite_all(fd, b.1, boot_at + b.0)? }
+        write_boot(fd, parts[0].first * t.block, parts[0].last - parts[0].first + 1, t.block)?
         // A signature left at the head of a partition would be found again.
         for p in parts { if p.name != PART_BOOT { pwrite_all(fd, zeros(1048576), p.first * t.block)? } }
         let table = gpt(parts, new_uuid(), blocks, t.block)
@@ -96,6 +93,13 @@ priv fn lay_out(t: Disk, passphrase: str) -> (str, Keys) needs { Kernel } fails 
     make_xfs(device, t.bytes)?
     say("install", "partitions took $table ms, the lock ${locked - table} ms, the file system ${now_ms() - began - locked} ms")
     (device, keys)
+}
+
+/// An empty boot file system, `at` so many bytes into what is open.
+pub fn write_boot(fd: i32, at: u64, blocks: u64, block: u64) needs { Kernel } fails { std.os.Errno } {
+    let boot = fat32(blocks, block, clock_ns(0) & 0xffffffff)
+    pwrite_all(fd, zeros(boot[boot.len() - 1].0 + 65536), at)?
+    for b in boot { pwrite_all(fd, b.1, at + b.0)? }
 }
 
 priv fn make_xfs(device: str, bytes: u64) needs { Kernel } fails { std.os.Errno } {
@@ -139,7 +143,7 @@ priv fn settle(disk: str, root: Slice, keys: Keys) needs { Kernel } fails { std.
     fetch_kernel(from.node, root.label, "/run/os/kernel.efi")?
     let kernel = read_file("/run/os/kernel.efi")?
     // Onto the data, where the note goes as well.
-    keep_keys(partition_node(name, 4), keys, kernel.view_of())?
+    keep_keys(partition_node(name, 4), keys, stick_kernel(from.node)?.view_of(), kernel.view_of())?
     // Without it the machine is as good, and is connected by hand.
     keep_stick_files(from.node) catch { std.os.Errno { code } => warn("install", "the stick's key files could not be copied: ${errno_text(code)}") }
     move_root(device_number(slot))?
@@ -152,8 +156,9 @@ priv fn settle(disk: str, root: Slice, keys: Keys) needs { Kernel } fails { std.
     // The kernel comes last: a machine that was turned off before this has nothing to start on this disk, and says so.
     put_kernel(boot, "/run/os/kernel.efi", PART_ROOT_A, true)?
     unlink("/run/os/kernel.efi")?
-    if has_firmware_variables() { start_first(entry_for(name, PART_ROOT_A)?)? }
+    start_from_now_on(name, PART_ROOT_A)?
     note_slot(PART_ROOT_A, release(), hash)
+    note_proven(hash)?
 }
 
 pub fn new_uuid() -> str needs { Kernel } {
@@ -199,7 +204,7 @@ pub fn stage(folder: str) -> Option<str> needs { Kernel } {
     defer close(writing)
     try {
         copy_image("$folder/root.img", "/dev/${slot.node}", offer.rootBytes, "")?
-        if !check_slot(slot, offer)? { return .Some("the system is damaged") }
+        if !check_slot(slot, offer.rootBytes, offer.rootHash)? { return .Some("the system is damaged") }
         name_slot(root.disk, label, slot_uuid(offer.rootHash))?
         put_kernel(boot.node, "$folder/kernel.efi", label, false)?
         fetch_kernel(boot.node, root.label, "/run/os/kernel.efi")?
@@ -219,15 +224,15 @@ pub fn stage(folder: str) -> Option<str> needs { Kernel } {
     .None
 }
 
-/// Reads a slot from end to end against the root hash the release names. False when a block does not match.
-priv fn check_slot(slot: Slice, offer: Offer) -> bool needs { Kernel } fails { std.os.Errno } {
+/// Reads the image of so many bytes in a slot from end to end against its root hash. False when a block does not match.
+pub fn check_slot(slot: Slice, bytes: u64, hash: str) -> bool needs { Kernel } fails { std.os.Errno } {
     // The image is its data and then the tree over it, so the size of one gives the other.
-    let whole = offer.rootBytes / 4096
+    let whole = bytes / 4096
     let blocks = whole * 128 / 129
     while blocks + tree_blocks(blocks) < whole { blocks += 1 }
     while blocks + tree_blocks(blocks) > whole { blocks -= 1 }
     let at = device_number(slot.node)
-    let minor = dm_make("check", blocks * 8, "verity", "1 $at $at 4096 4096 $blocks $blocks sha256 ${offer.rootHash} -", DM_READONLY)?
+    let minor = dm_make("check", blocks * 8, "verity", "1 $at $at 4096 4096 $blocks $blocks sha256 $hash -", DM_READONLY)?
     let r: Result<(), std.os.Errno> = try { read_through("/dev/dm-$minor", blocks * 4096)? }
     dm_remove("check")?
     r.is_ok()

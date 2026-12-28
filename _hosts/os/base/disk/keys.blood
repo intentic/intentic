@@ -5,6 +5,8 @@ namespace base
 
 const SECRET: str = "/var/lib/os/chip-secret"
 const RECOVERY: str = "/var/lib/os/recovery-key"
+/// There once somebody said that they wrote it down.
+const ON_PAPER: str = "/var/lib/os/recovery-key-on-paper"
 /// There while the disk waits for somebody to type what opens it.
 pub const LOCKED: str = "/run/os/locked"
 const BY_HAND: str = "/run/os/opened-by-hand"
@@ -17,6 +19,8 @@ pub struct Keys { recovery: str, secret: Vec<u8> }
 /// Finds the data of the disk this system started from, opens it and hands it to PID 1. It is a service because it can
 /// take long: a chip answers when it likes, and a person when they come back.
 pub fn keys_service() needs { Kernel } {
+    // Asked of the firmware here, where the chip takes longer than that anyway.
+    if started_for_recovery() { let _ = try save_file(FROM_MENU, "", 0o644) }
     let found: Option<Slice> = match root_slice() { .Some(root) => slice_on(root.disk, PART_DATA), .None => .None }
     let .Some(s) = found else {
         shut(chip())
@@ -145,20 +149,25 @@ pub fn protect(node: str, passphrase: str) -> (str, Keys) needs { Kernel } fails
     (luks_format(node, locks)?, Keys { recovery, secret })
 }
 
-/// Once the data is there: keeps the keys in it, and teaches the chip which starts may have the secret.
-pub fn keep_keys(node: str, keys: Keys, kernel: [u8]) needs { Kernel } fails { std.os.Errno } {
+/// Once the data is there: keeps the keys in it, and teaches the chip which starts may have the secret. `running` is the
+/// stick's kernel, `kernel` the disk's.
+pub fn keep_keys(node: str, keys: Keys, running: [u8], kernel: [u8]) needs { Kernel } fails { std.os.Errno } {
     if keys.recovery == "" { return () }
     save_file(RECOVERY, keys.recovery, 0o600)?
     if keys.secret.len() == 0 { return () }
     save_file(SECRET, keys.secret, 0o600)?
     let .Some(c) = chip() else { fail std.os.Errno { code: ENODEV } }
     let sealed: Vec<Sealed> = []
-    // The disk is started the plain way from now on. The way the stick was started is the next best guess.
+    // The disk is started the plain way from now on. The way the stick was started, with the disk's kernel in it, is the next
+    // best guess.
     if plain_start(kernel) is .Some(p) { sealed.push(Sealed { slot: PART_ROOT_A, pcr4: hex(p), blob: c.seal(keys.secret, p)? }) }
-    let now = c.register(4)?
-    if sealed.len() == 0 || sealed[0].pcr4 != hex(now) { sealed.push(Sealed { slot: PART_ROOT_A, pcr4: hex(now), blob: c.seal(keys.secret, now)? }) }
+    let like_now = match c.foretell(running, kernel) { .Some(p) => p, .None => c.register(4)? }
+    if sealed.len() == 0 || sealed[0].pcr4 != hex(like_now) { sealed.push(Sealed { slot: PART_ROOT_A, pcr4: hex(like_now), blob: c.seal(keys.secret, like_now)? }) }
     change_token(node, |mut t| { t.sealed = sealed.clone() })?
 }
+
+pub fn note_key_on_paper() needs { Kernel } { let _ = try save_file(ON_PAPER, "", 0o644) }
+pub fn key_on_paper() -> bool needs { Kernel } { exists(ON_PAPER) }
 
 pub fn recovery_key() -> Option<str> needs { Kernel } { read_text(RECOVERY) }
 

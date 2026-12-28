@@ -985,6 +985,7 @@
             ],
             "tasks": [
                 "intentic-os",
+                "intentic-os-recovery",
                 "screenshots"
             ],
             "packages": [

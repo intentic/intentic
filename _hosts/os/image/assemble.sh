@@ -19,7 +19,7 @@
 # OS_EXTRA_CMDLINE         more kernel options, for a development image; the default is a quiet start
 #
 # Leaves in <out dir>: root.img (file system and its hash tree), kernel.efi (which holds the root hash), release.json,
-# and disk.img, a whole disk to write to a stick or start in a virtual machine.
+# stick.efi, the same kernel for a stick, and disk.img, a whole disk to write to a stick or start in a virtual machine.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$1
@@ -115,34 +115,42 @@ truncate -s $((blocks * 4096)) "$out/root.img"
 hash=$(veritysetup format --no-superblock --salt=- --data-block-size=4096 --hash-block-size=4096 \
   --data-blocks=$blocks --hash-offset=$((blocks * 4096)) "$out/root.img" "$out/root.img" | sed -n 's/^Root hash:[[:space:]]*//p')
 [ ${#hash} -eq 64 ]
-uuid=${hash:0:8}-${hash:8:4}-${hash:12:4}-${hash:16:4}-${hash:20:12}
 
 # ---- the kernel, which will start this root and no other
-table="0 $((blocks * 8)) verity 1 PARTUUID=$uuid PARTUUID=$uuid 4096 4096 $blocks $blocks sha256 $hash -"
-OS_CMDLINE="root=/dev/dm-0 rootfstype=erofs ro dm-mod.create=\"root,,0,ro,$table\" dm-mod.waitfor=PARTUUID=$uuid"
-# A USB stick is looked at when it shows up: the second its driver waits by default is for sticks of twenty years ago.
-OS_CMDLINE="$OS_CMDLINE panic=5 usb_storage.delay_use=0 printk.devkmsg=on ${OS_EXTRA_CMDLINE-quiet loglevel=3}" \
-  "$here/../kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" image > "$out/kernel.log" 2>&1
-if [ -n "${OS_SIGN_KEY:-}" ]; then
-  sbsign --key "$OS_SIGN_KEY" --cert "$OS_SIGN_CERT" --output "$out/kernel.efi" "$KERNEL_OUT/kernel.efi" 2> /dev/null
-else
-  cp "$KERNEL_OUT/kernel.efi" "$out/kernel.efi"
-fi
+kernel() { # file, the id of the partition the root is in
+  local table="0 $((blocks * 8)) verity 1 PARTUUID=$2 PARTUUID=$2 4096 4096 $blocks $blocks sha256 $hash -" line
+  line="root=/dev/dm-0 rootfstype=erofs ro dm-mod.create=\"root,,0,ro,$table\" dm-mod.waitfor=PARTUUID=$2"
+  # A USB stick is looked at when it shows up: the second its driver waits by default is for sticks of twenty years ago.
+  OS_CMDLINE="$line panic=5 usb_storage.delay_use=0 printk.devkmsg=on ${OS_EXTRA_CMDLINE-quiet loglevel=3}" \
+    "$here/../kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" image > "$out/kernel.log" 2>&1
+  if [ -n "${OS_SIGN_KEY:-}" ]; then
+    sbsign --key "$OS_SIGN_KEY" --cert "$OS_SIGN_CERT" --output "$1" "$KERNEL_OUT/kernel.efi" 2> /dev/null
+  else
+    cp "$KERNEL_OUT/kernel.efi" "$1"
+  fi
+}
+id() { echo "${hash:$1:8}-${hash:$(($1 + 8)):4}-${hash:$(($1 + 12)):4}-${hash:$(($1 + 16)):4}-${hash:$(($1 + 20)):12}"; }
+kernel "$out/kernel.efi" "$(id 0)"
+# On a stick the root goes by the other half of its hash, and a kernel of its own looks for that. With one name for both, a
+# stick with the version a PC has would start the PC's copy, and could not repair one that is damaged.
+stick=$(id 32)
+kernel "$out/stick.efi" "$stick"
 printf '{"release":%s,"rootHash":"%s","rootBytes":%s,"kernelSha256":"%s"}\n' "$release" "$hash" \
   "$(stat -c %s "$out/root.img")" "$(sha256sum "$out/kernel.efi" | cut -d' ' -f1)" > "$out/release.json"
 
-# ---- a disk that starts it: a boot partition with the kernel, and the root
+# ---- a stick that starts it: a boot partition with its kernel and the one an install puts on the disk, and the root
 root_mib=$(( ($(stat -c %s "$out/root.img") + 1048575) / 1048576 ))
 rm -f "$out/disk.img" "$out/esp.img"
 truncate -s 64M "$out/esp.img"
 mkfs.vfat -F 32 -s 1 -n INTENTIC -i 1e7e4710 --invariant "$out/esp.img" > /dev/null
 export MTOOLS_SKIP_CHECK=1
-mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT
-mcopy -i "$out/esp.img" "$out/kernel.efi" ::/EFI/BOOT/BOOTX64.EFI
+mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT ::/EFI/intentic
+mcopy -i "$out/esp.img" "$out/stick.efi" ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i "$out/esp.img" "$out/kernel.efi" ::/EFI/intentic/a.efi
 truncate -s $((1 + 64 + root_mib + 1))M "$out/disk.img"
 sgdisk -Z "$out/disk.img" > /dev/null 2>&1 || true
 sgdisk -a 2048 -n 1:2048:+64M -t 1:c12a7328-f81f-11d2-ba4b-00a0c93ec93b -c 1:intentic-boot \
-  -n 2:0:+${root_mib}M -t 2:8b6f5a1e-4d4b-4f3f-9f0a-1d1f1c0e0a01 -c 2:intentic-root-a -u 2:$uuid "$out/disk.img" > /dev/null
+  -n 2:0:+${root_mib}M -t 2:8b6f5a1e-4d4b-4f3f-9f0a-1d1f1c0e0a01 -c 2:intentic-root-a -u 2:$stick "$out/disk.img" > /dev/null
 dd if="$out/esp.img" of="$out/disk.img" bs=1M seek=1 conv=notrunc status=none
 dd if="$out/root.img" of="$out/disk.img" bs=1M seek=65 conv=notrunc status=none
 rm -rf "$out/esp.img" "$out/root"

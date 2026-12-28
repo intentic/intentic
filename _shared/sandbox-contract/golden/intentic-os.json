@@ -21,7 +21,8 @@
       "health": { "verdict": "green", "failed": [] },
       "isolation": "auto",
       "vmRuntime": true,
-      "failedUpdate": { "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "at": 1791240330000 }
+      "failedUpdate": { "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "at": 1791240330000 },
+      "keyOnPaper": true
     },
     {
       "os": "intentic-os",
@@ -37,7 +38,8 @@
       "health": { "verdict": "red", "failed": ["sandbox work is not running", "dockerd did not answer"] },
       "isolation": "vm",
       "vmRuntime": false,
-      "failedUpdate": null
+      "failedUpdate": null,
+      "keyOnPaper": false
     },
     {
       "os": "intentic-os",
@@ -53,7 +55,8 @@
       "health": { "verdict": "unknown", "failed": [] },
       "isolation": "container",
       "vmRuntime": false,
-      "failedUpdate": null
+      "failedUpdate": null,
+      "keyOnPaper": null
     },
     {
       "os": "intentic-os",
@@ -69,7 +72,8 @@
       "health": { "verdict": "green", "failed": [] },
       "isolation": "auto",
       "vmRuntime": true,
-      "failedUpdate": null
+      "failedUpdate": null,
+      "keyOnPaper": null
     }
   ],
   "updateCheck": [

@@ -64,7 +64,8 @@ pub struct Read {
 /// The status document. `image` is where the releases of the channel followed come from, release.json's repository at that
 /// channel. It, `edition`, `version` and `channel` are always strings (empty for what nothing says), as the contract's
 /// `IntenticOsStatusSchema` reads them. `failedUpdate` is the last system that failed its first start here and was gone
-/// back from, until a newer one proves itself (update_trial.rs). Pure.
+/// back from, until a newer one proves itself (update_trial.rs). `keyOnPaper` is whether the owner has the disk's recovery
+/// key written down: null for a disk that opens by itself. Pure.
 pub fn status_value(read: &Read) -> Value {
     let release = &read.release;
     let image = release["repository"]
@@ -93,6 +94,7 @@ pub fn status_value(read: &Read) -> Value {
             .shown_failure()
             .map(update_trial::failure_value)
             .unwrap_or(Value::Null),
+        "keyOnPaper": standing.and_then(|now| now.key_on_paper),
     })
 }
 
@@ -203,6 +205,17 @@ fn show(status: &Value) {
             }
         ),
     ));
+    if let Some(written) = status["keyOnPaper"].as_bool() {
+        fields.push((
+            "Recovery key".to_string(),
+            if written {
+                "written down"
+            } else {
+                "not written down yet: `ic os recovery show`"
+            }
+            .to_string(),
+        ));
+    }
     crate::ui::fields(&fields);
 }
 
@@ -240,6 +253,7 @@ pub(crate) mod fixture {
             staged: staged.map(system),
             rollback: rollback.map(system),
             rollback_queued: false,
+            key_on_paper: None,
         }
     }
 }
@@ -299,7 +313,8 @@ mod tests {
                 "health": { "verdict": "green", "failed": [] },
                 "isolation": "auto",
                 "vmRuntime": true,
-                "failedUpdate": null
+                "failedUpdate": null,
+                "keyOnPaper": null
             })
         );
     }
@@ -405,6 +420,7 @@ mod tests {
                     staged: system(&example["staged"]),
                     rollback: system(&example["rollback"]),
                     rollback_queued: example["rollbackQueued"] == true,
+                    key_on_paper: example["keyOnPaper"].as_bool(),
                 }),
                 health: (example["health"]["verdict"] != "unknown").then(|| {
                     let mut written = example["health"].clone();

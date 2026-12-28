@@ -180,7 +180,7 @@ def update(vm, image):
     notes = "".join(f" && echo {base64.b64encode(f.read_bytes()).decode()} | base64 -d > {f.name}" for f in sorted(image.glob("release.*")))
     vm.until("test -d /var/lib/os && test -b /dev/sda2", 60)
     said = run(vm, "rm -rf /var/tmp/view /tmp/stick; mkdir -p /var/tmp/view /tmp/stick && mount -t vfat -o ro /dev/sda1 /tmp/stick && cd /var/tmp/view"
-                   f" && cp /tmp/stick/EFI/BOOT/BOOTX64.EFI kernel.efi && umount /tmp/stick && head -c {size} /dev/sda2 > root.img"
+                   f" && cp /tmp/stick/EFI/intentic/a.efi kernel.efi && umount /tmp/stick && head -c {size} /dev/sda2 > root.img"
                    f"{notes} && os stage /var/tmp/view; rm -rf /var/tmp/view", 600)
     if '"Done"' not in said:
         raise RuntimeError(f"the update was not taken: {said}")

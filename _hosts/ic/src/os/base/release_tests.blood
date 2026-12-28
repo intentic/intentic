@@ -15,6 +15,7 @@ test "an update in place is staged and nothing else is" {
     assert made == Standing {
         booted: Image { image: image.clone(), version: "1.0", digest: "sha256:aa" },
         staged: .Some(Image { image, version: "1.1", digest: "sha256:bb" }),
+        key_on_paper: .Some(true),
     }
 }
 
@@ -25,6 +26,14 @@ test "the other system is the rollback and says when it is next" {
         assert made.rollback.get()?.version == "0.9"
         assert made.rollback_queued == next
     }
+}
+
+test "whether the recovery key is on paper is said of a disk that has one" {
+    let status = ic.os.base.standing([("a", "1.0", "aa", true, true)], "")
+    status.keyOnPaper = false
+    assert between(status.clone(), "stable", .None).key_on_paper == .Some(false)
+    status.guard = "nothing"
+    assert between(status, "stable", .None).key_on_paper is .None
 }
 
 test "an empty second slot is no rollback" {

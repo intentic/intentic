@@ -21,6 +21,10 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     Suspend { until: u64 }
     /// Puts this system on a disk, erasing it, and carries on running from there.
     Install { disk: str, erase: bool, passphrase: str }
+    /// Puts this system, started from the stick, back on a disk that has it already. The data stays as it is.
+    Repair { disk: str }
+    /// Stops the next start at the recovery menu (recovery.blood).
+    Recovery
     /// Opens a disk that waits for its passphrase or its recovery key.
     Unlock { words: str }
     /// The recovery key again, for whoever has lost the paper.
@@ -111,6 +115,8 @@ pub fn reply_text(r: Reply) -> str {
     pub installed: bool
     /// What opens the data: `chip`, `passphrase`, `recovery` (only the paper key) or `nothing`.
     pub guard: str
+    /// Whether somebody said that they wrote the recovery key down.
+    pub keyOnPaper: bool
     /// The disk waits for somebody to open it.
     pub locked: bool
     pub installing: Option<u64>

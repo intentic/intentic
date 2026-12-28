@@ -8,7 +8,7 @@ Intentic OS turns a spare PC into a machine for your sandboxes, with Intentic Br
 4. **Start the PC from the stick**, pick the disk to erase and type `ERASE`.
 5. **Write the recovery key down**, take the stick out and sign in.
 
-**On several PCs**, a stick can carry a [key file](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs) that connects each one by itself.
+**On several PCs**, a stick can carry a [key file](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs) that connects each one.
 
 **In a virtual machine**, run **os** in **Apps** of a sandbox with the intentic repository.
 
@@ -34,7 +34,8 @@ After five minutes alone, with the lid closed, or at a short press of the power 
 - **PrtSc** takes [screenshots and recordings](screenshots.md).
 - The browser sees only the files you give a site.
 - YouTube plays. Netflix, X, Instagram, Twitch and Spotify do not: they need licensed codecs.
-- With a security chip (TPM 2.0) the PC encrypts its disk and opens it by itself. Without one, set a passphrase.
-- Updates start at the next restart. One whose sandboxes do not come up is undone.
+- With a security chip (TPM 2.0) the PC opens its encrypted disk by itself. Without one, set a passphrase.
+- Updates start at the next restart. One that does not come up is undone.
+- [When it breaks](intentic-os-recovery.md), the system is put back and your files stay.
 - NVIDIA cards work from the GTX 16 and RTX 20 on ([licence](https://www.nvidia.com/en-us/drivers/nvidia-license/)). For a sandbox, run `ic os trust <sandbox>` and turn on **GPU access** in its Docker capability.
-- Bluetooth devices pair in System settings, or from the bar while Bluetooth is on.
+- Bluetooth devices pair in System settings.

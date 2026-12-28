@@ -19,6 +19,9 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
 
+#[cfg(target_os = "linux")]
+mod key_on_paper;
+
 pub use crate::machine::{is_intentic_os, kiosk, Image};
 use crate::scripts::{self, Heard, Stream};
 
@@ -88,6 +91,8 @@ pub enum Verb {
     Channel(Channel),
     /// Restart into whatever waits, the orderly way.
     Reboot,
+    /// Restart into the menu that repairs this computer, before anything on it starts.
+    Recovery,
     /// Turn this computer off, the same way.
     Shutdown,
 }
@@ -111,6 +116,7 @@ impl Verb {
             }
             Verb::Channel(channel) => args.extend(["channel", channel.as_str()]),
             Verb::Reboot => args.push("reboot"),
+            Verb::Recovery => args.extend(["reboot", "--recovery"]),
             Verb::Shutdown => args.push("shutdown"),
         }
         args
@@ -123,6 +129,7 @@ impl Verb {
             Verb::Rollback { .. } => "rollback",
             Verb::Channel(_) => "channel",
             Verb::Reboot => "reboot",
+            Verb::Recovery => "recovery",
             Verb::Shutdown => "shutdown",
         }
     }
@@ -135,6 +142,7 @@ impl Verb {
             Verb::Rollback { .. } => "os-rollback",
             Verb::Channel(_) => "os-channel",
             Verb::Reboot => "os-reboot",
+            Verb::Recovery => "os-recovery",
             Verb::Shutdown => "os-shutdown",
         }
     }
@@ -144,7 +152,7 @@ impl Verb {
         match self {
             Verb::Update { apply } | Verb::Rollback { apply } => apply,
             Verb::Channel(_) => false,
-            Verb::Reboot | Verb::Shutdown => true,
+            Verb::Reboot | Verb::Recovery | Verb::Shutdown => true,
         }
     }
 
@@ -162,6 +170,7 @@ impl Verb {
 
 const STATUS_ARGS: [&str; 3] = ["os", "status", "--json"];
 const CHECK_ARGS: [&str; 4] = ["os", "update", "--check", "--json"];
+const KEY_ARGS: [&str; 3] = ["os", "recovery", "show"];
 
 /* WHAT `ic os` SAID. */
 
@@ -183,7 +192,7 @@ pub fn check_from(stdout: &str) -> Option<Value> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunEnd {
-    /// `update`, `rollback`, `channel`, `reboot` or `shutdown`.
+    /// `update`, `rollback`, `channel`, `reboot`, `recovery` or `shutdown`.
     pub verb: &'static str,
     /// It was to restart this computer into what it staged or queued, or to turn it off.
     pub apply: bool,
@@ -462,6 +471,39 @@ pub async fn os_reboot(app: AppHandle) -> Result<RunEnd, String> {
     change(app, Verb::Reboot).await
 }
 
+/// `ic os reboot --recovery`: restart into the menu that starts the other version, checks the disk or puts broken screen
+/// settings aside, before anything on this computer starts.
+#[tauri::command]
+pub async fn os_reboot_to_recovery(app: AppHandle) -> Result<RunEnd, String> {
+    change(app, Verb::Recovery).await
+}
+
+/// `ic os recovery show`: puts the disk's recovery key on this computer's own screen, beside the session, until its reader
+/// presses Enter there. Answers once they did, or once the system took it away again by itself. The key goes from the system
+/// to the screen and never through this app, so nothing ic printed is handed on.
+#[tauri::command]
+pub async fn os_show_recovery_key() -> Result<(), String> {
+    if !is_intentic_os() {
+        return Err(NOT_OS.to_string());
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        let ran = ic_os(&Image::installed(), &KEY_ARGS, STATUS_LIMIT)?;
+        if !ran.success() {
+            return Err(ran.why("ic os recovery show"));
+        }
+        // It is on the screen, so a wait that fails is no reason to say that it is not.
+        #[cfg(target_os = "linux")]
+        if let Err(error) =
+            key_on_paper::wait_for(Path::new(key_on_paper::NOTE), key_on_paper::SHOWN)
+        {
+            eprintln!("intentic: whether the recovery key was written down: {error}");
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// `ic os shutdown`: turn this computer off, as orderly as a restart; every sandbox picks its turns up at the next start.
 #[tauri::command]
 pub async fn os_shutdown(app: AppHandle) -> Result<RunEnd, String> {
@@ -536,7 +578,7 @@ mod tests {
 
     #[test]
     fn each_change_is_its_verb_on_ics_command_line() {
-        let cases: [(Verb, &[&str]); 8] = [
+        let cases: [(Verb, &[&str]); 9] = [
             (Verb::Update { apply: false }, &["os", "update"]),
             (Verb::Update { apply: true }, &["os", "update", "--apply"]),
             (Verb::Rollback { apply: false }, &["os", "rollback"]),
@@ -547,6 +589,7 @@ mod tests {
             (Verb::Channel(Channel::Beta), &["os", "channel", "beta"]),
             (Verb::Channel(Channel::Stable), &["os", "channel", "stable"]),
             (Verb::Reboot, &["os", "reboot"]),
+            (Verb::Recovery, &["os", "reboot", "--recovery"]),
             (Verb::Shutdown, &["os", "shutdown"]),
         ];
         for (verb, args) in cases {
@@ -554,6 +597,8 @@ mod tests {
         }
         assert_eq!(STATUS_ARGS, ["os", "status", "--json"]);
         assert_eq!(CHECK_ARGS, ["os", "update", "--check", "--json"]);
+        // Without --json: the key is for the screen, never for this app.
+        assert_eq!(KEY_ARGS, ["os", "recovery", "show"]);
     }
 
     #[test]
@@ -564,6 +609,7 @@ mod tests {
         assert!(Verb::Rollback { apply: true }.restarts());
         assert!(!Verb::Channel(Channel::Beta).restarts());
         assert!(Verb::Reboot.restarts());
+        assert!(Verb::Recovery.restarts());
         assert!(Verb::Shutdown.restarts());
         // Each streams under a run of its own, which a Quit names.
         for verb in [

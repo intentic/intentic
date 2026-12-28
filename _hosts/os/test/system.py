@@ -481,16 +481,16 @@ def test_microvm():
         vm.ended()
 
 
-def screen(vm):
-    """What the first terminal shows."""
-    return re.sub(r" +\n", "\n", vm.run("fold -w $(( $(od -An -tu1 -j1 -N1 /dev/vcsa1) )) /dev/vcs1") + "\n")
+def screen(vm, terminal=1):
+    """What a terminal shows, the first one unless told."""
+    return re.sub(r" +\n", "\n", vm.run(f"fold -w $(( $(od -An -tu1 -j1 -N1 /dev/vcsa{terminal}) )) /dev/vcs{terminal}") + "\n")
 
 
-def shows(vm, pattern, timeout=30):
+def shows(vm, pattern, timeout=30, terminal=1):
     until = time.time() + timeout
-    while not re.search(pattern, screen(vm)):
+    while not re.search(pattern, screen(vm, terminal)):
         if time.time() > until:
-            raise TimeoutError(f"no {pattern!r} on the screen:\n{screen(vm)}")
+            raise TimeoutError(f"no {pattern!r} on the screen:\n{screen(vm, terminal)}")
         time.sleep(0.1)
 
 
@@ -727,7 +727,7 @@ def test_signed():
         vm.os("off")
         vm.ended()
     # One byte of the kernel on the stick.
-    piece = (images / "one" / "kernel.efi").read_bytes()[8 << 20:][:4096]
+    piece = (images / "one" / "stick.efi").read_bytes()[8 << 20:][:4096]
     whole = bytearray(stick.read_bytes()[: 64 << 20])
     at = whole.index(piece)
     changed = folder / "changed.img"
@@ -787,10 +787,14 @@ def written(vm):
 def drawn(vm, timeout=90):
     """Until the app's own background is on the screen, by its many colours. No picture is taken before the app has a window,
     and then one a second, as plain bytes: while QEMU makes one, the machine's chip and its screen wait. With ten a second
-    from the start on, a session that takes 4 s took 16."""
+    from the start on, a session that takes 4 s took 16. A picture the processor was still drawing when it was sent stays as it
+    was until something on it changes, which on a locked screen nothing does: so sway draws all of it again."""
     until = time.time() + timeout
     vm.until(f"{SWAY} -t get_tree 2> /dev/null | grep -q '\"name\": \"Intentic Browser\"'", timeout, 0.1)
+    since = time.time()
     while colours(vm) <= 600:
+        if time.time() > since + 5:
+            vm.run(f"{SWAY} reload", check=False)
         if time.time() > until:
             raise TimeoutError("the app is not on the screen")
         time.sleep(1)
@@ -820,7 +824,6 @@ SETTINGS = [
     ("clock status --json", r'^\{'),
     ("drives list --json", r'"drives":\[\]'),
     ("lock status --json", r'^\{'),
-    ("recovery show --json", r"on this machine's own screen"),
     ("health --wait 60", r'(?i)healthy|answers'),
     ("bar < /dev/null & sleep 4; kill $!; true", r'"version":1'),
     ("watch --json < /dev/null & sleep 4; kill $!; true", r'"network"'),
@@ -900,6 +903,23 @@ def test_desktop():
                 if not re.search(has, said):
                     wrong.append(f"ic os {words}: {said[:400]}")
             assert not wrong, "\n".join(wrong)
+            # The disk's recovery key comes up beside the session, where no program of the owner's can look, until Enter.
+            assert json.loads(asked("status --json"))["keyOnPaper"] is True
+            vm.run("rm /var/lib/os/recovery-key-on-paper")
+            assert json.loads(asked("status --json"))["keyOnPaper"] is False
+            key = vm.os("recovery-key")["RecoveryKey"]["key"]
+            said = asked("recovery show --json")
+            assert "on this machine's own screen" in said and key not in said, said
+            shows(vm, key, terminal=2)
+            time.sleep(1)
+            picture(vm, "key")
+            assert vm.run("cat /sys/class/tty/tty0/active") == "tty2"
+            assert "Permission denied" in vm.run(owner("cat /dev/vcs2") + " 2>&1", check=False)
+            vm.type("\n")
+            vm.until("test -e /var/lib/os/recovery-key-on-paper", 10)
+            vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
+            assert key not in screen(vm, 2) and json.loads(asked("status --json"))["keyOnPaper"] is True
+            drawn(vm)
             # A sandbox is still to come, for whoever signs in first.
             own = json.loads(asked("own-sandbox status --json"))
             assert own["wanted"] and own["of"] is None and re.fullmatch("[0-9a-f-]{36}", own["computer"]["request"]) and own["computer"]["name"], own
@@ -926,6 +946,51 @@ def test_desktop():
             picture(vm, "failed")
             print(vm.run(f"tail -n 40 /var/log/os/session.log /var/log/os/seat.log; {sway} -t get_tree | grep -E 'name|app_id' | head -20; dmesg | tail -20", check=False))
             raise
+        vm.os("off")
+        vm.ended()
+
+
+def test_lost_screen():
+    """Settings that keep every window off the screen: a new system that starts with them is left again, and the recovery
+    menu puts them aside."""
+    folder = work / "desktop"
+    menu = r"(?m)^ +(\d)  Start with the screen, keyboard and mouse settings"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        vm.ready()
+        drawn(vm)
+        old = version(vm)
+        vm.run("echo kept > /var/home/intentic/note")
+        fetch(vm, "desktop-two")
+        assert vm.os("stage", "/var/tmp/r", timeout=120, check=False) == "Done"
+        # The session ends itself as soon as it has begun, for as long as this is there.
+        vm.run("mkdir -p /var/lib/intentic-os/etc/sway.d; echo 'exec swaymsg exit' > /var/lib/intentic-os/etc/sway.d/60-broken.conf")
+        began = time.time()
+        vm.os("restart")
+        vm.restarted()
+        assert version(vm) != old
+        assert vm.run("test -e /var/lib/os/screen-worked && echo it did") == "it did"
+        vm.restarted(240)
+        note("back from a system that shows nothing", time.time() - began)
+        vm.until("test -d /var/lib/os", 30)
+        assert version(vm) == old and vm.os("status")["Status"]["failed"], vm.os("status")
+        assert vm.os("recovery") == "Done"
+        vm.os("restart")
+        vm.restarted()
+        shows(vm, "Number:")
+        picture(vm, "recovery")
+        vm.type(re.search(menu, screen(vm))[1] + "\n")
+        drawn(vm)
+        picture(vm, "recovered")
+        assert vm.run("cat /var/lib/intentic-os/etc/sway.d.aside-1/60-broken.conf") == "exec swaymsg exit"
+        assert vm.run("cat /var/home/intentic/note") == "kept"
+        # With them gone there is nothing left to put aside.
+        assert vm.os("recovery") == "Done"
+        vm.os("restart")
+        vm.restarted()
+        shows(vm, "Number:")
+        assert not re.search(menu, screen(vm)), screen(vm)
+        vm.type("1\n")
+        drawn(vm)
         vm.os("off")
         vm.ended()
 
@@ -1486,16 +1551,21 @@ def test_battery():
         vm.ended(60)
 
 
+def place(disk, name):
+    """Where a partition of a disk of ours begins, in bytes."""
+    with open(disk, "rb") as f:
+        f.seek(1024)
+        table = f.read(128 * 128)
+    entry = next(table[i : i + 128] for i in range(0, len(table), 128) if table[i + 56 : i + 128].decode("utf-16").strip("\0") == name)
+    return int.from_bytes(entry[32:40], "little") * 512
+
+
 def cryptsetup(disk, words, *command):
     """Another Linux's own tool, on the data partition of a disk of ours."""
     part = disk.with_suffix(".data")
     # The header and the keys; the data behind them is not looked at.
     with open(disk, "rb") as f, open(part, "wb") as t:
-        f.seek(1024)
-        table = f.read(128 * 128)
-        entry = next(table[i : i + 128] for i in range(0, len(table), 128) if table[i + 56 : i + 128].decode("utf-16").strip("\0") == "intentic-data")
-        first = int.from_bytes(entry[32:40], "little")
-        f.seek(first * 512)
+        f.seek(place(disk, "intentic-data"))
         t.write(f.read(16 << 20))
         t.truncate(64 << 20)
     r = subprocess.run([*WRAP, CRYPTSETUP, *command, inside(part)], input=words, capture_output=True, text=True)
@@ -1635,6 +1705,240 @@ def test_disk():
         vm.ended()
 
 
+MARKED = "docker run --rm -v intentic-workspace-box:/w tiny /bin/busybox"
+
+
+def engine(vm):
+    vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"'", 60)
+
+
+def test_repair():
+    """A PC whose system is ruined gets it back from a stick, with every file, volume and setting where it was."""
+    folder = work / "repair"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk = blank(folder / "disk.img", 24)
+    empty = blank(folder / "empty.img", 24)
+    with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), ("main", disk, "nvme"), ("other", empty, "virtio")]) as vm:
+        vm.ready()
+        assert "no Intentic OS" in vm.os("repair", "/dev/vda", check=False)["Refused"]["why"]
+        recovery = install(vm, "/dev/nvme0n1")
+        vm.until("test -d /var/lib/os && ! test -e /run/os/installing", 90)
+        engine(vm)
+        container(vm)
+        # What a sandbox lives in is a volume of the engine's.
+        vm.run("docker volume create intentic-workspace-box; " + MARKED + " sh -c 'echo work > /w/note'")
+        vm.run("echo kept > /var/home/intentic/note; os timezone Asia/Tokyo; sync")
+        assert "install stick" in vm.os("repair", "/dev/vda", check=False)["Refused"]["why"]
+        vm.os("off")
+        vm.ended()
+    empty.unlink()
+    # The boot partition is not one any more, and the system is full of holes.
+    with open(disk, "r+b") as f:
+        for name, bytes in (("intentic-boot", 1 << 20), ("intentic-root-a", 64 << 20)):
+            f.seek(place(disk, name))
+            f.write(os.urandom(bytes))
+    with VM(folder, [("~stick", images / "two" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
+        vm.ready()
+        shows(vm, "Number:")
+        assert "Intentic OS and what you keep on it" in screen(vm), screen(vm)
+        vm.type("1\n")
+        shows(vm, "keep every file")
+        began = time.time()
+        vm.type("1\n")
+        shows(vm, "Take the stick out", 200)
+        note("a system put back from the stick", time.time() - began)
+        print("    " + screen(vm).strip().replace("\n", "\n    "))
+        vm.qmp("device_del", id="dev-stick")
+        time.sleep(1)
+        vm.type("\n")
+        vm.restarted()
+        # Another version than the one that locked the disk, so the paper is asked for, once.
+        vm.until("test -e /run/os/locked", 30)
+        vm.type(recovery + "\n")
+        vm.until("test -d /var/lib/os", 30)
+        assert version(vm) == "2026.12.2.0"
+        assert vm.run("cat /var/home/intentic/note") == "kept" and vm.run("date +%Z") == "JST"
+        engine(vm)
+        assert vm.run(MARKED + " cat /w/note", 60) == "work"
+        s = status(vm)
+        assert [(x["release"] or {}).get("version") for x in s["slots"] if x["running"]] == ["2026.12.2.0"] and s["guard"] == "chip", s
+        vm.until("dmesg | grep -q 'the chip opens the disk again'", 20)
+        vm.os("restart")
+        vm.restarted()
+        vm.until("test -d /var/lib/os", 30)
+        assert not vm.run("ls /run/os/locked 2> /dev/null || true")
+        vm.os("off")
+        vm.ended()
+    # A stick with the version that is damaged on the disk starts from the stick all the same. The lock knows this version, so
+    # nobody is asked for anything.
+    with open(disk, "r+b") as f:
+        f.seek(place(disk, "intentic-root-a"))
+        f.write(os.urandom(64 << 20))
+    with VM(folder, [("~stick", images / "two" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
+        vm.ready()
+        shows(vm, "Number:")
+        assert vm.os("repair", "/dev/nvme0n1", timeout=200) == "Done"
+        print(say(vm, ".*back on"))
+        vm.os("off")
+        vm.ended()
+    with VM(folder, [("main", disk, "nvme")]) as vm:
+        started(vm)
+        assert vm.run("cat /var/home/intentic/note") == "kept" and version(vm) == "2026.12.2.0"
+        vm.os("off")
+        vm.ended()
+
+
+def test_recovery():
+    """The recovery menu: asked for, from the firmware's menu, after starts that were cut off, and when the disk cannot be read."""
+    folder = work / "recovery"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk = blank(folder / "disk.img", 24)
+    with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
+        vm.ready()
+        install(vm, "/dev/nvme0n1")
+        vm.until("test -d /var/lib/os && ! test -e /run/os/installing", 90)
+        vm.run("echo kept > /var/home/intentic/note; sync")
+        vm.os("off")
+        vm.ended()
+    main = [("main", disk, "nvme")]
+    with VM(folder, main) as vm:
+        started(vm)
+        assert vm.os("recovery") == "Done"
+        vm.os("restart")
+        vm.restarted()
+        shows(vm, "Number:")
+        print("    " + screen(vm).strip().replace("\n", "\n    "))
+        # Nothing of the data is used until somebody has chosen.
+        assert "asked to stop here" in screen(vm) and "waiting" in vm.run("os services | grep -o 'engine\",\"state\":\"[a-z]*'")
+        assert "instead of" not in screen(vm), screen(vm)
+        vm.type("1\n")
+        engine(vm)
+        # Chosen in the firmware's menu.
+        entry = vm.run(OURS.replace("[ab]", "recovery")).split()
+        assert len(entry) == 1, entry
+        vm.run(f"printf '\\007\\000\\000\\000\\x{entry[0][6:8]}\\x{entry[0][4:6]}' > /sys/firmware/efi/efivars/BootNext-8be4df61-93ca-11d2-aa0d-00e098032b8c")
+        vm.os("restart")
+        vm.restarted()
+        shows(vm, "Number:")
+        assert "asked to stop here" in screen(vm), screen(vm)
+        # With nothing wrong, checking the disk leads back to the menu.
+        vm.type("2\n")
+        shows(vm, "(?s)in order.*Number:", 60)
+        # And a file system without its beginning, which is what a start would find.
+        vm.run("d=$(cat /run/os/data-device); umount /var; umount /data; dd if=/dev/zero of=$d bs=4096 count=1 conv=fsync; echo 3 > /proc/sys/vm/drop_caches")
+        vm.type("1\n")
+        shows(vm, "(?s)cannot be read.*Number:", 20)
+        print("    " + screen(vm).strip().replace("\n", "\n    "))
+        assert "Which disk" not in screen(vm)
+        vm.type("1\n")
+        vm.until("test -d /var/lib/os && test -e /run/os/data", 60)
+        assert vm.run("cat /var/home/intentic/note") == "kept"
+        engine(vm)
+        # The system beside it, by its version.
+        fetch(vm, "two")
+        assert vm.os("stage", "/var/tmp/r", timeout=60, check=False) == "Done"
+        vm.os("restart")
+        vm.restarted()
+        vm.until("dmesg | grep -q 'the new system stays'", 90)
+        assert version(vm) == "2026.12.2.0"
+        vm.os("off")
+        vm.ended()
+    for turn in range(3):
+        with VM(folder, main) as vm:
+            started(vm)
+            vm.until(f"grep -qx {turn + 1} /var/lib/os/starts", 10)
+            time.sleep(1)
+            assert not vm.run("ls /run/os/recovery 2> /dev/null || true"), turn
+    with VM(folder, main) as vm:
+        vm.ready()
+        shows(vm, "Number:")
+        assert "did not get as far" in screen(vm) and "version 2026.12.1.0 instead of 2026.12.2.0" in screen(vm), screen(vm)
+        vm.type("2\n")
+        vm.restarted()
+        vm.until("test -d /var/lib/os", 30)
+        assert version(vm) == "2026.12.1.0"
+        # What works now is what is started when all else is lost, and a start that goes on working is forgotten.
+        vm.until("dmesg | grep -q 'this system stays'", 90)
+        vm.until("! test -e /var/lib/os/starts", 90, 1)
+        # Nobody there: it goes on by itself.
+        vm.run("echo 3 > /var/lib/os/starts; sync")
+        vm.qmp("system_reset")
+        vm.restarted()
+        shows(vm, "Number:")
+        note("a start that waited for nobody", vm.until("test -e /run/os/data", 90, 0.5))
+        engine(vm)
+        vm.os("off")
+        vm.ended()
+
+
+def test_new_engine():
+    """A container engine that cannot read what it wrote about its containers, whichever system runs: the recovery menu
+    starts it anew, and the volumes keep their files."""
+    folder = work / "recovery"
+    menu = r"(?m)^ +(\d)  Start with a new container engine"
+    read = "docker run --rm -v work:/w tiny /bin/busybox cat /w/file"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        engine(vm)
+        container(vm)
+        vm.run("docker volume create --label sandbox=box work; docker run --rm -v work:/w tiny /bin/busybox sh -c 'echo mine > /w/file'; docker create --name box tiny; sync", 60)
+        for lost in ("/var/lib/containerd/io.containerd.metadata.v1.bolt/meta.db", "/var/lib/docker/network/files/local-kv.db"):
+            vm.run(f"dd if=/dev/zero of={lost} bs=4096 count=8 conv=notrunc,fsync")
+        vm.qmp("system_reset")
+        vm.restarted()
+        vm.until("test -e /var/lib/os/engine-failed", 180, 1)
+        assert vm.os("recovery") == "Done"
+        vm.os("restart")
+        vm.restarted()
+        shows(vm, "Number:")
+        print("    " + screen(vm).strip().replace("\n", "\n    "))
+        vm.type(re.search(menu, screen(vm))[1] + "\n")
+        engine(vm)
+        assert not vm.run("docker ps -aq; docker images -q")
+        assert "box" in vm.run("docker volume inspect work"), vm.run("docker volume inspect work")
+        container(vm)
+        assert vm.run(read, 60) == "mine"
+        assert vm.run("ls -d /var/lib/*.aside-*").split() == ["/var/lib/containerd.aside-1", "/var/lib/docker.aside-1"]
+        # Once a later start has worked without them, what is left of the old engine makes room.
+        vm.os("restart")
+        vm.restarted()
+        engine(vm)
+        assert vm.run("test -e /var/lib/docker.aside-1 && echo there") == "there"
+        vm.until("! ls -d /var/lib/*.aside-* 2> /dev/null", 120, 1)
+        assert vm.run(read, 60) == "mine"
+        vm.os("restart")
+        vm.restarted()
+        shows(vm, "(?s).", 5)
+        vm.until("test -d /var/lib/os", 20)
+        assert not vm.run("ls /run/os/recovery 2> /dev/null || true")
+        vm.os("off")
+        vm.ended()
+
+
+def test_full_disk():
+    """A disk filled to the last block, on which the engine cannot start: the next start gives it the room kept back for that."""
+    folder = work / "recovery"
+    full = "cd /var/home/intentic; for size in 8G 4G 2G 1G 512M 256M 128M 64M 32M 16M 8M 4M 2M 1M 512K 128K 64K 16K 4K; do for n in 1 2 3 4; do fallocate -l $size full-$size-$n 2> /dev/null || { rm -f full-$size-$n; break; }; done; done; sync; df -m /var | tail -n 1 | awk '{print $4}'"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        engine(vm)
+        vm.until("test -e /var/lib/os/kept-back", 90, 1)
+        note("kept back", vm.run("du -m /var/lib/os/kept-back"))
+        assert int(vm.run(full, 60)) < 2
+        assert vm.run("mkdir /var/lib/docker/one-more 2> /dev/null || echo full") == "full"
+        vm.qmp("system_reset")
+        vm.restarted()
+        engine(vm)
+        assert "the disk was full" in say(vm), say(vm)
+        assert vm.run("docker run --rm -v work:/w tiny /bin/busybox cat /w/file", 60) == "mine"
+        assert not vm.run("ls /var/lib/os/engine-failed /var/lib/os/kept-back 2> /dev/null || true")
+        vm.run("rm /var/home/intentic/full-*")
+        vm.os("off")
+        vm.ended()
+
+
 @functools.cache
 def served():
     """The images over HTTP, at the address a machine reaches its host by, which the images also name for updates."""
@@ -1734,7 +2038,7 @@ def test_update():
         vm.ended()
 
 
-OURS = "cd /sys/firmware/efi/efivars; for f in Boot0*; do tr -d '\\0' < $f | grep -qi 'EFI.intentic' && echo $f; done; true"
+OURS = "cd /sys/firmware/efi/efivars; for f in Boot0*; do tr -d '\\0' < $f | grep -qi 'EFI.intentic.[ab].efi' && echo $f; done; true"
 
 
 def capitals(vm):
