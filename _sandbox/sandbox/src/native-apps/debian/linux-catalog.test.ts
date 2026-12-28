@@ -40,6 +40,12 @@ test("WordCraft installs from its maker on either processor, where Discord comes
     expect(fetchSteps("wordcraft").join("\n")).toContain("/releases/download/v${version}/wordcraft-${version}-linux-$(uname -m).deb");
 });
 
+// With OpenGL on a real graphics chip it ends as it first starts unless its maker's flag keeps it on the CPU.
+test("PhotoCraft is started on the CPU, ahead of the file it is asked to open", () => {
+    const photocraft = LINUX_CATALOG.find((app) => app.id === "photocraft");
+    expect(commandOf(["/usr/bin/photocraft", "photo.png"], photocraft)).toEqual(["/usr/bin/photocraft", "--safe-gpu", "photo.png"]);
+});
+
 test("an app that refuses to run as root is started as an ordinary user", () => {
     const slack = LINUX_CATALOG.find((app) => app.id === "slack")!;
     expect(commandOf(["/usr/bin/slack", "-s"], slack)).toEqual(["unshare", "--user", "--map-user=1000", "--map-group=1000", "--", "/usr/bin/slack", "--disable-dev-shm-usage", "-s"]);

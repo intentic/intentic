@@ -11,9 +11,13 @@ import { GRIDCRAFT_SHOT, WORDCRAFT_SHOT } from "./shots.js";
    looked up in winget and Homebrew on 2026-12-27; one without an id there is not in it.
 
    Every one was installed and opened in ghcr.io/intentic/sandbox:stable that day with no network, twice: on an X desktop,
-   and as a Wayland window under a sway with no X server, which is how Intentic OS shows an app natively. They draw with
-   OpenGL there, since the image has no Vulkan driver. A sandbox without a GPU draws them on its CPU: PhotoCraft and
-   LightCraft say so in a dialog at each first start.
+   and as a Wayland window under a sway with no X server, which is how Intentic OS shows an app natively. Then once more on
+   an Intentic OS PC, on its Intel UHD 630: they draw with OpenGL, since the image has no Vulkan driver, and seventeen of
+   the eighteen opened. PhotoCraft ended at its first start, its own threads locking each other out of OpenGL while it
+   built its GPU compositor (github.com/storytold/photocraft/issues/16382), so it is started with the flag its maker gives
+   for that, with which it opened there. PhotoCraft, LightCraft and EffectCraft work images out on the CPU over OpenGL.
+   With Debian's mesa-vulkan-drivers added all three opened on that PC and PhotoCraft needed no flag: once the image has
+   Vulkan, take the flag out.
 
    Left out: ArtCraft's own launcher, which installs and updates the suite itself, where this sandbox would not know of it
    and a rebuild would lose it. */
@@ -34,12 +38,14 @@ interface CraftApp {
     readonly untested?: readonly string[];
     readonly note?: string;
     readonly shot?: string;
+    // Given to it at every start.
+    readonly args?: readonly string[];
 }
 
 // Its maker's page calls each of them "in development" or an "early alpha". That is a limit worth knowing before a person's
 // own documents go into it, so each says `issues`, the one verdict whose note the Apps view shows, though every run worked.
 const EARLY = "Early software, by its maker's own word: keep a copy of any file that matters.";
-const SAYS_NO_GPU = `${EARLY} Without a GPU it says so when it first opens, then draws on the CPU.`;
+const ON_THE_CPU = `${EARLY} It works out images on the CPU here, slower than on a graphics card, and says so when it opens.`;
 
 const APPS: readonly CraftApp[] = [
     {
@@ -95,7 +101,8 @@ const APPS: readonly CraftApp[] = [
         winget: "ArtCraft.PhotoCraft",
         brew: true,
         did: ["Opens an image"],
-        note: SAYS_NO_GPU,
+        note: ON_THE_CPU,
+        args: ["--safe-gpu"],
     },
     {
         id: "lightcraft",
@@ -106,7 +113,7 @@ const APPS: readonly CraftApp[] = [
         winget: "ArtCraft.LightCraft",
         brew: true,
         did: ["Imports a photo"],
-        note: SAYS_NO_GPU,
+        note: ON_THE_CPU,
     },
     {
         id: "vectorcraft",
@@ -224,7 +231,7 @@ const APPS: readonly CraftApp[] = [
     },
 ];
 
-export const CRAFT_APPS: readonly CatalogApp[] = APPS.map(({ id, name, summary, category, color, winget, brew }) => ({
+export const CRAFT_APPS: readonly CatalogApp[] = APPS.map(({ id, name, summary, category, color, winget, brew, args }) => ({
     id,
     name,
     summary,
@@ -234,7 +241,7 @@ export const CRAFT_APPS: readonly CatalogApp[] = APPS.map(({ id, name, summary, 
     mark: { color, image: CRAFT_MARKS[id] },
     builds: ["linux", "windows", "macos"],
     packages: { ...opt("winget", winget), ...opt("brew", brew && id) },
-    sandbox: { desktop: [`ai.storyteller.${id}`], vendor: id },
+    sandbox: { desktop: [`ai.storyteller.${id}`], vendor: id, ...opt("args", args) },
 }));
 
 const facts = (labels: readonly string[], state: AppFact["state"]): AppFact[] => labels.map((label) => ({ label, state }));
