@@ -4,6 +4,8 @@ Your files, sandboxes and settings are apart from the system, so it can be put b
 
 Before anything breaks, write the **recovery key** down: **System settings ▸ System ▸ Recovery key ▸ Show**. Without it, a disk that this PC can no longer open by itself is lost.
 
+![Recovery escalates from automatic rollback to the recovery menu, then USB repair. Repair choice 1 keeps your files; choice 2 erases them.](intentic-os/recovery.svg)
+
 ## What went wrong
 
 | | Do this |

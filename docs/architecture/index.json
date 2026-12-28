@@ -7697,7 +7697,7 @@
     },
     {
       "id": "browser-direction",
-      "oneLiner": "The four outcomes the desktop app's browser is built towards, and how far each one is.",
+      "oneLiner": "Four goals for the desktop app's browser, and where each stands.",
       "title": "Where Intentic's built-in browser is going"
     },
     {
@@ -7756,13 +7756,18 @@
       "title": "Install an extension"
     },
     {
+      "id": "intentic-browser",
+      "oneLiner": "Use the browser built into the desktop app and Intentic OS to keep websites, workspaces and apps together, with local history and site-by-site agent access.",
+      "title": "Use Intentic Browser"
+    },
+    {
       "id": "intentic-os-recovery",
       "oneLiner": "Your files, sandboxes and settings are apart from the system, so it can be put back without touching them.",
       "title": "When Intentic OS breaks"
     },
     {
       "id": "intentic-os",
-      "oneLiner": "Intentic OS turns a spare PC into a machine for your sandboxes, with Intentic Browser as its screen.",
+      "oneLiner": "Use Intentic OS to turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes.",
       "title": "Put Intentic OS on a PC"
     },
     {

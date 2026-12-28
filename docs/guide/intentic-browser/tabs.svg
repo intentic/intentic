@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 238" width="640" height="305" role="img" aria-labelledby="t">
+<title id="t">Websites, sandboxes and apps share Intentic Browser's tabs</title>
+<style>svg{--bg:#fff;--card:#f6f6f7;--line:#d5d7dc;--edge:#8b919c;--ink:#191919;--soft:#555b67;--blue:#1f6fcb;--bluewash:#eaf3fd}
+@media (prefers-color-scheme:dark){svg{--bg:#191919;--card:#242528;--line:#3d4046;--edge:#858b96;--ink:#f0f0f0;--soft:#adb1ba;--blue:#6cacf3;--bluewash:#1b2c41}}
+text{font-family:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;fill:var(--ink)}
+.b{font-weight:600;font-size:15px}.s{fill:var(--soft);font-size:13px}.m{text-anchor:middle}.x{fill:var(--blue)}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line)}.blue{fill:var(--bluewash);stroke:var(--blue)}
+.w{fill:none;stroke:var(--edge);stroke-width:1.5}</style>
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--edge)"/></marker></defs>
+<rect width="500" height="238" rx="8" class="bg"/>
+<rect x="52" y="14" width="396" height="44" rx="8" class="blue"/>
+<text x="250" y="41" class="b m x">Search, type a URL or name a sandbox</text>
+<path d="M250 58V70Q250 78 242 78H94Q86 78 86 88" class="w" marker-end="url(#a)"/>
+<path d="M250 58V86" class="w" marker-end="url(#a)"/>
+<path d="M250 70Q250 78 258 78H406Q414 78 414 88" class="w" marker-end="url(#a)"/>
+<rect x="12" y="88" width="148" height="94" rx="8" class="card"/>
+<text x="86" y="119" class="b m">Website</text>
+<text x="86" y="143" class="s m">Pages and sign-ins</text>
+<text x="86" y="163" class="s m">Site permissions</text>
+<rect x="176" y="88" width="148" height="94" rx="8" class="card"/>
+<text x="250" y="119" class="b m">Sandbox</text>
+<text x="250" y="143" class="s m">Agents and files</text>
+<text x="250" y="163" class="s m">Your workspaces</text>
+<rect x="340" y="88" width="148" height="94" rx="8" class="card"/>
+<text x="414" y="119" class="b m">App</text>
+<text x="414" y="143" class="s m">Its own page</text>
+<text x="414" y="163" class="s m">and controls</text>
+<rect x="12" y="198" width="476" height="28" rx="8" class="blue"/>
+<text x="250" y="217" class="s m">One strip: pin, split, move and sleep</text>
+</svg>

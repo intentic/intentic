@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 250" width="640" height="320" role="img" aria-labelledby="t">
+<title id="t">The three levels of Intentic OS recovery</title>
+<style>svg{--bg:#fff;--card:#f6f6f7;--line:#d5d7dc;--edge:#8b919c;--ink:#191919;--soft:#555b67;--data:#b8500c;--datawash:#fdf0e6;--good:#24724a;--goodwash:#eaf6ef}
+@media (prefers-color-scheme:dark){svg{--bg:#191919;--card:#242528;--line:#3d4046;--edge:#858b96;--ink:#f0f0f0;--soft:#adb1ba;--data:#f0914d;--datawash:#38251a;--good:#72c998;--goodwash:#193427}}
+text{font-family:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;fill:var(--ink)}
+.b{font-weight:600;font-size:15px}.s{fill:var(--soft);font-size:13px}.m{text-anchor:middle}.g{fill:var(--good)}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line)}.data{fill:var(--datawash);stroke:var(--data)}.good{fill:var(--goodwash);stroke:var(--good)}
+.w{fill:none;stroke:var(--edge);stroke-width:1.5}</style>
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--edge)"/></marker></defs>
+<rect width="500" height="250" rx="8" class="bg"/>
+<text x="250" y="26" class="s m">Start at the first step that fits what happened</text>
+<rect x="12" y="44" width="148" height="116" rx="8" class="card"/>
+<text x="28" y="70" class="b">1. By itself</text>
+<text x="28" y="96" class="s">A bad update</text>
+<text x="28" y="116" class="s">rolls back</text>
+<text x="28" y="142" class="s">Three failed starts</text>
+<rect x="176" y="44" width="148" height="116" rx="8" class="card"/>
+<text x="192" y="70" class="b">2. Recovery menu</text>
+<text x="192" y="96" class="s">Other system, safe</text>
+<text x="192" y="116" class="s">screen, disk check,</text>
+<text x="192" y="136" class="s">new engine</text>
+<rect x="340" y="44" width="148" height="116" rx="8" class="data"/>
+<text x="356" y="70" class="b">3. USB repair</text>
+<text x="356" y="96" class="s">Choice 1 restores</text>
+<text x="356" y="116" class="s">the system</text>
+<text x="356" y="142" class="s">Choice 2 erases all</text>
+<path d="M160 102H174" class="w" marker-end="url(#a)"/>
+<path d="M324 102H338" class="w" marker-end="url(#a)"/>
+<rect x="12" y="188" width="476" height="46" rx="8" class="good"/>
+<text x="250" y="216" class="b m g">Repair choice 1 and every earlier step keep your files</text>
+</svg>

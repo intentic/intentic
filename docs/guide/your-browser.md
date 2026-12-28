@@ -31,3 +31,5 @@ every action, or never.
 - It only works while your browser is open. For work without you, **Hand sessions to the sandbox** copies one site's
   sign-in into the sandbox's own browser, after you confirm on the page.
 - **Revoke** on the card cuts the connection.
+
+For the browser built into the desktop app or Intentic OS, read [Use Intentic Browser](intentic-browser.md).

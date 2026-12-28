@@ -1,41 +1,41 @@
 # Put Intentic OS on a PC
 
-Intentic OS turns a spare PC into a machine for your sandboxes, with Intentic Browser as its screen. It needs an Intel or AMD PC with UEFI.
+Use Intentic OS to turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes.
+
+![Browser tabs sit over sandboxes, OS services, and two read-only system slots beside your data, all on PC hardware.](intentic-os/layers.svg)
+
+[Intentic Browser](intentic-browser.md) puts websites, sandboxes and apps in the same tabs. On Intentic OS it runs in a container, away from your files and the container engine.
+
+## Install it
+
+**Installing erases the PC's disk.** You need a USB stick of 4 GB or more.
 
 1. **Get the image** from [intentic.dev/os](https://intentic.dev/os/).
-2. **Write it to a USB stick** of 4 GB or more with Rufus or balenaEtcher, which erases it.
-3. **Switch Secure Boot off** in the PC's setup, which F2 or Del opens as it starts.
-4. **Start the PC from the stick**, pick the disk to erase and type `ERASE`.
-5. **Write the recovery key down**, take the stick out and sign in.
+2. **Write it to the stick** with Rufus or balenaEtcher, erasing the stick.
+3. **Switch Secure Boot off** in the PC's setup, usually opened by F2 or Del.
+4. **Start from the stick**, pick the disk and type `ERASE`.
+5. **Keep the recovery key**, take the stick out and sign in.
 
-**On several PCs**, a stick can carry a [key file](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs) that connects each one.
+For several PCs, a stick can carry a [key file](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs) that connects each one.
 
-**In a virtual machine**, run **os** in **Apps** of a sandbox with the intentic repository.
+## Work on the PC
 
-## The sandbox it comes with
+The first sign-in creates this PC's sandbox. [Copy apps and tools](copy-sandbox.md) from another sandbox to equip it.
 
-A new tab shows this PC's apps and settings. Only agents need an AI plan.
+It sees Downloads until you invite somebody else. **Send to…** copies a download elsewhere; removing that copy leaves the original on the PC.
 
-The apps and files are in a sandbox of the PC's own, which the first person who signs in owns. To have your apps here, [copy them from another sandbox](copy-sandbox.md).
+Five minutes alone, a closed lid or a short power press locks the screen. Sandboxes work on. The first person sets a PIN that no agent can enter or change. **Sleep** in **System settings** stops everything until you or a planned task wakes the PC.
 
-- It sees the PC's Downloads until you invite somebody into it, and never those of a private window.
-- The box beside a download sends it to any of your sandboxes.
-- Once removed it does not come back. Your downloads stay.
+## Update without losing your work
 
-## Screen, lid and sleep
+![An update fills the spare system slot. After restart, checks keep the new slot or return to the old one; your data stays untouched.](intentic-os/updates.svg)
 
-After five minutes alone, with the lid closed, or at a short press of the power button, the screen locks and goes dark. Your sandboxes work on.
+Updates download daily but start after restart. The new system must start the engine, previous sandboxes and screen; otherwise the old version returns. Use **System settings ▸ System ▸ Roll back** to go back yourself.
 
-- The first person chooses a PIN, or goes without. No agent can enter or change it.
-- **Sleep**, in **System settings**, stops every sandbox. The PC wakes itself for the next thing one has planned.
+Your files, sandboxes and settings live apart from both system slots. [Recovery](intentic-os-recovery.md) can put the system back without touching them.
 
-## What to expect
+## Good to know
 
-- **PrtSc** takes [screenshots and recordings](screenshots.md).
-- The browser sees only the files you give a site.
-- YouTube plays. Netflix, X, Instagram, Twitch and Spotify do not: they need licensed codecs.
-- With a security chip (TPM 2.0) the PC opens its encrypted disk by itself. Without one, set a passphrase.
-- Updates start at the next restart. One that does not come up is undone.
-- [When it breaks](intentic-os-recovery.md), the system is put back and your files stay.
-- NVIDIA cards work from the GTX 16 and RTX 20 on ([licence](https://www.nvidia.com/en-us/drivers/nvidia-license/)). For a sandbox, run `ic os trust <sandbox>` and turn on **GPU access** in its Docker capability.
-- Bluetooth devices pair in System settings.
+- **PrtSc** takes [screenshots and recordings](screenshots.md); Bluetooth devices pair in **System settings**.
+- A TPM 2.0 chip opens the encrypted disk itself. Without one, choose a passphrase; with neither, the disk is not encrypted. Keep the recovery key elsewhere.
+- NVIDIA cards work from the GTX 16 and RTX 20 on. Give one to a sandbox with `ic os trust <sandbox>` and **GPU access** in its Docker capability.

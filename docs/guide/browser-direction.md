@@ -1,6 +1,6 @@
 # Where Intentic's built-in browser is going
 
-The four outcomes the desktop app's browser is built towards, and how far each one is.
+Four goals for the desktop app's browser, and where each stands. [Use Intentic Browser](intentic-browser.md) covers what you can do today.
 
 The web hands a browser programs: a page is code that draws itself, keeps its state in memory and carries its sign-in in
 a cookie. Ours should be handed content, and do the drawing, the keeping and the signing in itself.

@@ -461,6 +461,7 @@
             "name": "Desktop app",
             "oneLiner": "intentic as an app on Windows and Linux.",
             "tasks": [
+                "intentic-browser",
                 "browser-direction"
             ],
             "packages": [
@@ -985,6 +986,7 @@
             ],
             "tasks": [
                 "intentic-os",
+                "intentic-browser",
                 "intentic-os-recovery",
                 "screenshots"
             ],
