@@ -11,6 +11,7 @@ import { guard } from "../guard/guard.js";
 import type { Services } from "../composition.js";
 import type { AppEnv } from "../app-env.js";
 import { readBoundedText } from "../http/bounded-body.js";
+import { HEARTBEAT_MS, heldJson } from "../http/held-answer.js";
 import { gateVerdictOf } from "./workflow-gate.js";
 import { openRun, runWorkflow, stopWorkflowRun } from "./workflow-runner.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
@@ -29,39 +30,6 @@ const waitMsOf = (raw: string | undefined): number => {
         return WAIT_DEFAULT_S * 1_000;
     }
     return Math.min(asked, WAIT_MAX_S) * 1_000;
-};
-
-// Under both the 125 s an edge proxy (Cloudflare) waits between origin bytes and the 300 s a Node fetch waits per chunk.
-export const HEARTBEAT_MS = 30_000;
-
-const encoder = new TextEncoder();
-
-// Headers leave at once and a space every beat until the verdict: whitespace JSON allows before a value, so callers that
-// read the whole body still parse one verdict. A caller that hangs up can no longer be answered, so its run is stopped.
-const verdictStream = (verdict: Promise<GateVerdict>, hangUp: () => void, heartbeatMs: number): Response => {
-    let beat: ReturnType<typeof setInterval> | undefined;
-    let open = true;
-    const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-            // allow(product-polling): a keepalive the edge proxy's idle limit requires on an open response, cleared at the verdict.
-            beat = setInterval(() => controller.enqueue(encoder.encode(" ")), heartbeatMs);
-            void verdict.then((answer) => {
-                clearInterval(beat);
-                if (open) {
-                    controller.enqueue(encoder.encode(JSON.stringify(answer)));
-                    controller.close();
-                }
-            });
-        },
-        cancel() {
-            open = false;
-            clearInterval(beat);
-            hangUp();
-        },
-    });
-    // no-transform: compressing means reading the body whole, which would hold the headers and every heartbeat until the
-    // verdict, here (compress-responses.ts) and at an edge proxy alike.
-    return new Response(body, { status: 200, headers: { "content-type": "application/json; charset=UTF-8", "cache-control": "no-store, no-transform" } });
 };
 
 export const createGateRoute =
@@ -134,7 +102,8 @@ export const createGateRoute =
         })().catch((error: unknown): GateVerdict => ({ outcome: "blocked", runId: run.runId, reason: `The run could not be read: ${errorMessage(error)}` }));
 
         // Always 200, even for `fail`: the pipeline reads `outcome` itself, distinct from a wrong-token failure.
-        return verdictStream(verdict, () => stopWorkflowRun(run.runId), heartbeatMs);
+        // Held open with a heartbeat; a caller that hangs up can no longer be answered, so its run is stopped.
+        return heldJson(verdict.then((answer) => JSON.stringify(answer)), { beatMs: heartbeatMs, hungUp: () => stopWorkflowRun(run.runId) });
     };
 
 // Whether `work` settled within `ms`. The deadline runs up to three hours, so its timer is cleared the moment the race
@@ -151,5 +120,4 @@ const settledWithin = async (work: Promise<unknown>, ms: number): Promise<boolea
 
 // The release gate: a pipeline runner POSTs here and waits for the verdict, authenticated by the workflow's own
 // minted gate token.
-// The only route in the daemon that holds a request open for the work it started.
 export const gateRawRoutes = defineRawRoutes((services: Services) => ({ "POST /workflows/{id}/gate": createGateRoute(services) }));

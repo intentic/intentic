@@ -23,6 +23,12 @@ describe(`the wakes a wall turned away`, () => {
         expect(wakesIcon(entries)).toBe(`users`);
     });
 
+    it(`says a subagent somebody stopped was stopped, not finished`, () => {
+        const stopped = report(1, `vectors`, false);
+        const entries = wakeEntries([{ ...stopped, agentWords: { ...stopped.agentWords!, stopped: true } }]);
+        expect(entries.map(({ state }) => state)).toEqual([`stopped`]);
+    });
+
     it(`says a lead every name shares once, and nothing for one sender or names that share none`, () => {
         expect(sharedLead(wakeEntries([report(1, `${SLICE}vectors`), report(2, `${SLICE}matrices`)]))).toBe(SLICE);
         expect(sharedLead(wakeEntries([report(1, `${SLICE}vectors`)]))).toBe(``);

@@ -20,6 +20,7 @@ import { createFleetLoopWrites } from "../../loops/fleet-loop.routes.js";
 import { mayLeaveRunner } from "../../manage/manage-gate.js";
 import { worktreeOf } from "../../conversations/registry/agents-store.js";
 import { answerResponse, jsonAnswer, refusalAnswer } from "../../http/cli-answer.js";
+import { heldAnswer } from "../../http/held-answer.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { bearerPeer } from "../../peers/peer-store.js";
 
@@ -61,15 +62,18 @@ export const placedOnRunner = async (services: RunnerFleetDeps, c: Context<AppEn
     return c.json(refusal, 404, { [doorHeader]: "1" });
 };
 
-/** One fleet read behind the door: answered only for a runner reading for a conversation placed on it. */
+/**
+ * One fleet read or write behind the door: answered only for a runner asking for a conversation placed on it, and held
+ * open where it takes long (a message's `--wait`, a move a person is asked about).
+ */
 export const runnerFleetDoor =
-    (services: RunnerFleetDeps, read: (c: Context<AppEnv>) => Promise<Response>) =>
+    (services: RunnerFleetDeps, read: (c: Context<AppEnv>) => Promise<Response>, beatMs?: number) =>
     async (c: Context<AppEnv>): Promise<Response> => {
         const placed = await placedOnRunner(services, c, RUNNER_FLEET_DOOR_HEADER);
         if (placed instanceof Response) {
             return placed;
         }
-        const answer = await read(c);
+        const answer = await heldAnswer(read(c), beatMs);
         answer.headers.set(RUNNER_FLEET_DOOR_HEADER, "1");
         return answer;
     };

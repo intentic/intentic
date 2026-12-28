@@ -304,6 +304,8 @@ pub struct AgentWords {
     /// The other sandbox a peer's words came from; absent for a conversation of this one.
     @jsonx.Json(omit: true) pub sandbox: Option<SandboxSender> = .None
     @jsonx.Json(omit: true) pub failed: Option<bool> = .None
+    /// Somebody stopped the child's turn, rather than it finishing.
+    @jsonx.Json(omit: true) pub stopped: Option<bool> = .None
     /// The runner a child's turn ran on; absent for one that ran in this sandbox.
     @jsonx.Json(omit: true) pub machine: Option<str> = .None
     /// A child's report from a code review (`review`) or test pass (`test`) a person opened on this work.

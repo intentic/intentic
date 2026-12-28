@@ -1,4 +1,5 @@
 import { type ServerType, serve } from "@hono/node-server";
+import { sleep } from "@intentic/base/async";
 import { unstubbed } from "@intentic/testing";
 import { RUNNER_FLEET_CONVERSATION_HEADER } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { Hono } from "hono";
@@ -31,6 +32,9 @@ import { runnerFleetDoor, runnerFleetWriter, runnerMoveHere } from "./runner-fle
 // A subagent the parent placed on `omen`, and the parent conversation it writes to, as in the day's evidence.
 const PLACED = "sub-belt-tnyw";
 const PARENT = "rocket-8gam";
+
+// How long the parent's door is silent before it starts an answer it does not have yet.
+const BEAT_MS = 25;
 
 let parent: ServerType;
 let parentUrl: string;
@@ -76,7 +80,15 @@ beforeAll(async () => {
     historyRoot = mkdtempSync(join(tmpdir(), "intentic-runner-writes-"));
     const app = new Hono<AppEnv>();
     // Read per request, so each test's registry answers.
-    app.post("/system/runners/fleet/message", async (c) => await runnerFleetDoor(services, createFleetWrites(services, runnerFleetWriter(services)).message)(c));
+    app.post("/system/runners/fleet/message", async (c) => await runnerFleetDoor(services, createFleetWrites(services, runnerFleetWriter(services)).message, BEAT_MS)(c));
+    // A write refused only after a while, as a move is when the person asked about it says no.
+    app.post("/system/runners/fleet/continue", async (c) => {
+        const refused = async (): Promise<Response> => {
+            await sleep(4 * BEAT_MS);
+            return c.json({ ok: false, message: "a person said no" }, 409);
+        };
+        return await runnerFleetDoor(services, refused, BEAT_MS)(c);
+    });
     app.post("/system/runners/fleet/move-here", async (c) => await runnerFleetDoor(services, runnerMoveHere(services, nobodyToAsk))(c));
     parent = await new Promise<ServerType>((resolve) => {
         const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => resolve(server));
@@ -105,12 +117,13 @@ const runner = (senderTurn: (id: string) => { readonly source: string | undefine
     const here = async (): Promise<Response> => new Response(JSON.stringify({ ok: false, message: "No conversation answers to it here" }), { status: 404 });
     // SAFETY: the relay reads only the two services stubbed above.
     app.post("/fleet/message", doneWhere(relay as never, "/message", here, senderTurn));
+    app.post("/fleet/continue", doneWhere(relay as never, "/continue", here, senderTurn));
     return app;
 };
 
 // `agents message` from the placed turn's shell: its conversation, and the proof only its daemon run can make.
-const message = async (app: Hono<AppEnv>, body: unknown) => {
-    const response = await app.request("/fleet/message", {
+const write = async (app: Hono<AppEnv>, path: string, body: unknown) => {
+    const response = await app.request(path, {
         method: "POST",
         headers: { "content-type": "application/json", "x-intentic-conversation": PLACED, "x-intentic-turn-proof": turnProof(PLACED) },
         body: JSON.stringify(body),
@@ -118,6 +131,7 @@ const message = async (app: Hono<AppEnv>, body: unknown) => {
     // SAFETY: both the parent's answers and the relay's own are JSON objects.
     return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 };
+const message = (app: Hono<AppEnv>, body: unknown) => write(app, "/fleet/message", body);
 
 test("a message from a turn on a runner opens a turn on the parent's conversation, said as from that turn's conversation", async () => {
     const { status, body } = await message(runner(), { to: PARENT, message: "done: the diff is on my branch" });
@@ -146,6 +160,11 @@ test("a message that waits parks at the parent and comes back with how the wait 
     const { status, body } = await message(runner(), { to: PARENT, message: "tell me when it is green", wait: true, timeoutSeconds: 1 });
     expect(status).toBe(200);
     expect(body).toMatchObject({ ok: true, to: PARENT, waited: { outcome: "timeout" } });
+});
+
+// The proxy between them cuts off an answer that has not begun, so one the parent takes long over begins as a 200.
+test("a refusal the parent takes a while over comes back with the status it would have had at once", async () => {
+    expect(await write(runner(), "/fleet/continue", { to: PARENT })).toEqual({ status: 409, body: { ok: false, message: "a person said no", answeredBy: "parent" } });
 });
 
 test("the parent's refusals come back as its own: an unknown handle, and the sender's own conversation", async () => {

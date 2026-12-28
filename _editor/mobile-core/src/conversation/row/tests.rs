@@ -597,6 +597,15 @@ fn report(from: &str, title: &str, failed: bool, said: &str) -> TranscriptRow {
     }))
 }
 
+// One somebody stopped before it said anything.
+fn stopped_report(from: &str, title: &str) -> TranscriptRow {
+    let mut row = report(from, title, false, "(It ended without a closing report.)");
+    let words = row.agent_words.as_mut().expect("another agent's words");
+    words.failed = None;
+    words.stopped = Some(true);
+    row
+}
+
 #[test]
 fn draws_a_report_as_one_line_that_opens_to_its_words() {
     let rows = vec![report(
@@ -675,13 +684,14 @@ fn draws_reports_that_arrived_back_to_back_as_one_block() {
         row(serde_json::json!({"role": "user", "text": "go"})),
         report("cnv_a", "Slice: one", false, "Did one."),
         report("cnv_b", "Slice: two", true, "Broke two."),
+        stopped_report("cnv_c", "Slice: three"),
     ];
     assert_eq!(drawn(&rows, 2, 0).0, KIND_HIDDEN);
     let (kind, block) = drawn(&rows, 1, 0);
     assert_eq!(kind, KIND_BOX);
     let text = shown(&block);
     assert!(
-        text.starts_with("◇ Subagent reports  Slice  1 finished  1 failed\t10:45\n"),
+        text.starts_with("◇ Subagent reports  Slice  1 finished  1 failed  1 stopped\t10:45\n"),
         "{text}"
     );
     assert!(

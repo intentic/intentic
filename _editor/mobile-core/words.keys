@@ -210,6 +210,7 @@ chat.noticeReceipt.land.maker.intoParentClash
 chat.noticeArrival.reported
 chat.noticeArrival.finishedCount
 chat.noticeArrival.failedCount
+chat.noticeArrival.stoppedCount
 chat.noticeArrival.noReport
 chat.noticeArrival.files
 chat.noticeArrival.actsFor
@@ -229,6 +230,7 @@ chat.noticeArrival.verification.unproven
 chat.noticeArrival.verification.noCode
 chat.noticeParts.finished
 chat.noticeParts.failed
+chat.noticeParts.agentStopped
 chat.noticeParts.sentMessage
 chat.noticeParts.fired
 chat.noticeParts.gaveUp

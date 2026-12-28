@@ -47,6 +47,7 @@ export const TranscriptAgentWordsSchema = z.object({
     title: z.string().optional().describe("The sender's title, when it had one; another sandbox's name here."),
     sandbox: TranscriptSandboxSenderSchema.optional().describe("The other sandbox a peer's words came from; absent for a conversation in this workspace."),
     failed: z.boolean().optional().describe("A child's report on a turn that failed rather than finished."),
+    stopped: z.boolean().optional().describe("A child's report on a turn somebody stopped rather than one that finished."),
     machine: z.string().optional().describe("The runner a child's turn ran on; absent for a child that ran in this sandbox."),
     review: z
         .enum(["review", "test"])

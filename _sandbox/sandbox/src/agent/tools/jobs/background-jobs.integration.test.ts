@@ -144,6 +144,46 @@ describe("background job registry", () => {
         expect(settledBackgroundJobs(actors, "conv-unseen")).toEqual({ running: [], unseen: [] });
     });
 
+    // 2026-12-28: the terminal pass forgot a job the moment it saw its end, so a `wait` on a command that finished while
+    // the agent worked on answered `unknown-target`, its end "already reported", when nothing had reported it.
+    it("keeps a job that ended mid-turn to be asked about, its terminal freed and its card told, until the turn settles", async () => {
+        const job = opened("conv-ended-early", "pnpm test", "tu-ended-early");
+        noteJobShell(actors, "tu-ended-early", "bsh-ended-early");
+        finish(job, "1", "2 failed\n");
+        expect(backgroundJobSessions(actors)).not.toContain(job.session);
+        expect(listed("conv-ended-early")).toMatchObject([{ id: job.id, exitCode: 1 }]);
+        const asked = backgroundJobOf(actors, "conv-ended-early", "bsh-ended-early");
+        expect(asked && (await jobReport(actors, asked))).toMatchObject({ exitCode: 1, outputTail: "2 failed\n" });
+        // Answered, its end is told: the settle retires it and wakes nobody.
+        expect(settledBackgroundJobs(actors, "conv-ended-early")).toEqual({ running: [], unseen: [] });
+        expect(backgroundJobOf(actors, "conv-ended-early", "bsh-ended-early")).toBeUndefined();
+    });
+
+    it("hands out an end a terminal pass saw first only where a notice of it is still unread", () => {
+        const queued = opened("conv-passed", "pnpm test", "tu-passed");
+        noteJobShell(actors, "tu-passed", "bsh-passed");
+        const silent = opened("conv-passed", "pnpm lint");
+        finish(queued);
+        finish(silent);
+        noteJobNotice(actors, "bsh-passed");
+        backgroundJobSessions(actors);
+        expect(settledBackgroundJobs(actors, "conv-passed").unseen.map((entry) => entry.id)).toEqual([queued.id]);
+    });
+
+    it("lets go of an ended job no turn settles once it is past the ceiling, and at once where a watch holds it", () => {
+        const unsettled = opened("conv-unsettled");
+        finish(unsettled);
+        backgroundJobSessions(actors, unsettled.startedAt + JOB_MAX_MS - 1);
+        expect(backgroundJobOf(actors, "conv-unsettled", unsettled.id)).toBeDefined();
+        backgroundJobSessions(actors, unsettled.startedAt + JOB_MAX_MS + 1);
+        expect(backgroundJobOf(actors, "conv-unsettled", unsettled.id)).toBeUndefined();
+        const awaited = opened("conv-awaited-end");
+        settledBackgroundJobs(actors, "conv-awaited-end");
+        finish(awaited);
+        backgroundJobSessions(actors);
+        expect(backgroundJobOf(actors, "conv-awaited-end", awaited.id)).toBeUndefined();
+    });
+
     it("counts a notice as read only by a request of its own conversation", () => {
         const job = opened("conv-own", "pnpm build", "tu-own");
         noteJobShell(actors, "tu-own", "bsh-own");

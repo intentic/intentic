@@ -110,6 +110,8 @@ const UNSPOKEN: readonly TranscriptRow[] = [
     peerMessagePrompt({ from: `sharp-shale-htw8`, title: undefined, message: `done` }),
     childReportPrompt({ child: `sub-x7`, title: `Port the parser`, failed: false, report: `ported`, verification: undefined }),
     childReportPrompt({ child: `sub-x7`, title: undefined, failed: true, report: `broke`, verification: undefined }),
+    childReportPrompt({ child: `sub-x7`, title: `Port the parser`, failed: false, stopped: true, report: ``, verification: undefined }),
+    childReportPrompt({ child: `sub-x7`, title: undefined, failed: false, stopped: true, report: ``, verification: undefined, machine: `omen` }),
 ].flatMap((prompt) => unspokenPromptRow(prompt) ?? []);
 
 // Another sandbox's words, which only a reader draws as a notice.

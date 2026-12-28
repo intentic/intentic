@@ -9,7 +9,7 @@ import type { ConversationActors } from "../../../conversations/actor/conversati
 import type { ParentSubagentCall, ToolArgs } from "../../../runners/fleet/parent-subagents.js";
 import { ROSTER, subagentRunning } from "../../../conversations/actor/subagent-roster.js";
 import { backgroundJobOf, runningJobsOf } from "../../tools/jobs/background-jobs.js";
-import type { MovesRoute, ServerTool, ToolExtra, ToolResult } from "./moves.js";
+import type { MovesRoute, ServerTool, ToolExtra, ToolResult, WaitOn } from "./moves.js";
 import { fitWaitAnswer, reportBoundOf } from "./report-bound.js";
 import { childNamed } from "./wait-targets.js";
 import { RECEIPTED_TOOLS } from "../retries/call-receipts.js";
@@ -281,24 +281,21 @@ const toldOnce = (deps: ParentSubagentsDeps, result: ToolResult): ToolResult => 
     return { ...result, content: [...result.content, { type: "text", text: OLD_PARENT }] };
 };
 
-// A call answered by the parent, or here where the parent says it is not one of its; `here` serves it on the runner.
-const parentOrHere = async (
-    deps: ParentSubagentsDeps,
-    tool: string,
-    args: ToolArgs,
-    here: () => Promise<ToolResult>,
-    call?: ForwardedCall,
-): Promise<ToolResult> => {
-    const reply = await askParent(deps, tool, args, deps.signal, call);
-    if (reply.kind === "here") {
-        const result = await here();
-        return reply.old ? toldOnce(deps, result) : result;
+// The parent's answer to a call, or this runner's where the parent says it is not one of its; `here` serves it here.
+const answeredOr = async (deps: ParentSubagentsDeps, reply: ParentReply, here: () => Promise<ToolResult>): Promise<ToolResult> => {
+    if (reply.kind !== "here") {
+        return reply.result;
     }
-    // Nothing of the parent's to wait on: "any" then reads the commands this turn runs here, as a local wait does.
-    if (reply.kind === "result" && tool === "wait" && reply.outcome === "unknown-target") {
-        return here();
-    }
-    return reply.result;
+    const result = await here();
+    return reply.old ? toldOnce(deps, result) : result;
+};
+
+// A wait the parent is asked first. Nothing of the parent's to wait on: "any" then reads the commands this turn runs
+// here, as a local wait does. A name the parent does not know had its seconds to appear there, so here it is only looked
+// up: given as long again, every such wait on a runner took ten seconds, not five (2026-12-28).
+const waitThereFirst = async (deps: ParentSubagentsDeps, args: ToolArgs, extra: ToolExtra, here: () => Promise<ToolResult>, waitOn: WaitOn): Promise<ToolResult> => {
+    const reply = await askParent(deps, "wait", args, deps.signal);
+    return reply.kind === "result" && reply.outcome === "unknown-target" ? waitOn(deps.signal, 0).handler(args, extra) : answeredOr(deps, reply, here);
 };
 
 // Work this turn runs here: a background command, or an in-process subagent or a child this runner spawned itself.
@@ -324,7 +321,7 @@ const PARENT_SILENT =
 // "any" stops counting commands once no child is left here, and the parent's children are still running).
 const raceWait = async (
     deps: ParentSubagentsDeps,
-    waitOn: (signal: AbortSignal) => ServerTool,
+    waitOn: WaitOn,
     extra: ToolExtra,
     local: ToolArgs | readonly ToolArgs[],
     remote: ToolArgs,
@@ -358,7 +355,7 @@ const raceWait = async (
 
 // A wait: on work running here, here; on the parent's children, at the parent; on both, raced (raceWait).
 const forwardedWait =
-    (deps: ParentSubagentsDeps, tool: ServerTool, waitOn: (signal: AbortSignal) => ServerTool): ServerTool["handler"] =>
+    (deps: ParentSubagentsDeps, tool: ServerTool, waitOn: WaitOn): ServerTool["handler"] =>
     async (args, extra) => {
         const here = (): Promise<ToolResult> => tool.handler(args, extra);
         const asked = WaitArgsSchema.safeParse(args);
@@ -366,7 +363,7 @@ const forwardedWait =
         if (targets === undefined && (target === "any" || target === "all")) {
             const live = liveHere(deps, target);
             if (live.length === 0) {
-                return parentOrHere(deps, "wait", args, here);
+                return waitThereFirst(deps, args, extra, here, waitOn);
             }
             const { target: _any, ...rest } = args;
             const local = target === "any" ? live.map((id) => ({ ...rest, target: id })) : args;
@@ -380,7 +377,7 @@ const forwardedWait =
             return here();
         }
         if (local.length === 0) {
-            return parentOrHere(deps, "wait", args, here);
+            return waitThereFirst(deps, args, extra, here, waitOn);
         }
         const { target: _one, ...rest } = args;
         return raceWait(deps, waitOn, extra, { ...rest, targets: local }, { ...rest, targets: remote });
@@ -396,7 +393,8 @@ const forwarded = (deps: ParentSubagentsDeps, tool: ServerTool): ServerTool["han
     if (child.success && childNamed(deps.conversations, deps.conversationId, child.data.child) !== undefined) {
         return here();
     }
-    return parentOrHere(deps, tool.name, args, here, RECEIPTED_TOOLS.has(tool.name) ? callIdFor(deps, tool.name, args, extra) : undefined);
+    const reply = await askParent(deps, tool.name, args, deps.signal, RECEIPTED_TOOLS.has(tool.name) ? callIdFor(deps, tool.name, args, extra) : undefined);
+    return answeredOr(deps, reply, here);
 };
 
 /** The moves with each the parent runs handed to it; the rest as they were. */

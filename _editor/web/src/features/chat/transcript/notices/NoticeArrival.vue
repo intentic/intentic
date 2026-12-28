@@ -125,7 +125,9 @@ const openSender = (row: ChatMessage): void => {
 const entries = computed(() => wakeEntries(props.rows));
 const lead = computed(() => sharedLead(entries.value));
 const failed = computed(() => props.rows.filter((row) => row.agentWords?.failed === true).length);
-const finished = computed(() => props.rows.length - failed.value);
+const stopped = computed(() => props.rows.filter((row) => row.agentWords?.stopped === true).length);
+const finished = computed(() => props.rows.length - failed.value - stopped.value);
+const strokeOf = ({ agentWords }: ChatMessage): string => (agentWords?.failed === true ? `stroke-danger` : agentWords?.stopped === true ? `stroke-warning` : `stroke-success`);
 const heading = computed(() => {
     const named = leadName(lead.value);
     return named === `` ? t(`chat.noticeArrival.reported`, { count: props.rows.length }, props.rows.length) : named;
@@ -161,7 +163,7 @@ const opens = computed(() => bodyOf(head.value) !== undefined || head.value.watc
                             r="7.5"
                             fill="none"
                             stroke-width="3.2"
-                            :class="row.agentWords?.failed === true ? `stroke-danger` : `stroke-success`"
+                            :class="strokeOf(row)"
                             :stroke-dasharray="`${(47.12 / rows.length - 2.4).toFixed(2)} 47.12`"
                             :stroke-dashoffset="(-index * (47.12 / rows.length)).toFixed(2)"
                         />
@@ -169,13 +171,17 @@ const opens = computed(() => bodyOf(head.value) !== undefined || head.value.watc
                 </span>
                 <span class="flex min-w-0 items-center gap-2">
                     <!-- The kind, where the heading is the name the senders share rather than "5 subagents reported". -->
-                    <span v-if="lead" class="shrink-0 text-muted" data-notice-kind>{{
+                    <!-- All three outcomes counted leave a narrow column no room for both, and the name says more. -->
+                    <span v-if="lead" class="shrink-0 text-muted" :class="failed > 0 && stopped > 0 && `hidden @md:inline`" data-notice-kind>{{
                         maker ? t(`chat.noticeArrival.kind.plain.reports`) : t(`chat.noticeArrival.kind.reports`)
                     }}</span>
                     <span class="min-w-0 truncate font-medium text-content">{{ heading }}</span>
                     <span class="shrink-0 text-2xs font-medium" :class="toneInk(`success`)">{{ t(`chat.noticeArrival.finishedCount`, { count: finished }) }}</span>
                     <span v-if="failed > 0" class="shrink-0 text-2xs font-medium" :class="toneInk(`danger`)">{{
                         t(`chat.noticeArrival.failedCount`, { count: failed })
+                    }}</span>
+                    <span v-if="stopped > 0" class="shrink-0 text-2xs font-medium" :class="toneInk(`warning`)">{{
+                        t(`chat.noticeArrival.stoppedCount`, { count: stopped })
                     }}</span>
                     <span class="min-w-1 flex-1" />
                     <span v-if="span" class="shrink-0 text-2xs text-subtle tabular-nums">{{ span }}</span>

@@ -1757,6 +1757,15 @@ pub const CHAT_NOTICE_ARRIVAL_FAILED_COUNT: Word = Word {
     pl: "nieudane: {count}"
 }
 
+/// `chat.noticeArrival.stoppedCount`
+pub const CHAT_NOTICE_ARRIVAL_STOPPED_COUNT: Word = Word {
+    en: "{count} stopped"
+    de: "{count} gestoppt"
+    es: "{count} detenidos"
+    fr: "{count} arrêtés"
+    pl: "zatrzymane: {count}"
+}
+
 /// `chat.noticeArrival.noReport`
 pub const CHAT_NOTICE_ARRIVAL_NO_REPORT: Word = Word {
     en: "It ended without a report."
@@ -1926,6 +1935,15 @@ pub const CHAT_NOTICE_PARTS_FAILED: Word = Word {
     es: "falló"
     fr: "en échec"
     pl: "nie powiodło się"
+}
+
+/// `chat.noticeParts.agentStopped`
+pub const CHAT_NOTICE_PARTS_AGENT_STOPPED: Word = Word {
+    en: "stopped"
+    de: "gestoppt"
+    es: "detenido"
+    fr: "arrêté"
+    pl: "zatrzymany"
 }
 
 /// `chat.noticeParts.sentMessage`

@@ -278,8 +278,11 @@ export const subagentMoves = (deps: SubagentMoveDeps): ServerTool[] => [
     ...commandMoves(deps),
 ];
 
-/** Where the moves run: hands some elsewhere (a runner's to its parent), given a `wait` of this turn's on a signal of its own. */
-export type MovesRoute = (moves: ServerTool[], waitOn: (signal: AbortSignal) => ServerTool) => ServerTool[];
+/** A `wait` of this turn's on a signal of its own, and, with `appearMs`, its own patience for a name it does not know. */
+export type WaitOn = (signal: AbortSignal, appearMs?: number) => ServerTool;
+
+/** Where the moves run: hands some elsewhere (a runner's to its parent), given this turn's own waits. */
+export type MovesRoute = (moves: ServerTool[], waitOn: WaitOn) => ServerTool[];
 
 /** The moves as one caller makes them: by name, wherever each runs. */
 export interface Moves {

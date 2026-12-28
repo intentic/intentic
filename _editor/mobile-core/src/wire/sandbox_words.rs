@@ -149,6 +149,7 @@ fn words_of(prompt: &str) -> Option<AgentWords> {
             files: (opening.sent == "note").then(|| files(prompt)).flatten(),
         }),
         failed: None,
+        stopped: None,
         machine: None,
         review: None,
         sent: prompt.to_owned(),

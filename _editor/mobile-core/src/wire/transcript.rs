@@ -395,6 +395,9 @@ pub struct AgentWords {
     pub sandbox: Option<SandboxSender>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<bool>,
+    /// Somebody stopped the child's turn, rather than it finishing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<bool>,
     /// The runner a child's turn ran on; absent for one that ran in this sandbox.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,

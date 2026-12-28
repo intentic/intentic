@@ -43,6 +43,7 @@ const heldHeading = computed(() => {
 const STATE_WORDS = {
     failed: () => t(`chat.noticeCard.state.failed`),
     finished: () => t(`chat.noticeCard.state.finished`),
+    stopped: () => t(`chat.noticeCard.state.stopped`),
     message: () => t(`chat.noticeCard.state.message`),
     fired: () => t(`chat.noticeCard.state.fired`),
     gaveUp: () => t(`chat.noticeCard.state.gaveUp`),

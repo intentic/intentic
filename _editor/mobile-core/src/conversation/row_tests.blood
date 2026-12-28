@@ -372,12 +372,13 @@ test "draws reports that arrived back to back as one block" {
             let go: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"go\"}")?
             let one: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"Report from a subagent you started: `cnv_a` (\\\"Slice: one\\\") finished.\\nVerification: failing — the last check it ran did not pass.\\n\\nDid one.\\n\\nIts changes are in its own worktree.\",\"openedAt\":1760870700000,\"agentWords\":{\"kind\":\"child\",\"from\":\"cnv_a\",\"title\":\"Slice: one\",\"failed\":false,\"machine\":\"omen\",\"sent\":\"Report from a subagent you started: `cnv_a` (\\\"Slice: one\\\") finished.\\nVerification: failing — the last check it ran did not pass.\\n\\nDid one.\\n\\nIts changes are in its own worktree.\"}}")?
             let two: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"Report from a subagent you started: `cnv_b` (\\\"Slice: two\\\") failed.\\nVerification: failing — the last check it ran did not pass.\\n\\nBroke two.\\n\\nIts changes are in its own worktree.\",\"openedAt\":1760870700000,\"agentWords\":{\"kind\":\"child\",\"from\":\"cnv_b\",\"title\":\"Slice: two\",\"failed\":true,\"machine\":\"omen\",\"sent\":\"Report from a subagent you started: `cnv_b` (\\\"Slice: two\\\") failed.\\nVerification: failing — the last check it ran did not pass.\\n\\nBroke two.\\n\\nIts changes are in its own worktree.\"}}")?
-            let rows: Vec<mobile.wire.TranscriptRow> = [go, one, two]
+            let three: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"Report from a subagent you started: `cnv_c` (\\\"Slice: three\\\") was stopped.\\nVerification: failing — the last check it ran did not pass.\\n\\n(It ended without a closing report.)\\n\\nIts changes are in its own worktree.\",\"openedAt\":1760870700000,\"agentWords\":{\"kind\":\"child\",\"from\":\"cnv_c\",\"title\":\"Slice: three\",\"stopped\":true,\"machine\":\"omen\",\"sent\":\"Report from a subagent you started: `cnv_c` (\\\"Slice: three\\\") was stopped.\\nVerification: failing — the last check it ran did not pass.\\n\\n(It ended without a closing report.)\\n\\nIts changes are in its own worktree.\"}}")?
+            let rows: Vec<mobile.wire.TranscriptRow> = [go, one, two, three]
             assert drawn_among(rows[..], 2, []).kind == KIND_HIDDEN
             let block: Drawn = drawn_among(rows[..], 1, [])
             assert block.kind == KIND_BOX
             let text: str = shown(block)
-            assert text.starts_with("◇ Subagent reports  Slice  1 finished  1 failed\t10:45\n")
+            assert text.starts_with("◇ Subagent reports  Slice  1 finished  1 failed  1 stopped\t10:45\n")
             assert text.contains("\n◇ one\t10:45 ◇\nDid one.\n◇ two\t10:45 ◇\nBroke two.")
             assert shown(drawn_among(rows[..], 1, [PART_MEMBERS + 1])).contains("◇ two\t10:45 ◇\nBroke two.\n")
         }

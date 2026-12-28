@@ -459,7 +459,7 @@ const switchedLine = (params: Switched): string =>
     `${switchedTo(params)}${params.fresh ? t(`chat.sandboxNotice.switched.fresh`) : t(`chat.sandboxNotice.switched.same`)}`;
 
 // Another agent's words, named by its title where it had one, else by its id.
-const agentWordsLine = ({ kind, from, title, failed, machine, sandbox }: NonNullable<TranscriptRow["agentWords"]>): string => {
+const agentWordsLine = ({ kind, from, title, failed, stopped, machine, sandbox }: NonNullable<TranscriptRow["agentWords"]>): string => {
     if (sandbox !== undefined) {
         const name = title ?? from;
         return sandbox.sent === `task` ? t(`chat.sandboxNotice.agentWords.sandboxTask`, { name }) : t(`chat.sandboxNotice.agentWords.sandboxMessage`, { name });
@@ -476,6 +476,14 @@ const agentWordsLine = ({ kind, from, title, failed, machine, sandbox }: NonNull
         return on
             ? t(`chat.sandboxNotice.agentWords.childFailedTitledOn`, { title, machine })
             : t(`chat.sandboxNotice.agentWords.childFailedTitled`, { title });
+    }
+    if (stopped === true) {
+        if (title === undefined) {
+            return on ? t(`chat.sandboxNotice.agentWords.childStoppedOn`, { from, machine }) : t(`chat.sandboxNotice.agentWords.childStopped`, { from });
+        }
+        return on
+            ? t(`chat.sandboxNotice.agentWords.childStoppedTitledOn`, { title, machine })
+            : t(`chat.sandboxNotice.agentWords.childStoppedTitled`, { title });
     }
     if (title === undefined) {
         return on ? t(`chat.sandboxNotice.agentWords.childFinishedOn`, { from, machine }) : t(`chat.sandboxNotice.agentWords.childFinished`, { from });

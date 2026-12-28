@@ -252,6 +252,31 @@ describe("how a run ends", () => {
         ]);
     });
 
+    // 2026-12-28: a runtime told to stop while it works ends its stream instead of throwing, and that read as a finish:
+    // nothing on the record said the turn was stopped, and a parent was told the subagent it had stopped "finished".
+    it("says a turn stopped while its runtime worked was stopped, whoever reacts told so too, and one that ended first was not", async () => {
+        const heard: DomainEventMap["run.settled"][] = [];
+        const unsubscribe = deps.events.subscribe("run.settled", (settled) => heard.push(settled));
+        const cut = start("c-stop-working");
+        cut.push(delta("Reading the tests"));
+        cut.run.cancel();
+        await cut.ends();
+        expect(cut.run.rows.at(-1)).toMatchObject({ role: "notice", noticeCode: { code: "stopped" } });
+        const failed = start("c-stop-failed");
+        failed.run.cancel();
+        await failed.ends({ kind: "error", message: "usage limit reached" });
+        const ended = start("c-ended");
+        await ended.ends(delta("Done."));
+        ended.run.cancel();
+        unsubscribe();
+        expect(heard).toMatchObject([
+            { conversationId: "c-stop-working", stopped: true, closing: "Reading the tests" },
+            { conversationId: "c-stop-failed", failure: "usage limit reached" },
+            { conversationId: "c-ended", closing: "Done." },
+        ]);
+        expect(heard.map((settled) => settled.stopped)).toEqual([true, undefined, undefined]);
+    });
+
     it("records plan feedback once, with no answer invented for an unmatched or cancelled card", () => {
         const run = new TurnRun(opening());
         const answer = (requestId: string, feedback: string): AgentEvent => ({

@@ -13,6 +13,7 @@ import { movesOf, type ServerTool, subagentMoves } from "../../agent/subagents/w
 import { shellMoves } from "../../agent/subagents/waiting/shell-moves.js";
 import { fanoutMoves } from "../../agent/subagents/workflows/script-run-tools.js";
 import { scriptRunDoor } from "../../agent/subagents/workflows/script-runs.js";
+import { heldAnswer } from "../../http/held-answer.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import type { SenderTurnRead } from "../../conversations/recall/fleet-message.js";
 import { PARENT_RUN_MOVES } from "../../agent/subagents/waiting/parent-forward.js";
@@ -62,7 +63,7 @@ const argsOf = async (c: Context<AppEnv>): Promise<z.infer<typeof ArgsSchema> | 
 
 /** One move from a runner's turn, made here for the conversation placed on it. */
 export const runnerSubagentsDoor =
-    (services: RunnerFleetDeps, movesFor: ParentMovesFor) =>
+    (services: RunnerFleetDeps, movesFor: ParentMovesFor, beatMs?: number) =>
     async (c: Context<AppEnv>): Promise<Response> => {
         const placed = await placedOnRunner(services, c, RUNNER_SUBAGENTS_DOOR_HEADER);
         if (placed instanceof Response) {
@@ -82,7 +83,10 @@ export const runnerSubagentsDoor =
         if (args === undefined) {
             return refused(c, `The \`${asked.name}\` call's arguments did not arrive as a JSON object.`);
         }
-        return c.json(await moves.make(asked.name, asked.args), 200, { [RUNNER_SUBAGENTS_DOOR_HEADER]: "1" });
+        // A wait parks for up to 31 minutes, longer than a silent answer lives on the way back.
+        const answer = await heldAnswer(moves.make(asked.name, asked.args).then((made) => c.json(made)), beatMs);
+        answer.headers.set(RUNNER_SUBAGENTS_DOOR_HEADER, "1");
+        return answer;
     };
 
 /** The moves a turn of this conversation makes here, on this sandbox's children engine, fan-outs and child records. */

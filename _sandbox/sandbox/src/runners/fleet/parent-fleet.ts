@@ -1,6 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import { parseJsonWith } from "@intentic/base/json";
 import {
+    HELD_STATUS_FIELD,
     RUNNER_FLEET_CONVERSATION_HEADER,
     RUNNER_FLEET_DOOR_HEADER,
     RUNNER_FLEET_MOVE_HERE,
@@ -98,6 +99,19 @@ export const openParentDoor = async (identity: RunnerIdentity, conversationId: s
     }
 };
 
+const HeldRefusalSchema = z.looseObject({ [HELD_STATUS_FIELD]: z.number().int().min(300).max(599) });
+
+// An answer read whole, as the parent gave it: one held open while the parent worked on it came over a 200 begun with
+// spaces, and says in its body the status it would have had (http/held-answer.ts).
+const answeredWith = (status: number, body: string): ParentDoorAnswer => {
+    const refusal = body.startsWith(" ") ? parseJsonWith(body, HeldRefusalSchema) : undefined;
+    if (refusal === undefined) {
+        return { kind: "answered", status, body };
+    }
+    const { [HELD_STATUS_FIELD]: held, ...rest } = refusal;
+    return { kind: "answered", status: held, body: JSON.stringify(rest) };
+};
+
 /** One ask of a door of the parent's, for `conversationId`, read whole within `timeoutMs`. */
 export const askParentDoor = async (identity: RunnerIdentity, conversationId: string, ask: ParentDoorAsk & { readonly timeoutMs: number }): Promise<ParentDoorAnswer> => {
     const timeout = AbortSignal.timeout(ask.timeoutMs);
@@ -110,7 +124,7 @@ export const askParentDoor = async (identity: RunnerIdentity, conversationId: st
         return opened.kind === "unreachable" ? unanswered(opened.message) : opened;
     }
     try {
-        return { kind: "answered", status: opened.response.status, body: await opened.response.text() };
+        return answeredWith(opened.response.status, await opened.response.text());
     } catch (error) {
         return unanswered(errorMessage(error));
     }

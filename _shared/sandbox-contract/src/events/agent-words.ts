@@ -130,6 +130,10 @@ const PEER_LINE = /^Message from another conversation in this workspace: `([^`]+
 const CHILD_LINE = /^Report from a (?:subagent|child agent) you started: `([^`]+)`(?: \("(.*)"\))? (finished|failed|was stopped)\.$/u;
 const REVIEW_LINE = /^Report from a (code review|test pass) opened on your work: `([^`]+)`(?: \("(.*)"\))? (finished|failed|was stopped)\.$/u;
 
+// How the report's first line says it ended; a plain finish is neither.
+const endingOf = (word: string | undefined): Pick<TranscriptAgentWords, "failed" | "stopped"> =>
+    word === "failed" ? { failed: true } : word === "was stopped" ? { stopped: true } : {};
+
 const peerOf = (first: string, prompt: string): TranscriptAgentWords | undefined => {
     const match = first.startsWith(PEER_OPENING) ? PEER_LINE.exec(first) : null;
     const from = match?.[1];
@@ -146,7 +150,7 @@ const childOf = (first: string, prompt: string): TranscriptAgentWords | undefine
         kind: "child",
         from,
         ...(match?.[2] === undefined ? {} : { title: match[2] }),
-        ...(match?.[3] === "failed" ? { failed: true } : {}),
+        ...endingOf(match?.[3]),
         sent: prompt,
     };
     const machine = MACHINE_LINE.exec(prompt.split("\n", 2)[1] ?? "")?.[1];
@@ -167,7 +171,7 @@ const reviewOf = (first: string, prompt: string): TranscriptAgentWords | undefin
         from,
         review: match[1] === "test pass" ? "test" : "review",
         ...(match[3] === undefined ? {} : { title: match[3] }),
-        ...(match[4] === "failed" ? { failed: true } : {}),
+        ...endingOf(match[4]),
         sent: prompt,
     };
 };
@@ -217,7 +221,7 @@ const headline = (words: TranscriptAgentWords): string => {
     }
     // Named as the editor names every agent another one started, whichever mechanism started it.
     const who = words.review === "review" ? "Code review" : words.review === "test" ? "Test pass" : "Subagent";
-    return `${who} ${sender} ${words.failed === true ? "failed" : "finished"}.`;
+    return `${who} ${sender} ${words.failed === true ? "failed" : words.stopped === true ? "was stopped" : "finished"}.`;
 };
 
 /** Another agent's words are a notice: it is neither this conversation's user nor its agent. */

@@ -156,6 +156,8 @@ export interface JobRecord {
     // On 2026-11-06 marcin.milczarek's card listed eighteen dev servers as "Stopping…", restarted turn after turn and
     // long gone, with no button left to stop them, and each end poll re-noted a few, pushing out others in turn.
     ended: boolean;
+    // It ended a while before its turn did: a terminal pass saw its end with the turn still going (backgroundJobSessions).
+    endedEarly: boolean;
 }
 
 // A conversation's jobs, by job id, until nothing depends on one any more.
@@ -486,6 +488,7 @@ const UNJUDGED = {
     overran: false,
     cut: false,
     ended: false,
+    endedEarly: false,
 } as const satisfies Omit<JobRecord, "job" | "shellId" | "toolUseId">;
 
 // Undefined for anything that is not a job file; never throws, so a bad entry cannot fail a boot.
@@ -632,7 +635,10 @@ export const settledBackgroundJobs = (actors: Actors, conversationId: string, cu
         }
         if (jobFinished(record.job)) {
             forgetJob(actors, record);
-            if (record.notice !== "read" && record.fate === undefined && !record.overran) {
+            // One that ended early with no notice of it is under a runtime that sends none, and wakes nobody: its agent
+            // worked on past the end, with the command's output there to read.
+            const told = record.notice === "read" || (record.endedEarly && record.notice === "none");
+            if (!told && record.fate === undefined && !record.overran) {
                 unseen.push(record.job);
             }
             continue;
@@ -648,16 +654,29 @@ export const settledBackgroundJobs = (actors: Actors, conversationId: string, cu
     return { running, unseen };
 };
 
-/** tmux sessions holding a still-running job, for the reaper to spare; prunes finished and expired records. */
+/* AN ENDED JOB IS ITS AGENT'S TO ASK ABOUT UNTIL ITS TURN SETTLES (2026-12-28). The terminal pass below used to forget a
+   job the moment it saw it had ended, mid-turn too, so a `wait` on a command that finished while the agent worked on
+   something else answered `unknown-target`, "its ending was already reported", though nothing had reported it: 9 of 52
+   waits on one runner that day, one agent writing that the result "was never seen" and running the check again. A `stop`
+   on such a command went looking for a subagent of that name. The settle (settledBackgroundJobs) retires it; the ceiling
+   bounds one whose turn never settles, a job kept for the person included. */
+const askable = (record: JobRecord, now: number): boolean => record.fate === undefined && now - record.job.startedAt <= JOB_MAX_MS;
+
+/** tmux sessions holding a still-running job, for the reaper to spare; prunes expired records, and finished ones no turn may still ask about. */
 export const backgroundJobSessions = (actors: Actors, now: number = Date.now()): ReadonlySet<string> => {
     const live = new Set<string>();
     for (const [, record] of actors.holdings(JOBS).entries()) {
-        if (jobFinished(record.job) || expired(record, now)) {
+        const finished = jobFinished(record.job);
+        if (expired(record, now) || (finished && !askable(record, now))) {
             forgetJob(actors, record);
-            continue;
+        } else if (finished) {
+            record.endedEarly = true;
+        } else {
+            live.add(record.job.session);
         }
-        live.add(record.job.session);
     }
+    // An end nothing heard is written down here, as forgetting the job writes it.
+    sweepJobEnds(actors);
     return live;
 };
 

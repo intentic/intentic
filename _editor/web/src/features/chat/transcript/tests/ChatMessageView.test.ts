@@ -403,6 +403,7 @@ describe(`what arrives from other agents and sandboxes`, () => {
 
     it.each<[string, Parameters<typeof report>[0], string]>([
         [`a failure`, { failed: true }, `Subagent report Port the parser failed`],
+        [`a stop, never a finish`, { stopped: true, report: `` }, `Subagent report Port the parser stopped`],
         [`a failing check, the one verdict worth the folded line`, { verification: { state: `failing`, check: `pnpm test` } }, `Check failing`],
         [`a report with no words`, { failed: true, report: `` }, `It ended without a report.`],
         [`a review as one`, { review: `review` }, `Code review Port the parser`],
@@ -418,11 +419,11 @@ describe(`what arrives from other agents and sandboxes`, () => {
     });
 
     it(`draws a fleet that reported back to back as one card, its outcomes counted, each report behind its own row`, async () => {
-        const rows = [report({ title: `Slice: A` }, 60), report({ title: `Slice: B`, failed: true, report: `2 tests fail` }, 61), report({ title: `Slice: C` }, 62)];
+        const rows = [report({ title: `Slice: A` }, 60), report({ title: `Slice: B`, failed: true, report: `2 tests fail` }, 61), report({ title: `Slice: C` }, 62), report({ title: `Slice: D`, stopped: true }, 63)];
         const { element, press } = draw(rows[0]!, { rows }, { noticeTier: `arrival`, arrivals: rows });
-        expect(spaced(element.querySelector(`[data-notice-arrival] header`))).toContain(`Subagent reports Slice 2 finished 1 failed`);
+        expect(spaced(element.querySelector(`[data-notice-arrival] header`))).toContain(`Subagent reports Slice 2 finished 1 failed 1 stopped`);
         const senders = [...element.querySelectorAll(`[data-notice-arrival-row] > button`)];
-        expect(senders).toHaveLength(3);
+        expect(senders).toHaveLength(4);
         await press(senders[1]!);
         expect(element.querySelector(`[data-notice-arrival-row] .chat-arrival-meta`)).not.toBeNull();
     });

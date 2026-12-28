@@ -24,7 +24,11 @@ describe("another agent's words", () => {
     // 2026-10-17: a child its parent cancelled was reported to it as finished.
     it("says a stopped child was stopped, and still reads it back as a child's report", () => {
         expect(report({ stopped: true }).split("\n", 1)[0]).toMatch(/ was stopped\.$/u);
-        expect(agentWordsOf(report({ stopped: true }))).toMatchObject({ kind: "child" });
+        expect(agentWordsOf(report({ stopped: true }))).toMatchObject({ kind: "child", stopped: true });
+        expect(agentWordsOf(report()) ?? {}).not.toHaveProperty("stopped");
+        // 2026-12-28: the prompt said so, and the row over it still said "finished".
+        expect(unspokenPromptRow(report({ stopped: true }))?.text).toBe('Subagent "Port the parser" (sub-x7) was stopped.');
+        expect(agentWordsOf(report({ stopped: true, review: "review" }))).toMatchObject({ review: "review", stopped: true });
     });
 
     it("round-trips a child's report, finished or failed", () => {

@@ -228,6 +228,10 @@ export type RunnerFleetWrite = (typeof RUNNER_FLEET_WRITES)[number];
 // there, and done once the turn has ended. A parent without it answers no door header, and the turn is told so.
 export const RUNNER_FLEET_MOVE_HERE = "/move-here";
 export const RunnerMoveHereSchema = z.object({ why: z.string().trim().min(1) });
+// An answer that took the parent longer than a proxy waits for a silent origin (2026-12-28: a message's wait, a move a
+// person was asked about) comes over a 200 begun early: spaces, then its JSON. One whose status was not 200 says it in this
+// field, which the runner takes as the answer's status; a runner without that reads the refusal over a 200.
+export const HELD_STATUS_FIELD = "heldStatus";
 // What the sender's own turn had taken in, as the runner running it read it, on a message or a move: URI-encoded JSON of
 // RunnerSenderTurnSchema (`source` absent for a clean turn); left off when the runner has no live turn of it to read,
 // which the parent takes as a turn it cannot see.

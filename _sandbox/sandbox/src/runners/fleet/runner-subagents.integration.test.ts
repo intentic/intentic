@@ -1,5 +1,6 @@
 import { type ServerType, serve } from "@hono/node-server";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
+import { sleep } from "@intentic/base/async";
 import { unstubbed } from "@intentic/testing";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { Hono } from "hono";
@@ -15,7 +16,7 @@ import { type ChildSpawnAsk, type ChildSupervisor, childSupervisor, resetChildre
 import { openSpawnedChild, settleSpawnedChild } from "../../agent/subagents/subagents.js";
 import { type ServerTool, subagentMoves } from "../../agent/subagents/waiting/moves.js";
 import { subagentWaitServer } from "../../agent/subagents/waiting/subagent-wait.js";
-import { noteJobShell, openBackgroundJob } from "../../agent/tools/jobs/background-jobs.js";
+import { backgroundJobSessions, noteJobShell, openBackgroundJob } from "../../agent/tools/jobs/background-jobs.js";
 import { callDeadlineMs, parentRoute } from "../../agent/subagents/waiting/parent-forward.js";
 import { parentSubagentCall } from "./parent-subagents.js";
 import { receiptedSupervisor } from "../../agent/subagents/retries/call-receipts.js";
@@ -42,6 +43,9 @@ const PLACED = "fair-sage-ey2r";
 const CHILD = "sub-quiet-oak-11aa";
 // A child a runner turn spawned on the runner itself, while its parent was too old for the door.
 const RUNNER_CHILD = "sub-runner-own-22bb";
+
+// How long the parent's door is silent before it starts a wait's answer.
+const BEAT_MS = 25;
 
 let parent: ServerType;
 let parentUrl: string;
@@ -86,6 +90,7 @@ const parentTools = (conversationId: string, signal: AbortSignal, callId?: strin
         signal,
         children: receiptedSupervisor({ conversations: parentFleet.conversations, historyRoot: logsDir, logger: pino({ level: "silent" }) }, conversationId, callId, parentSupervisor()),
         wholeReports: true,
+        appearMs: BEAT_MS,
     }).map((tool) =>
         tool.name === "wait"
             ? {
@@ -113,7 +118,7 @@ const parentApp = (): Hono<AppEnv> => {
     const app = new Hono<AppEnv>();
     app.use(async (c, next) => (doorless ? c.text("Not Found", 404) : await next()));
     // SAFETY: the door reads only the two services stubbed above.
-    app.post("/system/runners/subagents/:tool", runnerSubagentsDoor(services as never, parentTools));
+    app.post("/system/runners/subagents/:tool", runnerSubagentsDoor(services as never, parentTools, BEAT_MS));
     return app;
 };
 
@@ -196,6 +201,8 @@ interface RunnerTurn {
     readonly localSpawns: ChildSpawnAsk[];
     readonly localSends: string[];
     readonly warned: string[];
+    // How long each wait the route made here was told to look for a name it does not know; undefined is its usual seconds.
+    readonly patience: (number | undefined)[];
     readonly stop: () => void;
 }
 
@@ -217,25 +224,29 @@ const runnerTurn = async (conversationId: string, url = parentUrl, toldOld = new
             return { ok: true };
         },
     });
-    const server = subagentWaitServer(
-        { conversationId, conversations: fleet.conversations, signal: turn.signal, children, logsDir },
-        parentRoute({
-            conversationId,
-            call: parentSubagentCall({ parentUrl: url, id: "omen", token, enrolledAt: 0 }),
-            conversations: fleet.conversations,
-            signal: turn.signal,
-            logsDir,
-            cwd: logsDir,
-            logger: {
-                warn: (_data: object, message?: string) => {
-                    warned.push(message ?? "");
-                },
+    const patience: (number | undefined)[] = [];
+    const route = parentRoute({
+        conversationId,
+        call: parentSubagentCall({ parentUrl: url, id: "omen", token, enrolledAt: 0 }),
+        conversations: fleet.conversations,
+        signal: turn.signal,
+        logsDir,
+        cwd: logsDir,
+        logger: {
+            warn: (_data: object, message?: string) => {
+                warned.push(message ?? "");
             },
-            toldOld,
-            cutOff: new Map(),
+        },
+        toldOld,
+        cutOff: new Map(),
+    });
+    const server = subagentWaitServer({ conversationId, conversations: fleet.conversations, signal: turn.signal, children, logsDir }, (moves, waitOn) =>
+        route(moves, (signal, appearMs) => {
+            patience.push(appearMs);
+            return waitOn(signal, appearMs);
         }),
     );
-    return { call: await connect(server), fleet, localSpawns, localSends, warned, stop: () => turn.abort() };
+    return { call: await connect(server), fleet, localSpawns, localSends, warned, patience, stop: () => turn.abort() };
 };
 
 // A turn that spawned CHILD at the parent and waits: resolves once that wait is parked at the parent.
@@ -290,6 +301,41 @@ test("words said into the runner's turn, or its stop, hand a forwarded wait back
     await parentWaitEnds();
 });
 
+/* 2026-12-28: `agents wait <child> --timeout 600` on a runner came back after 125 s with "it answered 524" while the child
+   worked on: the parent said nothing until the wait ended, and the proxy in front of it gave up on the silence. */
+test("a wait outlives a proxy that gives up on a silent parent, and one hung up on after that still ends there", async () => {
+    const PATIENCE_MS = 8 * BEAT_MS;
+    const proxy = serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch: async (request) => {
+            const url = new URL(request.url);
+            const asked = fetch(`${parentUrl}${url.pathname}`, { method: request.method, headers: request.headers, body: await request.text(), signal: request.signal });
+            return (await Promise.race([asked, sleep(PATIENCE_MS)])) ?? new Response("a timeout occurred", { status: 524 });
+        },
+    });
+    await new Promise<void>((resolve) => proxy.once("listening", resolve));
+    try {
+        // SAFETY: a server listening on TCP returns an AddressInfo.
+        const url = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+        const patient = await waitingOn({ target: CHILD }, await runnerTurn(PLACED, url));
+        await sleep(2 * PATIENCE_MS);
+        settleSpawnedChild(parentFleet.conversations, CHILD, { status: "completed", report: "Done." });
+        expect(await patient.waiting).toMatchObject({ outcome: "finished", agent: { id: CHILD, status: "completed" } });
+        await parentWaitEnds();
+        parentWaitsBegun = 0;
+        parentWaitsEnded = 0;
+        parentFleet = memoryFleet();
+        const left = await waitingOn({ target: CHILD }, await runnerTurn(PLACED, url));
+        await sleep(2 * PATIENCE_MS);
+        left.runner.stop();
+        expect(await left.waiting).toMatchObject({ outcome: "aborted" });
+        await parentWaitEnds();
+    } finally {
+        await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+});
+
 // A background command this runner's turn runs, by the id its Bash call returned; finish() writes its exit.
 const commandOn = (runner: RunnerTurn, id: string) => {
     const job = openBackgroundJob({ conversationId: PLACED, profile: {}, conversations: runner.fleet.conversations }, { command: "build", session: "agent-x", toolUseId: `${id}-call` });
@@ -306,6 +352,25 @@ test("a wait on a background command the turn runs on the runner is waited on th
     build.finish();
     expect(json((await runner.call("wait", { target: "bash-build", timeoutSeconds: 5 }))[0])).toMatchObject({ outcome: "finished", job: { id: "bash-build", exitCode: 0 } });
     expect(parentWaitsBegun).toBe(0);
+});
+
+/* 2026-12-28: one of these came back `unknown-target` after ten seconds on 9 of 52 waits of a day's work on a runner: the
+   terminal pass had forgotten the ended command, so its name went to the parent, and then was looked for here again. */
+test("a command that ended while the turn worked on is still answered on the runner, by a wait and by a stop", async () => {
+    const runner = await runnerTurn(PLACED);
+    using build = commandOn(runner, "bash-build");
+    build.finish();
+    backgroundJobSessions(runner.fleet.conversations);
+    expect(json((await runner.call("wait", { target: "bash-build", timeoutSeconds: 5 }))[0])).toMatchObject({ outcome: "finished", job: { id: "bash-build", exitCode: 0 } });
+    expect(json((await runner.call("stop", { target: "bash-build" }))[0])).toMatchObject({ ok: true, outcome: "ended", job: { exitCode: 0 } });
+    expect(parentWaitsBegun).toBe(0);
+});
+
+test("a name neither side knows is given its time to appear at the parent alone", async () => {
+    const runner = await runnerTurn(PLACED);
+    expect(json((await runner.call("wait", { target: "bash-never", timeoutSeconds: 5 }))[0])).toMatchObject({ outcome: "unknown-target" });
+    expect(parentWaitsEnded).toBe(1);
+    expect(runner.patience).toEqual([0]);
 });
 
 test.each<[string, object, object]>([

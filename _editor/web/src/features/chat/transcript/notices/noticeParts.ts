@@ -42,8 +42,11 @@ const arrivalParts = (row: ChatMessage): NoticeParts | undefined => {
         if (words.kind === `peer`) {
             return parts(who, `info`, `comments`, t(`chat.noticeParts.sentMessage`));
         }
-        return words.failed === true
-            ? parts(who, `danger`, `times`, t(`chat.noticeParts.failed`), words.machine)
+        if (words.failed === true) {
+            return parts(who, `danger`, `times`, t(`chat.noticeParts.failed`), words.machine);
+        }
+        return words.stopped === true
+            ? parts(who, `warning`, `stop`, t(`chat.noticeParts.agentStopped`), words.machine)
             : parts(who, `success`, `check`, t(`chat.noticeParts.finished`), words.machine);
     }
     const watch = row.watchWake;

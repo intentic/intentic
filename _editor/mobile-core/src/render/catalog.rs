@@ -1759,6 +1759,15 @@ pub const CHAT_NOTICE_ARRIVAL_FAILED_COUNT: Word = Word([
     &[&[T("nieudane: "), N("count")]],
 ]);
 
+/// `chat.noticeArrival.stoppedCount`
+pub const CHAT_NOTICE_ARRIVAL_STOPPED_COUNT: Word = Word([
+    &[&[N("count"), T(" stopped")]],
+    &[&[N("count"), T(" gestoppt")]],
+    &[&[N("count"), T(" detenidos")]],
+    &[&[N("count"), T(" arrêtés")]],
+    &[&[T("zatrzymane: "), N("count")]],
+]);
+
 /// `chat.noticeArrival.noReport`
 pub const CHAT_NOTICE_ARRIVAL_NO_REPORT: Word = Word([
     &[&[T("It ended without a report.")]],
@@ -1928,6 +1937,15 @@ pub const CHAT_NOTICE_PARTS_FAILED: Word = Word([
     &[&[T("falló")]],
     &[&[T("en échec")]],
     &[&[T("nie powiodło się")]],
+]);
+
+/// `chat.noticeParts.agentStopped`
+pub const CHAT_NOTICE_PARTS_AGENT_STOPPED: Word = Word([
+    &[&[T("stopped")]],
+    &[&[T("gestoppt")]],
+    &[&[T("detenido")]],
+    &[&[T("arrêté")]],
+    &[&[T("zatrzymany")]],
 ]);
 
 /// `chat.noticeParts.sentMessage`

@@ -10,7 +10,7 @@ import { noticeIconOf } from "./noticeLook";
    else it has to say is here, a hover away. */
 
 /** How a wake ended, as its entry's word says it. */
-export type WakeState = `failed` | `finished` | `message` | `fired` | `gaveUp` | `given` | `declined`;
+export type WakeState = `failed` | `finished` | `stopped` | `message` | `fired` | `gaveUp` | `given` | `declined`;
 
 /** One sender among the wakes an incident turned away. */
 export interface WakeEntry {
@@ -29,7 +29,10 @@ const stateOf = (wake: ChatMessage): WakeState => {
         if (wake.agentWords.kind === `peer`) {
             return `message`;
         }
-        return wake.agentWords.failed === true ? `failed` : `finished`;
+        if (wake.agentWords.failed === true) {
+            return `failed`;
+        }
+        return wake.agentWords.stopped === true ? `stopped` : `finished`;
     }
     if (wake.watchWake !== undefined) {
         return wake.watchWake.outcome === `met` || wake.watchWake.outcome === `due` ? `fired` : `gaveUp`;

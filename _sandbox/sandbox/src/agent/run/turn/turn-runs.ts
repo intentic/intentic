@@ -546,6 +546,10 @@ export function startTurnRun(
                     journalEntry();
                 }
             }
+            // A stop while the runtime works ends its stream rather than throwing (stop-grace.ts), so only the run's own
+            // signal tells it from a finish. Until 2026-12-28 it read as one: no "Stopped." on the record, and a parent
+            // told that the subagent it had stopped "finished".
+            stopped = run.signal.aborted && failure === undefined;
         } catch (error) {
             // An abort is /agent/stop, not a failure. Detected by name: DOMException AbortError doesn't extend Error.
             stopped = typeof error === "object" && error !== null && (error as { name?: string }).name === "AbortError";

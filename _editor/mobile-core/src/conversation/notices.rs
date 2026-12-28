@@ -699,16 +699,22 @@ fn parts(row: &TranscriptRow) -> Parts<'_> {
                 machine: None,
             };
         }
-        let failed = words.failed == Some(true);
+        let (icon, tone, outcome) = if words.failed == Some(true) {
+            (glyph::TIMES, TONE_DANGER, &w::CHAT_NOTICE_PARTS_FAILED)
+        } else if words.stopped == Some(true) {
+            (
+                glyph::STOP,
+                TONE_WARNING,
+                &w::CHAT_NOTICE_PARTS_AGENT_STOPPED,
+            )
+        } else {
+            (glyph::CHECK, TONE_SUCCESS, &w::CHAT_NOTICE_PARTS_FINISHED)
+        };
         return Parts {
             subject,
-            icon: if failed { glyph::TIMES } else { glyph::CHECK },
-            tone: if failed { TONE_DANGER } else { TONE_SUCCESS },
-            outcome: Some(if failed {
-                &w::CHAT_NOTICE_PARTS_FAILED
-            } else {
-                &w::CHAT_NOTICE_PARTS_FINISHED
-            }),
+            icon,
+            tone,
+            outcome: Some(outcome),
             machine: words.machine.as_deref(),
         };
     }
@@ -996,16 +1002,15 @@ fn group(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     let members: Vec<&TranscriptRow> = std::iter::once(row).chain(context.group.iter()).collect();
     let labels: Vec<&str> = members.iter().map(|member| parts(member).subject).collect();
     let lead = shared_lead(&labels);
-    let failed = members
-        .iter()
-        .filter(|member| {
-            member
-                .agent_words
-                .as_ref()
-                .is_some_and(|words| words.failed == Some(true))
-        })
-        .count();
-    let finished = members.len() - failed;
+    let ended = |how: fn(&AgentWords) -> Option<bool>| {
+        members
+            .iter()
+            .filter(|member| member.agent_words.as_ref().and_then(how) == Some(true))
+            .count()
+    };
+    let failed = ended(|words| words.failed);
+    let stopped = ended(|words| words.stopped);
+    let finished = members.len() - failed - stopped;
     let start = builder.utf16();
     builder.icon(
         glyph::USERS,
@@ -1042,6 +1047,12 @@ fn group(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
         let at = builder.utf16();
         builder.count(&w::CHAT_NOTICE_ARRIVAL_FAILED_COUNT, failed as i64, &[]);
         builder.span(at, builder.utf16(), SPAN_TONE, TONE_DANGER);
+    }
+    if stopped > 0 {
+        builder.push("  ");
+        let at = builder.utf16();
+        builder.count(&w::CHAT_NOTICE_ARRIVAL_STOPPED_COUNT, stopped as i64, &[]);
+        builder.span(at, builder.utf16(), SPAN_TONE, TONE_WARNING);
     }
     span_of_clocks(builder, &members, context);
     builder.span(start, builder.utf16(), SPAN_SIZE, 92);

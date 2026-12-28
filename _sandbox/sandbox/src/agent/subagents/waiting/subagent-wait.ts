@@ -278,7 +278,7 @@ export const subagentWaitServer = (deps: SubagentWaitDeps, route: MovesRoute = (
         ...loadedTools(
             "subagents",
             servedTools(
-                route(subagentMoves(deps), (signal) => waitMove({ ...deps, signal })),
+                route(subagentMoves(deps), (signal, appearMs) => waitMove({ ...deps, signal, ...opt("appearMs", appearMs) })),
                 deps,
             ),
             deps.loading,

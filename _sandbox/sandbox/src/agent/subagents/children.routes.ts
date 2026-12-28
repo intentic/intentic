@@ -74,7 +74,7 @@ const shellMovesOf = (services: Services, c: Context<AppEnv>, conversationId: st
         }),
     ];
     const route = movesRouteFor(services, { conversationId, signal, cwd });
-    return movesOf(route(own, (stopped) => waitMove({ ...deps, signal: stopped })));
+    return movesOf(route(own, (stopped, appearMs) => waitMove({ ...deps, signal: stopped, ...opt("appearMs", appearMs) })));
 };
 
 // A move's answer as data: its first block's JSON, and what the route said beside it (a parent too old to supervise).

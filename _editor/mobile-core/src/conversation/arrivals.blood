@@ -110,6 +110,7 @@ priv fn sender(row: mobile.wire.TranscriptRow) -> (view str, i32, i32) {
         let subject: view str = if words.title is .Some(title) { title } else { words.from }
         if words.kind == "peer" { return (subject, glyph.COMMENTS, mobile.render.TONE_LINK) }
         if words.failed == .Some(true) { return (subject, glyph.TIMES, mobile.render.TONE_DANGER) }
+        if words.stopped == .Some(true) { return (subject, glyph.STOP, mobile.render.TONE_WARNING) }
         return (subject, glyph.CHECK, mobile.render.TONE_SUCCESS)
     }
     let .Some(watch) = row.watch_wake else { return ("", glyph.EYE, mobile.render.TONE_WARNING) }
@@ -123,7 +124,9 @@ priv fn sender(row: mobile.wire.TranscriptRow) -> (view str, i32, i32) {
 /// is what its kind already says.
 priv fn outcome(row: mobile.wire.TranscriptRow) -> Option<mobile.words.Word> {
     if row.agent_words is .Some(words) {
-        return if words.kind != "peer" && words.failed == .Some(true) { .Some(mobile.words.CHAT_NOTICE_PARTS_FAILED) } else { .None }
+        if words.kind == "peer" { return .None }
+        if words.failed == .Some(true) { return .Some(mobile.words.CHAT_NOTICE_PARTS_FAILED) }
+        return if words.stopped == .Some(true) { .Some(mobile.words.CHAT_NOTICE_PARTS_AGENT_STOPPED) } else { .None }
     }
     let .Some(watch) = row.watch_wake else { return .Some(mobile.words.CHAT_NOTICE_PARTS_STOPPED) }
     .Some(match watch.outcome {
@@ -324,11 +327,13 @@ priv fn reports(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c:
     let count: u64 = c.group.len() + 1
     let labels: Vec<str> = []
     let failed: i64 = 0
+    let stopped: i64 = 0
     for k in 0..count {
         let one: view mobile.wire.TranscriptRow = member(row, c, k)
         let (subject, _, _) = sender(one)
         labels.push(subject.to_owned())
         if is_failed(one) { failed += 1 }
+        if is_stopped(one) { stopped += 1 }
     }
     let lead: u64 = shared_lead(labels)
     let named: view str = named_by(labels[0][..lead])
@@ -350,13 +355,19 @@ priv fn reports(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c:
     }
     b.push("  ")
     let at: i32 = b.at()
-    b.count(mobile.words.CHAT_NOTICE_ARRIVAL_FINISHED_COUNT, count.to_i64() - failed)
+    b.count(mobile.words.CHAT_NOTICE_ARRIVAL_FINISHED_COUNT, count.to_i64() - failed - stopped)
     b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUCCESS)
     if failed > 0 {
         b.push("  ")
         let at: i32 = b.at()
         b.count(mobile.words.CHAT_NOTICE_ARRIVAL_FAILED_COUNT, failed)
         b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_DANGER)
+    }
+    if stopped > 0 {
+        b.push("  ")
+        let at: i32 = b.at()
+        b.count(mobile.words.CHAT_NOTICE_ARRIVAL_STOPPED_COUNT, stopped)
+        b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_WARNING)
     }
     span_of_clocks(mut b, row.opened_at, member(row, c, count - 1).opened_at, c)
     b.span(start, b.at(), mobile.render.SPAN_SIZE, HEAD)
@@ -367,6 +378,8 @@ priv fn reports(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c:
 }
 
 priv fn is_failed(row: mobile.wire.TranscriptRow) -> bool { if row.agent_words is .Some(words) { words.failed == .Some(true) } else { false } }
+
+priv fn is_stopped(row: mobile.wire.TranscriptRow) -> bool { if row.agent_words is .Some(words) { words.stopped == .Some(true) } else { false } }
 
 /// One report in a block: its sender's own name and when, and the start of what it said under them.
 priv fn report(
