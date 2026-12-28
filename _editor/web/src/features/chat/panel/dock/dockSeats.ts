@@ -57,11 +57,22 @@ export type DockSeat = (typeof DOCK_SEATS)[number];
 /** How the message box answers the line that stands: what an empty box invites, and what the words typed in it do. */
 export interface DockWords {
     readonly placeholder: string;
+    /** What answering does, for the press's hover. */
+    readonly hint: string;
+    readonly take: (words: string) => void;
+}
+
+/**
+ * Answers already given on a line and not sent yet. The next message takes the turn and the questions with it, so it takes
+ * these too, whatever it says and whichever line stands: until 2026-12-28 one sent with half of them given lost those.
+ */
+export interface DockAlong {
+    /** What an empty box says while the line stands with no question left on it. */
+    readonly placeholder: string;
     /** What sending does, for the send button's hover. */
     readonly hint: string;
-    /** What the words are about, where that is not the line's own label: what they are stays the same while the line under them moves on. */
-    readonly about?: string;
-    readonly take: (words: string) => void;
+    /** The message with the answers before it, which are spent by this. */
+    readonly carry: (message: string) => string;
 }
 
 export interface DockEntry {
@@ -77,6 +88,7 @@ export interface DockEntry {
     readonly count?: number | undefined;
     /** Only a line whose answer may be the reader's own words. */
     readonly words?: DockWords | undefined;
+    readonly along?: DockAlong | undefined;
 }
 
 /** The line the reader brought up last, and what they had seen by then. */
@@ -122,9 +134,8 @@ export interface Dock {
     readonly stand: (entry: () => DockEntry | undefined) => void;
     /** The other strips over the composer, and the press that brings the dock back in front of one of them. */
     readonly strips: ShallowRef<{ readonly marks: readonly StripMark[]; readonly bring: () => void } | undefined>;
-    /** The seat whose line the words in the box are typed to (dockAnswer.ts), and the press that makes them a message instead. */
+    /** The seat whose question the words in the box answer (dockAnswer.ts). */
     readonly typing: Ref<DockSeat | undefined>;
-    readonly letGo: ShallowRef<() => void>;
 }
 
 // What the reader did with each chat's dock, for this window's life: switching tabs and back keeps it as they left it.
@@ -159,7 +170,6 @@ export const createDock = (conversationId: () => string): Dock => {
         },
         strips,
         typing: ref(),
-        letGo: shallowRef(() => undefined),
     };
 };
 

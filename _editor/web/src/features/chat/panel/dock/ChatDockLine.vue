@@ -2,14 +2,13 @@
 <script setup lang="ts">
 import type { IconName } from "@intentic/ui";
 import { computed } from "vue";
-import ChatDockInstead from "./ChatDockInstead.vue";
 import ChatDockRow from "./ChatDockRow.vue";
 import ChatDockSeats from "./ChatDockSeats.vue";
-import { type DockSeat, type DockTone, type DockWords, useDock } from "./dockSeats";
+import { type DockAlong, type DockSeat, type DockTone, type DockWords, useDock } from "./dockSeats";
 
 // THE LINE JOINS THE MESSAGE BOX, which is its field: with `words`, an empty box invites an answer to it and what is typed
-// there goes to it (dockAnswer.ts), so no line carries a field or a pencil of its own. While words are being typed to it
-// the presses give way to the one other thing those words could be, a message.
+// there goes to it (dockAnswer.ts), so no line carries a field or a pencil of its own. Its presses stand as they are while
+// words are typed: what else those words could be is said where they are sent from (ComposerSendButtons).
 
 defineOptions({ inheritAttrs: false });
 
@@ -26,6 +25,7 @@ const props = defineProps<{
     opens?: string | undefined;
     count?: number | undefined;
     words?: DockWords | undefined;
+    along?: DockAlong | undefined;
 }>();
 const emit = defineEmits<{ open: [] }>();
 
@@ -39,12 +39,12 @@ dock?.stand(() => ({
     label: props.kind === undefined ? props.title : `${props.kind} · ${props.title}`,
     count: props.count,
     words: props.words,
+    along: props.along,
 }));
 
 const drawn = computed(() => dock === undefined || dock.shown.value?.seat === props.seat);
 const several = computed(() => dock?.several.value === true);
-const typing = computed(() => dock?.typing.value === props.seat);
-const FORWARDED = [`mark`, `meta`, `detail`, `default`] as const;
+const FORWARDED = [`mark`, `meta`, `detail`, `actions`, `tail`, `default`] as const;
 </script>
 
 <template>
@@ -63,11 +63,6 @@ const FORWARDED = [`mark`, `meta`, `detail`, `default`] as const;
         @open="emit(`open`)"
     >
         <template v-for="name in FORWARDED.filter((slot) => $slots[slot])" :key="name" #[name]><slot :name="name" /></template>
-        <template v-if="typing || $slots[`actions`]" #actions>
-            <ChatDockInstead v-if="typing" />
-            <slot v-else name="actions" />
-        </template>
         <template v-if="several" #icons><ChatDockSeats /></template>
-        <template v-if="$slots[`tail`]" #tail><slot name="tail" /></template>
     </ChatDockRow>
 </template>

@@ -51,26 +51,28 @@ export const useLeftSending = (answeredHere: () => void) => {
 
     // What a send takes off the record, before the message goes: from then on a turn streams here, and nothing is held
     // (useLeftOpen). What is skipped goes whatever becomes of the message. An offer taken up stays on it, since the next
-    // closing says whether it was done, and so does a question whose answer is only written into the message box, until that is sent.
-    const settles = (one: GivenAnswer): boolean => isSkipped(one) || (!isOffer(one.item) && way.value !== `draft`);
-
-    // `note`: the reader's words for all of it, after the answers.
-    const send = (from: readonly GivenAnswer[], note = ``): void => {
-        const message = [answersMessage(from), note].filter(Boolean).join(`\n\n`);
+    // closing says whether it was done, and so does a question whose answer is only written into the message box (`written`),
+    // until that is sent.
+    const spend = (from: readonly GivenAnswer[], written: boolean): string => {
+        const message = answersMessage(from) ?? ``;
         const sent = from.filter(({ answer }) => isAnswered(answer));
-        // Offers alone need little of what the last turn read, so where the chat has grown large the next one starts fresh,
-        // as the composer's own switch would have it. An answer is to a question that session asked.
-        const fresh = !asks.value && freshOffered(agent.value, Date.now());
-        const written = way.value === `draft`;
-        setAside(sent.filter(settles));
-        if (message === ``) {
-            return;
-        }
-        if (!written) {
+        setAside(sent.filter((one) => isSkipped(one) || (!isOffer(one.item) && !written)));
+        if (message !== `` && !written) {
             forgetLeftAnswers(
                 id.value,
                 sent.map(({ item }) => item),
             );
+        }
+        return message;
+    };
+
+    const send = (from: readonly GivenAnswer[]): void => {
+        // Offers alone need little of what the last turn read, so where the chat has grown large the next one starts fresh,
+        // as the composer's own switch would have it. An answer is to a question that session asked.
+        const fresh = !asks.value && freshOffered(agent.value, Date.now());
+        const message = spend(from, way.value === `draft`);
+        if (message === ``) {
+            return;
         }
         if (fresh) {
             conversation.value.startFresh.value = true;
@@ -110,13 +112,15 @@ export const useLeftSending = (answeredHere: () => void) => {
         /** Sends the answer to one item alone, there and then. */
         reply: (item: LeftOpenItem, pick: LeftPick | undefined, words = ``): void => send([{ item, answer: { pick, words } }]),
         skip: (from: readonly LeftOpenItem[]): void => setAside(from.map(skipOf)),
-        sendAll: (note = ``): void => {
-            if (note === `` && takesAll.value) {
+        sendAll: (): void => {
+            if (takesAll.value) {
                 picked(items.value, `do`);
-            } else if (note !== `` || answered.value.length > 0) {
-                send(given.value, note);
+            } else if (answered.value.length > 0) {
+                send(given.value);
             }
         },
+        /** The reader's next message with every answer given so far before it, spent by going out in it. */
+        carry: (message: string): string => [spend(given.value, false), message].filter(Boolean).join(`\n\n`),
     };
 };
 

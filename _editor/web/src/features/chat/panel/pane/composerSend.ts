@@ -11,6 +11,7 @@ import {
     continueBookable,
     continueOffered,
     continueVisible,
+    otherPressOf,
     placeholderFor,
     reopenHintFor,
     reopenPressOf,
@@ -96,7 +97,7 @@ export interface SendHost {
     // Whether this composer may book a message for a time or another agent's land (the send's own caret, ChatPane).
     readonly laterOffered: Readonly<Ref<boolean>>;
     // What the words in the box are to the question over it (dockAnswer.ts); none where no dock stands over the composer.
-    readonly dockAnswer?: Pick<DockAnswer, "askMessage" | "standing" | "answering" | "asMessage">;
+    readonly dockAnswer?: Pick<DockAnswer, "askMessage" | "standing" | "answering" | "asMessage" | "either" | "along" | "invite" | "read">;
     // The title an agent's card goes by, for a message booked to wait for it.
     readonly titleOf: (conversationId: string) => string | undefined;
 }
@@ -320,7 +321,7 @@ export const useComposerSend = (host: SendHost) => {
     const words = computed<ComposerWords>(() => {
         // Only a sandbox that books the whole queue lets a booking go with an ordinary send (`scheduled` is a hold only
         // there, bookings.ts holdOfQueue); one that books each message keeps every booking on its time.
-        const base: ComposerWords = { ...host.words.value, heldGoesToo: view.queuePaused.value === `scheduled`, answers: host.dockAnswer?.standing.value?.hint };
+        const base: ComposerWords = { ...host.words.value, heldGoesToo: view.queuePaused.value === `scheduled`, answers: host.dockAnswer?.standing.value?.hint, along: host.dockAnswer?.along.value?.hint };
         const picked = later.value;
         const own: ComposerWords = picked === undefined ? base : { ...base, later: laterLabel(picked, paneNow.value, host.titleOf) };
         const until = spentUntil.value;
@@ -516,8 +517,28 @@ export const useComposerSend = (host: SendHost) => {
         spend(options.now === true);
     };
 
+    // The other press beside Send's own while the words may be either (dockAnswer.ts): it makes them that and goes, so what
+    // is refused or waits for the sandbox then stands as what was pressed.
+    const other = computed(() => (connected.value && host.dockAnswer?.either.value === true ? otherPressOf(situation.value, intent.value, words.value) : undefined));
+    const submitOther = (): void => {
+        const press = other.value;
+        if (press === undefined || !readyToSend.value || !host.canDrive.value) {
+            return;
+        }
+        host.dockAnswer?.read(press.answers ? `answer` : `message`);
+        if (press.answers) {
+            host.runThrough.clearFailures();
+            answerDraft();
+            return;
+        }
+        submit();
+    };
+
     return {
         intent,
+        other,
+        submitOther,
+        readyToSend,
         waits,
         // Whether a time the reader picks may book this press (the send's caret): any press that starts or joins a turn.
         bookable: computed(() => bookable(intent.value)),
@@ -548,9 +569,9 @@ export const useComposerSend = (host: SendHost) => {
             const plain = words.value.plain === true;
             // Nothing to send with: the box still takes the task, without naming a vendor nobody chose.
             if (connected.value) {
-                const asked = host.dockAnswer?.standing.value;
-                return asked !== undefined && !staged.value && (intent.value === `idle` || intent.value === `scheduled` || intent.value === `parked`)
-                    ? asked.placeholder
+                const invite = host.dockAnswer?.invite.value;
+                return invite !== undefined && !staged.value && (intent.value === `idle` || intent.value === `scheduled` || intent.value === `parked`)
+                    ? invite
                     : placeholderFor(intent.value, words.value);
             }
             return words.value.invite ?? (plain ? t(`chat.composerIntent.plain.placeholderIdle`) : unconnectedPlaceholder());

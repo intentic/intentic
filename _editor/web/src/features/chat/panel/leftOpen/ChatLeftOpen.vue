@@ -8,7 +8,7 @@ import { usePaneView } from "../../../../models/conversations/panel/useChat-view
 import { kindWord } from "../asks/askWords";
 import ChatDockLine from "../dock/ChatDockLine.vue";
 import ChatDockList from "../dock/ChatDockList.vue";
-import { type DockWords, useDock } from "../dock/dockSeats";
+import { type DockAlong, type DockWords, useDock } from "../dock/dockSeats";
 import { isAnswered, isOffer, isSkipped, leftKind, type LeftPick, picksOf, pickWord } from "./leftAnswers";
 import LeftOpenList from "./LeftOpenList.vue";
 import { useLeftSending } from "./leftSending";
@@ -85,21 +85,27 @@ const skip = (): void => {
 };
 const listed = ref(false);
 // THE MESSAGE BOX ANSWERS THE QUESTION ON THE LINE, never an offer: nobody has to, and what is typed under one is the next
-// message. With all of them open, or all answered, it holds a note that goes out after the answers: as a message of its
-// own it took the turn, and every answer given so far was lost with the questions.
-const words = computed((): DockWords | undefined => {
-    if (listed.value || current.value === undefined) {
-        return asks.value || answered.value.length > 0
-            ? { placeholder: t(`chat.dock.note`), hint: t(`chat.dock.noteHint`), about: `note`, take: (typed) => left.sendAll(typed) }
-            : undefined;
-    }
-    return !asks.value || isOffer(current.value)
+// message. So it is with all of them open, each with a field of its own there, or all answered. Whatever message goes next
+// takes the answers given so far with it (`along`).
+const words = computed((): DockWords | undefined =>
+    listed.value || current.value === undefined || !asks.value || isOffer(current.value)
         ? undefined
-        : { placeholder: t(`chat.dock.ownWords`), hint: t(`chat.composerIntent.hintAnswer`), take: (typed) => give(undefined, typed) };
-});
-// Words half typed to the question on the line go into its own field as the list opens over it.
+        : { placeholder: t(`chat.dock.ownWords`), hint: t(`chat.composerIntent.hintAnswer`), take: (typed) => give(undefined, typed) },
+);
+const along = computed((): DockAlong | undefined =>
+    answered.value.length > 0 ? { placeholder: t(`chat.dock.note`), hint: t(`chat.dock.noteHint`), carry: left.carry } : undefined,
+);
 const dock = useDock();
-const { draft } = usePaneView();
+const { draft, staged } = usePaneView();
+// A press on an answer takes the words typed to the same question with it: "Yes. Keep the export though."
+const choose = (pick: LeftPick): void => {
+    const typed = dock?.typing.value === `asked` ? draft.value.trim() : ``;
+    if (typed !== ``) {
+        draft.value = ``;
+    }
+    give(pick, typed);
+};
+// Words half typed to the question on the line go into its own field as the list opens over it.
 watch(
     listed,
     (now) => {
@@ -122,6 +128,7 @@ watch(
         v-bind="line"
         :count="asks ? waiting.length : couldDo.length"
         :words="words"
+        :along="along"
         role="status"
         data-left-open
     >
@@ -142,15 +149,16 @@ watch(
         <template #actions>
             <Button v-if="presses.length > 0" size="small" thumb tier="quiet" @click="skip">{{ t(`chat.chatLeftOpen.skip`) }}</Button>
             <Button v-else-if="takesAll" size="small" thumb tier="quiet" @click="left.skip(items)">{{ t(`chat.chatLeftOpen.skipAll`) }}</Button>
-            <!-- Bright only where the press sends: one of several is an answer on its way to the next question. -->
+            <!-- Bright only where the press sends: one of several is an answer on its way to the next question. With words in the box
+                 the bright press is the box's own, which Enter does. -->
             <Button
                 v-for="pick in presses"
                 :key="pick"
                 size="small"
                 thumb
-                :tier="asks && only !== undefined && isLast(pick) ? `accent` : `boring`"
+                :tier="asks && only !== undefined && isLast(pick) && !staged ? `accent` : `boring`"
                 v-tooltip.top="only === undefined ? undefined : hint"
-                @click="give(pick)"
+                @click="choose(pick)"
             >
                 <Icon v-if="only !== undefined && icon && isLast(pick)" :name="icon" class="mr-1 text-2xs" />{{ pressLabel(pick) }}
             </Button>
@@ -159,7 +167,7 @@ watch(
                 v-if="only === undefined && presses.length === 0"
                 size="small"
                 thumb
-                :tier="takesAll ? `boring` : `accent`"
+                :tier="takesAll || staged ? `boring` : `accent`"
                 :disabled="!takesAll && answered.length === 0"
                 v-tooltip.top="hint"
                 @click="left.sendAll()"

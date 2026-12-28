@@ -13,11 +13,10 @@ dock?.stand(() => ({ ...props }));
 
 const drawn = computed(() => dock === undefined || dock.shown.value?.seat === props.seat);
 const several = computed(() => dock?.several.value === true);
-const typing = computed(() => dock?.typing.value === props.seat);
 // The other lines' icons end the card's own row of answers, as they end a line's presses, rather than a row of their own.
 provide(
     CARD_ACTIONS_TAIL,
-    computed(() => (typing.value || several.value ? ChatDockFoot : undefined)),
+    computed(() => (several.value ? ChatDockFoot : undefined)),
 );
 </script>
 

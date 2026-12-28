@@ -3,8 +3,7 @@
 import { Button } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useTemplateRef } from "vue";
-import ChatDockInstead from "../dock/ChatDockInstead.vue";
-import { useDock } from "../dock/dockSeats";
+import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { isAnswered, isOffer } from "./leftAnswers";
 import type { LeftSending } from "./leftSending";
 import LeftOpenRow from "./LeftOpenRow.vue";
@@ -22,9 +21,8 @@ const sections = computed(() =>
     ].filter((section) => section.items.length > 0),
 );
 
-// Words in the message box go with the answers (ChatLeftOpen), so then its Send is the one press for both.
-const dock = useDock();
-const noting = computed(() => dock?.typing.value === `asked` || dock?.typing.value === `offered`);
+// Words in the message box take the answers with them (ChatLeftOpen's `along`), so then its Send is the bright one.
+const { staged } = usePaneView();
 
 const sendAll = (): void => {
     props.left.sendAll();
@@ -66,20 +64,17 @@ const next = (): void => {
             </template>
         </div>
         <div class="flex shrink-0 items-center justify-end gap-1.5 px-(--chat-card-inset) py-2">
-            <ChatDockInstead v-if="noting" />
-            <template v-else>
-                <Button v-if="answered.length === 0" size="small" thumb tier="quiet" @click="skipAll">{{ t(`chat.chatLeftOpen.skipAll`) }}</Button>
-                <Button
-                    size="small"
-                    thumb
-                    :tier="takesAll ? `boring` : `accent`"
-                    :disabled="!takesAll && answered.length === 0"
-                    v-tooltip.top="hint"
-                    @click="sendAll"
-                >
-                    <Icon v-if="icon" :name="icon" class="mr-1 text-2xs" />{{ sendWords }}
-                </Button>
-            </template>
+            <Button v-if="answered.length === 0" size="small" thumb tier="quiet" @click="skipAll">{{ t(`chat.chatLeftOpen.skipAll`) }}</Button>
+            <Button
+                size="small"
+                thumb
+                :tier="takesAll || staged ? `boring` : `accent`"
+                :disabled="!takesAll && answered.length === 0"
+                v-tooltip.top="hint"
+                @click="sendAll"
+            >
+                <Icon v-if="icon" :name="icon" class="mr-1 text-2xs" />{{ sendWords }}
+            </Button>
         </div>
     </div>
 </template>

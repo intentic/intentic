@@ -28,6 +28,7 @@ const keysOf = (card?: () => AgentStanding | undefined) => {
     const command = ref<AgentCommand>();
     const live = ref(false);
     const spoken = ref<string>();
+    const [typing, either] = [ref(false), ref(false)];
     const list = (): PopoverList => ({ move: jest.fn(), pickActive: jest.fn(() => true) });
     const host = {
         view: conversationView(
@@ -57,6 +58,7 @@ const keysOf = (card?: () => AgentStanding | undefined) => {
         },
         mobile: ref(false),
         grow: jest.fn(),
+        dockAnswer: { typing: computed(() => typing.value), either: computed(() => either.value), read: jest.fn(), typed: jest.fn() },
         send: {
             continueKeyHint: ref<string>(),
             submit: jest.fn(),
@@ -75,7 +77,7 @@ const keysOf = (card?: () => AgentStanding | undefined) => {
         return event.defaultPrevented;
     };
     const sent = (): [here: number, freshAgent: number] => [host.send.submit.mock.calls.length, host.send.freshAgent.start.mock.calls.length];
-    return { chat, host, open, command, live, spoken, press, sent, stopCard, keys: run.result };
+    return { chat, host, open, command, live, spoken, typing, either, press, sent, stopCard, keys: run.result };
 };
 afterEach(() => {
     stop();
@@ -170,6 +172,20 @@ describe(`Escape`, () => {
         expect(keys.composerHint.value === t(`chat.chatPane.escToStop`)).toBe(stops === 1);
         expect(press(`Escape`)).toBe(stops === 1);
         expect([stopCard.mock.calls.length, own.mock.calls.length]).toEqual([stops, 0]);
+    });
+});
+
+describe(`words under a question`, () => {
+    it.each([
+        [`answer it`, true, `message`, `Enter answers · Esc for a message`],
+        [`are a message past it`, false, `answer`, `Enter sends · Esc for an answer`],
+    ])(`%s until Escape swaps them, and the hint says both keys`, (_what, typing, swapped, hint) => {
+        const { host, press, keys, ...under } = keysOf();
+        under.either.value = true;
+        under.typing.value = typing;
+        expect(keys.composerHint.value).toBe(hint);
+        expect(press(`Escape`)).toBe(true);
+        expect(host.dockAnswer.read.mock.calls).toEqual([[swapped]]);
     });
 });
 

@@ -52,8 +52,8 @@ export interface KeysHost {
     readonly voice: Pick<ComposerVoice, "live" | "quit" | "slotHint">;
     readonly mobile: Readonly<Ref<boolean>>;
     readonly grow: () => void;
-    // What the words in the box are to the question over it (dockAnswer.ts): Escape makes an answer a message.
-    readonly dockAnswer?: Pick<DockAnswer, "typing" | "letGo" | "typed">;
+    // What the words in the box are to the question over it (dockAnswer.ts): Escape makes an answer a message, and back.
+    readonly dockAnswer?: Pick<DockAnswer, "typing" | "either" | "read" | "typed">;
     // The pane's Send (composerSend.ts): what Enter does on an empty box over a stopped turn (continue now, or at a spent
     // account's reopen) as a sentence, undefined when it does neither; the press; and Cmd/Ctrl+Enter's draft for a new
     // agent (freshAgentSend.ts): whether the key would open one, and the press itself.
@@ -76,9 +76,9 @@ const composerHintOf = (host: KeysHost): ComputedRef<string> => {
         if (spoken !== undefined) {
             return spoken;
         }
-        // Words typed to a question over the box: what Enter does with them, and the way to say something else.
-        if (host.dockAnswer?.typing.value === true) {
-            return t(`chat.dock.enterAnswers`);
+        // Words under a question: which of the two Enter does with them, and the key that swaps it.
+        if (host.dockAnswer?.either.value === true) {
+            return host.dockAnswer.typing.value ? t(`chat.dock.enterAnswers`) : t(`chat.dock.enterSends`);
         }
         // While generating, the way out is the shortcut worth the slot: the only place Escape's meaning is learned. A
         // turn already ending has nothing left to stop. Live as the card says it too (ConversationView.turnStoppable), so
@@ -167,7 +167,7 @@ export const useComposerKeys = (host: KeysHost) => {
 
     const speech = useSpeechPlayer();
     // Escape, after the lists and recall had their claim: voice catches a counting-down send and quits hands-free; words
-    // typed to a question become a message (dockAnswer.ts), and pressed again go on down this ladder; an
+    // under a question swap between its answer and a message (dockAnswer.ts), where nothing below has a use for the key; an
     // armed edit is abandoned (free: nothing changed); only then does it stop a turn that is generating, since a
     // card-parked turn spends nothing and Stop is the way out of it instead, and one already ending has nothing to stop.
     // The same Stop as the button's (ConversationView.stop): a turn only the card says runs is stopped by the card's run.
@@ -181,8 +181,8 @@ export const useComposerKeys = (host: KeysHost) => {
             host.voice.quit();
             return true;
         }
-        if (host.dockAnswer?.typing.value === true) {
-            host.dockAnswer.letGo();
+        if (host.dockAnswer?.either.value === true) {
+            host.dockAnswer.read(host.dockAnswer.typing.value ? `message` : `answer`);
             return true;
         }
         if (view.editing.value !== undefined) {

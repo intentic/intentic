@@ -113,6 +113,8 @@ export interface ComposerWords {
     readonly followsWaiting?: boolean;
     /** What sending does with an answer to the line over the box, over a card's own words; `answer` only. */
     readonly answers?: string | undefined;
+    /** What an ordinary send also takes with it (dockSeats.ts DockAlong); `idle` only. */
+    readonly along?: string | undefined;
     /** When a message booked for later goes, as its pill says it (a time, or after which agent lands); `later` only. */
     readonly later?: string;
     /**
@@ -230,7 +232,7 @@ const SEND_HINT: Record<SendIntent, (words: ComposerWords) => TooltipValue> = {
     idle: (words) =>
         words.heldGoesToo === true
             ? { title: t(`chat.composerIntent.hintIdle`), note: t(`chat.composerIntent.hintIdleScheduled`) }
-            : undefined,
+            : words.along,
     // Says whether Send reaches the running turn or waits, so identical buttons don't mean different things.
     parked: () => ({ title: t(`chat.composerIntent.queue`), note: t(`chat.composerIntent.hintParked`) }),
     steer: (words) => (words.plain === true ? t(`chat.composerIntent.plain.hintSteer`) : t(`chat.composerIntent.hintSteer`)),
@@ -265,6 +267,26 @@ export const unconnectedHint = (othersReady: boolean, withheld = false): Tooltip
 export const placeholderFor = (intent: SendIntent, words: ComposerWords): string => PLACEHOLDER[intent](words);
 
 export const sendHintFor = (intent: SendIntent, words: ComposerWords): TooltipValue => SEND_HINT[intent](words);
+
+/** The other thing the words in the box could be, over a question they may answer or not (dockAnswer.ts): the press beside Send's own. */
+export interface OtherPress {
+    /** Whether it answers the question, rather than sending a message past it. */
+    readonly answers: boolean;
+    readonly hint: TooltipValue;
+}
+
+export const otherPressOf = (situation: ComposerSituation, intent: SendIntent, words: ComposerWords): OtherPress | undefined => {
+    if (intent === `place` || intent === `edit` || intent === `plan`) {
+        return undefined;
+    }
+    if (intent !== `answer`) {
+        return { answers: true, hint: sendHintFor(`answer`, words) };
+    }
+    // When it goes, where that is not now, is the message's own hover; that it is a message at all is what this one says.
+    const message = sendHintFor(sendIntentOf({ ...situation, pendingAsk: false, answering: false }), words);
+    const title = t(`chat.composerIntent.hintMessage`);
+    return { answers: false, hint: message === undefined ? title : typeof message === `string` ? { title, note: message } : { ...message, title } };
+};
 
 // What stops Send, one name per rule; worded twice below, as the status line's sentence and the button's short label.
 // No account reading is among them: it changes which press is the default, never whether one goes (see the top).

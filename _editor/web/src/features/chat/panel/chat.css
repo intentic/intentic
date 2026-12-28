@@ -1552,15 +1552,15 @@ button.chat-arrival-line:focus-visible {
         width: 2.75rem;
     }
 }
-/* A send that goes later: the same send, widened to carry the time it goes. THE SEND IS SPLIT whenever it can go later
-   (ChatPane's caretShown): the press sends now, a narrow caret joined to it opens when else. Declared after the
-   coarse-pointer size so their widths win there too. */
-.composer-send.composer-scheduled {
+/* A send that goes later: the same send, widened to carry the time it goes, as one that answers a question is to carry its
+   word. THE SEND IS SPLIT whenever it can go later (ChatPane's caretShown): the press sends now, a narrow caret joined to it
+   opens when else. Declared after the coarse-pointer size so their widths win there too. */
+.composer-send:is(.composer-scheduled, .composer-worded) {
     width: auto;
     gap: 0.375rem;
     padding-inline: 0.75rem;
 }
-.composer-send.composer-scheduled svg {
+.composer-send:is(.composer-scheduled, .composer-worded) svg {
     translate: none;
 }
 .composer-split-main {
@@ -1602,5 +1602,29 @@ button.chat-arrival-line:focus-visible {
 @container (width < 28rem) {
     .composer-yields {
         display: none;
+    }
+}
+/* ANSWER BESIDE SEND LEAVES NO ROOM FOR EVERY OTHER PRESS IN THE NARROWEST COMPOSER, A PHONE'S (ComposerSendButtons), so while both stand Stop
+   and the send's caret step aside, and under a thumb Answer is its word alone. The question's own Dismiss ends the turn
+   meanwhile, and an empty box has Stop back. */
+@container (width < 25rem) {
+    .composer-spare {
+        display: none;
+    }
+    .composer-split-main:has(+ .composer-spare) {
+        border-radius: 9999px;
+    }
+    .composer-send.composer-split-main:not(.composer-scheduled):has(+ .composer-spare) {
+        width: auto;
+        aspect-ratio: 1;
+        padding: 0;
+    }
+    @media (pointer: coarse) {
+        .composer-worded svg {
+            display: none;
+        }
+        .composer-send.composer-worded {
+            padding-inline: 0.5rem;
+        }
     }
 }

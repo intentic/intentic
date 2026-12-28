@@ -51,7 +51,7 @@ interface PressMade {
 }
 
 export const useComposerSpend = (
-    host: Pick<SendHost, "view" | "away" | "editorContext" | "route" | "history" | "pin" | "refocus" | "armLimitResend">,
+    host: Pick<SendHost, "view" | "away" | "editorContext" | "route" | "history" | "pin" | "refocus" | "armLimitResend" | "dockAnswer">,
     on: SpendReadings,
 ) => {
     const { view, history, editorContext } = host;
@@ -126,18 +126,21 @@ export const useComposerSpend = (
     const sendWords = (chat: Conversation, made: PressMade, booking: TurnBooking | undefined): void => {
         const text = chat.draft.value.trim();
         const files = stagedFiles(chat.attachments.value);
-        const say = (): void => void sendIn(chat, text, files, made.context);
+        // What the reader answered over the box and did not send yet goes ahead of the words (dockSeats.ts DockAlong). A bare
+        // press lets go what waits already, and says nothing of theirs.
+        const said = (text === `` && files.length === 0) || !shown(chat) ? text : (host.dockAnswer?.along.value?.carry(text) ?? text);
+        const say = (): void => void sendIn(chat, said, files, made.context);
         // A routed chat's opening message waits for its one reading, so the card and model are on for the turn that
         // decides the tree; every other send goes now.
         const readings = booking === undefined ? host.route.beforeSend(chat, text, made.inView) : undefined;
         if (booking !== undefined) {
             // The funnel's milestone all the same: a booked message is a sent one, as the reader meant it.
             track(`message_sent`, { agent: chat.selection.provider.value, scheduled: true });
-            void chat.turn.schedule(text, booking, files, made.context);
+            void chat.turn.schedule(said, booking, files, made.context);
         } else if (readings === undefined) {
             say();
         } else {
-            chat.turn.back.readFirst(readings, { text, attachments: files }, say);
+            chat.turn.back.readFirst(readings, { text: said, attachments: files }, say);
         }
         spendFiles(chat);
         // A bare queue-flush press sent no words of its own, so it earns no recall slot.

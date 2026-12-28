@@ -26,7 +26,8 @@ import { runningTurn } from "../../../../../testing/runningTurn";
 import { sandboxIs } from "../../../../../testing/sandboxAnswering";
 import { awayAt } from "../../../../../client/sandbox/wake/sandboxAway";
 import type { SendIntent } from "../../../composer/composerIntent";
-import type { DockWords } from "../../dock/dockSeats";
+import { useDockAnswer } from "../../dock/dockAnswer";
+import { createDock, type DockEntry } from "../../dock/dockSeats";
 import { useComposerSend } from "../composerSend";
 import { useSendCaret } from "../sendCaret";
 
@@ -49,7 +50,7 @@ const cardOf = (status: AgentStatus): Card => ({ status, attention: NO_ATTENTION
 const none = computed(() => undefined);
 let unmount: (() => void) | undefined;
 // A pane's composer on one connected Claude account, spent until `spentReopensAt` when given one.
-const composerOf = (spentReopensAt?: number, line?: DockWords) => {
+const composerOf = (spentReopensAt?: number, line?: Pick<DockEntry, `words` | `along`>) => {
     claudeIs(spentReopensAt === undefined ? {} : { usage: allowance(100, spentReopensAt) });
     const chat = new Conversation(`c1`);
     const card = shallowRef<Card>();
@@ -90,11 +91,15 @@ const composerOf = (spentReopensAt?: number, line?: DockWords) => {
         armLimitResend: doors.armLimitResend,
         limitArmed: ref(false),
         laterOffered: ref(true),
-        // The line over the box whose question what is typed answers, where one stands.
-        ...(line === undefined ? {} : { dockAnswer: { askMessage: none, standing: computed(() => line), answering: view.staged, asMessage: computed(() => false) } }),
         titleOf: (id: string): string | undefined => (id === `brave-otter` ? `Fix the login bug` : undefined),
     };
-    const { result: send, stop } = inSetup(() => useComposerSend(host));
+    // The line over the box, which a chat with one has a dock for.
+    const { result: { send, dockAnswer }, stop } = inSetup(() => {
+        const dock = createDock(() => shown.value.conversationId);
+        dock.stand(() => (line === undefined ? undefined : { seat: `asked`, tone: `ask`, about: [`r1`], icon: `comments`, label: `Drop the column?`, ...line }));
+        const answer = useDockAnswer({ view, dock, asks: { selected: none }, taken: () => host.voiceAgent.value, refocus: host.refocus });
+        return { send: useComposerSend({ ...host, dockAnswer: answer }), dockAnswer: answer };
+    });
     unmount = stop;
     /** The doors gone through since the last asking, each with what it was handed. */
     const went = (): Record<string, unknown[][]> => {
@@ -103,11 +108,17 @@ const composerOf = (spentReopensAt?: number, line?: DockWords) => {
         return Object.fromEntries(calls);
     };
     const box = (): unknown[] => [chat.draft.value, stagedFiles(chat.attachments.value)];
+    /** Keystrokes of the reader's own, once what stands over the box is on screen. */
+    const type = async (words: string): Promise<void> => {
+        await nextTick();
+        chat.draft.value = words;
+        dockAnswer.typed();
+    };
     const editing = (): void => {
         chat.transcript.adopt([{ id: 1, role: `user`, text: `original`, rewindIndex: 0 }, { id: 2, role: `assistant`, text: `answer` }]);
         chat.transcript.beginEdit(chat.transcript.messages.value[0]!);
     };
-    return { chat, shown, view, card, steers, host, doors, told, send, went, box, editing };
+    return { chat, shown, view, card, steers, host, doors, told, send, went, box, type, editing };
 };
 
 afterEach(() => {
@@ -688,16 +699,82 @@ describe(`while the sandbox is away`, () => {
     // The line's own message goes the ordinary way, to the outbox, so nothing here is held for it.
     it(`hands words typed to what the last reply asked to the line that asked, at the press`, async () => {
         const take = jest.fn();
-        const { chat, host, send, went, box } = composerOf(undefined, { placeholder: `Or answer`, hint: `Answers it`, take });
+        const { host, send, went, box, type } = composerOf(undefined, { words: { placeholder: `Or answer`, hint: `Answers it`, take } });
         expect(send.composerPlaceholder.value).toBe(`Or answer`);
         sandboxIs(`away`);
-        chat.draft.value = ` only the old one `;
+        await type(` only the old one `);
         expect(send.intent.value).toBe(`answer`);
         send.submit();
         expect([take.mock.calls, went(), ...box(), send.held.value]).toEqual([[[`only the old one`]], {}, ``, [], false]);
         expect(host.history.value.previous(``)).toBe(`only the old one`);
         await nextTick();
         expect(host.refocus).toHaveBeenCalledTimes(1);
+    });
+
+    // 2026-12-28: a message already begun when a question came could only be sent as one, and nothing said so.
+    it(`has the other press beside Send's own: a message there before the question as its answer, and an answer as a message`, async () => {
+        const take = jest.fn();
+        const { chat, send, went, box, type } = composerOf(undefined, { words: { placeholder: `Or answer`, hint: `Answers it`, take } });
+        expect(send.other.value).toBeUndefined();
+        chat.draft.value = `only the old one`;
+        expect([send.intent.value, send.other.value]).toEqual([`idle`, { answers: true, hint: `Answers it` }]);
+        send.submitOther();
+        expect([take.mock.calls, went(), box()]).toEqual([[[`only the old one`]], {}, [``, []]]);
+        await type(`do the docs too`);
+        expect([send.intent.value, send.other.value]).toEqual([`answer`, { answers: false, hint: `Send as a message` }]);
+        send.submitOther();
+        expect([take.mock.calls.length, went(), box()]).toEqual([1, { say: [[`do the docs too`, [], undefined]] }, [``, []]]);
+    });
+
+    it(`answers a card with words that were there before it, and keeps them for after it at the plain press`, () => {
+        const { chat, send, went, box } = composerOf();
+        chat.draft.value = `neither`;
+        raise(chat, QUESTION);
+        expect([send.intent.value, send.other.value?.answers]).toEqual([`parked`, true]);
+        send.submitOther();
+        expect([went(), box()]).toEqual([{ reply: [[`q1`, { kind: `question`, answers: { "Which?": [`neither`] } }]] }, [``, []]]);
+    });
+
+    it(`says when a message past the question goes, where that is not now`, async () => {
+        const { send, type } = composerOf(secondsAhead(HOUR / 1_000), { words: { placeholder: `Or answer`, hint: `Answers it`, take: jest.fn() } });
+        await type(`do the docs too`);
+        expect(send.other.value).toEqual({ answers: false, hint: { title: `Send as a message`, rows: [{ label: `Sends`, value: expect.any(String) }], note: expect.any(String) } });
+    });
+
+    it(`says that a message past the question takes the answers given before it`, async () => {
+        const words = { placeholder: `Or answer`, hint: `Answers it`, take: jest.fn() };
+        const { send, type } = composerOf(undefined, { words, along: { placeholder: `Add a note`, hint: `With your answers`, carry: (message) => message } });
+        await type(`do the docs too`);
+        expect(send.other.value).toEqual({ answers: false, hint: { title: `Send as a message`, note: `With your answers` } });
+    });
+
+    it.each<[string, (made: ReturnType<typeof composerOf>) => void]>([
+        [`an armed edit`, ({ editing }) => editing()],
+        [`the agent's voice`, ({ host }) => void (host.voiceAgent.value = true)],
+        [`a plan`, ({ chat }) => raise(chat, { id: 2, role: `assistant`, text: ``, plan: { requestId: `p1`, text: `1. Do it`, status: `pending` } })],
+    ])(`has no other press for words that are for %s`, (_what, arm) => {
+        const made = composerOf(undefined, { words: { placeholder: `Or answer`, hint: `Answers it`, take: jest.fn() } });
+        arm(made);
+        made.chat.draft.value = `only the old one`;
+        expect(made.send.other.value).toBeUndefined();
+    });
+
+    // Sent past a line with some of its answers given, the message took the turn and those were lost.
+    it(`takes the answers given so far with a message, its files and its booked time too, but recalls only its own words`, () => {
+        const carry = (message: string): string => `Q → Yes.\n\n${message}`;
+        const { chat, host, send, went } = composerOf(undefined, { along: { placeholder: `Add a note`, hint: `With your answers`, carry } });
+        expect(send.composerPlaceholder.value).toBe(`Add a note`);
+        chat.draft.value = `do the docs too`;
+        chat.attachments.value = [CHIP];
+        expect(send.sendHint.value).toBe(`With your answers`);
+        send.submit();
+        expect(went()).toEqual({ say: [[`Q → Yes.\n\ndo the docs too`, [SENT_CHIP], undefined]] });
+        expect(host.history.value.previous(``)).toBe(`do the docs too`);
+        const sendAt = Date.now() + HOUR;
+        chat.sendLater.value = { kind: `at`, at: sendAt };
+        chat.draft.value = `and the tests`;
+        send.submit();
+        expect(went()).toEqual({ schedule: [[`Q → Yes.\n\nand the tests`, { sendAt }, [], undefined]] });
     });
 
     it(`holds a send for a file that cannot go up yet, and drops it when that file fails`, async () => {

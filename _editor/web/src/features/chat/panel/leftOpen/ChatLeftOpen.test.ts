@@ -102,11 +102,13 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
         pick: (item: LeftOpenItem, label: string) => pressIn(rowOf(item), label),
         fields: () => [...list().querySelectorAll(`textarea`)],
         /** What the message box says while the line takes its words, and those words sent to it. */
-        placeholder: () => dock.shown.value?.words?.placeholder,
+        placeholder: () => (dock.shown.value?.words ?? dock.shown.value?.along)?.placeholder,
         say: async (typed: string): Promise<void> => {
             dock.shown.value!.words!.take(typed);
             await nextTick();
         },
+        /** A message sent past the line, as it goes out. */
+        carried: (message: string): string => dock.shown.value?.along?.carry(message) ?? message,
         /** Half a sentence in the message box, taken for this line's (dockAnswer.ts). */
         typing: (typed: string): void => {
             chat.draft.value = typed;
@@ -299,9 +301,18 @@ describe(`with something asked`, () => {
         expect(listed()).toContain(PROGRESS.text);
     });
 
-    // Typed as a message of its own, it took the turn and the answers given so far were lost with the questions.
+    // A message takes the turn, and the answers given so far were lost with the questions: until 2026-12-28 still with one
+    // question of several left on the line.
     it.each<[string, (line: ReturnType<typeof draw>) => Promise<void>]>([
         [`with every question answered`, ({ press }) => press(`Yes`)],
+        [
+            `once the list is closed again`,
+            async ({ open, pick }) => {
+                await open();
+                await pick(DROP, `Yes`);
+                await open();
+            },
+        ],
         [
             `in the open list`,
             async ({ open, pick }) => {
@@ -309,20 +320,35 @@ describe(`with something asked`, () => {
                 await pick(DROP, `Yes`);
             },
         ],
-    ])(`sends a note typed %s after the answers, in the one message`, async (_when, answer) => {
+    ])(`puts its answers before a message sent %s, and takes them off the record`, async (_when, answer) => {
         const line = draw([DROP, EXCEL]);
         await answer(line);
-        await line.say(`and keep it short`);
-        expect(line.sent()).toEqual([`${DROP.text}\n→ Yes.\n\nand keep it short`]);
-        expect(line.aside()).toEqual([[`q1`]]);
+        expect(line.carried(`and keep it short`)).toBe(`${DROP.text}\n→ Yes.\n\nand keep it short`);
+        expect([line.aside(), isAnswered(leftAnswer(`c1`, DROP))]).toEqual([[[`q1`]], false]);
     });
 
-    it(`sends a note alone where nothing is answered yet, naming no question`, async () => {
-        const { sent, open, say, placeholder } = draw([DROP, WHICH]);
+    it(`says which question a message leaves open, once another has its answer`, async () => {
+        const { carried, press } = draw([DROP, WHICH]);
+        await press(`Yes`);
+        expect(carried(`do the docs too`)).toBe(`${DROP.text}\n→ Yes.\n\n${WHICH.text}\n→ No answer yet.\n\ndo the docs too`);
+    });
+
+    it(`leaves a message as it is where nothing is answered yet, on the line or in the list`, async () => {
+        const { carried, open, placeholder } = draw([DROP, WHICH]);
+        expect(carried(`not now`)).toBe(`not now`);
         await open();
-        expect(placeholder()).toBe(`Add a note to your answers…`);
-        await say(`not now`);
-        expect(sent()).toEqual([`not now`]);
+        expect([carried(`not now`), placeholder()]).toEqual([`not now`, undefined]);
+    });
+
+    it(`takes the words typed to the question with a press on one of its answers, and leaves a message in the box`, async () => {
+        const typedTo = draw([DROP]);
+        typedTo.typing(`keep the export though`);
+        await typedTo.press(`Yes`);
+        expect([typedTo.sent(), typedTo.chat.draft.value]).toEqual([[`${DROP.text}\n→ Yes. keep the export though`], ``]);
+        const past = draw([DROP]);
+        past.chat.draft.value = `do the docs too`;
+        await past.press(`Yes`);
+        expect([past.sent(), past.chat.draft.value]).toEqual([[`${DROP.text}\n→ Yes.`], `do the docs too`]);
     });
 
     it(`keeps words half typed to the question on the line in its own field as the list opens`, async () => {

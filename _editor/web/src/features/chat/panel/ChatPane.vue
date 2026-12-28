@@ -387,6 +387,9 @@ const composerSend = commands.intercept(useComposerSend({
 }));
 const {
     intent,
+    other,
+    submitOther,
+    readyToSend,
     waits,
     bookable,
     scheduledLabel,
@@ -430,10 +433,10 @@ const scheduledWays = useScheduledWays({
     open: laterOpen,
 });
 
-// The row's density cutoffs assume the round send press. A labelled schedule press, Start fresh or a home's landing adds
+// The row's density cutoffs assume the round send press. A labelled schedule press, Answer beside Send, Start fresh or a home's landing adds
 // width to the right group, so the model's name drops at a wider container before the row breaks in two.
 const wideActions = computed(
-    () => landing.home.value !== undefined || fresh.shown.value || (sendShown.value && (scheduledLabel.value ?? ``) !== ``),
+    () => landing.home.value !== undefined || fresh.shown.value || (sendShown.value && ((scheduledLabel.value ?? ``) !== `` || intent.value === `answer` || other.value !== undefined)),
 );
 // The model pill whose words are its meaning, kept at every width: the press to choose one (see the pill's own note in the
 // template).
@@ -912,7 +915,10 @@ defineExpose({ listen: toggleVoice });
                                             :retimes="retimes"
                                             :continue-name="continueName"
                                             :answers="intent === `answer`"
+                                            :other="other"
+                                            :other-disabled="!readyToSend"
                                             @stop="paneView.stop()"
+                                            @other="submitOther"
                                         />
                                     </div>
                                 </div>
