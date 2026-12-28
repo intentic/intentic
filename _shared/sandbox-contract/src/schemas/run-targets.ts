@@ -11,10 +11,11 @@ import { ArtifactNameSchema } from "./device-artifacts.js";
 //   (_sandbox/sandbox/src/panels/run-plan.ts).
 // - On a computer: `artifact`. Each run builds in the sandbox, pushes the artifact, reaches the declared device ports and
 //   starts the program via app_start.
-// - On a computer, from here: `command` and `device` and no `artifact`. The command runs in the sandbox and does its work
-//   on that computer by a way of its own (installing a system on it over the network), so it needs no agent there. Started
-//   from the Apps view it also holds a run's grant for that computer (`devices reach`, `copy`, `exec`), for when its
-//   agent is the way that works; the Apps view lists it on that computer's lane.
+// - A JOB (isRunJob): `command` and `device` and no `artifact`. The command runs in the sandbox, does its work on that
+//   computer by a way of its own (installing a system on it over the network) and ends; its exit code says how it went. It
+//   runs in a terminal, with no PORT and no preview, and needs no agent on the computer. `devices run <name>` is it in a
+//   shell. From the Apps view it holds the run's grant for that computer (`devices reach`, `copy`, `exec`), and is listed on
+//   that computer's lane: what it does now, or how it ended.
 // Declaring one never starts it automatically.
 
 export const RUN_TARGETS_FILE = `${STATE_DIR}/run.json`;
@@ -89,6 +90,9 @@ export const RunTargetSchema = z
     );
 export type RunTarget = z.infer<typeof RunTargetSchema>;
 
+export const isRunJob = (target: Pick<RunTarget, "command" | "device" | "artifact">): boolean =>
+    target.command !== undefined && target.device !== undefined && target.artifact === undefined;
+
 export const RunTargetsFileSchema = z
     .object({
         targets: z
@@ -128,7 +132,8 @@ export const RunStartedSchema = z.object({ session: z.string() });
 
 // A PROGRAM RUNNING ON ONE OF THE OWNER'S COMPUTERS, as the computer itself reports it (its app_status), whoever started
 // it: the Apps view, `devices run` or `devices start` in a shell, or an agent's app_start. `name` is the target's name
-// for a run started from a run-targets file, which is how the dialog finds a target's run.
+// for a run started from a run-targets file, which is how the dialog finds a target's run. A job (isRunJob) is listed among
+// them, as this sandbox reports it: `said` is then the last line it printed.
 export const DeviceRunStateSchema = z.enum(["running", "ended", "unknown"]);
 export type DeviceRunState = z.infer<typeof DeviceRunStateSchema>;
 

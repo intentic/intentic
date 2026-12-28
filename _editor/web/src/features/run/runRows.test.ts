@@ -31,6 +31,7 @@ const FILE = declared([
     { name: `web`, command: `pnpm dev`, description: `The shop` },
     { name: `desktop`, device: `rog`, artifact: `out/shop.exe`, isolated: true },
     { name: `game`, command: `cargo run`, artifact: `target/game.exe` },
+    { name: `install`, command: `python3 install.py`, device: `rog` },
 ]);
 
 test(`each declared target runs where it says: a command in the sandbox, an artifact on a computer, both in either`, () => {
@@ -40,7 +41,10 @@ test(`each declared target runs where it says: a command in the sandbox, an arti
         [`web`, true, false],
         [`desktop`, false, true],
         [`game`, true, true],
+        // A job is neither the sandbox's to serve nor a program to carry: it works on its computer from here.
+        [`install`, false, false],
     ]);
+    expect(rows.filter((row) => row.job).map((row) => [row.key, row.device])).toEqual([[`install`, `rog`]]);
     // What Start finds is not offered beside a file that already says how the sandbox runs it.
     expect(rows.some((row) => row.key === FOUND)).toBe(false);
     expect(rows[0]?.sandboxId).toBe(appTargetId(`shop`, `web`));

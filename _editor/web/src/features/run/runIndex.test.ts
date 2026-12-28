@@ -15,7 +15,7 @@ const row = (name: string, description?: string): RunRow => ({
     sandbox: undefined,
     computers: true,
     device: undefined,
-    worksOn: undefined,
+    job: false,
     isolated: false,
     command: undefined,
     build: undefined,

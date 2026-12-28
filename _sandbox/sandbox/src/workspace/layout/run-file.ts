@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errnoCode, errorMessage, isMissing, undefinedIfMissing } from "@intentic/base/errors";
-import { RUN_TARGETS_FILE, type RepoRunTargets, RunTargetsFileSchema, type RunTarget } from "@intentic/sandbox-contract/schemas/run-targets";
+import { isRunJob, RUN_TARGETS_FILE, type RepoRunTargets, RunTargetsFileSchema, type RunTarget } from "@intentic/sandbox-contract/schemas/run-targets";
 import type { AppPreview } from "./app-previews.js";
 import { ROOT_REPO, repoDirOf } from "./repo-discovery.js";
 
@@ -33,7 +33,7 @@ export const readRunFile = async (root: string, repo: string): Promise<RepoRunTa
     return text === undefined ? undefined : parsed(repo, text);
 };
 
-// The targets of the file at `dir` that run in the sandbox; none for a missing or broken file, which the dialog reports.
+// The targets of the file at `dir` that the sandbox serves as apps, a job not being one; none for a missing or broken file, which the dialog reports.
 export const sandboxTargetsAt = (dir: string): RunTarget[] => {
     let text: string;
     try {
@@ -45,7 +45,7 @@ export const sandboxTargetsAt = (dir: string): RunTarget[] => {
         }
         throw error;
     }
-    return parsed("", text).targets.filter((target) => target.command !== undefined);
+    return parsed("", text).targets.filter((target) => target.command !== undefined && !isRunJob(target));
 };
 
 /** The repository's sandbox targets as apps: run from its root, its `env` filled like an app's ({previewUrl:<sibling>}). */
@@ -56,5 +56,4 @@ export const runFileApps = (dir: string): AppPreview[] =>
         pkg: "",
         preview: { dev: target.command ?? "", env: target.env },
         command: target.command,
-        worksOn: target.artifact === undefined ? target.device : undefined,
     }));

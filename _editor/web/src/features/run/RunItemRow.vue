@@ -5,7 +5,7 @@
 <script setup lang="ts">
 import { Button, DisclosureRow, Icon, toneDot, toneInk, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { inject } from "vue";
+import { computed, inject } from "vue";
 import { RUN_ACTIONS } from "./runActions";
 import RunItemDetails from "./RunItemDetails.vue";
 import RunItemPhone from "./RunItemPhone.vue";
@@ -27,8 +27,11 @@ const { place, block, item, showRepo } = defineProps<{
 const actions = inject(RUN_ACTIONS)!;
 const { mobile } = useDevice();
 const it = useRunItem({ place: () => place, item: () => item }, actions);
-const { row, inSandbox, name, state, built, line, up, again, sandboxBusy, pending, stopping, stoppable, canRun, hasTerminal } = it;
+const { row, job, inSandbox, name, state, built, line, up, again, sandboxBusy, pending, stopping, stoppable, canRun, hasTerminal } = it;
 const { sandboxStoppable, runOnComputer, stopOnComputer, openTerminal, open, opens } = it;
+
+// What the lane's computer cannot take now; a job takes nothing of it.
+const blocked = computed(() => block !== undefined && !job.value);
 
 // The state's point, drawn before its words and out of the line, so the words keep the name's baseline.
 const POINT = `absolute top-1/2 left-0 size-1.5 -translate-y-1/2 rounded-full`;
@@ -102,7 +105,7 @@ const POINT = `absolute top-1/2 left-0 size-1.5 -translate-y-1/2 rounded-full`;
                 </Button>
             </template>
             <!-- On a computer: Run, or once it runs there, its screen, Stop and Restart; the terminal it runs in, while there
-                 is one. -->
+                 is one. A job at work has its terminal and Stop. -->
             <template v-else-if="!inSandbox">
                 <button
                     v-if="up"
@@ -120,8 +123,8 @@ const POINT = `absolute top-1/2 left-0 size-1.5 -translate-y-1/2 rounded-full`;
                     v-tooltip="t(`run.view.terminal`)"
                     type="button"
                     :class="ui.iconButton()"
-                    :aria-label="t(`run.view.terminalTip`, { device: place })"
-                    :disabled="block !== undefined"
+                    :aria-label="job ? `${t(`run.view.terminal`)}: ${name}` : t(`run.view.terminalTip`, { device: place })"
+                    :disabled="blocked"
                     @click="openTerminal"
                 >
                     <Icon name="terminal" class="text-xs" />
@@ -130,10 +133,10 @@ const POINT = `absolute top-1/2 left-0 size-1.5 -translate-y-1/2 rounded-full`;
                     v-if="stoppable"
                     :label="t(`ui.action.stop`)"
                     :aria-label="t(`run.view.stopOn`, { target: name, device: place })"
-                    :title="t(`run.view.stopTip`, { device: place })"
+                    :title="job ? undefined : t(`run.view.stopTip`, { device: place })"
                     tier="quiet"
                     size="small"
-                    :disabled="block !== undefined"
+                    :disabled="blocked"
                     :loading="stopping"
                     @click="stopOnComputer"
                 >
@@ -144,10 +147,10 @@ const POINT = `absolute top-1/2 left-0 size-1.5 -translate-y-1/2 rounded-full`;
                     v-if="canRun"
                     :label="again ? t(`run.view.restart`) : t(`run.view.run`)"
                     :aria-label="again ? t(`run.view.restartOn`, { target: name, device: place }) : t(`run.view.runOn`, { target: name, device: place })"
-                    :title="again ? t(`run.view.restartTip`, { device: place }) : t(`run.view.runTip`, { device: place })"
+                    :title="job ? undefined : again ? t(`run.view.restartTip`, { device: place }) : t(`run.view.runTip`, { device: place })"
                     :tier="up && built?.warns !== undefined ? `accent` : `quiet`"
                     size="small"
-                    :disabled="block !== undefined || stopping"
+                    :disabled="blocked || stopping"
                     :loading="pending"
                     @click="runOnComputer"
                 >

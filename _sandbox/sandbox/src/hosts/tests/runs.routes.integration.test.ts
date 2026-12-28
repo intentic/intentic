@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
-import { RUN_TARGETS_FILE } from "@intentic/sandbox-contract/schemas/run-targets";
+import { type DeviceRun, RUN_TARGETS_FILE } from "@intentic/sandbox-contract/schemas/run-targets";
 import type { Services } from "../../composition.js";
 import type { TerminalRunner, TerminalRunOptions } from "../../terminal/terminal-run.js";
 import { createRunGrants } from "../device-door.js";
@@ -51,14 +51,14 @@ test("each repository's file is read as it is: its targets, what is wrong with i
 const runner = () => {
     const ran: { session: string; command: string; cwd: string | undefined; grant: string | undefined }[] = [];
     const aborted: string[] = [];
-    let finish: () => void = () => {};
+    let finish: (result: { code: number; output: string }) => void = () => {};
     const fake: TerminalRunner = {
         running: () => false,
         run: async () => "",
         tryRun: async (session: string, command: string, options: TerminalRunOptions) => {
             ran.push({ session, command, cwd: options.cwd, grant: options.env?.["INTENTIC_RUN_GRANT"] });
             options.onStarted?.();
-            await new Promise<void>((done, fail) => {
+            return await new Promise<{ code: number; output: string }>((done, fail) => {
                 finish = done;
                 options.signal?.addEventListener("abort", () => {
                     aborted.push(session);
@@ -66,10 +66,9 @@ const runner = () => {
                     setTimeout(() => fail(new Error("aborted")), 20);
                 });
             });
-            return { code: 0, output: "" };
         },
     } as unknown as TerminalRunner;
-    return { fake, ran, aborted, finish: () => finish() };
+    return { fake, ran, aborted, finish: (code = 0, output = "") => finish({ code, output }) };
 };
 
 const routes = (
@@ -255,4 +254,45 @@ test("a program left running is followed again in its target's terminal with `de
     await new Promise((done) => setTimeout(done, 0));
     expect(grants.allows(ran[0]?.grant ?? "", "rog")).toBe(false);
     await expect(call(routes(root, false, ["programs"], fake).attach, { ...input, id: "desktop-abc123" })).rejects.toThrow("not connected");
+});
+
+// A job: a command that runs here, does its work on one computer and ends. The computer cannot say how it goes, so this
+// sandbox does, among that computer's runs, whether or not its agent answers.
+test("a job runs in a terminal with its computer's grant, is listed there as it works, and then says how it ended", async () => {
+    const root = workspace();
+    mkdirSync(join(root, "quiet", STATE_DIR));
+    writeFileSync(join(root, "quiet", RUN_TARGETS_FILE), JSON.stringify({ targets: [{ name: "install", command: "python3 install.py", device: "rog" }] }));
+    const grants = createRunGrants();
+    const { fake, ran, aborted, finish } = runner();
+    const runs = routes(root, false, [], fake, grants);
+    const input = { repo: "quiet", target: "install", device: "rog" };
+    const listed = async () => await call<{ runs: DeviceRun[]; terminals: unknown[] }>(runs.active, { device: "rog" });
+    const settle = () => new Promise((done) => setTimeout(done, 0));
+
+    await expect(call(runs.start, { ...input, device: "omen" })).rejects.toThrow('does its work on "rog", not on "omen"');
+    const { session } = await call<{ session: string }>(runs.start, input);
+    expect(ran).toEqual([{ session, command: "devices run install --device rog --attach", cwd: join(root, "quiet"), grant: expect.any(String) }]);
+    expect(grants.allows(ran[0]?.grant ?? "", "rog")).toBe(true);
+    expect(await listed()).toEqual({
+        runs: [{ device: "rog", id: expect.any(String), name: "install", state: "running", said: "", startedAt: expect.any(String), repo: "quiet", ports: [] }],
+        terminals: [{ repo: "quiet", target: "install", session }],
+    });
+    expect((await call<{ runs: unknown[] }>(runs.active, { device: "omen" })).runs).toEqual([]);
+
+    finish(1, "sending\n10%\r90%\n\u001b[31mfailed: the PC does not answer\u001b[0m\n\n");
+    await settle();
+    const [failed] = (await listed()).runs;
+    expect(failed).toMatchObject({ state: "ended", exitCode: 1, said: "failed: the PC does not answer", endedAt: expect.any(String) });
+    expect((await listed()).terminals).toEqual([]);
+    const log = await call<{ lines: string[]; total: number }>(runs.output, { device: "rog", id: failed?.id, lines: 200 });
+    expect(log.lines).toEqual(["sending", "90%", "failed: the PC does not answer"]);
+    // A reader that has it all is sent nothing again.
+    expect(await call(runs.output, { device: "rog", id: failed?.id, since: log.total, lines: 200 })).toMatchObject({ lines: [], total: log.total });
+
+    // Run again takes its place; stopped, it leaves nothing to say.
+    await call(runs.start, input);
+    expect((await listed()).runs).toMatchObject([{ state: "running" }]);
+    expect(await call(runs.stop, { ...input, id: failed?.id })).toEqual({ stopped: [{ id: expect.any(String), text: "Stopped install." }] });
+    expect(aborted).toEqual([session]);
+    expect((await listed()).runs).toEqual([]);
 });

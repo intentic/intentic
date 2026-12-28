@@ -37,8 +37,7 @@ export const startRefusedFix = (failure: { readonly repo: string; readonly targe
     tree: `shared`,
 });
 
-/** A run on one of the owner's computers that ended with a failing exit code. */
-export const computerRunFix = (failure: {
+interface FailedRun {
     readonly repo: string;
     readonly target: string;
     readonly device: string;
@@ -46,7 +45,23 @@ export const computerRunFix = (failure: {
     readonly command: string | undefined;
     readonly log: string;
     readonly title: string;
-}): AgentFix => ({
+}
+
+/** A job (a command that does its work on one of the owner's computers from here, and ends) that failed. */
+export const jobFix = (failure: FailedRun): AgentFix => ({
+    title: failure.title,
+    repo: failure.repo,
+    command: failure.command,
+    output: failure.log,
+    facts: [`The job \`${failure.target}\` runs in the sandbox and does its work on my computer \`${failure.device}\`. It exited with code ${failure.exitCode}.`],
+    goal:
+        `Find out from its log why it failed and fix the cause: in the repository if it is the code or its build, or on \`${failure.device}\` through its own tools if it is that machine. ` +
+        `Then run it again with \`devices run ${failure.target}\` and confirm it ends well.`,
+    tree: `shared`,
+});
+
+/** A run on one of the owner's computers that ended with a failing exit code. */
+export const computerRunFix = (failure: FailedRun): AgentFix => ({
     title: failure.title,
     repo: failure.repo,
     command: failure.command,

@@ -262,12 +262,6 @@ def send(pc, file, command):
         raise Wrong((r.stderr + r.stdout).decode(errors="replace").strip() or f"sending {file} broke off")
 
 
-def progress(words):
-    """How far a long step is, for the page of run.py, which names the file."""
-    if to := os.environ.get("METAL_PROGRESS"):
-        pathlib.Path(to).write_text(words)
-
-
 SLOW = 100 << 10
 
 
@@ -275,7 +269,7 @@ def follow(pc, sending, f, size, every=5, window=60, limit=7200):
     """Watches a file go out until its sender ends. A Wi-Fi can fall to a packet a second without breaking off, and stays
     so until it is joined again (seen on jurek), so a minute at next to nothing has the PC do that."""
     at = lambda: os.lseek(f.fileno(), 0, os.SEEK_CUR)  # the sender reads through this same place in the file
-    began = time.time()
+    began = said = time.time()
     seen = [(began, at())]
     while sending.poll() is None and time.time() - began < limit:
         try:
@@ -287,7 +281,9 @@ def follow(pc, sending, f, size, every=5, window=60, limit=7200):
         past = now - seen[0][0]
         speed = (sent - seen[0][1]) / past
         left = f", about {(size - sent) / speed / 60:.0f} min left" if speed > SLOW else ""
-        progress(f"{sent >> 20} of {size >> 20} MB, {speed / (1 << 20):.1f} MB/s{left}")
+        if now - said >= 60:
+            say(f"  {sent >> 20} of {size >> 20} MB, {speed / (1 << 20):.1f} MB/s{left}")
+            said = now
         if past >= window and speed < SLOW and sent < size and not pc.through:
             say(f"only {speed / 1024:.0f} KB/s: having the PC join its Wi-Fi again")
             # Its init starts the key exchange again two seconds later. On a cable there is none, and nothing happens.
@@ -326,7 +322,6 @@ def carry(pc, file, to):
             finally:
                 sending.kill()
                 sending.wait()
-                progress("")
         # It may have broken off because the way to the PC is closed now: the other one is looked for too.
         pc.wait(180)
 

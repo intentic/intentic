@@ -21,8 +21,6 @@ export interface AppPreview {
     readonly preview: AppRun;
     // Set for a target the repository's .intentic/run.json declares (run-file.ts): its command, as a person types it.
     readonly command?: string | undefined;
-    // The owner's computer such a target does its work on from here (its `device`, with no artifact to carry there).
-    readonly worksOn?: string | undefined;
 }
 
 // package.json fields discovery reads: name, intentic.template, the dev script, and framework dependency blocks.

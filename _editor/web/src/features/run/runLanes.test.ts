@@ -118,21 +118,6 @@ test(`a computer that cannot take a run keeps a lane while a target waits for it
     ]);
 });
 
-// (2026-12-25) A system installed on a computer from here: the computer's own agent is not there to be asked.
-test(`a command that works on a computer is that computer's row, startable while its agent is away`, () => {
-    const repos = [{ repo: `shop`, declared: declared(`shop`, [{ name: `system`, command: `./install.sh`, device: `jurek` }]), panel: undefined }];
-    const [only, ...rest] = runLanesOf(input({ repos, devices: [asleep(`jurek`)] }));
-    expect(rest).toEqual([]);
-    expect([only!.place, only!.block, keys(only!.idle)]).toEqual([`jurek`, `offline`, [`shop/system`]]);
-    expect(isQuiet({ lane: only!, dock: [] })).toBe(false);
-    expect(narrowLanes([only!], `shop`).map((lane) => lane.place)).toEqual([`jurek`]);
-    // While it runs here it is what runs there.
-    const live = appTargets(`shop`, [{ app: `system`, command: `./install.sh`, running: true, healthy: true, installed: true }]);
-    expect(runLanesOf(input({ repos, live, devices: [asleep(`jurek`)] }))[0]!.active.map((item) => [item.key, item.state])).toEqual([[`shop/system`, `running`]]);
-    // A computer this sandbox does not know has no lane, so the sandbox lists it.
-    expect(runLanesOf(input({ repos, devices: [] })).map((lane) => [lane.place, keys(lane.idle)])).toEqual([[SANDBOX, [`shop/system`]]]);
-});
-
 test(`what the sandbox serves that no file names is an app of its own on the sandbox's lane, kept to the scope`, () => {
     const live = [
         ...appTargets(`shop`, [{ app: `web`, command: `pnpm dev`, running: true, healthy: true, installed: true }]),
@@ -188,4 +173,32 @@ test(`a place with programs installed keeps its lane for its dock, whatever the 
     // Nothing of the game's runs in the sandbox.
     expect(narrowLanes(lanes, `game`).map((lane) => lane.place)).toEqual([`omen`, `rog`]);
     expect(narrowLanes(lanes, `game`, docked).map((lane) => lane.place)).toEqual([SANDBOX, `omen`, `rog`]);
+});
+
+test(`a job is on its computer's lane, asleep or not: at work, then what it came to, and no preview of its own in the sandbox`, () => {
+    const jobs = declared(`os`, [{ name: `install`, command: `python3 install.py`, device: `rog` }]);
+    const lanes = (list: Lists[string], devices = [asleep(`rog`)]) =>
+        runLanesOf(input({ repos: [{ repo: `os`, declared: jobs, panel: undefined }], devices, lists: { rog: list } }));
+    const ran = (over: Partial<DeviceRun>) => ({ runs: [run({ device: `rog`, id: `j1`, name: `install`, repo: `os`, ...over })], terminals: [] });
+    const ended = (exitCode: number) => ran({ state: `ended`, said: `the last line`, exitCode });
+
+    const [never, ...rest] = lanes(undefined);
+    expect(rest).toEqual([]);
+    expect([never!.place, never!.block, never!.idle.map((item) => [item.key, item.state])]).toEqual([`rog`, `offline`, [[`os/install`, `idle`]]]);
+    expect(isQuiet({ lane: never!, dock: [] })).toBe(false);
+    expect(narrowLanes([never!], `os`).map((lane) => lane.place)).toEqual([`rog`]);
+
+    const [working] = lanes({ ...ran({}), terminals: [{ repo: `os`, target: `install`, session: `job-run-os-install-rog` }] });
+    expect(working!.active.map((item) => [item.key, item.state, item.terminal?.session])).toEqual([[`os/install`, `running`, `job-run-os-install-rog`]]);
+    expect(runningCount([working!])).toBe(1);
+
+    // It ended well: at rest, with its result still on the row. It failed: with what needs somebody.
+    const [done] = lanes(ended(0));
+    expect([done!.active, done!.idle.map((item) => [item.state, item.run?.said])]).toEqual([[], [[`done`, `the last line`]]]);
+    const [failed] = lanes(ended(1), [ready(`rog`)]);
+    expect([failed!.active.map((item) => item.state), failed!.idle]).toEqual([[`failed`], []]);
+
+    // Its computer is none this sandbox knows: with the sandbox's own, since no lane would have it.
+    const [sandbox] = lanes(ended(1), []);
+    expect([sandbox!.place, sandbox!.active.map((item) => [item.key, item.state])]).toEqual([SANDBOX, [[`os/install`, `failed`]]]);
 });

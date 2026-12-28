@@ -19,6 +19,8 @@ test("the targets with a command run in the sandbox, as apps run from the reposi
         { name: "demo", command: "pnpm -C site dev", env: { API_URL: "{previewUrl:api}" } },
         { name: "desktop", artifact: "out/app.exe", device: "rog" },
         { name: "game", command: "cargo run", artifact: "target/game.exe" },
+        // A job: it does its work on that computer and ends, so there is nothing to serve.
+        { name: "install", command: "python3 install.py", device: "rog" },
     ]);
     const [demo, ...others] = runFileApps(dir);
     expect(others.map(({ app }) => app)).toEqual(["game"]);

@@ -104,5 +104,5 @@ export const countOf = (places: readonly RunPlace[]): number => places.reduce((s
 export const isQuiet = ({ lane, dock }: RunPlace): boolean =>
     lane.place !== SANDBOX &&
     lane.active.length + dock.length === 0 &&
-    (lane.block === undefined ? lane.idle.length === 0 : lane.idle.every(({ row }) => row?.worksOn === undefined)) &&
+    (lane.block === undefined ? lane.idle.length === 0 : lane.idle.every(({ row }) => row?.job !== true)) &&
     lane.listError === undefined;

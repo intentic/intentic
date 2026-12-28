@@ -39,7 +39,7 @@ import {
     statSync,
 } from "node:fs";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { EXEC_USAGE, execVerb } from "./devices-exec.mjs";
@@ -61,8 +61,9 @@ const USAGE = `devices — run a program built here on one of the owner's connec
       Everything a repository's ${RUN_FILE} declares for <target> (the only one, when there is one): run its build
       here, carry the result to the computer, stop the target's run already going there, open the ports it says the
       sandbox needs, start it there. Prints the run id the computer's app_status, app_logs and app_stop take, and
-      \`devices stop\` does. A target with only a "command" runs in the sandbox (the Run dialog's Sandbox, or Start in
-      Browsers), not here.
+      \`devices stop\` does. A job (a target with a "command" and a "device" and no "artifact") does its work on that
+      computer from here: its command runs in this shell, and this ends when it does, with its exit code. A target with
+      only a "command" is an app of the sandbox's (Run in the Apps view), not started here.
       While a build runs in the owner's tree, lands into that repository wait for it, so it compiles one version of
       the source; the run records the commit it was built from, which the Run dialog shows.
       From an agent's shell it refuses to replace a run of the target this conversation did not start (the owner's,
@@ -623,7 +624,7 @@ const targetsOf = (root) => {
         if (typeof target?.name !== "string" || !NAME.test(target.name)) {
             die(`${where} needs a "name" of letters, digits, . - _`);
         }
-        // A target with only a `command` runs in the sandbox (Start, the Run dialog's Sandbox), never through this command.
+        // A target with only a `command` runs in the sandbox (Run in the Apps view), never through this command.
         const artifact = target.artifact;
         if (artifact === undefined && typeof target.command !== "string") {
             die(`${where} needs a "command" (to run in the sandbox) or an "artifact" (to run on a computer)`);
@@ -695,6 +696,22 @@ const programIn = (pushedPath, localFolder, target) => {
     return `${pushedPath.replace(/[\\/]$/, "")}${separator}${program.replace(/[\\/]/g, separator)}`;
 };
 
+// A command that runs here, does its work on one computer and ends (the contract's isRunJob).
+const isJob = (target) => typeof target.command === "string" && target.device !== undefined && target.artifact === undefined;
+
+const runJob = async (root, target, options) => {
+    if (options.device !== undefined && options.device !== target.device) {
+        die(`${target.name} does its work on ${target.device}, not on ${options.device}`);
+    }
+    if (options.detach === true) {
+        die(`${target.name} is a job: it ends by itself, and this ends with it. For the prompt back meanwhile, run it in the background`);
+    }
+    say(`▸ ${target.command}`);
+    const { status, signal } = await runHere(root, target.command);
+    // As a shell says it: 128 and the signal that ended it.
+    process.exit(status ?? 128 + (constants.signals[signal] ?? 0));
+};
+
 const run = async (args) => {
     const { options, rest } = parse(args, { flags: ["--no-build", "--attach", "--detach", "--replace"], values: ["--device", "--repo"] });
     if (options.attach === true && options.detach === true) {
@@ -704,17 +721,20 @@ const run = async (args) => {
     // An agent's commands run in a tmux pane too, so a terminal on stdin is not enough: its turn's stamp says whose.
     const attach = options.attach === true || (options.detach !== true && process.stdin.isTTY === true && CONVERSATION === "");
     const root = repoRoot(options.repo);
-    // Only the targets that carry something to a computer; the sandbox's own are Start's.
-    const targets = targetsOf(root).filter((entry) => entry.artifact !== undefined);
+    // What works on a computer: carried there, or done to it from here. The sandbox's own apps are the Apps view's.
+    const targets = targetsOf(root).filter((entry) => entry.artifact !== undefined || isJob(entry));
     const [wanted] = rest;
     const target = wanted === undefined ? (targets.length === 1 ? targets[0] : undefined) : targets.find((entry) => entry.name === wanted);
     if (target === undefined) {
         const sandboxOnly = wanted !== undefined && targetsOf(root).some((entry) => entry.name === wanted);
         die(
             sandboxOnly
-                ? `${wanted} runs in the sandbox only (it has a "command" and no "artifact"): start it from the Run dialog or the Browsers view, or run its command here`
+                ? `${wanted} runs in the sandbox only (it has a "command" and no "artifact"): start it from the Apps view, or run its command here`
                 : `${wanted === undefined ? "which target?" : `no target called "${wanted}"`} ${RUN_FILE} declares for computers: ${targets.map((entry) => entry.name).join(", ") || "none"}`,
         );
+    }
+    if (isJob(target)) {
+        return await runJob(root, target, options);
     }
     const device = options.device ?? target.device;
     if (device === undefined) {
@@ -830,9 +850,9 @@ const holdLands = async (root, target, device) => {
     };
 };
 
-// The build's own process, its output on this terminal. Asynchronous, so the hold above is renewed while it compiles;
-// Ctrl+C reaches the build (it shares the terminal) and ends it, which reads here as a failed build.
-const runBuild = (root, command) =>
+// A target's own command (its build, or a job), its output on this terminal. Asynchronous, so the hold above is renewed
+// while a build compiles; Ctrl+C reaches the command (it shares the terminal) and ends it, which reads here as a failure.
+const runHere = (root, command) =>
     new Promise((done) => {
         const child = spawn("sh", ["-c", command], { cwd: root, stdio: "inherit" });
         const ignore = () => undefined;
@@ -847,7 +867,7 @@ const runBuild = (root, command) =>
             done({ status, signal });
         };
         child.on("error", (error) => {
-            say(`${COMMAND}: could not start the build: ${error.message}`);
+            say(`${COMMAND}: could not start it: ${error.message}`);
             settle(127, null);
         });
         child.on("exit", settle);
@@ -865,7 +885,7 @@ const build = async (root, target, device) => {
     let built;
     let released;
     try {
-        built = await runBuild(root, target.build);
+        built = await runHere(root, target.build);
     } finally {
         released = await hold?.release();
     }

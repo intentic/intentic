@@ -39,9 +39,9 @@ const { mobile } = useDevice();
 const fold = computed(() => (mobile.value ? 3 : 8));
 const unfolded = ref(false);
 // Among every place, what waits for a computer that cannot take a run now is a count, not a column of disabled presses; by
-// itself or searched for, it is named. What works on that computer from here waits for nothing, so it keeps its row.
+// itself or searched for, it is named. A job waits for nothing, so it keeps its row.
 const counted = computed(() => on === `all` && lane.value.block !== undefined);
-const idle = computed(() => (counted.value ? lane.value.idle.filter(({ row }) => row?.worksOn !== undefined) : lane.value.idle));
+const idle = computed(() => (counted.value ? lane.value.idle.filter(({ row }) => row?.job === true) : lane.value.idle));
 const shownIdle = computed(() => (on === `all` && showRepo && !unfolded.value && idle.value.length > fold.value + 1 ? idle.value.slice(0, fold.value) : idle.value));
 const hiddenIdle = computed(() => idle.value.length - shownIdle.value.length);
 const waiting = computed(() => lane.value.idle.length - idle.value.length);

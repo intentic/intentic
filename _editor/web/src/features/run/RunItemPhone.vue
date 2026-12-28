@@ -21,7 +21,7 @@ const { of, block, showRepo } = defineProps<{
 }>();
 
 const actions = inject(RUN_ACTIONS)!;
-const { item, place, inSandbox, row, name, state, built, line, up, again, sandboxBusy, pending, stopping, stoppable, canRun, hasTerminal } = of;
+const { item, place, job, inSandbox, row, name, state, built, line, up, again, sandboxBusy, pending, stopping, stoppable, canRun, hasTerminal } = of;
 const { sandboxStoppable, runOnComputer, stopOnComputer, openTerminal, open, opens, address, ports, share } = of;
 
 interface Press extends ActionItem {
@@ -54,7 +54,7 @@ const sandboxPresses = computed((): Press[] => {
 
 // On a computer the first is what the row is there for now: Run while it is down, Restart while it is behind, else its screen.
 const computerPresses = computed((): Press[] => {
-    if (block !== undefined) {
+    if (block !== undefined && !job.value) {
         return [];
     }
     const on = { target: name.value, device: place.value };
@@ -77,7 +77,7 @@ const computerPresses = computed((): Press[] => {
         ? [{ id: `screen`, label: t(`run.view.screen`), says: t(`run.view.screenTip`, on), icon: `screen`, tier: `boring`, run: () => actions.showScreen(place.value) }]
         : [];
     const terminal: Press[] = hasTerminal.value
-        ? [{ id: `terminal`, label: t(`run.view.terminal`), says: t(`run.view.terminalTip`, on), icon: `terminal`, tier: `quiet`, run: openTerminal }]
+        ? [{ id: `terminal`, label: t(`run.view.terminal`), says: job.value ? `${t(`run.view.terminal`)}: ${name.value}` : t(`run.view.terminalTip`, on), icon: `terminal`, tier: `quiet`, run: openTerminal }]
         : [];
     const stop: Press[] = stoppable.value
         ? [{ id: `stop`, label: t(`ui.action.stop`), says: t(`run.view.stopOn`, on), icon: `stop`, tier: `quiet`, danger: true, disabled: stopping.value, run: stopOnComputer }]

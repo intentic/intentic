@@ -1,3 +1,4 @@
+import { isRunJob } from "@intentic/sandbox-contract/schemas/run-targets";
 import { computed, type Ref } from "vue";
 import { withinScope, projectScope } from "../../app/projectScope";
 import { usePanels } from "../../models/extensions/usePanels";
@@ -28,8 +29,13 @@ export function useRunLanes(active: Ref<boolean>, pollMs?: number, docked?: Ref<
         }));
     });
 
-    // The computers that can say what runs on them, asked together on a clock.
-    const listed = computed(() => devices.value.filter((device) => device.online && device.programs).map((device) => device.id));
+    // The computers that can say what runs on them, asked together on a clock, and those a job is for: how it goes is the
+    // sandbox's to say, also while the computer is off.
+    const listed = computed(() => {
+        const answering = devices.value.filter((device) => device.online && device.programs).map((device) => device.id);
+        const worked = (declared.value ?? []).flatMap(({ targets }) => targets.flatMap((target) => (isRunJob(target) && target.device !== undefined ? [target.device] : [])));
+        return [...new Set([...answering, ...worked])];
+    });
     const { runsOn } = useEveryDeviceRuns(listed, active, pollMs);
 
     // Every lane of the open project; the view narrows them to its picked repository after.

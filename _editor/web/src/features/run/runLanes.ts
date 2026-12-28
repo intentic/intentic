@@ -10,8 +10,10 @@ import { type RunRow, runRowsOf, runsAt, SANDBOX, undeclaredRow } from "./runRow
      that is whatever the machine reports, whoever started it: a program no run.json names is listed too, by its own name.
      In the sandbox, likewise every app it serves that no row names: a port forwarded or left running for the person, a
      monorepo's `_apps/` instance (which also waits under `idle` while stopped).
-   - `idle`: what can be started there and is not running. A computer target appears on the lane of the computer its
-     file names, or on every computer when it names none, so a lane is not a copy of every other lane.
+     A job at work is among them, and one that failed.
+   - `idle`: what can be started there and is not running, a job that is done included. A computer target appears on the
+     lane of the computer its file names, or on every computer when it names none, so a lane is not a copy of every other
+     lane.
    - `elsewhere`: the rest that could start on this computer, each set up for another one: listed on the computer's own
      page (runIndex.ts), so picking a computer shows everything it can run.
    - `runnable`: every computer target in scope, whatever computer it names, for the lane's own "Run…" choice: the way to
@@ -41,8 +43,9 @@ interface DeviceRunList {
 
 // running: up (or answering, in the sandbox). starting: a sandbox server not answering yet, or a computer's build, push
 // or launch still going in its terminal. unknown: its process is alive but the computer cannot say it is this run.
-// failed: its newest run there ended with a failing code. idle: nothing of it runs there.
-export type RunState = `running` | `starting` | `unknown` | `failed` | `idle`;
+// failed: its newest run there ended with a failing code. done: a job that ended well, its result still to be read. idle:
+// nothing of it runs there.
+export type RunState = `running` | `starting` | `unknown` | `failed` | `done` | `idle`;
 
 export interface RunItem {
     // Unique within its lane: the repository and the row's key, or the computer's run id for a program no row names.
@@ -103,7 +106,8 @@ interface Declared {
 }
 
 // What needs the reader first: a failure, then what is still on its way, then what is up.
-const ORDER = { failed: 0, starting: 1, unknown: 2, running: 3, idle: 4 } as const satisfies Record<RunState, number>;
+const ORDER = { failed: 0, starting: 1, unknown: 2, running: 3, done: 4, idle: 5 } as const satisfies Record<RunState, number>;
+const atRest = (item: RunItem): boolean => item.state === `idle` || item.state === `done`;
 const byState = (left: RunItem, right: RunItem): number => ORDER[left.state] - ORDER[right.state];
 
 const sandboxState = (row: RunRow): RunState => {
@@ -140,20 +144,38 @@ const undeclaredApps = (live: readonly PreviewTarget[], every: readonly Declared
         });
 };
 
-// A row whose program is the sandbox's own, on the sandbox's lane or on that of the computer it works on.
+const jobState = (run: DeviceRun | undefined): RunState => {
+    if (run === undefined) {
+        return `idle`;
+    }
+    if (run.state !== `ended`) {
+        return `running`;
+    }
+    return run.exitCode === 0 ? `done` : `failed`;
+};
+
+// A job, on the lane of the computer it works on. This sandbox says how it goes, and needs nothing of the computer for it.
+const jobItem = ({ repo, row }: Declared, list: DeviceRunList | undefined): RunItem => {
+    const run = list?.runs.find((candidate) => candidate.repo === repo && candidate.name === row.name);
+    const terminal = list?.terminals.find((open) => open.repo === repo && open.target === row.name);
+    return { key: `${repo}/${row.key}`, repo, row, run, terminal, state: jobState(run) };
+};
+
 const sandboxItem = ({ repo, row }: Declared): RunItem => ({ key: `${repo}/${row.key}`, repo, row, run: undefined, terminal: undefined, state: sandboxState(row) });
 
-const sandboxLane = (rows: readonly Declared[], strangers: readonly RunItem[], known: ReadonlySet<string>): RunLane => {
+// The sandbox's own apps, and the jobs for a computer it does not know, which have no lane of their own to be on.
+const sandboxLane = (rows: readonly Declared[], strangers: readonly RunItem[], known: ReadonlySet<string>, runsOn: RunLaneInput[`runsOn`]): RunLane => {
     const items = [
-        ...rows.filter(({ row }) => runsAt(row, SANDBOX) && (row.worksOn === undefined || !known.has(row.worksOn))).map(sandboxItem),
+        ...rows.filter(({ row }) => runsAt(row, SANDBOX)).map(sandboxItem),
+        ...rows.flatMap((entry) => (entry.row.job && entry.row.device !== undefined && !known.has(entry.row.device) ? [jobItem(entry, runsOn(entry.row.device))] : [])),
         ...strangers,
     ];
     return {
         place: SANDBOX,
         device: undefined,
         block: undefined,
-        active: items.filter((item) => item.state !== `idle`).toSorted(byState),
-        idle: items.filter((item) => item.state === `idle`),
+        active: items.filter((item) => !atRest(item)).toSorted(byState),
+        idle: items.filter(atRest),
         elsewhere: [],
         runnable: [],
         listError: undefined,
@@ -173,7 +195,9 @@ const computerLane = (device: RunDevice, scoped: readonly Declared[], every: rea
     const runs = list?.runs ?? [];
     const known = new Set(input.devices.map((candidate) => candidate.id));
     const targets = scoped.filter(({ row }) => row.computers);
-    const claimed = new Set<string>();
+    // A job is ready whatever blocks the lane.
+    const jobs = scoped.filter(({ row }) => row.job && row.device === device.id).map((entry) => jobItem(entry, list));
+    const claimed = new Set(jobs.flatMap(({ run }) => (run === undefined ? [] : [run.id])));
     const items = targets.map(({ repo, row }): RunItem => {
         // The machine lists newest first; a run started before this sandbox last came up names no repository.
         const run = runs.find((candidate) => candidate.name === row.name && (candidate.repo === undefined || candidate.repo === repo));
@@ -188,13 +212,11 @@ const computerLane = (device: RunDevice, scoped: readonly Declared[], every: rea
     const strangers = runs
         .filter((run) => run.state !== `ended` && !claimed.has(run.id))
         .map((run): RunItem => {
-            const repo = run.repo ?? every.find(({ row }) => row.computers && row.name === run.name)?.repo;
+            const repo = run.repo ?? every.find(({ row }) => (row.computers || row.job) && row.name === run.name)?.repo;
             return { key: `run:${run.id}`, repo, row: undefined, run, terminal: undefined, state: computerState(run, undefined) };
         })
         .filter((item) => input.inScope(item.repo));
     const idle = items.filter((item) => item.state === `idle`);
-    // What works on this computer from here needs nothing of its agent: it is ready whatever blocks the lane.
-    const worksHere = scoped.filter(({ row }) => row.worksOn === device.id).map(sandboxItem);
     // On a computer that cannot take a run, only what names it waits for it: the rest can run elsewhere.
     const waitsHere = (item: RunItem): boolean =>
         item.row !== undefined && (block === undefined ? placedOn(item.row, device.id, known) : item.row.device === device.id);
@@ -202,8 +224,8 @@ const computerLane = (device: RunDevice, scoped: readonly Declared[], every: rea
         place: device.id,
         device,
         block,
-        active: [...[...worksHere, ...items].filter((item) => item.state !== `idle`), ...strangers].toSorted(byState),
-        idle: [...worksHere.filter((item) => item.state === `idle`), ...idle.filter(waitsHere)],
+        active: [...[...jobs, ...items].filter((item) => !atRest(item)), ...strangers].toSorted(byState),
+        idle: [...jobs.filter(atRest), ...idle.filter(waitsHere)],
         elsewhere: block === undefined ? idle.filter((item) => !waitsHere(item)) : [],
         runnable: targets,
         listError: list?.error,
@@ -217,6 +239,7 @@ export const runLanesOf = (input: RunLaneInput): RunLane[] => {
         scoped,
         undeclaredApps(input.live, every).filter((item) => input.inScope(item.repo)),
         new Set(input.devices.map((device) => device.id)),
+        input.runsOn,
     );
     const computers = input.devices
         .map((device) => computerLane(device, scoped, every, input))

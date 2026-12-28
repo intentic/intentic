@@ -15,7 +15,7 @@ const { of } = defineProps<{ of: RunItemView }>();
 const actions = inject(RUN_ACTIONS)!;
 // A phone shows these over the row's presses, Share among them.
 const { mobile } = useDevice();
-const { inSandbox, built, about, fullAbout, command, logged, address, ports, share, lines, failedFix } = of;
+const { job, inSandbox, built, about, fullAbout, command, logged, address, ports, share, lines, failedFix } = of;
 // Under a phone's sheet the row's own line is out of sight, and was cut to one.
 const words = computed(() => (mobile.value ? about.value : fullAbout.value));
 </script>
@@ -38,7 +38,7 @@ const words = computed(() => (mobile.value ? about.value : fullAbout.value));
             <span class="font-mono text-2xs tabular-nums text-content">{{ ports.map((port) => `:${port}`).join(` `) }}</span>
         </div>
         <div v-if="command !== undefined" class="flex flex-col gap-1">
-            <span class="text-2xs text-subtle">{{ inSandbox ? t(`run.view.runsCommand`) : t(`run.view.buildsCommand`) }}</span>
+            <span class="text-2xs text-subtle">{{ inSandbox || job ? t(`run.view.runsCommand`) : t(`run.view.buildsCommand`) }}</span>
             <code class="whitespace-pre-wrap break-all font-mono text-2xs text-content">{{ command }}</code>
         </div>
         <div v-if="logged" class="flex flex-col gap-1">

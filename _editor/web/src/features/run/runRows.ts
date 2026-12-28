@@ -1,13 +1,13 @@
 import type { PanelStartSource, PanelSummary } from "@intentic/sandbox-contract/schemas/panels";
-import type { DeviceRun, RepoRunTargets } from "@intentic/sandbox-contract/schemas/run-targets";
+import { type DeviceRun, isRunJob, type RepoRunTargets } from "@intentic/sandbox-contract/schemas/run-targets";
 import { appTargetId, type PreviewTarget, repoTargetId } from "../../models/preview/previewModel";
 
 /* WHAT ONE REPOSITORY'S APPS ARE, and where each can run: the rows the Apps view (RunView.vue) sorts onto its lanes. Pure:
    the repository's .intentic/run.json, its panel row and the live targets in, rows out.
    - Every app the file declares (an entry of its `targets`), in its order: one with a `command` runs in the sandbox (as
-     `<repo>--<name>`, with its own preview), one with an `artifact` on a computer, one with both in either place. One with
-     a `command` and a `device` but no `artifact` runs in the sandbox and does its work on that computer (it installs a
-     system there), so it is that computer's row, pressed whether or not the computer's own agent answers.
+     `<repo>--<name>`, with its own preview), one with an `artifact` on a computer, one with both in either place. A job (a
+     `command` and a `device` but no `artifact`) does its work on that computer from here and ends (it installs a system
+     there), so it is that computer's row, pressed whether or not the computer's own agent answers.
    - When the file declares nothing for the sandbox, what Start finds in the repository's own files (a Procfile, a `dev`
      or `start` script, a Cargo binary) is the sandbox's row, first, so every repository Start can run is runnable here. */
 
@@ -29,8 +29,8 @@ export interface RunRow {
     // Whether it carries a build to a computer, and which computer it names first.
     readonly computers: boolean;
     readonly device: string | undefined;
-    // The computer a command run here does its work on; undefined for every other row.
-    readonly worksOn: string | undefined;
+    // A command that does its work on `device` from here, and ends: it has a result, and nothing to open.
+    readonly job: boolean;
     readonly isolated: boolean;
     // What it runs, said when its row is opened: the command in the sandbox, the build made here for a computer.
     readonly command: string | undefined;
@@ -52,7 +52,7 @@ export const undeclaredRow = (target: PreviewTarget): RunRow => ({
     sandbox: target,
     computers: false,
     device: undefined,
-    worksOn: undefined,
+    job: false,
     isolated: false,
     command: target.runs,
     build: undefined,
@@ -67,7 +67,8 @@ export const runRowsOf = (
 ): RunRow[] => {
     const liveById = new Map(live.map((target) => [target.id, target]));
     const rows: RunRow[] = (declared?.targets ?? []).map((target) => {
-        const sandboxId = target.command === undefined ? undefined : appTargetId(repo, target.name);
+        const job = isRunJob(target);
+        const sandboxId = target.command === undefined || job ? undefined : appTargetId(repo, target.name);
         return {
             key: target.name,
             name: target.name,
@@ -77,7 +78,7 @@ export const runRowsOf = (
             sandbox: sandboxId === undefined ? undefined : liveById.get(sandboxId),
             computers: target.artifact !== undefined,
             device: target.device,
-            worksOn: target.command === undefined || target.artifact !== undefined ? undefined : target.device,
+            job,
             isolated: target.isolated,
             command: target.command,
             build: target.build,
@@ -97,7 +98,7 @@ export const runRowsOf = (
             sandbox: liveById.get(sandboxId),
             computers: false,
             device: undefined,
-            worksOn: undefined,
+            job: false,
             isolated: false,
             command: undefined,
             build: undefined,

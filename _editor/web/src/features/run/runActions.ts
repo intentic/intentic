@@ -12,7 +12,6 @@ import { openPreviewBeside } from "../../workbench/browsers/browsersSurface";
 import { operationAt, runOperation, useOperations } from "../../workbench/operations/operations";
 import type { RunItem, RunLane } from "./runLanes";
 import type { RunRow } from "./runRows";
-import { SANDBOX } from "./runRows";
 
 /* WHAT THE APPS VIEW'S ROWS PRESS, made once by the view and handed to every row: the computers' presses kept in the
    operations ledger (useRunPresses), the sandbox's Run and Stop and their refusal, the one row open at a time and the
@@ -121,14 +120,14 @@ export function useRunActions(router: Router, live: Live, lanes: Ref<readonly Ru
 
     // The open row's newest run on its computer, read off the lanes as they are now (a Restart makes a new run), and
     // followed while the row is open.
-    const logDevice = computed(() => (open.value === undefined || open.value.place === SANDBOX ? undefined : open.value.place));
-    const logRun = computed(() => {
+    const logged = computed(() => {
         const opened = open.value;
         const lane = opened === undefined ? undefined : lanes.value.find((candidate) => candidate.place === opened.place);
-        return [...(lane?.active ?? []), ...(lane?.idle ?? [])].find((item) => item.key === opened?.key)?.run?.id;
+        return [...(lane?.active ?? []), ...(lane?.idle ?? [])].find((item) => item.key === opened?.key)?.run;
     });
+    const logRun = computed(() => logged.value?.id);
     const log = useRunLog(
-        logDevice,
+        computed(() => logged.value?.device),
         logRun,
         computed(() => visible.value && logRun.value !== undefined),
     );

@@ -20,7 +20,7 @@ const ROW: RunRow = {
     sandbox: undefined,
     computers: true,
     device: undefined,
-    worksOn: undefined,
+    job: false,
     isolated: false,
     command: `pnpm dev`,
     build: `pnpm build`,
@@ -33,6 +33,12 @@ const item = (state: RunItem[`state`], run?: Partial<DeviceRun>): RunItem => ({
     run: run === undefined ? undefined : ({ id: `r1`, name: `web`, state: `running`, ports: [], startedAt: `2026-12-25T10:00:00Z`, ...run } as DeviceRun),
     terminal: undefined,
     state,
+});
+const JOB: RunRow = { ...ROW, sandboxId: undefined, computers: false, device: `pc`, job: true };
+const jobItem = (state: RunItem[`state`], run?: Partial<DeviceRun>): RunItem => ({
+    ...item(state, run),
+    row: JOB,
+    terminal: state === `running` ? { repo: `shop`, target: `web`, session: `job-run` } : undefined,
 });
 const BUILT = { commit: `a91c3e2f00`, changed: 0, at: `2026-12-25T09:00:00Z` } as DeviceRun[`builtFrom`];
 
@@ -61,6 +67,8 @@ it.each<[string, string[], string, RunItem, RunBlock | undefined]>([
     [`Run on a computer where it is down`, [`Run`, `More actions`], `pc`, item(`idle`), undefined],
     [`the screen it shows on while it runs there`, [`Screen`, `More actions`], `pc`, item(`running`, {}), undefined],
     [`Restart once work landed after its build`, [`Restart`, `More actions`], `pc`, item(`running`, { builtFrom: BUILT, landsSince: 3 }), undefined],
+    [`a job's terminal while it works, though its computer is asleep`, [`Terminal`, `More actions`], `pc`, jobItem(`running`, {}), `offline`],
+    [`Run once a job failed, though its computer is asleep`, [`Run`, `More actions`], `pc`, jobItem(`failed`, { state: `ended`, said: `no answer`, exitCode: 1 }), `offline`],
     [`nothing on a computer that takes no press now`, [`More actions`], `pc`, item(`running`, {}), `offline`],
 ])(`offers %s`, (_what, expected, place, of, block) => {
     expect(presses(place, of, block)).toEqual(expected);

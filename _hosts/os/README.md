@@ -59,7 +59,7 @@ The `os` app of the [Run targets](../../.intentic/run.json) starts [view/run.sh]
 
 [metal/metal.py](metal/metal.py) installs an image on a test PC over the network, checks it, and tries updates, as often as you like. The PC keeps a USB stick with a small NixOS rescue that the firmware always starts first. The rescue starts Intentic OS once, so a crash, hang or power cut ends in the rescue again. `--help` has the first-time steps.
 
-The `os-jurek` app of the Run targets updates such a PC from the checkout, its app included ([metal/run.py](metal/run.py)); `run.py <pc> --fresh` reinstalls it.
+The `os-jurek` job of the [Run targets](../../.intentic/run.json) updates such a PC from the checkout, its app included ([metal/run.py](metal/run.py)): Run in Apps, or `devices run os-jurek`. `run.py <pc> --fresh` reinstalls it.
 
 An update sends only the blocks the PC does not have, about a tenth of an image. Where the PC's network is closed to the sandbox, as by a VPN on the computer the sandbox runs on, it goes through the connection the PC keeps to the sandbox itself, once `card` in its `pc.json` names it.
 

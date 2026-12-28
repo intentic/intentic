@@ -571,6 +571,24 @@ export const WEB_RUN_JSON = `{
             "build": "pnpm --filter desktop build --target x86_64-pc-windows-msvc",
             "artifact": "desktop/target/x86_64-pc-windows-msvc/release/shop.exe",
             "isolated": true
+        },
+        {
+            "name": "till-update",
+            "description": "Builds the till's software and puts it on the shop's PC, which goes back to the last version if it does not start.",
+            "device": "ada-pc",
+            "command": "python3 ops/till-update.py ada-pc"
+        },
+        {
+            "name": "price-tags",
+            "description": "Sends today's prices to the tags on the shelves, through the computer beside them.",
+            "device": "build-box",
+            "command": "node ops/price-tags.mjs"
+        },
+        {
+            "name": "backup-photos",
+            "description": "Copies the product photos to the laptop.",
+            "device": "ada-air",
+            "command": "bash ops/backup-photos.sh ada-air"
         }
     ]
 }

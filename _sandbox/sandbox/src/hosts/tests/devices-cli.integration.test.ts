@@ -198,3 +198,26 @@ test("a folder in a target's set of files reaches the computer with its links as
     const listed = spawnSync("tar", ["-tvf", pushed], { encoding: "utf8" }).stdout;
     expect(listed).toMatch(/image\/share\/layouts -> \.\.\/lib\/layouts$/m);
 });
+
+test("a job runs its command in this shell and ends with its exit code, on the one computer it is for", async () => {
+    const { root, token } = await project("true");
+    const daemon = await fakeDaemon(root, []);
+    cleanups.push(daemon.close, () => rm(root, { recursive: true, force: true }), () => rm(token, { force: true }));
+    const targets = [
+        { name: "install", device: "rog", command: 'echo "to $PWD"; exit 3' },
+        { name: "killed", device: "rog", command: "kill -TERM $$" },
+        { name: "web", command: "pnpm dev" },
+    ];
+    await writeFile(join(root, STATE_DIR, "run.json"), JSON.stringify({ targets }));
+    const run = (...args: string[]) => devices(root, token, daemon.port, ["run", ...args]);
+
+    expect(await run("install")).toEqual({ code: 3, out: expect.stringContaining(`to ${root}\n`) });
+    // What the Apps view types.
+    expect((await run("install", "--device", "rog", "--attach")).code).toBe(3);
+    expect((await run("killed")).code).toBe(143);
+    expect(await run("install", "--device", "omen")).toEqual({ code: 2, out: expect.stringContaining("does its work on rog, not on omen") });
+    expect(await run("install", "--detach")).toEqual({ code: 2, out: expect.stringContaining("is a job") });
+    expect(await run("web")).toEqual({ code: 2, out: expect.stringContaining("start it from the Apps view") });
+    // It asks nothing of the computer.
+    expect(daemon.asked).toEqual([]);
+});
