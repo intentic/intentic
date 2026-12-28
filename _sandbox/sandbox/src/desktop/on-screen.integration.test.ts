@@ -34,10 +34,15 @@ const xFiles = directory("x");
 const x11Sockets = directory("x", ".X11-unix");
 
 const installed = readFileSync(join(packageRoot(import.meta.url), "bin", "on-screen"), "utf8").replaceAll("/tmp/.X", `${xFiles}/.X`);
-const launcher = (name: string, { screen = socket, nodes = dri, dxg = join(noDri, "dxg") } = {}): string =>
+const launcher = (name: string, { screen = socket, nodes = dri, dxg = join(noDri, "dxg"), chips = join(dir, "no-chips"), debian = join(dir, "no-debian") } = {}): string =>
     program(
         join(dir, name),
-        installed.replaceAll("/run/intentic/screen/wayland-0", screen).replaceAll("/dev/dri/", `${nodes}/`).replaceAll("/dev/dxg", dxg),
+        installed
+            .replaceAll("/run/intentic/screen/wayland-0", screen)
+            .replaceAll("/dev/dri/", `${nodes}/`)
+            .replaceAll("/dev/dxg", dxg)
+            .replaceAll("/opt/screen-vulkan/icd.d", chips)
+            .replaceAll("/usr/share/vulkan/icd.d", debian),
     );
 const script = launcher("on-screen");
 const noGpu = launcher("on-screen-no-gpu", { nodes: noDri });
@@ -143,6 +148,22 @@ describe("which GPU an app on the owner's screen draws on", () => {
         ["on Windows without its libraries, the CPU", windows, { INTENTIC_GPU_LIBRARY_PATH: join(dir, "none") }, PINS],
     ])("%s", (_case, path, env, pins) => {
         expect(pinsLeft(path, env)).toEqual({ status: 0, stderr: "", pins });
+    });
+
+    // The image's Vulkan drivers for real chips (image-packs/screen-vulkan.Dockerfile), and Debian's package beside them.
+    test("Vulkan's loader is told of the image's drivers on a real GPU alone, and not where Debian's package has the same ones", () => {
+        const chips = directory("screen-vulkan");
+        const debian = directory("debian-vulkan");
+        const told = (name: string, hosts: Parameters<typeof launcher>[1], env: Record<string, string> = {}) =>
+            run(launcher(name, { chips, ...hosts }), [process.execPath, "-e", "console.log(process.env.VK_ADD_DRIVER_FILES ?? 'nothing')"], env).lines;
+        expect(told("vulkan", {})).toEqual([chips]);
+        expect(told("vulkan", {}, { VK_ADD_DRIVER_FILES: "/project/icd.json" })).toEqual([`${chips}:/project/icd.json`]);
+        expect(told("vulkan-no-gpu", { nodes: noDri })).toEqual(["nothing"]);
+        expect(told("vulkan-windows", { nodes: noDri, dxg: "/dev/null" }, windowsLibraries)).toEqual(["nothing"]);
+        expect(told("vulkan-core-image", { chips: join(dir, "no-chips") })).toEqual(["nothing"]);
+        expect(told("vulkan-nvidia", { debian })).toEqual([chips]);
+        writeFileSync(join(debian, "lvp_icd.json"), "{}");
+        expect(told("vulkan-debian", { debian })).toEqual(["nothing"]);
     });
 
     test("the CPU while GPU work is paused, saying why", () => {

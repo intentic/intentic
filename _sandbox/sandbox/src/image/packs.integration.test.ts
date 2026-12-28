@@ -18,8 +18,12 @@ test("profiles name real packs, and placement/overlayability inference matches e
     for (const name of profiles["standard"] ?? []) {
         expect(byName.has(name), `standard profile names unknown pack "${name}"`).toBe(true);
     }
+    // Debian's Vulkan package registers its CPU driver for the whole container, which moves every browser's WebGL onto it:
+    // the published image carries the drivers for real chips alone (image-packs/screen-vulkan.Dockerfile).
+    expect(profiles["standard"]).toContain("screen-vulkan");
+    expect(profiles["standard"]).not.toContain("vulkan");
     // vulkan and xwayland too: `environment propose <pack> --pack` is how an image gets them (bin/on-screen names them).
-    for (const name of ["docker", "browser", "codex", "cursor", "devin", "grok-build", "kimi", "opencode", "pi", "translator", "vulkan", "xwayland"]) {
+    for (const name of ["docker", "browser", "codex", "cursor", "devin", "grok-build", "kimi", "opencode", "pi", "translator", "screen-vulkan", "vulkan", "xwayland"]) {
         expect(byName.get(name)?.overlayable, `${name} must be overlay-installable`).toBe(true);
         expect(byName.get(name)?.postTrees, `${name} must splice above the tree COPYs`).toBe(false);
     }

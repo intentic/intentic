@@ -1,8 +1,11 @@
-# Vulkan for apps on the owner's own screen (bin/on-screen, 2026-12-07): Mesa's Vulkan drivers and the Khronos loader.
+# Vulkan for every program in the sandbox, on the CPU where it has no GPU (2026-12-07): Mesa's Vulkan drivers and the
+# Khronos loader. An app on the owner's own screen needs none of this: every published image has the drivers for real
+# chips, where bin/on-screen alone finds them (screen-vulkan.Dockerfile, 2026-12-28).
 # Debian ships every Mesa Vulkan driver in one package, 81 MB installed: RADV (AMD), ANV and hasvk (Intel), NVK
 # (nouveau), virtio and gfxstream, and lavapipe, Vulkan on the CPU. vulkan-tools adds vulkaninfo, which says what
-# device an app reaches (`on-screen vulkaninfo --summary`). Too heavy for a published profile (as office is), so an
-# image that wants it asks: `environment propose vulkan --pack`.
+# device an app reaches (`on-screen vulkaninfo --summary`). In no published profile, since lavapipe also becomes what
+# every browser here draws WebGL with, two to three times slower than its own: an image that wants it asks,
+# `environment propose vulkan --pack`.
 # With lavapipe in the image, the entrypoint's `gpu-run --software-env` pins every process's Vulkan to it
 # (VK_DRIVER_FILES, VK_ICD_FILENAMES), as it pins OpenGL to llvmpipe; gpu-run and on-screen take those pins back for
 # the one command they put on the GPU. Trixie names lavapipe's manifest lvp_icd.json, the name gpu-run's glob takes.

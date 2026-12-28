@@ -11,13 +11,12 @@ import { GRIDCRAFT_SHOT, WORDCRAFT_SHOT } from "./shots.js";
    looked up in winget and Homebrew on 2026-12-27; one without an id there is not in it.
 
    Every one was installed and opened in ghcr.io/intentic/sandbox:stable that day with no network, twice: on an X desktop,
-   and as a Wayland window under a sway with no X server, which is how Intentic OS shows an app natively. Then once more on
-   an Intentic OS PC, on its Intel UHD 630: they draw with OpenGL, since the image has no Vulkan driver, and seventeen of
-   the eighteen opened. PhotoCraft ended at its first start, its own threads locking each other out of OpenGL while it
-   built its GPU compositor (github.com/storytold/photocraft/issues/16382), so it is started with the flag its maker gives
-   for that, with which it opened there. PhotoCraft, LightCraft and EffectCraft work images out on the CPU over OpenGL.
-   With Debian's mesa-vulkan-drivers added all three opened on that PC and PhotoCraft needed no flag: once the image has
-   Vulkan, take the flag out.
+   and as a Wayland window under a sway with no X server, which is how Intentic OS shows an app natively. Then twice on an
+   Intentic OS PC, on its Intel UHD 630. With OpenGL alone PhotoCraft ended at its first start, its own threads locking each
+   other out of OpenGL (github.com/storytold/photocraft/issues/16382), and LightCraft and EffectCraft worked images out on
+   the CPU. With the Vulkan drivers the image has had since (image-packs/screen-vulkan.Dockerfile) all eighteen opened,
+   PhotoCraft four times of four, and LightCraft and EffectCraft named that chip as the one they compute on. On a GPU
+   reached through OpenGL alone, as a Windows PC's is, none of them has been tried.
 
    Left out: ArtCraft's own launcher, which installs and updates the suite itself, where this sandbox would not know of it
    and a rebuild would lose it. */
@@ -38,14 +37,12 @@ interface CraftApp {
     readonly untested?: readonly string[];
     readonly note?: string;
     readonly shot?: string;
-    // Given to it at every start.
-    readonly args?: readonly string[];
 }
 
 // Its maker's page calls each of them "in development" or an "early alpha". That is a limit worth knowing before a person's
 // own documents go into it, so each says `issues`, the one verdict whose note the Apps view shows, though every run worked.
 const EARLY = "Early software, by its maker's own word: keep a copy of any file that matters.";
-const ON_THE_CPU = `${EARLY} It works out images on the CPU here, slower than on a graphics card, and says so when it opens.`;
+const SAYS_NO_GPU = `${EARLY} Without a graphics chip it can use, it says so when it opens and works more slowly.`;
 
 const APPS: readonly CraftApp[] = [
     {
@@ -101,8 +98,7 @@ const APPS: readonly CraftApp[] = [
         winget: "ArtCraft.PhotoCraft",
         brew: true,
         did: ["Opens an image"],
-        note: ON_THE_CPU,
-        args: ["--safe-gpu"],
+        note: SAYS_NO_GPU,
     },
     {
         id: "lightcraft",
@@ -113,7 +109,7 @@ const APPS: readonly CraftApp[] = [
         winget: "ArtCraft.LightCraft",
         brew: true,
         did: ["Imports a photo"],
-        note: ON_THE_CPU,
+        note: SAYS_NO_GPU,
     },
     {
         id: "vectorcraft",
@@ -231,7 +227,7 @@ const APPS: readonly CraftApp[] = [
     },
 ];
 
-export const CRAFT_APPS: readonly CatalogApp[] = APPS.map(({ id, name, summary, category, color, winget, brew, args }) => ({
+export const CRAFT_APPS: readonly CatalogApp[] = APPS.map(({ id, name, summary, category, color, winget, brew }) => ({
     id,
     name,
     summary,
@@ -241,7 +237,7 @@ export const CRAFT_APPS: readonly CatalogApp[] = APPS.map(({ id, name, summary, 
     mark: { color, image: CRAFT_MARKS[id] },
     builds: ["linux", "windows", "macos"],
     packages: { ...opt("winget", winget), ...opt("brew", brew && id) },
-    sandbox: { desktop: [`ai.storyteller.${id}`], vendor: id, ...opt("args", args) },
+    sandbox: { desktop: [`ai.storyteller.${id}`], vendor: id },
 }));
 
 const facts = (labels: readonly string[], state: AppFact["state"]): AppFact[] => labels.map((label) => ({ label, state }));
