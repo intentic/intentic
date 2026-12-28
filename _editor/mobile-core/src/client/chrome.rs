@@ -25,9 +25,8 @@ use crate::wire::attach::AgentTranscript;
 use crate::wire::lenient::True;
 use crate::wire::session_acts::{
     AUTO_LAND, AgentAutoLand, AgentId, AgentNotify, AgentProceed, AgentStopJob, CARD, DISCARD,
-    GUARDRAILS, GuardrailsView, NOTIFY, PROCEED, REWIND, RewindResult, RewindTurn, TELL_WHEN_DONE,
-    TellWhenDone,
-    SET_ASIDE_LEFT_OPEN, SETTINGS, STOP_JOB, SettingsRules,
+    GUARDRAILS, GuardrailsView, NOTIFY, PROCEED, REWIND, RewindResult, RewindTurn,
+    SET_ASIDE_LEFT_OPEN, SETTINGS, STOP_JOB, SettingsRules, TELL_WHEN_DONE, TellWhenDone,
 };
 use crate::wire::transcript::{Role, TranscriptRow};
 
@@ -76,12 +75,8 @@ impl Client {
                     id: agent.clone(),
                     on,
                 };
-                self.mark(
-                    &agent,
-                    &TELL_WHEN_DONE.path_with(&[("id", &agent)]),
-                    &input,
-                )
-                .await
+                self.mark(&agent, &TELL_WHEN_DONE.path_with(&[("id", &agent)]), &input)
+                    .await
             }
             Request::Discard { agent } => self.discard(agent).await,
             Request::StopJob { agent, job } => self.stop_job(agent, job).await,
