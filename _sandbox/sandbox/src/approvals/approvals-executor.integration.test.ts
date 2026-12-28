@@ -87,6 +87,7 @@ const servicesWith = async (...seed: ApprovalSummary[]) => {
     const rows = new Map(seed.map((entry) => [entry.id, entry]));
     const started: { prompt: string }[] = [];
     const conversationsAt = new Map<string, unknown>();
+    const watched: string[] = [];
     const roots = { historyRoot: mkdtempSync(join(tmpdir(), "approvals-history-")), workspaceRoot: mkdtempSync(join(tmpdir(), "approvals-work-")) };
     await Promise.all(seed.filter((entry) => entry.status === "approved").map((entry) => recordApproval(roots, entry, "owner@example.com")));
     return {
@@ -119,11 +120,15 @@ const servicesWith = async (...seed: ApprovalSummary[]) => {
         },
         // What each run's conversation is doing, as its actor says: none here has one but those a test puts there.
         conversations: { state: (id: string) => conversationsAt.get(id) },
+        // The conversations a watch is to wake, as its journal has them.
+        watchJournal: { list: async () => watched.map((conversationId) => ({ conversationId })) },
         conversationsAt,
+        watched,
         rows,
         started,
     } as unknown as Services & {
         conversationsAt: Map<string, unknown>;
+        watched: string[];
         rows: Map<string, ApprovalSummary>;
         roots: { historyRoot: string; workspaceRoot: string };
         started: { prompt: string }[];
@@ -425,6 +430,21 @@ test.each([
     // What waits behind it goes only once it is over, and until then is not looked at in a loop.
     expect(services.started.map(({ prompt }) => prompt.includes("next.json"))).toEqual(status === "failed" ? [true] : []);
     expect(listed.mock.calls.length).toBeLessThan(6);
+});
+
+// A release that waited hours for a build (2026-12-28) had no turn under way, only a watch to wake it, and was failed twice.
+test("an item whose run waits for a watch is running until the watch is gone", async () => {
+    const item = action({ id: "act", actsAs: "travel", status: "running", startedAt: Date.now() - 10 * 3_600_000, conversationId: "approvals-action-x-1" });
+    const services = await servicesWith(item);
+    services.conversationsAt.set("approvals-action-x-1", { phase: { kind: "idle" }, resume: {} });
+    services.watched.push("another-conversation", "approvals-action-x-1");
+    const executor = createApprovalsExecutor(services);
+    await executor.arm();
+    expect(services.rows.get("act")).toMatchObject({ status: "running" });
+    services.watched.pop();
+    await executor.arm();
+    executor.stop();
+    expect(services.rows.get("act")).toMatchObject({ status: "failed" });
 });
 
 test("an item names the conversation carrying it out, one whose end re-reads the queue", async () => {

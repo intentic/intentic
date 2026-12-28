@@ -59,6 +59,12 @@ const stillUnderWay = (services: Pick<Services, "conversations">, item: Approval
     return state !== undefined && (state.phase.kind !== `idle` || state.resume.held?.fired === false);
 };
 
+/* NOR IS ONE WAITING FOR A WAKE (2026-12-28). A release waited hours for a build on GitHub with a watch armed and no turn
+   under way: its item was failed twice, and its retry would have begun a second release beside it. Asked of the
+   journal, which has a watch from its arming until its wake has landed, also before a restart has put it back. */
+const awaitsWake = async (services: Pick<Services, "watchJournal">, items: readonly ApprovalSummary[]): Promise<ReadonlySet<string>> =>
+    new Set(items.length === 0 ? [] : (await services.watchJournal.list()).map((watch) => watch.conversationId));
+
 // The wake the queue promises, for whoever must not sleep through it (bootstrap/promised-wakes.ts): the soonest approved item,
 // read off the store as the executor's own timer reads it, so the two cannot disagree about when the queue next fires.
 export const nextApprovedAt = async (services: Pick<Services, "approvals">, now: number = Date.now()): Promise<number | undefined> =>
@@ -323,9 +329,11 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
 
         // An item left `running` by a dead turn is unreachable: not approved, so no pass retries it and nothing writes
         // its outcome.
-        // After that long, with no turn of its conversation under way or held to be sent, it's put back to failed, visible
-        // and retryable, never silently redone.
-        const dead = listed.filter((item) => item.status === `running` && outlasted(item, now) && !stillUnderWay(services, item));
+        // After that long, with no turn of its conversation under way, held to be sent or to be woken, it's put back to
+        // failed, visible and retryable, never silently redone.
+        const quiet = listed.filter((item) => item.status === `running` && outlasted(item, now) && !stillUnderWay(services, item));
+        const awaiting = await awaitsWake(services, quiet);
+        const dead = quiet.filter((item) => item.conversationId === undefined || !awaiting.has(item.conversationId));
         for (const item of dead) {
             await fail(
                 item,
