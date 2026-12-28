@@ -58,7 +58,23 @@ export interface ExtensionInventory {
     readonly pending: PendingExtension[];
 }
 
-const bakedExtensions = async (services: ExtensionHost, enabledOf: (manifest: ExtensionManifest) => boolean): Promise<InstalledExtension[]> => {
+// Whether one is on; `unasked` is what it is until somebody said, on unless given.
+type EnabledOf = (manifest: ExtensionManifest, unasked?: boolean) => boolean;
+
+/** The views by which an extension is one of the sandbox's apps (native-apps/sources/view-sources.ts). */
+export const appViewsOf = (manifest: ExtensionManifest) => (manifest.contributes?.views ?? []).filter((view) => view.surface === "app");
+
+// (2026-12-28) An app the image carries is one to get, like the programs beside it: a sandbox comes with it and has it
+// once somebody asked for it. One that shows anything else as well is part of the sandbox, and on.
+const isApp = (manifest: ExtensionManifest): boolean => {
+    const views = manifest.contributes?.views ?? [];
+    return views.length > 0 && appViewsOf(manifest).length === views.length;
+};
+
+/** What an extension is until somebody switched it. */
+export const comesOn = ({ source, manifest }: Pick<InstalledExtension, "source" | "manifest">): boolean => source !== "builtin" || !isApp(manifest);
+
+const bakedExtensions = async (services: ExtensionHost, enabledOf: EnabledOf): Promise<InstalledExtension[]> => {
     const root = services.config.extensionsDir;
     if (root === "") {
         return [];
@@ -79,7 +95,7 @@ const bakedExtensions = async (services: ExtensionHost, enabledOf: (manifest: Ex
     }
     const read = await Promise.all(names.map(async (name) => ({ dir: join(root, name), manifest: await readExtensionManifest(join(root, name)) })));
     return read.flatMap(({ dir, manifest }) =>
-        manifest === undefined ? [] : [{ id: extensionIdOf(manifest), dir, manifest, source: "builtin" as const, enabled: enabledOf(manifest) }],
+        manifest === undefined ? [] : [{ id: extensionIdOf(manifest), dir, manifest, source: "builtin" as const, enabled: enabledOf(manifest, !isApp(manifest)) }],
     );
 };
 
@@ -89,7 +105,7 @@ const bakedExtensions = async (services: ExtensionHost, enabledOf: (manifest: Ex
 // still holds its id.
 const workspaceExtensions = async (
     services: ExtensionHost,
-    enabledOf: (manifest: ExtensionManifest) => boolean,
+    enabledOf: EnabledOf,
     taken: ReadonlySet<string>,
 ): Promise<ExtensionInventory> => {
     const root = workspaceExtensionsRoot(services.workspace.root);
@@ -146,8 +162,8 @@ export const ESSENTIAL_EXTENSIONS: ReadonlySet<string> = new Set(["intentic.auto
 export const extensionInventory = async (services: ExtensionHost): Promise<ExtensionInventory> => {
     const [capabilities, enablement] = await Promise.all([services.capabilities.list(), readExtensionEnablement(services.workspace.root)]);
     // Keyed by publisher.name so the switch survives remove/re-add; essential reads enabled despite a stale false.
-    const enabledOf = (manifest: ExtensionManifest): boolean =>
-        ESSENTIAL_EXTENSIONS.has(extensionIdOf(manifest)) || enablement[extensionIdOf(manifest)] !== false;
+    const enabledOf: EnabledOf = (manifest, unasked = true) =>
+        ESSENTIAL_EXTENSIONS.has(extensionIdOf(manifest)) || (enablement[extensionIdOf(manifest)] ?? unasked);
     const installs = capabilities.filter((capability) => capability.kind === "extension");
     // Read once, and only when there is an install to apply it to.
     const pointers = installs.length === 0 ? {} : await readExtensionDev(services.workspace.root);

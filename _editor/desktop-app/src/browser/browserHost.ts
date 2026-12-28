@@ -6,6 +6,7 @@ import type {
     LocalBrowserDownload,
     LocalBrowserExtension,
     LocalBrowserHost,
+    LocalBrowserPlaying,
     LocalBrowserRoster,
     LocalBrowserSource,
     LocalBrowserState,
@@ -58,6 +59,9 @@ export const browserHost = (): LocalBrowserHost => ({
         const bytes = await invoke<ArrayBuffer>(`browser_picture`, { id });
         return bytes.byteLength === 0 ? undefined : new Blob([bytes], { type: `image/jpeg` });
     },
+    playing: () => invoke<readonly LocalBrowserPlaying[]>(`browser_playing`),
+    onPlaying: (listener) => heard(`browser://playing`, listener),
+    play: (id, does) => invoke(`browser_play`, { id, does }),
     focusPage: () => invoke(`browser_focus_page`),
     readingSource: async (id) => (await invoke<LocalBrowserSource | null>(`browser_reading`, { id })) ?? undefined,
     readingPicture: async (id, url) => (await invoke<string | null>(`browser_reading_picture`, { id, url })) ?? undefined,

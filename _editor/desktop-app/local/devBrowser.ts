@@ -28,6 +28,7 @@ import { articleHtml, articlePicture } from "./devArticle";
 import { downloadVerbs } from "./devDownloads";
 import { looked } from "./devFind";
 import { installDevOs, osVerb } from "./devOs";
+import { beginPlaying, playingVerbs } from "./devPlaying";
 import { broughtBeside, gone, led, moved, parted, separated, splitOf } from "./devSplit";
 
 /* THE BROWSER STOOD IN FOR ON A DEV SERVER (src-tauri/src/browser.rs): its tabs kept here, and each page in front a frame laid
@@ -37,6 +38,7 @@ import { broughtBeside, gone, led, moved, parted, separated, splitOf } from "./d
    `?tabs` starts with a few open, a sandbox and an app of one among them; `?sandbox=<id>` on one, `?slow=<s>` to load;
    `?split=2|3` starts with that many side by side, and `?windows` has other strips to send a tab to. `?os` is Intentic OS's
    screen (devOs.ts), with a program's window of one size in a tab, which nothing can be cut out of, and `?privateTabs=<n>` there;
+   `?playing` has something play in the first site's tab (devPlaying.ts);
    an app opened there has an updater's window in its tab first, then its own. Any page but the front of its site is an article,
    and `?read` starts on one read as a document; one at `thin.` has nothing in it to read. */
 
@@ -1038,6 +1040,7 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
         if (state.tabs.length === 0) {
             startWith();
         }
+        beginPlaying((state.tabs.find((tab) => tab.sandbox === undefined && tab.program === undefined) ?? state.tabs[0])?.id ?? 1);
         return said();
     },
     browser_act: () => act(given.act),
@@ -1073,6 +1076,7 @@ export const browserVerb = (command: string, args: InvokeArgs | undefined): (() 
     const verbs: Verbs = {
         ...pageVerbs(given, args),
         ...lookVerbs(given),
+        ...playingVerbs(args),
         ...downloadVerbs(
             given,
             (url) => act({ do: `open`, url }),

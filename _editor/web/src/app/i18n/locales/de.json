@@ -7593,6 +7593,15 @@
             "readingView": "Leseansicht",
             "runsHere": "Läuft auf diesem Computer",
             "streamed": "Aus der Sandbox gestreamt",
+            "playing": {
+                "title": "Aktuelle Wiedergabe",
+                "play": "Wiedergeben",
+                "pause": "Pausieren",
+                "next": "Weiter",
+                "previous": "Zurück",
+                "position": "Position",
+                "private": "Privater Tab"
+            },
             "downloads": {
                 "send": "Senden an…",
                 "folder": "Ordner öffnen",

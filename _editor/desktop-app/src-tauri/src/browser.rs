@@ -39,6 +39,7 @@ mod passwords;
 mod permissions;
 pub mod pinned;
 pub mod pinned_apps;
+pub mod playing;
 pub mod programs;
 mod reading;
 mod rest;
@@ -221,6 +222,8 @@ pub struct Browser {
     asks: Mutex<Asks>,
     /// Names and passwords sites ask for (logins.rs). Taken after the hosts, never before.
     logins: Mutex<logins::Logins>,
+    /// What plays in its tabs (playing.rs). Taken after the hosts, never before.
+    playing: Mutex<playing::Playing>,
     extensions: Mutex<extensions::Extensions>,
     #[cfg(windows)]
     panel: Mutex<extensions::popup::Panel>,
@@ -276,6 +279,7 @@ impl Browser {
             permissions: Mutex::new(Permissions::load(folder.join("permissions.json"))),
             asks: Mutex::default(),
             logins: Mutex::default(),
+            playing: Mutex::default(),
             extensions: Mutex::new(extensions::Extensions::load(folder.join("extensions"))),
             #[cfg(windows)]
             panel: Mutex::default(),
@@ -309,6 +313,10 @@ impl Browser {
 
     fn looks(&self) -> MutexGuard<'_, looks::Looks> {
         self.looks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn playing(&self) -> MutexGuard<'_, playing::Playing> {
+        self.playing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn blocker(&self) -> MutexGuard<'_, blocker::Blocker> {
@@ -690,6 +698,7 @@ fn forget(app: &AppHandle, id: u32) {
     logins::moved(app, id, None);
     looks::page_gone(app, id);
     blocker::page_gone(app, id);
+    playing::over(app, id, None);
     documents::gone(app, id);
     #[cfg(target_os = "linux")]
     {

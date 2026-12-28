@@ -18449,6 +18449,15 @@
             "readingView": "Tryb czytania",
             "runsHere": "Działa na tym komputerze",
             "streamed": "Strumieniowane z sandboxa",
+            "playing": {
+                "title": "Teraz odtwarzane",
+                "play": "Odtwórz",
+                "pause": "Wstrzymaj",
+                "next": "Następny",
+                "previous": "Poprzedni",
+                "position": "Pozycja",
+                "private": "Karta prywatna"
+            },
             "downloads": {
                 "send": "Wyślij do…",
                 "folder": "Otwórz folder",

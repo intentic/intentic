@@ -40,6 +40,7 @@ import AllTabs from "./AllTabs.vue";
 import { provideBarPanels } from "./barPanels";
 import StripEnd from "./StripEnd.vue";
 import { SYSTEM_END } from "./systemEnd";
+import { soundOf, usePlaying } from "./usePlaying";
 
 const { host, state, roster, sandboxes, carrier, marks, thingCarrier } = defineProps<{
     host: LocalBrowserHost;
@@ -69,6 +70,7 @@ const systemEnd = inject(SYSTEM_END, undefined);
 const isBar = computed(() => systemEnd !== undefined && (state === undefined || state.screen === true));
 provideBarPanels();
 
+const { playing, does } = usePlaying(host);
 const tabs = computed(() => state?.tabs ?? []);
 const front = computed(() => state?.active ?? undefined);
 const shown = computed(() => new Set(inFront(tabs.value, front.value).map((tab) => tab.id)));
@@ -89,7 +91,7 @@ const waitingIn = (tab: LocalBrowserTab): StripTab[`waiting`] => {
     return count === 0 ? undefined : { count, note: needing(count) };
 };
 const stripTab = (tab: LocalBrowserTab): StripTab => stripTabOf(tab, tabWords.value, boxOf(tab.sandbox), isAmongPinned(tabs.value, tab));
-const strip = computed(() => tabs.value.map((tab): StripTab => ({ ...stripTab(tab), waiting: waitingIn(tab) })));
+const strip = computed(() => tabs.value.map((tab): StripTab => ({ ...stripTab(tab), waiting: waitingIn(tab), sound: soundOf(playing.value, tab.id) })));
 const elsewhere = async (): Promise<readonly StripTab[]> => (await host.elsewhere()).map(stripTab);
 // And in the ones that are not open, on the way to them, but for while a new tab says it of each. The clock of Intentic OS's
 // bar has it of every one (shell/os/OsInbox.vue).
@@ -194,10 +196,11 @@ const menuOf = (tab: StripTab): MenuItem[] => {
         return [];
     }
     const { sandbox: box } = own;
+    const sound = soundOf(playing.value, id);
     const closeAll = (gone: readonly LocalBrowserTab[]): void =>
         gone.filter((other) => other.id !== id && other.pinned !== true).forEach((other) => act({ do: `close`, id: other.id }));
     return tabMenu({
-        page: listed,
+        page: sound === undefined ? listed : { ...listed, audible: true, muted: sound === `muted` },
         program: own.program !== undefined,
         pages: pages.value,
         pinned: pinned.value,
@@ -224,6 +227,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             // A sandbox has one tab, and an app in one is the same app in another.
             duplicate: own.drawn === undefined ? () => act({ do: `open`, url: listed.url }) : undefined,
             pin: (on) => act({ do: `pin`, id, pinned: on }),
+            mute: (on) => does(id, { do: `mute`, on }),
             ...placesOf(id),
             copyAddress: () => void writeClipboard(listed.url),
             settings: own.drawn === `editor` && box !== undefined ? () => act({ do: `sandbox`, path: sandboxSettingsPath(box) }) : undefined,
@@ -257,6 +261,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             @pick="(tab) => onTab(`select`, tab)"
             @close="(tab) => onTab(`close`, tab)"
             @quick-open="openNew"
+            @mute="(tab) => does(idOf(tab), { do: `mute`, on: tab.sound === `playing` })"
             @move="(tab, to) => act({ do: `move`, id: idOf(tab), to: placeOnStrip(tabs, idOf(tab), to) })"
             @part="(tab, to) => act({ do: `part`, id: idOf(tab), to: placeOnStrip(tabs, idOf(tab), to, true) })"
             @join="(tab, by, side) => act({ do: `beside`, id: idOf(tab), by: idOf(by), side })"
@@ -277,10 +282,13 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             :roster="roster"
             :system="isBar ? systemEnd : undefined"
             :privacy="privacy"
+            :playing="playing"
             :panel="host.systemPanel"
             @go="(path) => act({ do: `sandbox`, path })"
             @passwords="host.openPasswords(`kept`)"
             @private="act({ do: `private` })"
+            @play="does"
+            @tab="(id) => act({ do: `select`, id })"
         />
         <OpenPanel
             ref="opener"

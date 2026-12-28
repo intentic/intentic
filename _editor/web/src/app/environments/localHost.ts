@@ -542,6 +542,8 @@ export type {
     LocalBrowserSandboxApp,
     LocalBrowserLook,
     LocalBrowserPlace,
+    LocalBrowserPlay,
+    LocalBrowserPlaying,
     LocalBrowserPointer,
     LocalBrowserRoster,
     LocalBrowserRow,

@@ -185,6 +185,35 @@ export interface LocalBrowserSource {
     readonly text: string;
 }
 
+/** What plays in a tab, as its site names it (its browser/playing.rs). Of a private tab no more than that something does. */
+export interface LocalBrowserPlaying {
+    /** The tab, which may be another window's. */
+    readonly id: number;
+    readonly going: boolean;
+    /** The tab's own title where its site names no track. */
+    readonly title?: string;
+    readonly artist?: string;
+    /** Its picture, as a `data:` URL. */
+    readonly art?: string;
+    /** The site it is on; none for a page that is no site's. */
+    readonly site?: string;
+    /** How far it was, in seconds, as the clock said `since`. */
+    readonly at: number;
+    readonly since: number;
+    /** None where it has no end, as a broadcast has none. */
+    readonly length?: number;
+    readonly rate: number;
+    readonly muted: boolean;
+    /** What it can be asked beside playing and stopping. */
+    readonly can: readonly (`previous` | `next` | `seek`)[];
+    readonly private?: boolean;
+}
+
+export type LocalBrowserPlay =
+    | { readonly do: `play` | `pause` | `next` | `previous` }
+    | { readonly do: `seek`; readonly to: number }
+    | { readonly do: `mute`; readonly on: boolean };
+
 /** Where the pointer is, in this page's pixels, of which it is `viewport` wide: outside of it too, while a button held keeps
  *  the pointer this page's. */
 export interface LocalBrowserPointer {
@@ -597,6 +626,10 @@ export interface LocalBrowserHost {
     ): Promise<void>;
     /** What tab `id` shows as it looks now, drawn in its place under what hangs over it where that would be behind it. */
     picture(id: number): Promise<Blob | undefined>;
+    /** What plays in every window of the browser's, the one begun last first and what is heard before what was stopped. */
+    playing(): Promise<readonly LocalBrowserPlaying[]>;
+    onPlaying(listener: (playing: readonly LocalBrowserPlaying[]) => void): () => void;
+    play(id: number, does: LocalBrowserPlay): Promise<void>;
     /** The keyboard to the page in front. */
     focusPage(): Promise<void>;
     /** What the document tab `id` reads is made of, once that has come. */

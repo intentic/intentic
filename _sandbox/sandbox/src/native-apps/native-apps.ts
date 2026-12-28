@@ -16,6 +16,7 @@ import { AppRefusal, type AppSource } from "./source.js";
 import { debianSourceOf } from "./sources/debian-source.js";
 import { createDeviceSource } from "./sources/device-source.js";
 import { createExtensionSources } from "./sources/extension-sources.js";
+import { createViewSources } from "./sources/view-sources.js";
 
 // THE APPS VIEW'S ONE READ (GET /apps) AND WHERE EACH PRESS GOES (2026-12-21): every source is asked at once for what it
 // offers and has, each with a deadline, and the answers are merged into one AppsState. A source that fails or is slow is
@@ -94,7 +95,7 @@ export interface NativeAppsSources {
 export const nativeAppsSources = (services: Services): NativeAppsSources => ({
     debian: debianSourceOf(services),
     device: createDeviceSource(services),
-    extensions: () => createExtensionSources(services),
+    extensions: async () => (await Promise.all([createExtensionSources(services), createViewSources(services)])).flat(),
 });
 
 export const createNativeApps = (sources: NativeAppsSources): NativeApps => {

@@ -14,7 +14,8 @@ use super::permissions::{any_allowed, Permission};
 use super::tabs::Tab;
 use super::view::{self, View};
 use super::{
-    address, blocker, changed, focus_page, logins, looks, pages, permissions, Browser, Host,
+    address, blocker, changed, focus_page, logins, looks, pages, permissions, playing, Browser,
+    Host,
 };
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -237,6 +238,7 @@ pub(super) fn let_go(app: &AppHandle, id: u32) {
     }
     looks::page_gone(app, id);
     blocker::page_gone(app, id);
+    playing::over(app, id, None);
     app.state::<Browser>().passwords.forget(id);
 }
 

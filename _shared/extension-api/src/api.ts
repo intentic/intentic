@@ -174,7 +174,8 @@ export interface ViewRegistration {
     // rail: the always-visible left column, a permanently seated tile.
     // directory: a per-repo panel opened from the Workspace tree.
     // sandbox: a tab on the Sandbox hub, for inspecting the box itself.
-    readonly surface: "rail" | "directory" | "sandbox";
+    // app: one of the sandbox's apps (2.104.0), opened alone, its window the view's whole; `detect` answers one activation.
+    readonly surface: "rail" | "directory" | "sandbox" | "app";
     // Evidence-based detection over the public facts; a throwing detect contributes nothing that round.
     // Must not write reactive state (runs inside the host's render computed).
     readonly detect: (repos: readonly RepoFacts[], capabilities: readonly CapabilityFacts[]) => Activation[];

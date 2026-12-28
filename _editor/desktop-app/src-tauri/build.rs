@@ -56,6 +56,8 @@ const COMMANDS: &[&str] = &[
     "browser_h264",
     "browser_h264_licence",
     "browser_stop_sharing",
+    "browser_playing",
+    "browser_play",
     "browser_clear_site",
     "browser_extensions",
     "browser_extension_offer",

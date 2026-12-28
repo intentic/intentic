@@ -12,7 +12,7 @@ import {
     readExtensionEnablement,
     writeExtensionEnablement,
 } from "../../capabilities/extension-inventory/extension-enablement.js";
-import { extensionInventory, type InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
+import { comesOn, extensionInventory, type InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
 import { canon } from "../../definition/definition.js";
 import { composeEnvironment, rebuildNeeded } from "../../environment/overlay.js";
@@ -101,7 +101,7 @@ const extensionsHere = async (services: Services): Promise<Map<string, Here>> =>
                 .filter((setting) => setting.secret === true)
                 .map((setting) => setting.key);
             const choices = {
-                enabled: enablement[identity] !== false,
+                enabled: enablement[identity] ?? comesOn(extension),
                 policy: present(policies[identity] ?? {}),
                 settings: settings[identity] ?? {},
                 secretKeys,
@@ -115,8 +115,8 @@ const extensionsHere = async (services: Services): Promise<Map<string, Here>> =>
 const folderOf = async ({ code, extension }: Here, all: boolean): Promise<FolderReading | undefined> =>
     code.from === "folder" ? await readFolder(extension.dir, all ? {} : { limit: LISTED_AT_ONCE }) : undefined;
 
-const isSet = ({ code, choices }: Here): boolean =>
-    code.from !== "product" || !choices.enabled || Object.keys(choices.policy).length > 0 || Object.keys(choices.settings).length > 0;
+const isSet = ({ code, choices, extension }: Here): boolean =>
+    code.from !== "product" || choices.enabled !== comesOn(extension) || Object.keys(choices.policy).length > 0 || Object.keys(choices.settings).length > 0;
 
 const itemOf = ({ identity, extension, code, choices }: Here, folder: FolderReading | undefined, { fingerprint }: CopyListing): ListedItem => {
     // What it is called in this sandbox's list of connections is not what it is.
@@ -143,7 +143,10 @@ const itemOf = ({ identity, extension, code, choices }: Here, folder: FolderRead
 
 const writeChoices = async (services: Services, identity: string, { enabled, policy, settings, secretKeys }: Choices): Promise<void> => {
     const { root } = services.workspace;
-    await (enabled ? forgetExtensionEnablement(root, identity) : writeExtensionEnablement(root, identity, false));
+    // Only what differs from how it comes is written, so one installed again later is on (or, an app of the image's, off).
+    const own = (await extensionInventory(services)).extensions.find((extension) => extensionIdOf(extension.manifest) === identity);
+    const isAsItComes = enabled === (own === undefined || comesOn(own));
+    await (isAsItComes ? forgetExtensionEnablement(root, identity) : writeExtensionEnablement(root, identity, enabled));
     await forgetUpdatePolicy(root, identity);
     if (Object.keys(policy).length > 0) {
         await writeUpdatePolicy(root, identity, present(policy));

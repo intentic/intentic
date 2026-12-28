@@ -10,7 +10,8 @@ import { invalidateContributions } from "../contributions.js";
 // manifest-derived extension id (publisher.name), the same key extension-settings.json uses, so the choice
 // survives a remove/re-add and the re-clone that is an update. ABSENT MEANS ENABLED: a fresh sandbox has no
 // file at all, and an extension that ships in a later image is on the moment it lands rather than waiting for
-// an entry to be written for it.
+// an entry to be written for it. One the image carries that is nothing but an app is off instead, until somebody gets it
+// (installed-extensions.ts `isApp`).
 const FileSchema = z.record(z.string(), z.boolean());
 type EnablementFile = z.infer<typeof FileSchema>;
 

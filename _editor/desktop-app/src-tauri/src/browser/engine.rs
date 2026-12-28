@@ -14,6 +14,7 @@
 //! - window.rs: a window of the browser's own, and the app's page that fills it.
 //! - page.rs: a tab's page, or a sandbox's.
 //! - picks.rs, fetches.rs: the files a page is given and what it hands over, where the engine sees none of the person's.
+//! - playing.rs: what plays in a page, and its site's answer to the keys for that.
 //! - protocol.rs: the engine's DevTools protocol, by which a page is asked for most things.
 //! - calls.rs: the app's commands, as that page calls them.
 
@@ -27,6 +28,7 @@ mod notified;
 pub mod openh264;
 mod page;
 mod picks;
+mod playing;
 mod process;
 pub mod protected;
 mod protocol;
@@ -36,6 +38,7 @@ mod supply;
 pub mod window;
 
 pub use page::{stop_fetch, Kind, FILES};
+pub use playing::act as act_on_playing;
 pub use supply::renew;
 
 use super::drops::{self, Onto};

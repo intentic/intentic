@@ -57,6 +57,8 @@ export const OBJECT_GLYPHS = {
     key: { outline: `M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z M10 11l10 10 2-2 M15 16l3-3`, solid: `M6 6h2v2H6Z` },
     // What a computer is joined to without a cable, as each says itself: its mark, headphones, a mouse, a game controller.
     bluetooth: { outline: `M6 7l12 10-6 5V2l6 5L6 17` },
+    // What is listened to: two notes under one beam, their heads lozenges as every joint here is.
+    music: { outline: `M8 18V6l12-3v12`, solid: `M5 15l3 3-3 3-3-3Z M17 12l3 3-3 3-3-3Z` },
     headphones: { outline: `M5 14v-2a7 7 0 0 1 14 0v2 M3 14h5v7H5l-2-2Z M16 14h5v5l-2 2h-3Z` },
     mouse: { outline: `M7 8a5 5 0 0 1 10 0v8a5 5 0 0 1-10 0Z M12 7v4` },
     gamepad: { outline: `M7 6h10l3 3 2 9-3 2-5-4h-4l-5 4-3-2 2-9Z M9 9v4 M7 11h4`, solid: `M15 9h2v2h-2Z` },

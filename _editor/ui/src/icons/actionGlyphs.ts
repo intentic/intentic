@@ -49,6 +49,8 @@ export const ACTION_GLYPHS = {
     compress: { outline: `M3 8h5V3 M16 3v5h5 M21 16h-5v5 M8 21v-5H3` },
     expand: { outline: `M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6` },
     pause: { outline: ``, solid: `M5 4h5v16H5Z M14 4h5v16h-5Z` },
+    "skip-back": { outline: `m20 4-11 8 11 8Z M5 4v16` },
+    "skip-next": { outline: `m4 4 11 8-11 8Z M19 4v16` },
     "picture-in-picture": { outline: `M3 4h18v6 M3 4v16h7 M13 13h8v7h-8Z` },
     repeat: { outline: `M3 11V6h17 M16 2l4 4-4 4 M21 13v5H4 M8 14l-4 4 4 4` },
     refresh: { outline: `M20 8 15 3H9L3 9v6l6 6h6l6-6 M20 3v5h-5` },

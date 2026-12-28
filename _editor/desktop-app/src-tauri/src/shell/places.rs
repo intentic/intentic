@@ -18,6 +18,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 use super::programs::{Kind, Known, Programs, Rect, Strip, APART};
+use crate::browser::playing;
 use crate::browser::programs::{self as tabs, Window};
 use crate::browser::screen::{self, Monitor};
 use crate::browser::Program;
@@ -266,6 +267,8 @@ enum Key {
     Settings,
     /// Print Screen, with whatever was held (capture.rs).
     Capture(super::capture::Press),
+    /// The keyboard's own for what plays, or a headset's.
+    Playing(playing::Press),
     Attention,
 }
 
@@ -281,12 +284,14 @@ fn key(event: &Value) -> Option<Key> {
         "tab back" => Some(Key::Back),
         "tab next" => Some(Key::Along(1)),
         "tab previous" => Some(Key::Along(-1)),
-        other => match other.strip_prefix("capture ") {
-            Some(asked) => super::capture::Press::of(asked).map(Key::Capture),
-            None => match other.strip_prefix("space ")?.as_bytes() {
+        other => match other.split_once(' ')? {
+            ("capture", asked) => super::capture::Press::of(asked).map(Key::Capture),
+            ("playing", asked) => playing::Press::of(asked).map(Key::Playing),
+            ("space", place) => match place.as_bytes() {
                 [digit @ b'0'..=b'9'] => Some(Key::Place(digit - b'0')),
                 _ => None,
             },
+            _ => None,
         },
     }
 }
@@ -314,6 +319,7 @@ fn pressed(app: &AppHandle, key: Key) {
             crate::windows::system_settings::requested(app, None);
         }
         Key::Capture(press) => super::capture::pressed(app, press),
+        Key::Playing(press) => playing::pressed(app, press),
         // What the app draws the system on, in front with the keyboard, whatever had it.
         Key::Attention => match screen::label() {
             Some(label) => to_strip(&label),
@@ -1084,7 +1090,20 @@ mod tests {
             let (_, command) = bound.split_once(' ').unwrap();
             assert_eq!(pressed_as(command), Some(key));
         }
+        for (key, press) in [
+            ("Play", playing::Press::Toggle),
+            ("Pause", playing::Press::Stop),
+            ("Stop", playing::Press::Stop),
+            ("Next", playing::Press::Next),
+            ("Prev", playing::Press::Previous),
+        ] {
+            let bound = format!("bindsym --locked XF86Audio{key} ");
+            let line = CONFIG.lines().find_map(|line| line.strip_prefix(&bound));
+            assert_eq!(line.and_then(pressed_as), Some(Key::Playing(press)));
+        }
         for other in [
+            "nop intentic-playing",
+            "nop intentic-playing louder",
             "nop intentic-space 10",
             "nop intentic-space x",
             "nop intentic-space",

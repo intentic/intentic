@@ -1,31 +1,35 @@
 <!-- THE STRIP'S RIGHT END: this computer and its reader, where every desktop keeps them, and the one place on the strip that
      never moves for a tab. Where the strip is the bar of a whole screen, first the system's own signs (systemEnd.ts);
-     anywhere else the system's own bar says those. Then whose browser it is (BrowserYou.vue). First of all, there, the way to
+     anywhere else the system's own bar says those, and what plays with them. Then whose browser it is (BrowserYou.vue). First of all, there, the way to
      the private tabs and back, while there are any. -->
 <script setup lang="ts">
 import { ui } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import type { Component } from "vue";
-import type { LocalBrowserRoster } from "../../../app/environments/localHost";
+import type { LocalBrowserPlay, LocalBrowserPlaying, LocalBrowserRoster } from "../../../app/environments/localHost";
 import BrowserYou from "./BrowserYou.vue";
+import PlayingSign from "./PlayingSign.vue";
 
-const { roster, system, privacy, panel } = defineProps<{
+const { roster, system, privacy, playing, panel } = defineProps<{
     roster: LocalBrowserRoster | undefined;
     /** The system's end, while the strip is the bar of a screen. */
     system: Component | undefined;
     /** How many private tabs there are, and whether these are they; none where there are none. */
     privacy: { readonly count: number; readonly on: boolean } | undefined;
+    /** What plays in the tabs, here and on the other monitors. */
+    playing: readonly LocalBrowserPlaying[];
     /** What opens under one of the system's signs. */
     panel: Component | undefined;
 }>();
-const emit = defineEmits<{ go: [path: string]; passwords: []; private: [] }>();
+const emit = defineEmits<{ go: [path: string]; passwords: []; private: []; play: [id: number, does: LocalBrowserPlay]; tab: [id: number] }>();
 const t = useT();
 const go = (path: string): void => emit(`go`, path);
 </script>
 
 <template>
     <div class="strip-end flex shrink-0 items-center gap-1 self-stretch px-1.5 pb-1">
+        <PlayingSign v-if="system" :playing="playing" @does="(id, does) => emit(`play`, id, does)" @go="(id) => emit(`tab`, id)" />
         <button
             v-if="privacy"
             type="button"

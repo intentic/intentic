@@ -7593,6 +7593,15 @@
             "readingView": "Mode lecture",
             "runsHere": "S’exécute sur cet ordinateur",
             "streamed": "Diffusé depuis le sandbox",
+            "playing": {
+                "title": "En cours de lecture",
+                "play": "Lire",
+                "pause": "Mettre en pause",
+                "next": "Suivant",
+                "previous": "Précédent",
+                "position": "Position",
+                "private": "Onglet privé"
+            },
             "downloads": {
                 "send": "Envoyer vers…",
                 "folder": "Ouvrir le dossier",

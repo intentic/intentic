@@ -11,6 +11,7 @@ import { AgentRunPickSchema } from "./agent-run-pick.js";
 // - `device`: the owner's computers, through their machine agent (winget on Windows, apt or Flatpak on Linux).
 // - an extension declaring `contributes.appSources` (intentic.windows-apps: Windows builds in Wine, Proton or a VM),
 //   whose backend answers through `api.apps.serve`.
+// - an extension that is an app itself, by a view of the `app` surface (2026-12-28, intentic.video).
 // The daemon asks every source and merges their answers into one AppsState (GET /apps). A listing is one id across
 // sources ("discord" from the Linux catalog and from the Windows catalog is one listing), so a source names a listing by
 // that shared id and the first source's words win.
@@ -162,6 +163,10 @@ export type AppFit = z.infer<typeof AppFitSchema>;
 export const AppOpensSchema = z.enum(["browsers", "screen", "device"]);
 export type AppOpens = z.infer<typeof AppOpensSchema>;
 
+// The view an app of an extension's is, by its id: the page of the editor's it has in place of a window. Optional wherever
+// it is said, and such an app opens in "browsers", which an editor from before 2026-12-28 takes it for.
+export const AppViewSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/);
+
 // An installed app's key: `<source>:<its id in that source>`, stable for as long as it stays installed.
 export const APP_KEY_PATTERN = /^(?:debian|device|[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*):[A-Za-z0-9][A-Za-z0-9._@:+-]{0,199}$/;
 export const AppKeySchema = z.string().regex(APP_KEY_PATTERN);
@@ -188,6 +193,8 @@ export const InstalledAppSchema = z.object({
     mark: AppMarkSchema,
     running: z.boolean(),
     opens: AppOpensSchema,
+    // It is a view of an extension's and has no window.
+    view: AppViewSchema.optional(),
     version: z.string().optional(),
     sizeBytes: z.number().int().nonnegative().optional(),
     // Its last open failed, in a sentence: the dock marks it and the peek offers a fix.
@@ -328,6 +335,8 @@ export const AppOpenedSchema = z.object({
     // On the sandbox desktop: the id of its window (system.desktop windows) once one appeared, for the Browsers tab the
     // editor opens on it. Absent when the window had not appeared by the time the open answered.
     window: z.string().optional(),
+    // What to draw in its place, for an app that is a view.
+    view: AppViewSchema.optional(),
 });
 export type AppOpened = z.infer<typeof AppOpenedSchema>;
 

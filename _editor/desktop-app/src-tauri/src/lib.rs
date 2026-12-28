@@ -222,6 +222,8 @@ pub fn run() {
             browser::browser_h264,
             browser::browser_h264_licence,
             browser::browser_stop_sharing,
+            browser::playing::browser_playing,
+            browser::playing::browser_play,
             browser::browser_clear_site,
             browser::browser_extensions,
             browser::browser_extension_offer,

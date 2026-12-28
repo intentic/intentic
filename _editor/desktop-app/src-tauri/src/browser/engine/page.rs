@@ -12,8 +12,8 @@ use super::super::{
 };
 use super::protocol::{bind, call, document, say, world, PAGE};
 use super::{
-    answer, answer_with, dangers, fetches, moved, notified, protected, protocol, send, sharing,
-    sheets, window, with_page,
+    answer, answer_with, dangers, fetches, moved, notified, playing, protected, protocol, send,
+    sharing, sheets, window, with_page,
 };
 use crate::setup_link::Source;
 use crate::state::AppState;
@@ -195,6 +195,7 @@ pub fn open(app: &AppHandle, window: &str, id: u32, kind: Kind, url: &str) {
 
 fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
     call(app, id, PAGE, "Page.enable", json!({}));
+    playing::begin(app, id, PAGE, false);
     match kind {
         Kind::Web { private } => {
             begin_disguise(app, id, PAGE, private);
@@ -413,6 +414,7 @@ async fn world_in(app: &AppHandle, id: u32, name: &str) -> Result<Value, String>
 /// `frame` of `session` has a new document, or one that came before anybody listened.
 fn has_document(app: &AppHandle, id: u32, session: &str, frame: Value) {
     protected::hears(app, id, session);
+    playing::hears(app, id, session, frame.clone());
     notified::hears(app, id, session, frame.clone());
     hear_looks(app, id, session, frame);
 }
@@ -721,6 +723,7 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
                 let step = wire::Step::Reload;
                 send(app, Order::Step { page, step });
             }
+            super::super::playing::over(app, page, None);
             hear(page, Said::Crashed);
         }
         Word::PageGone { page } => {
@@ -813,8 +816,22 @@ fn copying(text: &str) -> String {
 }
 
 fn happened(app: &AppHandle, id: u32, session: &str, method: &str, given: Value) {
-    let Some(Kind::Web { private }) = with_page(app, id, |page| page.kind) else {
-        return;
+    let private = match with_page(app, id, |page| page.kind) {
+        Some(Kind::Web { private }) => private,
+        // Of a page that is no site's only what plays there is asked.
+        Some(_) => {
+            match method {
+                "Page.frameNavigated" => {
+                    playing::hears(app, id, session, given["frame"]["id"].clone());
+                }
+                "Runtime.bindingCalled" if given["name"] == playing::SAY => {
+                    said(app, id, session, given);
+                }
+                _ => {}
+            }
+            return;
+        }
+        None => return,
     };
     match method {
         "Runtime.bindingCalled" => said(app, id, session, given),
@@ -921,6 +938,7 @@ fn frame_begins(app: &AppHandle, id: u32, own: &str, private: bool, at: &str, ur
     call(app, id, own, "Page.enable", json!({}));
     begin_disguise(app, id, own, private);
     protected::begin(app, id, own);
+    playing::begin(app, id, own, true);
     if let Some(script) = looks::script(app, private) {
         begin_with(app, id, own, &script, true);
         like(app, id, own, looks::scheme(app, at, private));
@@ -958,6 +976,7 @@ fn said(app: &AppHandle, id: u32, session: &str, given: Value) {
         ),
         passwords::SAY => passwords::heard(app, id, text, back),
         notified::SAY => notified::come(app, id),
+        playing::SAY => playing::heard(app, id, session, &given["executionContextId"], text),
         name if protected::heard(app, id, name) => {}
         name => {
             let hears = with_page(app, id, |page| page.hears.get(name).cloned());
