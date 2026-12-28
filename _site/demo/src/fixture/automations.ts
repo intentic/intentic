@@ -10,6 +10,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/automations";
 import { LATENCY_AGENT_ID } from "./fleet";
 import { demoQuiet } from "../mode";
+import { demoState } from "../states";
 
 // Automations acme-shop runs unattended: one of each trigger kind (schedule, once, listener, workspace, event) so the
 // page's claim that they share one machine holds, and enough on a clock (nightly, twice a weekday, every ten minutes,
@@ -540,7 +541,12 @@ const quietly = (automation: AutomationSummary): AutomationSummary =>
     demoQuiet() && automation.runs !== undefined ? { ...automation, runs: automation.runs.filter((run) => run.outcome !== `error`) } : automation;
 
 const state = (now: number): AutomationSummary[] => (automations ??= seed(now).map(quietly));
-const heldState = (_now: number): AutomationApproval[] => (approvals ??= []);
+// One that asks first and one that starts by itself, for a Posts & actions board holding everything (states.ts `approvals`).
+const heldForBoard = (now: number): AutomationApproval[] => [
+    { id: `held-triage`, automationId: `triage-issues`, title: `Triage #482: refund webhook fires twice`, payload: `{"action":"opened","issue":{"number":482,"title":"Refund webhook fires twice"}}`, actsAs: `support`, createdAt: now - 9 * 60_000 },
+    { id: `held-uptime`, automationId: `uptime-probe`, title: `Check why /health answered 502`, createdAt: now - 20_000, autoRunAt: now + 100_000 },
+];
+const heldState = (now: number): AutomationApproval[] => (approvals ??= demoState(`approvals`) === `every` ? heldForBoard(now) : []);
 
 export const automationsList = (now: number): AutomationSummary[] => state(now);
 export const automationApprovals = (now: number): AutomationApproval[] => heldState(now);

@@ -1,4 +1,4 @@
-<!-- Shows an item's scheduled time as a sentence; a press opens the day and time to change it to. -->
+<!-- When an item goes, said as the reader would ("Right after you approve", "Fri, 14:00"); a press opens the day and time to change it to. -->
 <script setup lang="ts">
 import {
     Button,
@@ -14,11 +14,13 @@ import {
 import { computed, ref } from "vue";
 import { t } from "./i18n.js";
 
-const { at } = defineProps<{
+const { at, fixed = false } = defineProps<{
     /** Epoch ms, or absent: an item with no date goes ahead as soon as the executor picks it up. */
     at?: number;
     /** Names the row this belongs to, for the control's accessible label. */
     label: string;
+    /** For a reader who may not change it: the time as words. */
+    fixed?: boolean;
 }>();
 
 // undefined clears the date rather than leaving the old one in place.
@@ -60,19 +62,20 @@ const commit = (ms: number | undefined): void => {
 </script>
 
 <template>
+    <span v-if="fixed" class="text-xs text-muted">{{ at === undefined ? t(`scheduleControl.onApproval`) : words(at) }}</span>
     <button
+        v-else
         ref="trigger"
         type="button"
         :class="ui.textButton({ tone: `quiet` })"
         :aria-label="t(`scheduleControl.goAheadAt`, { label })"
-        v-tooltip.top="
-            at === undefined ? { title: t(`scheduleControl.goesAtOnce`), note: t(`scheduleControl.clickToSchedule`) } : formatTimestamp(at)
-        "
+        :aria-expanded="editing"
+        v-tooltip.top="at === undefined ? t(`scheduleControl.setTime`) : formatTimestamp(at)"
         @click="toggle"
     >
         <Icon name="clock" />
-        {{ at === undefined ? t(`scheduleControl.noDate`) : words(at) }}
-        <Icon name="pencil" class="text-2xs opacity-0 transition-opacity group-hover:opacity-100" />
+        {{ at === undefined ? t(`scheduleControl.onApproval`) : words(at) }}
+        <Icon name="chevron-down" class="text-2xs" />
     </button>
     <ResponsiveOverlay v-model="editing" :anchor="trigger ?? undefined" :header="t(`scheduleControl.goAheadAt`, { label })" side="bottom" padded>
         <div class="flex flex-col gap-3">

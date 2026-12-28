@@ -1,68 +1,48 @@
-<!-- Renders the post text under review via the shared <Markdown> component, so approvals see the same formatting the platform will. -->
+<!-- A post as the platform will show it: its headline where one is published, its words, its pictures. -->
 <script setup lang="ts">
 import type { PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
-import { ui, Markdown } from "@intentic/extension-ui";
-import { computed, ref } from "vue";
+import { Icon, Markdown } from "@intentic/extension-ui";
+import { computed } from "vue";
 import { attachmentPreview } from "./attachmentPreviews";
-import { LONG_POST, postsATitle } from "./postText";
-import { t } from "./i18n.js";
+import FoldedProse from "./FoldedProse.vue";
+import { postsATitle } from "./postText";
 
-const { post, tone = `full` } = defineProps<{
+const { post, brief = false } = defineProps<{
     post: PostApprovalSummary;
-    /** `full` where a decision is owed; `quiet` for the sections that are only being kept an eye on. */
-    tone?: `full` | `quiet`;
+    /** Only enough of its words to know it by, where something else leads the card. */
+    brief?: boolean;
 }>();
 
-// Only when the platform really publishes one: otherwise the field is the agent's note and the row's footer
-// carries it (postText.ts). A headline drawn for a note is the thing that used to outweigh the post itself.
+// Only when the platform really publishes one: otherwise the field is the agent's note (postText.ts), and a headline drawn
+// for a note outweighs the post itself.
 const title = computed(() => (postsATitle(post.platform, post.target) ? post.title : undefined));
-
-const foldable = computed(() => post.content.length > LONG_POST);
-const expanded = ref(false);
 
 // The file name alone: a media chip has room for `chart.png`, not for `.intentic/config/approvals/media/chart.png`.
 const fileName = (path: string): string => path.split(`/`).at(-1) ?? path;
 </script>
 
 <template>
-    <div :class="tone === `full` ? `max-w-read` : `max-w-read-lg`">
-        <!-- Quiet sections show only enough post text to identify the row. -->
-        <template v-if="tone === `quiet`">
-            <p v-if="title" class="truncate text-sm font-medium text-content">{{ title }}</p>
-            <Markdown
-                :source="post.content"
-                class="max-h-10 overflow-hidden"
-                :class="title ? `mt-0.5` : ``"
-                style="--prose-size: 0.75rem; --prose-code: 0.6875rem; --prose-lead: 1.625; --prose-gap: 0.35em; color: var(--color-muted)"
-            />
-        </template>
-
+    <div class="max-w-read">
+        <p v-if="title" class="wrap-break-word text-content" :class="brief ? `text-sm font-medium` : `mb-2 text-base font-semibold leading-snug`">{{ title }}</p>
+        <Markdown
+            v-if="brief"
+            :source="post.content"
+            class="max-h-12 overflow-hidden"
+            style="--prose-size: 0.8125rem; --prose-code: 0.75rem; --prose-lead: 1.625; --prose-gap: 0.35em; color: var(--color-muted)"
+        />
         <template v-else>
-            <p v-if="title" class="wrap-break-word text-base font-semibold leading-snug text-content">{{ title }}</p>
-            <div class="relative" :class="[title ? `mt-2` : ``, foldable && !expanded ? `max-h-80 overflow-hidden` : ``]">
-                <Markdown :source="post.content" style="--prose-measure: 72ch" />
-                <!-- The fade is what says "there is more": a hard cut mid-sentence reads as a rendering bug. -->
-                <div
-                    v-if="foldable && !expanded"
-                    class="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-card to-transparent"
-                ></div>
-            </div>
-            <button v-if="foldable" type="button" :class="ui.textButton({ size: `xs`, tone: `quiet` }, `mt-1`)" @click="expanded = !expanded">
-                {{ expanded ? t(`postBody.showLess`) : t(`postBody.showWholePost`) }}
-                <Icon :name="expanded ? `chevron-up` : `chevron-down`" />
-            </button>
-
-            <!-- Display attachments because captions cannot describe them reliably. -->
+            <FoldedProse :source="post.content" />
+            <!-- Drawn, since a caption cannot say what a picture shows. -->
             <div v-if="post.media && post.media.length > 0" class="mt-3 flex flex-wrap items-center gap-2">
                 <template v-for="path in post.media" :key="path">
                     <img
                         v-if="attachmentPreview(path)"
                         :src="attachmentPreview(path)"
                         :alt="fileName(path)"
-                        class="h-20 w-20 rounded-md border border-line object-cover"
+                        class="h-32 max-w-full rounded-lg object-cover"
                         v-tooltip.top="path"
                     />
-                    <span v-else class="flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-2xs text-muted" v-tooltip.top="path">
+                    <span v-else class="flex items-center gap-1.5 rounded-md bg-overlay px-2 py-1 text-xs text-muted" v-tooltip.top="path">
                         <Icon name="paperclip" />{{ fileName(path) }}
                     </span>
                 </template>

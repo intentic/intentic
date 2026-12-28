@@ -1,39 +1,34 @@
-<!-- Body of an action awaiting approval: `summary` (headline), `details` (Markdown), and the executing turn's own `instructions`, folded. -->
+<!-- What an action is, under the title that names it: its details, then what the agent carrying it out will be told, folded. -->
 <script setup lang="ts">
 import type { ActionApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
-import { ui, Code, Markdown } from "@intentic/extension-ui";
+import { Code, Icon, ui } from "@intentic/extension-ui";
 import { ref } from "vue";
+import FoldedProse from "./FoldedProse.vue";
 import { t } from "./i18n.js";
 
-const { action, tone = `full` } = defineProps<{
+const { action, folded = false } = defineProps<{
     action: ActionApprovalSummary;
-    /** `full` where a decision is owed; `quiet` for the sections that are only being kept an eye on. */
-    tone?: `full` | `quiet`;
+    /** Where the reader has said yes to it once and something else leads the card: all of it behind one press. */
+    folded?: boolean;
 }>();
 
+const shown = ref(!folded);
 const showInstructions = ref(false);
 </script>
 
 <template>
-    <div :class="tone === `full` ? `max-w-read` : `max-w-read-lg`">
-        <!-- Quiet sections show only their summary because no action remains. -->
-        <template v-if="tone === `quiet`">
-            <p class="truncate text-sm font-medium text-content">{{ action.summary }}</p>
-        </template>
-
-        <template v-else>
-            <p class="wrap-break-word text-base font-semibold leading-snug text-content">{{ action.summary }}</p>
-            <Markdown v-if="action.details" :source="action.details" class="mt-2" style="--prose-measure: 72ch" />
-            <button
-                type="button"
-                :class="ui.textButton({ size: `xs`, tone: `quiet` }, `mt-2`)"
-                :aria-expanded="showInstructions"
-                @click="showInstructions = !showInstructions"
-            >
+    <div class="flex max-w-read flex-col items-start gap-2">
+        <button v-if="folded" type="button" :class="ui.textButton({ tone: `quiet` })" :aria-expanded="shown" @click="shown = !shown">
+            {{ shown ? t(`actionBody.hideDetails`) : t(`actionBody.showDetails`) }}
+            <Icon :name="shown ? `chevron-up` : `chevron-down`" class="text-2xs" />
+        </button>
+        <template v-if="shown">
+            <FoldedProse v-if="action.details" :source="action.details" class="w-full" />
+            <button type="button" :class="ui.textButton({ tone: `quiet` })" :aria-expanded="showInstructions" @click="showInstructions = !showInstructions">
                 {{ showInstructions ? t(`actionBody.hideWhatAgentTold`) : t(`actionBody.whatAgentTold`) }}
-                <Icon :name="showInstructions ? `chevron-up` : `chevron-down`" />
+                <Icon :name="showInstructions ? `chevron-up` : `chevron-down`" class="text-2xs" />
             </button>
-            <Code v-if="showInstructions" :code="action.instructions" class="mt-1" />
+            <Code v-if="showInstructions" :code="action.instructions" wrap class="w-full" />
         </template>
     </div>
 </template>

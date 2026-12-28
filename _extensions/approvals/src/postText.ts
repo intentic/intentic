@@ -21,6 +21,11 @@ export const isReply = (target?: string): boolean => target?.startsWith(`http`) 
 
 export const postsATitle = (platform: string, target?: string): boolean => TITLED.has(platform.toLowerCase()) && !isReply(target);
 
+/** The line a post is known by where it is not read whole: its headline where one is published, else its opening words. Never
+ *  the agent's note, which is about the post and heads nothing that goes out. */
+export const postOpening = (post: { readonly platform: string; readonly target?: string; readonly title?: string; readonly content: string }): string =>
+    (postsATitle(post.platform, post.target) ? post.title : undefined) ?? post.content.trimStart().split(`\n`)[0] ?? ``;
+
 // What an edit may change: the post, and the headline where published, since a rewrite re-posts the whole file. An
 // unpublished `title` is the agent's note, never overwritten; no change resolves to `undefined`, not a write.
 export interface PostEdit {
@@ -47,8 +52,8 @@ export const postEdit = (
 export interface Destination {
     /** What the reader sees: a place on the platform, or the host when that is all the URL tells us. */
     readonly label: string;
-    /** Present when the target is a reply, "reply in", "reply on", and absent for a plain place. */
-    readonly verb?: string;
+    /** What a reply answers: a thread, one comment in it, or something on a site that says no more. Absent for a plain place. */
+    readonly answers?: "thread" | "comment" | "page";
     /** Set only for a target that is somewhere to GO, so the row can offer to open it. */
     readonly href?: string;
 }
@@ -63,14 +68,32 @@ export const destinationOf = (target: string): Destination => {
     const reddit = REDDIT_THREAD.exec(target);
     const subreddit = reddit?.[1];
     if (subreddit !== undefined) {
-        return { label: subreddit, verb: reddit?.[2] === undefined ? t(`postText.replyIn`) : t(`postText.replyToCommentIn`), href: target };
+        return { label: subreddit, answers: reddit?.[2] === undefined ? `thread` : `comment`, href: target };
     }
     try {
         // The host alone: a reply's path is an id and a slug, which is the part a reader gains nothing from.
-        return { label: new URL(target).hostname.replace(/^www\./, ``), verb: t(`postText.replyOn`), href: target };
+        return { label: new URL(target).hostname.replace(/^www\./, ``), answers: `page`, href: target };
     } catch {
         // Starts with "http" but still isn't a URL: shown as written rather than swallowed.
         return { label: target };
+    }
+};
+
+// What approving a post does, as its card's title: a post's own words are the thing under review, so they are read under it.
+export const postAct = (platformName: string, target: string | undefined): string => {
+    if (target === undefined) {
+        return t(`act.post`, { platform: platformName });
+    }
+    const { label, answers } = destinationOf(target);
+    switch (answers) {
+        case `thread`:
+            return t(`act.replyIn`, { place: label });
+        case `comment`:
+            return t(`act.replyToComment`, { place: label });
+        case `page`:
+            return t(`act.replyOn`, { place: label });
+        default:
+            return t(`act.postTo`, { place: label, platform: platformName });
     }
 };
 

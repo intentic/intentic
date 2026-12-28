@@ -3,7 +3,7 @@ import { type ApprovalSummary, type ApprovalUpsert, blockedGroups, type HookRequ
 import type { QueueSnapshot } from "./owed";
 import { hookSetSize, moduleSentence } from "../hookSet.js";
 import { passkeyCosignOf } from "../passkeyApprove";
-import { destinationOf } from "../postText";
+import { destinationOf, postOpening } from "../postText";
 import { waitingHooksOf } from "../useHookRequests";
 import { t } from "../i18n.js";
 
@@ -38,7 +38,7 @@ const headline = (item: ApprovalSummary): string => {
     if (item.kind === `action`) {
         return item.summary;
     }
-    const opening = item.title ?? item.content.split(`\n`)[0] ?? item.id;
+    const opening = postOpening(item);
     return opening.length <= HEADLINE_CHARS ? opening : `${opening.slice(0, HEADLINE_CHARS - 1).trimEnd()}…`;
 };
 

@@ -1,4 +1,5 @@
-import type { HookModule, HookPlugin, HookRequest } from "@intentic/sandbox-contract/schemas/approvals";
+import type { HookModule, HookPlugin, HookRequest, SettingsHook } from "@intentic/sandbox-contract/schemas/approvals";
+import { activeLocale } from "@intentic/extension-ui/i18n";
 import { t } from "./i18n.js";
 
 /* A hook set's plugins in plain words: what a plugin's hooks module does, read off the events it hooks and the methods
@@ -49,4 +50,31 @@ export const pluginOrigin = (plugin: HookPlugin): string => {
         case `plugin`:
             return t(`hookSetBody.fromPlugin`);
     }
+};
+
+// Tools named one by one ("Edit|Write"), which read as words; anything else is a pattern and is shown as one.
+const NAMED_TOOLS = /^\w+(?:\|\w+)*$/u;
+
+// When a hook runs, as a reader would say it, off Claude Code's own event name and matcher. An event this does not know keeps
+// its name; the exact pair is on hover either way.
+export const hookMoment = ({ event, matcher }: SettingsHook): string => {
+    if (event === `PreToolUse` || event === `PostToolUse`) {
+        const before = event === `PreToolUse`;
+        if (matcher === undefined || matcher === `` || matcher === `*`) {
+            return before ? t(`hookSetBody.moment.beforeEvery`) : t(`hookSetBody.moment.afterEvery`);
+        }
+        const tools = NAMED_TOOLS.test(matcher) ? new Intl.ListFormat(activeLocale.value, { type: `disjunction` }).format(matcher.split(`|`)) : matcher;
+        return before ? t(`hookSetBody.moment.before`, { tools }) : t(`hookSetBody.moment.after`, { tools });
+    }
+    const words: Readonly<Record<string, () => string>> = {
+        UserPromptSubmit: () => t(`hookSetBody.moment.prompt`),
+        SessionStart: () => t(`hookSetBody.moment.sessionStart`),
+        SessionEnd: () => t(`hookSetBody.moment.sessionEnd`),
+        Stop: () => t(`hookSetBody.moment.stop`),
+        SubagentStop: () => t(`hookSetBody.moment.subagentStop`),
+        PreCompact: () => t(`hookSetBody.moment.compact`),
+        Notification: () => t(`hookSetBody.moment.notification`),
+    };
+    const said = Object.hasOwn(words, event) ? words[event]!() : event;
+    return matcher === undefined || matcher === `` || matcher === `*` ? said : `${said} (${matcher})`;
 };

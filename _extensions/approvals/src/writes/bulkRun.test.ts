@@ -69,7 +69,7 @@ const openQueue = () => {
 };
 
 const reread = jest.fn(() => Promise.resolve());
-const holding: readonly ApprovalSummary[] = [post(`a`), post(`b`, { title: `Ship it on Friday` }), post(`c`)];
+const holding: readonly ApprovalSummary[] = [post(`a`), post(`b`, { content: `Ship it on Friday` }), post(`c`)];
 
 beforeEach(() => {
     resetSandboxScope();

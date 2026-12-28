@@ -1,11 +1,20 @@
 {
+    "act": {
+        "post": "Auf {platform} posten",
+        "postTo": "In {place} auf {platform} posten",
+        "replyIn": "In {place} antworten",
+        "replyOn": "Auf {place} antworten",
+        "replyToComment": "Auf einen Kommentar in {place} antworten"
+    },
     "actionBody": {
-        "hideWhatAgentTold": "Ausblenden, was dem Agenten gesagt wird",
-        "whatAgentTold": "Was dem Agenten gesagt wird"
+        "hideWhatAgentTold": "Anweisungen ausblenden",
+        "whatAgentTold": "Anweisungen für den Agenten",
+        "showDetails": "Details zeigen",
+        "hideDetails": "Details ausblenden"
     },
     "approvalMeta": {
         "as": "als",
-        "runsAs": "Läuft als"
+        "runsAs": "läuft als"
     },
     "approvalRail": {
         "approvalSlice": "Genehmigungsscheibe",
@@ -13,7 +22,8 @@
         "show": "Zeigen",
         "slices": "Scheiben",
         "total": "Gesamt",
-        "waiting": "Wartend"
+        "waiting": "Wartend",
+        "waitingCount": "{count} wartet | {count} warten"
     },
     "approvalsView": {
         "approvals": "Beiträge & Aktionen",
@@ -23,40 +33,28 @@
         "approveEverythingWaiting": "Alles Wartende genehmigen?",
         "automation": "Automation {automationId}",
         "automations": "Automationen",
-        "automationsHeld": "Für Sie zurückgehaltene Automationen",
-        "backToReview": "Zurück zur Durchsicht",
         "cancel": "Abbrechen",
         "couldntApproveHooks": "Diese Hooks ließen sich nicht genehmigen.",
         "couldntDismissHooks": "Diese Hooks ließen sich nicht ausgeschaltet lassen.",
         "couldntReadApprovals": "Ihre Genehmigungen ließen sich nicht lesen.",
         "couldntReadHeldAutomations": "Die zurückgehaltenen Automationen ließen sich nicht lesen.",
         "couldntReadHooks": "Die Hooks, die auf Genehmigung warten, ließen sich nicht lesen.",
-        "deletesFile": "Löscht die Datei",
         "done": "Fertig",
         "eachGoesAheadOn": "Jede geht an ihrem eigenen Datum los, oder nach einem kurzen Countdown, wenn sie keines hat.",
         "edit": "{item} bearbeiten",
         "failed": "Fehlgeschlagen",
         "failedNoReason": "Der Lauf hat keinen Grund genannt.",
         "fileDeletedAgentWould": "Die Datei ist gelöscht. Ihr Agent müsste sie erneut vorschlagen.",
-        "fired": "ausgelöst",
-        "goingAhead": "Geht los",
         "hookLedgerUnreadable": "Die Aufzeichnung, welche Hooks Sie genehmigt haben, ließ sich nicht lesen. Bis Sie wieder welche genehmigen, läuft kein Workspace-Hook.",
         "hookSetTitle": "Claude-Code-Hook | {count} Claude-Code-Hooks",
         "hooks": "Hooks",
         "hooksFound": "Von einem Turn gefunden",
-        "hooksWaiting": "Hooks, die auf Ihr Ja warten",
-        "inProgress": "läuft",
         "keepOff": "Aus lassen",
-        "keptOff": "bleibt aus",
         "letThemRun": "Laufen lassen",
-        "needsReview": "Braucht Ihre Durchsicht",
-        "nothingUndone": "Nichts wird zurückgenommen",
-        "nothingWaitingPostsAgent": "Nichts wartet. Beiträge, die Ihr Agent veröffentlichen will, alles andere, was er nicht ungefragt tun soll, und Automationen, die erst fragen sollen, landen alle hier zur Genehmigung.",
         "seeWhatAgentsWaitOn": "Sehen, worauf Ihre Agenten warten",
         "open": "Öffnen",
         "postStaysUpOn": "Der Beitrag bleibt auf {rejecting} stehen: nur dieser Eintrag darüber wird gelöscht.",
-        "proposed": "vorgeschlagen {createdAt}",
-        "putBackInReview": "{item} zurück in die Durchsicht legen",
+        "proposed": "Vorgeschlagen {createdAt}",
         "readingApprovalsQueue": "Die Genehmigungs-Warteschlange wird gelesen…",
         "reject": "{item} ablehnen",
         "reject2": "Ablehnen",
@@ -65,17 +63,11 @@
         "removeList": "{item} aus der Liste entfernen",
         "removeRecord": "Diesen Eintrag entfernen?",
         "retry": "Wiederholen",
-        "scheduled": "Geplant",
         "startNow": "Jetzt starten",
-        "stop": "Stoppen",
-        "stopPutBackIn": "{item} stoppen und zurück in die Durchsicht legen",
         "whatDoneStaysDone": "Was getan wurde, bleibt getan: nur dieser Eintrag darüber wird gelöscht.",
-        "wontGoAhead": "Geht nicht los",
-        "action": "Aktion",
         "actions": "Aktionen",
         "allApprovals": "Alle Beiträge & Aktionen",
         "starting": "startet…",
-        "startsInUnlessCancel": "startet in {seconds} s, sofern Sie nicht abbrechen",
         "couldntStartAutomation": "Die Automation ließ sich nicht starten.",
         "couldntDropHeldAutomation": "Die zurückgehaltene Automation ließ sich nicht verwerfen.",
         "couldntApproveEverything": "Es ließ sich nicht alles genehmigen.",
@@ -105,8 +97,35 @@
         "continueItem": "{item} fortsetzen",
         "openBrowsers": "Browser öffnen",
         "blockedNoReason": "Der Lauf hat nicht gesagt, was er braucht.",
-        "heldBehindBlocked": "wartet, bis Sie fortsetzen",
-        "heldBehindRunning": "als Nächstes dran"
+        "heldBehindBlocked": "Wartet, bis Sie fortsetzen",
+        "heldBehindRunning": "Als Nächstes dran",
+        "waitingOnYou": "Wartet auf Sie",
+        "onItsWay": "Unterwegs",
+        "hooksKeptOff": "Ausgelassene Hooks",
+        "agentsNote": "Notiz des Agenten:",
+        "blockedTogether": "{count} Sache hängt am selben Schritt | {count} Sachen hängen am selben Schritt",
+        "continueAll": "Alle {count} fortsetzen",
+        "discard": "Verwerfen",
+        "discardItem": "{item} verwerfen",
+        "discardThis": "Das verwerfen?",
+        "failedWhen": "Fehlgeschlagen {when}",
+        "stoppedWhen": "Angehalten {when}",
+        "firedWhen": "ausgelöst {when}",
+        "holdBack": "Zurückhalten",
+        "holdBackItem": "{item} zurückhalten",
+        "holdBackNote": "Wartet auf Ihr neues Ja",
+        "nothingWaiting": "Nichts wartet auf Sie",
+        "nothingWaitingLine": "Beiträge zum Veröffentlichen und alles andere, was Ihr Agent nicht ungefragt tun soll, landen hier für Ihr Ja.",
+        "removeFromList": "Aus der Liste entfernen",
+        "retryItem": "{item} wiederholen",
+        "running": "Läuft",
+        "seeRun": "Lauf ansehen",
+        "seeThread": "Thread ansehen",
+        "startsIn": "startet in {when}",
+        "showOlder": "{count} ältere zeigen",
+        "tooLong": "{length}, zu lang zum Posten",
+        "whatYouApproved": "Was Sie genehmigt haben",
+        "waitingForAnswer": "Wartet auf eine Antwort"
     },
     "asks": {
         "post": "Beitrag",
@@ -157,7 +176,20 @@
         "reachesFor": "Nutzt",
         "runsCode": "Dieses Plugin führt Code in Claude Code aus, mit allem, was die Sitzung des Agenten erreicht.",
         "runsCodeDoing": "Dieses Plugin führt Code in Claude Code aus: Es {powers}.",
-        "runsCodeUnreadable": "Dieses Plugin führt Code in Claude Code aus, und was dieser Code tut, ließ sich nicht lesen ({reason}). Eine Freigabe lässt ihn trotzdem laufen."
+        "runsCodeUnreadable": "Dieses Plugin führt Code in Claude Code aus, und was dieser Code tut, ließ sich nicht lesen ({reason}). Eine Freigabe lässt ihn trotzdem laufen.",
+        "moment": {
+            "before": "Vor {tools}",
+            "after": "Nach {tools}",
+            "beforeEvery": "Vor jedem Werkzeug",
+            "afterEvery": "Nach jedem Werkzeug",
+            "prompt": "Wenn Sie eine Nachricht senden",
+            "sessionStart": "Wenn eine Sitzung beginnt",
+            "sessionEnd": "Wenn eine Sitzung endet",
+            "stop": "Wenn der Agent fertig ist",
+            "subagentStop": "Wenn ein Subagent fertig ist",
+            "compact": "Bevor das Gespräch zusammengefasst wird",
+            "notification": "Wenn eine Benachrichtigung gesendet wird"
+        }
     },
     "owed": {
         "failed": "{count} fehlgeschlagen | {count} fehlgeschlagen",
@@ -169,25 +201,21 @@
     },
     "postBody": {
         "showLess": "Weniger anzeigen",
-        "showWholePost": "Den ganzen Beitrag zeigen"
+        "showAll": "Alles zeigen"
     },
     "postEditor": {
         "postText": "Beitragstext",
         "postTitle": "Beitragstitel"
     },
     "postText": {
-        "anyMomentNow": "jeden Moment",
-        "replyIn": "Antwort in",
-        "replyOn": "Antwort auf",
-        "replyToCommentIn": "Antwort auf einen Kommentar in"
+        "anyMomentNow": "jeden Moment"
     },
     "scheduleControl": {
-        "clickToSchedule": "Klicken zum Planen",
         "dueNow": "Jetzt fällig",
         "goAheadAt": "{label} losschicken am",
-        "goesAtOnce": "Geht sofort los",
         "noDate": "Kein Datum",
         "passed": "Dieser Zeitpunkt ist schon vorbei",
-        "setTime": "Zeitpunkt setzen"
+        "setTime": "Zeitpunkt setzen",
+        "onApproval": "Direkt nach Ihrer Genehmigung"
     }
 }

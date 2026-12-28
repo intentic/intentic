@@ -2,7 +2,7 @@ import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { messages } from "./i18n";
 import { manifest } from "./manifest";
-import { destinationOf, isReply, limitOf, postEdit, postsATitle } from "./postText";
+import { type Destination, destinationOf, isReply, limitOf, postAct, postEdit, postOpening, postsATitle } from "./postText";
 
 await registerExtensionMessages(extensionIdOf(manifest), messages);
 
@@ -46,20 +46,39 @@ it.each([
 });
 
 const REDDIT = `https://www.reddit.com/r/mcp/comments/1abc23`;
-it.each([
+it.each<[string, string, Destination["answers"]]>([
     [`r/webdev`, `r/webdev`, undefined],
     [`@ada@hachyderm.io`, `@ada@hachyderm.io`, undefined],
-    [`${REDDIT}/some_slug`, `r/mcp`, `reply in`],
-    [`${REDDIT}/some_slug/?context=3`, `r/mcp`, `reply in`],
-    [`https://old.reddit.com/r/webdev/comments/abc/title/`, `r/webdev`, `reply in`],
+    [`${REDDIT}/some_slug`, `r/mcp`, `thread`],
+    [`${REDDIT}/some_slug/?context=3`, `r/mcp`, `thread`],
+    [`https://old.reddit.com/r/webdev/comments/abc/title/`, `r/webdev`, `thread`],
     // One more URL segment means replying to a comment, not the thread, in both of reddit's permalink shapes.
-    [`${REDDIT}/some_slug/kx9y8z7/`, `r/mcp`, `reply to a comment in`],
-    [`${REDDIT}/comment/kx9y8z7/`, `r/mcp`, `reply to a comment in`],
-    [`https://www.youtube.com/watch?v=abc`, `youtube.com`, `reply on`],
+    [`${REDDIT}/some_slug/kx9y8z7/`, `r/mcp`, `comment`],
+    [`${REDDIT}/comment/kx9y8z7/`, `r/mcp`, `comment`],
+    [`https://www.youtube.com/watch?v=abc`, `youtube.com`, `page`],
     // Starts with "http" and still isn't a URL: shown as written rather than swallowed.
     [`https://`, `https://`, undefined],
-])("the destination of %s", (target, label, verb) => {
-    expect(destinationOf(target)).toEqual(verb === undefined ? { label } : { label, verb, href: target });
+])("the destination of %s", (target, label, answers) => {
+    expect(destinationOf(target)).toEqual(answers === undefined ? { label } : { label, answers, href: target });
+});
+
+// The card's title says what a yes does; the post's own words are read under it.
+it.each([
+    [undefined, `Post on Reddit`],
+    [`r/webdev`, `Post to r/webdev on Reddit`],
+    [`${REDDIT}/some_slug`, `Reply in r/mcp`],
+    [`${REDDIT}/some_slug/kx9y8z7/`, `Reply to a comment in r/mcp`],
+    [`https://news.ycombinator.com/item?id=1`, `Reply on news.ycombinator.com`],
+])("a post to %s is titled %s", (target, title) => {
+    expect(postAct(`Reddit`, target)).toBe(title);
+});
+
+// The agent's note is about the post: naming the post by it told a reader approving four things that they were approving a remark.
+it("names a post by its published headline or its opening words, never by the agent's note", () => {
+    const words = `We compare the amount.\nTwo hits and the second is refunded.`;
+    expect(postOpening({ platform: `reddit`, target: `r/webdev`, title: `Ship it on Friday`, content: words })).toBe(`Ship it on Friday`);
+    expect(postOpening({ platform: `reddit`, target: `${REDDIT}/slug/`, title: `He asked how`, content: words })).toBe(`We compare the amount.`);
+    expect(postOpening({ platform: `x`, title: `Launch note`, content: words })).toBe(`We compare the amount.`);
 });
 
 describe("postEdit", () => {

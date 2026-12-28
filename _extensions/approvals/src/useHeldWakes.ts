@@ -2,7 +2,9 @@ import { type AutomationApproval, awaitsOwner } from "@intentic/sandbox-contract
 import type { HostQuery } from "@intentic/extension-api";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
+import { timeAgo } from "@intentic/extension-ui/format";
 import { host } from "./host";
+import { t } from "./i18n.js";
 
 interface HeldWakes {
     readonly approvals: AutomationApproval[];
@@ -24,6 +26,20 @@ export const heldWakesQuery = (): HostQuery<HeldWakes> => {
 
 // Only the holds that want a person (the contract's `awaitsOwner`, shared with the editor's inbox).
 export const waitingOf = (held: readonly AutomationApproval[]): readonly AutomationApproval[] => held.filter(awaitsOwner);
+
+/** What a held wake is called: its conversation's title, else its automation. */
+export const wakeName = (wake: AutomationApproval): string => wake.title ?? wake.automationId;
+
+/** The line under its name: which automation, when it fired, and who it would run as. */
+export const wakeFacts = (wake: AutomationApproval): string =>
+    [
+        t(`approvalsView.automation`, { automationId: wake.automationId }),
+        t(`approvalsView.firedWhen`, { when: timeAgo(wake.createdAt) }),
+        wake.actsAs === undefined ? undefined : `${t(`approvalMeta.as`)} ${wake.actsAs}`,
+        wake.runAs === undefined ? undefined : `${t(`approvalMeta.runsAs`)} ${wake.runAs}`,
+    ]
+        .filter((part) => part !== undefined)
+        .join(` · `);
 
 export function useHeldWakes() {
     const api = host();

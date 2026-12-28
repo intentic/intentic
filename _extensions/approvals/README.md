@@ -4,9 +4,13 @@ The Posts & actions board: everything the agent prepared but may not do unasked,
 
 Runs in the browser. The agent writes one JSON file per item into `.intentic/config/approvals/`, and the daemon's [executor](../../_sandbox/sandbox/src/approvals/approvals-executor.ts) carries out each approved one when due.
 
+## The board
+
+Three sections answer a reader's three questions. **Waiting on you** is a card per decision: its title says what a yes does, then what to read, then the answer at the foot. **On its way** and **Done** are a line each that opens to the whole item, its report and its run.
+
 ## Rules
 
-- An item goes proposed, approved, running, then done, failed or blocked. Approving starts a 10-second hold with Stop and Start now. Rejecting deletes the file.
+- An item goes proposed, approved, running, then done, failed or blocked. Approving starts a 10-second hold with Hold back and Start now. Rejecting deletes the file.
 - Blocked means only a person can clear it (login, passcode, captcha). Nothing went out. Items sharing that login wait behind it, so one wall is one ask.
 - A yes covers the item as shown. The daemon refuses one that changed afterwards, since agents can write the queue.
 - Below the maintainer role the queue is read-only and asks nothing of the reader.
@@ -19,6 +23,8 @@ Runs in the browser. The agent writes one JSON file per item into `.intentic/con
 - [src/extension.ts](src/extension.ts): registers the view, the poll and the asks.
 - [src/owed/asks.ts](src/owed/asks.ts): one ask per owed decision.
 - [src/ApprovalsView.vue](src/ApprovalsView.vue): the board.
+- [src/board/queue.ts](src/board/queue.ts): which section an item is in, and its order there.
+- [src/cards/AskCard.vue](src/cards/AskCard.vue): the card every decision is drawn on.
 - [src/useApprovals.ts](src/useApprovals.ts): the queue query and reject.
 - [src/passkeyApprove.ts](src/passkeyApprove.ts): Approve with passkey.
 - [src/writes/bulkRun.ts](src/writes/bulkRun.ts): Approve all, Hold back all and Continue.

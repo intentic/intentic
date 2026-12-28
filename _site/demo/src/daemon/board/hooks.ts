@@ -2,6 +2,7 @@ import type { HookRequest, HookRequests } from "@intentic/sandbox-contract/schem
 import { refuse } from "@intentic/contract-serve";
 import { REVIEW_AGENT_ID } from "../../fixture/fleet";
 import { demoQuiet } from "../../mode";
+import { demoState } from "../../states";
 import { STARTED_AT } from "./roster";
 
 // Hook sets a turn found in the workspace's Claude Code settings that nobody has approved in that exact form, as the
@@ -20,7 +21,9 @@ const PRETTIER_HOOK: HookRequest = {
     scripts: [{ path: `$CLAUDE_PROJECT_DIR/.claude/hooks/format.sh`, sha256: `4b1e0c9d7a2f3e5b6c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b` }],
 };
 
-let requests: HookRequest[] = demoQuiet() ? [] : [PRETTIER_HOOK];
+// states.ts `approvals`: a board of history, or an empty one, waits on nobody.
+const settledBoard = [`history`, `empty`].includes(demoState(`approvals`) ?? ``);
+let requests: HookRequest[] = demoQuiet() || settledBoard ? [] : [PRETTIER_HOOK];
 
 export const hookRequests = (): HookRequests => ({
     // Waiting ones first, then the dismissed, as the daemon orders them.

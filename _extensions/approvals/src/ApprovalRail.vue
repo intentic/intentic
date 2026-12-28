@@ -11,7 +11,7 @@ export interface ApprovalScope {
     /** A glyph for the rows that are not a platform: everything, actions, held automations. */
     readonly icon?: IconName;
     readonly total: number;
-    /** Proposed: waiting for a yes. */
+    /** Waiting for the reader: to say yes, or to clear what stopped it. */
     readonly waiting: number;
     readonly failed: number;
 }
@@ -40,7 +40,10 @@ const picked = useRailMemory(`approvals.scope`, selected, () => scopes.map((scop
 // None while the queue is read, so the rail's `#empty` draws the slices' placeholders instead.
 const groups = computed<NavGroup<ApprovalScope>[]>(() => (reading ? [] : [{ key: `scopes`, items: [...scopes] }]));
 
-const tone = (scope: ApprovalScope): string => (scope.failed > 0 ? `text-danger` : scope.waiting > 0 ? `text-warning` : ``);
+// The row's number is what the reader owes there, and there is none when they owe nothing. Until 2026-12-28 it was the slice's
+// whole size in the ink of what waits, so ten finished items with one to approve read as eleven to approve.
+const owed = (scope: ApprovalScope): number => scope.waiting + scope.failed;
+const tone = (scope: ApprovalScope): string => (scope.failed > 0 ? `text-danger` : `text-warning`);
 
 // A `v-tooltip` card, typed here since the extension does not depend on the kit that declares `Tip`.
 interface CountTip {
@@ -59,12 +62,13 @@ const note = (scope: ApprovalScope): CountTip => ({
 
 const { mobile } = useDevice();
 
-// Same model as the rail, row number as a quiet description; brand marks come via the Picker's `#icon` slot.
+const owedWords = (scope: ApprovalScope): string | undefined => (owed(scope) === 0 ? undefined : t(`approvalRail.waitingCount`, { count: owed(scope) }, owed(scope)));
+// Same model as the rail, what waits as a quiet description; brand marks come via the Picker's `#icon` slot.
 const options = computed<PickerOptions<string>>(() => [
-    { options: [{ value: ``, label: all.label, description: String(all.total), icon: all.icon }] },
+    { options: [{ value: ``, label: all.label, description: owedWords(all), icon: all.icon }] },
     {
         label: t(`approvalRail.slices`),
-        options: scopes.map((scope) => ({ value: scope.key, label: scope.label, description: String(scope.total), icon: scope.icon })),
+        options: scopes.map((scope) => ({ value: scope.key, label: scope.label, description: owedWords(scope), icon: scope.icon })),
     },
 ]);
 const scopeOf = (value: string | undefined): ApprovalScope | undefined => scopes.find((scope) => scope.key === value);
@@ -100,7 +104,7 @@ const scopeOf = (value: string | undefined): ApprovalScope | undefined => scopes
             >
                 <template #meta>
                     <span v-if="reading" class="skeleton block h-2.5 w-3" aria-hidden="true" />
-                    <span v-else v-tooltip.bottom="note(all)" :class="tone(all)">{{ all.total }}</span>
+                    <span v-else-if="owed(all) > 0" v-tooltip.bottom="note(all)" :class="tone(all)">{{ owed(all) }}</span>
                 </template>
             </Row>
         </template>
@@ -123,8 +127,8 @@ const scopeOf = (value: string | undefined): ApprovalScope | undefined => scopes
                 @click="picked = scope.key"
             >
                 <template v-if="scope.icon === undefined" #lead="{ mark }"><BrandMark :size="mark" :name="scope.label" :logo="scope.logo" /></template>
-                <template #meta>
-                    <span v-tooltip.bottom="note(scope)" :class="tone(scope)">{{ scope.total }}</span>
+                <template v-if="owed(scope) > 0" #meta>
+                    <span v-tooltip.bottom="note(scope)" :class="tone(scope)">{{ owed(scope) }}</span>
                 </template>
             </Row>
         </template>

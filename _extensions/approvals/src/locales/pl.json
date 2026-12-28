@@ -1,11 +1,20 @@
 {
+    "act": {
+        "post": "Wpis na {platform}",
+        "postTo": "Wpis w {place} na {platform}",
+        "replyIn": "Odpowiedź w {place}",
+        "replyOn": "Odpowiedź na {place}",
+        "replyToComment": "Odpowiedź na komentarz w {place}"
+    },
     "actionBody": {
-        "hideWhatAgentTold": "Ukryj to, co zostanie powiedziane agentowi",
-        "whatAgentTold": "Co zostanie powiedziane agentowi"
+        "hideWhatAgentTold": "Ukryj instrukcje",
+        "whatAgentTold": "Instrukcje dla agenta",
+        "showDetails": "Pokaż szczegóły",
+        "hideDetails": "Ukryj szczegóły"
     },
     "approvalMeta": {
         "as": "jako",
-        "runsAs": "Działa jako"
+        "runsAs": "działa jako"
     },
     "approvalRail": {
         "approvalSlice": "Wycinek zatwierdzeń",
@@ -13,7 +22,8 @@
         "show": "Pokaż",
         "slices": "Wycinki",
         "total": "Razem",
-        "waiting": "Czeka"
+        "waiting": "Czeka",
+        "waitingCount": "{count} czeka | {count} czekają | {count} czeka"
     },
     "approvalsView": {
         "approvals": "Posty i działania",
@@ -21,42 +31,30 @@
         "approve2": "Zatwierdź {count}",
         "approveAll": "Zatwierdź wszystkie ({count})",
         "approveEverythingWaiting": "Zatwierdzić wszystko, co czeka?",
-        "automation": "automatyzacja {automationId}",
+        "automation": "Automatyzacja {automationId}",
         "automations": "Automatyzacje",
-        "automationsHeld": "Automatyzacje wstrzymane dla Ciebie",
-        "backToReview": "Wróć do przeglądu",
         "cancel": "Anuluj",
         "couldntApproveHooks": "Nie udało się zatwierdzić tych hooków.",
         "couldntDismissHooks": "Nie udało się pozostawić tych hooków wyłączonych.",
         "couldntReadApprovals": "Nie udało się odczytać Twoich zatwierdzeń.",
         "couldntReadHeldAutomations": "Nie udało się odczytać wstrzymanych automatyzacji.",
         "couldntReadHooks": "Nie udało się odczytać hooków czekających na zatwierdzenie.",
-        "deletesFile": "Usuwa plik",
         "done": "Gotowe",
         "eachGoesAheadOn": "Każda rusza w swoim własnym terminie albo po krótkim odliczaniu, jeśli terminu nie ma.",
         "edit": "Edytuj {item}",
         "failed": "Nieudane",
         "failedNoReason": "Uruchomienie nie podało powodu.",
         "fileDeletedAgentWould": "Plik jest usunięty. Twój agent musiałby zaproponować go od nowa.",
-        "fired": "odpalone",
-        "goingAhead": "Rusza",
         "hookLedgerUnreadable": "Nie udało się odczytać zapisu hooków, które zatwierdziłeś, więc żaden hook z przestrzeni roboczej nie działa, dopóki znów jakiegoś nie zatwierdzisz.",
         "hookSetTitle": "Hook Claude Code | {count} hooki Claude Code | {count} hooków Claude Code",
         "hooks": "Hooki",
         "hooksFound": "Znalezione przez turę",
-        "hooksWaiting": "Hooki czekające na Twoje tak",
-        "inProgress": "w toku",
         "keepOff": "Pozostaw wyłączone",
-        "keptOff": "pozostawione wyłączone",
         "letThemRun": "Pozwól im działać",
-        "needsReview": "Wymaga Twojego przeglądu",
-        "nothingUndone": "Nic nie jest cofane",
-        "nothingWaitingPostsAgent": "Nic nie czeka. Wpisy, które Twój agent chce opublikować, wszystko inne, czego nie powinien robić bez pytania, i automatyzacje ustawione na „najpierw zapytaj” — wszystko ląduje tutaj do zatwierdzenia.",
         "seeWhatAgentsWaitOn": "Zobacz, na co czekają twoi agenci",
         "open": "Otwórz",
         "postStaysUpOn": "Wpis zostaje na {rejecting}: usuwany jest tylko ten jego ślad.",
-        "proposed": "zaproponowano {createdAt}",
-        "putBackInReview": "Odłóż {item} z powrotem do przeglądu",
+        "proposed": "Zaproponowano {createdAt}",
         "readingApprovalsQueue": "Odczytywanie kolejki zatwierdzeń…",
         "reject": "Odrzuć {item}",
         "reject2": "Odrzuć",
@@ -65,17 +63,11 @@
         "removeList": "Usuń {item} z listy",
         "removeRecord": "Usunąć ten ślad?",
         "retry": "Ponów",
-        "scheduled": "Zaplanowane",
         "startNow": "Zacznij teraz",
-        "stop": "Zatrzymaj",
-        "stopPutBackIn": "Zatrzymaj {item} i odłóż z powrotem do przeglądu",
         "whatDoneStaysDone": "Co zrobione, zostaje zrobione: usuwany jest tylko ten ślad.",
-        "wontGoAhead": "Nie ruszy",
-        "action": "Działanie",
         "actions": "Działania",
         "allApprovals": "Wszystkie posty i działania",
         "starting": "uruchamianie…",
-        "startsInUnlessCancel": "rusza za {seconds} s, chyba że anulujesz",
         "couldntStartAutomation": "Nie udało się uruchomić automatyzacji.",
         "couldntDropHeldAutomation": "Nie udało się odrzucić wstrzymanej automatyzacji.",
         "couldntApproveEverything": "Nie udało się zatwierdzić wszystkiego.",
@@ -105,8 +97,35 @@
         "continueItem": "Kontynuuj: {item}",
         "openBrowsers": "Otwórz przeglądarki",
         "blockedNoReason": "Uruchomienie nie podało, czego potrzebuje.",
-        "heldBehindBlocked": "czeka, aż klikniesz Kontynuuj",
-        "heldBehindRunning": "następne w kolejce"
+        "heldBehindBlocked": "Czeka, aż klikniesz Kontynuuj",
+        "heldBehindRunning": "Następne w kolejce",
+        "waitingOnYou": "Czeka na Ciebie",
+        "onItsWay": "W drodze",
+        "hooksKeptOff": "Hooki pozostawione wyłączone",
+        "agentsNote": "Notatka agenta:",
+        "blockedTogether": "{count} rzecz zatrzymana na tym samym kroku | {count} rzeczy zatrzymane na tym samym kroku | {count} rzeczy zatrzymanych na tym samym kroku",
+        "continueAll": "Kontynuuj wszystkie ({count})",
+        "discard": "Porzuć",
+        "discardItem": "Porzuć {item}",
+        "discardThis": "Porzucić to?",
+        "failedWhen": "Nie udało się {when}",
+        "stoppedWhen": "Zatrzymano {when}",
+        "firedWhen": "odpalona {when}",
+        "holdBack": "Wstrzymaj",
+        "holdBackItem": "Wstrzymaj {item}",
+        "holdBackNote": "Czeka na kolejną zgodę",
+        "nothingWaiting": "Nic na Ciebie nie czeka",
+        "nothingWaitingLine": "Wpisy do opublikowania i wszystko, czego Twój agent nie powinien robić bez pytania, trafia tutaj po Twoją zgodę.",
+        "removeFromList": "Usuń z listy",
+        "retryItem": "Ponów {item}",
+        "running": "W toku",
+        "seeRun": "Zobacz przebieg",
+        "seeThread": "Zobacz wątek",
+        "startsIn": "rusza za {when}",
+        "showOlder": "Pokaż starsze ({count})",
+        "tooLong": "{length}, za długie, by opublikować",
+        "whatYouApproved": "Co zostało zatwierdzone",
+        "waitingForAnswer": "Czeka na odpowiedź"
     },
     "asks": {
         "post": "Post",
@@ -157,7 +176,20 @@
         "reachesFor": "Sięga po",
         "runsCode": "Ta wtyczka uruchamia kod wewnątrz Claude Code, ze wszystkim, do czego sięga sesja agenta.",
         "runsCodeDoing": "Ta wtyczka uruchamia kod wewnątrz Claude Code: {powers}.",
-        "runsCodeUnreadable": "Ta wtyczka uruchamia kod wewnątrz Claude Code i nie udało się odczytać, co ten kod robi ({reason}). Zatwierdzenie i tak pozwoli mu działać."
+        "runsCodeUnreadable": "Ta wtyczka uruchamia kod wewnątrz Claude Code i nie udało się odczytać, co ten kod robi ({reason}). Zatwierdzenie i tak pozwoli mu działać.",
+        "moment": {
+            "before": "Przed {tools}",
+            "after": "Po {tools}",
+            "beforeEvery": "Przed każdym narzędziem",
+            "afterEvery": "Po każdym narzędziu",
+            "prompt": "Gdy wysyłasz wiadomość",
+            "sessionStart": "Gdy zaczyna się sesja",
+            "sessionEnd": "Gdy kończy się sesja",
+            "stop": "Gdy agent skończy",
+            "subagentStop": "Gdy subagent skończy",
+            "compact": "Przed streszczeniem rozmowy",
+            "notification": "Gdy wysyłane jest powiadomienie"
+        }
     },
     "owed": {
         "failed": "{count} nieudane | {count} nieudane | {count} nieudanych",
@@ -169,25 +201,21 @@
     },
     "postBody": {
         "showLess": "Pokaż mniej",
-        "showWholePost": "Pokaż cały wpis"
+        "showAll": "Pokaż wszystko"
     },
     "postEditor": {
         "postText": "Treść wpisu",
         "postTitle": "Tytuł wpisu"
     },
     "postText": {
-        "anyMomentNow": "lada chwila",
-        "replyIn": "odpowiedź w",
-        "replyOn": "odpowiedź na",
-        "replyToCommentIn": "odpowiedź na komentarz w"
+        "anyMomentNow": "lada chwila"
     },
     "scheduleControl": {
-        "clickToSchedule": "Kliknij, by zaplanować",
         "dueNow": "Już teraz",
         "goAheadAt": "Ruszaj z {label} o",
-        "goesAtOnce": "Rusza od razu",
         "noDate": "Bez daty",
         "passed": "Ten termin już minął",
-        "setTime": "Ustaw termin"
+        "setTime": "Ustaw termin",
+        "onApproval": "Zaraz po zatwierdzeniu"
     }
 }

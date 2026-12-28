@@ -1,11 +1,20 @@
 {
+    "act": {
+        "post": "Post on {platform}",
+        "postTo": "Post to {place} on {platform}",
+        "replyIn": "Reply in {place}",
+        "replyOn": "Reply on {place}",
+        "replyToComment": "Reply to a comment in {place}"
+    },
     "actionBody": {
-        "hideWhatAgentTold": "Hide what the agent will be told",
-        "whatAgentTold": "What the agent will be told"
+        "hideWhatAgentTold": "Hide the instructions",
+        "whatAgentTold": "The agent's instructions",
+        "showDetails": "Show the details",
+        "hideDetails": "Hide the details"
     },
     "approvalMeta": {
         "as": "as",
-        "runsAs": "Runs as"
+        "runsAs": "runs as"
     },
     "approvalRail": {
         "approvalSlice": "Approval slice",
@@ -13,7 +22,8 @@
         "show": "Show",
         "slices": "Slices",
         "total": "Total",
-        "waiting": "Waiting"
+        "waiting": "Waiting",
+        "waitingCount": "{count} waiting | {count} waiting"
     },
     "approvalsView": {
         "approvals": "Posts & actions",
@@ -21,42 +31,30 @@
         "approve2": "Approve {count}",
         "approveAll": "Approve all {count}",
         "approveEverythingWaiting": "Approve everything waiting?",
-        "automation": "automation {automationId}",
+        "automation": "Automation {automationId}",
         "automations": "Automations",
-        "automationsHeld": "Automations held for you",
-        "backToReview": "Back to review",
         "cancel": "Cancel",
         "couldntApproveHooks": "Could not approve those hooks.",
         "couldntDismissHooks": "Could not keep those hooks off.",
         "couldntReadApprovals": "Couldn't read your approvals.",
         "couldntReadHeldAutomations": "Couldn't read the held automations.",
         "couldntReadHooks": "Couldn't read the hooks waiting for approval.",
-        "deletesFile": "Deletes the file",
         "done": "Done",
         "eachGoesAheadOn": "Each goes ahead on its own date, or after a short countdown if it has none.",
         "edit": "Edit {item}",
         "failed": "Failed",
         "failedNoReason": "The run did not say why.",
         "fileDeletedAgentWould": "The file is deleted. Your agent would have to propose it again.",
-        "fired": "fired",
-        "goingAhead": "Going ahead",
         "hookLedgerUnreadable": "The record of which hooks you approved could not be read, so no workspace hook runs until you approve one again.",
         "hookSetTitle": "Claude Code hook | {count} Claude Code hooks",
         "hooks": "Hooks",
         "hooksFound": "Found by a turn",
-        "hooksWaiting": "Hooks waiting for your yes",
-        "inProgress": "in progress",
         "keepOff": "Keep off",
-        "keptOff": "kept off",
         "letThemRun": "Let them run",
-        "needsReview": "Needs your review",
-        "nothingUndone": "Nothing is undone",
-        "nothingWaitingPostsAgent": "Nothing waiting. Posts your agent wants to publish, anything else it should not do unasked, and automations set to ask first all land here for you to approve.",
         "seeWhatAgentsWaitOn": "See what your agents are waiting on",
         "open": "Open",
         "postStaysUpOn": "The post stays up on {rejecting}: only this record of it is deleted.",
-        "proposed": "proposed {createdAt}",
-        "putBackInReview": "Put {item} back in review",
+        "proposed": "Proposed {createdAt}",
         "readingApprovalsQueue": "Reading the approvals queue…",
         "reject": "Reject {item}",
         "reject2": "Reject",
@@ -65,17 +63,11 @@
         "removeList": "Remove {item} from the list",
         "removeRecord": "Remove this record?",
         "retry": "Retry",
-        "scheduled": "Scheduled",
         "startNow": "Start now",
-        "stop": "Stop",
-        "stopPutBackIn": "Stop {item} and put it back in review",
         "whatDoneStaysDone": "What was done stays done: only this record of it is deleted.",
-        "wontGoAhead": "Won't go ahead",
-        "action": "Action",
         "actions": "Actions",
         "allApprovals": "All posts & actions",
         "starting": "starting…",
-        "startsInUnlessCancel": "starts in {seconds}s unless you cancel",
         "couldntStartAutomation": "Could not start the automation.",
         "couldntDropHeldAutomation": "Could not drop the held automation.",
         "couldntApproveEverything": "Could not approve everything.",
@@ -105,8 +97,35 @@
         "continueItem": "Continue {item}",
         "openBrowsers": "Open Browsers",
         "blockedNoReason": "The run did not say what it needs.",
-        "heldBehindBlocked": "waits until you continue",
-        "heldBehindRunning": "next in line"
+        "heldBehindBlocked": "Waits until you continue",
+        "heldBehindRunning": "Next in line",
+        "waitingOnYou": "Waiting on you",
+        "onItsWay": "On its way",
+        "hooksKeptOff": "Hooks kept off",
+        "agentsNote": "Agent's note:",
+        "blockedTogether": "{count} thing stopped at the same step | {count} things stopped at the same step",
+        "continueAll": "Continue all {count}",
+        "discard": "Discard",
+        "discardItem": "Discard {item}",
+        "discardThis": "Discard this?",
+        "failedWhen": "Failed {when}",
+        "stoppedWhen": "Stopped {when}",
+        "firedWhen": "fired {when}",
+        "holdBack": "Hold back",
+        "holdBackItem": "Hold back {item}",
+        "holdBackNote": "Waits for your next yes",
+        "nothingWaiting": "Nothing waits on you",
+        "nothingWaitingLine": "Posts to publish, and anything else your agent should not do unasked, land here for your yes.",
+        "removeFromList": "Remove from the list",
+        "retryItem": "Retry {item}",
+        "running": "Running",
+        "seeRun": "See the run",
+        "seeThread": "See the thread",
+        "startsIn": "starts in {when}",
+        "showOlder": "Show {count} older",
+        "tooLong": "{length}, too long to post",
+        "whatYouApproved": "What you approved",
+        "waitingForAnswer": "Waiting for an answer"
     },
     "asks": {
         "post": "Post",
@@ -157,7 +176,20 @@
         "reachesFor": "Reaches for",
         "runsCode": "This plugin runs code inside Claude Code, with everything the agent's session can reach.",
         "runsCodeDoing": "This plugin runs code inside Claude Code: it {powers}.",
-        "runsCodeUnreadable": "This plugin runs code inside Claude Code, and what that code does could not be read ({reason}). Approving lets it run all the same."
+        "runsCodeUnreadable": "This plugin runs code inside Claude Code, and what that code does could not be read ({reason}). Approving lets it run all the same.",
+        "moment": {
+            "before": "Before {tools}",
+            "after": "After {tools}",
+            "beforeEvery": "Before every tool",
+            "afterEvery": "After every tool",
+            "prompt": "When you send a message",
+            "sessionStart": "When a session starts",
+            "sessionEnd": "When a session ends",
+            "stop": "When the agent finishes",
+            "subagentStop": "When a subagent finishes",
+            "compact": "Before the conversation is summarized",
+            "notification": "When a notification is sent"
+        }
     },
     "owed": {
         "failed": "{count} failed | {count} failed",
@@ -169,25 +201,21 @@
     },
     "postBody": {
         "showLess": "Show less",
-        "showWholePost": "Show the whole post"
+        "showAll": "Show all"
     },
     "postEditor": {
         "postText": "Post text",
         "postTitle": "Post title"
     },
     "postText": {
-        "anyMomentNow": "any moment now",
-        "replyIn": "reply in",
-        "replyOn": "reply on",
-        "replyToCommentIn": "reply to a comment in"
+        "anyMomentNow": "any moment now"
     },
     "scheduleControl": {
-        "clickToSchedule": "Click to schedule",
         "dueNow": "Due now",
         "goAheadAt": "Go ahead with {label} at",
-        "goesAtOnce": "Goes at once",
         "noDate": "No date",
         "passed": "That time has already passed",
-        "setTime": "Set time"
+        "setTime": "Set time",
+        "onApproval": "Right after you approve"
     }
 }

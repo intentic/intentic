@@ -18,6 +18,7 @@ const press = (): void => (cosign.value === `required` ? emit(`passkey`) : emit(
 <template>
     <Button
         v-if="cosign === `offered`"
+        class="flex-auto"
         :label="t(`approvalsView.approveWithPasskey`)"
         :aria-label="t(`approvalsView.approveWithPasskeyItem`, { item: label })"
         size="small"
@@ -29,6 +30,7 @@ const press = (): void => (cosign.value === `required` ? emit(`passkey`) : emit(
         <template #icon><Icon name="key" /></template>
     </Button>
     <Button
+        class="flex-auto"
         :label="cosign === `required` ? t(`approvalsView.approveWithPasskey`) : t(`approvalsView.approve`)"
         size="small"
         thumb

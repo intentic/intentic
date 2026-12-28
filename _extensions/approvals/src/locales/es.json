@@ -1,11 +1,20 @@
 {
+    "act": {
+        "post": "Publicar en {platform}",
+        "postTo": "Publicar en {place}, en {platform}",
+        "replyIn": "Responder en {place}",
+        "replyOn": "Responder en {place}",
+        "replyToComment": "Responder a un comentario en {place}"
+    },
     "actionBody": {
-        "hideWhatAgentTold": "Ocultar lo que se le dirá al agente",
-        "whatAgentTold": "Lo que se le dirá al agente"
+        "hideWhatAgentTold": "Ocultar las instrucciones",
+        "whatAgentTold": "Instrucciones para el agente",
+        "showDetails": "Mostrar los detalles",
+        "hideDetails": "Ocultar los detalles"
     },
     "approvalMeta": {
         "as": "como",
-        "runsAs": "Se ejecuta como"
+        "runsAs": "se ejecuta como"
     },
     "approvalRail": {
         "approvalSlice": "Porción de aprobación",
@@ -13,7 +22,8 @@
         "show": "Mostrar",
         "slices": "Porciones",
         "total": "Total",
-        "waiting": "En espera"
+        "waiting": "En espera",
+        "waitingCount": "{count} en espera | {count} en espera"
     },
     "approvalsView": {
         "approvals": "Publicaciones y acciones",
@@ -21,42 +31,30 @@
         "approve2": "Aprobar {count}",
         "approveAll": "Aprobar las {count}",
         "approveEverythingWaiting": "¿Aprobar todo lo que está esperando?",
-        "automation": "automatización {automationId}",
+        "automation": "Automatización {automationId}",
         "automations": "Automatizaciones",
-        "automationsHeld": "Automatizaciones retenidas para ti",
-        "backToReview": "Volver a revisión",
         "cancel": "Cancelar",
         "couldntApproveHooks": "No se pudieron aprobar esos hooks.",
         "couldntDismissHooks": "No se pudieron dejar apagados esos hooks.",
         "couldntReadApprovals": "No se pudieron leer tus aprobaciones.",
         "couldntReadHeldAutomations": "No se pudieron leer las automatizaciones retenidas.",
         "couldntReadHooks": "No se pudieron leer los hooks que esperan aprobación.",
-        "deletesFile": "Borra el archivo",
         "done": "Hecho",
         "eachGoesAheadOn": "Cada una sigue adelante en su propia fecha, o tras una cuenta atrás corta si no tiene ninguna.",
         "edit": "Editar {item}",
         "failed": "Falló",
         "failedNoReason": "La ejecución no dijo por qué.",
         "fileDeletedAgentWould": "El archivo está eliminado. Tu agente tendría que proponerlo otra vez.",
-        "fired": "disparada",
-        "goingAhead": "Sigue adelante",
         "hookLedgerUnreadable": "No se pudo leer el registro de los hooks que aprobaste, así que ningún hook del espacio de trabajo se ejecuta hasta que vuelvas a aprobar uno.",
         "hookSetTitle": "Hook de Claude Code | {count} hooks de Claude Code",
         "hooks": "Hooks",
         "hooksFound": "Encontrado por un turno",
-        "hooksWaiting": "Hooks que esperan tu sí",
-        "inProgress": "en curso",
         "keepOff": "Dejar apagados",
-        "keptOff": "apagados a propósito",
         "letThemRun": "Dejar que se ejecuten",
-        "needsReview": "Necesita tu revisión",
-        "nothingUndone": "Nada se deshace",
-        "nothingWaitingPostsAgent": "Nada esperando. Las publicaciones que tu agente quiere publicar, cualquier otra cosa que no deba hacer sin pedirlo, y las automatizaciones puestas a preguntar primero, todas aterrizan aquí para que las apruebes.",
         "seeWhatAgentsWaitOn": "Ver qué esperan tus agentes",
         "open": "Abrir",
         "postStaysUpOn": "La publicación sigue en pie en {rejecting}: solo se elimina este registro de ella.",
-        "proposed": "propuesta {createdAt}",
-        "putBackInReview": "Devolver {item} a revisión",
+        "proposed": "Propuesta {createdAt}",
         "readingApprovalsQueue": "Leyendo la cola de aprobaciones…",
         "reject": "Rechazar {item}",
         "reject2": "Rechazar",
@@ -65,17 +63,11 @@
         "removeList": "Quitar {item} de la lista",
         "removeRecord": "¿Quitar este registro?",
         "retry": "Reintentar",
-        "scheduled": "Programada",
         "startNow": "Empezar ahora",
-        "stop": "Detener",
-        "stopPutBackIn": "Detener {item} y devolverlo a revisión",
         "whatDoneStaysDone": "Lo hecho sigue hecho: solo se elimina este registro de ello.",
-        "wontGoAhead": "No se ejecuta",
-        "action": "Acción",
         "actions": "Acciones",
         "allApprovals": "Todas las publicaciones y acciones",
         "starting": "iniciando…",
-        "startsInUnlessCancel": "empieza en {seconds} s salvo que canceles",
         "couldntStartAutomation": "No se ha podido iniciar la automatización.",
         "couldntDropHeldAutomation": "No se ha podido descartar la automatización retenida.",
         "couldntApproveEverything": "No se ha podido aprobar todo.",
@@ -105,8 +97,35 @@
         "continueItem": "Continuar {item}",
         "openBrowsers": "Abrir navegadores",
         "blockedNoReason": "La ejecución no dijo qué necesita.",
-        "heldBehindBlocked": "espera a que continúes",
-        "heldBehindRunning": "siguiente en la cola"
+        "heldBehindBlocked": "Espera a que continúes",
+        "heldBehindRunning": "Siguiente en la cola",
+        "waitingOnYou": "Esperan tu respuesta",
+        "onItsWay": "En camino",
+        "hooksKeptOff": "Hooks apagados",
+        "agentsNote": "Nota del agente:",
+        "blockedTogether": "{count} elemento detenido en el mismo paso | {count} elementos detenidos en el mismo paso",
+        "continueAll": "Continuar los {count}",
+        "discard": "Descartar",
+        "discardItem": "Descartar {item}",
+        "discardThis": "¿Descartar esto?",
+        "failedWhen": "Falló {when}",
+        "stoppedWhen": "Se detuvo {when}",
+        "firedWhen": "se disparó {when}",
+        "holdBack": "Retener",
+        "holdBackItem": "Retener {item}",
+        "holdBackNote": "Espera tu próximo sí",
+        "nothingWaiting": "Nada te espera",
+        "nothingWaitingLine": "Las publicaciones por salir, y todo lo que tu agente no debe hacer sin preguntar, llegan aquí para que digas que sí.",
+        "removeFromList": "Quitar de la lista",
+        "retryItem": "Reintentar {item}",
+        "running": "En curso",
+        "seeRun": "Ver la ejecución",
+        "seeThread": "Ver el hilo",
+        "startsIn": "empieza en {when}",
+        "showOlder": "Mostrar {count} anteriores",
+        "tooLong": "{length}, demasiado larga para publicarse",
+        "whatYouApproved": "Lo que aprobaste",
+        "waitingForAnswer": "Esperan una respuesta"
     },
     "asks": {
         "post": "Publicación",
@@ -157,7 +176,20 @@
         "reachesFor": "Usa",
         "runsCode": "Este plugin ejecuta código dentro de Claude Code, con todo lo que alcanza la sesión del agente.",
         "runsCodeDoing": "Este plugin ejecuta código dentro de Claude Code: {powers}.",
-        "runsCodeUnreadable": "Este plugin ejecuta código dentro de Claude Code, y no se pudo leer qué hace ese código ({reason}). Aprobarlo lo deja ejecutarse igualmente."
+        "runsCodeUnreadable": "Este plugin ejecuta código dentro de Claude Code, y no se pudo leer qué hace ese código ({reason}). Aprobarlo lo deja ejecutarse igualmente.",
+        "moment": {
+            "before": "Antes de {tools}",
+            "after": "Después de {tools}",
+            "beforeEvery": "Antes de cada herramienta",
+            "afterEvery": "Después de cada herramienta",
+            "prompt": "Cuando envías un mensaje",
+            "sessionStart": "Cuando empieza una sesión",
+            "sessionEnd": "Cuando termina una sesión",
+            "stop": "Cuando el agente termina",
+            "subagentStop": "Cuando un subagente termina",
+            "compact": "Antes de resumir la conversación",
+            "notification": "Cuando se envía una notificación"
+        }
     },
     "owed": {
         "failed": "{count} fallida | {count} fallidas",
@@ -169,25 +201,21 @@
     },
     "postBody": {
         "showLess": "Mostrar menos",
-        "showWholePost": "Mostrar la publicación entera"
+        "showAll": "Mostrar todo"
     },
     "postEditor": {
         "postText": "Texto de la publicación",
         "postTitle": "Título de la publicación"
     },
     "postText": {
-        "anyMomentNow": "en cualquier momento",
-        "replyIn": "respuesta en",
-        "replyOn": "respuesta en",
-        "replyToCommentIn": "respuesta a un comentario en"
+        "anyMomentNow": "en cualquier momento"
     },
     "scheduleControl": {
-        "clickToSchedule": "Clic para programar",
         "dueNow": "Previsto para ahora",
         "goAheadAt": "Seguir adelante con {label} el",
-        "goesAtOnce": "Sale enseguida",
         "noDate": "Sin fecha",
         "passed": "Ese momento ya ha pasado",
-        "setTime": "Fijar la hora"
+        "setTime": "Fijar la hora",
+        "onApproval": "En cuanto lo apruebes"
     }
 }

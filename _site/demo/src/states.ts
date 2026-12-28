@@ -55,6 +55,12 @@ export const DEMO_STATES = {
         what: `nothing on the board waits on the reader, so Attention holds at most the drafts`,
         at: `daemon/board/roster.ts`,
     },
+    approvals: {
+        key: `intentic.demo.approvals`,
+        values: [`every`, `history`, `empty`],
+        what: `the Posts & actions board holding an item in every state it draws, only what was done, or nothing at all (mode full, which has the board on)`,
+        at: `fixture/approvals.ts`,
+    },
     verify: {
         key: `intentic.demo.verify`,
         values: [`many`, `slow`, `never`],

@@ -2,6 +2,7 @@ import type { ApprovalSummary, ApprovalUpsert } from "@intentic/sandbox-contract
 import { type OperationNotice, operationKey } from "@intentic/extension-api";
 import { host } from "../host";
 import { t } from "../i18n.js";
+import { postOpening } from "../postText";
 import { flushOpenPost, reasonOf } from "./usePostEdit";
 
 // APPROVE ALL AND HOLD BACK ALL, AS ONE RUN OF THE WINDOW'S LEDGER (`api.operations`). Each is one write per item, and the
@@ -22,8 +23,8 @@ export interface BulkProgress {
 /** One bulk run at a time: a hold-back and an approve-all of the same queue would undo each other. */
 export const BULK = operationKey<number, OperationNotice, BulkProgress>()(() => `bulk`);
 
-// One line a confirm list or a refusal names an item by: a post's title or opening line, an action's summary.
-export const headlineOf = (item: ApprovalSummary): string => (item.kind === `post` ? (item.title ?? item.content.split(`\n`)[0] ?? item.id) : item.summary);
+// One line a row, a confirm list or a refusal names an item by.
+export const headlineOf = (item: ApprovalSummary): string => (item.kind === `post` ? postOpening(item) : item.summary);
 
 // What each verb writes: a re-post of the whole item with its status changed. Holding back clears `scheduledAt` with the
 // status: it's a deadline the daemon wrote, and re-approving a held item without clearing it would fire instantly.
