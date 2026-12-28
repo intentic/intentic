@@ -216,27 +216,12 @@ test(`folds a card's sleeping sides onto one computer and names each by its door
     expect(machine).toMatchObject({ key: omen, label: omen });
     const body = boardBody(machine!, ``, undefined, NOW);
     expect(body.environments.map((environment) => environment.label)).toEqual([`Windows`, `Arch Linux on WSL`, `Ubuntu-22.04 on WSL`]);
-    // One verdict for the PC, instead of three cards reading offline, live, offline.
-    expect(machineState(machine!, NOW)).toEqual({ word: `offline`, variant: `neutral` });
+    // One verdict for the PC, instead of three cards reading offline, live, offline: it is up, through a distro alone.
+    expect(machineState(machine!, NOW)).toEqual({ word: `needs attention`, variant: `warning` });
 });
 
-// The masthead's own line. It used to list the environment names, which are the section directly under it, so a
-// two-sided PC named both of its sides twice before the reader reached either row.
-test(`gives the whole PC one verdict, worst side first`, () => {
-    expect(machineState(pc()[0]!, NOW)).toEqual({ word: `live`, variant: `success` });
-    const halfAsleep = machineRows(
-        [
-            device({ key: `rog-wsl`, hostId: `rog-wsl`, facts: ARCH, report: report({ os: `linux`, wsl: { distro: `Arch` } }) }),
-            device({ key: `rog`, hostId: `rog`, online: false, facts: WINDOWS, gap: `offline`, report: undefined }),
-        ],
-        undefined,
-        NOW,
-    );
-    expect(machineState(halfAsleep[0]!, NOW)).toEqual({ word: `offline`, variant: `neutral` });
-});
-
-// The board's tile verdict, which is not the page's, and whose "does it answer" is the same `machinePresence` the
-// capability card reads: a PC whose distro sleeps beside a live Windows is a PC you can use, and one answering only
+// The board's tile verdict and the page's own, whose "does it answer" is the same `machinePresence` the capability card
+// reads: a PC whose distro sleeps beside a live Windows is a PC you can use, and one answering only
 // through its distro is partly connected on both (2026-10-13: the card said offline, the board live, for one PC).
 test(`calls a PC live while its Windows side answers, partly connected on a distro alone, and offline only when none does`, () => {
     const pcWith = (windows: boolean, distro: boolean) =>
@@ -265,15 +250,25 @@ test(`calls a PC live while its Windows side answers, partly connected on a dist
     const answers = { word: `live`, tone: `success`, returning: false } as const;
     expect(machineVerdict(pcWith(true, false), NOW)).toEqual({ status: `live`, word: `live`, variant: `success`, presence: answers });
     expect(machineVerdict(pcWith(false, true), NOW)).toMatchObject({ status: `attention` });
+    // The page's masthead says the same of both, where a sleeping distro used to turn a live PC's to offline.
+    expect(machineState(pcWith(true, false), NOW)).toEqual({ word: `live`, variant: `success` });
+    expect(machineState(pcWith(false, true), NOW)).toEqual({ word: `needs attention`, variant: `warning` });
     const asleep = card(deviceRow(device({ online: false, gap: `offline`, report: undefined }), undefined));
     const gone = { word: `offline`, tone: `neutral`, returning: false } as const;
     expect(machineVerdict(asleep, NOW)).toEqual({ status: `offline`, word: `offline`, variant: `neutral`, presence: gone });
+    expect(machineState(asleep, NOW)).toEqual({ word: `offline`, variant: `neutral` });
     // One side on its way back is the word worth reading on a machine nothing else on answers.
     const returning = card(deviceRow(device({ online: false, gap: `offline`, lastSeen: NOW - 5_000, report: undefined }), undefined));
     expect(machineVerdict(returning, NOW).word).toBe(`reconnecting`);
+    expect(machineState(returning, NOW)).toEqual({ word: `reconnecting`, variant: `neutral` });
     expect(machineVerdict(returning, NOW).presence).toEqual({ word: `reconnecting`, tone: `neutral`, returning: true });
     // A machine that wants a hand still answers: its dot says so, and the corner's words say the rest.
     expect(machineVerdict(pcWith(false, true), NOW).presence).toEqual(answers);
+});
+
+test(`keeps a side that answers and wants a hand on the page's masthead`, () => {
+    const halted = report({ agent: { running: false, installed: `1.183.0` } });
+    expect(machineState(card(deviceRow(device({ report: halted }), undefined)), NOW)).toEqual({ word: `needs attention`, variant: `warning` });
 });
 
 // what a card says without being expanded

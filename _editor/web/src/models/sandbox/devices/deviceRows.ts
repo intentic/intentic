@@ -86,14 +86,6 @@ export const deviceState = (device: Device, readAt: number): string => stateWord
 // environments ranks by its best one, since that is the door that works.
 const RANK: Record<DeviceStateCode, number> = { live: 0, attention: 1, quiet: 2, reconnecting: 3, offline: 4 };
 
-// One word for the whole PC, so the masthead carries a verdict instead of restating the environment names that
-// are the section under it; worst side wins, since each row below carries its own state.
-export const machineState = (machine: MachineRow, readAt: number): { word: string; variant: StatusVariant } => {
-    const codes = machine.environments.map((environment) => stateCode(environment.device, readAt));
-    const worst = codes.toSorted((a, b) => RANK[b] - RANK[a])[0] ?? `offline`;
-    return { word: stateWord(worst), variant: STATE_TONE[worst] };
-};
-
 // What the machine IS, in the quietest ink the masthead has: read once, mostly to tell two identically-named PCs
 // apart. Every environment reports the same hardware, so it is taken from the first that describes itself; the
 // hostname joins only when it differs from the name already above it.
@@ -111,10 +103,10 @@ const machineRank = (machine: MachineRow, readAt: number): number =>
 const sortMachines = (machines: readonly MachineRow[], readAt: number): MachineRow[] =>
     machines.toSorted((a, b) => machineRank(a, readAt) - machineRank(b, readAt) || a.label.localeCompare(b.label));
 
-// THE BOARD'S ONE WORD FOR A WHOLE COMPUTER, of three, for its tile's badge and the board's status pills. Not the
-// machine page's verdict (machineState, worst side first, under which each side has a row of its own): on a board of
-// tiles the question is "can I use it, and does it want me". Whether it answers is `machinePresence`, as /capabilities
-// reads it: live while its native side answers (a distro asleep beside it is normal); needing attention while only a
+// THE BOARD'S ONE WORD FOR A WHOLE COMPUTER, of three, for its tile's badge and the board's status pills: on a board of
+// tiles the question is "can I use it, and does it want me". The computer's own page asks the first half alone
+// (machineState), since it says what is wanted in lines of their own. Whether it answers is `machinePresence`, as
+// /capabilities reads it, for both: live while its native side answers (a distro asleep beside it is normal); needing attention while only a
 // distro answers, or when anything that answers asks for a hand; offline only when nothing on it answers, and then
 // nothing on it is a verdict, since a warning read before it went to sleep cannot be acted on.
 export type MachineStatus = `live` | `attention` | `offline`;
@@ -131,13 +123,39 @@ export interface MachineVerdict {
 
 const answering = (code: DeviceStateCode): boolean => code !== `offline` && code !== `reconnecting`;
 
-export const machineVerdict = (machine: MachineRow, readAt: number): MachineVerdict => {
+// Its sides as they stand, the ones that answer, and what that makes of the computer.
+const standing = (machine: MachineRow, readAt: number) => {
     const sides = machine.environments.map((environment) => ({ device: environment.device, code: stateCode(environment.device, readAt) }));
-    const awake = sides.filter((side) => answering(side.code));
-    const presence = machinePresence(sides.map((side) => ({ key: deviceEnvironment(side.device) ?? HOST_NATIVE_ENVIRONMENT, online: answering(side.code) })));
+    return {
+        awake: sides.filter((side) => answering(side.code)),
+        // Coming back outranks gone: one side reconnecting is the word worth reading once nothing answers.
+        returning: sides.some((side) => side.code === `reconnecting`),
+        presence: machinePresence(sides.map((side) => ({ key: deviceEnvironment(side.device) ?? HOST_NATIVE_ENVIRONMENT, online: answering(side.code) }))),
+    };
+};
+
+// The computer's own page, in one word: the worst of the sides that answer, so a stopped agent is still said. A distro
+// asleep beside a Windows that answers is no part of it, or the page called a PC offline that the board had just called
+// live (2026-12-28).
+export const machineState = (machine: MachineRow, readAt: number): { readonly word: string; readonly variant: StatusVariant } => {
+    const { awake, returning, presence } = standing(machine, readAt);
+    const codeOf = (): DeviceStateCode => {
+        switch (presence.kind) {
+            case `offline`:
+                return returning ? `reconnecting` : `offline`;
+            case `partly`:
+                return `attention`;
+            default:
+                return awake.map((side) => side.code).toSorted((a, b) => RANK[b] - RANK[a])[0] ?? `live`;
+        }
+    };
+    const code = codeOf();
+    return { word: stateWord(code), variant: STATE_TONE[code] };
+};
+
+export const machineVerdict = (machine: MachineRow, readAt: number): MachineVerdict => {
+    const { awake, returning, presence } = standing(machine, readAt);
     if (presence.kind === `offline`) {
-        // Coming back outranks gone: one side reconnecting is the word worth reading.
-        const returning = sides.some((side) => side.code === `reconnecting`);
         const word = stateWord(returning ? `reconnecting` : `offline`);
         return { status: `offline`, word, variant: `neutral`, presence: { word, tone: `neutral`, returning } };
     }
