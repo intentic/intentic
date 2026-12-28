@@ -1,6 +1,5 @@
 import {
     changedParts,
-    keepWarmCap,
     keepWarmDueAt,
     keepWarmHorizon,
     keepWarmLeadMs,
@@ -24,17 +23,16 @@ describe("keep-warm economics", () => {
         expect(keepWarmDueAt(cache)).toBe(50 * MINUTE);
     });
 
-    test("reaches no further than the refreshes left carry it, or the date change when that comes first", () => {
+    test("reaches no further than the refreshes left carry it", () => {
         const cache = { at: 0, ttlMs: HOUR };
         expect(keepWarmHorizon(cache, 9)).toBe(HOUR + 9 * 50 * MINUTE);
         expect(keepWarmHorizon(cache, -2)).toBe(HOUR);
-        expect(keepWarmCap(cache, 3 * HOUR, 9)).toBe(3 * HOUR);
-        expect(keepWarmCap({ at: 0, ttlMs: 5 * MINUTE }, undefined, 5)).toBe(5 * MINUTE + 5 * 4 * MINUTE);
+        expect(keepWarmHorizon({ at: 0, ttlMs: 5 * MINUTE }, 5)).toBe(5 * MINUTE + 5 * 4 * MINUTE);
     });
 
     test("names the parts two fingerprints disagree on", () => {
-        const before = { hash: "a", parts: { version: "1", model: "m", day: "d1" } };
-        expect(changedParts(before, { hash: "b", parts: { version: "2", model: "m", day: "d2" } })).toEqual(["day", "version"]);
+        const before = { hash: "a", parts: { version: "1", model: "m", skills: "s1" } };
+        expect(changedParts(before, { hash: "b", parts: { version: "2", model: "m", skills: "s2" } })).toEqual(["skills", "version"]);
         expect(changedParts(before, before)).toEqual([]);
     });
 });

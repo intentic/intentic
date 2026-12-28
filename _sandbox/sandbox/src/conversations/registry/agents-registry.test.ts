@@ -26,7 +26,6 @@ import { sqliteTurnCheckpoints } from "../../store/journals/turn-checkpoints.js"
 import { type JournalledTurn, sqliteTurnJournal } from "../../store/journals/turn-journal.js";
 import type { LandedPresence, LandedPresences } from "../land/landed-presence.js";
 import type { LandStanding, LandStandings } from "../land/standing.js";
-import { nextPromptDayAt } from "../actor/conversation-state.js";
 import { type HeldReading, reopenedBy, sendableAt } from "../actor/limit-booking.js";
 
 // Hand-dialed stand-in for land standing; real derivation needs a git repo per case (standing.integration.test.ts).
@@ -1082,7 +1081,7 @@ describe("agents registry", () => {
         const { registry, conversations } = await begunFleet();
         frame(conversations, { kind: "context_usage", tokens: 142_000, contextWindow: 200_000, cachedAt: 1_500, cacheTtlMs: 3_600_000 });
         await settle(conversations, 2_000);
-        expect(registry.list()[0]?.promptCache).toEqual({ at: 1_500, ttlMs: 3_600_000, rollsAt: nextPromptDayAt(1_500) });
+        expect(registry.list()[0]?.promptCache).toEqual({ at: 1_500, ttlMs: 3_600_000 });
     });
 
     // What the opening turn says of the conversation stands, whatever a later turn's request carries. Naming a runner

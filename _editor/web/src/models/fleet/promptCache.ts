@@ -19,7 +19,7 @@ const COOLING_FRACTION = 0.2;
 
 // Everything the reading takes: a standing to place the card by, plus the two facts the daemon measured.
 export interface CacheStanding extends AgentStanding {
-    readonly promptCache?: { readonly at: number; readonly ttlMs: number; readonly rollsAt?: number; readonly keepableUntil?: number };
+    readonly promptCache?: { readonly at: number; readonly ttlMs: number; readonly keepableUntil?: number };
     readonly contextTokens?: number;
     readonly keepWarm?: KeepWarm;
 }
@@ -111,12 +111,12 @@ export interface WarmChoice {
     readonly hours: number;
     readonly until: number;
     readonly refreshes: number;
-    // Shortened below what was asked: the date changes first, or refreshing that long would cost more than it saves.
+    // Shortened below what was asked: refreshing that long would cost more than it saves.
     readonly capped: boolean;
 }
 
-// Presets a press offers, each cut at what the daemon says can honestly be kept (its provider's prices, the date change,
-// what a live hold already spent); two presets the cut makes equal collapse into the first.
+// Presets a press offers, each cut at what the daemon says can honestly be kept (its provider's prices, what
+// a live hold already spent); two presets the cut makes equal collapse into the first.
 export const warmChoices = (
     cache: CacheClock & { readonly keepableUntil?: number },
     now: number,

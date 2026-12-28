@@ -4,7 +4,6 @@ import type { AgentNeed } from "@intentic/sandbox-contract/schemas/needs";
 import type { KeepWarm } from "@intentic/sandbox-contract/schemas/keep-warm";
 import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { ProgramAsk, TodoItem } from "@intentic/sandbox-contract/events/requests";
-import { localZone, nextDayStartIn, type Zone } from "@intentic/sandbox-contract/time/zone";
 import type { TurnCheckpoint } from "../../store/journals/turn-checkpoints.js";
 import type { JournalledTurn } from "../../store/journals/turn-journal.js";
 import type { HeldTurn } from "../../agent/run/turn/holds/held-turn.js";
@@ -354,9 +353,3 @@ export const awaitingWake = (state: ConversationState): boolean => wakeOf(state)
  * land it but the diff). A `child` waits for any wake: its parent takes its work as finished when it hears from it.
  */
 export const landWaits = (wake: Wake, child: boolean): boolean => wake === "own" || (child && wake === "outside");
-
-// The CLI child inherits this process's zone and writes its prompt's date in it, whatever zone anybody reading is in.
-export const cliZone = (): Zone => localZone();
-
-// When the CLI's prompt date (agent/run/prompt-fingerprint.ts `promptDay`) next changes.
-export const nextPromptDayAt = (now: number = Date.now(), zone: Zone = cliZone()): number => nextDayStartIn(now, zone);

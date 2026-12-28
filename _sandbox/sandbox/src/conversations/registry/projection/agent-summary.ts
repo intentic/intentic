@@ -9,12 +9,12 @@ import {
     leftOpenForYou,
     leftOpenMeanwhile,
 } from "@intentic/sandbox-contract/schemas/agents";
-import { keepWarmCap } from "@intentic/sandbox-contract/schemas/keep-warm";
+import { keepWarmHorizon } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { freshPaysAt } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { opt } from "../../../opt.js";
 import { sealHeld } from "../../../auth/seal-scope.js";
 import { queueView } from "../../actor/conversation-queue.js";
-import { awaitingWake, type ConversationState, type TurnUsage, nextPromptDayAt } from "../../actor/conversation-state.js";
+import { awaitingWake, type ConversationState, type TurnUsage } from "../../actor/conversation-state.js";
 import type { PersistedAgent, Postures, Social, Totals } from "../agents-store.js";
 import { pickOf } from "../pick/standing-pick.js";
 
@@ -54,17 +54,16 @@ const windowFill = (entry: PersistedAgent, state: ConversationState | undefined)
     return kept !== undefined && kept.session === session ? kept : undefined;
 };
 
-// The cache's deadline, the date change, and how far a hold could reach where the daemon can keep it: its provider's
-// refresh budget, less what a live hold already spent (the same cap arming applies, cache-keepwarm.ts).
+// The cache's deadline, and how far a hold could reach where the daemon can keep it: its provider's refresh budget, less
+// what a live hold already spent (the same cap arming applies, cache-keepwarm.ts).
 const cacheClock = (state: ConversationState | undefined): AgentSummary["promptCache"] => {
     const cache = state?.turn.promptCache;
     if (state === undefined || cache === undefined) {
         return undefined;
     }
-    const rollsAt = nextPromptDayAt(cache.at);
     const budget = state.turn.keepable?.budget;
     const spent = state.keepWarm?.ended === undefined ? (state.keepWarm?.refreshes ?? 0) : 0;
-    return { ...cache, rollsAt, ...opt("keepableUntil", budget === undefined ? undefined : keepWarmCap(cache, rollsAt, budget - spent)) };
+    return { ...cache, ...opt("keepableUntil", budget === undefined ? undefined : keepWarmHorizon(cache, budget - spent)) };
 };
 
 // Where the checklist stands, for a card rather than for a verdict: the live list while the daemon still holds it,

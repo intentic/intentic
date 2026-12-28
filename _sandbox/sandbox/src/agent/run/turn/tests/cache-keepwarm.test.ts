@@ -10,7 +10,6 @@ import { waitFor } from "@intentic/testing/bun";
 import { pino } from "pino";
 import type { Services } from "../../../../composition.js";
 import { beginTurn } from "../../../../conversations/actor/conversation-actors.testing.js";
-import { nextPromptDayAt } from "../../../../conversations/actor/conversation-state.js";
 import { ROSTER } from "../../../../conversations/actor/subagent-roster.js";
 import { services } from "../../../../harness/route-services.testing.js";
 import { KEEP_WARM_PROMPT } from "../../../../runtimes/claude/claude-warm.js";
@@ -32,15 +31,15 @@ import { KEEPABLE, keepableOf, noteKeepable, releaseColdRequest } from "../keepa
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-// Ten in the morning where the CLI runs: far enough from midnight that only the midnight case meets it.
-const T0 = nextPromptDayAt(Date.UTC(2026, 8, 23, 12)) + 10 * HOUR;
+// Twenty past eleven at night where the CLI runs, so every hold here is refreshed past midnight: a new date ends none of them.
+const T0 = new Date(2026, 8, 23, 23, 20).getTime();
 const ID = "c1";
 // Past the first refresh falling due, fifty minutes into an hour's entry.
 const DUE = T0 + 51 * MINUTE;
 // An hour's entry, nine refreshes fifty minutes apart: past that a re-read costs more than a cold resume.
 const FURTHEST = T0 + HOUR + 9 * 50 * MINUTE;
 const PERSON = { kind: "person", email: "me@example.com" } as const;
-const PRINT: PromptFingerprint = { hash: "h1", parts: { version: "1.0.0", model: "claude-opus-5-5", system: "s1", day: "2026-09-24", tools: "t1" } };
+const PRINT: PromptFingerprint = { hash: "h1", parts: { version: "1.0.0", model: "claude-opus-5-5", system: "s1", tools: "t1" } };
 const INPUT: RoutedTurn = { prompt: "the last turn's words", conversationId: ID, agent: "claude", harness: "native" };
 const CARDS: TurnHooks["cards"] = unstubbed<TurnHooks["cards"]>("cards", {});
 const usedTo = (utilization: number): AccountUsage => ({
@@ -161,11 +160,12 @@ const armed = async (told: Told = {}) => {
 };
 
 describe("a hold a person presses for", () => {
-    test("is refused where no turn left a request to replay, or its cache has already expired", async () => {
+    test("is refused where no turn left a request to replay, its cache has already expired, or the time asked for has passed", async () => {
         const container = await idle({ request: lastRequest({ kind: "container" }) });
         expect(container.arm(T0 + 4 * HOUR)).toEqual({ refused: expect.stringContaining("Nothing to keep warm") });
         const cold = await idle();
         expect(cold.arm(T0 + 4 * HOUR, T0 + HOUR + MINUTE)).toEqual({ refused: expect.stringContaining("already cold") });
+        expect((await idle()).arm(T0)).toEqual({ refused: expect.stringContaining("already passed") });
     });
 
     test("reaches no further than refreshing is worth, counting what it already spent, and the card says how far", async () => {
@@ -294,15 +294,6 @@ describe("a refresh", () => {
         expect(hold()).toMatchObject(stands);
         expect(hold()?.ended === undefined).toBe(stands.ended === undefined);
         expect(sent).toHaveLength(requests);
-    });
-
-    test("is not sent past midnight, when the date in the prompt changes", async () => {
-        const { conversations, sent, hold, tend } = await armed();
-        const midnight = nextPromptDayAt(T0);
-        conversations.send(ID, { kind: "keep-warm-refreshed", at: midnight - 10 * MINUTE, ttlMs: HOUR, readTokens: 1 });
-        await tend(midnight + MINUTE);
-        expect(hold()?.ended).toMatchObject({ reason: "changed", detail: "the date in the prompt" });
-        expect(sent).toHaveLength(0);
     });
 
     test("is not sent for a conversation that moved to another session, nor for one about to run a turn", async () => {
@@ -468,7 +459,7 @@ describe("a hold for a watch", () => {
     });
 
     test.each<[string, number, Told, TurnSpeaker | undefined, number | undefined]>([
-        // Seventeen hours of refreshes cost what the cold resume does, and midnight ends the cache under them.
+        // Seventeen hours of refreshes cost more than the cold resume does.
         ["is not started for one a hold cannot reach", 17 * HOUR, {}, undefined, undefined],
         ["is not started for one that ends before the cache does", 30 * MINUTE, {}, undefined, undefined],
         ["leaves the person's own hold to a turn they asked for, where the watch is out of reach", 17 * HOUR, { usage: usedTo(20) }, PERSON, T0 + MINUTE + KEEP_WARM_HOURS * HOUR],

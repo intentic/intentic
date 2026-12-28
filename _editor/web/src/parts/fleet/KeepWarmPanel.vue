@@ -78,9 +78,6 @@ const unavailable = computed((): { icon: `sun` | `moon`; text: string } | undefi
     if (current.keepableUntil === undefined) {
         return { icon: `moon`, text: t(`agents.keepWarm.notKeepable`) };
     }
-    if (current.rollsAt !== undefined && current.rollsAt <= now.value) {
-        return { icon: `moon`, text: t(`agents.keepWarm.dateChanged`) };
-    }
     return { icon: `moon`, text: t(`agents.promptCache.cacheCold`) };
 });
 

@@ -55,7 +55,7 @@ const AT_DATE =
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 // The clock a vendor's loop on this machine writes its reset on: its process is this one's child and inherits this
-// one's zone, as the CLI's prompt date does (conversation-state.ts cliZone). A UTC container's, unless TZ says otherwise.
+// one's zone. A UTC container's, unless TZ says otherwise.
 const loopZone = (): Zone => localZone();
 
 // "resets at 2026-10-24T10:00:00Z": an instant written out whole.

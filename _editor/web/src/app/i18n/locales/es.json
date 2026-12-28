@@ -1015,7 +1015,6 @@
             "turnRunning": "Caliente mientras dura el turno",
             "noCache": "Aún no hay nada en caché",
             "notKeepable": "Necesita un turno nuevo con suscripción de Claude",
-            "dateChanged": "Día nuevo, caché nueva",
             "explainer": {
                 "label": "Cómo funciona mantener caliente",
                 "title": "Un chat caliente gasta menos de tu límite",

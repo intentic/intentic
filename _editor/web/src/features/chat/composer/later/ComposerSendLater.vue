@@ -57,9 +57,8 @@ const resets = computed(() => {
 });
 
 // A chat on a Claude sign-in stays cached for an hour after its last request, unless its card says less (a spawned one's
-// five minutes). A new day in between leaves it warm: the CLI adds the new date after what is cached rather than rewriting
-// it (all 16 turns on record that opened past midnight within the hour read their whole cache, 2026-12-28), so `rollsAt`
-// is not asked here. No other provider publishes how long it keeps one, so nothing is promised there.
+// five minutes), midnight in between or not (keep-warm.ts). No other provider publishes how long it keeps one, so nothing
+// is promised there.
 const staysWarm = computed(
     () =>
         providerHas(props.conversation.selection.provider.value, `firstPartyAnthropic`) &&

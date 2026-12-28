@@ -1015,7 +1015,6 @@
             "turnRunning": "Warm while the turn runs",
             "noCache": "Nothing cached yet",
             "notKeepable": "Needs a new Claude subscription turn",
-            "dateChanged": "New day, new cache",
             "explainer": {
                 "label": "How keeping warm works",
                 "title": "A warm chat uses less of your limit",

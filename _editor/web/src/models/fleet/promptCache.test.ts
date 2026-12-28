@@ -72,7 +72,7 @@ it.each([
 });
 
 // A finished card is not nudged, but a person who asks may still keep it.
-const keepable = { at: NOW - 5 * MINUTE, ttlMs: HOUR, rollsAt: NOW + 10 * HOUR, keepableUntil: NOW + 8 * HOUR };
+const keepable = { at: NOW - 5 * MINUTE, ttlMs: HOUR, keepableUntil: NOW + 8 * HOUR };
 it.each([
     [`a live, keepable cache`, { promptCache: keepable }, true],
     [`a finished card's`, { status: `landed`, attention: NO_ATTENTION, promptCache: keepable }, true],
@@ -97,7 +97,7 @@ describe("warmChoices", () => {
         ]);
     });
 
-    it("stops where the daemon's reach does, at midnight here, where the date in the prompt changes", () => {
+    it("stops where the daemon's reach does", () => {
         const cache = { at: NOW, ttlMs: HOUR, keepableUntil: NOW + 90 * MINUTE };
         const choices = warmChoices(cache, NOW);
         expect(choices.map((choice) => [choice.hours, choice.until, choice.capped])).toEqual([

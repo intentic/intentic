@@ -1015,7 +1015,6 @@
             "turnRunning": "Warm, solange der Zug läuft",
             "noCache": "Noch nichts im Cache",
             "notKeepable": "Braucht einen neuen Zug mit Claude-Abo",
-            "dateChanged": "Neuer Tag, neuer Cache",
             "explainer": {
                 "label": "So funktioniert das Warmhalten",
                 "title": "Ein warmer Chat verbraucht weniger von Ihrem Limit",

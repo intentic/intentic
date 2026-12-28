@@ -10,8 +10,11 @@ export interface CacheClock {
     readonly ttlMs: number;
 }
 
-// That clock on a conversation's card, with how far it can be held: when the date in the prompt ends it whatever is done,
-// and when a hold stops paying.
+// That clock on a conversation's card, with how far it can be held: when a hold stops paying.
+//
+// A new day ends nothing. Every hold stopped at midnight until 2026-12-28, for a date thought to be rewritten in the
+// prompt: Claude Code says the new one after what a session already sent, so the next request still opens with all of it
+// (sandbox e2e/keep-warm-wire.e2e.test.ts).
 export const PromptCacheSchema = z.object({
     at: z.number().describe("When its last request touched the provider's prompt cache, in milliseconds."),
     ttlMs: z.number().describe("How long that entry lives from `at`, in milliseconds."),
@@ -19,13 +22,13 @@ export const PromptCacheSchema = z.object({
         .number()
         .optional()
         .describe(
-            "When the date written into the agent's prompt next changes, in milliseconds (midnight where the agent runs). Past it the next turn sends a different prompt, so nothing kept before it is read again.",
+            "Retired and no longer sent: it named the midnight a cache was thought to end at, when the date in the agent's prompt changes. A new date leaves the cache as it is.",
         ),
     keepableUntil: z
         .number()
         .optional()
         .describe(
-            "Present when this sandbox can keep this cache warm (its provider can replay the last turn's prefix): the furthest instant a hold can reach, in milliseconds, where refreshing would cost more than the cold resume it saves or the date in the prompt changes, whichever comes first.",
+            "Present when this sandbox can keep this cache warm (its provider can replay the last turn's prefix): the furthest instant a hold can reach, in milliseconds, where refreshing would cost more than the cold resume it saves.",
         ),
 });
 
@@ -45,10 +48,6 @@ export const keepWarmHorizon = (cache: CacheClock, left: number): number =>
 /** When the next refresh is due for an entry last touched at `cache.at`. */
 export const keepWarmDueAt = (cache: CacheClock): number => cache.at + cache.ttlMs - keepWarmLeadMs(cache.ttlMs);
 
-/** The furthest `until` a hold can honestly promise: the economic horizon, or the date change, whichever comes first. */
-export const keepWarmCap = (cache: CacheClock, rollsAt: number | undefined, left: number): number =>
-    rollsAt === undefined ? keepWarmHorizon(cache, left) : Math.min(keepWarmHorizon(cache, left), rollsAt);
-
 // Why a hold ended before anyone picked the conversation up, one per thing a person would do about it; `detail` carries
 // the specifics. `elapsed` is the one ending that is not a problem.
 export const KeepWarmEndSchema = z.enum(["elapsed", "allowance", "changed", "cold", "failed"]);
@@ -59,7 +58,7 @@ export const KeepWarmSchema = z.object({
     until: z
         .number()
         .describe(
-            "When it stops by itself, in milliseconds: the time asked for, shortened to what the sandbox can honestly keep, which is never past the point where refreshing costs more than re-reading, nor past the date change that rewrites the prompt.",
+            "When it stops by itself, in milliseconds: the time asked for, shortened to what the sandbox can honestly keep, which is never past the point where refreshing costs more than re-reading.",
         ),
     refreshes: z.number().int().min(0).describe("Refreshes sent so far."),
     readTokens: z
@@ -70,7 +69,7 @@ export const KeepWarmSchema = z.object({
         .object({
             at: z.number().describe("When it stopped, in milliseconds."),
             reason: KeepWarmEndSchema.describe(
-                "Why: `elapsed` the time asked for ran out; `allowance` the account reached the reserve kept for real work, or the provider refused a refresh for its limit; `changed` what the next turn would send no longer matches the cache (a part of the prompt, the date in it, or the conversation's session or account); `cold` the cache was gone, expired before a refresh could run or found missing by one; `failed` a refresh failed.",
+                "Why: `elapsed` the time asked for ran out; `allowance` the account reached the reserve kept for real work, or the provider refused a refresh for its limit; `changed` what the next turn would send no longer matches the cache (a part of the prompt, or the conversation's session or account); `cold` the cache was gone, expired before a refresh could run or found missing by one; `failed` a refresh failed.",
             ),
             detail: z
                 .string()

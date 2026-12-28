@@ -1015,7 +1015,6 @@
             "turnRunning": "Chaud tant que le tour est en cours",
             "noCache": "Rien en cache pour l'instant",
             "notKeepable": "Nécessite un nouveau tour avec un abonnement Claude",
-            "dateChanged": "Nouveau jour, nouveau cache",
             "explainer": {
                 "label": "Comment fonctionne le maintien au chaud",
                 "title": "Un chat chaud consomme moins de votre limite",

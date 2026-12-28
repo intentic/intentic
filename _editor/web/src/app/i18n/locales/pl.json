@@ -1015,7 +1015,6 @@
             "turnRunning": "Ciepła, dopóki trwa tura",
             "noCache": "Nic jeszcze nie ma w pamięci podręcznej",
             "notKeepable": "Potrzebna nowa tura z subskrypcji Claude",
-            "dateChanged": "Nowy dzień, nowa pamięć podręczna",
             "explainer": {
                 "label": "Jak działa utrzymywanie ciepłej",
                 "title": "Ciepła rozmowa zużywa mniej limitu",

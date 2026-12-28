@@ -5,8 +5,8 @@ import {
     changedParts,
     type KeepWarm,
     type KeepWarmEnd,
-    keepWarmCap,
     keepWarmDueAt,
+    keepWarmHorizon,
     KEEP_WARM_AUTO_ROOM_PERCENT,
     KEEP_WARM_HOURS,
     KEEP_WARM_MIN_TOKENS,
@@ -27,7 +27,6 @@ import { KEYED_PARTS } from "../prompt-fingerprint.js";
 import { costOf } from "../settle/turn-settlement.js";
 import { BUSY_RETRY_MS, KEEPABLE, type Keepable, liveHold, stopColdRequests } from "./keepable-request.js";
 import { sumUsage, type UsageFrame } from "./turn-usage.js";
-import { nextPromptDayAt } from "../../../conversations/actor/conversation-state.js";
 
 // Keep-warm: holding an idle conversation's prompt cache open by re-reading it shortly before it expires. This module
 // owns the hold (when it is due, how far it may reach, why it ends); the provider that served the last turn owns the
@@ -52,8 +51,8 @@ const DUE = deadlineKind("keep-warm");
 const MAX_WARM_PER_ACCOUNT = 3;
 
 const HOUR_MS = 3_600_000;
-// What a hold for working subagents asks for: no end of its own, so the cap (what refreshing is worth, and midnight)
-// sets it, and the subagents finishing ends it sooner.
+// What a hold for working subagents asks for: no end of its own, so the cap (what refreshing is worth) sets it, and the
+// subagents finishing ends it sooner.
 const SUBAGENTS_REACH_MS = 24 * HOUR_MS;
 // How far past a watch's deadline its hold reaches: its last check still has to run, and the wake to start.
 const WATCH_SLACK_MS = 5 * 60_000;
@@ -65,7 +64,7 @@ export type KeepWarmAnswer = { readonly ok: true } | { readonly refused: string 
 
 // The next instant this hold needs looking at: its refresh, or the moment it ends by itself, whichever comes first.
 const nextLookAt = (cache: { readonly at: number; readonly ttlMs: number }, kept: KeepWarm): number =>
-    Math.min(kept.until, nextPromptDayAt(cache.at), cache.at + cache.ttlMs >= kept.until ? Number.POSITIVE_INFINITY : keepWarmDueAt(cache));
+    Math.min(kept.until, cache.at + cache.ttlMs >= kept.until ? Number.POSITIVE_INFINITY : keepWarmDueAt(cache));
 
 // Sets the hold's one deadline, or clears it for a conversation with no live hold.
 const schedule = (deps: KeepWarmDeps, conversationId: string, at: number | undefined, now: number): void => {
@@ -122,10 +121,10 @@ const endHold = (deps: KeepWarmDeps, conversationId: string, ended: { readonly r
     conversations.send(conversationId, { kind: "keep-warm-ended", reason: ended.reason, ...opt("detail", ended.detail) }, now);
 };
 
-// The furthest a hold can reach from here: what refreshing is worth, and midnight. A live hold's refreshes count against
-// the same budget, so re-arming cannot outrun what one cold resume is worth.
+// The furthest a hold can reach from here: what refreshing is worth. A live hold's refreshes count against the same
+// budget, so re-arming cannot outrun what one cold resume is worth.
 const furthestOf = (deps: Pick<KeepWarmDeps, "conversations">, conversationId: string, cache: CacheClock, budget: number): number =>
-    keepWarmCap(cache, nextPromptDayAt(cache.at), budget - (liveHold(deps, conversationId)?.refreshes ?? 0));
+    keepWarmHorizon(cache, budget - (liveHold(deps, conversationId)?.refreshes ?? 0));
 
 const arm = (deps: KeepWarmDeps, conversationId: string, until: number, now: number): KeepWarmAnswer => {
     const { conversations } = deps;
@@ -146,7 +145,7 @@ const arm = (deps: KeepWarmDeps, conversationId: string, until: number, now: num
     }
     const capped = Math.min(until, furthestOf(deps, conversationId, cache, budget));
     if (capped <= now) {
-        return { refused: "The date in the prompt has changed since the last turn, so the next one starts a new cache anyway." };
+        return { refused: "The time it was to be kept until has already passed." };
     }
     const sharing = conversations
         .holdings(KEEPABLE)
@@ -443,9 +442,6 @@ type ClockLook = { readonly kind: "due" | "wait" } | { readonly kind: "end"; rea
 const clockLook = (cache: { readonly at: number; readonly ttlMs: number } | undefined, kept: KeepWarm, now: number): ClockLook => {
     if (cache === undefined || cache.at + cache.ttlMs <= now) {
         return { kind: "end", reason: "cold", detail: "it expired before a refresh could run" };
-    }
-    if (now >= nextPromptDayAt(cache.at)) {
-        return { kind: "end", reason: "changed", detail: "the date in the prompt" };
     }
     if (now >= kept.until) {
         return { kind: "end", reason: "elapsed" };

@@ -18,7 +18,7 @@ const panelOf = (over: Partial<CacheStanding> = {}) => {
             status: `ready`,
             attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
             contextTokens: 317_000,
-            promptCache: { at: NOW - 6 * MINUTE, ttlMs: HOUR, rollsAt: NOW + 15 * HOUR, keepableUntil: NOW + 9 * HOUR },
+            promptCache: { at: NOW - 6 * MINUTE, ttlMs: HOUR, keepableUntil: NOW + 9 * HOUR },
             ...over,
         },
     });
