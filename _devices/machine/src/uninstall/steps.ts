@@ -40,7 +40,7 @@ import type { Tally } from "./tally.js";
 
 const WINDOWS = process.platform === "win32";
 
-const killCommand = (pid: number): string => (WINDOWS ? `taskkill /PID ${pid} /T /F` : `kill ${pid}`);
+const killCommand = (pid: number): string => (WINDOWS ? `taskkill /PID ${pid} /F` : `kill ${pid}`);
 
 /** Every program a sandbox started here with `app_start`: they outlive the agent on purpose, and not its purge. */
 export const stopApps = async (say: Tally): Promise<void> => {

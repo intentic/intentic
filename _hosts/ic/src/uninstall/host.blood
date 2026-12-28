@@ -41,7 +41,7 @@ pub fn stop_app() needs { bounded.Programs } {
     if std.os.target() is .Windows {
         for name in ["intentic-desktop.exe", "intentic-files.exe"] {
             let _ = try bounded.Programs.capture(
-                bounded.cmd("taskkill", ["/F", "/T", "/IM", "$name"]),
+                bounded.cmd("taskkill", ["/F", "/IM", "$name"]),
                 std.time.seconds(20),
             )
         }

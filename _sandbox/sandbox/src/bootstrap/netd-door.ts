@@ -49,6 +49,7 @@ import { allowedOriginsOf } from "../auth/browser-origins.js";
 import type { BootPhase } from "./boot-phase.js";
 import { OPERATORS } from "../push/push-audience.js";
 import { hostWords, standbyNotice } from "../system/standby/standby.js";
+import { noteOwnLink } from "../system/listeners/own-link.js";
 
 // The daemon behind intentic-netd (_sandbox/netd): HTTP on a Unix socket only netd dials, and every port, the
 // loopback certificate and the ingress tunnel handed to netd over its control socket. Node decides; netd
@@ -168,6 +169,7 @@ export const tunnelReports = (
         }
     };
     return (connected, report) => {
+        noteOwnLink(connected);
         if (connected) {
             if (!up) {
                 logger.info("reachable: the ingress tunnel is registered");

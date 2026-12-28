@@ -1,7 +1,8 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { sleep } from "../async.js";
+import { descendantsOf, parseRows, WINDOWS_ROWS_SCRIPT } from "./process-rows.js";
 
 /* ONE WAY TO STOP A PROGRAM ON WINDOWS: ASK, WAIT, THEN FORCE (2026-11-02). Windows has no SIGTERM. Asking a program to
    close means one of two things, depending on what kind of program it is:
@@ -75,6 +76,25 @@ const exitOf = (program: string, args: readonly string[], timeoutMs: number): Pr
 
 const TASKKILL_MS = 30_000;
 const BREAK_MS = 15_000;
+const ROWS_MS = 30_000;
+
+export const windowsPowershell = (): string => `${process.env["SystemRoot"] ?? "C:\\Windows"}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+
+// `pid` and everything it started, by parent ids checked against when each process started (process-rows.ts). The
+// process alone when the list cannot be read: ending too little leaves a program behind, ending too much ends Windows.
+const windowsTree = (pid: number): Promise<number[]> =>
+    new Promise((resolve) => {
+        execFile(
+            windowsPowershell(),
+            ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_ROWS_SCRIPT],
+            { timeout: ROWS_MS, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+            (error, stdout) => resolve(error === null ? [...descendantsOf(parseRows(stdout), pid)] : [pid]),
+        );
+    });
+
+// NEVER WITH /T: taskkill's own walk follows a recycled parent id into wininit.exe (process-rows.ts says what that did).
+const taskkill = (pids: readonly number[], flags: readonly string[] = []): Promise<number | null> =>
+    exitOf("taskkill", [...flags, ...pids.flatMap((pid) => ["/PID", String(pid)])], TASKKILL_MS);
 
 /**
  * Asks `pid` and everything it started to close: WM_CLOSE to every window in the tree, then, unless the program has a
@@ -90,14 +110,19 @@ export const askWindowsTreeToClose = async (
         except = process.pid,
     }: { readonly consoleOf?: number; readonly launcher?: string | undefined; readonly except?: number } = {},
 ): Promise<CloseAsked> => {
-    const posted = await exitOf("taskkill", ["/PID", String(pid), "/T"], TASKKILL_MS);
+    const posted = await taskkill(await windowsTree(pid));
     const broke = launcher === undefined ? undefined : await exitOf(launcher, ["--ctrl-break", String(consoleOf), "--except", String(except)], BREAK_MS);
     return closeAskedBy(broke, posted);
 };
 
 /** Ends `pid` and everything it started, at once. A tree already gone is the outcome wanted, so nothing is thrown. */
 export const forceWindowsTree = async (pid: number): Promise<void> => {
-    await exitOf("taskkill", ["/PID", String(pid), "/T", "/F"], TASKKILL_MS);
+    await forceWindowsProcesses(await windowsTree(pid));
+};
+
+/** Ends exactly these processes, at once. */
+export const forceWindowsProcesses = async (pids: readonly number[]): Promise<void> => {
+    await taskkill(pids, ["/F"]);
 };
 
 /** The words for why a stop had to force, for the narration of a stop that was not asked to be forced. */
@@ -117,7 +142,7 @@ export const forcedBecause = (asked: CloseAsked, graceMs: number): string => {
 export const WINDOWS_SWEEP_TIMEOUT_MS = 15_000;
 
 // Windows has no process group, and by the time spawnSync returns it has already ended the direct child, so
-// `taskkill /T` has no root left to walk from. What the child started still names it as its parent, so the sweep walks
+// there is no root left to walk from. What the child started still names it as its parent, so the sweep walks
 // that record instead, and only through processes created since the call began: a pid Windows has since handed to
 // something unrelated is not this command's.
 export const windowsDescendantSweep = (pid: number, since: number): string =>
@@ -128,8 +153,6 @@ export const windowsDescendantSweep = (pid: number, since: number): string =>
         `$queue=[System.Collections.Generic.Queue[uint32]]::new(); $queue.Enqueue(${pid})`,
         "while($queue.Count -gt 0){ $parent=$queue.Dequeue(); foreach($p in $all){ if($p.ParentProcessId -eq $parent){ $queue.Enqueue($p.ProcessId); Stop-Process -Id $p.ProcessId -Force } } }",
     ].join("; ");
-
-export const windowsPowershell = (): string => `${process.env["SystemRoot"] ?? "C:\\Windows"}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
 
 const hasExited = (child: ChildProcess): boolean => child.exitCode !== null || child.signalCode !== null;
 
@@ -148,7 +171,7 @@ export const stopWindowsTree = async (child: ChildProcess, pid: number, killGrac
     if (!hasExited(child)) {
         await forceWindowsTree(pid);
     } else if (startedAt !== undefined) {
-        // The root closed when asked; taskkill /T has no root left to walk from, so what it started is found by the
+        // The root closed when asked; there is no root left to walk from, so what it started is found by the
         // parent id it still names (the sweep runBoundedSync uses) and forced like the rest of a tree past its grace.
         await new Promise<void>((resolve) => {
             spawn(windowsPowershell(), ["-NoProfile", "-NonInteractive", "-Command", windowsDescendantSweep(pid, startedAt)], {

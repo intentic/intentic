@@ -5,7 +5,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import { serialLock } from "@intentic/base/async";
 import { readTextIfExists, writeFileAtomic } from "@intentic/base/fs";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
-import { execBounded, windowsLauncher } from "@intentic/base/process";
+import { descendantsOf, execBounded, windowsLauncher } from "@intentic/base/process";
 import { parseJsonOr } from "@intentic/base/json";
 import { isProcessAlive } from "@intentic/local-agent";
 import type { Desktop, WindowInfo } from "@intentic/desktop-automation";
@@ -15,7 +15,7 @@ import { assertPath, assertReadable, assertScope } from "../../policy.js";
 import { assertCommandAllowed, markedAsAgentCommand } from "../shell.js";
 import { waitForEarlyExit, waitForEnd } from "./app-wait.js";
 import { inRuns, listArtifacts, sandboxRunsDir } from "./artifacts.js";
-import { askThenForce, descendantsOf, processRows, snapshotTree, type StopOutcome } from "./process-tree.js";
+import { askThenForce, processRows, snapshotTree, type StopOutcome } from "./process-tree.js";
 import { STOP_GRACE_SECONDS, startDirect, startThroughLauncher } from "./launch.js";
 import { isolatedExit, startScript, stopWindowsSandbox, windowsSandboxExe, windowsSandboxMissing, windowsSandboxRunning, wsbConfig } from "./isolated.js";
 

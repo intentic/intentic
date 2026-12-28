@@ -32,6 +32,7 @@ import { hostCallGate } from "./host-call-gate.js";
 import { hostCallRoute } from "./host-call-route.js";
 import { DEVICE_CALL_CEILING_MS, deviceCallDeadline } from "../peers/device-call-deadline.js";
 import type { HostGuardDeps } from "./host-guard-deps.js";
+import { notConnected } from "../system/listeners/own-link.js";
 
 // The user's own computer as a peer door: @intentic/machine dials in with an enrollment token and serves `deviceContract`
 // over that socket. The grant is the `host` capability's config; a call that carries a program (`run_command`,
@@ -77,7 +78,7 @@ export const HOST_PEER: PeerDoor<HostHello, HostAnnounced, typeof HostEnrollment
         // why it lives in the contract both sides read (host-protocol.ts) rather than here.
         heartbeatMs: HOST_HEARTBEAT_MS,
         callTimeoutMs: DEVICE_CALL_CEILING_MS,
-        offline: (id) => `"${id}" is not connected right now: the device is asleep, offline, or its agent isn't running.`,
+        offline: (id) => notConnected(id, "the device is asleep, offline, or its agent isn't running."),
     },
     hello: { schema: HostHelloSchema, announced: (hello) => ({ version: hello.version }) },
     scopesKind: "device",

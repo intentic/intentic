@@ -2,13 +2,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { descendantsOf, parseRows } from "@intentic/base/process";
 import type { Desktop } from "@intentic/desktop-automation";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { ScopeError } from "../../policy.js";
 import { listArtifacts, sandboxRunsDir, stageArtifact } from "./artifacts.js";
 import { appLogsAfterWait, appStatusAfterWait } from "./app-wait-tools.js";
 import { appLogs, appStatus, appStop, describeExit, startApp, type StartRequest } from "./programs.js";
-import { descendantsOf, parseRows, survivorsOf } from "./process-tree.js";
+import { survivorsOf } from "./process-tree.js";
 import { grantWith } from "../../device-testing.js";
 
 // Pushing a build and running it, on a real temp home as the POSIX user running the suite: the bytes go through the
@@ -94,7 +95,7 @@ const start = async (name: string, script: string, request: Partial<StartRequest
 };
 
 // A program that closes when asked can leave behind what it started outside its process group (on Windows, anything
-// whose parent ended first): taskkill /T had no parent left to walk from, and the run read as stopped while its child
+// whose parent ended first): there was no parent left to walk from, and the run read as stopped while its child
 // kept the port (2026-11-02).
 test("a started program is logged, waited on and listed, and a stop ends it with what it left outside its group", async () => {
     const { id } = await start("server", `trap 'exit 0' TERM\nsetsid sleep 60 &\necho "child $!"\necho "oops on stderr" >&2\necho "listening on 8080"\nwhile :; do sleep 0.1; done`);
@@ -147,6 +148,8 @@ test("a survivor is the same process the tree held: on Windows under the same pa
     // 11 outlived its parent; 12's pid now belongs to an unrelated program; 20 was never in the tree.
     expect(survivorsOf(held, tree, 10, parseRows("11 10\n12 99\n20 1"), true)).toEqual([11]);
     expect(survivorsOf(held, tree, 10, parseRows("11 1\n12 1\n20 1"), false)).toEqual([11, 12]);
+    // The same pid under the same parent id, started since: another program.
+    expect(survivorsOf(parseRows("10 1 5\n11 10 6"), new Set([10, 11]), 10, parseRows("11 10 9"), true)).toEqual([]);
 });
 
 // Node hands a crash's NTSTATUS over signed or unsigned.

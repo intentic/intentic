@@ -25,6 +25,7 @@ import { runnerEnrollmentsDocument, runnerPairConsumedDocument } from "../peers/
 import { pushRunnerPresentation } from "./naming/runner-label.js";
 import { followRunnerFeed } from "./live/runner-feed.js";
 import { pushNixDeclaration } from "./runner-nix.js";
+import { ownLinkDown } from "../system/listeners/own-link.js";
 
 // A runner is a peer door (peers/): this sandbox's own execution container elsewhere, dialling in with its durable
 // token and serving runnerContract. Every pairing is minted replayable, since it ends up immortal once burned into a
@@ -60,7 +61,7 @@ export const RUNNER_PEER: PeerDoor<RunnerHello, RunnerAnnounced, { host: z.ZodOp
         callTimeoutMs: 15 * 60 * 1000,
         // A runner serves runnerContract, which has no `mcp`: asking it for tools on every connect was a NOT_FOUND each time.
         listsTools: false,
-        offline: (id) => `The runner "${id}" is offline — its machine is asleep, or the runner container is down.`,
+        offline: (id) => ownLinkDown() ?? `The runner "${id}" is offline — its machine is asleep, or the runner container is down.`,
     },
     hello: {
         schema: RunnerHelloSchema,

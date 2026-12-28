@@ -241,3 +241,10 @@ test "on windows both streams are read and the tree is ended at the deadline" {
         assert std.sys.Clock.now() - began < 40_000_000_000
     }
 }
+
+test "the windows tree kill takes only what started after its parent and never taskkill's own walk" {
+    let script = windows_tree_kill(1116)
+    assert script.contains("$$_.ProcessId -eq 1116 ")
+    assert script.contains("$$_.CreationDate -ge $$p.CreationDate")
+    assert !script.contains("taskkill")
+}

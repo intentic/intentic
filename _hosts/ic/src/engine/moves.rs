@@ -2868,11 +2868,7 @@ pub(crate) fn last_words(said: &str) -> String {
 pub(crate) fn kill_pid(pid: u32) {
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        let _ = intentic_bounded::kill_tree(pid, intentic_bounded::Signal::Kill);
     }
     #[cfg(unix)]
     {

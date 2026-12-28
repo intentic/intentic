@@ -5,7 +5,8 @@ import { sleep } from "../async.js";
 import { errnoCode } from "../errors.js";
 import { stopWindowsTree, WINDOWS_SWEEP_TIMEOUT_MS, windowsDescendantSweep, windowsPowershell } from "./windows-stop.js";
 
-export { askWindowsTreeToClose, type CloseAsked, forceWindowsTree, forcedBecause, windowsLauncher } from "./windows-stop.js";
+export { descendantsOf, parseRows, type ProcessRow, type ProcessRows, WINDOWS_ROWS_SCRIPT } from "./process-rows.js";
+export { askWindowsTreeToClose, type CloseAsked, forceWindowsProcesses, forceWindowsTree, forcedBecause, windowsLauncher, windowsPowershell } from "./windows-stop.js";
 
 // ONE BOUNDED CHILD PROCESS, AS EVERY NODE TIER OUTSIDE THE DAEMON RUNS ONE: its own process group, ended whole at its
 // deadline or an abort, settled once it has exited even if a grandchild still holds its pipes, and its output kept in
@@ -250,7 +251,7 @@ const spawnOptions = (options: RunOptions): SpawnOptions => {
     const spawned: SpawnOptions = {
         stdio: [options.input === undefined && options.stopsOnEof !== true ? "ignore" : "pipe", "pipe", "pipe"],
         // A process group of its own, which a deadline ends whole. On Windows this would open a console window
-        // instead, and taskkill /T finds the tree without one.
+        // instead, and the tree is found by parent ids without one (process-rows.ts).
         detached: process.platform !== "win32",
         windowsHide: true,
     };

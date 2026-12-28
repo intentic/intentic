@@ -11,6 +11,7 @@ import type { WebSocket } from "ws";
 import type { Logger } from "pino";
 import { opt } from "../opt.js";
 import type { HostHub } from "./host-peer.js";
+import { notConnected } from "../system/listeners/own-link.js";
 
 // A DEVICE'S OWN LOOPBACK PORT, REACHABLE FROM THE SANDBOX (`devices reach`). The reverse of the desktop's port mirror:
 // a program running on the owner's computer (a Windows app's local API, a dev server only the PC can run) answers on
@@ -90,7 +91,7 @@ const keyOf = (device: string, devicePort: number, host?: string): string => JSO
 // Why the device cannot take a tunnel right now, or nothing when it can.
 const unreachable = (hub: HostHub, device: string, host: string | undefined): string | undefined => {
     if (hub.client(device) === undefined) {
-        return `"${device}" is not connected right now: the computer is asleep, offline, or its agent isn't running`;
+        return notConnected(device, "the computer is asleep, offline, or its agent isn't running");
     }
     const { facts } = hub.state(device);
     if (!deviceSupports(facts, DEVICE_FEATURE_PROGRAMS)) {

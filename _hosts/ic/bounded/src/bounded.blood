@@ -33,7 +33,7 @@ pub struct Var {
 }
 
 /// What ending a child ends. `Tree` gives the child a process group of its own on Unix and kills the group, and reaches
-/// the tree through `taskkill /T` on Windows: the right reach for a shell or a CLI that starts helpers of its own.
+/// the tree by parent ids on Windows: the right reach for a shell or a CLI that starts helpers of its own.
 /// `Child` leaves the child in its parent's group, so a Ctrl-C at the terminal still reaches it, and kills only it:
 /// right for a child that is itself the work (`docker run`, whose container is removed by name).
 @derive(Copy, Eq, Show)
@@ -192,7 +192,7 @@ pub shareable service Programs default Programs.Live {
     /// Starts a command that outlives this process, in a session of its own. Answers its process id.
     fn leave(cmd: Cmd, streams: Streams) -> u32 fails { NotStarted };
     /// Signals a child that leads its own process group ([[Reach.Tree]]) and everything it started, by the id a caller
-    /// kept. Windows has one answer, `taskkill /T /F`, whichever is asked for. False when nothing was signalled.
+    /// kept. Windows has one answer, a forced end, whichever is asked for. False when nothing was signalled.
     fn signal_tree(pid: u32, signal: Signal) -> bool;
 }
 

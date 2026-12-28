@@ -16,6 +16,7 @@ import { startedRun } from "./runs/device-runs.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 import { opt } from "../opt.js";
 import { turnClaimOf, unprovenTurnWords } from "../seams/workload-stamp.js";
+import { notConnected } from "../system/listeners/own-link.js";
 
 // WHO MAY ACT ON ONE OF THE OWNER'S COMPUTERS FROM A SHELL IN THE SANDBOX: the `devices` command's routes (push a build,
 // start it, reach its ports). Two callers, one rule each:
@@ -59,7 +60,7 @@ export const refusalFor = (services: DoorServices, c: Context<AppEnv>, device: s
     return undefined;
 };
 
-const notConnected = (device: string): string => `"${device}" is not connected right now: the computer is asleep, offline, or its agent isn't running`;
+const computerAway = (device: string): string => notConnected(device, "the computer is asleep, offline, or its agent isn't running");
 
 // The client of a computer the caller may act on, that is connected and whose agent has `feature`, or the refusal to answer with.
 export const reachedClient = (
@@ -75,7 +76,7 @@ export const reachedClient = (
     }
     const client = services.hostHub.client(device);
     if (client === undefined || !services.hostHub.online(device)) {
-        return { status: 409, error: notConnected(device) };
+        return { status: 409, error: computerAway(device) };
     }
     if (!deviceSupports(services.hostHub.state(device).facts, feature)) {
         return { status: 409, error: `the agent on "${device}" is too old to ${words.take}: update it there (\`intentic-machine upgrade\`) and ${words.again} again` };
@@ -236,7 +237,7 @@ export const createDeviceDoorRoutes = (services: DeviceDoorServices, gate: PeerC
         }
         const facts = services.hostHub.state(device).facts;
         if (facts === undefined || !services.hostHub.online(device)) {
-            return c.json({ error: notConnected(device) }, 409);
+            return c.json({ error: computerAway(device) }, 409);
         }
         const { os, arch, shell, home, roots, wsl, wslDistros } = facts;
         return c.json({ device, os, arch, shell, home, roots, ...opt("wsl", wsl), ...opt("wslDistros", wslDistros) });

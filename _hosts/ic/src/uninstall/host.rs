@@ -55,7 +55,7 @@ pub fn stop_app() {
         #[cfg(windows)]
         let _ = docker::run_bounded(
             "taskkill",
-            &["/F", "/T", "/IM", name],
+            &["/F", "/IM", name],
             Duration::from_secs(20),
         );
         #[cfg(not(windows))]

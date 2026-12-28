@@ -31,7 +31,7 @@ impl Captured {
 }
 
 /// What the deadline kills. `Tree` gives the child a process group of its own on Unix and kills the group, and
-/// reaches the tree through `taskkill /T` on Windows: the right reach for a shell or a CLI that starts helpers of
+/// reaches the tree by parent ids on Windows: the right reach for a shell or a CLI that starts helpers of
 /// its own. `Child` leaves the child in its parent's group, so a Ctrl-C at the terminal still reaches it, and kills
 /// only it: right for a child that is itself the work (`docker run`, whose container is removed by name).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,7 +231,7 @@ fn poll_within(child: &mut Child, limit: Duration) -> std::io::Result<Option<Exi
 }
 
 /// Give `command` a process group of its own, so one signal reaches everything it starts. Windows reaches the
-/// tree through `taskkill /T` and needs nothing here.
+/// tree through [`windows_tree_kill`] and needs nothing here.
 #[cfg(unix)]
 pub fn own_group(command: &mut Command) {
     use std::os::unix::process::CommandExt;
@@ -241,7 +241,24 @@ pub fn own_group(command: &mut Command) {
 #[cfg(not(unix))]
 pub fn own_group(_command: &mut Command) {}
 
-/// Which signal [`kill_tree`] sends on Unix. Windows has one answer, `taskkill /T /F`, whichever is asked for.
+/// The PowerShell that ends `pid` and everything it started. NOT `taskkill /T`, which follows parent ids alone: Windows
+/// hands a dead parent's id on, csrss.exe and wininit.exe name an smss.exe that ended at boot, and a child that got that
+/// id made `/T` end a critical svchost.exe and blue-screen the PC (2026-12-27). A parent starts before its child, so a
+/// process counts as one only when it started no earlier. The TypeScript twin: _tools/base/src/node/process-rows.ts.
+pub fn windows_tree_kill(pid: u32) -> String {
+    [
+        "$ErrorActionPreference='SilentlyContinue'",
+        "$all=@(Get-CimInstance Win32_Process | Where-Object { $_.CreationDate })",
+        &format!("$tree=@($all | Where-Object {{ $_.ProcessId -eq {pid} }})"),
+        "if($tree.Count -eq 0){ exit 128 }",
+        "for($i=0; $i -lt $tree.Count; $i++){ $p=$tree[$i]; $tree+=@($all | Where-Object { $_.ParentProcessId -eq $p.ProcessId -and $_.ProcessId -ne $p.ProcessId -and $_.CreationDate -ge $p.CreationDate }) }",
+        "$tree | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }",
+        "exit 0",
+    ]
+    .join("; ")
+}
+
+/// Which signal [`kill_tree`] sends on Unix. Windows has one answer, a forced end, whichever is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Signal {
     Term,
@@ -251,10 +268,11 @@ pub enum Signal {
 /// Signal a child that leads its own process group (see [`own_group`]) and everything it started.
 pub fn kill_tree(pid: u32, signal: Signal) -> std::io::Result<std::process::ExitStatus> {
     if cfg!(windows) {
-        let mut taskkill = Command::new("taskkill.exe");
-        no_window(&mut taskkill);
-        return taskkill
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
+        let mut powershell = Command::new("powershell.exe");
+        no_window(&mut powershell);
+        return powershell
+            .args(["-NoProfile", "-NonInteractive", "-Command", &windows_tree_kill(pid)])
+            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();

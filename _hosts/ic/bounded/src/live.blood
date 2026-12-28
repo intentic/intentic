@@ -18,7 +18,8 @@ const QUERY_LIMITED: u32 = 0x1000
 /// holds the pipes.
 const SLICE: std.time.Duration = std.time.millis(50)
 
-const TASKKILL_LIMIT: std.time.Duration = std.time.seconds(10)
+/// PowerShell's own start is most of it on a busy PC.
+const TREE_KILL_LIMIT: std.time.Duration = std.time.seconds(30)
 
 /// Children of this process.
 pub layer Programs.Live: Programs needs { System, std.sys.Clock, std.sys.Fs, std.sys.ProcSys, std.sys.Process } {
@@ -103,7 +104,7 @@ pub layer Programs.Live: Programs needs { System, std.sys.Clock, std.sys.Fs, std
     fn signal_tree(pid: u32, signal: Signal) -> bool {
         if pid < 2 { return false }
         if std.os.target() is .Windows {
-            taskkill(pid)
+            windows_tree(pid)
         } else {
             let number: i32 = match signal { .Term => 15, .Kill => 9 }
             System.kill(-pid.to_i32(), number) == 0
@@ -123,14 +124,27 @@ priv fn keep(mut stream: Vec<u8>, bytes: [u8]) -> bool {
     }
 }
 
-priv fn taskkill(pid: u32) -> bool needs { std.sys.Process } {
-    let kill = std.sys.command("taskkill.exe")
-    kill.args = ["/PID", "$pid", "/T", "/F"]
+/// Ends `pid` and everything it started. NOT `taskkill /T`, which follows parent ids alone: Windows hands a dead parent's
+/// id on, csrss.exe and wininit.exe name an smss.exe that ended at boot, and a child that got that id made `/T` end a
+/// critical svchost.exe and blue-screen the PC (2026-12-27).
+priv fn windows_tree(pid: u32) -> bool needs { std.sys.Process } {
+    let kill = std.sys.command("powershell.exe")
+    kill.args = ["-NoProfile", "-NonInteractive", "-Command", windows_tree_kill(pid)]
     kill.stdout = .Null
     kill.stderr = .Null
-    kill.timeout_ns = TASKKILL_LIMIT.ns.to_u64()
+    kill.timeout_ns = TREE_KILL_LIMIT.ns.to_u64()
     let ran = try std.sys.Process.run_status(kill)
     ran is .Ok(done) && done.status == .Code(0)
+}
+
+/// The PowerShell `windows_tree` runs. A parent starts before its child, so a process counts as one only when it started
+/// no earlier. The TypeScript twin: _tools/base/src/node/process-rows.ts.
+fn windows_tree_kill(pid: u32) -> str {
+    let all = "$$ErrorActionPreference='SilentlyContinue'; $$all=@(Get-CimInstance Win32_Process | Where-Object { $$_.CreationDate })"
+    let root = "$$tree=@($$all | Where-Object { $$_.ProcessId -eq $pid }); if($$tree.Count -eq 0){ exit 128 }"
+    let child = "$$_.ParentProcessId -eq $$p.ProcessId -and $$_.ProcessId -ne $$p.ProcessId -and $$_.CreationDate -ge $$p.CreationDate"
+    let walk = "for($$i=0; $$i -lt $$tree.Count; $$i++){ $$p=$$tree[$$i]; $$tree+=@($$all | Where-Object { $child }) }"
+    "$all; $root; $walk; $$tree | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }; exit 0"
 }
 
 /// Starts a child. A `limit` of zero is none; past it std gives up on a write the child does not read.
@@ -169,7 +183,7 @@ priv fn spawn(cmd: Cmd, streams: Streams, limit: std.time.Duration, detached: bo
         stdout: std_stream(streams.stdout),
         stderr: std_stream(streams.stderr),
         // Windows' own group for a child kills everything it started as soon as we let go of it, a program it opened
-        // for the person included. The tree is reached through taskkill there, and only when the child is ended.
+        // for the person included. The tree is reached by parent ids there, and only when the child is ended.
         own_group: cmd.reach is .Tree && !(std.os.target() is .Windows),
         reset_sigpipe: true,
         detached,
@@ -313,7 +327,7 @@ priv fn write_child(mut child: Running, bytes: [u8]) -> bool {
 
 priv fn finish_child(move child: Running) needs { System, std.sys.Process } {
     let Running { pid, real, reach, exited, process, .. } = move child
-    if exited is .None && reach is .Tree && std.os.target() is .Windows { let _ = taskkill(pid) }
+    if exited is .None && reach is .Tree && std.os.target() is .Windows { let _ = windows_tree(pid) }
     for io in move real {
         if exited is .None {
             std.sys.IoChild.abort(move io)
