@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeNixDeclaration } from "../../environment/nix/nix-declaration.js";
+import { NO_NIX_PACKAGES } from "../../environment/nix/nix-profile.js";
 import { approvedPath, customPath } from "../../environment/overlay.js";
 import { environmentKind, type EnvironmentSeams } from "./environment-kind.js";
 import { imageSandboxAt } from "./image-sandbox.testing.js";
@@ -64,7 +65,9 @@ test("tools arrive approved in a sandbox with none, wait for a rebuild where not
 
     await takeBack(target, ID, placed);
     expect(await target.list(LISTING)).toEqual([]);
-    expect(await readdir(join(to.work, ".intentic/config/nix"))).toEqual([]);
+    // Still there, naming nothing: a missing one is taken for lost and put back from the profile, which has these yet.
+    expect(await readdir(join(to.work, ".intentic/config/nix"))).toEqual(["packages.nix"]);
+    expect(await nixOf(to)).toBe(NO_NIX_PACKAGES);
 });
 
 test("a sandbox with tools of its own keeps them, gets the missing ones, and loses only those on undo", async () => {

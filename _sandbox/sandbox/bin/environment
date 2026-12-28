@@ -19,8 +19,12 @@ import { die, EXIT_OPEN, parseArgs, raise, WAIT_HELP } from "./needs-cli.mjs";
 
 const COMMAND = "environment";
 
-// Where the main tree is mounted in an isolated turn; its presence is what says this shell is in a worktree.
-const MAIN_TREE = "/mnt/intentic-main";
+// Where the main tree is mounted in an isolated turn; the workspace being there is what says this shell is in a worktree.
+// Never the folder alone: a turn leaves the mount point behind, empty, for every shell outside one. Taken for the main
+// tree there (to 2026-12-28), the owner's terminal and each start read a workspace that declares nothing, and an
+// `environment nix add` would have built the profile without anything else in it. Overridable so a suite can stage both.
+const MAIN_TREE = process.env.INTENTIC_MAIN_TREE ?? "/mnt/intentic-main";
+const IN_WORKTREE = existsSync(join(MAIN_TREE, ".intentic"));
 const CONFIG = join(".intentic", "config");
 const DRAFTS = join(CONFIG, "environment.d");
 // The image's feature packs (image-packs/*.Dockerfile, shipped beside the daemon) and the content hash the base image
@@ -86,7 +90,7 @@ ${WAIT_HELP}`;
 // The main tree's config folder, where the daemon files drafts and keeps the approved section: what `list` and `remove`
 // read. Overridable so a suite can point at a workspace of its own.
 const mainConfig = () =>
-    join(process.env.INTENTIC_ENVIRONMENT_ROOT ?? (existsSync(MAIN_TREE) ? MAIN_TREE : (process.env.WORKSPACE_ROOT ?? process.cwd())), CONFIG);
+    join(process.env.INTENTIC_ENVIRONMENT_ROOT ?? (IN_WORKTREE ? MAIN_TREE : (process.env.WORKSPACE_ROOT ?? process.cwd())), CONFIG);
 
 const draftPath = (tool) => join(process.cwd(), DRAFTS, `${tool.toLowerCase().replace(/[^a-z0-9._@+-]+/g, "-")}.Dockerfile`);
 
@@ -114,7 +118,7 @@ const stepsFrom = (tool, file) => {
     const path = file ?? draftPath(tool);
     if (!existsSync(path)) {
         // A draft filed earlier was moved to the main tree (the checkout's copy goes once it is filed), so say where it is.
-        const filed = file === undefined && existsSync(MAIN_TREE) ? join(MAIN_TREE, relative(process.cwd(), path)) : undefined;
+        const filed = file === undefined && IN_WORKTREE ? join(MAIN_TREE, relative(process.cwd(), path)) : undefined;
         const already = filed !== undefined && existsSync(filed) ? ` A draft for ${tool} is already filed at ${filed}: \`needs\` shows its card.` : "";
         return die(COMMAND, `no steps at ${path} (the default is read under the current directory): write them there, or pass --file <path>.${already}`);
     }
@@ -202,7 +206,7 @@ const main = async () => {
     // filed (met, or waiting on the owner): a refusal (1) or a call that never reached a verdict (2) filed nothing, and
     // removing the copy then left the agent nothing to fix and retry (#73).
     process.on("exit", (code) => {
-        if ((code === 0 || code === EXIT_OPEN) && local !== undefined && existsSync(MAIN_TREE) && existsSync(local)) {
+        if ((code === 0 || code === EXIT_OPEN) && local !== undefined && IN_WORKTREE && existsSync(local)) {
             rmSync(local);
         }
     });

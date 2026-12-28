@@ -98,7 +98,7 @@ export const stubNix = (root: string): void => {
 };
 
 /** The `environment` command over the stand-in, everything it reads or writes under `root`. */
-export const runEnvironment = (root: string, args: readonly string[], env: Record<string, string> = {}): { status: number | null; stdout: string; stderr: string } =>
+export const runEnvironment = (root: string, args: readonly string[], env: Record<string, string | undefined> = {}): { status: number | null; stdout: string; stderr: string } =>
     spawnSync(process.execPath, [CLI, ...args], {
         encoding: "utf8",
         env: {

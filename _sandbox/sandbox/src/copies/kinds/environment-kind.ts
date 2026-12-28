@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { writeFileAtomic } from "@intentic/base/fs";
 import type { RunnerNixOutcome } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import type { Services } from "../../composition.js";
 import { joinSteps, stepRef, stepsLacking, stepsProblem, takeOutSteps } from "../../environment/added-steps.js";
 import { createNixCatchUp, type NixDeclarationSent } from "../../environment/nix/nix-catch-up.js";
 import { type NixDeclarationFile, nixDeclarationRefusal, readNixDeclaration } from "../../environment/nix/nix-declaration.js";
-import { declaredNixPackages, withNixPackages } from "../../environment/nix/nix-profile.js";
+import { declaredNixPackages, NO_NIX_PACKAGES, withNixPackages } from "../../environment/nix/nix-profile.js";
 import { composeEnvironment, customPath, overlayWaiting } from "../../environment/overlay.js";
 import { type OverlayBlock, splitBlocks, uniqueBlocks } from "../../environment/overlay-blocks.js";
 import { applyWithoutRestart } from "../../needs/rebuild-unasked.js";
@@ -210,7 +211,13 @@ export const environmentKind = (services: Services, seams: Partial<EnvironmentSe
                 return;
             }
             if (files?.every((file) => now.some((each) => each.path === file.path && sha256Hex(each.bytesBase64) === file.hash)) === true) {
-                await (was.nix === undefined ? removeNix([...files, { path: LOCK }]) : nix({ files: was.nix }));
+                if (was.nix !== undefined) {
+                    await nix({ files: was.nix });
+                    return;
+                }
+                // Names nothing rather than being gone: the profile still carries these, and would put a missing one back.
+                await writeFileAtomic(join(nixDir, PACKAGES), NO_NIX_PACKAGES);
+                await removeNix([...files.filter((file) => file.path !== PACKAGES), { path: LOCK }]);
                 return;
             }
             const text = textOf(now);

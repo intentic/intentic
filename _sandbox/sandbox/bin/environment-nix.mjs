@@ -204,6 +204,37 @@ const ensureDefinition = (dir) => {
     }
 };
 
+// Copies the declaration the current generation was built from into `dir`: every file it carries, or only those `dir`
+// lacks. Answers the names it put there.
+const putCarriedBack = (dir, { onlyMissing }) => {
+    const names = ["packages.nix", "config.nix", "flake.lock"].filter(
+        (name) => existsSync(join(PROFILE, CARRIED, name)) && !(onlyMissing && existsSync(join(dir, name))),
+    );
+    if (names.length > 0) {
+        mkdirSync(dir, { recursive: true });
+    }
+    for (const name of names) {
+        copyFileSync(join(PROFILE, CARRIED, name), join(dir, name));
+        // the store's files are read-only, and these are to be edited.
+        spawnSync("chmod", ["u+w", join(dir, name)]);
+    }
+    return names;
+};
+
+// A DECLARATION THAT WENT MISSING COMES BACK FROM THE PROFILE, asked before anything reads it or writes the empty one.
+// Every agent's checkout mounts this one folder and git ignores it, so whatever empties it does so for all of them and
+// leaves no trace. On 2026-12-27 something did, and the next command, only asking nixpkgs about a tool, wrote the empty
+// template in its place: the switch after that would have taken Cargo, wasm-bindgen and MinGW from every agent.
+// Someone who wants none declares none, in a packages.nix that is there.
+const recoverDefinition = (dir) => {
+    if (existsSync(join(dir, "packages.nix"))) {
+        return;
+    }
+    if (putCarriedBack(dir, { onlyMissing: true }).includes("packages.nix")) {
+        process.stderr.write(`environment nix: ${join(dir, "packages.nix")} was missing, so it was put back from the profile (generation ${currentGeneration() ?? "?"}).\n`);
+    }
+};
+
 const readDeclared = (dir) => {
     const path = join(dir, "packages.nix");
     if (!existsSync(path)) {
@@ -260,6 +291,7 @@ const prepared = async (config) => {
     ensureStore();
     await ensureNix();
     const dir = definitionDir(config);
+    recoverDefinition(dir);
     ensureDefinition(dir);
     return dir;
 };
@@ -373,6 +405,7 @@ const bootCommand = (config) => {
         }
         return;
     }
+    recoverDefinition(definitionDir(config));
     const reason = restoreReason(config);
     if (reason === undefined) {
         return;
@@ -437,16 +470,7 @@ const rollback = async (config) => {
     const now = currentGeneration();
     // The declaration the generation was built from goes back with it, so the next switch builds what is running.
     const dir = definitionDir(config);
-    mkdirSync(dir, { recursive: true });
-    const restored = [];
-    for (const name of ["packages.nix", "config.nix", "flake.lock"]) {
-        const carried = join(PROFILE, CARRIED, name);
-        if (existsSync(carried)) {
-            copyFileSync(carried, join(dir, name));
-            spawnSync("chmod", ["u+w", join(dir, name)]);
-            restored.push(name);
-        }
-    }
+    const restored = putCarriedBack(dir, { onlyMissing: false });
     const put =
         restored.length === 0
             ? "it carries no declaration, so the one in place was left as it is"
@@ -457,6 +481,7 @@ const rollback = async (config) => {
 // A store whose volume this container lacks is listed as that, never as packages waiting for a switch: a switch there
 // would build a second store.
 const list = (config) => {
+    recoverDefinition(definitionDir(config));
     const { attrs } = readDeclared(definitionDir(config));
     const place = storePlace();
     const detached = place.kind === "detached";

@@ -108,8 +108,9 @@ marker lines; a hand-written expression goes after the end marker), `config.nix`
 which pins nixpkgs: the one this image's Intentic packages (below) were built and cached against, relocked at every
 switch, so it moves with Intentic updates and never between them (give nixpkgs a url of its own in `flake.nix` to pin it
 apart). It travels with the workspace, so another sandbox of it builds the same profile with one
-`environment nix switch`. The first use installs Nix itself into the store (about 20 seconds). The profile's `bin/`
-sits after Intentic's own commands and before Debian's on PATH: a Nix toolchain wins over the image's Debian one but
+`environment nix switch`. Every checkout shares this one folder and git ignores it, so a delete there is everyone's: a
+missing `packages.nix` is put back from the profile, and wanting no packages means an empty list, not no file. The first
+use installs Nix itself into the store (about 20 seconds). The profile's `bin/` sits after Intentic's own commands and before Debian's on PATH: a Nix toolchain wins over the image's Debian one but
 never shadows `environment`, `agents` or the other Intentic CLIs in `/usr/local/bin`. The flip side: a command the image
 itself ships in `/usr/local/bin` (`jq`, `rg`) still runs the image's copy after `add`, which says so; call the profile's
 by its full path then. `nix` itself is on PATH right after it (flakes on), for `nix shell`, `nix develop` and

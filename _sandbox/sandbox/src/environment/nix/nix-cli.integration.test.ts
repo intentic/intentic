@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
@@ -130,6 +130,49 @@ describe("environment nix", () => {
         await waitFor(() => expect(existsSync(profileBin("ripgrep"))).toBe(true), { timeout: 20_000 });
         expect(readFileSync(nixRestoreLog(root), "utf8")).toContain("environment nix restore");
         expect(nix("boot").stderr).toBe("");
+    });
+
+    // On 2026-12-27 a sandbox's declaration was deleted, and the next command wrote the empty template in its place.
+    it.each([
+        ["a command that only asks nixpkgs", ["suggest", "ffmpeg"]],
+        ["an add", ["add", "fd"]],
+        ["a list", ["list"]],
+        ["a start", ["boot"]],
+    ])("puts a declaration that went missing back from the profile, before %s", (_, command) => {
+        nix("add", "ripgrep", "jq");
+        const own = packages().replace("  # intentic:packages:end\n", "  # intentic:packages:end\n  (python3.withPackages (p: [ p.requests ]))\n");
+        writeFileSync(nixDeclaration(root), own);
+        nix("switch");
+        for (const name of readdirSync(nixDir())) {
+            rmSync(join(nixDir(), name));
+        }
+        const ran = nix(...command);
+        expect(ran.status).toBe(0);
+        expect(ran.stderr).toContain("was missing, so it was put back from the profile (generation 2)");
+        expect(packages()).toBe(command[0] === "add" ? own.replace("  jq\n", "  jq\n  fd\n") : own);
+        expect(nix("switch").status).toBe(0);
+        expect(existsSync(profileBin("jq"))).toBe(true);
+    });
+
+    it("leaves a declaration that names nothing as it is, though the profile still has packages", () => {
+        nix("add", "ripgrep");
+        const none = packages().replace("  ripgrep\n", "");
+        writeFileSync(nixDeclaration(root), none);
+        expect(nix("list").stderr).toBe("");
+        expect(packages()).toBe(none);
+    });
+
+    it("reads the workspace itself where the main tree's mount point is there and empty, as in the owner's terminal, and the main tree where it is mounted", () => {
+        nix("add", "ripgrep");
+        const mountPoint = join(root, "intentic-main");
+        mkdirSync(mountPoint);
+        const outside = { INTENTIC_ENVIRONMENT_ROOT: undefined, INTENTIC_MAIN_TREE: mountPoint, WORKSPACE_ROOT: join(root, "workspace") };
+        expect(runEnvironment(root, ["nix", "add", "jq"], outside).status).toBe(0);
+        expect(existsSync(profileBin("ripgrep"))).toBe(true);
+        expect(packages()).toContain("  ripgrep\n  jq\n");
+        expect(readdirSync(mountPoint)).toEqual([]);
+        const inTurn = { ...outside, INTENTIC_MAIN_TREE: join(root, "workspace"), WORKSPACE_ROOT: join(root, "checkout") };
+        expect(runEnvironment(root, ["nix", "list"], inTurn).stdout).toMatch(/ripgrep\s+in the profile/);
     });
 
     it("empties a store built for another processor before rebuilding into it, and keeps one built for this one", () => {

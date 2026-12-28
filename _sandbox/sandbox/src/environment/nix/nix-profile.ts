@@ -111,6 +111,9 @@ export const nixPackagesPath = (root: string): string => statePath(root, ".inten
 /** The overlay blocks agents recorded as staying in the image (`environment retire --keep`), beside the declaration. */
 export const nixKeptPath = (root: string): string => statePath(root, ".intentic/config/nix/", "keep-in-image.json");
 
+/** A packages.nix that asks for nothing. A missing one is put back from the profile instead (bin/environment-nix.mjs). */
+export const NO_NIX_PACKAGES = `{ pkgs }:\nwith pkgs; [\n  ${BEGIN}\n  ${END}\n]\n`;
+
 /** The attributes between the markers of a packages.nix (bin/environment-nix.mjs declaredPackages). Pure. */
 export const declaredNixPackages = (text: string): string[] => {
     const lines = text.split("\n");
