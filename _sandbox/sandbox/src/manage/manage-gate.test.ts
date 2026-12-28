@@ -46,7 +46,7 @@ const world = ({ guardrails = { posture: "comfort" }, people = [OWNER], members 
     };
     const composed = services({
         // Nobody's bearer passes here, so what a handler's gate lets through is the press alone.
-        auth: { authorize: async () => Promise.reject(new Error("no bearer")), authorizeOwner: async () => Promise.reject(new Error("no bearer")) },
+        auth: { authorize: async () => { throw new Error("no bearer"); }, authorizeOwner: async () => { throw new Error("no bearer"); } },
         guardrails: guardrailsAt(guardrails),
         agents: unstubbed<Services["agents"]>("agents", { entry: (id) => entries[id] }),
         members: unstubbed<Services["members"]>("members", { list: async () => [...members] }),
