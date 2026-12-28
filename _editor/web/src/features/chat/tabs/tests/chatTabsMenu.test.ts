@@ -16,7 +16,7 @@ import ChatTabs from "../ChatTabs.vue";
 import { startChatTabCommands } from "../chatTabCommands";
 import { agent, freshChat, open, openDrafts } from "../../../../testing/mountedChatList";
 
-// The chat bar and the sheet it drops, through the real mounted component: which chat a close, a menu row or the title's
+// The chat bar and the sheet it drops, through the real mounted component: which chat a close, a menu row or the bar's
 // rename acts on, which rows are off, and that no close asks or stops an agent.
 
 const list = jest.fn(async (_input: ProcedureInput<`sessions.list`>) => ({
@@ -191,10 +191,11 @@ it(`offers a ready agent's land from its chat, and shares the chat being read fr
 
 // Regression: a summons from another window switches the active chat without blurring the field, so the name landed on
 // whichever chat had since become active.
-it(`closes the title's rename when another window switches the chat under it`, async () => {
+it(`renames the chat being read from the bar's menu, and closes the field when another window switches the chat under it`, async () => {
     openDrafts(1);
     const field = (): Element | null => strip.querySelector(`input[aria-label="Chat title"]`);
-    await mouse(strip.querySelector(`[data-chat-switcher]`)!, `dblclick`);
+    await barMenu();
+    await choose(`Rename`);
     expect(field()).not.toBeNull();
     const summoned = draftConversation();
     reveal({ verb: `show`, entries: [summoned], focus: summoned.conversationId, caret: false });

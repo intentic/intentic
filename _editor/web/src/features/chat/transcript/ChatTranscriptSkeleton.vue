@@ -60,10 +60,11 @@ const retry = (): void => {
             <!-- Only the bars are remembered: the notes below keep timing the wait and offering to ask again. The status
                  above already announces it, so the remembered turns stay silent. -->
             <SkeletonSnapshot v-if="of !== undefined" :of="of">
-                <!-- The column's head as ChatPaneTurns draws it: the turns' stack opening on the day mark. The stack takes
-                     the rest and clips, so the notes below stay at the foot. -->
+                <!-- The column's head as ChatPaneTurns draws it: the turns' stack opening on the day mark, but not where the
+                     bar says the day (line/barLine.css). The stack takes the rest and clips, so the notes below stay at the
+                     foot. -->
                 <div class="chat-stack flex min-h-0 flex-1 flex-col overflow-hidden" aria-hidden="true">
-                    <div class="flex shrink-0 justify-center pb-0.5 text-2xs">
+                    <div class="chat-skeleton-day flex shrink-0 justify-center pb-0.5 text-2xs">
                         <span class="flex h-[1lh] items-center"><span class="skeleton block h-2 w-20" /></span>
                     </div>
                     <section v-for="(turn, index) in TURNS" :key="index" class="chat-stack flex shrink-0 flex-col">

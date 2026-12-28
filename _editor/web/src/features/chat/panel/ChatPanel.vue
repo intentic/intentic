@@ -236,7 +236,7 @@ const shownRun = computed(() => (chatWide.value && !mobile.value ? trackedRun.va
 const showingGraph = computed(() => showingRunGraph(shownRun.value, chatRun.value, paneIds.value));
 
 // One chat's transcript under the panel's own bar shares its line with it (line/barLine.ts): the bar lies over the turns, and the
-// message being answered stands on it. A split's bar tops two transcripts, and a run's strip, a gate or a subagent's own head
+// first message, then the one being answered, stands on it. A split's bar tops two transcripts, and a run's strip, a gate or a subagent's own head
 // stands between the bar and the turns, so there it stays a row of its own.
 const line = provideBarLine(() => {
     const [first] = shown.value;
@@ -361,10 +361,12 @@ watch(
             '--capacity-rail': showsRail ? uiLength(CAPACITY_RAIL_PX) : `0px`,
             '--capacity-balance': tabs ? `0px` : `var(--capacity-rail)`,
             '--line-inset': line.place.value && `${line.place.value.inset}px`,
-            '--line-name': line.place.value && `${line.place.value.name}px`,
-            '--line-free': line.place.value && `${line.place.value.free}px`,
+            '--line-end': line.place.value && `${line.place.value.end}px`,
+            '--line-first': line.place.value && `${line.place.value.first}px`,
+            '--line-held': line.place.value && `${line.place.value.held}px`,
         }"
         :data-chat-line="line.place.value?.room"
+        :data-line-opens="line.place.value?.opens ? `` : undefined"
         :data-chat-panel="panelMark.id"
         :data-chat-focus="only === undefined ? drawnFocus : undefined"
         data-window-band

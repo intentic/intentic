@@ -588,7 +588,7 @@ defineExpose({ listen: toggleVoice });
             v-if="dragDepth > 0"
             class="pointer-events-none absolute inset-1 z-30 rounded-xl border-2 border-dashed border-primary-500 bg-primary-500/10"
         ></div>
-        <!-- Floats over the transcript's corner rather than a header, since a pane has no header of its own and the panel above already names the chats. -->
+        <!-- Floats over the transcript's corner rather than a header, since a pane has no header of its own. -->
         <button
             v-if="closable"
             type="button"

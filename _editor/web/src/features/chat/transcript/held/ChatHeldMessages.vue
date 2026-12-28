@@ -104,7 +104,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
     <div
         v-if="held || groups.length > 0"
         class="flex flex-col gap-2"
-        :class="compact ? `rounded-xl bg-card shadow-sm px-3 py-2` : `items-end pt-1`"
+        :class="compact ? `rounded-xl bg-card shadow-sm px-3 py-2` : `chat-line-opens items-end pt-1`"
     >
         <div v-if="held" :class="column(compact)">
             <ChatHeldBubble v-for="message in bubbles" :key="message.id" :message="message" :compact="compact" />

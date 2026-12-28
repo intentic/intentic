@@ -4,58 +4,69 @@ import { watchLine } from "../../transcript/promptPins";
 
 // THE CHAT HAS ONE LINE AT ITS TOP, NOT TWO (2026-12-27). The bar used to be a row over the transcript, the day a second one
 // and the pinned prompt a third: 87px before a new chat's first word, 92px for as long as an answer was read. Now the bar
-// lies over the transcript (barLine.css) and the message being answered stands on its line, between the chat's name and
-// the presses in the corner.
+// lies over the transcript (barLine.css): its chats' glyph at the left, its presses in the corner, and between the two the
+// chat's first message, then whichever one is being answered. The chat's name stood there for a day, over a first message
+// that says the same words, and in most panels kept that message a row down (2026-12-28, the owner).
 //
-// Whether it fits there is measured, not declared: the corner is wider under the desktop window's own buttons and with
-// other people's faces in it, and the column's margins follow the pane, its reading measure and the allowance rail.
-// - `beside`: the corner stands clear of the reading column. A message keeps the place it has anywhere else, a new chat's
-//   first one starts on the line, and the name has what a message leaves free at its left.
-// - `under`: it does not. The first message starts below the line, and one that is held is drawn on it, drawn in from the
-//   corner by `inset`, the chat's name giving it the room and leaving its glyph.
+// Where a message stands between them is measured, not declared: the corner is wider under the desktop window's own
+// buttons and with other people's faces in it, the head has a chat's day and who reads it beside the glyph, and the
+// column's margins follow the pane, its reading measure and the allowance rail.
+// - `beside`: the corner stands clear of the reading column. A message keeps the place it has anywhere else.
+// - `under`: it does not. A message on the line is drawn in from the corner by `inset`.
 //
 // Only a single chat in the panel shares its line: a split's one bar stands over two transcripts, and a run's strip, a
 // gate or a subagent's own head comes between it and the turns (ChatPanel.vue).
 
 export type LineRoom = `beside` | `under`;
 
-/** The boxes the answer is read off, from the bar's left edge, in pixels: the corner's start, and the reading column with its paddings. */
+/** The boxes the answer is read off, from the bar's left edge, in pixels: where the glyph and the whole head end, where the corner starts, and the reading column with its paddings. */
 export interface LineBoxes {
+    readonly glyph: number;
+    readonly head: number;
     readonly corner: number;
     readonly column: { readonly left: number; readonly right: number; readonly padLeft: number; readonly padRight: number };
 }
 
 export interface LinePlace {
     readonly room: LineRoom;
-    /** How far in from the column's right edge a held message ends. */
+    /** How far in from the text's right edge a message on the line ends. */
     readonly inset: number;
-    /** How far from the bar's left edge the chat's name may reach. */
-    readonly name: number;
-    /** What a message and all beside it have, from the name's end to the text's right edge. */
-    readonly free: number;
+    /** Whether a chat's first message begins on the line, or with too little left beside the head, under it. */
+    readonly opens: boolean;
+    /** Where a message on the line ends, from the bar's left edge. */
+    readonly end: number;
+    /** The room the first message has, past the whole head. */
+    readonly first: number;
+    /** The room a held one has: it takes the head's place, all but the glyph's. */
+    readonly held: number;
 }
 
-// A message takes at most 85% of the column (ChatMessageView), so this much of its left side is always free.
-const FREE_SHARE = 0.15;
-const NAME_GAP_PX = 12;
+const GAP_PX = 12;
 // Half a pixel of rounding is not a corner over the text.
 const TOUCH_PX = 0.5;
+// A message takes at most 85% of the column (ChatMessageView), so 15% of its left side is always free. It gives the head
+// this much more before it goes under the line: narrower than that it wraps into the row it was to save.
+const YIELD_SHARE = 0.05;
+const FREE_SHARE = 0.15;
 
-export const placeLine = ({ corner, column }: LineBoxes): LinePlace => {
+export const placeLine = ({ glyph, head, corner, column }: LineBoxes): LinePlace => {
     const [start, end] = [column.left + column.padLeft, column.right - column.padRight];
     const over = column.right - corner;
-    const name = Math.max(0, Math.floor(start + (end - start) * FREE_SHARE - NAME_GAP_PX));
+    const inset = over <= TOUCH_PX ? 0 : Math.ceil(over);
+    const past = (edge: number): number => Math.max(0, Math.floor(end - inset - edge - GAP_PX));
     return {
-        room: over <= TOUCH_PX ? `beside` : `under`,
-        inset: Math.max(0, Math.ceil(over)),
-        name,
-        free: Math.max(0, Math.floor(end - name)),
+        room: inset === 0 ? `beside` : `under`,
+        inset,
+        opens: head + GAP_PX <= start + (end - start) * (FREE_SHARE + YIELD_SHARE),
+        end: Math.floor(end - inset),
+        first: past(head),
+        held: past(glyph),
     };
 };
 
 // A message has the line from when it sticks to the transcript's top edge until the next one down is further off than a
-// gap, a day's row and the line's own height: between two messages the chat's name and its day do not come back for the
-// moment the line stands empty, and in turns nobody's message opens they do.
+// gap, a day's row and the line's own height: between two messages the head's words do not come back for the moment the
+// line stands empty, and in turns nobody's message opens they do.
 const LEFT_PX = 80;
 
 /** Whether a message has the line, from how far below the edge the topmost in view starts (`watchLine`) and whether one had it. */
@@ -66,13 +77,21 @@ interface Seat {
     readonly held: Ref<boolean>;
 }
 
+/** The bar, and what of it stands on the line: its head, the glyph the head begins with, and its corner of presses. */
+export interface BarParts {
+    readonly bar: HTMLElement;
+    readonly head: HTMLElement;
+    readonly glyph: HTMLElement;
+    readonly corner: HTMLElement;
+}
+
 export interface BarLine {
     /** Undefined while the bar is a row of its own. */
     readonly place: Readonly<Ref<LinePlace | undefined>>;
     /** A message stands on the line. */
     readonly held: Readonly<Ref<boolean>>;
-    /** The bar and its corner of presses, by the bar that draws them. */
-    readonly bar: (bar: HTMLElement, corner: HTMLElement) => () => void;
+    /** The bar's parts, by the bar that draws them. */
+    readonly bar: (parts: BarParts) => () => void;
     /** The reading column, by the turns drawn in it. */
     readonly seat: (column: HTMLElement) => () => void;
     /** Reads the boxes again, for what moves the column without resizing it: the rail coming or going (railRoom.ts). */
@@ -86,7 +105,7 @@ export const useBarLine = (): BarLine | undefined => inject(BAR_LINE, undefined)
 
 export const provideBarLine = (shares: () => boolean): BarLine => {
     const place = shallowRef<LinePlace>();
-    const bar = shallowRef<{ readonly bar: HTMLElement; readonly corner: HTMLElement }>();
+    const bar = shallowRef<BarParts>();
     const seats = shallowRef<readonly Seat[]>([]);
     const seated = computed(() => (shares() ? seats.value.at(-1) : undefined));
 
@@ -107,6 +126,8 @@ export const provideBarLine = (shares: () => boolean): BarLine => {
         const origin = at.bar.getBoundingClientRect().left;
         const { paddingLeft, paddingRight } = getComputedStyle(column);
         const next = placeLine({
+            glyph: at.glyph.getBoundingClientRect().right - origin,
+            head: at.head.getBoundingClientRect().right - origin,
             corner: at.corner.getBoundingClientRect().left - origin,
             column: {
                 left: box.left - slid - origin,
@@ -116,7 +137,7 @@ export const provideBarLine = (shares: () => boolean): BarLine => {
             },
         });
         const now = place.value;
-        if (now?.room !== next.room || now.inset !== next.inset || now.name !== next.name || now.free !== next.free) {
+        if (now?.inset !== next.inset || now.opens !== next.opens || now.end !== next.end || now.first !== next.first || now.held !== next.held) {
             place.value = next;
         }
     };
@@ -148,14 +169,12 @@ export const provideBarLine = (shares: () => boolean): BarLine => {
     const line: BarLine = {
         place,
         held: computed(() => seated.value?.held.value ?? false),
-        bar: (element, corner) => {
-            const mine = { bar: element, corner };
+        bar: (mine) => {
+            const boxes = [mine.bar, mine.head, mine.corner];
             bar.value = mine;
-            sizes?.observe(element);
-            sizes?.observe(corner);
+            boxes.forEach((box) => sizes?.observe(box));
             return () => {
-                sizes?.unobserve(element);
-                sizes?.unobserve(corner);
+                boxes.forEach((box) => sizes?.unobserve(box));
                 if (bar.value === mine) {
                     bar.value = undefined;
                 }

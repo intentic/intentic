@@ -162,7 +162,7 @@ const opening = computed(() => (showsPrompt.value ? messages.value.find((message
 // begins on that line (line/barLine.css). Read off the rows, so a gate or a fork's own line above them is CSS's to see.
 const top = computed(() => (whole.value && !conversation.value.transcript.historyMore.value ? messages.value[0] : undefined));
 const speaksFirst = computed(() => top.value?.role === `user` && errandOf(top.value) === undefined && !foldsIntoTurn(top.value));
-// The day the conversation began stands beside its name while the bar lies over the turns (ChatTabs), and nowhere when that
+// The day the conversation began stands in the bar while the bar lies over the turns (ChatTabs), and nowhere when that
 // is today; every other surface draws it over the first message. The days after it are drawn where they begin.
 const line = useBarLine();
 const dayOf = (turn: ChatTurn): string | undefined =>

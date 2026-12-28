@@ -31,7 +31,7 @@ const lineOf = (entry: SendingWords): string => {
 </script>
 
 <template>
-    <div v-if="sending.length > 0" class="flex flex-col items-end gap-2 pt-1" data-testid="chat-sending">
+    <div v-if="sending.length > 0" class="chat-line-opens flex flex-col items-end gap-2 pt-1" data-testid="chat-sending">
         <div v-for="entry in sending" :key="entry.key" class="chat-sending flex max-w-[85%] flex-col items-end gap-1" role="status">
             <div class="chat-surface chat-surface-held min-w-0">
                 <div class="chat-prompt-text px-4 py-2.5 text-xs leading-relaxed whitespace-pre-wrap text-muted">{{ wordsOf(entry) }}</div>

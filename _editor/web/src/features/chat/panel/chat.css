@@ -976,40 +976,16 @@
 [data-mode="dark"] .sh-comment {
     color: #6a9955;
 }
-.chat-tab {
-    color: var(--color-muted);
-    cursor: pointer;
-    transition:
-        background-color var(--motion-hover),
-        color var(--motion-hover);
-}
-.chat-tab:not(.chat-tab-on):hover {
-    background: color-mix(in srgb, var(--color-content) 6%, transparent);
-    color: var(--color-content);
-}
-/* Open, the switcher is ink, never a fill: its title in full ink and its chevron turned, as a pick is marked. */
-.chat-tab-on {
-    color: var(--color-content);
-}
-/* The switcher's chevron says "this opens a list", quietly at rest and in full to a pointer on it. */
-.chat-tab-chevron {
-    opacity: 0.6;
-    transition:
-        opacity var(--motion-hover),
-        rotate var(--motion-hover);
-}
-.chat-tab:is(:hover, :focus-visible, .chat-tab-on) .chat-tab-chevron {
-    opacity: 1;
-}
-/* THE BAR'S PRESSES STAND BACK UNTIL THE BAR IS IN USE. With no rule under it, full-ink glyphs out-shouted the title; a
-   pointer anywhere on the bar, or focus in it, brings them to their usual ink, and the one under the pointer to full. */
+/* THE BAR'S PRESSES STAND BACK UNTIL THE BAR IS IN USE. With no rule under it, full-ink glyphs out-shouted the message beside
+   them; a pointer anywhere on the bar, or focus in it, brings them to their usual ink, and the one under the pointer, or
+   whose list is open, to full. */
 .chat-bar .composer-ghost {
     color: var(--color-subtle);
 }
 .chat-bar:is(:hover, :focus-within) .composer-ghost {
     color: var(--color-muted);
 }
-.chat-bar .composer-ghost:hover {
+.chat-bar .composer-ghost:is(:hover, .chat-bar-open) {
     color: var(--color-content);
 }
 /* Decision cards use shared surfaces and reserve their own row spacing. The inset, mark and gap are the column's own

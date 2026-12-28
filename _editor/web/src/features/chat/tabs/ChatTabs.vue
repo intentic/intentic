@@ -27,11 +27,16 @@ import { useT } from "@intentic/ui/i18n";
 import { askConversationShare, shareableChat } from "../../../models/share-links/shareLinkAsk";
 import { openedBeforeToday } from "../../../models/conversations/transcript/transcript";
 import { useBarLine } from "../panel/line/barLine";
+import SealPill from "../panel/seal/SealPill.vue";
+import { useSealPill } from "../panel/seal/useSealPill";
 
-// The chat panel's own bar: names the active conversation and drops the full list (ChatTabList) on click, a header over a
-// sheet wherever the chat stands (the Agents board is the standing list of chats). Over one chat it lies on the transcript's
-// own first line (panel/line/barLine.ts); over a split it is a row. Reads the conversation list from
-// useChat and emits select/close/open rather than writing it.
+// The chat panel's own bar: a glyph that drops the full list of chats (ChatTabList) on click, and the presses in the corner,
+// wherever the chat stands (the Agents board is the standing list of chats). Over one chat it lies on the transcript's own
+// first line (panel/line/barLine.ts); over a split it is a row. Reads the conversation list from useChat and emits
+// select/close/open rather than writing it.
+//
+// NO NAME STANDS HERE (2026-12-28, the owner): the first message says the same words under it, the message being answered is
+// held on this very line, and the list and the board both name every chat. The glyph's own card says which one this is.
 
 const t = useT();
 const vocabulary = useVocabulary();
@@ -64,24 +69,26 @@ const floatLabel = computed(() =>
     withShortcut(floats.value ? t(`chat.words.dockChatBack`) : t(`chat.words.moveChatIntoNewWindow`), `chat.toggleFloating`),
 );
 
-// The line this bar lies on, when it does: how far the name may reach, and whether a message stands on it.
+// The line this bar lies on, when it does, and what of the bar a message has to keep clear of.
 const line = useBarLine();
+const head = ref<HTMLElement | null>(null);
+const switcher = ref<HTMLElement | null>(null);
 const corner = ref<HTMLElement | null>(null);
 watch(
     corner,
     (element, _previous, onCleanup) => {
-        if (element !== null && bar.value !== null) {
-            onCleanup(line?.bar(bar.value, element) ?? (() => undefined));
+        if (element !== null && bar.value !== null && head.value !== null && switcher.value !== null) {
+            onCleanup(line?.bar({ bar: bar.value, head: head.value, glyph: switcher.value, corner: element }) ?? (() => undefined));
         }
     },
     { flush: `post` },
 );
-// With no room beside it, a held message takes the name's place and leaves its glyph, which still opens the chats.
-const nameHeld = computed(() => line?.place.value?.room === `under` && line.held.value);
-// The day the chat began, at its top and unless that is today: the turns draw no day over their first message here
-// (ChatPaneTurns), and scrolled away from it the date would be read as the day of the words on screen.
+// What stands beside the glyph is the top of the chat's, and only there: a message holding the line takes its place
+// (`chat-bar-held`). Who reads this conversation, and the day it began unless that is today. Off the line, the transcript
+// draws both itself (ChatSealHead, ChatPaneTurns).
+const { pill: seal, change: changeSeal } = useSealPill(() => active.value);
 const began = computed(() => {
-    if (line?.place.value === undefined || line.held.value || active.value.transcript.historyMore.value) {
+    if (line?.place.value === undefined || active.value.transcript.historyMore.value) {
         return undefined;
     }
     const at = openedBeforeToday(active.value.transcript.messages.value);
@@ -142,7 +149,7 @@ const pickNotOpen = (id: string): void => {
     emit(`open`, id);
 };
 
-// The header title renames the chat you're in (F2, double-click); a list card renames itself in place. Both
+// The bar renames the chat you're in (F2, its menu); a list card renames itself in place. Both
 // use createInlineRename, so either renames the agent registry entry too.
 const renaming = ref(false);
 const edit = createInlineRename(
@@ -208,8 +215,8 @@ const pastSessions = computed(() => {
 });
 
 // Right-click on the bar's chrome opens window-wide sweeps (Close Finished/All, pop-out), not a pop-out on the
-// spot. A card's own menu acts on that card; this one and the keyboard commands act on the active chat, which Share
-// leads with, since the bar is where a reader looks for it while reading that chat.
+// spot. A card's own menu acts on that card; this one and the keyboard commands act on the active chat, whose Rename and
+// Share lead, since the bar is where a reader looks for them while reading that chat.
 const barMenu = ref<{ show: (event: Event) => void } | undefined>();
 // A chat this reader may drive, of this sandbox (the Share panel speaks to the sandbox it is opened in), that the sandbox
 // has on record: a draft nobody sent has nothing to share.
@@ -222,9 +229,11 @@ const shareActive = (): void => {
     }
 };
 const barVerbs = (): MenuItem[] => [
+    { label: t(`ui.action.rename`), icon: `pencil`, shortcut: commandShortcut(`chat.rename`), command: beginRename },
     ...(shareable.value
-        ? [{ label: t(`chat.chatTabs.shareChat`), icon: `share`, shortcut: commandShortcut(`chat.share`), command: shareActive }, { separator: true }]
+        ? [{ label: t(`chat.chatTabs.shareChat`), icon: `share`, shortcut: commandShortcut(`chat.share`), command: shareActive }]
         : []),
+    { separator: true },
     {
         label: t(`chat.words.closeFinished`),
         disabled: tabsInLane(`finished`).size === 0,
@@ -271,7 +280,7 @@ const onBarContextMenu = (event: MouseEvent): void => {
     barMenu.value?.show(event);
 };
 
-// Registered while this bar is mounted (desktop/mobile are exclusive): the three about the bar itself, its title, its
+// Registered while this bar is mounted (desktop/mobile are exclusive): the three about the bar itself, its rename field, its
 // sheet and its menu's Share. The chat's other commands need no bar on screen and are a runner's (chatTabCommands.ts).
 let commandDisposables: readonly Disposable[] = [];
 onMounted(() => {
@@ -298,57 +307,55 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <!-- The chat's segment of the window's top bar (`.view-header`), blended, with the list on a sheet below it: the name at the
-         left, the presses in the corner, as every bar in the window has them, and bare background between. Over one chat it lies
-         on the transcript, and what stands between the two is the message being answered (`.chat-bar` in
-         panel/line/barLine.css). Bare background drags the window on desktop (windowGesture.ts) and opens the bar's own menu on
-         right-click. What other chats are doing is the board's to say and the tucked chat's bookmark (ChatTucked.vue), not a
-         count beside this one's name. -->
+    <!-- The chat's segment of the window's top bar (`.view-header`), blended, with the list on a sheet below it: its chats' glyph
+         at the left, the presses in the corner, and bare background between. Over one chat it lies on the transcript, and what
+         stands between the two is the chat's first message, then the one being answered (panel/line/barLine.css). Bare background
+         drags the window on desktop (windowGesture.ts); a right-click on what the bar draws opens its menu. What other chats are
+         doing is the board's to say and the tucked chat's bookmark (ChatTucked.vue), not a count beside this glyph. -->
     <!-- The right padding is the transcript's scrollbar and a hair; under the desktop window's buttons the bar is handed theirs
-         instead (WindowControls.vue). -->
+         instead (WindowControls.vue). The left one stands the glyph over the composer's edge, as the corner's stands. -->
     <header
         ref="bar"
-        class="chat-bar view-header view-header-blend relative flex items-center justify-between gap-2 pr-[calc(var(--chat-scrollbar,0px)+0.25rem)] pl-1.5"
-        :class="nameHeld && `chat-bar-held`"
+        class="chat-bar view-header view-header-blend relative flex items-center justify-between gap-2 pr-[calc(var(--chat-scrollbar,0px)+0.25rem)] pl-3"
+        :class="line?.held.value && `chat-bar-held`"
         @contextmenu="onBarContextMenu"
     >
-        <div class="chat-bar-name flex h-full min-w-0 flex-1 items-center gap-2" :class="edit.editing && renaming && `chat-bar-renaming`">
-            <input
-                v-if="edit.editing && renaming"
-                v-model="edit.draft"
-                type="text"
-                maxlength="80"
-                :aria-label="t(`chat.words.chatTitle`)"
-                :placeholder="active.isolated.value ? vocabulary.newAgent : t(`chat.words.newChat`)"
-                class="ui-field-box ui-field-inline h-7 w-[min(24rem,100%)] min-w-0 select-text px-2 text-xs"
-                @keydown.enter.stop.prevent="edit.commit()"
-                @keydown.esc.stop.prevent="edit.cancel()"
-                @blur="edit.blurCommit()"
-                @vue:mounted="edit.focusInput"
-            />
-            <!-- Soft at rest (the bar's quiet ink, regular weight, the words' own size), full ink under the pointer or open: the
-                 transcript is what the column is for, and its name only has to be findable. The chevron says it opens a list.
-                 Which sandbox the chat talks to is said in the composer (ComposerSandboxMark.vue), where it is written to. -->
+        <div ref="head" class="flex h-full min-w-0 shrink-0 items-center gap-1">
+            <!-- Which sandbox the chat talks to is said in the composer (ComposerSandboxMark.vue), where it is written to. -->
             <button
-                v-else
+                ref="switcher"
                 type="button"
                 data-chat-switcher
-                class="chat-tab group flex h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-xs"
-                :class="{ 'chat-tab-on': listOpen }"
+                class="composer-ghost h-7 w-7 shrink-0"
+                :class="listOpen && `chat-bar-open`"
                 :aria-expanded="listOpen"
                 aria-haspopup="dialog"
                 :aria-label="t(`chat.chatTabs.switchChatOpen`, { count: conversations.length })"
+                :aria-description="tabLabel(active)"
+                v-tooltip.bottom="{ title: tabLabel(active), note: t(`chat.chatTabs.switchChatOpen`, { count: conversations.length }) }"
                 @click="listOpen = !listOpen"
-                @dblclick.prevent.stop="beginRename()"
             >
-                <Icon v-if="nameHeld" name="comments" class="shrink-0 text-sm" v-tooltip.bottom="tabLabel(active)" />
-                <template v-else>
-                    <span class="min-w-0 truncate" v-tooltip.bottom.overflow="tabLabel(active)">{{ tabLabel(active) }}</span>
-                    <Icon name="chevron-down" class="chat-tab-chevron shrink-0 text-2xs text-subtle" :class="{ 'rotate-180': listOpen }" />
-                </template>
+                <Icon name="comments" class="text-sm" />
             </button>
-            <span v-if="began" class="chat-bar-day shrink-0 text-2xs whitespace-nowrap text-subtle">{{ began }}</span>
+            <div v-if="line?.place.value && (seal || began)" class="chat-bar-words flex items-center gap-1">
+                <SealPill v-if="seal" bar v-bind="seal" @change="changeSeal" />
+                <span v-if="began" class="px-0.5 text-2xs whitespace-nowrap text-subtle">{{ began }}</span>
+            </div>
         </div>
+        <!-- Over whatever stands beside the glyph, for as long as it is typed, so nothing on the line moves for it. -->
+        <input
+            v-if="edit.editing && renaming"
+            v-model="edit.draft"
+            type="text"
+            maxlength="80"
+            :aria-label="t(`chat.words.chatTitle`)"
+            :placeholder="active.isolated.value ? vocabulary.newAgent : t(`chat.words.newChat`)"
+            class="ui-field-box ui-field-inline absolute top-1/2 left-11 h-7 w-[min(24rem,calc(100%-8.5rem))] min-w-0 -translate-y-1/2 px-2 text-xs select-text"
+            @keydown.enter.stop.prevent="edit.commit()"
+            @keydown.esc.stop.prevent="edit.cancel()"
+            @blur="edit.blurCommit()"
+            @vue:mounted="edit.focusInput"
+        />
         <!-- The corner: who else is in this chat (only when someone is), a new chat, then its own window. Folding the chat away has
              no press here since 2026-12-27 (the owner): dragging its edge does it, and so do the bar's menu and the command.
              Past chats live in the switcher's sheet. -->
@@ -386,7 +393,7 @@ onBeforeUnmount(() => {
 
         <!-- A MENU, AND IT LOOKS LIKE ONE: the skin's own overlay surface (opaque, lifted a step above the transcript, with
              the drop every menu wears), and its open chats are rows on it (`ground-menu`, styles.css), not cards boxed
-             inside a box. Hung under the name at a menu's width rather than stretched across a wide column, where
+             inside a box. Hung under the glyph at a menu's width rather than stretched across a wide column, where
              a title and its status ended up a screen apart; capped in height so the transcript is never fully covered. -->
         <!-- THE SEARCH IS ITS FIRST ROW, edge to edge, with the caret already in it: the sheet answers "take me to another
              chat", and typing a few letters of its name is the quickest way there, whether it is open (filtered here, by
@@ -394,7 +401,7 @@ onBeforeUnmount(() => {
              chat, and found only those. -->
         <div
             v-if="listOpen"
-            class="ui-anchored-surface ground-menu absolute top-full left-1.5 z-30 mt-1 max-h-[60vh] w-[min(30rem,calc(100%-0.75rem))] rounded-xl"
+            class="ui-anchored-surface ground-menu absolute top-full left-3 z-30 mt-1 max-h-[60vh] w-[min(30rem,calc(100%-1.5rem))] rounded-xl"
         >
             <SearchBar
                 ref="search"
