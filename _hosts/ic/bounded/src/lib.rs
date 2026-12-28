@@ -271,7 +271,12 @@ pub fn kill_tree(pid: u32, signal: Signal) -> std::io::Result<std::process::Exit
         let mut powershell = Command::new("powershell.exe");
         no_window(&mut powershell);
         return powershell
-            .args(["-NoProfile", "-NonInteractive", "-Command", &windows_tree_kill(pid)])
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &windows_tree_kill(pid),
+            ])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

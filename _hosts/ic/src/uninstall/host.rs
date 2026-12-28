@@ -53,11 +53,7 @@ const APP_PROCESSES: [&str; 2] = ["intentic-deskto", "intentic-files"];
 pub fn stop_app() {
     for name in APP_PROCESSES {
         #[cfg(windows)]
-        let _ = docker::run_bounded(
-            "taskkill",
-            &["/F", "/IM", name],
-            Duration::from_secs(20),
-        );
+        let _ = docker::run_bounded("taskkill", &["/F", "/IM", name], Duration::from_secs(20));
         #[cfg(not(windows))]
         let _ = docker::run_bounded("pkill", &["-x", name], Duration::from_secs(10));
     }
