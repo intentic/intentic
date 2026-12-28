@@ -446,7 +446,7 @@ const threadChanges = (store: S2sDb, reads: ReturnType<typeof threadReads>, larg
 const WHOLE_BYTES_MAX = 64 * 1024 * 1024;
 const openedWhole = (bytes: Buffer): OpenedFile => ({
     size: bytes.byteLength,
-    bytes: async function* (start = 0, end = bytes.byteLength - 1) {
+    async *bytes (start = 0, end = bytes.byteLength - 1) {
         yield bytes.subarray(start, end + 1);
     },
 });
