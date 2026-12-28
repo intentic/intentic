@@ -7,13 +7,10 @@ import {
     type KeepWarmEnd,
     keepWarmDueAt,
     keepWarmHorizon,
-    KEEP_WARM_AUTO_ROOM_PERCENT,
-    KEEP_WARM_HOURS,
     KEEP_WARM_MIN_TOKENS,
     KEEP_WARM_RESERVE_PERCENT,
 } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
-import { spokenByPerson, type TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import type { Services } from "../../../composition.js";
 import { deadlineKind, deadlines, type Deadlines } from "../../../conversations/actor/conversation-deadline.js";
 import type { Holding } from "../../../conversations/actor/conversation-holdings.js";
@@ -37,13 +34,9 @@ import { sumUsage, type UsageFrame } from "./turn-usage.js";
 export type KeepWarmDeps = ServiceabilityDeps & Pick<Services, "agents" | "conversations" | "headroom" | "logger" | "usage">;
 
 const REFRESHING: Holding<AbortController> = { name: "keep-warm refreshes", dropped: (controller) => controller.abort() };
-// A hold armed because something is about to wake its conversation by itself (wakeReachOf), and the person's own hold it
-// falls back to once nothing is (after a turn they asked for, with allowance to spare), else nothing. Any other arming or
-// stop clears it.
-const FOR_WAKE: Holding<{ readonly fallback: number | undefined }> = { name: "keep-warm for a coming wake" };
-// A hold the sandbox armed by itself for the person to come back to, as opposed to one they pressed for: the one a land
-// of the conversation's work ends, since nobody comes back to work that is delivered. A press clears it.
-const UNASKED: Holding<true> = { name: "keep-warm nobody pressed for" };
+// A hold the sandbox armed by itself, because something is about to wake its conversation (wakeReachOf): it ends once
+// nothing is. A hold a person armed or moved is not one, and runs to the end they asked for.
+const FOR_WAKE: Holding<true> = { name: "keep-warm for a coming wake" };
 // Each live hold's next look, at the exact instant something about it is due.
 const DUE = deadlineKind("keep-warm");
 
@@ -83,33 +76,13 @@ const scheduleNext = (deps: KeepWarmDeps, conversationId: string, now: number): 
     schedule(deps, conversationId, kept === undefined || cache === undefined ? undefined : nextLookAt(cache, kept), now);
 };
 
-/** Starts or moves a hold; `until` is shortened to what can honestly be kept, and refused when nothing can. */
+/** Starts or moves a hold a person pressed for; `until` is shortened to what can honestly be kept, and refused when nothing can. */
 export const armKeepWarm = (deps: KeepWarmDeps, conversationId: string, until: number, now: number = Date.now()): KeepWarmAnswer => {
     const answer = arm(deps, conversationId, until, now);
-    // A hold a person armed or moved runs to the end they asked for, whatever else is coming.
     if ("ok" in answer) {
         deps.conversations.holdings(FOR_WAKE).drop(conversationId);
-        deps.conversations.holdings(UNASKED).drop(conversationId);
     }
     return answer;
-};
-
-// The person's own hold, armed by the sandbox instead of a press.
-const armUnasked = (deps: KeepWarmDeps, conversationId: string, until: number, now: number): KeepWarmAnswer => {
-    const answer = armKeepWarm(deps, conversationId, until, now);
-    if ("ok" in answer) {
-        deps.conversations.holdings(UNASKED).hold(conversationId, conversationId, true);
-    }
-    return answer;
-};
-
-// Whether the conversation's work is in the main tree with nothing of its own left to land: finished, as its card says.
-const workLanded = (deps: Pick<KeepWarmDeps, "agents">, conversationId: string): boolean => deps.agents.standingOf(conversationId) === "landed";
-
-// The same, asked as a turn settles: the land its ending made may be newer than the last probe of the fleet's standings.
-const landedNow = async (deps: Pick<KeepWarmDeps, "agents" | "logger">, conversationId: string): Promise<boolean> => {
-    await deps.agents.refreshStandings().catch((error: unknown) => deps.logger.warn({ err: error, conversationId }, "keep-warm: reading the land standing failed"));
-    return workLanded(deps, conversationId);
 };
 
 // Ends a hold where it stands: its deadline, what it was armed for, and the ending its card reads.
@@ -117,7 +90,6 @@ const endHold = (deps: KeepWarmDeps, conversationId: string, ended: { readonly r
     const { conversations } = deps;
     schedule(deps, conversationId, undefined, now);
     conversations.holdings(FOR_WAKE).drop(conversationId);
-    conversations.holdings(UNASKED).drop(conversationId);
     conversations.send(conversationId, { kind: "keep-warm-ended", reason: ended.reason, ...opt("detail", ended.detail) }, now);
 };
 
@@ -164,21 +136,8 @@ export const dropKeepWarm = (deps: KeepWarmDeps, conversationId: string): void =
     const { conversations } = deps;
     conversations.holdings(REFRESHING).get(conversationId)?.abort();
     conversations.holdings(FOR_WAKE).drop(conversationId);
-    conversations.holdings(UNASKED).drop(conversationId);
     dueOf(deps).clear(conversationId);
     conversations.send(conversationId, { kind: "keep-warm-ended" });
-};
-
-// Whether the account that served a turn has allowance to spare for a hold nobody asked for: measured, and at least
-// KEEP_WARM_AUTO_ROOM_PERCENT of its limit still free. Spare allowance spent on a re-read costs nothing the owner would
-// have used; a scarce or unmeasured one (a pay-per-token account has no limit to read) is never spent this way.
-const roomToSpare = async (deps: KeepWarmDeps, conversationId: string, now: number): Promise<boolean> => {
-    const keepable = deps.conversations.holdings(KEEPABLE).get(conversationId);
-    if (keepable === undefined) {
-        return false;
-    }
-    const state = await serviceability(deps, keepable.provider, keepable.account, keepable.model === undefined ? undefined : { id: keepable.model }, now);
-    return state.kind === "ready" && state.room >= KEEP_WARM_AUTO_ROOM_PERCENT;
 };
 
 /**
@@ -203,94 +162,43 @@ const wakeReachOf = (deps: Pick<KeepWarmDeps, "conversations">, conversationId: 
 };
 
 /**
- * After a turn, arms a hold where the sandbox decides it pays, for a conversation of at least KEEP_WARM_MIN_TOKENS. Two
- * reasons can: something is about to wake it by itself, whoever asked and whether its work landed (`wakeReachOf`; it
- * ends once nothing is), or a person asked for the turn and their account has allowance to spare (`roomToSpare`) and work
- * still open, which holds it KEEP_WARM_HOURS: a conversation whose work has landed is finished, and holding its cache
- * would re-read the whole context every hour for a follow-up that is not coming. Neither is the owner's setting: what a
- * refresh costs follows from the provider's cache prices and what it may spend from the account's remaining allowance
- * (2026-12-19).
+ * After a turn, arms a hold where something is about to wake the conversation by itself (`wakeReachOf`), whoever asked for
+ * the turn and whatever became of its work, for a conversation of at least KEEP_WARM_MIN_TOKENS. Nothing else arms one
+ * without a press. Until 2026-12-28 a person's turn was also held four hours for them to come back to, unless its work
+ * had landed: one with nothing to land (a question, an edit git ignores) read as unfinished and was kept, and of 29 holds
+ * that spent a refresh over nine days a person came back in time to five.
  */
-export const autoKeepWarm = async (
+export const autoKeepWarm = (
     deps: KeepWarmDeps,
-    settled: { readonly conversationId: string; readonly speaker: TurnSpeaker | undefined; readonly failure: string | undefined },
+    settled: { readonly conversationId: string; readonly failure: string | undefined },
     now: number = Date.now(),
-): Promise<void> => {
+): void => {
     const { conversationId } = settled;
-    if (settled.failure !== undefined) {
-        return;
-    }
     const tokens = deps.conversations.state(conversationId)?.turn.contextTokens ?? 0;
-    if (tokens < KEEP_WARM_MIN_TOKENS) {
+    if (settled.failure !== undefined || tokens < KEEP_WARM_MIN_TOKENS) {
         return;
     }
-    // A person at the keyboard, not a program holding a token a person minted: only they come back to a warm cache,
-    // and only to work that is not yet delivered.
-    const personUntil =
-        spokenByPerson(settled.speaker) && !(await landedNow(deps, conversationId)) && (await roomToSpare(deps, conversationId, now)) ? now + KEEP_WARM_HOURS * HOUR_MS : undefined;
-    const wakeUntil = wakeReachOf(deps, conversationId, now);
-    if (wakeUntil === undefined) {
-        if (personUntil !== undefined) {
-            refusedAfterTurn(deps, conversationId, armUnasked(deps, conversationId, personUntil, now));
-        }
+    const until = wakeReachOf(deps, conversationId, now);
+    if (until === undefined) {
         return;
     }
-    const answer = arm(deps, conversationId, wakeUntil, now);
+    const answer = arm(deps, conversationId, until, now);
     if ("ok" in answer) {
-        deps.conversations.holdings(FOR_WAKE).hold(conversationId, conversationId, { fallback: personUntil });
+        deps.conversations.holdings(FOR_WAKE).hold(conversationId, conversationId, true);
+        return;
     }
-    refusedAfterTurn(deps, conversationId, answer);
-};
-
-const refusedAfterTurn = (deps: Pick<KeepWarmDeps, "logger">, conversationId: string, answer: KeepWarmAnswer): void => {
-    if ("refused" in answer) {
-        deps.logger.debug({ conversationId, reason: answer.refused }, "keep-warm: not armed after the turn");
-    }
+    deps.logger.debug({ conversationId, reason: answer.refused }, "keep-warm: not armed after the turn");
 };
 
 // Whether what a hold for a coming wake was armed for still stands: a subagent at work, or a watch that ends inside it.
 const wakeStillComing = (deps: Pick<KeepWarmDeps, "conversations">, conversationId: string, kept: KeepWarm): boolean =>
     childrenAtWorkOf(deps.conversations, conversationId) > 0 || (watchEndOf(deps.conversations, conversationId) ?? Number.POSITIVE_INFINITY) <= kept.until;
 
-/**
- * A hold for a coming wake that is not coming any more, looked at as a refresh falls due: it goes on as the person's own
- * hold where one stands behind it, else ends without spending the refresh. The wake has come already (whose turn took the
- * hold), or never will: a child stopped, paused for a reset, or waiting on a person, a watch somebody stopped. Answers
- * whether it did either, leaving the hold to be looked at again rather than refreshed now: the person's hold may end
- * before this refresh would be worth sending.
- */
-const outlivedWake = (deps: KeepWarmDeps, conversationId: string, kept: KeepWarm, end: (reason: KeepWarmEnd, detail?: string) => void, now: number): boolean => {
-    const { conversations } = deps;
-    const held = conversations.holdings(FOR_WAKE).get(conversationId);
-    if (held === undefined || wakeStillComing(deps, conversationId, kept)) {
-        return false;
-    }
-    conversations.holdings(FOR_WAKE).drop(conversationId);
-    // The fallback was decided as the turn settled; the work may have landed since (a child's report woke nothing, a press).
-    if (held.fallback === undefined || workLanded(deps, conversationId) || !("ok" in armUnasked(deps, conversationId, held.fallback, now))) {
-        end("elapsed", "nothing is about to wake it any more");
-    }
-    return true;
-};
-
-/**
- * The conversation's work landed while a hold the sandbox armed by itself stood: the hold ends, as it would never have
- * been armed after a turn that landed. One for a coming wake stands (a subagent's report, a watch), without the person's
- * hold behind it; a hold a person pressed for runs to the end they asked for.
- */
-export const landedKeepWarm = (deps: KeepWarmDeps, conversationId: string, now: number = Date.now()): void => {
-    const { conversations } = deps;
-    if (liveHold(deps, conversationId) === undefined) {
-        return;
-    }
-    if (conversations.holdings(FOR_WAKE).get(conversationId) !== undefined) {
-        conversations.holdings(FOR_WAKE).hold(conversationId, conversationId, { fallback: undefined });
-        return;
-    }
-    if (conversations.holdings(UNASKED).get(conversationId) !== undefined) {
-        endHold(deps, conversationId, { reason: "elapsed", detail: "its work landed" }, now);
-    }
-};
+// A hold for a coming wake that is not coming any more, asked as a refresh falls due, so it ends without spending one. The
+// wake has come already (whose turn took the hold), or never will: a child stopped, paused for a reset, or waiting on a
+// person, a watch somebody stopped.
+const outlivedWake = (deps: KeepWarmDeps, conversationId: string, kept: KeepWarm): boolean =>
+    deps.conversations.holdings(FOR_WAKE).get(conversationId) !== undefined && !wakeStillComing(deps, conversationId, kept);
 
 // A refresh that wrote more than this found the cache gone; the tail it adds (last answer, the refresh's own words) stays under it.
 const rewriteCeiling = (contextTokens: number | undefined): number => Math.max(30_000, (contextTokens ?? 0) / 5);
@@ -449,18 +357,9 @@ const clockLook = (cache: { readonly at: number; readonly ttlMs: number } | unde
     return cache.at + cache.ttlMs >= kept.until || now < keepWarmDueAt(cache) ? { kind: "wait" } : { kind: "due" };
 };
 
-/** Follows what arms and ends the holds nobody pressed for: a settled turn, and a land of a conversation's work. Answers what stops following. */
-export const followKeepWarm = (deps: KeepWarmDeps & Pick<Services, "events">): (() => void) => {
-    const stops = [
-        deps.events.subscribe("run.settled", (settled) => autoKeepWarm(deps, settled)),
-        deps.events.subscribe("workspace", (event) => {
-            if (event.event === "agent.landed" && event.outcome === "landed") {
-                landedKeepWarm(deps, event.agentId);
-            }
-        }),
-    ];
-    return () => stops.forEach((stop) => stop());
-};
+/** Arms what a settled turn leaves worth holding. Answers what stops following. */
+export const followKeepWarm = (deps: KeepWarmDeps & Pick<Services, "events">): (() => void) =>
+    deps.events.subscribe("run.settled", (settled) => autoKeepWarm(deps, settled));
 
 /** One conversation's hold, looked at when its deadline falls: ended, looked at again later, or refreshed. */
 export const tendKeepWarm = async (deps: KeepWarmDeps, conversationId: string, now: number = Date.now()): Promise<void> => {
@@ -494,9 +393,13 @@ export const tendKeepWarm = async (deps: KeepWarmDeps, conversationId: string, n
         end(look.reason, look.detail);
         return;
     }
-    // Whether its wake is still coming is asked only once a refresh is due: until then a hold costs nothing either way.
-    if (look.kind === "wait" || outlivedWake(deps, conversationId, kept, end, now)) {
+    if (look.kind === "wait") {
         scheduleNext(deps, conversationId, now);
+        return;
+    }
+    // Asked only once a refresh is due: until then a hold costs nothing either way.
+    if (outlivedWake(deps, conversationId, kept)) {
+        end("elapsed", "nothing is about to wake it any more");
         return;
     }
     const stop = await allowanceStop(deps, keepable, now);

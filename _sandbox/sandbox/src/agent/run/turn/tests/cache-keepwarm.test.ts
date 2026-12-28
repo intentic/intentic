@@ -1,10 +1,9 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
-import { KEEP_WARM_HOURS, type PromptFingerprint } from "@intentic/sandbox-contract/schemas/keep-warm";
+import type { PromptFingerprint } from "@intentic/sandbox-contract/schemas/keep-warm";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
-import type { TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { pino } from "pino";
@@ -22,7 +21,7 @@ import type { AgentRequest, TurnHooks } from "../../../providers/agent-request.j
 import { openSpawnedChild, settleSpawnedChild } from "../../../subagents/subagents.js";
 import { armWatcher, cancelWatchersFor, startWatcherRuntime, type WatcherRuntime } from "../../../verification/watchers.js";
 import type { HarnessRequest } from "../../harness/claude-code-runner.js";
-import { armKeepWarm, autoKeepWarm, dropKeepWarm, landedKeepWarm, stopKeepWarm, tendKeepWarm } from "../cache-keepwarm.js";
+import { armKeepWarm, autoKeepWarm, dropKeepWarm, stopKeepWarm, tendKeepWarm } from "../cache-keepwarm.js";
 import { KEEPABLE, keepableOf, noteKeepable, releaseColdRequest } from "../keepable-request.js";
 
 // Only the runtime is fake: the actor, registry, reducer and provider module a refresh reports into are the real ones.
@@ -38,7 +37,6 @@ const ID = "c1";
 const DUE = T0 + 51 * MINUTE;
 // An hour's entry, nine refreshes fifty minutes apart: past that a re-read costs more than a cold resume.
 const FURTHEST = T0 + HOUR + 9 * 50 * MINUTE;
-const PERSON = { kind: "person", email: "me@example.com" } as const;
 const PRINT: PromptFingerprint = { hash: "h1", parts: { version: "1.0.0", model: "claude-opus-5-5", system: "s1", tools: "t1" } };
 const INPUT: RoutedTurn = { prompt: "the last turn's words", conversationId: ID, agent: "claude", harness: "native" };
 const CARDS: TurnHooks["cards"] = unstubbed<TurnHooks["cards"]>("cards", {});
@@ -150,7 +148,7 @@ const idle = async ({ frames = refreshed(), usage, seatRefusal, landsAnyway = fa
         requestHeld: () => conversations.holdings(KEEPABLE).get(ID) !== undefined,
         arm: (until: number, now = T0 + MINUTE) => armKeepWarm(deps, ID, until, now),
         tend: (now = DUE) => tendKeepWarm(deps, ID, now),
-        after: (speaker?: TurnSpeaker, failure?: string) => autoKeepWarm(deps, { conversationId: ID, speaker, failure }, T0 + MINUTE),
+        after: (failure?: string) => autoKeepWarm(deps, { conversationId: ID, failure }, T0 + MINUTE),
     };
 };
 const armed = async (told: Told = {}) => {
@@ -312,64 +310,38 @@ describe("a refresh", () => {
     });
 });
 
-// The same services over a registry that reads this conversation's work as landed.
-const landed = (deps: Services): void => void Object.assign(deps, { agents: { ...deps.agents, standingOf: () => "landed" } });
-
-describe("a hold nobody pressed for", () => {
-    test.each<[string, Told, TurnSpeaker | undefined, { failure?: string; landed?: true }, number | undefined]>([
-        ["arms for the sandbox's hours after a turn a person asked for, on an account with allowance to spare", { usage: usedTo(20) }, PERSON, {}, T0 + MINUTE + KEEP_WARM_HOURS * HOUR],
-        // Work that is in the main tree is finished: nobody comes back to it, and a hold would re-read it hourly for nothing.
-        ["leaves a conversation whose work has landed alone", { usage: usedTo(20) }, PERSON, { landed: true }, undefined],
-        ["leaves a failed turn alone", { usage: usedTo(20) }, PERSON, { failure: "boom" }, undefined],
-        ["leaves a conversation too small to be worth it alone", { usage: usedTo(20), tokens: 50_000 }, PERSON, {}, undefined],
-        ["leaves a turn the sandbox started alone", { usage: usedTo(20) }, undefined, {}, undefined],
-        // A control token is a person's grant to a program: nobody sits at a composer to come back to the warm cache.
-        ["leaves a turn a program asked for alone", { usage: usedTo(20) }, { kind: "program", token: "ci bot" }, {}, undefined],
-        ["spends nothing on an account whose allowance is unread", {}, PERSON, {}, undefined],
-        ["spends nothing on an account more than half used", { usage: usedTo(60) }, PERSON, {}, undefined],
-    ])("%s", async (_, told, speaker, over, until) => {
-        const { deps, hold, after } = await idle(told);
-        if (over.landed === true) {
-            landed(deps);
-        }
-        await after(speaker, over.failure);
-        expect(hold()?.until).toBe(until);
-    });
-
-    test("ends once the work lands by hand, unless a person pressed for it since", async () => {
-        const unasked = await idle({ usage: usedTo(20) });
-        await unasked.after(PERSON);
-        landedKeepWarm(unasked.deps, ID, T0 + 2 * MINUTE);
-        expect(unasked.hold()?.ended).toEqual({ at: T0 + 2 * MINUTE, reason: "elapsed", detail: "its work landed" });
-
-        const pressed = await idle({ usage: usedTo(20) });
-        await pressed.after(PERSON);
-        pressed.arm(T0 + 2 * HOUR, T0 + 2 * MINUTE);
-        landedKeepWarm(pressed.deps, ID, T0 + 3 * MINUTE);
-        expect(pressed.hold()).toMatchObject({ until: T0 + 2 * HOUR });
-        expect(pressed.hold()?.ended).toBeUndefined();
-    });
-});
-
 const NOTHING_COMING = { at: DUE, reason: "elapsed", detail: "nothing is about to wake it any more" } as const;
 
 describe("a hold for subagents at work", () => {
     const spawn = (deps: Services, id = "kid"): void => openSpawnedChild({ conversationId: ID, conversations: deps.conversations, subagentsDir: undefined }, { id });
     const kidEnds = (deps: Services, id = "kid"): void => settleSpawnedChild(deps.conversations, id, { status: "completed", report: "done" });
-    const working = async (told: Told = {}, speaker?: TurnSpeaker) => {
+    const working = async (told: Told = {}, failure?: string) => {
         const chat = await idle(told);
         spawn(chat.deps);
-        await chat.after(speaker);
+        chat.after(failure);
         return chat;
     };
 
-    test("arms after a sandbox's own turn too, and refreshes while one is still at work", async () => {
+    test("arms as the turn settles, and refreshes while one is still at work", async () => {
         const { sent, hold, tend } = await working();
-        // No end of its own, unlike a person's hours: as far as refreshing is worth.
+        // No end of its own: as far as refreshing is worth.
         expect(hold()).toEqual({ since: T0 + MINUTE, until: FURTHEST, refreshes: 0 });
         await tend();
         expect(sent).toHaveLength(1);
         expect(hold()?.refreshes).toBe(1);
+    });
+
+    // Such a turn was kept warm four hours until 2026-12-28, unless its work had landed: one with nothing to land was too.
+    test("is not armed where nothing is coming, though a person asked for the turn and allowance is left", async () => {
+        const { deps, hold } = await idle({ usage: usedTo(20) });
+        const settled = { conversationId: ID, speaker: { kind: "person", email: "me@example.com" }, failure: undefined } as const;
+        await autoKeepWarm(deps, settled, T0 + MINUTE);
+        expect(hold()).toBeUndefined();
+    });
+
+    test("is not armed after a failed turn, nor for a conversation too small to be worth it", async () => {
+        expect((await working({}, "boom")).hold()).toBeUndefined();
+        expect((await working({ tokens: 50_000 })).hold()).toBeUndefined();
     });
 
     test("is not armed for a subagent that is paused or waiting on a person, or one already done", async () => {
@@ -378,7 +350,7 @@ describe("a hold for subagents at work", () => {
         deps.conversations.holdings(ROSTER).get("paused")!.status = "paused";
         deps.conversations.holdings(ROSTER).get("blocked")!.status = "blocked";
         kidEnds(deps, "done");
-        await after();
+        after();
         expect(hold()).toBeUndefined();
     });
 
@@ -390,27 +362,6 @@ describe("a hold for subagents at work", () => {
         await tend();
         expect(hold()?.ended).toEqual(NOTHING_COMING);
         expect([...sent, ...rows]).toEqual([]);
-    });
-
-    test("goes on as the person's own once they are done, when a person asked for the turn and the work has not landed", async () => {
-        const { deps, sent, hold, tend } = await working({ usage: usedTo(20) }, PERSON);
-        expect(hold()?.until).toBe(FURTHEST);
-        kidEnds(deps);
-        await tend();
-        // Cut back to the sandbox's own hours, and looked at again before anything is spent.
-        expect(hold()).toMatchObject({ until: T0 + MINUTE + KEEP_WARM_HOURS * HOUR, refreshes: 0 });
-        expect(sent).toHaveLength(0);
-        await tend();
-        expect(sent).toHaveLength(1);
-
-        const done = await working({ usage: usedTo(20) }, PERSON);
-        landedKeepWarm(done.deps, ID, T0 + 10 * MINUTE);
-        // Still held: the subagent's report wakes it yet.
-        expect(done.hold()?.ended).toBeUndefined();
-        kidEnds(done.deps);
-        await done.tend();
-        expect(done.hold()?.ended).toEqual(NOTHING_COMING);
-        expect(done.sent).toHaveLength(0);
     });
 
     test("runs to the end a person moved it to by hand, whatever the subagents do", async () => {
@@ -427,8 +378,8 @@ describe("a hold for a watch", () => {
     afterEach(() => stopWatching());
 
     // A settled turn that armed a watch giving up `timeoutMs` after T0.
-    const watching = async (timeoutMs: number, told: Told = {}, speaker?: TurnSpeaker, done = false) => {
-        const chat = await idle(told);
+    const watching = async (timeoutMs: number) => {
+        const chat = await idle();
         stopWatching = startWatcherRuntime(
             unstubbed<WatcherRuntime>("watcher runtime", {
                 logger: pino({ level: "silent" }),
@@ -440,15 +391,12 @@ describe("a hold for a watch", () => {
             }),
         );
         await armWatcher({ conversationId: ID, command: "ci-status", note: "CI", intervalSeconds: 1_800, timeoutSeconds: timeoutMs / 1_000, cwd: WORKSPACE_ROOT, env: {}, profile: {} });
-        if (done) {
-            landed(chat.deps);
-        }
-        await chat.after(speaker);
+        chat.after();
         return chat;
     };
 
-    test("holds to its deadline though the work has landed, and ends instead of spending the refresh once it is stopped", async () => {
-        const { sent, hold, tend } = await watching(2 * HOUR, {}, undefined, true);
+    test("holds to its deadline, and ends instead of spending the refresh once it is stopped", async () => {
+        const { sent, hold, tend } = await watching(2 * HOUR);
         expect(hold()).toEqual({ since: T0 + MINUTE, until: T0 + 2 * HOUR + 5 * MINUTE, refreshes: 0 });
         await tend();
         expect(hold()?.refreshes).toBe(1);
@@ -458,12 +406,11 @@ describe("a hold for a watch", () => {
         expect(sent).toHaveLength(1);
     });
 
-    test.each<[string, number, Told, TurnSpeaker | undefined, number | undefined]>([
+    test.each([
         // Seventeen hours of refreshes cost more than the cold resume does.
-        ["is not started for one a hold cannot reach", 17 * HOUR, {}, undefined, undefined],
-        ["is not started for one that ends before the cache does", 30 * MINUTE, {}, undefined, undefined],
-        ["leaves the person's own hold to a turn they asked for, where the watch is out of reach", 17 * HOUR, { usage: usedTo(20) }, PERSON, T0 + MINUTE + KEEP_WARM_HOURS * HOUR],
-    ])("%s", async (_, timeoutMs, told, speaker, until) => {
-        expect((await watching(timeoutMs, told, speaker)).hold()?.until).toBe(until);
+        ["a hold cannot reach", 17 * HOUR],
+        ["ends before the cache does", 30 * MINUTE],
+    ])("is not started for one that %s", async (_, timeoutMs) => {
+        expect((await watching(timeoutMs)).hold()).toBeUndefined();
     });
 });

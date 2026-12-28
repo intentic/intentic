@@ -151,11 +151,7 @@ export const changedParts = (before: PromptFingerprint, after: PromptFingerprint
 
 // What the sandbox decides about keeping caches warm (cache-keepwarm.ts), once a setting each: nothing here is the owner's
 // to tune, since the numbers follow from the provider's cache prices and the account's remaining allowance.
-/** How long a hold a press offers first, and an automatic one lasts after a person's turn, in hours. */
-export const KEEP_WARM_HOURS = 4;
 /** Only conversations at least this large, in tokens, are kept warm without a press: a small one is cheap to re-read anyway. */
 export const KEEP_WARM_MIN_TOKENS = 100_000;
 /** How much of an account's usage limit, in percent, keeping conversations warm leaves untouched for real work. */
 export const KEEP_WARM_RESERVE_PERCENT = 15;
-/** An automatic hold after a person's turn needs at least this much of the account's limit left, in percent: spare allowance is free to spend, a scarce one is not. */
-export const KEEP_WARM_AUTO_ROOM_PERCENT = 50;
