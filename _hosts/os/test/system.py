@@ -1452,8 +1452,9 @@ def test_windows():
         hears(sound, "the sandbox's browser")
         picture(vm, "windows")
         # In full screen it comes before every other sandbox, and out of it it is one of them again.
-        weights = "echo $(cat /sys/fs/cgroup/work/cpu.weight /sys/fs/cgroup/work/$(docker inspect -f '{{.Id}}' intentic-sandbox-box)/cpu.weight)"
-        assert vm.run(weights) == "100 100"
+        vm.run(f"docker run -d --name beside --network none --entrypoint sleep {SANDBOX} 600")
+        weights = "echo $(cat /sys/fs/cgroup/work/cpu.weight; for box in intentic-sandbox-box beside; do cat /sys/fs/cgroup/work/$(docker inspect -f '{{.Id}}' $box)/cpu.idle; done)"
+        assert vm.run(weights) == "100 0 0"
         [window] = [node["id"] for node in window_nodes(vm) if node.get("sandbox_app_id") == "box"]
         split = "cat /proc/sys/kernel/split_lock_mitigate 2>/dev/null || echo absent"
         original = vm.run(split)
@@ -1463,12 +1464,16 @@ def test_windows():
         vm.run(f"{SWAY} '[con_id={window}] fullscreen enable'")
         vm.run(session("ic os games set --first fullscreen --relax-split-locks on"))
         during = "absent" if original == "absent" else "0"
-        vm.until(f"test \"$({weights})\" = '1000 1000' && test $({split}) = {during}", 10)
+        vm.until(f"test \"$({weights})\" = '1000 0 1' && test $({split}) = {during}", 10)
         said = json.loads(vm.run(session("ic os games status --json 2> /dev/null")))
         assert said["sandbox"] == "box" and said["first"] == "fullscreen", said
+        # One that starts beside the game gives way as well.
+        vm.run(f"docker rm -f beside && docker run -d --name beside --network none --entrypoint sleep {SANDBOX} 600")
+        vm.until(f"test \"$({weights})\" = '1000 0 1'", 10)
         vm.run(f"{SWAY} '[con_id={window}] fullscreen disable'")
-        vm.until(f"test \"$({weights})\" = '100 100' && test $({split}) = {original}", 10)
+        vm.until(f"test \"$({weights})\" = '100 0 0' && test $({split}) = {original}", 10)
         vm.run(session("ic os games set --first off --relax-split-locks off"))
+        vm.run("docker rm -f beside")
         vm.os("off")
         vm.ended(60)
 

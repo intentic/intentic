@@ -12,7 +12,7 @@ const BOOST_BUS: str = "/run/os/boost-bus"
 
 pub fn boost_service() needs { Kernel } {
     while !exists("/run/os/devices") { sleep_ms(100) }
-    if !can_boost(is_portable(chassis()), has_nvidia(), exists("$NVIDIA/bin/nvidia-powerd")) { return () }
+    if !can_boost(is_portable(chassis()), a_card_takes_it(), exists("$NVIDIA/bin/nvidia-powerd")) { return () }
     let ep = epoll() catch { std.os.Errno { .. } => return () }
     let watch = Kernel.w6(294, 0x800, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => return () }
     let signals = signal_fd([SIGTERM]) catch { std.os.Errno { .. } => return () }
@@ -50,7 +50,18 @@ pub fn boost_service() needs { Kernel } {
 }
 
 /// Whether this machine is one it was made for.
-pub fn can_boost(portable: bool, nvidia: bool, there: bool) -> bool { portable && nvidia && there }
+pub fn can_boost(portable: bool, takes: bool, there: bool) -> bool { portable && takes && there }
+
+priv fn a_card_takes_it() -> bool needs { Kernel } {
+    for at in list_dir(NVIDIA_CARDS) { if takes_boost(read_text("$NVIDIA_CARDS/$at/power") ?? "") { return true } }
+    false
+}
+
+/// What the driver says of a card and of the firmware around it. Where either cannot do it, as with every card older than
+/// the RTX 30 ones, the power service ends as soon as it is started (RTX 2060, ROG G731GV, 2026-12-28).
+pub fn takes_boost(power: str) -> bool {
+    power.lines().any({ line => words(line) == ["Notebook", "Dynamic", "Boost:", "Supported"] })
+}
 
 /// The bus it speaks over is one of its own: the machine's is there for BlueZ, and root may do nothing on it.
 priv fn start_boost(ep: i32, mut bus: Kept, mut k: Kept) -> bool needs { Kernel } {

@@ -2,9 +2,14 @@
 /// is in front the way the owner chose ([[ic.os.games]]), gives that sandbox what a game wants and puts everything back
 /// after:
 ///
-/// - THE PROCESSORS AND THE DISK: its cgroup weighs ten times another sandbox's, and the cgroup of them all as much as the
-///   system's own (`/os`, which the screen is in), which otherwise outweighs it ten to one. Weights only count while
-///   there is not enough for everybody.
+/// - THE PROCESSORS: every other sandbox gives way at once (`cpu.idle`). A weight only says how much each gets in the end: a
+///   game that wakes for a moment, dozens of times a picture, still waits each time for whoever is at it to finish a turn.
+///   Xonotic beside twelve busy processes in another sandbox (ROG G731GV, 2026-12-28): 45 frames a second with nothing
+///   done, 99 at ten times the weight, 190 this way, and those processes got 10.3 processors instead of 11.4. The game's
+///   own weight stays what it is, so that a game that takes every processor still leaves the others some.
+/// - THE DISK: its cgroup weighs ten times another sandbox's. And in both the cgroup of them all weighs as much as the
+///   system's own (`/os`, which the screen is in), which otherwise outweighs it ten to one. Weights only count while there
+///   is not enough for everybody.
 /// - MEMORY: up to half of the machine's is taken from others first (`memory.low`), on the sandbox and on the group it is
 ///   in, since the kernel gives a group no more protection than the one above has. What it does not use protects nothing.
 /// - THE GRAPHICS CARD'S MEMORY: what it holds there is taken last when another sandbox asks for some (`dmem.low`, up to its
@@ -82,15 +87,34 @@ struct Machine {
     /// Each region of a graphics card's memory, and the most of it one sandbox may hold.
     regions: Vec<(str, u64)> = []
     on_battery: bool = false
+    /// The other groups beside the one in front, by name, that may be told to give way.
+    others: Vec<str> = []
 }
 
-fn machine(paths: ic.os.Paths) -> Machine needs { std.sys.Fs } {
+fn machine(paths: ic.os.Paths, front: Front) -> Machine needs { std.sys.Fs } {
     Machine {
         memory: memory_in(ic.files.text(paths.at("/proc/meminfo")) ?? ""),
         regions: ic.os.devices.gpu_memory.shares(ic.files.text(ic.os.cgroups.on_disk(paths, "/dmem.capacity")) ?? ""),
         on_battery: ic.os.power.on_battery(paths),
+        others: others(paths, front.container),
     }
 }
+
+/// Everything beside `container`. One with a weight of its own is left as it is: giving way takes the weight away, and the
+/// kernel puts back the usual one.
+fn others(paths: ic.os.Paths, container: str) -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    let all = ic.os.cgroups.on_disk(paths, ic.os.cgroups.CONTAINERS)
+    for one in ic.files.list(all) {
+        if !(one.kind is .Dir) || one.name == container { continue }
+        let at = ic.files.join(all, one.name)
+        if reads(at, "cpu.idle") == "1" || reads(at, "cpu.weight") == USUAL { found.push(one.name.clone()) }
+    }
+    found.sort()
+    found
+}
+
+priv fn reads(at: str, name: str) -> str needs { std.sys.Fs } { (ic.files.text("$at/$name") ?? "").trim() }
 
 /// The machine's memory in bytes, from /proc/meminfo.
 fn memory_in(meminfo: str) -> u64 {
@@ -108,7 +132,8 @@ struct Say {
     line: str
 }
 
-/// A weight ten times the one everything starts with.
+/// The weight everything starts with, and one ten times that.
+const USUAL: str = "100"
 const HEAVY: str = "1000"
 const PAGE: u64 = 4096
 
@@ -121,9 +146,12 @@ fn told(paths: ic.os.Paths, front: Front, choices: ic.os.games.Choices, has: Mac
         let half = has.memory / 2 / PAGE * PAGE
         for cgroup in [all.clone(), own.clone()] {
             let at = ic.os.cgroups.on_disk(paths, cgroup)
-            says.push(Say { path: "$at/cpu.weight", line: HEAVY.clone() })
+            if cgroup == all { says.push(Say { path: "$at/cpu.weight", line: HEAVY.clone() }) }
             says.push(Say { path: "$at/io.weight", line: "default $HEAVY" })
             if half > 0 { says.push(Say { path: "$at/memory.low", line: "$half" }) }
+        }
+        for other in has.others {
+            says.push(Say { path: "${ic.os.cgroups.on_disk(paths, all)}/$other/cpu.idle", line: "1" })
         }
         for (part, share) in has.regions {
             says.push(Say { path: "${ic.os.cgroups.on_disk(paths, own)}/dmem.low", line: "$part $share" })
@@ -260,7 +288,7 @@ fn square(paths: ic.os.Paths, socket: Option<str>, mut held: Held, front: Option
 {
     let before = held.clone()
     let choices = ic.os.games.choices(paths)
-    let has = if front is .Some(_) { machine(paths) } else { Machine {} }
+    let has = if front is .Some(one) { machine(paths, one) } else { Machine {} }
     let wanted: Vec<Say> = if front is .Some(one) { told(paths, one, choices, has) } else { [] }
     let kept: Vec<Put> = []
     for put in held.puts {
@@ -404,9 +432,10 @@ fn kept_first(
 } {
     let said = ic.os.passes.Told.new()
     let held = held_in(ic.os.read_json(record_file(paths)))
-    // The owner's choices, and where sway makes its socket.
+    // The owner's choices, where sway makes its socket, and the sandboxes that run: one started beside a game gives way too.
     let session = ic.os.tool.session_runtime_dir(ic.os.tool.uid())
-    for dir in [ic.os.devices.grants_folder(paths), session] { let _ = ic.os.events.Events.folder(mut hub, FOLDERS, dir) }
+    let running = ic.os.cgroups.on_disk(paths, ic.os.cgroups.CONTAINERS)
+    for dir in [ic.os.devices.grants_folder(paths), session, running] { let _ = ic.os.events.Events.folder(mut hub, FOLDERS, dir) }
     let _ = ic.os.events.Events.devices(mut hub, CHARGER, "power_supply")
     let first = ic.commands.ComesFirst.Off
     let due: Option<u64> = .Some(0)

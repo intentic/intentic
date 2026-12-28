@@ -43,4 +43,7 @@ test "NVIDIA's power service is for laptops with its card and an image that has 
     assert is_portable("10") && !is_portable("3") && !is_portable("")
     assert can_boost(true, true, true)
     assert !can_boost(false, true, true) && !can_boost(true, false, true) && !can_boost(true, true, false)
+    assert takes_boost("S0ix Power Management:\n Status:                    Disabled\n\nNotebook Dynamic Boost:     Supported\n")
+    assert !takes_boost("GPU Hardware Support:\n Video Memory Off:          Supported\n\nNotebook Dynamic Boost:     Not Supported\n")
+    assert !takes_boost("Notebook Dynamic Boost:     ?\n") && !takes_boost("")
 }

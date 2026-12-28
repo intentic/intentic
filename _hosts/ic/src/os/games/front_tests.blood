@@ -54,18 +54,18 @@ fn profile(front: Front, choices: ic.os.games.Choices, on_battery: bool) -> bool
     told(here(), front, choices, Machine { on_battery }).any({ one => one.line == "performance" })
 }
 
-test "the game and the group it is in weigh more and its memory is kept" {
+test "the others give way to the game and its memory is kept" {
     let front = Front { slug: "games", container: ID, fills: true, screen: "DP-1", window: 12 }
-    let has = Machine { memory: 32_000_001_024, regions: [("drm/0000:03:00.0/vram", 7_516_192_768)] }
+    let has = Machine { memory: 32_000_001_024, regions: [("drm/0000:03:00.0/vram", 7_516_192_768)], others: [OTHER] }
     let at = "/os/sys/fs/cgroup/work"
     let says = [("${one.path}", "${one.line}") for one in told(here(), front, ic.os.games.Choices { first: .Fullscreen, full_power: true, relax_split_locks: true }, has)]
     assert says == [
         ("$at/cpu.weight", "1000"),
         ("$at/io.weight", "default 1000"),
         ("$at/memory.low", "16000000000"),
-        ("$at/$ID/cpu.weight", "1000"),
         ("$at/$ID/io.weight", "default 1000"),
         ("$at/$ID/memory.low", "16000000000"),
+        ("$at/$OTHER/cpu.idle", "1"),
         ("$at/$ID/dmem.low", "drm/0000:03:00.0/vram 7516192768"),
         ("/os/proc/sys/kernel/split_lock_mitigate", "0"),
         ("/os/sys/firmware/acpi/platform_profile", "performance"),
@@ -110,6 +110,7 @@ test "a screen is told once what to do and gets its own beat back" {
     assert one.ends() == "output DP-1 max_render_time auto adaptive_sync off"
 }
 
+const WORK: str = "/os/sys/fs/cgroup/work/aaaaaaaaaaaa8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b"
 const GAME: str = "/os/sys/fs/cgroup/work/4f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b"
 
 /// The files of a machine that a game changes, as they are without one.
@@ -118,6 +119,8 @@ fn at_rest() needs { std.sys.Fs } {
         ic.fake.file("$cgroup/cpu.weight", "100\n")
         ic.fake.file("$cgroup/memory.low", "0\n")
     }
+    ic.fake.file("$WORK/cpu.weight", "100\n")
+    ic.fake.file("$WORK/cpu.idle", "0\n")
     ic.fake.file("/os/proc/meminfo", "MemTotal:       32000000 kB\n")
     ic.fake.file("/os/proc/sys/kernel/split_lock_mitigate", "1\n")
 }
@@ -136,8 +139,8 @@ test "a game that ends leaves everything as it was" {
         let first = [
             "/os/sys/fs/cgroup/work/cpu.weight 1000",
             "/os/sys/fs/cgroup/work/memory.low 16384000000",
-            "$GAME/cpu.weight 1000",
             "$GAME/memory.low 16384000000",
+            "$WORK/cpu.idle 1",
             "/os/proc/sys/kernel/split_lock_mitigate 0",
         ]
         assert ic.os.kernel.Script.wrote() == first
@@ -145,16 +148,20 @@ test "a game that ends leaves everything as it was" {
         assert ic.json.text(record, "/sandbox") == .Some("games")
         assert held_in(.Some(record)).puts == held.puts
         // The same again: nothing to do.
+        square(here(), sway, mut held, .Some(game.clone()), mut said)
+        assert ic.os.kernel.Script.wrote() == first
+        // What the kernel then says: a group that gives way has no weight. The same again: still nothing to do.
+        for put in held.puts { ic.fake.file(put.path, "${put.line}\n") }
+        ic.fake.file("$WORK/cpu.weight", "0\n")
         square(here(), sway, mut held, .Some(game), mut said)
         assert ic.os.kernel.Script.wrote() == first
-        // What the kernel then says; the profile of one group was changed by somebody else meanwhile.
-        for put in held.puts { ic.fake.file(put.path, "${put.line}\n") }
-        ic.fake.file("$GAME/cpu.weight", "50\n")
+        // One was changed by somebody else meanwhile.
+        ic.fake.file("$GAME/memory.low", "50\n")
         square(here(), sway, mut held, .None, mut said)
         assert ic.os.kernel.Script.wrote()[first.len()..].to_vec() == [
             "/os/sys/fs/cgroup/work/cpu.weight 100",
             "/os/sys/fs/cgroup/work/memory.low 0",
-            "$GAME/memory.low 0",
+            "$WORK/cpu.idle 0",
             "/os/proc/sys/kernel/split_lock_mitigate 1",
         ]
         assert held == Held {}
@@ -164,6 +171,16 @@ test "a game that ends leaves everything as it was" {
             (sway_ipc.RUN_COMMAND, "output DP-1 max_render_time auto adaptive_sync off"),
         ]
         assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "a sandbox that starts beside a game gives way too and one with a weight of its own does not" {
+    provide { ic.fake.Device } {
+        at_rest()
+        assert others(here(), ID) == [OTHER] && others(here(), OTHER) == [ID]
+        ic.fake.file("/os/sys/fs/cgroup/work/new/cpu.weight", "100\n")
+        ic.fake.file("/os/sys/fs/cgroup/work/own/cpu.weight", "20\n")
+        assert others(here(), ID) == [OTHER, "new"]
     }
 }
 
