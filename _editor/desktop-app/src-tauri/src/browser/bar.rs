@@ -1,7 +1,8 @@
 //! WHAT A PAGE HAS ON THE BROWSER'S BAR (2026-12-25), beside its address: a sandbox says what is pressed, written in, read
 //! and chosen from there for it, and hears what the person does with it; a website has the shortcuts its web app manifest
-//! names, each an address of its own. A page says which things, never how they look: the browser draws them with controls
-//! of its own, so nothing on the bar can pass for what the browser says itself.
+//! names, each an address of its own; and a program's window has what else that is opened with (programs.rs). A page says
+//! which things, never how they look: the browser draws them with controls of its own, so nothing on the bar can pass for
+//! what the browser says itself.
 //!
 //! WHO MAY SAY WHAT. A sandbox's page says it by a link only Intentic's own pages are heard on (setup_link.rs), and its tab
 //! alone has it. A website never has a field there: what is typed in the browser's own bar is typed to the browser, and a
@@ -11,7 +12,9 @@
 
 use super::stands::same;
 use super::tabs::Tab;
-use super::{act_on, address, editor, focus_front, tell, view, Act, Ask, Browser, ASK_EVENT};
+use super::{
+    act_on, address, editor, focus_front, programs, tell, view, Act, Ask, Browser, ASK_EVENT,
+};
 pub use crate::setup_link::bar::Item;
 use crate::setup_link::bar::{is_label, is_text, Choice};
 use serde::{Deserialize, Serialize};
@@ -121,7 +124,8 @@ fn is_of(item: &Item, said: Option<&Said>) -> bool {
 }
 
 /// What tab `id` of window `host` has there as `item` was pressed, or as something else was `said` with it: a site's leads
-/// there, and a sandbox's page hears of it, and has the keyboard where nothing is being written.
+/// there, a program's to a tab beside it, and a sandbox's page hears of it, and has the keyboard where nothing is being
+/// written.
 pub(super) fn press(
     app: &AppHandle,
     host: &str,
@@ -130,16 +134,23 @@ pub(super) fn press(
     said: Option<&Said>,
     under: Option<Under>,
 ) {
-    let pressed = {
+    let tab = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
-        let tab = hosts.get(host).and_then(|host| host.tabs.get(id));
-        tab.and_then(|tab| tab.bar.iter().find(|own| own.id == item).cloned())
+        hosts.get(host).and_then(|host| host.tabs.get(id)).cloned()
     };
-    let Some(pressed) = pressed.filter(|item| is_of(item, said)) else {
+    let Some(mut tab) = tab else {
+        return;
+    };
+    programs::equip(app, std::slice::from_mut(&mut tab));
+    let mut own = tab.bar.into_iter();
+    let Some(pressed) = own.find(|own| own.id == item && is_of(own, said)) else {
         return;
     };
     if let Some(url) = pressed.to {
+        if tab.program.is_some() {
+            return editor::open_next_to(app, id, &url);
+        }
         act_on(app, host, Act::Navigate { id, url });
         return;
     }

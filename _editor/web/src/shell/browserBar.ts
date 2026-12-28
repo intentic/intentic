@@ -1,10 +1,10 @@
 import { useT } from "@intentic/ui/i18n";
-import { computed, onBeforeUnmount, onMounted, watch } from "vue";
+import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { announceBrowserBar, browserHasBar, onBrowserBar } from "../app/environments/presence/intenticBrowser";
+import { browserHasBar } from "../app/environments/presence/intenticBrowser";
 import { activeSandboxId } from "../app/storage/activeSandbox";
 import { here, isPage, page } from "../lib/routes/links";
-import { type BarControl, barControls, barHasControls, carryOut, itemOf } from "../workbench/bar/barControls";
+import { type BarControl, barControls, barHasControls, useBarOver } from "../workbench/bar/barControls";
 import type { BuiltinCommand } from "../workbench/commands/builtinCommands";
 import { runCommand } from "../workbench/commands/useCommands";
 
@@ -50,19 +50,5 @@ export const useBrowserBar = (): void => {
             },
         ];
     });
-    const items = computed(() => controls.value.map(itemOf));
-    let stop: (() => void) | undefined;
-    onMounted(() => {
-        stop = onBrowserBar((done) => carryOut(controls.value, done));
-        // By what they say: the route is read for one of them, and most of its changes change nothing there.
-        watch(
-            () => JSON.stringify(items.value),
-            () => announceBrowserBar(items.value),
-            { immediate: true },
-        );
-    });
-    onBeforeUnmount(() => {
-        stop?.();
-        announceBrowserBar([]);
-    });
+    useBarOver(controls);
 };

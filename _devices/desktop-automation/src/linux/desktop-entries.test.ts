@@ -1,4 +1,4 @@
-import { desktopFileId, expandFieldCodes, type ReadEntry, readDesktopEntry, shownEntries, splitExec, tryExecOf } from "./desktop-entries.js";
+import { desktopFileId, entryActions, expandFieldCodes, type ReadEntry, readDesktopEntry, shownEntries, splitExec, tryExecOf } from "./desktop-entries.js";
 
 /* What a launcher shows of a computer's desktop entries, and the command it starts each with: the Desktop Entry
    Specification's rules for showing (Type, Hidden, NoDisplay, Terminal, OnlyShowIn, NotShowIn, TryExec), its Exec quoting and
@@ -133,6 +133,37 @@ describe("the command an entry starts", () => {
         expect(shownAs(flatpak, "org.gimp.GIMP")).toMatchObject({
             argv: ["/usr/bin/flatpak", "run", "--branch=stable", "--arch=x86_64", "--command=gimp-3.0", "--file-forwarding", "org.gimp.GIMP", "@@", "@@"],
         });
+    });
+});
+
+// Thunderbird's own, and LibreOffice's way of writing its groups, cut down.
+describe("the other things an entry can be started for", () => {
+    const actions = (lines: readonly string[]) =>
+        entryActions(["[Desktop Entry]", "Type=Application", "Name=Mail", "Icon=mail", "Exec=/usr/bin/mail %u", ...lines].join("\n"), "/a/mail.desktop");
+
+    test("each is read from its own group, in the order the entry lists them, its command as the app's own is", () => {
+        expect(
+            actions([
+                "Actions=ComposeMessage;OpenAddressBook;",
+                "[Desktop Action OpenAddressBook]",
+                "Name=Open address book",
+                "Name[pl]=Otwórz książkę adresową",
+                "Exec=/usr/bin/mail -addressbook %u",
+                "[Desktop Action ComposeMessage]",
+                "Name=Write new message",
+                'Exec=/usr/bin/mail -compose "to=%c" %i',
+            ]),
+        ).toEqual([
+            { id: "ComposeMessage", name: "Write new message", argv: ["/usr/bin/mail", "-compose", "to=Mail", "--icon", "mail"] },
+            { id: "OpenAddressBook", name: "Open address book", argv: ["/usr/bin/mail", "-addressbook"] },
+        ]);
+    });
+
+    test("one that is not listed, has no group, or says no name or no command is none", () => {
+        const group = ["[Desktop Action new]", "Name=New", "Exec=mail --new"];
+        expect(actions(group)).toEqual([]);
+        expect(actions(["Actions=new;gone;", ...group])).toEqual([{ id: "new", name: "New", argv: ["mail", "--new"] }]);
+        expect(actions(["Actions=nameless;idle;", "[Desktop Action nameless]", "Exec=mail", "[Desktop Action idle]", "Name=Idle", 'Exec="open'])).toEqual([]);
     });
 });
 

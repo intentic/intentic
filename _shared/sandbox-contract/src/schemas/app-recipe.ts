@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DevicePackageIdSchema } from "./device-apps.js";
-import { AppFactSchema, AppListingSchema, AppMarkSchema } from "./native-apps.js";
+import { AppCommandSchema, AppFactSchema, AppListingSchema, AppMarkSchema, MOST_APP_COMMANDS } from "./native-apps.js";
 
 // AN APP RECIPE (2026-12-28): everything known about one app with a window, in one JSON file: what it is, where each
 // system's build of it comes from, how it starts in a sandbox, where it keeps its settings, and what a run of it showed.
@@ -117,6 +117,11 @@ export const RecipeDataSchema = z.object({
 });
 export type RecipeData = z.infer<typeof RecipeDataSchema>;
 
+// One of the app's commands, by what is given to the program after its own start: `--private-window`. Each opens something,
+// since a press on one has a tab of its own for the window that comes.
+export const RecipeCommandSchema = AppCommandSchema.extend({ args: z.array(z.string().min(1)).min(1) });
+export type RecipeCommand = z.infer<typeof RecipeCommandSchema>;
+
 export const LinuxBuildSchema = z
     .object({
         // Its package in Debian, where Debian has one, or its maker's own. Neither: it is not installed in a sandbox this way.
@@ -130,6 +135,8 @@ export const LinuxBuildSchema = z
         // It refuses to run as root, which everything in a sandbox is: started as an ordinary user instead.
         asUser: z.literal(true).optional(),
         needs: NeedsSchema.optional(),
+        // In place of the ones its desktop entry has (its `[Desktop Action …]` groups), which are its commands without this.
+        commands: z.array(RecipeCommandSchema).min(1).max(MOST_APP_COMMANDS).optional(),
         data: RecipeDataSchema.optional(),
         checked: z.array(RecipeCheckSchema).min(1).optional(),
     })

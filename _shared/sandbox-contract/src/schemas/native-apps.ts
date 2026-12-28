@@ -166,6 +166,17 @@ export type AppOpens = z.infer<typeof AppOpensSchema>;
 export const APP_KEY_PATTERN = /^(?:debian|device|[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*):[A-Za-z0-9][A-Za-z0-9._@:+-]{0,199}$/;
 export const AppKeySchema = z.string().regex(APP_KEY_PATTERN);
 
+// One of an installed app's own commands (2026-12-28): what a launcher lists under its icon, each of which opens something of
+// the app ("New private window", "Write new message"). A press on one is an open with it (AppOpenSchema `command`), and
+// Intentic Browser has them on its bar while the app is in front. The label is the app's own, as its name is.
+export const AppCommandSchema = z.object({
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "lowercase letters, digits and -"),
+    label: z.string().min(1).max(60),
+});
+export type AppCommand = z.infer<typeof AppCommandSchema>;
+// As many as that bar takes of one page.
+export const MOST_APP_COMMANDS = 12;
+
 export const InstalledAppSchema = z.object({
     key: AppKeySchema,
     place: AppPlaceSchema,
@@ -185,6 +196,8 @@ export const InstalledAppSchema = z.object({
     removable: z.boolean(),
     // The source can quit it while it runs (POST /apps/stop). Absent from a source, or a daemon, that cannot.
     stoppable: z.boolean().optional(),
+    // Absent where it has none, or its source or daemon does not say.
+    commands: z.array(AppCommandSchema).max(MOST_APP_COMMANDS).optional(),
 });
 export type InstalledApp = z.infer<typeof InstalledAppSchema>;
 
@@ -305,6 +318,8 @@ export const AppOpenSchema = z.object({
     // draw there and the app can, else the desktop. The editor says "desktop" for a reader who is not at that computer.
     // Ignored for a computer's app, which opens on that computer.
     where: z.enum(["desktop", "screen"]).optional(),
+    // One of its commands, to start it with; absent: the app itself.
+    command: AppCommandSchema.shape.id.optional(),
 });
 export type AppOpen = z.infer<typeof AppOpenSchema>;
 

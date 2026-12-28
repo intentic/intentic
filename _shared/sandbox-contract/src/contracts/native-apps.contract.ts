@@ -60,7 +60,7 @@ export const nativeAppsContract = {
             path: "/apps/open",
             summary: "Open an installed app",
             description:
-                "Starts an installed app: in a window of its own on the screen of the computer this sandbox runs on, when it may draw there; else on this sandbox's desktop (answered with its window, for a Browsers tab); or on the computer it is installed on. `where` picks one of the first two.",
+                "Starts an installed app: in a window of its own on the screen of the computer this sandbox runs on, when it may draw there; else on this sandbox's desktop (answered with its window, for a Browsers tab); or on the computer it is installed on. `where` picks one of the first two. With `command`, it is started with one of the commands GET /apps lists for it (a new private window, a new message).",
         })
         .input(AppOpenSchema)
         .output(AppOpenedSchema),

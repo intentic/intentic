@@ -27,6 +27,9 @@ const EARLY_EXIT_MS = 1_200;
 // How long the open waits for the app's window to appear: GIMP's first start, which reads every plug-in behind its
 // splash screen, took 12 s on a sandbox's CPU (2026-12-21).
 const WINDOW_WAIT_MS = 20_000;
+// How long a command that was handed to the app already running has to open a window of its own, before the one that app has
+// is answered: a new window of Firefox's comes after the start that asked for it has ended.
+const NEW_WINDOW_MS = 4_000;
 
 export interface DesktopOpened {
     readonly window: string | undefined;
@@ -38,6 +41,8 @@ export interface OpenOptions {
     readonly name: string;
     // Marked by the catalog: started through gpu-run when this sandbox has a GPU.
     readonly gpu: boolean;
+    // It is one of the app's commands: a window it opens is wanted before one the app has.
+    readonly isCommand?: boolean;
     // Told when the app's own process ends, so the dock stops showing it running.
     readonly exited: () => void;
     // Whether one of these windows' processes is the app (an app already running hands the open to its own window).
@@ -130,7 +135,8 @@ interface WindowSearch {
     // The windows the desktop had before the start.
     readonly before: ReadonlySet<string>;
     readonly group: number;
-    // Whether the start ended cleanly, at once or since: it handed the open to the app already running.
+    // Whether the start ended cleanly, at once or since, and so handed the open to the app already running, whose own window
+    // is the answer now.
     readonly handedOver: () => boolean;
     // Told when the start ends later, which can hand the open over without any window changing.
     readonly onEnded: (look: () => void) => void;
@@ -212,14 +218,26 @@ export const openOnDesktop = async (argv: readonly string[], options: OpenOption
     const command = options.gpu && gpuHere() ? [GPU_RUN_BIN, "--if-available", "--", ...argv] : [...argv];
     const { child, ended } = await startProgram(command, options.name, desk);
     const group = child.pid ?? 0;
-    let handedOver = ended === 0;
     const looks: (() => void)[] = [];
-    if (ended === undefined) {
+    let handedOver = false;
+    const handOver = (): void => {
+        handedOver = true;
+        looks.forEach((look) => look());
+    };
+    const endedCleanly = (): void => {
+        if (options.isCommand === true) {
+            setTimeout(handOver, NEW_WINDOW_MS).unref();
+        } else {
+            handOver();
+        }
+    };
+    if (ended === 0) {
+        endedCleanly();
+    } else if (ended === undefined) {
         child.once("exit", (code) => {
-            handedOver = code === 0;
             options.exited();
-            for (const look of looks) {
-                look();
+            if (code === 0) {
+                endedCleanly();
             }
         });
         child.unref();

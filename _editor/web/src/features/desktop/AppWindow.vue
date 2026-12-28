@@ -4,26 +4,32 @@
      that computer draws it, in a window of its own (atItsComputer.ts), and the tab goes; its picture here is for anyone else,
      and for an app that will not start there. On Intentic OS that window has a tab too, which is this one: it stays as it is
      until the window stands in it, and never closes for another to open (2026-12-27). It was opened to be used, so the first press into the picture takes the desktop
-     over. All of it stands on the wallpaper, as a window does on any desktop. -->
+     over. All of it stands on the wallpaper, as a window does on any desktop.
+     What the app is also opened with (its commands: a private window, a new message) is on the browser's bar, and opens in a tab
+     of its own, which is this page again at an address that says the command (2026-12-28). -->
 <script setup lang="ts">
 import { Button, EmptyState } from "@intentic/ui";
 import { errorMessage } from "@intentic/base/errors";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref, watch, watchEffect } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { awaitAppWindow, closeOwnWindow, desktopVersion } from "../../app/environments/desktop";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../client/sandbox/useSandbox";
-import { readAppWindow } from "../../workbench/browsers/appTab";
+import { barHasControls, useBarOver } from "../../workbench/bar/barControls";
+import { openAppOnStrip, readAppWindow } from "../../workbench/browsers/appTab";
 import { onScreen } from "../../workbench/window/onScreen";
 import { findAtItsComputer } from "../run/apps/atItsComputer";
+import { useNativeApps } from "../run/apps/useNativeApps";
 import { useDesktopQuery } from "./desktopQuery";
 import DesktopTab from "./DesktopTab.vue";
 import { deskWindowOf, windowLabel } from "./runnerDesktops";
 
 const t = useT();
 // Read once: another app is another tab.
-const asked = readAppWindow(useRoute().query);
+const route = useRoute();
+const router = useRouter();
+const asked = readAppWindow(route.query);
 const opened = ref(asked.app === undefined ? { window: asked.window } : undefined);
 // The window the picture is of now, which its app may have put in the place of the one it opened with.
 const now = ref(asked.window);
@@ -48,7 +54,11 @@ const open = async (key: string): Promise<void> => {
         const where = asked.where ?? ((await findAtItsComputer(activeSandboxId.value)) ? undefined : `desktop`);
         awaitAppWindow(where === undefined);
         // allow(view-lifetime): this page is the app's own tab; one closed before the look was taken wants no app opened, and a second open only brings the app forward.
-        const { window, opens } = await sandboxRpc.nativeApps.open({ key, ...(where === undefined ? {} : { where }) });
+        const { window, opens } = await sandboxRpc.nativeApps.open({
+            key,
+            ...(where === undefined ? {} : { where }),
+            ...(asked.command === undefined ? {} : { command: asked.command }),
+        });
         if (opens !== `browsers`) {
             closeOwnWindow();
             isAwaited.value = desktopVersion() !== undefined;
@@ -62,7 +72,22 @@ const open = async (key: string): Promise<void> => {
     }
 };
 const start = (): void => void (asked.app === undefined ? undefined : open(asked.app));
-onMounted(start);
+onMounted(() => {
+    if (asked.command !== undefined) {
+        // Carried out once: this page loaded again, or back with the browser, has the app itself.
+        const { command: _done, ...query } = route.query;
+        void router.replace({ query });
+    }
+    start();
+});
+
+const { state: apps } = useNativeApps(computed(() => asked.app !== undefined && barHasControls()));
+useBarOver(
+    computed(() => {
+        const its = apps.value?.installed.find(({ key }) => key === asked.app);
+        return (its?.commands ?? []).map(({ id, label }) => ({ id, label, press: () => void openAppOnStrip({ ...asked, command: id }) }));
+    }),
+);
 
 const desk = useDesktopQuery();
 const name = computed(() => {

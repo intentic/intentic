@@ -58,3 +58,11 @@ test("WordCraft installs from its maker on either processor, where Discord comes
 test("an app that refuses to run as root is started as an ordinary user", () => {
     expect(commandOf(["/usr/bin/slack", "-s"], app("slack"))).toEqual(["unshare", "--user", "--map-user=1000", "--map-group=1000", "--", "/usr/bin/slack", "--disable-dev-shm-usage", "-s"]);
 });
+
+// Debian's entries for these two list none, though both take them.
+test("Firefox and Chromium have the commands their packages leave out", () => {
+    expect(["firefox", "chromium"].map((id) => app(id).sandbox?.commands?.map(({ args }) => args.join(" ")))).toEqual([
+        ["--new-window", "--private-window"],
+        ["--new-window", "--incognito"],
+    ]);
+});

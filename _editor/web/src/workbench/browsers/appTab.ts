@@ -15,6 +15,8 @@ const AppWindowSchema = z.object({
     app: AppOpenSchema.shape.key.optional(),
     name: z.string().min(1).optional(),
     where: AppOpenSchema.shape.where,
+    /** One of the app's commands, which the tab opens it with, once. */
+    command: AppOpenSchema.shape.command,
     /** A window there is already, by the desktop's own name for it. The whole desktop with neither. */
     window: z.string().min(1).optional(),
     /** The runner whose desktop it is, where it is not the sandbox's own. */

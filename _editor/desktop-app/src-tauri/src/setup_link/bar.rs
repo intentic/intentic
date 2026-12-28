@@ -56,7 +56,7 @@ pub struct Item {
     /// One of these is chosen.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Choice>,
-    /// Where a site's leads: no page is told that one was pressed.
+    /// Where a site's or a program's leads: no page is told that one was pressed.
     #[serde(skip)]
     pub to: Option<String>,
 }

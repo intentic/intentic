@@ -1,9 +1,10 @@
 //! THE APPS OF THE PINNED SANDBOXES (pinned.rs), WHICH A NEW TAB OFFERS (2026-12-25). Only a page of the editor's can ask a
 //! sandbox what is installed in it and what of that runs, so one says it for each (`intentic://apps`, the web's
 //! desktopApps.ts), as it says how they stand (presence.rs). Kept on disk: a new tab opened before that page is up has them
-//! where they were.
+//! where they were. The bar over an app's own window says from here what else that app is opened with (programs.rs).
 
 use super::editor::retell;
+use super::programs;
 use crate::setup_link::apps::Installed;
 use crate::setup_link::is_sandbox_id;
 use crate::state::{read_json, write_json};
@@ -38,14 +39,19 @@ fn change(app: &AppHandle, work: impl FnOnce(&mut Apps) -> bool) -> bool {
     is_changed
 }
 
-/// What each pinned sandbox has, as last said.
-pub(super) fn all(app: &AppHandle) -> Apps {
-    let mut apps = Apps::default();
+/// `look` at what each pinned sandbox has, as last said: with nothing else held, since it waits for whoever writes it.
+pub(super) fn read<T>(app: &AppHandle, look: impl FnOnce(&Apps) -> T) -> Option<T> {
+    let mut seen = None;
     change(app, |held| {
-        apps.clone_from(held);
+        seen = Some(look(held));
         false
     });
-    apps
+    seen
+}
+
+/// All of that.
+pub(super) fn all(app: &AppHandle) -> Apps {
+    read(app, Apps::clone).unwrap_or_default()
 }
 
 /// The editor's word on what `sandbox` has (windows/links.rs): kept while it is pinned, and every strip told.
@@ -62,6 +68,7 @@ pub(crate) fn heard(app: &AppHandle, sandbox: &str, told: Vec<Installed>) {
     });
     if is_news {
         retell(app);
+        programs::retell(app);
     }
 }
 

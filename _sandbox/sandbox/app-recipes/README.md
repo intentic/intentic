@@ -9,6 +9,7 @@ One JSON file for each app with a window that Get apps offers: what it is, where
 - `linux.debian` is Debian's package. Only where Debian has none, `linux.vendor` says where its maker keeps the current `.deb`.
 - `checked` says what somebody saw in a run, never more. What nobody tried is `untested`.
 - `needs` is what the app is of no use without. It is not a permission: every app can reach all of the sandbox.
+- `commands` are the buttons Intentic Browser has on its bar while the app is in front ("New private window"). An app has the ones its own desktop entry lists, so write them only where that lists none or the wrong ones. Each has to open a window: a press opens a tab for it.
 - `data` names the home folders a copy to another sandbox takes. Leave it out when they are named after the app.
 - `mark.slug` is one [Simple Icons](https://simpleicons.org) has. Without one, put a 72 px picture in `images/`.
 

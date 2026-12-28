@@ -1,6 +1,7 @@
 //! What is installed in a sandbox the person pinned, as a page of the editor's says it (`intentic://apps`). The browser keeps
 //! it and offers it on a new tab (browser/pinned_apps.rs).
 
+use super::bar::{self, is_label, is_word};
 use super::is_roster_image;
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +16,15 @@ pub struct Mark {
     pub dark: bool,
 }
 
+/// One of the other things an app is opened with: a private window, a new message. The bar has them while a window of the
+/// app's is in front (browser/programs.rs).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Command {
+    /// What the sandbox knows it by.
+    pub id: String,
+    pub label: String,
+}
+
 /// One app of a sandbox's, as a new tab draws it and opens it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Installed {
@@ -24,6 +34,8 @@ pub struct Installed {
     pub mark: Mark,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub running: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<Command>,
 }
 
 /// The most one link says of a sandbox: more than a row of icons is any use for.
@@ -44,8 +56,8 @@ fn is_app(app: &Installed) -> bool {
     is_key && is_color && (1..=200).contains(&app.name.len())
 }
 
-/// `apps`' `list`, a JSON array of [`Installed`]: one out of shape is dropped alone, and a picture out of shape leaves the
-/// letter. Pure.
+/// `apps`' `list`, a JSON array of [`Installed`]: one out of shape is dropped alone, a picture out of shape leaves the letter,
+/// and a command the bar would not take is left out. Pure.
 pub(crate) fn list_of(json: &str) -> Option<Vec<Installed>> {
     let rows: Vec<serde_json::Value> = serde_json::from_str(json).ok()?;
     let apps = rows
@@ -54,6 +66,9 @@ pub(crate) fn list_of(json: &str) -> Option<Vec<Installed>> {
         .filter(is_app)
         .map(|mut app| {
             app.mark.image = app.mark.image.filter(|image| is_roster_image(image));
+            app.commands
+                .retain(|command| is_word(&command.id) && is_label(&command.label));
+            app.commands.truncate(bar::MOST);
             app
         });
     Some(apps.take(MOST).collect())
@@ -68,6 +83,8 @@ mod tests {
         let told = r##"[
             {"key":"debian:gimp","name":"GIMP","mark":{"color":"#5c5543","image":"data:image/png;base64,AA=="},"running":true},
             {"key":"debian:code","name":"Code","mark":{"color":"#0078d4","image":"https://a.test/x.png","dark":true},"where":"desktop"},
+            {"key":"debian:mail","name":"Mail","mark":{"color":"#0a84ff"},"commands":[
+                {"id":"compose","label":"New message"},{"id":"a b","label":"X"},{"id":"spoof","label":"gnp.\u202eexe"}]},
             {"key":"debian:../x","name":"X","mark":{"color":"#000000"}},
             {"key":"debian:y","name":"Y","mark":{"color":"red"}},
             {"name":"nothing"}
@@ -78,6 +95,7 @@ mod tests {
             serde_json::json!([
                 {"key":"debian:gimp","name":"GIMP","mark":{"color":"#5c5543","image":"data:image/png;base64,AA=="},"running":true},
                 {"key":"debian:code","name":"Code","mark":{"color":"#0078d4","dark":true}},
+                {"key":"debian:mail","name":"Mail","mark":{"color":"#0a84ff"},"commands":[{"id":"compose","label":"New message"}]},
             ])
         );
         assert_eq!(list_of("{}"), None, "not a list");

@@ -1,4 +1,5 @@
 import type { DesktopEntry } from "@intentic/desktop-automation/desktop-entries";
+import { InstalledAppSchema } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { CatalogApp } from "./linux-catalog.js";
 import { type InstalledInputs, installedApps, type ReadApp, runsApp } from "./installed.js";
 
@@ -76,6 +77,46 @@ describe("installedApps", () => {
             ["Fake", undefined, false],
             ["Kdenlive", "/opt/intentic-appimages/kdenlive", true],
         ]);
+    });
+});
+
+describe("an installed app's commands", () => {
+    const MAIL = [
+        "[Desktop Entry]",
+        "Name=Mail",
+        "Actions=ComposeMessage;new_window;compose-message;long;",
+        "[Desktop Action ComposeMessage]",
+        "Name=Write new message",
+        "Exec=mail -compose",
+        "[Desktop Action new_window]",
+        "Name=New window",
+        "Exec=mail --new",
+        "[Desktop Action compose-message]",
+        "Name=The same word again",
+        "Exec=mail -again",
+        "[Desktop Action long]",
+        `Name=${"a name no bar has room for ".repeat(3)}`,
+        "Exec=mail --long",
+    ].join("\n");
+    const mail = read("mail", "Mail", undefined, MAIL);
+
+    test("are its desktop entry's, each by a word of the contract's", () => {
+        const [held] = installedApps(inputs([mail]));
+        expect(held?.app.commands).toEqual([
+            { id: "compose-message", label: "Write new message" },
+            { id: "new-window", label: "New window" },
+        ]);
+        expect(held?.commands.map(({ argv }) => argv)).toEqual([["mail", "-compose"], ["mail", "--new"]]);
+        expect(InstalledAppSchema.safeParse(held?.app).success).toBe(true);
+        expect(installedApps(inputs([read("xterm", "XTerm")]))[0]?.app).not.toHaveProperty("commands");
+    });
+
+    test("are its recipe's where that names any, after the app's own start", () => {
+        const known = listing("mail", "Mail", "mail", ["mail"]);
+        const commands = [{ id: "archive", label: "Open archive", args: ["--archive"] }];
+        const [held] = installedApps(inputs([mail], { catalog: [{ ...known, sandbox: { ...known.sandbox, commands } }] }));
+        expect(held?.app.commands).toEqual([{ id: "archive", label: "Open archive" }]);
+        expect(held?.commands[0]?.argv).toEqual(["/usr/bin/mail", "--archive"]);
     });
 });
 

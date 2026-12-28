@@ -114,6 +114,16 @@ pub(super) fn app_at(url: &str) -> Option<String> {
         .filter(|app| !app.is_empty())
 }
 
+/// The path of the page that opens the app `sandbox` has as `key`, called `name`, with one of its commands (the web's
+/// `appWindowPath`). Pure.
+pub(super) fn path_of_app(sandbox: &str, key: &str, name: &str, command: &str) -> String {
+    let said = [("app", key), ("name", name), ("command", command)];
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(said)
+        .finish();
+    format!("/s/{sandbox}/floating/app?{query}")
+}
+
 /// The tab that is on what `path` names: the app, by its page or its window, or else the sandbox, whichever page of it that is
 /// on. Pure.
 pub(super) fn tab_on<'a>(tabs: &'a Tabs, path: &str) -> Option<&'a Tab> {
@@ -436,6 +446,14 @@ fn open_page(app: &AppHandle, opener: u32, url: &Url, beside: bool) {
     }
     changed(app, &strip);
     focus_front(app, &strip);
+}
+
+/// The editor's page at `path` in a tab next to tab `opener`.
+pub(super) fn open_next_to(app: &AppHandle, opener: u32, path: &str) {
+    let url = Url::parse(&url_at(&app.state::<AppState>().app_url(), path));
+    if let Ok(url) = url {
+        open_page(app, opener, &url, false);
+    }
 }
 
 /// `url` as a path of the editor served at `base`. Pure.

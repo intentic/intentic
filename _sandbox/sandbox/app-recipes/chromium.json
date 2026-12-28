@@ -11,6 +11,10 @@
             "debian": "chromium",
             "flatpak": "org.chromium.Chromium",
             "desktop": ["chromium"],
+            "commands": [
+                { "id": "new-window", "label": "New window", "args": ["--new-window"] },
+                { "id": "new-incognito-window", "label": "New incognito window", "args": ["--incognito"] }
+            ],
             "args": ["--disable-dev-shm-usage"]
         },
         "windows": {},

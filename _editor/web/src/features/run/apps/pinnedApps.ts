@@ -50,6 +50,7 @@ export const offeredApps = (state: AppsState): Promise<DesktopSandboxApp[]> =>
                 name: app.name,
                 mark: await drawnMark(app.mark),
                 running: app.running,
+                ...(app.commands === undefined ? {} : { commands: app.commands }),
             })),
     );
 

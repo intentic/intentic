@@ -3,6 +3,7 @@ import type { AppMark, AppOpens, InstalledApp } from "@intentic/sandbox-contract
 import { APP_KEY_PATTERN, SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { DesktopEntry } from "@intentic/desktop-automation/desktop-entries";
 import { opt } from "../../opt.js";
+import { commandsOf, type HeldCommand } from "./commands.js";
 import type { KeptInstall } from "./kept-installs.js";
 import { type CatalogApp, packageHere } from "./linux-catalog.js";
 import type { PackageFacts, ProcessInfo } from "./system.js";
@@ -37,6 +38,8 @@ export interface HeldApp {
     readonly appImage: string | undefined;
     // What it was installed from, when that was a file (kept-installs.ts).
     readonly kept: KeptInstall | undefined;
+    // What its listed commands start.
+    readonly commands: readonly HeldCommand[];
 }
 
 export interface InstalledInputs {
@@ -124,13 +127,15 @@ const removableOf = (inputs: InstalledInputs, owner: string | undefined, fromFil
     (owner !== undefined && (inputs.declared.has(owner) || inputs.sinceBirth.has(owner))) ||
     (listingPackage !== undefined && inputs.declared.has(listingPackage));
 
-const heldOf = (inputs: InstalledInputs, { entry, file, text, icon }: ReadApp, matched: ReturnType<typeof listingOfEntry>): HeldApp => {
+const heldOf = (inputs: InstalledInputs, read: ReadApp, matched: ReturnType<typeof listingOfEntry>): HeldApp => {
+    const { entry, file, text, icon } = read;
     const key = `${SOURCE}:${entry.id}`;
     const owner = inputs.owners.get(file);
     const appImage = appImageFolderOf(inputs.appImages, file, text);
     const kept = inputs.kept.get(owner ?? entry.id);
     const facts = owner === undefined ? undefined : inputs.packages.get(owner);
     const name = matched?.main === true ? matched.listing.name : entry.name;
+    const commands = commandsOf(read, matched?.listing);
     const app: InstalledApp = {
         key,
         place: SANDBOX_PLACE,
@@ -146,8 +151,9 @@ const heldOf = (inputs: InstalledInputs, { entry, file, text, icon }: ReadApp, m
         ...opt("problem", inputs.problems.get(key)),
         removable: removableOf(inputs, owner, appImage !== undefined || kept !== undefined, matched && packageHere(matched.listing)),
         stoppable: true,
+        ...(commands.length === 0 ? {} : { commands: commands.map(({ id, label }) => ({ id, label })) }),
     };
-    return { app, entry, file, owner, listing: matched?.listing, appImage, kept };
+    return { app, entry, file, owner, listing: matched?.listing, appImage, kept, commands };
 };
 
 /** Every installed app this source lists, in name order. Pure. */

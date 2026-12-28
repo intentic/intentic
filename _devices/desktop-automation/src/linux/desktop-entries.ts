@@ -3,7 +3,8 @@
    it has. Pure: what is on disk, and whether a TryExec is installed, are the caller's.
    The rules kept are the Desktop Entry Specification's (1.5) that decide what a launcher shows and how it starts it:
    the `[Desktop Entry]` group, Type=Application, NoDisplay and Hidden, Terminal, OnlyShowIn and NotShowIn, TryExec, and
-   Exec's quoting and field codes. Localised names are not read: a sandbox's language is not the screen's. */
+   Exec's quoting and field codes. Localised names are not read: a sandbox's language is not the screen's. Its actions are
+   read apart (`entryActions`), by whoever offers them. */
 
 /** One entry a launcher could show, before its icon is looked up. */
 export interface DesktopEntry {
@@ -20,21 +21,23 @@ export interface DesktopEntry {
 /** What a file says about itself, shown or not: an entry that hides itself still hides one of the same id below it. */
 export type ReadEntry = { readonly shown: true; readonly entry: DesktopEntry } | { readonly shown: false; readonly id: string; readonly why: string };
 
-// The keys of the `[Desktop Entry]` group, unlocalised; a key in another group (an action's) is not the app's.
-const entryKeys = (text: string): ReadonlyMap<string, string> => {
+const ENTRY_GROUP = "Desktop Entry";
+
+// The keys of one group, unlocalised: the app's own, unless it is an action's that are wanted.
+const entryKeys = (text: string, group = ENTRY_GROUP): ReadonlyMap<string, string> => {
     const keys = new Map<string, string>();
-    let inEntry = false;
+    let inGroup = false;
     for (const raw of text.split(/\r?\n/)) {
         const line = raw.trim();
         if (line === "" || line.startsWith("#")) {
             continue;
         }
         if (line.startsWith("[")) {
-            inEntry = line === "[Desktop Entry]";
+            inGroup = line === `[${group}]`;
             continue;
         }
         const at = line.indexOf("=");
-        if (!inEntry || at < 1) {
+        if (!inGroup || at < 1) {
             continue;
         }
         const key = line.slice(0, at).trim();
@@ -133,6 +136,40 @@ export const expandFieldCodes = (args: readonly string[], fields: { readonly nam
 /** The desktop file id of `relative`, a path under an `applications/` directory: `kde/okular.desktop` is `kde-okular`. */
 export const desktopFileId = (relative: string): string => relative.replace(/\.desktop$/, "").split("/").join("-");
 
+// Exec as the argv to run; empty where it is no command line.
+const argvOf = (keys: ReadonlyMap<string, string>, fields: Parameters<typeof expandFieldCodes>[1]): string[] => {
+    const split = splitExec(unescapeValue(keys.get("Exec") ?? ""));
+    const argv = split === undefined ? [] : expandFieldCodes(split, fields);
+    return argv[0] === "" ? [] : argv;
+};
+
+// The name and the icon an entry goes by, which its field codes stand for.
+const facesOf = (keys: ReadonlyMap<string, string>): { readonly name: string; readonly icon: string | null } => {
+    const icon = unescapeValue(keys.get("Icon") ?? "");
+    return { name: unescapeValue(keys.get("Name") ?? ""), icon: icon === "" ? null : icon };
+};
+
+/** One of the other things an app can be started for, as a launcher lists them under its icon: "New Private Window". */
+export interface DesktopAction {
+    /** As `Actions` names it. */
+    readonly id: string;
+    readonly name: string;
+    readonly argv: readonly string[];
+}
+
+/** What the entry in `text`, the file at `file`, lists in its `Actions`, in that order, each from its own
+ *  `[Desktop Action <id>]` group. One without a name or a command is left out, as the spec has it. Pure. */
+export const entryActions = (text: string, file: string): DesktopAction[] => {
+    const keys = entryKeys(text);
+    const fields = { ...facesOf(keys), file };
+    return listOf(keys.get("Actions")).flatMap((id) => {
+        const own = entryKeys(text, `Desktop Action ${id}`);
+        const { name } = facesOf(own);
+        const argv = argvOf(own, fields);
+        return name === "" || argv.length === 0 ? [] : [{ id, name, argv }];
+    });
+};
+
 // Why the entry asks a launcher not to show it, from its keys alone; undefined when nothing does.
 const askedNotToShow = (keys: ReadonlyMap<string, string>, desktops: readonly string[]): string | undefined => {
     if (keys.get("Type") !== "Application") {
@@ -171,20 +208,16 @@ export const readDesktopEntry = (
     if (asked !== undefined) {
         return hidden(asked);
     }
-    const name = unescapeValue(keys.get("Name") ?? "");
-    const exec = keys.get("Exec") ?? "";
-    if (name === "" || exec === "") {
+    const { name, icon } = facesOf(keys);
+    if (name === "" || (keys.get("Exec") ?? "") === "") {
         return hidden("no Name or no Exec");
     }
     const tryExec = tryExecOf(text);
     if (tryExec !== undefined && !installed(tryExec)) {
         return hidden("TryExec: its program is not installed");
     }
-    const split = splitExec(unescapeValue(exec));
-    const iconKey = unescapeValue(keys.get("Icon") ?? "");
-    const icon = iconKey === "" ? null : iconKey;
-    const argv = split === undefined ? [] : expandFieldCodes(split, { name, icon, file: where.file });
-    if (argv.length === 0 || argv[0] === "") {
+    const argv = argvOf(keys, { name, icon, file: where.file });
+    if (argv.length === 0) {
         return hidden("Exec: not a command line");
     }
     const note = unescapeValue(keys.get("GenericName") ?? keys.get("Comment") ?? "");

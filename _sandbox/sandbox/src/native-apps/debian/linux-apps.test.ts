@@ -312,6 +312,39 @@ describe("createLinuxApps", () => {
         expect(await refusal(source.open({ key: "debian:notes", where: "screen" }))).toStartWith("failed:");
     });
 
+    test("an app is opened with one of its commands where it opens, and one that fails is nothing wrong with the app", async () => {
+        const COMPOSE = "[Desktop Entry]\nActions=compose;\n[Desktop Action compose]\nName=New note\nExec=/usr/bin/notes --compose\n";
+        const asked: (readonly string[])[] = [];
+        let refuses = false;
+        let drawing = false;
+        const fake = fakeSystem({
+            entries: async () => [{ ...entry("notes", "Notes"), text: COMPOSE }],
+            drawing: async () => drawing,
+            openOnScreen: async (_id, { command = (argv) => argv }) => {
+                if (refuses) {
+                    throw new AppRefusal("failed", "Notes ended as it started: no such option");
+                }
+                asked.push(command(["/usr/bin/notes"]));
+                return { group: undefined };
+            },
+        });
+        const source = apps(fake);
+        const notes = async () => (await source.state(SANDBOX)).installed[0];
+        expect((await notes())?.commands).toEqual([{ id: "compose", label: "New note" }]);
+        expect(await source.open({ key: "debian:notes", command: "compose" })).toEqual({ opens: "browsers", window: "0x01000007" });
+        expect([fake.opened[0]?.argv, fake.opened[0]?.options.isCommand]).toEqual([["/usr/bin/notes", "--compose"], true]);
+        expect(await refusal(source.open({ key: "debian:notes", command: "gone" }))).toStartWith("unknown:");
+
+        drawing = true;
+        const onScreen = createLinuxApps(fake.system, CATALOG);
+        expect(await onScreen.open({ key: "debian:notes", command: "compose" })).toEqual({ opens: "screen" });
+        expect(asked).toEqual([["/usr/bin/notes", "--compose"]]);
+        refuses = true;
+        expect(await refusal(onScreen.open({ key: "debian:notes", command: "compose" }))).toStartWith("failed:");
+        const after = (await onScreen.state(SANDBOX)).installed[0];
+        expect([after?.opens, after?.problem, fake.opened.length]).toEqual(["screen", undefined, 1]);
+    });
+
     test("an app open on the sandbox desktop and asked for on the screen is quit there first, and stays when it asks something", async () => {
         const table: ProcessInfo[] = [{ pid: 80, parent: 1, group: 80, exe: "/usr/bin/notes", argv: ["/usr/bin/notes"] }];
         const windows = [{ id: "0x01000007", pid: 80, over: false }];

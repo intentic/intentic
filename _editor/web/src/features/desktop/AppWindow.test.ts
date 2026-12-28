@@ -1,18 +1,41 @@
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
 import { computed, h, nextTick } from "vue";
+import type { BrowserBarDone, BrowserBarItem } from "../../app/environments/presence/intenticBrowser";
 import { mounting } from "../../testing/mounting";
 
-// What an app's own tab tells the app it is drawn in, as it asks for that and what it says when nothing comes of it.
+// What an app's own tab tells the app it is drawn in, as it asks for that and what it says when nothing comes of it, and what
+// of the app's it has on the browser's bar.
 
 const said: string[] = [];
 let opens = `screen`;
 let isHere = true;
-const open = jest.fn(async (_asked: { readonly key: string; readonly where?: string }) => ({
+const DISCORD = { app: `debian:discord`, name: `Discord` };
+let query: Readonly<Record<string, string>> = DISCORD;
+const replace = jest.fn(async (_to: { readonly query: unknown }) => undefined);
+let onBar: readonly BrowserBarItem[] = [];
+let press: (done: BrowserBarDone) => void = () => undefined;
+const commands = [{ id: `new-window`, label: `New window` }];
+const open = jest.fn(async (_asked: { readonly key: string; readonly where?: string; readonly command?: string }) => ({
     window: opens === `browsers` ? `w1` : undefined,
     opens,
 }));
-jest.doMock(`vue-router`, () => ({ useRoute: () => ({ query: { app: `debian:discord`, name: `Discord` } }) }));
+jest.doMock(`vue-router`, () => ({ useRoute: () => ({ query }), useRouter: () => ({ replace }) }));
+jest.doMock(`../../app/environments/presence/intenticBrowser`, () => ({
+    inIntenticBrowser: () => true,
+    browserHasBar: () => true,
+    browserHasControls: () => true,
+    announceBrowserBar: (items: readonly BrowserBarItem[]) => (onBar = items),
+    askBrowserBarKeys: () => undefined,
+    onBrowserBar: (heard: (done: BrowserBarDone) => void) => {
+        press = heard;
+        return () => undefined;
+    },
+}));
+jest.doMock(`../run/apps/useNativeApps`, () => ({
+    useNativeApps: () => ({ state: computed(() => ({ installed: [{ key: `debian:gimp` }, { key: `debian:discord`, commands }] })) }),
+}));
+jest.doMock(`../../app/storage/activeSandbox`, () => ({ activeSandboxId: { value: `box` } }));
 jest.doMock(`../../app/environments/desktop`, () => ({
     awaitAppWindow: (on: boolean) => said.push(`awaits ${on}`),
     closeOwnWindow: () => said.push(`close`),
@@ -37,8 +60,9 @@ const shown = async (): Promise<HTMLElement> => {
 
 beforeEach(() => {
     said.length = 0;
-    [opens, isHere] = [`screen`, true];
+    [opens, isHere, query] = [`screen`, true, DISCORD];
     open.mockClear();
+    replace.mockClear();
     jest.useFakeTimers();
 });
 afterEach(() => {
@@ -74,4 +98,29 @@ it(`waits for no window where it shows the app itself`, async () => {
     isHere = false;
     await shown();
     expect([said, open.mock.calls.at(-1)]).toEqual([[`awaits false`, `awaits false`], [{ key: `debian:discord`, where: `desktop` }]]);
+});
+
+it(`has the app's own commands on the bar, and opens it with one in a tab of its own`, async () => {
+    const strip = jest.spyOn(window, `open`).mockReturnValue(null);
+    query = { ...DISCORD, where: `desktop` };
+    await shown();
+    expect(onBar).toEqual([{ id: `new-window`, label: `New window` }]);
+    press({ id: `new-window`, is: `press`, under: undefined });
+    const at = new URL(String(strip.mock.calls[0]?.[0]), `https://app.example`);
+    expect([at.pathname, Object.fromEntries(at.searchParams)]).toEqual([`/s/box/floating/app`, { ...query, command: `new-window` }]);
+    strip.mockRestore();
+});
+
+it(`carries a command out once: loaded again, its page has the app itself`, async () => {
+    await shown();
+    expect(replace).not.toHaveBeenCalled();
+    query = { ...DISCORD, command: `new-window` };
+    const drawn = await shown();
+    expect([open.mock.calls.at(-1)?.[0], replace.mock.calls]).toEqual([{ key: `debian:discord`, command: `new-window` }, [[{ query: DISCORD }]]]);
+    // Asked again by the person, it is the same command.
+    jest.advanceTimersByTime(30_000);
+    await nextTick();
+    drawn.querySelector(`button`)?.click();
+    await nextTick();
+    expect(open.mock.calls.at(-1)?.[0].command).toBe(`new-window`);
 });

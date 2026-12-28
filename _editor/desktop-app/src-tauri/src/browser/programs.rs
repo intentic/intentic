@@ -9,10 +9,17 @@
 //! ([`Tab::awaits`]); the first one that comes stands in that tab, wherever it is by then, and the page goes. An app that shows
 //! a small window before its own (Discord's updater) keeps the tab from the one to the other too (shell/places.rs). Until
 //! then each of them had a tab of its own, and the strip lost one and got another twice before Discord was there.
+//!
+//! WHAT AN APP HAS ON THE BAR WHILE ITS WINDOW IS IN FRONT (2026-12-28) is what else it is opened with: a private window, a new
+//! message. No page is there to say it, so it is what the app's sandbox was last said to have (pinned_apps.rs), read as the
+//! strip is told and as one is pressed ([`equip`]). A press opens the app's page beside it, which asks for that command as it
+//! asks for an app, and gives its tab to the window that comes.
 
 use super::tabs::{Drawn, Program, Tab};
+use super::{bar, pinned_apps};
 use super::{changed, editor, focus_front, forget, moving, screen, Browser, Host};
 use crate::seams::Standing;
+use crate::setup_link::apps::Command;
 use std::collections::HashMap;
 use tauri::{AppHandle, Manager};
 
@@ -40,6 +47,57 @@ pub(super) fn is_app(app: Option<&str>, key: &str) -> bool {
         name.rsplit('.').next().unwrap_or(name).to_lowercase()
     };
     app.is_some_and(|app| !own(app).is_empty() && own(app) == own(key))
+}
+
+/// What `tab`, which a window of an app stands in, has on the bar, of what the sandboxes have: each leads to the app's own page
+/// (the web's `appWindowPath`), told which command it is to open it with. Pure.
+fn commands_of(tab: &Tab, apps: &pinned_apps::Apps) -> Vec<bar::Item> {
+    let its = tab.sandbox.as_ref().zip(tab.app.as_deref());
+    let Some((sandbox, app)) = its.filter(|_| tab.program == Some(Program::App)) else {
+        return Vec::new();
+    };
+    let installed = apps.get(sandbox).map_or(&[][..], Vec::as_slice);
+    let known = installed.iter().find(|it| it.key == app);
+    let Some(it) = known.or_else(|| installed.iter().find(|it| is_app(Some(app), &it.key))) else {
+        return Vec::new();
+    };
+    let item = |command: &Command| bar::Item {
+        id: command.id.clone(),
+        label: command.label.clone(),
+        to: Some(editor::path_of_app(sandbox, &it.key, &it.name, &command.id)),
+        ..bar::Item::default()
+    };
+    it.commands.iter().map(item).collect()
+}
+
+/// `tabs` with what their programs have on the bar now.
+pub(super) fn equip(app: &AppHandle, tabs: &mut [Tab]) {
+    if tabs.iter().any(|tab| tab.program == Some(Program::App)) {
+        pinned_apps::read(app, |apps| {
+            for tab in tabs.iter_mut().filter(|tab| tab.program.is_some()) {
+                tab.bar = commands_of(tab, apps);
+            }
+        });
+    }
+}
+
+/// What is installed somewhere is news: every strip a program stands on is told.
+pub(super) fn retell(app: &AppHandle) {
+    let Some(browser) = app.try_state::<Browser>() else {
+        return;
+    };
+    let is_on = |host: &Host| {
+        let mut tabs = host.tabs.list().iter();
+        tabs.any(|tab| tab.program == Some(Program::App))
+    };
+    let strips: Vec<String> = {
+        let hosts = browser.hosts();
+        let with = hosts.iter().filter(|(_, host)| is_on(host));
+        with.map(|(label, _)| label.clone()).collect()
+    };
+    for label in strips {
+        super::tell(app, &label);
+    }
 }
 
 /// Whether a window of `sandbox`'s that opened by itself may come to the front of `host`: something of the same sandbox is
@@ -507,6 +565,43 @@ mod tests {
         assert!(!is_app(Some("discord"), "debian:gimp"));
         assert!(!is_app(Some(""), "debian:"));
         assert!(!is_app(None, "debian:gimp"));
+    }
+
+    #[test]
+    fn a_window_has_the_commands_of_its_own_app_on_the_bar_each_leading_to_its_page() {
+        let told = r##"[
+            {"key":"debian:gimp","name":"GIMP","mark":{"color":"#5c5543"}},
+            {"key":"debian:firefox-esr","name":"Firefox & co","mark":{"color":"#ff7139"},
+             "commands":[{"id":"new-window","label":"New window"},{"id":"new-private-window","label":"New private window"}]}
+        ]"##;
+        let apps = crate::setup_link::apps::list_of(told).expect("a list");
+        let apps = pinned_apps::Apps::from([("box-a".to_string(), apps)]);
+        let of = |app: &str, sandbox: &str| {
+            let tab = Tab {
+                sandbox: Some(sandbox.into()),
+                app: Some(app.into()),
+                ..Tab::standing(2, Program::App, 41, "Firefox")
+            };
+            commands_of(&tab, &apps)
+        };
+        // Asked for by its key, or come by itself under the name its program has.
+        for app in ["debian:firefox-esr", "firefox-esr"] {
+            let items = of(app, "box-a");
+            let labels: Vec<_> = items.iter().map(|item| item.label.as_str()).collect();
+            assert_eq!(labels, ["New window", "New private window"]);
+            let to = items[1].to.as_deref().expect("it leads somewhere");
+            assert_eq!(to, "/s/box-a/floating/app?app=debian%3Afirefox-esr&name=Firefox+%26+co&command=new-private-window");
+            assert_eq!(editor::sandbox_in(to).as_deref(), Some("box-a"));
+            assert_eq!(editor::app_at(to).as_deref(), Some("debian:firefox-esr"));
+        }
+        assert_eq!(of("gimp", "box-a"), [], "it has none");
+        assert_eq!(of("firefox-esr", "box-b"), [], "another sandbox's");
+        let computer = Tab {
+            sandbox: Some("box-a".into()),
+            app: Some("firefox-esr".into()),
+            ..Tab::standing(3, Program::Computer, 7, "This computer")
+        };
+        assert_eq!(commands_of(&computer, &apps), []);
     }
 
     #[test]

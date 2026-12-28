@@ -6,6 +6,7 @@ import { opt } from "../../opt.js";
 import { quit } from "../quit.js";
 import { appFailure, AppRefusal, type FixStarter } from "../source.js";
 import { removeAppImage, removeUnpacked } from "./appimage.js";
+import type { HeldCommand } from "./commands.js";
 import { jobFixPrompt, openFixPrompt } from "./fix.js";
 import type { HeldApp } from "./installed.js";
 import { removePackages } from "./install-work.js";
@@ -20,11 +21,16 @@ import type { LinuxAppsCore } from "./linux-system.js";
    might do as a fallback"). On the owner's screen wherever this sandbox may draw there (Intentic OS, and a Windows PC
    running it), unless the press says otherwise; one that will not start there opens on the sandbox desktop in the same
    press, and is remembered as one that does. Why is logged: that fallback hid for weeks that none of them could start
-   there (screen-apps.ts, 2026-12-27). One running on the sandbox desktop and asked for on the screen moves there. */
+   there (screen-apps.ts, 2026-12-27). One running on the sandbox desktop and asked for on the screen moves there.
 
-const openOnDesktop = async (core: LinuxAppsCore, held: HeldApp, key: string): Promise<AppOpened> => {
-    const opened = await core.system.openOnDesktop(commandOf(held.entry.argv, held.listing), {
+   WITH ONE OF ITS COMMANDS (commands.ts, 2026-12-28) it opens where it runs, or would. One that fails says so to whoever
+   pressed it and no more: that a private window did not open is nothing wrong with the app, nor a reason for it to open
+   anywhere else. */
+
+const openOnDesktop = async (core: LinuxAppsCore, held: HeldApp, key: string, command?: HeldCommand): Promise<AppOpened> => {
+    const opened = await core.system.openOnDesktop(commandOf(command?.argv ?? held.entry.argv, held.listing), {
         name: held.app.name,
+        isCommand: command !== undefined,
         gpu: held.listing?.sandbox?.needs?.includes("gpu") === true,
         exited: () => core.dock.exited(key, opened.group),
         ownsWindow: (pid) => core.dock.ownsWindow(key, pid),
@@ -36,12 +42,12 @@ const openOnDesktop = async (core: LinuxAppsCore, held: HeldApp, key: string): P
 // An app that ends in failure this soon after its window should have come never showed one: it is not for this screen.
 const SCREEN_TRIAL_MS = 15_000;
 
-const openOnScreen = async (core: LinuxAppsCore, held: HeldApp, key: string): Promise<AppOpened> => {
+const openOnScreen = async (core: LinuxAppsCore, held: HeldApp, key: string, command?: HeldCommand): Promise<AppOpened> => {
     const at = Date.now();
     const { group } = await core.system.openOnScreen(held.entry.id, {
-        command: (argv) => commandOf(argv, held.listing),
+        command: (argv) => commandOf(command?.argv ?? argv, held.listing),
         exited: (ended, failed) => {
-            if (failed && Date.now() - at < SCREEN_TRIAL_MS) {
+            if (failed && command === undefined && Date.now() - at < SCREEN_TRIAL_MS) {
                 core.dock.desktopOnly.add(key);
                 core.dock.problems.set(key, "It closed as it opened in its own window. Opened again, it shows in a Browsers tab.");
             }
@@ -65,25 +71,28 @@ const onDesktop = async (core: LinuxAppsCore, key: string): Promise<boolean> => 
 // An app on the sandbox desktop asked for on the owner's screen: most run once per person, so a second copy would hand
 // its window to the first and show nothing there. The first is quit, as its close button does it, and one that asks
 // something back (unsaved work) or stays is left as it is.
-const moveToScreen = async (core: LinuxAppsCore, held: HeldApp, key: string): Promise<AppOpened> => {
+const moveToScreen = async (core: LinuxAppsCore, held: HeldApp, key: string, command?: HeldCommand): Promise<AppOpened> => {
     if (held.app.running && (await onDesktop(core, key))) {
         const { running } = await quit(core.system.quit, (processes) => core.dock.pidsOf(key, processes), false);
         if (running) {
             throw new AppRefusal("refused", `${held.app.name} is open in a tab and didn't close there. Finish what it asks, then open it here.`);
         }
     }
-    const opened = await openOnScreen(core, held, key);
+    const opened = await openOnScreen(core, held, key, command);
     core.dock.desktopOnly.delete(key);
     return opened;
 };
 
 // The place a press named, or the owner's screen first where this sandbox draws, with the desktop behind it.
-const openWhere = async (core: LinuxAppsCore, held: HeldApp, { key, where }: AppOpen): Promise<AppOpened> => {
+const openWhere = async (core: LinuxAppsCore, held: HeldApp, { key, where }: AppOpen, command: HeldCommand | undefined): Promise<AppOpened> => {
     if (where !== undefined) {
-        return where === "screen" ? moveToScreen(core, held, key) : openOnDesktop(core, held, key);
+        return where === "screen" ? moveToScreen(core, held, key, command) : openOnDesktop(core, held, key, command);
     }
     if (held.app.opens !== "screen" || (held.app.running && (await onDesktop(core, key)))) {
-        return openOnDesktop(core, held, key);
+        return openOnDesktop(core, held, key, command);
+    }
+    if (command !== undefined) {
+        return openOnScreen(core, held, key, command);
     }
     try {
         return await openOnScreen(core, held, key);
@@ -97,11 +106,18 @@ const openWhere = async (core: LinuxAppsCore, held: HeldApp, { key, where }: App
     }
 };
 
-/** Opens an installed app where asked, or in the best place there is for it now. */
+/** Opens an installed app where asked, or in the best place there is for it now, with one of its commands where asked. */
 export const open = async (core: LinuxAppsCore, input: AppOpen): Promise<AppOpened> => {
     const held = await core.dock.held(input.key);
+    if (input.command !== undefined) {
+        const command = held.commands.find(({ id }) => id === input.command);
+        if (command === undefined) {
+            throw new AppRefusal("unknown", `${held.app.name} has no such command in this sandbox any more.`);
+        }
+        return openWhere(core, held, input, command);
+    }
     try {
-        const opened = await openWhere(core, held, input);
+        const opened = await openWhere(core, held, input, undefined);
         core.dock.problems.delete(input.key);
         return opened;
     } catch (error) {

@@ -447,7 +447,7 @@ fn state_of(app: &AppHandle, label: &str) -> State {
     let browser = app.state::<Browser>();
     let dark = browser.looks().when();
     let hosts = browser.hosts();
-    let state = hosts.get(label).map_or_else(State::default, |host| State {
+    let mut state = hosts.get(label).map_or_else(State::default, |host| State {
         tabs: host.tabs.list().to_vec(),
         active: host.tab(),
         laid: host.stage.shown(),
@@ -460,6 +460,7 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         ..State::default()
     });
     drop(hosts);
+    programs::equip(app, &mut state.tabs);
     let asking = state.active.and_then(|tab| browser.asks().of(tab).cloned());
     let login = state
         .active

@@ -1,11 +1,14 @@
-import { computed, type ComputedRef, onScopeDispose, reactive, shallowReactive } from "vue";
+import { computed, type ComputedRef, onBeforeUnmount, onMounted, onScopeDispose, reactive, shallowReactive, watch } from "vue";
 import {
+    announceBrowserBar,
     askBrowserBarKeys,
     type BrowserBarDone,
     type BrowserBarField,
     type BrowserBarItem,
     type BrowserBarUnder,
+    browserHasBar,
     browserHasControls,
+    onBrowserBar,
 } from "../../app/environments/presence/intenticBrowser";
 
 // A VIEW'S CONTROLS ON THE BAR OVER THE PAGE. In a tab of Intentic Browser the row under the tabs has room over every page,
@@ -52,7 +55,7 @@ export const barControls = computed<readonly BarControl[]>(() => [...sources].fl
 const heard = reactive(new Map<string, number>());
 
 /** `control` as the browser is told of it: what it is, and not what it does. */
-export const itemOf = ({ press: _press, choose: _choose, field, ...item }: BarControl): BrowserBarItem => {
+const itemOf = ({ press: _press, choose: _choose, field, ...item }: BarControl): BrowserBarItem => {
     if (field === undefined) {
         return item;
     }
@@ -61,7 +64,7 @@ export const itemOf = ({ press: _press, choose: _choose, field, ...item }: BarCo
 };
 
 /** Does with one of `controls` what was done with it on the bar. */
-export const carryOut = (controls: readonly BarControl[], done: BrowserBarDone): void => {
+const carryOut = (controls: readonly BarControl[], done: BrowserBarDone): void => {
     const control = controls.find(({ id }) => id === done.id);
     if (control === undefined) {
         return;
@@ -86,6 +89,29 @@ export const carryOut = (controls: readonly BarControl[], done: BrowserBarDone):
                 control.field?.step?.(done.key === `up` || done.back ? -1 : 1);
             }
     }
+};
+
+/** Has `controls` on the bar over this page while the caller is up, and does there what is done with them: said once for a whole
+ *  page, by the shell or by a page that has none. Nothing where there is no bar. */
+export const useBarOver = (controls: ComputedRef<readonly BarControl[]>): void => {
+    if (!browserHasBar()) {
+        return;
+    }
+    const items = computed(() => controls.value.map(itemOf));
+    let stop: (() => void) | undefined;
+    onMounted(() => {
+        stop = onBrowserBar((done) => carryOut(controls.value, done));
+        // By what they say: most of what they are made from changes nothing there.
+        watch(
+            () => JSON.stringify(items.value),
+            () => announceBrowserBar(items.value),
+            { immediate: true },
+        );
+    });
+    onBeforeUnmount(() => {
+        stop?.();
+        announceBrowserBar([]);
+    });
 };
 
 /** Puts the keyboard in the field there that goes by `id`. */

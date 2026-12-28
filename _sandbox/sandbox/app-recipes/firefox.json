@@ -11,6 +11,10 @@
             "debian": "firefox-esr",
             "flatpak": "org.mozilla.firefox",
             "desktop": ["firefox-esr", "firefox"],
+            "commands": [
+                { "id": "new-window", "label": "New window", "args": ["--new-window"] },
+                { "id": "new-private-window", "label": "New private window", "args": ["--private-window"] }
+            ],
             "data": { "folders": ["mozilla", "config/mozilla"] }
         },
         "windows": { "winget": "Mozilla.Firefox" },

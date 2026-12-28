@@ -34,9 +34,10 @@ afterEach(() => {
 });
 
 it(`offers what is installed in the sandbox itself`, async () => {
-    const state = having(installed(`gimp`, { running: true }), installed(`game`, { opens: `screen` }), installed(`winword`, { place: `device:pc`, opens: `device` }));
+    const commands = [{ id: `new-image`, label: `New image` }];
+    const state = having(installed(`gimp`, { running: true, commands }), installed(`game`, { opens: `screen` }), installed(`winword`, { place: `device:pc`, opens: `device` }));
     const mark = { color: `#123456` };
-    const gimp = { key: `debian:gimp`, name: `GIMP`, mark, running: true };
+    const gimp = { key: `debian:gimp`, name: `GIMP`, mark, running: true, commands };
     const game = { key: `debian:game`, name: `GAME`, mark, running: false };
     expect(await offeredApps(state)).toEqual([gimp, game]);
 });
