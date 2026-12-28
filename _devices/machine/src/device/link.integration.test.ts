@@ -10,6 +10,8 @@ import { grantWith } from "./device-testing.js";
 
 // Both ends of the socket, over a real oRPC handler and link built from the same `deviceContract`, so a
 // procedure renamed or a schema tightened on one side fails here rather than on somebody's laptop.
+// Integration: `describe` asks this computer itself (`docker info` among others), which took 24 s on a busy CI runner
+// (2026-12-28) and a unit test's budget is only for noticing a hang.
 
 // A pair of sockets wired to each other. Enough of the WebSocket surface for both adapters: the handler wants
 // addEventListener + send, the link also wants removeEventListener + readyState.
