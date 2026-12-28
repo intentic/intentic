@@ -139,10 +139,10 @@ priv fn node_list(nodes: Vec<str>) -> str {
     "[${std.text.join(each, ",")}]"
 }
 
-/// The container engine. A container that starts with the machine and is to have a card stays down when the card is not
-/// there yet, so the engine waits for one that is coming.
+/// The container engine. A container that starts with the machine and is to have a card stays down when the card's files
+/// are not there yet, whoever made the card, so the engine waits for the drivers. A machine without one waits for nothing.
 pub fn engine_service() needs { Kernel } {
-    if exists(NVIDIA) && graphics_cards().any({ c => c.vendor == "0x10de" }) {
+    if graphics_cards().len() > 0 {
         while !exists("/run/os/devices") && now_ms() < CARD_LIMIT_MS { sleep_ms(5) }
     }
     exec("/usr/bin/dockerd", ["dockerd", "--config-file", "/usr/lib/os/docker.json"], foreign_environment()) catch {
