@@ -7426,9 +7426,15 @@
             "seeScreen": "Deinen Bildschirm sehen",
             "seesScreen": "{site} sieht deinen Bildschirm",
             "restart": {
-                "plays": "Geschützte Videos laufen nach einem Neustart des Browsers",
+                "plays": "Videos laufen nach einem Neustart des Browsers",
                 "now": "Browser neu starten",
                 "later": "Später"
+            },
+            "h264": {
+                "title": "H.264-Video",
+                "who": "Von den meisten Websites außer YouTube genutzt",
+                "comes": "Wird von Cisco heruntergeladen",
+                "licence": "Lizenz"
             },
             "login": {
                 "wants": "{site} fragt nach Name und Passwort",

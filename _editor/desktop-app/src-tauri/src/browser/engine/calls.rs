@@ -106,6 +106,8 @@ commands! {
     own::browser_answer(id, reply)
     own::browser_log_in(id, given)
     own::browser_restart(now)
+    own::browser_h264(on)
+    own::browser_h264_licence()
     own::browser_stop_sharing(id)
     own::browser_clear_site()
     own::browser_extensions()
@@ -150,7 +152,7 @@ mod tests {
             .filter(|name| name.starts_with("browser_"))
             .filter(|name| {
                 name.bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
             })
             .collect();
         let mut ours = NAMES.to_vec();

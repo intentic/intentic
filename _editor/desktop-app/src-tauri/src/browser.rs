@@ -396,6 +396,10 @@ pub struct State {
     /// The site in front has a video that plays once the browser was started again (engine/protected.rs).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     restart_plays: bool,
+    /// Whether H.264 plays, where that is Cisco's to do (engine/openh264.rs).
+    #[cfg(target_os = "linux")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    h264: Option<engine::openh264::Shown>,
     /// The pages that see the screen, in this window or another (engine/sharing.rs).
     #[cfg(target_os = "linux")]
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -479,6 +483,8 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         asking,
         login,
         restart_plays,
+        #[cfg(target_os = "linux")]
+        h264: engine::openh264::of(&browser),
         #[cfg(target_os = "linux")]
         sharing: browser.engine.sharing(),
         blocker,
@@ -2430,6 +2436,29 @@ pub async fn browser_restart(webview: View, now: bool) -> Result<(), String> {
         let _ = now;
         Ok(())
     }
+}
+
+/// Plays H.264 with Cisco's decoder (`State::h264`), or not.
+#[tauri::command]
+pub async fn browser_h264(webview: View, on: bool) -> Result<(), String> {
+    refused(&webview)?;
+    #[cfg(target_os = "linux")]
+    return engine::openh264::choose(webview.app_handle(), on);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = on;
+        Ok(())
+    }
+}
+
+/// What Cisco wants said with its decoder, its licence among it.
+#[tauri::command]
+pub async fn browser_h264_licence(webview: View) -> Result<String, String> {
+    refused(&webview)?;
+    #[cfg(target_os = "linux")]
+    return engine::openh264::words(&webview.app_handle().state::<Browser>());
+    #[cfg(not(target_os = "linux"))]
+    Ok(String::new())
 }
 
 /// Tab `id`'s page sees the screen no more (`State::sharing`).

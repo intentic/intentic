@@ -48,7 +48,7 @@ test/system.py work images            # every test, or name some: stick keys upd
 
 - A machine asks `intentic.dev/os/system`, an address that is in every image. The site [sends it on](../../_site/site/src/lib/worker/os-releases.ts) to GitHub's releases, so it has to be deployed first.
 - Every release is signed twice, with RSA and with `hsig-root/1` ([pq-suite](../../_shared/pq-suite)), over `release.json`, and a machine asks for both. The public halves are in [keys](keys); the private ones are `OS_RELEASE_SIGNING_KEY` and `OS_RELEASE_PQ_SIGNING_SEED`.
-- Nothing in it may take a licence for each copy, as H.264, H.265 and AAC do: [free-codecs.sh](nix/free-codecs.sh) stops the release that has one. So the app it takes must name an engine built without them.
+- Nothing in it may take a licence for each copy, as H.264, H.265 and AAC do: [free-codecs.sh](nix/free-codecs.sh) stops the release that has one. So the app it takes must name an engine built without them. Each PC fetches Cisco's decoder of H.264 itself.
 - Never sign an image with a root shell (`OS_HARNESS=1`) with them: every PC would take it.
 
 ## In a window

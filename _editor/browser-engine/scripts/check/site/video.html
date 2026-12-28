@@ -34,13 +34,41 @@
             await new Promise((done) => (buffer.onupdateend = done));
             source.endOfStream();
         });
-    // Everything a site can ask about what takes a licence, and is told yes. It has to hear no: then it sends something else
-    // where it has that, and says so where it has not.
-    window.licensed = async () => {
-        const kinds = ['video/mp4; codecs="avc1.4D401E"', 'video/mp4; codecs="hvc1.1.6.L93.B0"', 'audio/mp4; codecs="mp4a.40.2"', "audio/aac"];
+    // The same two ways with H.264 and AAC, which is all that most other sites send.
+    window.h264File = () => attempt(async () => (video.src = "h264.mp4"));
+    const h264Streamed = async () => {
+        const source = new MediaSource();
+        video.src = URL.createObjectURL(source);
+        await new Promise((done) => (source.onsourceopen = done));
+        const buffer = source.addSourceBuffer('video/mp4; codecs="avc1.640015, mp4a.40.2"');
+        buffer.appendBuffer(await (await fetch("h264.mp4")).arrayBuffer());
+        await new Promise((done) => (buffer.onupdateend = done));
+        source.endOfStream();
+    };
+    window.h264Stream = () => attempt(h264Streamed);
+    // To a picture in the middle of a film whose keyframes others before them still lean on, as most sites' do.
+    window.h264Jump = () =>
+        attempt(async () => {
+            await h264Streamed();
+            video.currentTime = 3.5;
+            await new Promise((done) => (video.onseeked = done));
+        });
+    window.aac = async () => {
+        const heard = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(await (await fetch("h264.mp4")).arrayBuffer());
+        return heard.duration > 5.5 && heard.getChannelData(0).some((value) => Math.abs(value) > 0.05);
+    };
+    // Everything a site can ask about H.264 and its like, and is told yes. It has to hear no where that is so: then it sends
+    // something else if it has that, and says so if it has not.
+    window.plays = async () => {
+        const kinds = [
+            'video/mp4; codecs="avc1.640015"',
+            'video/mp4; codecs="avc1.6E0015"',
+            'video/mp4; codecs="hvc1.1.6.L93.B0"',
+            'audio/mp4; codecs="mp4a.40.2"',
+        ];
         const said = kinds.filter((kind) => video.canPlayType(kind) !== "" || MediaSource.isTypeSupported(kind));
         const decodes = [
-            [VideoDecoder, { codec: "avc1.4D401E" }],
+            [VideoDecoder, { codec: "avc1.640015" }],
             [VideoDecoder, { codec: "hvc1.1.6.L93.B0" }],
             [AudioDecoder, { codec: "mp4a.40.2", sampleRate: 48000, numberOfChannels: 2 }],
         ];

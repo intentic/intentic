@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 
 const [screen = "", port = "", site = "", extension = "", host = ""] = process.argv.slice(2);
+// Cisco's decoder, which an engine plays H.264 with where the computer has it (run.sh).
+const hasCiscos = process.env["OPENH264_LIBRARY"] !== undefined;
 const DEBUGGING = `http://127.0.0.1:${port}/json`;
 const ANSWER_MS = 8_000;
 const CONTROL = 4;
@@ -191,9 +193,17 @@ const videoChecks = async (): Promise<void> => {
     await check("VP9 video plays", async () => (await video.run("vp9()")) === true);
     await check("AV1 and Opus play from a file", async () => (await video.run("av1File()")) === true);
     await check("AV1 and Opus play as a stream", async () => (await video.run("av1Stream()")) === true);
-    await check("sites hear that H.264, H.265 and AAC do not play", async () => {
-        const said = String(await video.run("licensed()"));
-        if (said !== "") {
+    await check("AAC is heard", async () => (await video.run("aac()")) === true);
+    const plays = ['audio/mp4; codecs="mp4a.40.2"', "AudioDecoder mp4a.40.2"];
+    if (hasCiscos) {
+        await check("H.264 and AAC play from a file", async () => (await video.run("h264File()")) === true);
+        await check("H.264 and AAC play as a stream", async () => (await video.run("h264Stream()")) === true);
+        await check("and go on after a jump", async () => (await video.run("h264Jump()")) === true);
+        plays.push('video/mp4; codecs="avc1.640015"', "VideoDecoder avc1.640015");
+    }
+    await check(`sites hear that ${hasCiscos ? "H.264 plays, and H.265 does" : "H.264 and H.265 do"} not`, async () => {
+        const said = String(await video.run("plays()"));
+        if (said.split(", ").toSorted().join(", ") !== plays.toSorted().join(", ")) {
             throw new Error(`it says it plays ${said}`);
         }
         return true;

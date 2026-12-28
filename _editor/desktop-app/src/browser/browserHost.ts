@@ -105,6 +105,8 @@ export const browserHost = (): LocalBrowserHost => ({
     answer: (id, reply) => invoke(`browser_answer`, { id, reply }),
     stopSharing: (id) => invoke(`browser_stop_sharing`, { id }),
     restart: (now) => invoke(`browser_restart`, { now }),
+    h264: (on) => invoke(`browser_h264`, { on }),
+    h264Licence: () => invoke<string>(`browser_h264_licence`),
     logIn: (id, given) => invoke(`browser_log_in`, { id, given: given ?? null }),
     dark: (when) => invoke(`browser_dark`, { when }),
     darkSite: (on) => invoke(`browser_dark_site`, { on: on ?? null }),

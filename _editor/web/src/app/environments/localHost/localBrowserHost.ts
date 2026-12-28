@@ -345,6 +345,15 @@ export interface LocalBrowserExtension {
     readonly waiting: boolean;
 }
 
+/** H.264 video, played by Cisco's decoder, which each computer fetches from Cisco (its browser/engine/openh264.rs). */
+export interface LocalBrowserH264 {
+    readonly on: boolean;
+    /** The decoder is on its way. */
+    readonly comes: boolean;
+    /** It is as chosen once this browser started again. */
+    readonly restart: boolean;
+}
+
 export interface LocalBrowserState {
     readonly tabs: readonly LocalBrowserTab[];
     /** The tab in front: of those side by side, the one the address bar is about and the keyboard is in. */
@@ -362,9 +371,11 @@ export interface LocalBrowserState {
     readonly blocker?: LocalBrowserBlocker;
     readonly asking?: LocalBrowserAsking | null;
     readonly login?: LocalBrowserLogin | null;
-    /** The site in front has a protected video, and what plays one came only after this browser started (its
-     *  browser/engine/protected.rs). */
+    /** The site in front has a video, protected or H.264, and what plays such a one came only after this browser started
+     *  (its browser/engine/protected.rs). */
     readonly restartPlays?: boolean;
+    /** Not where the engine plays H.264 by itself. */
+    readonly h264?: LocalBrowserH264;
     readonly sharing?: readonly LocalBrowserSharing[];
     /** This window is Intentic OS's screen, and its strip the bar of it: it is neither closed nor moved (its browser/screen.rs). */
     readonly screen?: boolean;
@@ -660,6 +671,10 @@ export interface LocalBrowserHost {
     logIn(id: number, given?: { readonly name: string; readonly password: string }): Promise<void>;
     /** The answer to `restartPlays`: this browser starts again with its windows and their tabs, `now` or when it next does. */
     restart(now: boolean): Promise<void>;
+    /** Plays H.264, or not, from the browser's next start on. */
+    h264(on: boolean): Promise<void>;
+    /** What Cisco wants said with its decoder, its licence among it. */
+    h264Licence(): Promise<string>;
     /** When light sites are shown in the dark, for every one nothing was said of. */
     dark(when: LocalBrowserDark): Promise<void>;
     /** Shows the site in front in the dark, or as it was made; with neither, the other of what it is. */

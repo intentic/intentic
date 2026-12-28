@@ -1,14 +1,15 @@
-//! PROTECTED VIDEO, WHICH STARTS WITH THE NEXT RUN. The engine fetches what plays it by itself (Google's Widevine; the windows'
-//! program's decoder.rs) and takes it up only as it starts, so in the first run on a computer, and in no other, a site that
-//! has such a video is told there is nothing to play it. In that run alone each page's documents say so when it happens, and
-//! once the file is there its tab offers the restart.
+//! VIDEO THAT STARTS WITH THE NEXT RUN. What plays protected video the engine fetches by itself (Google's Widevine; the
+//! windows' program's decoder.rs), and what plays H.264 the app does (Cisco's OpenH264; openh264.rs). Both are taken up only
+//! as the engine starts, so in the first run on a computer, and in no other, a site that has such a video is told there is
+//! nothing to play it. In that run alone each page's documents say so when it happens, and once the files are there its tab
+//! offers the restart.
 //!
-//! Sites ask for it for other reasons too, to know what kind of film to send or whose computer this is. One whose video
-//! comes all the same is left alone.
+//! Sites ask for both for other reasons too, to know what kind of film to send or whose computer this is. One that has no
+//! video, or whose video comes all the same, is left alone.
 
 use super::super::view::View;
 use super::super::{tell, Browser};
-use super::{process, protocol};
+use super::{openh264, process, protocol};
 use serde_json::json;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -24,16 +25,18 @@ const COMES: u32 = 3_000;
 
 const LOOKS_EVERY: Duration = Duration::from_secs(5);
 
-/// A run that began without it.
+/// A run that began without one of them.
 #[derive(Default)]
 struct Without {
     /// What a document says it by.
     say: String,
+    widevine: Option<PathBuf>,
+    h264: Option<PathBuf>,
     /// The tabs whose site was told there is none.
     tabs: HashSet<u32>,
-    /// It has come since.
+    /// What was missing has come since.
     is_there: bool,
-    /// Somebody looks for the file.
+    /// Somebody looks for it.
     looked_for: bool,
     /// The person said not now, which holds for the run.
     put_off: bool,
@@ -62,14 +65,14 @@ fn show(app: &AppHandle, id: u32) {
     }
 }
 
-fn file(app: &AppHandle) -> PathBuf {
-    process::home(app).join(THERE)
-}
-
-/// A run begins.
+/// A run begins, which openh264.rs knows of already.
 pub fn begins(app: &AppHandle) {
-    let without = (!file(app).exists()).then(|| Without {
+    let widevine = Some(process::home(app).join(THERE)).filter(|file| !file.exists());
+    let h264 = openh264::missed(app);
+    let without = (widevine.is_some() || h264.is_some()).then(|| Without {
         say: format!("i{}", uuid::Uuid::new_v4().simple()),
+        widevine,
+        h264,
         ..Without::default()
     });
     let browser = app.state::<Browser>();
@@ -79,20 +82,39 @@ pub fn begins(app: &AppHandle) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = without;
 }
 
+/// What a site asks for protected video with.
+const ASKS_WIDEVINE: &str =
+    "const own = globalThis.Navigator?.prototype.requestMediaKeySystemAccess;\n\
+     if (own !== undefined) Navigator.prototype.requestMediaKeySystemAccess = { requestMediaKeySystemAccess(system, configurations) {\n\
+     const asked = Reflect.apply(own, this, arguments);\n\
+     if (system === 'com.widevine.alpha') asked.catch((error) => { if (error?.name === 'NotSupportedError') told(() => true); });\n\
+     return asked; } }.requestMediaKeySystemAccess;\n";
+
+/// What it asks for H.264 with, and what a video of a plain address does where it gets none. Many ask who show no video.
+const ASKS_H264: &str =
+    "const videos = () => document.querySelector('video') !== null;\n\
+     const takes = globalThis.MediaSource?.isTypeSupported;\n\
+     if (takes !== undefined) MediaSource.isTypeSupported = { isTypeSupported(type) {\n\
+     const is = Reflect.apply(takes, this, arguments);\n\
+     if (!is && /avc[13]\\./i.test(type)) told(videos);\n\
+     return is; } }.isTypeSupported;\n\
+     addEventListener('error', ({ target }) => { if (target instanceof HTMLMediaElement && target.error?.code === 4) told(videos); }, true);\n";
+
 /// What a document of a site's begins with. It is given what it says it by under the name `say` once the document is there
 /// ([`hears`]): caught as it is put there, so the site finds nothing under it. Pure.
-fn script(say: &str) -> String {
+fn script(say: &str, widevine: bool, h264: bool) -> String {
+    let asks = [(widevine, ASKS_WIDEVINE), (h264, ASKS_H264)];
+    let asks: String = asks
+        .into_iter()
+        .filter_map(|(is_missed, asks)| is_missed.then_some(asks))
+        .collect();
     format!(
         "(() => {{ let say;\n\
-         const own = globalThis.Navigator?.prototype.requestMediaKeySystemAccess;\n\
-         if (own === undefined) return;\n\
          Object.defineProperty(globalThis, '{say}', {{ set(given) {{ say = given; }} }});\n\
          const plays = () => [...document.querySelectorAll('video, audio')].some((one) => one.readyState > 0);\n\
-         const told = (error) => {{ if (error?.name === 'NotSupportedError') setTimeout(() => plays() || say?.(''), {COMES}); }};\n\
-         Navigator.prototype.requestMediaKeySystemAccess = {{ requestMediaKeySystemAccess(system, configurations) {{\n\
-         const asked = Reflect.apply(own, this, arguments);\n\
-         if (system === 'com.widevine.alpha') asked.catch(told);\n\
-         return asked; }} }}.requestMediaKeySystemAccess; }})();"
+         let waits = false;\n\
+         const told = (matters) => {{ if (!waits) setTimeout(() => {{ waits = false; if (matters() && !plays()) say?.(''); }}, {COMES}); waits = true; }};\n\
+         {asks}}})();"
     )
 }
 
@@ -103,8 +125,16 @@ fn say(app: &AppHandle) -> Option<String> {
 
 /// Has the documents of `session` say it, in a run that is without.
 pub fn begin(app: &AppHandle, id: u32, session: &str) {
-    if let Some(say) = say(app) {
-        let given = json!({ "source": script(&say), "runImmediately": true });
+    let browser = app.state::<Browser>();
+    let source = browser.engine.protected.with(|without| {
+        script(
+            &without.say,
+            without.widevine.is_some(),
+            without.h264.is_some(),
+        )
+    });
+    if let Some(source) = source {
+        let given = json!({ "source": source, "runImmediately": true });
         let method = "Page.addScriptToEvaluateOnNewDocument";
         protocol::call(app, id, session, method, given);
     }
@@ -138,12 +168,17 @@ pub fn heard(app: &AppHandle, id: u32, name: &str) -> bool {
     true
 }
 
-/// Waits for the file, and then shows the tabs that miss it.
+/// Waits for what was missing, and then shows the tabs that miss it.
 fn look(app: &AppHandle) {
     let app = app.clone();
+    let missing = app.state::<Browser>().engine.protected.with(|without| {
+        let files = [&without.widevine, &without.h264];
+        files.into_iter().flatten().cloned().collect::<Vec<_>>()
+    });
+    let missing = missing.unwrap_or_default();
     tauri::async_runtime::spawn(async move {
         // allow(product-polling): the engine says nothing of what it fetched; only in the first run on a computer, once a site asked, and until it is there
-        while !file(&app).exists() {
+        while !missing.iter().all(|file| file.exists()) {
             tokio::time::sleep(LOOKS_EVERY).await;
             if !super::is_running(&app) {
                 return;
@@ -206,10 +241,14 @@ mod tests {
 
     #[test]
     fn a_document_says_it_by_a_name_its_site_finds_nothing_under() {
-        let script = script("i12ab");
-        assert_eq!(script.matches("i12ab").count(), 1);
-        assert!(script.contains("defineProperty(globalThis, 'i12ab', { set(given)"));
-        assert_eq!(script.matches('{').count(), script.matches('}').count());
+        for (widevine, h264) in [(true, false), (false, true), (true, true)] {
+            let script = script("i12ab", widevine, h264);
+            assert_eq!(script.matches("i12ab").count(), 1);
+            assert!(script.contains("defineProperty(globalThis, 'i12ab', { set(given)"));
+            assert_eq!(script.matches('{').count(), script.matches('}').count());
+            assert_eq!(script.contains("com.widevine.alpha"), widevine);
+            assert_eq!(script.contains("avc[13]"), h264);
+        }
     }
 
     #[test]

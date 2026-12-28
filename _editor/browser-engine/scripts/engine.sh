@@ -21,6 +21,8 @@ for part in "$package"/{Release,Resources}/* "$package"/{include,libcef_dll,cmak
   [[ "$(basename "$part")" == chrome-sandbox ]] || cp -rL "$part" "$engine/"
 done
 strip "$engine"/*.so "$engine"/*.so.*
+# Cisco's decoder that this engine was checked with, for the app to fetch, and the words Cisco wants shown with it.
+cp "$(dirname "${BASH_SOURCE[0]}")"/../openh264.{json,txt} "$engine/"
 # By this the `cef` crate knows a folder of this shape. It takes none that is newer than itself by the last number either,
 # and CEF's interface is the same all through a major version, so that number is left out.
 printf '{"type":"minimal","name":"cef_binary_%s.0.0+engine_linux64_minimal.tar.bz2","sha1":""}\n' "${version%%.*}" > "$engine/archive.json"

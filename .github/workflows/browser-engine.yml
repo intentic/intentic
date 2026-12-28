@@ -200,9 +200,12 @@ jobs:
             'profile engine-check /tmp/engine-check/app/host flags=(unconfined) {' '  userns,' '}' \
             'profile intentic-browser /tmp/browser/intentic-browser flags=(unconfined) {' '  userns,' '}' > engine-check.apparmor
           sudo apparmor_parser --replace engine-check.apparmor
+      - name: Cisco's decoder, as each computer fetches it
+        run: _editor/browser-engine/scripts/openh264.sh /tmp/cisco/openh264.so
       - name: Can it carry the browser's window
         env:
           ENGINE_CHECK_BUILD: /tmp/engine-check
+          OPENH264_LIBRARY: /tmp/cisco/openh264.so
         run: _editor/browser-engine/scripts/check/run.sh engine
       - name: Intentic Browser's windows on it
         run: |

@@ -4,6 +4,9 @@
 #
 #   scripts/check/run.sh <engine folder> [x11|wayland]…     both, side by side, when neither is named
 #
+# H.264 plays where the computer has Cisco's decoder, and nowhere else. OPENH264_LIBRARY names the file (scripts/openh264.sh
+# fetches it), and X11's engine is given it: Wayland's, or both without one, has to say that H.264 does not play.
+#
 # The engine folder is one of engine.sh, which makes one of any CEF package. Needs g++, make,
 # python3, node, and Xvfb or Weston. Exits 1 when an answer is wrong.
 set -uo pipefail
@@ -45,7 +48,9 @@ one() (
     "${clean[@]}" "${ordinary[@]}" weston --backend=headless --renderer=pixman --socket=check --width=1400 --height=900 > "$home/run/weston.log" 2>&1 &
     for _ in $(seq 50); do [[ -S "$home/run/check" ]] && break; sleep 0.1; done
     clean+=("WAYLAND_DISPLAY=check")
+    unset OPENH264_LIBRARY
   fi
+  if [[ -n "${OPENH264_LIBRARY:-}" ]]; then clean+=("OPENH264_LIBRARY=$OPENH264_LIBRARY"); fi
   (cd "$build/app" && exec "${clean[@]}" "${ordinary[@]}" ./host --ozone-platform="$screen" --home="$home" --site="http://127.0.0.1:$site" --port="$port" \
     --remote-allow-origins='*' --enable-unsafe-extension-debugging --autoplay-policy=no-user-gesture-required --disable-gpu --disable-dev-shm-usage) > "$home/run/host.log" 2>&1 &
   host=$!

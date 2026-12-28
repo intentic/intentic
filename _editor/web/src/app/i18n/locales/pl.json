@@ -18221,9 +18221,15 @@
             "seeScreen": "Widzieć twój ekran",
             "seesScreen": "{site} widzi twój ekran",
             "restart": {
-                "plays": "Chronione wideo zadziała po ponownym uruchomieniu przeglądarki",
+                "plays": "Wideo zadziała po ponownym uruchomieniu przeglądarki",
                 "now": "Uruchom ponownie",
                 "later": "Później"
+            },
+            "h264": {
+                "title": "Wideo H.264",
+                "who": "Używa go większość stron poza YouTube",
+                "comes": "Pobieranie od Cisco",
+                "licence": "Licencja"
             },
             "login": {
                 "wants": "{site} prosi o nazwę i hasło",

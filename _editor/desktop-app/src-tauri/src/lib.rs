@@ -219,6 +219,8 @@ pub fn run() {
             browser::browser_answer,
             browser::browser_log_in,
             browser::browser_restart,
+            browser::browser_h264,
+            browser::browser_h264_licence,
             browser::browser_stop_sharing,
             browser::browser_clear_site,
             browser::browser_extensions,

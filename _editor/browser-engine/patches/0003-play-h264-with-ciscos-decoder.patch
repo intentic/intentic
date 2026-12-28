@@ -1,0 +1,732 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: intentic <agent@intentic.dev>
+Date: Mon, 28 Dec 2026 08:40:00 +0000
+Subject: [PATCH] Play H.264 with Cisco's decoder, and AAC-LC with ffmpeg's
+
+A decoder of H.264 takes a licence for each copy that goes out. Cisco pays it for its own build of OpenH264, for whoever
+fetches that from Cisco. So there is no decoder in the engine: it loads the file OPENH264_LIBRARY names as each process
+starts, before the page sandbox closes, and where there is none it tells sites that H.264 does not play.
+
+AAC-LC, the basic form, is what Fedora has shipped since 2017, after its lawyers looked. What HE-AAC adds to it (SBR and
+PS) is left out: such sound plays without its highest notes.
+
+ffmpeg's lists of what it contains are edited by hand here. Where a new Chromium brings another ffmpeg and this stops
+fitting, make the same edits on that one.
+---
+ patch/patch.cfg                            |  12 +-
+ patch/patches/intentic_ffmpeg_codecs.patch | 636 +++++++++++++++++++++
+ patch/patches/intentic_media_codecs.patch  |  38 ++
+ 3 files changed, 685 insertions(+), 1 deletion(-)
+ create mode 100644 patch/patches/intentic_ffmpeg_codecs.patch
+ create mode 100644 patch/patches/intentic_media_codecs.patch
+
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index f12e6684c..57fa712e9 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -926,5 +926,15 @@ patches = [
+     # https://crrev.com/c/8589742 in 158.0.8127.0.
+     # https://github.com/chromiumembedded/cef/issues/4313
+     'name': 'viz_capture_native_handle_4313',
+-   }
++  },
++  {
++    # H.264 by Cisco's own library, where the computer has it, and of AAC
++    # nothing but AAC-LC.
++    'name': 'intentic_ffmpeg_codecs',
++    'path': 'third_party/ffmpeg'
++  },
++  {
++    # Say that H.264 plays only where that library is.
++    'name': 'intentic_media_codecs',
++  }
+ ]
+diff --git a/patch/patches/intentic_ffmpeg_codecs.patch b/patch/patches/intentic_ffmpeg_codecs.patch
+new file mode 100644
+index 000000000..d27aac4e2
+--- /dev/null
++++ b/patch/patches/intentic_ffmpeg_codecs.patch
+@@ -0,0 +1,636 @@
++diff --git BUILD.gn BUILD.gn
++index 4e2e57a..bdb1e9f 100644
++--- BUILD.gn
+++++ BUILD.gn
++@@ -13,6 +13,64 @@ import("//build/config/sanitizers/sanitizers.gni")
++ platform_config_root =
++     "chromium/config/$ffmpeg_branding/$os_config/$ffmpeg_arch"
++ 
+++# H.264 and HE-AAC take a licence for each copy of a decoder that goes out, so none is in here. AAC-LC is decoded without
+++# what HE-AAC adds to it (aacdec_lc.c), and H.264 by Cisco's own library, if the computer has it (libopenh264.c).
+++if (is_linux && current_cpu == "x64" && ffmpeg_branding == "Chrome") {
+++  ffmpeg_c_sources -= [
+++    "libavcodec/aac/aacdec_ac.c",
+++    "libavcodec/aac/aacdec_lpd.c",
+++    "libavcodec/aac/aacdec_usac.c",
+++    "libavcodec/aac/aacdec_usac_mps212.c",
+++    "libavcodec/aacps_common.c",
+++    "libavcodec/aacps_float.c",
+++    "libavcodec/aacpsdsp_float.c",
+++    "libavcodec/aacsbr.c",
+++    "libavcodec/cabac.c",
+++    "libavcodec/h264_cabac.c",
+++    "libavcodec/h264_cavlc.c",
+++    "libavcodec/h264_direct.c",
+++    "libavcodec/h264_loopfilter.c",
+++    "libavcodec/h264_mb.c",
+++    "libavcodec/h264_picture.c",
+++    "libavcodec/h264_refs.c",
+++    "libavcodec/h264_slice.c",
+++    "libavcodec/h264chroma.c",
+++    "libavcodec/h264dec.c",
+++    "libavcodec/h264dsp.c",
+++    "libavcodec/h264idct.c",
+++    "libavcodec/h264pred.c",
+++    "libavcodec/h264qpel.c",
+++    "libavcodec/sbrdsp.c",
+++    "libavcodec/x86/autorename_libavcodec_x86_aacpsdsp_init.c",
+++    "libavcodec/x86/autorename_libavcodec_x86_h264_intrapred_init.c",
+++    "libavcodec/x86/autorename_libavcodec_x86_h264dsp_init.c",
+++    "libavcodec/x86/autorename_libavcodec_x86_sbrdsp_init.c",
+++    "libavcodec/x86/h264_qpel.c",
+++    "libavcodec/x86/h264chroma_init.c",
+++  ]
+++  ffmpeg_c_sources += [
+++    "libavcodec/aac/aacdec_lc.c",
+++    "libavcodec/libopenh264.c",
+++    "libavcodec/libopenh264dec.c",
+++  ]
+++  ffmpeg_asm_sources -= [
+++    "libavcodec/x86/aacpsdsp.asm",
+++    "libavcodec/x86/autorename_libavcodec_x86_sbrdsp.asm",
+++    "libavcodec/x86/h264_chromamc.asm",
+++    "libavcodec/x86/h264_chromamc_10bit.asm",
+++    "libavcodec/x86/h264_deblock.asm",
+++    "libavcodec/x86/h264_deblock_10bit.asm",
+++    "libavcodec/x86/h264_idct.asm",
+++    "libavcodec/x86/h264_idct_10bit.asm",
+++    "libavcodec/x86/h264_intrapred.asm",
+++    "libavcodec/x86/h264_intrapred_10bit.asm",
+++    "libavcodec/x86/h264_qpel_10bit.asm",
+++    "libavcodec/x86/h264_qpel_8bit.asm",
+++    "libavcodec/x86/h264_weight.asm",
+++    "libavcodec/x86/h264_weight_10bit.asm",
+++  ]
+++}
+++
++ has_nasm_deps =
++     ffmpeg_asm_sources != [] &&
++     (current_cpu == "x86" || current_cpu == "x64") && os_config != "linux-noasm"
++@@ -459,6 +517,12 @@ target(link_target_type, "ffmpeg_internal") {
++   if (has_nasm_deps) {
++     deps += [ ":ffmpeg_nasm" ]
++   }
+++
+++  if (is_linux && current_cpu == "x64" && ffmpeg_branding == "Chrome") {
+++    # The interface of Cisco's library alone: the library itself is each computer's.
+++    include_dirs += [ "//third_party/openh264/src/codec/api" ]
+++    libs += [ "dl" ]
+++  }
++ }
++ 
++ if (is_component_ffmpeg) {
++diff --git chromium/config/Chrome/linux/x64/config_components.asm chromium/config/Chrome/linux/x64/config_components.asm
++index 695266e..6b37bd3 100644
++--- chromium/config/Chrome/linux/x64/config_components.asm
+++++ chromium/config/Chrome/linux/x64/config_components.asm
++@@ -135,7 +135,7 @@
++ %define CONFIG_H263I_DECODER 0
++ %define CONFIG_H263P_DECODER 0
++ %define CONFIG_H263_V4L2M2M_DECODER 0
++-%define CONFIG_H264_DECODER 1
+++%define CONFIG_H264_DECODER 0
++ %define CONFIG_H264_V4L2M2M_DECODER 0
++ %define CONFIG_H264_MEDIACODEC_DECODER 0
++ %define CONFIG_H264_MMAL_DECODER 0
++@@ -629,7 +629,7 @@
++ %define CONFIG_AV1_MEDIACODEC_DECODER 0
++ %define CONFIG_AV1_QSV_DECODER 0
++ %define CONFIG_AV1_AMF_DECODER 0
++-%define CONFIG_LIBOPENH264_DECODER 0
+++%define CONFIG_LIBOPENH264_DECODER 1
++ %define CONFIG_H264_AMF_DECODER 0
++ %define CONFIG_H264_CUVID_DECODER 0
++ %define CONFIG_H264_OH_DECODER 0
++diff --git chromium/config/Chrome/linux/x64/config_components.h chromium/config/Chrome/linux/x64/config_components.h
++index 7168328..619c84c 100644
++--- chromium/config/Chrome/linux/x64/config_components.h
+++++ chromium/config/Chrome/linux/x64/config_components.h
++@@ -137,7 +137,7 @@
++ #define CONFIG_H263I_DECODER 0
++ #define CONFIG_H263P_DECODER 0
++ #define CONFIG_H263_V4L2M2M_DECODER 0
++-#define CONFIG_H264_DECODER 1
+++#define CONFIG_H264_DECODER 0
++ #define CONFIG_H264_V4L2M2M_DECODER 0
++ #define CONFIG_H264_MEDIACODEC_DECODER 0
++ #define CONFIG_H264_MMAL_DECODER 0
++@@ -631,7 +631,7 @@
++ #define CONFIG_AV1_MEDIACODEC_DECODER 0
++ #define CONFIG_AV1_QSV_DECODER 0
++ #define CONFIG_AV1_AMF_DECODER 0
++-#define CONFIG_LIBOPENH264_DECODER 0
+++#define CONFIG_LIBOPENH264_DECODER 1
++ #define CONFIG_H264_AMF_DECODER 0
++ #define CONFIG_H264_CUVID_DECODER 0
++ #define CONFIG_H264_OH_DECODER 0
++diff --git chromium/config/Chrome/linux/x64/libavcodec/codec_list.c chromium/config/Chrome/linux/x64/libavcodec/codec_list.c
++index fe5adb0..1a23c29 100644
++--- chromium/config/Chrome/linux/x64/libavcodec/codec_list.c
+++++ chromium/config/Chrome/linux/x64/libavcodec/codec_list.c
++@@ -1,5 +1,5 @@
++ static const FFCodec * const codec_list[] = {
++-    &ff_h264_decoder,
+++    &ff_libopenh264_decoder,
++     &ff_aac_decoder,
++     &ff_flac_decoder,
++     &ff_mp3_decoder,
++diff --git libavcodec/aac/aacdec.c libavcodec/aac/aacdec.c
++index 6f7da49..b87f4dc 100644
++--- libavcodec/aac/aacdec.c
+++++ libavcodec/aac/aacdec.c
++@@ -1151,6 +1151,14 @@ static int decode_audio_specific_config_gb(AACDecContext *ac,
++         return AVERROR_INVALIDDATA;
++     }
++ 
+++    // Nothing but AAC-LC, the part of AAC that others ship without a licence (Fedora, after its lawyers looked). HE-AAC is
+++    // AAC-LC of half the sampling rate with something on top (SBR and PS): that is left where it is, and the rest plays.
+++    if (m4ac->object_type != AOT_AAC_LC) {
+++        *m4ac = m4ac_bak;
+++        return AVERROR(ENOSYS);
+++    }
+++    m4ac->sbr = m4ac->ps = 0;
+++
++     skip_bits_long(gb, i);
++ 
++     switch (m4ac->object_type) {
++@@ -2200,6 +2208,8 @@ static int parse_adts_frame_header(AACDecContext *ac, GetBitContext *gb)
++ 
++     size = ff_adts_header_parse(gb, &hdr_info);
++     if (size > 0) {
+++        if (hdr_info.object_type != AOT_AAC_LC)
+++            return AVERROR(ENOSYS);
++         if (!ac->warned_num_aac_frames && hdr_info.num_aac_frames != 1) {
++             // This is 2 for "VLB " audio in NSV files.
++             // See samples/nsv/vlb_audio.
++@@ -2244,8 +2254,8 @@ static int parse_adts_frame_header(AACDecContext *ac, GetBitContext *gb)
++         if (ac->oc[0].status != OC_LOCKED ||
++             ac->oc[0].m4ac.chan_config != hdr_info.chan_config ||
++             ac->oc[0].m4ac.sample_rate != hdr_info.sample_rate) {
++-            ac->oc[1].m4ac.sbr = -1;
++-            ac->oc[1].m4ac.ps  = -1;
+++            ac->oc[1].m4ac.sbr = 0;
+++            ac->oc[1].m4ac.ps  = 0;
++         }
++         if (!hdr_info.crc_absent)
++             skip_bits(gb, 16);
++diff --git libavcodec/aac/aacdec_lc.c libavcodec/aac/aacdec_lc.c
++new file mode 100644
++index 0000000..6075d54
++--- /dev/null
+++++ libavcodec/aac/aacdec_lc.c
++@@ -0,0 +1,77 @@
+++/*
+++ * What the AAC decoder asks of the parts that are left out of it: spectral band replication, parametric stereo and USAC,
+++ * which are what HE-AAC and xHE-AAC add to AAC-LC and still take a licence.
+++ *
+++ * This file is part of FFmpeg.
+++ *
+++ * FFmpeg is free software; you can redistribute it and/or
+++ * modify it under the terms of the GNU Lesser General Public
+++ * License as published by the Free Software Foundation; either
+++ * version 2.1 of the License, or (at your option) any later version.
+++ *
+++ * FFmpeg is distributed in the hope that it will be useful,
+++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+++ * Lesser General Public License for more details.
+++ *
+++ * You should have received a copy of the GNU Lesser General Public
+++ * License along with FFmpeg; if not, write to the Free Software
+++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+++ */
+++
+++#include "libavutil/error.h"
+++#include "libavutil/mem.h"
+++
+++#include "aacdec_usac.h"
+++#include "libavcodec/aacps.h"
+++#include "libavcodec/aacsbr.h"
+++
+++void ff_ps_init_common(void)
+++{
+++}
+++
+++void ff_aac_sbr_init(void)
+++{
+++}
+++
+++int ff_aac_sbr_ctx_alloc_init(AACDecContext *ac, ChannelElement **che, int id_aac)
+++{
+++    if (!*che)
+++        *che = av_mallocz(sizeof(**che));
+++    return *che ? 0 : AVERROR(ENOMEM);
+++}
+++
+++void ff_aac_sbr_ctx_close(ChannelElement *che)
+++{
+++}
+++
+++int ff_aac_sbr_decode_extension(AACDecContext *ac, ChannelElement *che,
+++                                GetBitContext *gb, int crc, int cnt, int id_aac,
+++                                int fl960)
+++{
+++    skip_bits_long(gb, 8 * cnt - 4);
+++    return cnt;
+++}
+++
+++void ff_aac_sbr_apply(AACDecContext *ac, ChannelElement *che,
+++                      int id_aac, int fl960, void *L, void *R)
+++{
+++}
+++
+++int ff_aac_usac_config_decode(AACDecContext *ac, AVCodecContext *avctx,
+++                              GetBitContext *gb, OutputConfiguration *oc,
+++                              int channel_config)
+++{
+++    return AVERROR(ENOSYS);
+++}
+++
+++int ff_aac_usac_reset_state(AACDecContext *ac, OutputConfiguration *oc)
+++{
+++    return 0;
+++}
+++
+++int ff_aac_usac_decode_frame(AVCodecContext *avctx, AACDecContext *ac,
+++                             GetBitContext *gb, int *got_frame_ptr)
+++{
+++    return AVERROR(ENOSYS);
+++}
++diff --git libavcodec/allcodecs.c libavcodec/allcodecs.c
++index 2d7496a..d0eac56 100644
++--- libavcodec/allcodecs.c
+++++ libavcodec/allcodecs.c
++@@ -28,9 +28,14 @@
++ #include <string.h>
++ 
++ #include "config.h"
+++#include "config_components.h"
++ #include "codec.h"
++ #include "codec_id.h"
++ #include "codec_internal.h"
+++#if CONFIG_LIBOPENH264_DECODER
+++#include <wels/codec_api.h>
+++#include "libopenh264.h"
+++#endif
++ 
++ extern const FFCodec ff_a64multi_encoder;
++ extern const FFCodec ff_a64multi5_encoder;
++@@ -945,6 +950,11 @@ const AVCodec *av_codec_iterate(void **opaque)
++     uintptr_t i = (uintptr_t)*opaque;
++     const FFCodec *c = codec_list[i];
++ 
+++#if CONFIG_LIBOPENH264_DECODER
+++    // Whoever looks for one of H.264 is told whether there is one.
+++    if (c == &ff_libopenh264_decoder && !ff_libopenh264_is_loaded())
+++        c = codec_list[++i];
+++#endif
++     if (c) {
++         *opaque = (void*)(i + 1);
++         return &c->p;
++diff --git libavcodec/h264_parser.c libavcodec/h264_parser.c
++index 5263c4f..0c3b1f2 100644
++--- libavcodec/h264_parser.c
+++++ libavcodec/h264_parser.c
++@@ -690,7 +690,8 @@ static av_cold int init(AVCodecParserContext *s)
++ 
++     p->reference_dts = AV_NOPTS_VALUE;
++     p->last_frame_num = INT_MAX;
++-    ff_h264dsp_init(&p->h264dsp, 8, 1);
+++    // All that it needs of it. The rest is a decoder's, and there is none in here.
+++    p->h264dsp.startcode_find_candidate = ff_startcode_find_candidate_c;
++     return 0;
++ }
++ 
++diff --git libavcodec/libopenh264.c libavcodec/libopenh264.c
++index c80c85e..c6886a0 100644
++--- libavcodec/libopenh264.c
+++++ libavcodec/libopenh264.c
++@@ -19,6 +19,8 @@
++  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++  */
++ 
+++#include <dlfcn.h>
+++#include <stdlib.h>
++ #include <string.h>
++ #include <wels/codec_api.h>
++ #include <wels/codec_ver.h>
++@@ -46,3 +48,35 @@ void ff_libopenh264_trace_callback(void *ctx, int level, const char *msg)
++     int equiv_ffmpeg_log_level = libopenh264_to_ffmpeg_log_level(level);
++     av_log(ctx, equiv_ffmpeg_log_level, "%s\n", msg);
++ }
+++
+++long (*ff_libopenh264_create_decoder)(ISVCDecoder **decoder);
+++void (*ff_libopenh264_destroy_decoder)(ISVCDecoder *decoder);
+++
+++int ff_libopenh264_is_loaded(void)
+++{
+++    return ff_libopenh264_create_decoder && ff_libopenh264_destroy_decoder;
+++}
+++
+++__attribute__((constructor)) static void load(void)
+++{
+++    const char *path = getenv("OPENH264_LIBRARY");
+++    void *library;
+++    void (*version)(OpenH264Version *);
+++    OpenH264Version is = { 0 };
+++
+++    if (!path || path[0] != '/')
+++        return;
+++    library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+++    if (!library)
+++        return;
+++    // The structures it is handed are those of one major version.
+++    *(void **)&version = dlsym(library, "WelsGetCodecVersionEx");
+++    if (version)
+++        version(&is);
+++    if (is.uMajor != OPENH264_MAJOR) {
+++        dlclose(library);
+++        return;
+++    }
+++    *(void **)&ff_libopenh264_create_decoder  = dlsym(library, "WelsCreateDecoder");
+++    *(void **)&ff_libopenh264_destroy_decoder = dlsym(library, "WelsDestroyDecoder");
+++}
++diff --git libavcodec/libopenh264.h libavcodec/libopenh264.h
++index 0b462d6..553bf2b 100644
++--- libavcodec/libopenh264.h
+++++ libavcodec/libopenh264.h
++@@ -34,4 +34,11 @@
++ 
++ void ff_libopenh264_trace_callback(void *ctx, int level, const char *msg);
++ 
+++// Cisco's own build, which Cisco pays the licence of where each computer fetches it from Cisco by itself. So it is no part
+++// of this library: it is loaded as the program starts, from the file OPENH264_LIBRARY names, before a page's process may
+++// open no file any more.
+++int ff_libopenh264_is_loaded(void);
+++extern long (*ff_libopenh264_create_decoder)(ISVCDecoder **decoder);
+++extern void (*ff_libopenh264_destroy_decoder)(ISVCDecoder *decoder);
+++
++ #endif /* AVCODEC_LIBOPENH264_H */
++diff --git libavcodec/libopenh264dec.c libavcodec/libopenh264dec.c
++index c9b2459..20d5f53 100644
++--- libavcodec/libopenh264dec.c
+++++ libavcodec/libopenh264dec.c
++@@ -27,25 +27,116 @@
++ #include "libavutil/imgutils.h"
++ #include "libavutil/intreadwrite.h"
++ #include "libavutil/mathematics.h"
+++#include "libavutil/mem.h"
++ #include "libavutil/opt.h"
++ 
++ #include "avcodec.h"
+++#include "bytestream.h"
++ #include "codec_internal.h"
++ #include "decode.h"
+++#include "get_bits.h"
+++#include "golomb.h"
+++#include "h264.h"
++ #include "libopenh264.h"
++ 
+++#define MAX_FAILED 30 ///< packets in a row without a frame
+++
++ typedef struct SVCContext {
++     ISVCDecoder *decoder;
+++    int failed;
+++    int length_size;    ///< bytes before each NAL unit that say its length, 0 for start codes
+++    uint8_t *sets;      ///< the parameter sets of the extradata, with start codes
+++    int sets_size;      ///< 0 once the decoder has them
++ } SVCContext;
++ 
+++/* A film in a plain file comes as it is in the MP4: a length before each NAL
+++ * unit, and the parameter sets apart, in the extradata. (A stream comes with
+++ * start codes and both in one.) */
+++static int read_extradata(AVCodecContext *avctx)
+++{
+++    SVCContext *s = avctx->priv_data;
+++    GetByteContext gb;
+++
+++    if (avctx->extradata_size < 7 || avctx->extradata[0] != 1)
+++        return 0;
+++    // Each set has 2 bytes of length there and 4 of start code here.
+++    s->sets = av_malloc(2 * (size_t)avctx->extradata_size + AV_INPUT_BUFFER_PADDING_SIZE);
+++    if (!s->sets)
+++        return AVERROR(ENOMEM);
+++    s->length_size = (avctx->extradata[4] & 3) + 1;
+++    bytestream2_init(&gb, avctx->extradata + 5, avctx->extradata_size - 5);
+++    for (int kind = 0; kind < 2; kind++) {  // SPS, then PPS
+++        int count = bytestream2_get_byte(&gb) & (kind ? 0xff : 0x1f);
+++
+++        while (count--) {
+++            int size = bytestream2_get_be16(&gb);
+++
+++            if (!size || size > bytestream2_get_bytes_left(&gb))
+++                return AVERROR_INVALIDDATA;
+++            AV_WB32(s->sets + s->sets_size, 1);
+++            bytestream2_get_buffer(&gb, s->sets + s->sets_size + 4, size);
+++            s->sets_size += 4 + size;
+++        }
+++    }
+++    return 0;
+++}
+++
+++/* The parameter sets go before the first packet. A jump starts the decoder
+++ * anew (svc_decode_flush()), and then before the first after it. */
+++static int to_start_codes(SVCContext *s, AVPacket *pkt)
+++{
+++    int64_t size = s->sets_size;
+++    GetByteContext gb;
+++    AVBufferRef *buf;
+++    uint8_t *to;
+++
+++    for (int write = 0;; write = 1) {
+++        bytestream2_init(&gb, pkt->data, pkt->size);
+++        while (bytestream2_get_bytes_left(&gb) > 0) {
+++            unsigned length = 0;
+++
+++            for (int i = 0; i < s->length_size; i++)
+++                length = length << 8 | bytestream2_get_byte(&gb);
+++            if (length > bytestream2_get_bytes_left(&gb))
+++                return AVERROR_INVALIDDATA;
+++            if (write) {
+++                AV_WB32(to, 1);
+++                bytestream2_get_buffer(&gb, to + 4, length);
+++                to += 4 + length;
+++            } else {
+++                bytestream2_skip(&gb, length);
+++                size += 4 + (int64_t)length;
+++            }
+++        }
+++        if (write)
+++            break;
+++        if (size > INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE)
+++            return AVERROR_INVALIDDATA;
+++        buf = av_buffer_allocz(size + AV_INPUT_BUFFER_PADDING_SIZE);
+++        if (!buf)
+++            return AVERROR(ENOMEM);
+++        to = buf->data;
+++        memcpy(to, s->sets, s->sets_size);
+++        to += s->sets_size;
+++    }
+++    av_buffer_unref(&pkt->buf);
+++    pkt->buf  = buf;
+++    pkt->data = buf->data;
+++    pkt->size = size;
+++    s->sets_size = 0;
+++    return 0;
+++}
+++
++ static av_cold int svc_decode_close(AVCodecContext *avctx)
++ {
++     SVCContext *s = avctx->priv_data;
++ 
++     if (s->decoder) {
++-        WelsDestroyDecoder(s->decoder);
+++        ff_libopenh264_destroy_decoder(s->decoder);
++         s->decoder = NULL;
++     }
+++    av_freep(&s->sets);
+++    s->sets_size = s->length_size = 0;
++ 
++     return 0;
++ }
++@@ -62,10 +153,10 @@ static av_cold int svc_decode_init(AVCodecContext *avctx)
++ {
++     SVCContext *s = avctx->priv_data;
++     SDecodingParam param = { 0 };
++-    int log_level;
+++    int log_level, ret;
++     WelsTraceCallback callback_function;
++ 
++-    if (WelsCreateDecoder(&s->decoder)) {
+++    if (!ff_libopenh264_is_loaded() || ff_libopenh264_create_decoder(&s->decoder)) {
++         av_log(avctx, AV_LOG_ERROR, "Unable to create decoder\n");
++         return AVERROR_UNKNOWN;
++     }
++@@ -80,7 +171,7 @@ static av_cold int svc_decode_init(AVCodecContext *avctx)
++ #if !OPENH264_VER_AT_LEAST(1, 6)
++     param.eOutputColorFormat = videoFormatI420;
++ #endif
++-    param.eEcActiveIdc       = ERROR_CON_DISABLE;
+++    param.eEcActiveIdc       = ERROR_CON_SLICE_COPY;
++     param.sVideoProperty.eVideoBsType = VIDEO_BITSTREAM_DEFAULT;
++ 
++     if ((*s->decoder)->Initialize(s->decoder, &param) != cmResultSuccess) {
++@@ -89,11 +180,63 @@ static av_cold int svc_decode_init(AVCodecContext *avctx)
++         return AVERROR_UNKNOWN;
++     }
++ 
+++    ret = read_extradata(avctx);
+++    if (ret < 0) {
+++        svc_decode_close(avctx);
+++        return ret;
+++    }
+++
++     avctx->pix_fmt = AV_PIX_FMT_YUV420P;
++ 
++     return 0;
++ }
++ 
+++/* Playback may start at a picture that is a keyframe without being an IDR (an
+++ * open GOP, after a seek). OpenH264 takes the frame_num it starts at for lost
+++ * frames then, and refuses every B-frame until the next IDR, which may never
+++ * come. It lets that pass where the SPS allows gaps in frame_num, so say so in
+++ * each SPS (a bit of it, in place); the flag changes nothing else in it. */
+++static void allow_frame_num_gaps(uint8_t *sps, int size)
+++{
+++    GetBitContext gb;
+++    int profile, pos;
+++
+++    if (size < 5 || init_get_bits8(&gb, sps, FFMIN(size, 64)) < 0)
+++        return;
+++    skip_bits(&gb, 8);
+++    profile = get_bits(&gb, 8);
+++    skip_bits(&gb, 16);
+++    get_ue_golomb(&gb);                 // seq_parameter_set_id
+++    if (profile != 66 && profile != 77 && profile != 88) {
+++        if (get_ue_golomb(&gb) != 1)    // chroma_format_idc
+++            return;
+++        get_ue_golomb(&gb);             // bit_depth_luma_minus8
+++        get_ue_golomb(&gb);             // bit_depth_chroma_minus8
+++        skip_bits1(&gb);                // qpprime_y_zero_transform_bypass_flag
+++        if (get_bits1(&gb))             // seq_scaling_matrix_present_flag
+++            return;
+++    }
+++    get_ue_golomb(&gb);                 // log2_max_frame_num_minus4
+++    switch (get_ue_golomb(&gb)) {       // pic_order_cnt_type
+++    case 0:
+++        get_ue_golomb(&gb);             // log2_max_pic_order_cnt_lsb_minus4
+++        break;
+++    case 2:
+++        break;
+++    default:
+++        return;
+++    }
+++    get_ue_golomb(&gb);                 // max_num_ref_frames
+++    pos = get_bits_count(&gb);
+++    if (get_bits_left(&gb) < 32)
+++        return;
+++    // An escaped byte so near would have moved the bit, or lose its reason.
+++    for (int i = 0; i <= pos / 8 + 1; i++)
+++        if (!sps[i] && !sps[i + 1])
+++            return;
+++    sps[pos / 8] |= 0x80 >> (pos % 8);
+++}
+++
++ static int svc_decode_frame(AVCodecContext *avctx, AVFrame *avframe,
++                             int *got_frame, AVPacket *avpkt)
++ {
++@@ -124,6 +267,18 @@ static int svc_decode_frame(AVCodecContext *avctx, AVFrame *avframe,
++         return 0;
++ #endif
++     } else {
+++        ret = s->length_size ? to_start_codes(s, avpkt) : av_packet_make_writable(avpkt);
+++        if (ret < 0)
+++            return ret;
+++        for (int i = 0; i + 3 < avpkt->size; i++) {
+++            if (AV_RB24(avpkt->data + i) != 1)
+++                continue;
+++            i += 3;
+++            if ((avpkt->data[i] & 31) == H264_NAL_SPS)
+++                allow_frame_num_gaps(avpkt->data + i, avpkt->size - i);
+++            else if ((avpkt->data[i] & 31) <= H264_NAL_IDR_SLICE)
+++                break;
+++        }
++         info.uiInBsTimeStamp = avpkt->pts;
++ #if OPENH264_VER_AT_LEAST(1, 4)
++         // Contrary to the name, DecodeFrameNoDelay actually does buffering
++@@ -135,9 +290,14 @@ static int svc_decode_frame(AVCodecContext *avctx, AVFrame *avframe,
++         state = (*s->decoder)->DecodeFrame2(s->decoder, avpkt->data, avpkt->size, ptrs, &info);
++ #endif
++     }
++-    if (state != dsErrorFree) {
+++    /* A damaged picture, or one that leans on a picture before the point where
+++     * playback started, is passed over as the native decoder does. An error is
+++     * for what this library cannot decode at all, which never gives a frame. */
+++    if (state != dsErrorFree && info.iBufferStatus != 1) {
++         av_log(avctx, AV_LOG_ERROR, "DecodeFrame failed\n");
++-        return AVERROR_UNKNOWN;
+++        if (state >= dsInvalidArgument || ++s->failed >= MAX_FAILED)
+++            return AVERROR_UNKNOWN;
+++        return avpkt->size;
++     }
++     if (info.iBufferStatus != 1) {
++         av_log(avctx, AV_LOG_DEBUG, "No frame produced\n");
++@@ -169,12 +329,14 @@ static int svc_decode_frame(AVCodecContext *avctx, AVFrame *avframe,
++     avctx->level = opt;
++ #endif
++ 
+++    s->failed  = 0;
++     *got_frame = 1;
++     return avpkt->size;
++ }
++ 
++ const FFCodec ff_libopenh264_decoder = {
++-    .p.name         = "libopenh264",
+++    // The only name of a video decoder that Chromium lets be opened (media/ffmpeg/ffmpeg_common.cc).
+++    .p.name         = "h264",
++     CODEC_LONG_NAME("OpenH264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10"),
++     .p.type         = AVMEDIA_TYPE_VIDEO,
++     .p.id           = AV_CODEC_ID_H264,
++@@ -186,6 +348,5 @@ const FFCodec ff_libopenh264_decoder = {
++     .p.capabilities = AV_CODEC_CAP_DELAY | AV_CODEC_CAP_DR1,
++     .caps_internal  = FF_CODEC_CAP_SETS_PKT_DTS |
++                       FF_CODEC_CAP_INIT_CLEANUP,
++-    .bsfs           = "h264_mp4toannexb",
++     .p.wrapper_name = "libopenh264",
++ };
+diff --git a/patch/patches/intentic_media_codecs.patch b/patch/patches/intentic_media_codecs.patch
+new file mode 100644
+index 000000000..d68fefb1f
+--- /dev/null
++++ b/patch/patches/intentic_media_codecs.patch
+@@ -0,0 +1,38 @@
++diff --git media/base/supported_types.cc media/base/supported_types.cc
++index efc7246..3ff843a 100644
++--- media/base/supported_types.cc
+++++ media/base/supported_types.cc
++@@ -25,6 +25,12 @@
++ #include "third_party/libvpx/source/libvpx/vpx/vpx_codec.h"  // nogncheck
++ #endif
++ 
+++#if BUILDFLAG(ENABLE_FFMPEG_VIDEO_DECODERS) && BUILDFLAG(USE_PROPRIETARY_CODECS)
+++extern "C" {
+++#include <libavcodec/codec.h>  // nogncheck
+++}
+++#endif
+++
++ #if BUILDFLAG(IS_ANDROID)
++ 
++ // TODO(dalecurtis): This include is not allowed by media/base since
++@@ -447,7 +453,9 @@ bool IsDefaultDecoderSupportedVideoType(const VideoType& type) {
++     case VideoCodec::kTheora:
++       return IsDecoderBuiltInVideoCodec(type.codec);
++     case VideoCodec::kH264:
++-      return true;
+++      // No more than Cisco's decoder can: 8 bits, and 4:2:0.
+++      return IsDecoderBuiltInVideoCodec(type.codec) &&
+++             type.profile <= H264PROFILE_HIGH;
++     case VideoCodec::kVP8:
++       return IsDecoderBuiltInVideoCodec(type.codec)
++                  ? true
++@@ -581,7 +589,8 @@ bool IsEncoderOptionalVideoType(const media::VideoType& type) {
++ bool IsDecoderBuiltInVideoCodec(VideoCodec codec) {
++ #if BUILDFLAG(ENABLE_FFMPEG_VIDEO_DECODERS) && BUILDFLAG(USE_PROPRIETARY_CODECS)
++   if (codec == VideoCodec::kH264) {
++-    return true;
+++    // Cisco's, on a computer that has it (ffmpeg's libopenh264.c).
+++    return avcodec_find_decoder(AV_CODEC_ID_H264) != nullptr;
++   }
++ #endif  // BUILDFLAG(ENABLE_FFMPEG_VIDEO_DECODERS) &&
++         // BUILDFLAG(USE_PROPRIETARY_CODECS)
+-- 
+2.47.3
+

@@ -33,6 +33,8 @@
         "allow-browser-answer",
         "allow-browser-log-in",
         "allow-browser-restart",
+        "allow-browser-h264",
+        "allow-browser-h264-licence",
         "allow-browser-stop-sharing",
         "allow-browser-clear-site",
         "allow-browser-extensions",

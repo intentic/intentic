@@ -77,8 +77,10 @@ configure() {
 licences() {
   local ffmpeg="$out/obj/third_party/ffmpeg" found
   grep -rqE --include='*.ninja' 'libavcodec/(opus/dec|libopusdec|vorbisdec)[a-z_]*\.c' "$ffmpeg" || fail "ffmpeg's files are not where they were: $ffmpeg"
-  found="$(grep -rhoE --include='*.ninja' 'libavcodec/(h264dec|hevc/hevcdec|hevcdec|aac/aacdec[a-z_]*|aacdec[a-z_]*)\.c' "$ffmpeg" | sort -u | paste -sd' ' || true)"
+  # AAC-LC is what is left of ffmpeg's decoder without these, and of H.264 there is the parser and the way to Cisco's file.
+  found="$(grep -rhoE --include='*.ninja' 'libavcodec/(h264dec|h264_(cabac|cavlc|mb|slice)|hevc/[a-z_]+|hevcdec|aacsbr[a-z_]*|aacps[a-z_]*|aac/aacdec_usac[a-z0-9_]*)\.c' "$ffmpeg" | sort -u | paste -sd' ' || true)"
   [[ -z "$found" ]] || fail "each copy would take a licence for $found"
+  grep -rqF --include='*.ninja' 'libavcodec/libopenh264dec.c' "$ffmpeg" || fail "nothing would load Cisco's decoder"
 }
 
 compile() {
@@ -126,6 +128,8 @@ package() {
   tar -tjf "$made" | grep '/Release/libffmpeg.so$' > /dev/null || fail "libffmpeg.so is not in the engine"
   mkdir -p "$work/packed"
   tar -xjf "$made" -C "$work/packed" --strip-components=1
+  # Cisco's own words in it, which would be a build of it that is not Cisco's.
+  ! LC_ALL=C grep -aqF '[OpenH264]' "$work/packed/Release/libcef.so" || fail "OpenH264 is in the engine, and each copy would take a licence"
   "$package/scripts/engine.sh" "$work/packed" "$work/$NAME"
   # A window of 64 MB, which is as far back as the app that unpacks it looks.
   tar -C "$work" --sort=name --owner=0 --group=0 --numeric-owner -cf - "$NAME" | zstd -q -T0 --ultra -20 --long=26 -o "$ENGINE_OUT/$NAME.tar.zst"

@@ -59,9 +59,14 @@ const cefChromiumOf = (compatibility: string): string => {
 
 const GN_DEFINES = [
     "is_official_build=true",
-    // VP9, AV1 and Opus, which nobody is paid for. H.264, H.265 and AAC take a licence for each copy that goes out.
-    "proprietary_codecs=false",
-    "ffmpeg_branding=Chromium",
+    // VP9, AV1 and Opus, which nobody is paid for, and AAC-LC, the part of AAC that Fedora ships after its lawyers looked. A
+    // decoder of H.264 takes a licence for each copy that goes out, so it is Cisco's, which each computer fetches
+    // (openh264.json). What makes both so is patches/0003: these two alone would build Chrome's own decoders in.
+    "proprietary_codecs=true",
+    "ffmpeg_branding=Chrome",
+    // What makes H.264, for calls and recordings, and H.265 by the graphics chip.
+    "media_use_openh264=false",
+    "enable_hevc_parser_and_hw_decoder=false",
     // The media library as a file of its own, which its licence (LGPL) wants replaceable.
     "is_component_ffmpeg=true",
     "use_sysroot=true",
@@ -104,10 +109,8 @@ const read = async (url: string): Promise<Response> => {
 // The files a change to which is a different build.
 const readRecipe = (): string[] => {
     const patches = readdirSync(join(PACKAGE, "patches")).toSorted();
-    const scripts = ["build.sh", "engine.sh"].map((name) => join(import.meta.dirname, name));
-    return [...scripts, ...patches.map((name) => join(PACKAGE, "patches", name))].map((file) =>
-        readFileSync(file, "utf8"),
-    );
+    const files = ["scripts/build.sh", "scripts/engine.sh", "openh264.json", "openh264.txt", ...patches.map((name) => join("patches", name))];
+    return files.map((file) => readFileSync(join(PACKAGE, file), "utf8"));
 };
 
 const main = async (): Promise<void> => {

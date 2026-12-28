@@ -18,6 +18,7 @@ import type {
     LocalBrowserSandboxApp,
     LocalBrowserState,
     LocalBrowserBlocker,
+    LocalBrowserH264,
     LocalBrowserDark,
     LocalBrowserTab,
     LocalBrowserTrouble,
@@ -48,6 +49,7 @@ let isPrivate = false;
 let asking: LocalBrowserAsking | null = null;
 let login: LocalBrowserLogin | null = null;
 let restartPlays = false;
+let h264: LocalBrowserH264 = { on: true, comes: false, restart: false };
 let sharing: readonly LocalBrowserSharing[] = [];
 let extensions: LocalBrowserExtension[] = [];
 const offered = (id: string): LocalBrowserExtension => ({
@@ -263,6 +265,7 @@ const said = (): LocalBrowserState => ({
     asking,
     login,
     restartPlays,
+    h264,
     sharing,
 });
 
@@ -890,8 +893,14 @@ const siteVerbs = (given: Given): Verbs => ({
     },
     browser_restart: () => {
         restartPlays = false;
+        h264 = { ...h264, restart: false };
         tell();
     },
+    browser_h264: () => {
+        h264 = { ...h264, on: given.on === true, restart: !h264.restart };
+        tell();
+    },
+    browser_h264_licence: () => `Cisco's terms`,
     browser_permissions: () =>
         [`notifications`, `geolocation`, `camera`, `microphone`].map((permission) => ({
             permission,

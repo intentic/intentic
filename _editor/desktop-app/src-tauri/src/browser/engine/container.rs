@@ -23,6 +23,7 @@
 use super::super::Browser;
 use super::door;
 pub use super::door::ENGINE;
+use super::openh264::LIBRARY;
 use super::supply::Supply;
 use crate::windows::ask_card::{self, Asks};
 use std::ffi::OsString;
@@ -96,7 +97,7 @@ struct Rooms {
     session: PathBuf,
     /// The folders it writes: the profile, and what it fetches.
     writes: Vec<PathBuf>,
-    /// What it reads and does not write: what the person picked for a page, and the engine itself.
+    /// What it reads and does not write: what the person picked for a page, the engine itself, and Cisco's decoder.
     reads: Vec<PathBuf>,
     runtime: PathBuf,
     /// Where this computer's graphics drivers are, which the system says as it starts.
@@ -118,13 +119,15 @@ impl Drop for Held {
     }
 }
 
-/// `supply`'s program in a container, still to be told its arguments.
+/// `supply`'s program in a container, with the file it plays H.264 with, still to be told its arguments.
 pub fn around(
     app: &AppHandle,
     supply: &Supply,
     libraries: OsString,
+    ciscos: Option<&Path>,
 ) -> io::Result<(Command, Held)> {
-    let rooms = rooms(app, supply)?;
+    let mut rooms = rooms(app, supply)?;
+    rooms.reads.extend(ciscos.map(Path::to_path_buf));
     let door = door::open(&rooms.session.join("wayland-0"))?;
     let (proxy, bus) = bus(&rooms.session.join("bus"))?;
     let held = Held {
@@ -137,6 +140,7 @@ pub fn around(
         let name = name.into_string().ok()?;
         is_kept(&name).then_some((name, value))
     });
+    let vars = vars.chain(ciscos.map(|file| (LIBRARY.to_string(), file.as_os_str().to_owned())));
     command
         .env_clear()
         .envs(std::env::var_os("PATH").map(|path| ("PATH", path)))

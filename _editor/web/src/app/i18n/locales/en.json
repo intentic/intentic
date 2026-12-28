@@ -7426,9 +7426,15 @@
             "seeScreen": "See your screen",
             "seesScreen": "{site} sees your screen",
             "restart": {
-                "plays": "Protected video plays after the browser restarts",
+                "plays": "Video plays after the browser restarts",
                 "now": "Restart browser",
                 "later": "Later"
+            },
+            "h264": {
+                "title": "H.264 video",
+                "who": "Used by most sites besides YouTube",
+                "comes": "Downloading from Cisco",
+                "licence": "Licence"
             },
             "login": {
                 "wants": "{site} asks for a name and a password",

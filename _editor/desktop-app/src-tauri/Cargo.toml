@@ -132,6 +132,8 @@ webview2-com = "0.39.1"
 intentic-browser-wire = { path = "../../browser-engine/wire" }
 # The browser's engine, unpacked once it is fetched (src/browser/engine/supply.rs): zstd's decoder, in Rust alone.
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+# Cisco's decoder of H.264, unpacked once it is fetched (src/browser/engine/openh264.rs): bzip2, in Rust alone.
+bzip2 = "0.6"
 # deep-link 2.6.2 constructs ParseOption with two fields. rust-ini 0.21.2/3 added required fields in a patch
 # release; keep its last compatible patch until the plugin uses ..Default::default().
 rust-ini = "=0.21.1"

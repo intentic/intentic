@@ -127,8 +127,12 @@ fn only(folder: &Path, name: &str) {
 
 /* FETCHING IT. */
 
-/// One that was fetched before is kept at what the app names, whether or not the browser is opened today.
+/// One that was fetched before is kept at what the app names, whether or not the browser is opened today. So is what plays
+/// H.264 with it.
 pub fn renew(app: &AppHandle) {
+    if let Some(supply) = found(app) {
+        super::openh264::ahead(app, &supply.engine);
+    }
     if kept(app).is_some_and(|folder| folder.is_dir()) {
         fetch(app);
     }
@@ -144,11 +148,15 @@ pub fn fetch(app: &AppHandle) {
     if FETCHING.swap(true, Ordering::SeqCst) {
         return;
     }
+    let app = app.clone();
     std::thread::spawn(move || {
         // Nobody is waiting for it, so not at a price.
         if !crate::onboarding::metered() {
             match tauri::async_runtime::block_on(fetched(&named, &folder)) {
-                Ok(()) => println!("intentic: the browser's engine is here: {}", named.name),
+                Ok(()) => {
+                    println!("intentic: the browser's engine is here: {}", named.name);
+                    super::openh264::ahead(&app, &folder.join(&named.name));
+                }
                 Err(why) => eprintln!("intentic: the browser's engine was not fetched: {why}"),
             }
         }
@@ -188,7 +196,16 @@ async fn fetched(named: &Named, folder: &Path) -> Result<(), String> {
     let said = |error: io::Error| error.to_string();
     fs::create_dir_all(folder).map_err(said)?;
     let part = folder.join(format!("{}.part", named.name));
-    let length = || fs::metadata(&part).map_or(0, |part| part.len());
+    brought(&named.url, named.size, &part).await?;
+    let (named, folder) = (named.clone(), folder.to_path_buf());
+    tauri::async_runtime::spawn_blocking(move || unpacked(&named, &part, &folder))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Has the `size` bytes at `url` in `part`, going on from what is there of it.
+pub(super) async fn brought(url: &str, size: u64, part: &Path) -> Result<(), String> {
+    let length = || fs::metadata(part).map_or(0, |part| part.len());
     crate::tls::install_provider();
     let client = reqwest::Client::builder()
         .https_only(true)
@@ -197,28 +214,25 @@ async fn fetched(named: &Named, folder: &Path) -> Result<(), String> {
         .build()
         .map_err(|error| error.to_string())?;
     // As long as each time brings more of it.
-    while length() < named.size {
+    while length() < size {
         let had = length();
-        let came = more(&client, named, &part, had).await;
+        let came = more(&client, (url, size), part, had).await;
         if length() <= had {
             return Err(came.err().unwrap_or_else(|| "nothing more came".into()));
         }
     }
-    let (named, folder) = (named.clone(), folder.to_path_buf());
-    tauri::async_runtime::spawn_blocking(move || unpacked(&named, &part, &folder))
-        .await
-        .map_err(|error| error.to_string())?
+    Ok(())
 }
 
-/// Adds to `part`, which has `had` bytes of it, for as long as the server sends.
+/// Adds to `part`, which has `had` bytes of the `size` there are, for as long as the server sends.
 async fn more(
     client: &reqwest::Client,
-    named: &Named,
+    (url, size): (&str, u64),
     part: &Path,
     had: u64,
 ) -> Result<(), String> {
     let said = |error: reqwest::Error| error.to_string();
-    let mut asked = client.get(&named.url);
+    let mut asked = client.get(url);
     if had > 0 {
         asked = asked.header(reqwest::header::RANGE, format!("bytes={had}-"));
     }
@@ -232,7 +246,7 @@ async fn more(
         .truncate(!goes_on)
         .open(part)
         .map_err(|error| error.to_string())?;
-    let mut left = named.size.saturating_sub(if goes_on { had } else { 0 });
+    let mut left = size.saturating_sub(if goes_on { had } else { 0 });
     while let Some(bytes) = answer.chunk().await.map_err(said)? {
         // What is too long is not it, whatever its hash would come to.
         left = left
@@ -268,7 +282,7 @@ fn unpacked(named: &Named, part: &Path, folder: &Path) -> Result<(), String> {
     fs::remove_file(part).map_err(said)
 }
 
-fn hash(file: &Path) -> io::Result<String> {
+pub(super) fn hash(file: &Path) -> io::Result<String> {
     let mut hashed = Sha256::new();
     let mut from = BufReader::with_capacity(1 << 20, File::open(file)?);
     loop {
@@ -431,24 +445,18 @@ mod tests {
         let at = folder("more");
         let part = at.join("part");
         let (url, told) = server(vec![7; 1000], 400);
-        let named = Named {
-            url,
-            size: 1000,
-            ..called("156.0.8078.159")
-        };
         crate::tls::install_provider();
         let client = reqwest::Client::new();
         let length = || fs::metadata(&part).map_or(0, |part| part.len());
         for had in [0, 400, 800] {
             assert_eq!(length(), had);
-            let _ = tauri::async_runtime::block_on(more(&client, &named, &part, had));
+            let _ = tauri::async_runtime::block_on(more(&client, (&url, 1000), &part, had));
         }
         assert_eq!(fs::read(&part).unwrap(), [7; 1000]);
         let asked: Vec<Option<usize>> = told.try_iter().collect();
         assert_eq!(asked, [None, Some(400), Some(800)]);
 
-        let short = Named { size: 10, ..named };
-        let came = tauri::async_runtime::block_on(more(&client, &short, &part, 0));
+        let came = tauri::async_runtime::block_on(more(&client, (&url, 10), &part, 0));
         assert_eq!(came, Err("more came than it has".to_string()));
         fs::remove_dir_all(at).unwrap();
     }

@@ -1,4 +1,4 @@
-<!-- A PROTECTED VIDEO on the page in front plays once the browser was started again, in a row between the address bar and the
+<!-- A VIDEO on the page in front plays once the browser was started again, in a row between the address bar and the
      page. Only ever in the first run on a computer, which fetched what plays it. -->
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";

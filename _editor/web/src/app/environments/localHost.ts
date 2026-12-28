@@ -516,6 +516,7 @@ export type {
     LocalBrowserBarUnder,
     LocalBrowserCut,
     LocalBrowserBlocker,
+    LocalBrowserH264,
     LocalBrowserDark,
     LocalBrowserDeed,
     LocalBrowserDone,

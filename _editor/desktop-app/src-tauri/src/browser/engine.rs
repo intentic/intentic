@@ -9,6 +9,7 @@
 //! - supply.rs: where the engine comes from.
 //! - process.rs: the program, its start and its end.
 //! - container.rs, door.rs: what of this computer it sees on Intentic OS, where it is kept apart from the person's account.
+//! - openh264.rs: Cisco's decoder of H.264, which each computer fetches from Cisco.
 //! - moved.rs: the sign-ins a person had in the system's engine.
 //! - window.rs: a window of the browser's own, and the app's page that fills it.
 //! - page.rs: a tab's page, or a sandbox's.
@@ -22,6 +23,7 @@ pub mod dangers;
 mod door;
 mod fetches;
 mod moved;
+pub mod openh264;
 mod page;
 mod picks;
 mod process;
@@ -57,6 +59,7 @@ pub struct Engine {
     windows: Mutex<HashMap<String, window::Stands>>,
     pages: Mutex<HashMap<u32, page::Page>>,
     moved: moved::Moved,
+    h264: openh264::H264,
     protected: protected::Protected,
     pub dangers: dangers::Dangers,
     sharing: sharing::Shares,

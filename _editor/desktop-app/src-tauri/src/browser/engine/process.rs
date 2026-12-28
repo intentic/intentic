@@ -3,6 +3,7 @@
 
 use super::super::{blocker, Browser};
 use super::container;
+use super::openh264;
 use super::protected;
 use super::supply::{self, Supply};
 use intentic_browser_wire::{read, write, Order, Word, SPEAKS};
@@ -159,16 +160,19 @@ fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
     let home = home(app);
     std::fs::create_dir_all(&home)?;
     supply::tidy(app, &supply.engine);
+    let ciscos = openh264::begins(app, &supply.engine);
     protected::begins(app);
     let (ours, theirs) = UnixStream::pair()?;
     let mut held = OsString::from("--home=");
     held.push(&home);
     let (mut command, kept) = if container::is_wanted() {
         let libraries = before(&supply.engine, std::env::var_os(LIBRARIES).as_deref());
-        let (command, held) = container::around(app, supply, libraries)?;
+        let (command, held) = container::around(app, supply, libraries, ciscos.as_deref())?;
         (command, Some(held))
     } else {
-        (outside(supply), None)
+        let mut command = outside(supply);
+        command.envs(ciscos.map(|file| (openh264::LIBRARY, file)));
+        (command, None)
     };
     if kept.is_some() {
         command.arg("--picks");

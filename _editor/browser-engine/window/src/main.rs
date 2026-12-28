@@ -93,6 +93,8 @@ fn switches() -> Vec<(&'static str, Option<String>)> {
         ("disable-backgrounding-occluded-windows", None),
         // A site that wants a name and a password is asked about by the app, and by no window of Chrome's.
         ("disable-chrome-login-prompt", None),
+        // H.264 is Cisco's decoder's, whose licence Cisco pays, or nobody's: the graphics chip's comes with none.
+        ("disable_accelerated_h264_decode", None),
         // Its folder is the person's alone to read, as WebKit's is; the system's keyring would ask for a password first.
         ("password-store", Some("basic".to_string())),
         ("enable-features", Some(BOUND_SESSIONS.to_string())),

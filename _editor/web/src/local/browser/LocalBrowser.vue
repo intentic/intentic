@@ -43,6 +43,7 @@ import { useFilesDropped } from "../../features/workspace/explorer/transfer/useF
 import BrowserAgents from "./agents/BrowserAgents.vue";
 import BrowserBlocker from "./BrowserBlocker.vue";
 import BrowserDark from "./BrowserDark.vue";
+import BrowserVideo from "./BrowserVideo.vue";
 import BrowserExtensions from "./BrowserExtensions.vue";
 import BrowserDownloads from "./downloads/BrowserDownloads.vue";
 import { sendPlaces } from "./downloads/localDownloads";
@@ -148,6 +149,7 @@ const agents = useTemplateRef<{
     sandboxes: readonly LocalBrowserSandbox[];
 }>(`agents`);
 const dark = useTemplateRef<{ open: () => void }>(`dark`);
+const video = useTemplateRef<{ open: () => void }>(`video`);
 const blocker = useTemplateRef<{ open: () => void }>(`blocker`);
 const extensionList = useTemplateRef<{ open: () => void }>(`extensionList`);
 const downloads = useTemplateRef<{ open: () => void; isListed: boolean }>(`downloads`);
@@ -619,6 +621,10 @@ onBeforeUnmount(() => {
                             <Icon name="moon" class="shrink-0 text-2xs text-muted" />
                             <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.dark.title`) }}</span>
                         </button>
+                        <button v-if="state?.h264" type="button" :class="MENU_ROW" @click="fromMenu(() => video?.open())">
+                            <Icon name="video" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.h264.title`) }}</span>
+                        </button>
                         <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => agents?.open())">
                             <Icon name="robot" class="shrink-0 text-2xs text-muted" />
                             <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.agents`) }}</span>
@@ -629,6 +635,7 @@ onBeforeUnmount(() => {
                         </button>
                     </div>
                 </AnchoredOverlay>
+                <BrowserVideo v-if="state?.h264" ref="video" :host="host" :video="state.h264" :menu="menuTrigger ?? undefined" />
             </div>
         </div>
         <BookmarksBar v-if="bookmarksBarShown" @open="go" />

@@ -7426,9 +7426,15 @@
             "seeScreen": "Ver tu pantalla",
             "seesScreen": "{site} ve tu pantalla",
             "restart": {
-                "plays": "Los vídeos protegidos se reproducen tras reiniciar el navegador",
+                "plays": "El vídeo se reproduce tras reiniciar el navegador",
                 "now": "Reiniciar navegador",
                 "later": "Más tarde"
+            },
+            "h264": {
+                "title": "Vídeo H.264",
+                "who": "Lo usan casi todos los sitios salvo YouTube",
+                "comes": "Descargando de Cisco",
+                "licence": "Licencia"
             },
             "login": {
                 "wants": "{site} pide un nombre y una contraseña",
