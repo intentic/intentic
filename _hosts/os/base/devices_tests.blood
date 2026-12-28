@@ -8,6 +8,15 @@ test "a module's pattern matches the devices it drives and no others" {
     assert !matches("pci:v*d*sv*sd*bc03sc00i*", nic)
 }
 
+test "a processor gets what its own features ask for" {
+    let processor = "cpu:type:x86,ven0000fam0006mod009E:feature:,0000,0001,0085,00E1,01C0,01C6,\n"
+    assert bus_of(processor) == bus_of("cpu:type:x86,ven*fam*mod*:feature:*0085*")
+    assert matches("cpu:type:x86,ven*fam*mod*:feature:*0085*", processor)
+    assert !matches("cpu:type:x86,ven*fam*mod*:feature:*00C2*", processor)
+    assert matches("cpu:type:x86,ven0000fam0006mod009E:feature:*", processor)
+    assert !matches("cpu:type:x86,ven0000fam0006mod00CF:feature:*", processor)
+}
+
 test "a set in a pattern stands for one character" {
     assert matches("usb:v1532p0[0-9a-f]*d*", "usb:v1532p0Fd1".replace("F", "f"))
     assert matches("acpi*:ABCD[0-9]:*", "acpi:ABCD7:")

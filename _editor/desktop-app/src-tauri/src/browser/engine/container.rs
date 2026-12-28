@@ -31,6 +31,7 @@ use std::io::{self, Read};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -43,6 +44,9 @@ const INSIDE: &str = "/run/session";
 
 /// What the system keeps of the name servers and the time zone, each a file replaced whole (`_hosts/os/base/net`).
 const LIVE: &str = "/run/os/live";
+
+/// The part of the session the browser is counted in: writing to it moves who writes.
+const PART: &std::ffi::CStr = c"/sys/fs/cgroup/os/session/browser/cgroup.procs";
 
 /// Where every program looks for them.
 const DRIVERS: &str = "/run/opengl-driver";
@@ -139,6 +143,7 @@ pub fn around(
         proxy,
     };
     let mut command = Command::new("bwrap");
+    counted_apart(&mut command);
     let vars = std::env::vars_os().filter_map(|(name, value)| {
         let name = name.into_string().ok()?;
         is_kept(&name).then_some((name, value))
@@ -153,6 +158,23 @@ pub fn around(
         .arg("--")
         .arg(&supply.program);
     Ok((command, held))
+}
+
+/// Has `command` start in the part of the session the browser is counted in, which the system made (`_hosts/os/base/init`,
+/// parts.blood). An older system has none, and the browser is then counted with the app.
+fn counted_apart(command: &mut Command) {
+    // SAFETY: open, write and close are async-signal-safe and touch nothing of the parent's memory.
+    unsafe {
+        command.pre_exec(|| {
+            let part = libc::open(PART.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC);
+            if part >= 0 {
+                // The process that writes it.
+                libc::write(part, c"0".as_ptr().cast(), 1);
+                libc::close(part);
+            }
+            Ok(())
+        });
+    }
 }
 
 fn is_kept(name: &str) -> bool {

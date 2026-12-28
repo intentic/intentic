@@ -38,3 +38,8 @@ test "a power button is told from a mouse by the kernel's list of keys" {
     assert !has_key("1f0000 0 0 0 0", 116)
     assert !has_key("0", 116)
 }
+
+test "a program is counted by its file's name, and never in a group above" {
+    assert group_of("intentic-machine.desktop") == "/sys/fs/cgroup/os/programs/intentic-machine"
+    for name in [".desktop", "..desktop", "...desktop", ".hidden.desktop"] { assert group_of(name) == "/sys/fs/cgroup/os/programs/keeper" }
+}

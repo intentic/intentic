@@ -1,0 +1,6 @@
+#!/bin/sh
+# part <name> <program> [arguments]: runs a program in one of the parts the session is counted by, which services.blood names.
+# What it starts is counted there too. Where there are no parts it runs all the same.
+{ echo 0 > "/sys/fs/cgroup/os/session/$1/cgroup.procs"; } 2> /dev/null
+shift
+exec "$@"

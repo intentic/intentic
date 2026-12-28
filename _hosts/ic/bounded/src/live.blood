@@ -14,9 +14,11 @@ pub shareable extern service System {
 /// PROCESS_QUERY_LIMITED_INFORMATION, all an exit code takes.
 const QUERY_LIMITED: u32 = 0x1000
 
-/// The longest the silent stream goes unread while the other is waited on, and an exit unheard while something else
-/// holds the pipes.
+/// The longest the silent stream goes unread while the other is waited on, and at first an exit unheard while something
+/// else holds the pipes.
 const SLICE: std.time.Duration = std.time.millis(50)
+/// The longest an exit goes unheard like that however long the child has been quiet.
+const LONGEST_SLICE: std.time.Duration = std.time.seconds(10)
 
 /// PowerShell's own start is most of it on a busy PC.
 const TREE_KILL_LIMIT: std.time.Duration = std.time.seconds(30)
@@ -242,11 +244,22 @@ priv fn find_program(program: str, entries: [str]) -> Option<str> needs { std.sy
     provide { std.sys.Env.Fixed(move vars) } { std.sys.which(program, .BinaryOnly) }
 }
 
+/// How long one read waits on the only stream there is, for a child that has said nothing for `quiet`: what it says is heard
+/// at once either way, and an exit late by an eighth of its silence at most. `ic sandbox egress --follow` waits hours for
+/// a line, and woke the machine twenty times a second for it.
+fn slice_after(quiet: std.time.Duration) -> std.time.Duration {
+    let eighth = std.time.nanos((quiet.ns / 8).to_u64())
+    if eighth < SLICE { SLICE } else if eighth > LONGEST_SLICE { LONGEST_SLICE } else { eighth }
+}
+
 priv fn next_of(mut child: Running, within: std.time.Duration) -> Event needs { System, std.sys.Clock } {
-    let end = after(std.sys.Clock.now(), within)
+    let began = std.sys.Clock.now()
+    let end = after(began, within)
     while true {
-        let left = until(std.sys.Clock.now(), end)
-        let wait: std.time.Duration = if left < SLICE { left } else { SLICE }
+        let now = std.sys.Clock.now()
+        let left = until(now, end)
+        let slice = if child.out_open && child.err_open { SLICE } else { slice_after(until(began, now)) }
+        let wait: std.time.Duration = if left < slice { left } else { slice }
         if child.out_open || child.err_open {
             let err_first = child.err_open && (child.last_was_err || !child.out_open)
             if read_one(mut child, err_first, wait) is .Some(event) { return event }

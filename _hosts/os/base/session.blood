@@ -16,6 +16,8 @@ pub fn session_service() needs { Kernel } {
     try {
         // Mesa's drivers, where the programs that draw look for them, and NVIDIA's among them when there is such a card.
         if !exists("/run/opengl-driver") { symlink(if has_nvidia() { "$PROGRAMS/gl-nvidia" } else { "$PROGRAMS/gl" }, "/run/opengl-driver")? }
+        // The session puts each of its programs in the part it is counted in (image/desktop's `part`), and the app its browser.
+        lend_parts("/sys/fs/cgroup/os/session")
         for d in ["/var/lib/intentic-os/etc/sway.d", "/var/lib/intentic-os/screen-lock"] {
             mkdir(d, 0o700)?
             chown(d, OWNER, OWNER)?

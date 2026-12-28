@@ -64,10 +64,13 @@ priv fn radio() -> Option<str> needs { Kernel } {
 
 priv fn door_of(name: str) -> Door needs { Kernel } fails { std.os.Errno } {
     let fd = socket(AF_UNIX, SOCK_DGRAM, 0)?
-    let own = "/run/os/wpa-${hex(random(6))}"
-    bind(fd, unix_address(own))?
-    let d = Door { fd, own }
-    let r: Result<(), std.os.Errno> = try { connect(fd, unix_address("$DOORS/$name"))?; read_timeout(fd, 5000)? }
+    // Not in /run/os itself: who watches that folder asks for the network at every change in it, and asking would be one.
+    let d = Door { fd, own: "$DOORS/asks-${hex(random(6))}" }
+    let r: Result<(), std.os.Errno> = try {
+        bind(fd, unix_address(d.own))?
+        connect(fd, unix_address("$DOORS/$name"))?
+        read_timeout(fd, 5000)?
+    }
     if r is .Err(e) { d.shut(); fail e }
     d
 }

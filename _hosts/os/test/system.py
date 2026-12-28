@@ -386,6 +386,12 @@ def test_wifi():
         note("and its address", time.time() - began)
         [link] = [l for l in vm.os("network")["Network"]["links"] if l["name"] == "wlan0"]
         assert link["network"] == "Kawiarnia Ł" and link["kind"] == "wifi", link
+        # Asking is no change in the folder others wait for changes in, or each answer would have them ask again.
+        changed = "stat -c '%Y %y' /run/os"
+        before = vm.run(changed)
+        for _ in range(3):
+            vm.os("network")
+        assert vm.run(changed) == before, vm.run("ls -la --full-time /run/os")
         s = json.loads(vm.run(owner("ic os network wifi list --json 2> /dev/null")))
         assert [n["active"] for n in s["networks"] if n["ssid"] == "Kawiarnia Ł"] == [True], s
         # It comes before what was joined earlier, also after a restart.
@@ -537,6 +543,7 @@ def test_programs():
         vm.run(owner(f"printf \"[Desktop Entry]\\nType=Application\\nExec=/usr/bin/sleep 4711\\n\" > {entry}"))
         vm.until("ps -o user,args | grep -q '^intentic .*[s]leep 4711'", 10)
         first = vm.run("pgrep -f '[s]leep 4711'")
+        assert vm.run(f"cat /proc/{first}/cgroup") == "0::/os/programs/note"
         vm.run("pkill -9 -f '[s]leep 4711'")
         vm.until(f"p=$(pgrep -f '[s]leep 4711') && [ $p != {first} ]", 20)
         # One that ended badly waits a while, and not when its file is written again: that is how an updated agent is started.
@@ -546,6 +553,7 @@ def test_programs():
         vm.until(f"p=$(pgrep -f '[s]leep 4711') && [ $p != {last} ]", 2)
         vm.run(f"rm {entry}")
         vm.until("! pgrep -f '[s]leep 4711'", 10)
+        vm.until("! test -e /sys/fs/cgroup/os/programs/note", 5)
         off(vm)
 
 
@@ -886,6 +894,7 @@ def test_desktop():
             print("    " + who.replace("\n", "\n    "))
             for program in ("sway", "pipewire", "wireplumber", "mako", "intentic-desktop"):
                 assert re.search(rf"^intentic +.*{program}", who, re.M), f"{program} does not run as the owner"
+            counted(vm, "session", {"sway": "^sway ", "app": "^intentic-desktop", "browser": "browser-engine/intentic-browser", "sound": "^pipewire$", "helpers": "^mako "})
             # The screen is Intentic Browser on our own Chromium, found in the image with nothing to fetch.
             assert '"name": "Intentic Browser"' in vm.run(f"{sway} -t get_tree"), "the screen is not Intentic Browser"
             assert "intentic-browser-engine" in vm.run("cat /proc/[0-9]*/maps 2> /dev/null | grep -m 1 libcef.so || true"), "our Chromium does not draw it"
@@ -1054,6 +1063,21 @@ def test_release():
 
 SWAY = "XDG_RUNTIME_DIR=/run/user/1000 SWAYSOCK=/run/user/1000/sway.sock /usr/lib/os/programs/bin/swaymsg"
 USB_ONLY = ["-machine", "i8042=off"]
+
+
+def counted(vm, service, parts):
+    """Each part of a service holds the program it is there for, and together they are all of it."""
+    group = f"/sys/fs/cgroup/os/{service}"
+    for part, program in parts.items():
+        where = vm.run(f"cat /proc/$(pgrep -o -f '{program}')/cgroup")
+        assert where == f"0::/os/{service}/{part}", f"{program}: {where}"
+        assert int(vm.run(f"cat {group}/{part}/memory.current")) > 0, part
+    assert vm.run(f"cat {group}/cgroup.procs") == "", "something of it is in no part"
+    # Read in one go, the whole before its parts and after them.
+    spent = [int(n) for n in vm.run(f"cd {group}; awk '/^usage_usec/ {{ print $2 }}' cpu.stat */cpu.stat cpu.stat").split()]
+    # A part that ended took its own with it: none has here.
+    assert spent[0] <= sum(spent[1:-1]) <= spent[-1], spent
+    print("    " + vm.run(f"cd {group}; for p in */; do echo $p $(awk '/^usage_usec/ {{ print int($2 / 1000) }}' $p/cpu.stat) ms $(($(cat $p/memory.current) / 1048576)) MiB; done").replace("\n", ", "))
 
 
 def session(command):

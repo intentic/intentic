@@ -177,6 +177,20 @@ test "a conversation with a child goes both ways" {
     }
 }
 
+test "a long wait for one stream wakes seldom, and hears an exit late by no more than its share" {
+    let quiet = std.time.nanos(0)
+    let times: u64 = 0
+    while quiet < std.time.seconds(3600) {
+        let slice = slice_after(quiet)
+        assert slice <= SLICE || slice.ns * 8 <= quiet.ns
+        quiet = std.time.nanos((quiet.ns + slice.ns).to_u64())
+        times += 1
+    }
+    // An hour, which is 72 000 of the shortest.
+    assert times < 450
+    assert slice_after(std.time.seconds(3600)) == LONGEST_SLICE
+}
+
 test "a binary that is not there never started" {
     provide { std.sys.Host, System, Programs.Live } {
         let asked = cmd("intentic-no-such-binary-here", []).reaching(.Tree)

@@ -1,0 +1,21 @@
+/// The parts of a service that are more than one program: the screen's session, and the programs the owner starts with the
+/// machine. Each is a group below the service's own, so the kernel counts what each of them uses.
+///
+/// The processors are not divided among them (`cpu` stays off below a service): a part is counted, and it runs as if there
+/// were none. A group whose parts have controllers takes no process itself, so everything is in a part.
+namespace base
+
+/// Makes the parts of a service's group. Answers the group it starts in: the first of them, or its own when it has none.
+pub fn split(group: str, parts: Vec<str>) -> str needs { Kernel } {
+    if parts.len() == 0 { return group.clone() }
+    for c in ["memory", "io", "pids"] { let _ = try_put("$group/cgroup.subtree_control", "+$c") }
+    for p in parts { let _ = try mkdir("$group/$p", 0o755) }
+    "$group/${parts[0]}"
+}
+
+/// Lets the owner's programs go from one part of a service to another. The kernel wants the group above to be theirs to write
+/// as well, and they can make no group and set no limit.
+pub fn lend_parts(group: str) needs { Kernel } {
+    let _ = try chown("$group/cgroup.procs", OWNER, OWNER)
+    for p in list_dir(group) { let _ = try chown("$group/$p/cgroup.procs", OWNER, OWNER) }
+}

@@ -90,7 +90,7 @@ priv fn start(mut r: Running) needs { Kernel, std.sys.Env } {
     let group = "/sys/fs/cgroup/os/${r.service.name}"
     let _ = try mkdir(group, 0o755)
     if r.service.weight != 100 { for w in ["cpu.weight", "io.weight"] { let _ = try_put("$group/$w", "${r.service.weight}") } }
-    let cg = open(group, O_RDONLY | O_DIRECTORY, 0) catch { std.os.Errno { .. } => -1 }
+    let cg = open(split(group, r.service.parts), O_RDONLY | O_DIRECTORY, 0) catch { std.os.Errno { .. } => -1 }
     let f = fork_into(cg, 0) catch {
         std.os.Errno { code } => {
             warn("init", "cannot start ${r.service.name}: ${errno_text(code)}")

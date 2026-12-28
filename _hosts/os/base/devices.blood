@@ -39,10 +39,8 @@ pub fn devices_service() needs { Kernel } {
             while i < all.len() { load_for(mut m, all[i]); i += LOADERS }
             i = w
             while i < ALWAYS.len { load(mut m, ALWAYS[i].clone()); i += LOADERS }
-            // Virtual machines, the way this processor does them: tried on the other maker's, the driver complains on the screen.
-            let processor = read_text("/sys/devices/system/cpu/modalias") ?? ""
-            if w == 0 && processor.contains(",0085,") { load(mut m, "kvm_intel") }
-            if w == 0 && processor.contains(",00C2,") { load(mut m, "kvm_amd") }
+            // The processor is on no bus. It has virtual machines, how warm it is and how much power it takes.
+            if w == 0 && read_text("/sys/devices/system/cpu/modalias") is .Some(processor) { load_for(mut m, processor) }
             exit(0)
         }
         helpers.push(f)
