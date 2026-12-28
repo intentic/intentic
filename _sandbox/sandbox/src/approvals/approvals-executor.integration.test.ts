@@ -54,6 +54,7 @@ jest.doMock("./approval-performers.js", () => ({
 }));
 
 const { createApprovalsExecutor, nextDueAt } = await import("./approvals-executor.js");
+const { RUN_LOST } = await import("./approval-runs.js");
 
 const NOW = 1_700_000_000_000;
 
@@ -87,7 +88,9 @@ const servicesWith = async (...seed: ApprovalSummary[]) => {
     const rows = new Map(seed.map((entry) => [entry.id, entry]));
     const started: { prompt: string }[] = [];
     const conversationsAt = new Map<string, unknown>();
+    const cardsAt = new Map<string, unknown>();
     const watched: string[] = [];
+    const asked: string[] = [];
     const roots = { historyRoot: mkdtempSync(join(tmpdir(), "approvals-history-")), workspaceRoot: mkdtempSync(join(tmpdir(), "approvals-work-")) };
     await Promise.all(seed.filter((entry) => entry.status === "approved").map((entry) => recordApproval(roots, entry, "owner@example.com")));
     return {
@@ -120,15 +123,22 @@ const servicesWith = async (...seed: ApprovalSummary[]) => {
         },
         // What each run's conversation is doing, as its actor says: none here has one but those a test puts there.
         conversations: { state: (id: string) => conversationsAt.get(id) },
-        // The conversations a watch is to wake, as its journal has them.
+        // Its card, for what carries it on with no turn under way.
+        agents: { get: (id: string) => cardsAt.get(id) },
+        // The conversations a watch is to wake, as its journal has them, and those with a card open that waits on a person.
         watchJournal: { list: async () => watched.map((conversationId) => ({ conversationId })) },
+        needs: { list: async ({ conversationId, open }: { conversationId: string; open: boolean }) => (open && asked.includes(conversationId) ? [{ id: "need-a", conversationId }] : []) },
         conversationsAt,
+        cardsAt,
         watched,
+        asked,
         rows,
         started,
     } as unknown as Services & {
         conversationsAt: Map<string, unknown>;
+        cardsAt: Map<string, unknown>;
         watched: string[];
+        asked: string[];
         rows: Map<string, ApprovalSummary>;
         roots: { historyRoot: string; workspaceRoot: string };
         started: { prompt: string }[];
@@ -432,19 +442,69 @@ test.each([
     expect(listed.mock.calls.length).toBeLessThan(6);
 });
 
-// A release that waited hours for a build (2026-12-28) had no turn under way, only a watch to wake it, and was failed twice.
-test("an item whose run waits for a watch is running until the watch is gone", async () => {
-    const item = action({ id: "act", actsAs: "travel", status: "running", startedAt: Date.now() - 10 * 3_600_000, conversationId: "approvals-action-x-1" });
+// A release that waited hours for a build (2026-12-28) had no turn under way, only a watch to wake it, and was failed twice;
+// then it waited for the owner's yes on a card of its own. Every way a run at rest is brought back, held for as long as it
+// lasts and not a moment longer.
+const RUN = "approvals-action-x-1";
+const AT_REST = { status: "idle", awaitingWake: false };
+type Waiting = Awaited<ReturnType<typeof servicesWith>>;
+const WAITS: readonly [string, (services: Waiting) => void, (services: Waiting) => void][] = [
+    ["a watch", ({ watched }) => void watched.push("another-conversation", RUN), ({ watched }) => void watched.pop()],
+    ["a person's answer on a card", ({ asked }) => void asked.push("another-conversation", RUN), ({ asked }) => void asked.pop()],
+    ...(
+        [
+            ["words in its queue", { awaitingWake: true }],
+            ["a watch its runner holds", { watches: [{ id: "watch-k3f9", note: "CI", intervalSeconds: 60, deadlineAt: 1 }] }],
+            ["a message booked for later", { next: { kind: "send", at: 1, count: 1 } }],
+            ["a subagent", { subagents: { running: 1, total: 2 } }],
+        ] as const
+    ).map(([what, card]): [string, (services: Waiting) => void, (services: Waiting) => void] => [
+        what,
+        ({ cardsAt }) => void cardsAt.set(RUN, { ...AT_REST, ...card }),
+        ({ cardsAt }) => void cardsAt.set(RUN, AT_REST),
+    ]),
+];
+const longRunning = (overrides: Partial<ActionApprovalSummary> = {}): ActionApprovalSummary =>
+    action({ id: "act", actsAs: "travel", status: "running", startedAt: Date.now() - 10 * 3_600_000, conversationId: RUN, ...overrides });
+const atRest = async (item: ActionApprovalSummary): Promise<Waiting> => {
     const services = await servicesWith(item);
-    services.conversationsAt.set("approvals-action-x-1", { phase: { kind: "idle" }, resume: {} });
-    services.watched.push("another-conversation", "approvals-action-x-1");
+    services.conversationsAt.set(RUN, { phase: { kind: "idle" }, resume: {} });
+    services.cardsAt.set(RUN, AT_REST);
+    return services;
+};
+
+test.each(WAITS)("an item whose run waits for %s is running until that is gone", async (_what, begin, end) => {
+    const services = await atRest(longRunning());
+    begin(services);
     const executor = createApprovalsExecutor(services);
     await executor.arm();
     expect(services.rows.get("act")).toMatchObject({ status: "running" });
-    services.watched.pop();
+    end(services);
     await executor.arm();
     executor.stop();
-    expect(services.rows.get("act")).toMatchObject({ status: "failed" });
+    expect(services.rows.get("act")).toMatchObject({ status: "failed", error: RUN_LOST });
+});
+
+test("an item given up on whose run goes on after all is running again, and holds what waits behind it", async () => {
+    const services = await atRest(longRunning({ status: "failed", error: RUN_LOST }));
+    services.watched.push(RUN);
+    services.rows.set("next", action({ id: "next", actsAs: "travel", scheduledAt: Date.now() - 1 }));
+    const executor = createApprovalsExecutor(services);
+    await executor.arm();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    executor.stop();
+    expect(services.rows.get("act")).toMatchObject({ status: "running" });
+    expect(services.rows.get("act")?.error).toBeUndefined();
+    expect(services.started).toEqual([]);
+});
+
+test("a failure its run reported stands, whatever that conversation still waits for", async () => {
+    const services = await atRest(longRunning({ status: "failed", error: "The build failed at step 3." }));
+    services.watched.push(RUN);
+    const executor = createApprovalsExecutor(services);
+    await executor.arm();
+    executor.stop();
+    expect(services.rows.get("act")).toMatchObject({ status: "failed", error: "The build failed at step 3." });
 });
 
 test("an item names the conversation carrying it out, one whose end re-reads the queue", async () => {

@@ -12,6 +12,7 @@ import { opt } from "../opt.js";
 import { noteUsage } from "../product-usage/usage-tally.js";
 import { approvalCosign, approvalPasskeyOptions } from "./approval-cosign.js";
 import { forgetApprovals, recordApproval } from "./approval-decisions.js";
+import { beingCarriedOut } from "./approval-runs.js";
 import { approvalsExecutorFor } from "./approvals-executor.js";
 import { postLimitsOf, tooLongToPost } from "./post-limits.js";
 
@@ -58,6 +59,16 @@ export const createApprovalsRoutes = (services: Services) => {
             .arm()
             .catch((error: unknown) => services.logger.error({ err: error }, "re-arming the approvals executor failed"));
     };
+    const onFile = async (id: string): Promise<ApprovalSummary | undefined> => (await services.approvals.list()).approvals.find((each) => each.id === id);
+    // (2026-12-28) An item whose run goes on is neither dropped nor started again: the run would carry on with nothing left
+    // to show for it, or a second one beside it. A page shows such an item as failed until the queue is next read, so it is
+    // read now and the row says running again.
+    const refuseWhileRunning = async (item: ApprovalSummary | undefined): Promise<void> => {
+        if (item !== undefined && (await beingCarriedOut(services, item))) {
+            rearm();
+            throw new ORPCError("CONFLICT", { message: "This is still being carried out: the conversation doing it is at work, or waits for something and goes on by itself. To end it, stop that conversation first." });
+        }
+    };
     return {
         list: i.list.handler(async () => {
             const queue = await services.approvals.list();
@@ -67,6 +78,7 @@ export const createApprovalsRoutes = (services: Services) => {
             const { item: asked, passkey } = splitUpsert(input);
             const item = withApprovalHold(asked, Date.now());
             noteAudit({ target: item.id, details: { status: item.status, ...opt("passkey", passkey === undefined ? undefined : true) } });
+            await refuseWhileRunning(await onFile(item.id));
             if (item.status === "approved") {
                 await requireMaintainer(
                     services,
@@ -92,17 +104,18 @@ export const createApprovalsRoutes = (services: Services) => {
         // (2026-11-28) The passkey request for co-signing one item's yes, for the person asking: a maintainer's session.
         passkeyOptions: i.passkeyOptions.handler(async ({ input, context }) => {
             await requireMaintainer(services, context.headers, "only the owner or a maintainer, signed in, can approve; a program's token cannot");
-            const item = (await services.approvals.list()).approvals.find((each) => each.id === input.id);
+            const item = await onFile(input.id);
             if (item === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: "no approval with that id" });
             }
             return approvalPasskeyOptions(services, item, { email: context.identity?.email, origin: context.headers.get("origin") ?? undefined });
         }),
         remove: i.remove.handler(async ({ input }) => {
-            await forgetApprovals(roots.historyRoot, [input.id]);
             // Read before it goes, for the daily usage counts (product-usage/): what kind it was, whether it was still
             // waiting (a reject) or done with (a clear-out), and the day it was filed, which counts it once it is gone.
-            const removed = (await services.approvals.list()).approvals.find((each) => each.id === input.id);
+            const removed = await onFile(input.id);
+            await refuseWhileRunning(removed);
+            await forgetApprovals(roots.historyRoot, [input.id]);
             if (!(await services.approvals.remove(input.id))) {
                 throw new ORPCError("NOT_FOUND", { message: "no approval with that id" });
             }

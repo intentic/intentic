@@ -7,6 +7,7 @@ import { actionTurnPrompt, APPROVAL_RUN_PREFIX, publishTurnPrompt } from "@inten
 import type { Services } from "../composition.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { type ApprovalStanding, approvalStandings, type SpentApproval, spendApprovals } from "./approval-decisions.js";
+import { givenUp, RUN_LOST, runsGoingOn } from "./approval-runs.js";
 import { type PerformedAction, performApprovedAction, publishApprovedPost, type PublishedPost } from "./approval-performers.js";
 import { type PostChannel, postChannels, postingNotes, publisherOf } from "./post-channels.js";
 import { BUILT_IN_ROLES, NO_ACCOUNTS_ROLE } from "@intentic/sandbox-contract/schemas/roles";
@@ -48,22 +49,6 @@ const nextStaleAt = (items: readonly ApprovalSummary[], now: number): number | u
         ? undefined
         : Math.min(...holders.map((holder) => (holder === undefined || outlasted(holder, now) ? now : (holder.startedAt ?? now)) + RUNNING_STALE_MS + 1));
 };
-
-/* A RUN THE SANDBOX STILL HOLDS IS NOT A DEAD ONE (2026-12-25). Two approved actions were turned away for memory before a
-   model read a word, and are now kept and sent again once there is room (agent/run/turn/holds/room-holds.ts), which may
-   take longer than RUNNING_STALE_MS; so may a run waiting on a card only the owner answers. Failed meanwhile, the item
-   offers a retry, and the retry and the kept run would each carry it out. So its conversation is asked: a turn of its is
-   under way, or one is held there and not yet sent. */
-const stillUnderWay = (services: Pick<Services, "conversations">, item: ApprovalSummary): boolean => {
-    const state = item.conversationId === undefined ? undefined : services.conversations.state(item.conversationId);
-    return state !== undefined && (state.phase.kind !== `idle` || state.resume.held?.fired === false);
-};
-
-/* NOR IS ONE WAITING FOR A WAKE (2026-12-28). A release waited hours for a build on GitHub with a watch armed and no turn
-   under way: its item was failed twice, and its retry would have begun a second release beside it. Asked of the
-   journal, which has a watch from its arming until its wake has landed, also before a restart has put it back. */
-const awaitsWake = async (services: Pick<Services, "watchJournal">, items: readonly ApprovalSummary[]): Promise<ReadonlySet<string>> =>
-    new Set(items.length === 0 ? [] : (await services.watchJournal.list()).map((watch) => watch.conversationId));
 
 // The wake the queue promises, for whoever must not sleep through it (bootstrap/promised-wakes.ts): the soonest approved item,
 // read off the store as the executor's own timer reads it, so the two cannot disagree about when the queue next fires.
@@ -329,18 +314,20 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
 
         // An item left `running` by a dead turn is unreachable: not approved, so no pass retries it and nothing writes
         // its outcome.
-        // After that long, with no turn of its conversation under way, held to be sent or to be woken, it's put back to
-        // failed, visible and retryable, never silently redone.
-        const quiet = listed.filter((item) => item.status === `running` && outlasted(item, now) && !stillUnderWay(services, item));
-        const awaiting = await awaitsWake(services, quiet);
-        const dead = quiet.filter((item) => item.conversationId === undefined || !awaiting.has(item.conversationId));
+        // After that long, once its run is over (approval-runs.ts), it's put back to failed, visible and retryable, never
+        // silently redone. One given up on whose run goes on after all is running again, so nothing starts it twice.
+        const doubted = listed.filter((item) => givenUp(item) || (item.status === `running` && outlasted(item, now)));
+        const goingOn = await runsGoingOn(services, doubted);
+        const goesOn = (item: ApprovalSummary): boolean => item.conversationId !== undefined && goingOn.has(item.conversationId);
+        const dead = doubted.filter((item) => item.status === `running` && !goesOn(item));
+        const back = doubted.filter((item) => givenUp(item) && goesOn(item));
         for (const item of dead) {
-            await fail(
-                item,
-                `The run that was carrying this out stopped before it said what happened. Check before retrying, it may already be done.`,
-            );
+            await fail(item, RUN_LOST);
         }
-        const approvals = listed.filter((item) => !dead.includes(item));
+        for (const item of back) {
+            await mark(item, { status: `running`, error: undefined });
+        }
+        const approvals = listed.filter((item) => !dead.includes(item)).map((item): ApprovalSummary => (back.includes(item) ? { ...item, status: `running` } : item));
 
         // After the last wait, so of two calls at once the later one's timer replaces the earlier one's.
         stop();

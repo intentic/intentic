@@ -23,6 +23,7 @@ const appWith = (reads: boolean, recorded: AuditEvent[], tier: "owner" | "viewer
         c.set("actor", personActor({ email: "Ann@Example.com", tier, methods: ["google"] }));
         await next();
     });
+    app.options("*", (c) => c.body(null, 204));
     app.post("/settings", (c) => {
         noteAudit({ details: { changed: [{ key: "chatPages", from: true, to: false }] } });
         return c.json({ ok: true });
@@ -61,6 +62,17 @@ test("a refused change is recorded as refused; a skipped one and unaudited route
     expect(recorded).toEqual([
         { actor: { kind: "member", email: "ann@example.com", role: "viewer" }, action: "secret.gate.remove", target: "GITHUB_TOKEN", outcome: "refused" },
     ]);
+});
+
+// 2026-12-28: a card the owner had discarded read as deleted by the sandbox itself two seconds before.
+test("a browser asking whether it may send a change records nothing: only the change it then sends does", async () => {
+    const recorded: AuditEvent[] = [];
+    const app = appWith(true, recorded);
+    await app.request("/secrets/gates/GITHUB_TOKEN", { method: "OPTIONS" });
+    await app.request("/workspace/file?path=notes/a.md", { method: "OPTIONS" });
+    expect(recorded).toEqual([]);
+    await app.request("/secrets/gates/GITHUB_TOKEN", { method: "DELETE" });
+    expect(recorded.map(({ actor, action }) => [actor.kind, action])).toEqual([["member", "secret.gate.remove"]]);
 });
 
 test("reads are recorded only while recordReads is on", async () => {

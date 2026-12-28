@@ -208,7 +208,9 @@ const pressedByAgent = (c: Context<AppEnv>, { meta }: Pick<ContractRoute, "meta"
 export const auditRequests =
     (audit: Pick<AuditService, "record" | "recordsReads">) =>
     async (c: Context<AppEnv>, next: Next): Promise<void> => {
-        const route = sandboxRouteFor(c.req.method, c.req.path);
+        // A browser asks before it sends a call from another origin, and that question resolves to the route it asks about:
+        // until 2026-12-28 each was recorded as the change itself, made by the sandbox, a moment before the person's own.
+        const route = c.req.method === "OPTIONS" ? undefined : sandboxRouteFor(c.req.method, c.req.path);
         const action =
             route === undefined
                 ? undefined

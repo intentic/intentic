@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ActionApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { createApp } from "../app.js";
 import { workspaceExtensionsRoot } from "../capabilities/extension-dirs.js";
 import type { Services } from "../composition.js";
@@ -13,6 +14,7 @@ import { testConfig } from "../env.config.testing.js";
 import { workspacePaths } from "../workspace/workspace.js";
 import { fileHeldWakesStore } from "../automations/held-wakes-store.js";
 import { approvalStandings } from "./approval-decisions.js";
+import { RUN_LOST } from "./approval-runs.js";
 import { approvalsExecutorFor, createApprovalsExecutor } from "./approvals-executor.js";
 import { approvalsDocument, fileApprovalsStore } from "./approvals-store.js";
 
@@ -149,6 +151,50 @@ test("a queue item runs on the yes the owner's session records, never on one a f
     expect(settled.get("planted")).toMatchObject({ status: "failed" });
     // Spent as it started: the item put back to approved by hand finds no yes left.
     expect(await (await approvalStandings({ historyRoot, workspaceRoot: workspace.root }))({ ...errand, status: "approved" })).toBe("unapproved");
+});
+
+// 2026-12-28: a release waiting for a build was marked failed, and the owner discarded the card of a run that went on.
+test("an item whose run goes on is neither discarded nor started again, and its row says running once either was tried", async () => {
+    const workspace = workspacePaths(mkdtempSync(join(tmpdir(), "owner-approvals-run-")));
+    const historyRoot = mkdtempSync(join(tmpdir(), "owner-approvals-run-history-"));
+    const approvals = fileApprovalsStore(join(workspace.root, approvalsDocument.path));
+    const run = "approvals-action-x-1";
+    const watched = [{ conversationId: run }];
+    const daemon = services({
+        workspace,
+        approvals,
+        config: { ...testConfig, historyRoot },
+        auth,
+        watchJournal: { list: async () => watched } as unknown as Services["watchJournal"],
+        needs: { list: async () => [] } as unknown as Services["needs"],
+    });
+    const owner = clientFor(createApp(daemon), { bearer: OWNER });
+    const release: ActionApprovalSummary = {
+        id: "release",
+        kind: "action",
+        summary: "Publish the release",
+        instructions: "Publish it.",
+        status: "failed",
+        error: RUN_LOST,
+        startedAt: Date.now() - 10 * 3_600_000,
+        conversationId: run,
+    };
+    const onFile = async () => (await approvals.list()).approvals.map(({ id, status, error }) => ({ id, status, error }));
+    const runningAgain = (): Promise<void> => waitFor(async () => expect(await onFile()).toEqual([{ id: "release", status: "running", error: undefined }]), SETTLES);
+
+    await approvals.upsert(release);
+    await expect(owner.approvals.remove({ id: "release" })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("still being carried out") });
+    await runningAgain();
+    await approvals.upsert(release);
+    await expect(owner.approvals.upsert({ ...release, status: "approved" })).rejects.toMatchObject({ code: "CONFLICT" });
+    await runningAgain();
+    expect(await (await approvalStandings({ historyRoot, workspaceRoot: workspace.root }))({ ...release, status: "approved" })).toBe("unapproved");
+
+    // The run over, the item is the owner's to drop.
+    watched.pop();
+    await owner.approvals.remove({ id: "release" });
+    approvalsExecutorFor(daemon).stop();
+    expect(await onFile()).toEqual([]);
 });
 
 test("a held wake is let out by the owner's session alone, on a yes recorded against it and spent with it", async () => {
