@@ -17,6 +17,6 @@ CLOUDFLARE_API_TOKEN=... wrangler secret put ALERT_WEBHOOK_URL --config _platfor
 
 ## Key files
 
-- [worker.ts](worker.ts): the probes, the stored samples, the alert and the page.
+- [worker.ts](worker.ts): the probes, the stored day, the alert and the page.
 - [wrangler.jsonc](wrangler.jsonc): the cron, storage and domain.
 - [worker-runtime.d.ts](worker-runtime.d.ts): Cloudflare types, declared here because this is not a workspace package.

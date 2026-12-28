@@ -3,9 +3,9 @@ that is not the platform's own box.
 
 Every minute (wrangler.jsonc `triggers`) it asks the three public doors in parallel, each with its own short timeout:
 the api, the editor, and the sandbox edge. Each answer becomes a sample in one Durable Object (StatusLog, SQLite),
-which keeps a day of them and holds each component's confirmed state. A state is confirmed by two samples in a row,
-so one dropped request is not an outage and one good answer in the middle of one is not a recovery; a confirmed change
-is posted to ALERT_WEBHOOK_URL (a Discord-compatible webhook) when that secret is set.
+which keeps a day of them summed into slices, and each component's confirmed state. A state is confirmed by two samples
+in a row, so one dropped request is not an outage and one good answer in the middle of one is not a recovery; a
+confirmed change is posted to ALERT_WEBHOOK_URL (a Discord-compatible webhook) when that secret is set.
 
 GET / is the page, GET /api/status the same as JSON, open to any origin: the editor reads it to tell an outage it
 cannot reach the platform through from one in the reader's own network. */
@@ -42,22 +42,20 @@ interface Transition {
     readonly detail: string;
 }
 
-interface ComponentNow {
-    readonly id: ComponentId;
+// SLICE_MINUTES of the day's bar: the worst state sampled in it, how many samples, and how many were operational.
+interface Slice {
+    readonly start: number;
+    readonly state: State;
+    readonly count: number;
+    readonly up: number;
+}
+
+// All that is kept of one component: its confirmed state, its latest sample, and the day's slices, oldest first.
+interface Kept {
     readonly state: State;
     readonly since: number;
-    readonly latencyMs: number | null;
-    readonly detail: string;
-    readonly checkedAt: number;
-}
-
-interface Standing {
-    readonly updatedAt: number | null;
-    readonly components: readonly ComponentNow[];
-}
-
-interface Snapshot extends Standing {
-    readonly history: readonly Sample[];
+    readonly latest: Sample;
+    readonly day: readonly Slice[];
 }
 
 // Past this, a probe that is answered well too late; the box answers in tens of milliseconds when well.
@@ -72,6 +70,7 @@ const SLOW_MS = 4_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // The day's bar, in slices of this many minutes, each drawn as the worst state sampled in it.
 const SLICE_MINUTES = 15;
+const SLICE_MS = SLICE_MINUTES * 60_000;
 // The one Durable Object every sample goes to.
 const LOG_NAME = `intentic`;
 const RANK = { operational: 0, degraded: 1, down: 2 } satisfies Record<State, number>;
@@ -178,84 +177,88 @@ const probeAll = (at: number): Promise<Sample[]> => Promise.all(COMPONENTS.map((
 
 const worst = (states: readonly State[]): State => states.reduce<State>((acc, state) => (RANK[state] > RANK[acc] ? state : acc), `operational`);
 
-// THE LOG: samples and confirmed states, in this Durable Object's own SQLite (no KV on this account's token, and a
-// day of three probes a minute is a few thousand rows).
-export class StatusLog extends DurableObject<Env> {
-    // The day's samples once the page asked for them, kept in step by `record`. Each is a row read, over four thousand
-    // a view, and one page left open refreshes every minute: more in a day than the free tier's five million.
-    private day: readonly Sample[] | undefined;
+// When the day's bar drawn at `now` begins; it ends with the slice `now` falls in.
+const dayStart = (now: number): number => Math.floor(now / SLICE_MS) * SLICE_MS + SLICE_MS - DAY_MS;
 
+// The day with one more sample in it, and what has left the bar dropped.
+const withSample = (day: readonly Slice[], { at, state }: Pick<Sample, "at" | "state">): Slice[] => {
+    const start = Math.floor(at / SLICE_MS) * SLICE_MS;
+    const held = day.find((slice) => slice.start === start) ?? { start, state, count: 0, up: 0 };
+    const added = { start, state: worst([held.state, state]), count: held.count + 1, up: held.up + (state === `operational` ? 1 : 0) };
+    return [...day.filter((slice) => slice.start !== start && slice.start >= dayStart(at)), added];
+};
+
+// THE LOG, in this Durable Object's own SQLite (no KV on this account's token): ONE ROW A COMPONENT, its `Kept` as JSON.
+// The free tier bills every row a query passes over, five million a day, and stops the page until midnight UTC past
+// that. A row a sample was thousands a view, so one reader asking every minute spent it all; this is three. Holding the
+// day in memory instead does not help: an idle object is dropped after ten seconds.
+export class StatusLog extends DurableObject<Env> {
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
-        const { sql } = ctx.storage;
-        sql.exec(`CREATE TABLE IF NOT EXISTS samples (
-            component TEXT NOT NULL, at INTEGER NOT NULL, state TEXT NOT NULL, latency_ms INTEGER, detail TEXT NOT NULL,
-            PRIMARY KEY (component, at))`);
-        // The day's prune and the page's history both filter on `at` alone, which the primary key cannot serve: without
-        // this each read the whole table, every minute and every view, and that ran out the free tier's daily row reads.
-        sql.exec(`CREATE INDEX IF NOT EXISTS samples_at ON samples (at)`);
-        sql.exec(`CREATE TABLE IF NOT EXISTS components (component TEXT PRIMARY KEY, state TEXT NOT NULL, since INTEGER NOT NULL)`);
+        ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS log (component TEXT PRIMARY KEY, kept TEXT NOT NULL) WITHOUT ROWID`);
+        this.adoptSamples();
     }
 
-    // Keep a minute's samples, drop what is older than a day, and say which components changed confirmed state.
-    record(samples: readonly Sample[]): Transition[] {
+    // The tables of a row a sample, as kept until this version, summed into the log once and dropped.
+    private adoptSamples(): void {
         const { sql } = this.ctx.storage;
-        const transitions: Transition[] = [];
-        for (const sample of samples) {
-            const [previous] = sql
-                .exec<{ state: State; at: number }>(`SELECT state, at FROM samples WHERE component = ? AND at < ? ORDER BY at DESC LIMIT 1`, sample.id, sample.at)
-                .toArray();
-            sql.exec(
-                `INSERT OR REPLACE INTO samples (component, at, state, latency_ms, detail) VALUES (?, ?, ?, ?, ?)`,
-                sample.id,
-                sample.at,
-                sample.state,
-                sample.latencyMs,
-                sample.detail,
-            );
-            const [confirmed] = sql.exec<{ state: State; since: number }>(`SELECT state, since FROM components WHERE component = ?`, sample.id).toArray();
-            if (confirmed === undefined) {
-                // The very first sample is the state: there is nothing to have changed from.
-                sql.exec(`INSERT INTO components (component, state, since) VALUES (?, ?, ?)`, sample.id, sample.state, sample.at);
-            } else if (confirmed.state !== sample.state && previous?.state === sample.state) {
-                sql.exec(`UPDATE components SET state = ?, since = ? WHERE component = ?`, sample.state, previous.at, sample.id);
-                transitions.push({ id: sample.id, from: confirmed.state, to: sample.state, since: previous.at, previousSince: confirmed.since, detail: sample.detail });
+        if (sql.exec(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'samples'`).toArray().length === 0) {
+            return;
+        }
+        const samples = sql
+            .exec<{ component: ComponentId; at: number; state: State; latency_ms: number | null; detail: string }>(
+                `SELECT component, at, state, latency_ms, detail FROM samples ORDER BY at`,
+            )
+            .toArray()
+            .map((row): Sample => ({ id: row.component, at: row.at, state: row.state, latencyMs: row.latency_ms, detail: row.detail }));
+        for (const { component, state, since } of sql.exec<{ component: ComponentId; state: State; since: number }>(`SELECT component, state, since FROM components`)) {
+            const own = samples.filter((sample) => sample.id === component);
+            const latest = own.at(-1);
+            if (latest !== undefined) {
+                this.keep({ state, since, latest, day: own.reduce<Slice[]>(withSample, []) });
             }
         }
-        const cutoff = Date.now() - DAY_MS;
-        sql.exec(`DELETE FROM samples WHERE at < ?`, cutoff);
-        // A round repeated at one time replaces its samples, here as in the table.
-        this.day = this.day
-            ?.filter((held) => held.at >= cutoff && !samples.some((sample) => sample.id === held.id && sample.at === held.at))
-            .concat(samples)
-            .sort((left, right) => left.at - right.at);
+        sql.exec(`DROP TABLE samples`);
+        sql.exec(`DROP TABLE components`);
+    }
+
+    private keep(kept: Kept): void {
+        this.ctx.storage.sql.exec(`INSERT OR REPLACE INTO log (component, kept) VALUES (?, ?)`, kept.latest.id, JSON.stringify(kept));
+    }
+
+    // What is kept of every component, in the order they are shown.
+    read(): Kept[] {
+        const kept = this.ctx.storage.sql
+            .exec<{ kept: string }>(`SELECT kept FROM log`)
+            .toArray()
+            // SAFETY: `keep` is the only writer of this column, and it writes a Kept.
+            .map((row) => JSON.parse(row.kept) as Kept);
+        return COMPONENTS.flatMap(({ id }) => kept.filter(({ latest }) => latest.id === id));
+    }
+
+    // Keep a minute's samples, and say which components changed confirmed state.
+    record(samples: readonly Sample[]): Transition[] {
+        const transitions: Transition[] = [];
+        const log = new Map(this.read().map((kept) => [kept.latest.id, kept]));
+        for (const sample of samples) {
+            const held = log.get(sample.id);
+            if (held === undefined) {
+                // The very first sample is the state: there is nothing to have changed from.
+                this.keep({ state: sample.state, since: sample.at, latest: sample, day: withSample([], sample) });
+                continue;
+            }
+            // A round delivered twice counts once.
+            if (sample.at <= held.latest.at) {
+                continue;
+            }
+            const changed = held.state !== sample.state && held.latest.state === sample.state;
+            const since = changed ? held.latest.at : held.since;
+            this.keep({ state: changed ? sample.state : held.state, since, latest: sample, day: withSample(held.day, sample) });
+            if (changed) {
+                transitions.push({ id: sample.id, from: held.state, to: sample.state, since, previousSince: held.since, detail: sample.detail });
+            }
+        }
         return transitions;
-    }
-
-    // Each component's confirmed state with its latest sample.
-    standing(): Standing {
-        const components = this.ctx.storage.sql
-            .exec<{ component: ComponentId; state: State; since: number; latency_ms: number | null; detail: string; at: number }>(
-                `SELECT c.component, c.state, c.since, s.latency_ms, s.detail, s.at FROM components c
-                 JOIN samples s ON s.component = c.component AND s.at = (SELECT MAX(at) FROM samples WHERE component = c.component)`,
-            )
-            .toArray()
-            .map((row) => ({ id: row.component, state: row.state, since: row.since, latencyMs: row.latency_ms, detail: row.detail, checkedAt: row.at }));
-        const updatedAt = components.length === 0 ? null : Math.max(...components.map((component) => component.checkedAt));
-        return { updatedAt, components };
-    }
-
-    // The standing, and the day's samples oldest first.
-    snapshot(): Snapshot {
-        const cutoff = Date.now() - DAY_MS;
-        this.day ??= this.ctx.storage.sql
-            .exec<{ component: ComponentId; at: number; state: State; latency_ms: number | null; detail: string }>(
-                `SELECT component, at, state, latency_ms, detail FROM samples WHERE at >= ? ORDER BY at`,
-                cutoff,
-            )
-            .toArray()
-            .map((row) => ({ id: row.component, at: row.at, state: row.state, latencyMs: row.latency_ms, detail: row.detail }));
-        return { ...this.standing(), history: this.day.filter((sample) => sample.at >= cutoff) };
     }
 }
 
@@ -300,31 +303,30 @@ const check = async (env: Env, at: number): Promise<void> => {
     await alert(env, transitions);
 };
 
-// What `read` takes from the log, probing live first when there is nothing recorded yet (a fresh deploy before its
-// first cron).
-const current = async <T extends Standing>(env: Env, read: (log: StatusLog) => T | Promise<T>): Promise<T> => {
+// The log, probing live first when there is nothing recorded yet (a fresh deploy before its first cron).
+const current = async (env: Env): Promise<Kept[]> => {
     const log = logOf(env);
-    const found = await read(log);
-    if (found.components.length > 0) {
+    const found = await log.read();
+    if (found.length > 0) {
         return found;
     }
     await log.record(await probeAll(Date.now()));
-    return read(log);
+    return log.read();
 };
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
-const statusJson = (standing: Standing) => ({
-    updatedAt: standing.updatedAt === null ? null : iso(standing.updatedAt),
-    overall: worst(standing.components.map((component) => component.state)),
-    components: standing.components.map((component) => ({
-        id: component.id,
-        name: COMPONENT_BY_ID.get(component.id)?.name ?? component.id,
-        state: component.state,
-        latencyMs: component.latencyMs,
-        since: iso(component.since),
-        detail: component.detail === `` ? null : component.detail,
-        checkedAt: iso(component.checkedAt),
+const statusJson = (log: readonly Kept[]) => ({
+    updatedAt: log.length === 0 ? null : iso(Math.max(...log.map(({ latest }) => latest.at))),
+    overall: worst(log.map((kept) => kept.state)),
+    components: log.map(({ state, since, latest }) => ({
+        id: latest.id,
+        name: COMPONENT_BY_ID.get(latest.id)?.name ?? latest.id,
+        state,
+        latencyMs: latest.latencyMs,
+        since: iso(since),
+        detail: latest.detail === `` ? null : latest.detail,
+        checkedAt: iso(latest.at),
     })),
 });
 
@@ -336,70 +338,49 @@ const escapeHtml = (text: string): string =>
 const HEADLINE = { operational: `All systems operational`, degraded: `Partly degraded`, down: `Outage` } satisfies Record<State, string>;
 const LABEL = { operational: `Operational`, degraded: `Degraded`, down: `Down` } satisfies Record<State, string>;
 
-// One slice of the day's bar: the worst state sampled in it (undefined with no samples), from when, of how many.
-interface Slice {
-    state: State | undefined;
-    readonly start: number;
-    count: number;
-}
-
-// The day as SLICE_MINUTES slices, oldest first.
-const slicesOf = (samples: readonly Sample[], now: number): Slice[] => {
-    const sliceMs = SLICE_MINUTES * 60_000;
-    const count = DAY_MS / sliceMs;
-    const end = Math.ceil(now / sliceMs) * sliceMs;
-    const slices = Array.from({ length: count }, (_, index): Slice => ({ state: undefined, start: end - (count - index) * sliceMs, count: 0 }));
-    for (const sample of samples) {
-        const slice = slices[Math.floor((sample.at - (end - DAY_MS)) / sliceMs)];
-        if (slice !== undefined) {
-            slice.state = slice.state === undefined ? sample.state : worst([slice.state, sample.state]);
-            slice.count += 1;
-        }
-    }
-    return slices;
-};
+// The day as SLICE_MINUTES slices, oldest first, undefined where nothing was sampled.
+const slicesOf = (day: readonly Slice[], now: number): { readonly start: number; readonly slice: Slice | undefined }[] =>
+    Array.from({ length: DAY_MS / SLICE_MS }, (_, index) => {
+        const start = dayStart(now) + index * SLICE_MS;
+        return { start, slice: day.find((held) => held.start === start) };
+    });
 
 // The share of the day's samples that were operational, as "99.9%".
-const uptimeOf = (samples: readonly Sample[]): string => {
-    if (samples.length === 0) {
+const uptimeOf = (day: readonly Slice[]): string => {
+    const count = day.reduce((sum, slice) => sum + slice.count, 0);
+    if (count === 0) {
         return `–`;
     }
-    const share = samples.filter((sample) => sample.state === `operational`).length / samples.length;
+    const share = day.reduce((sum, slice) => sum + slice.up, 0) / count;
     return `${(Math.floor(share * 1000) / 10).toFixed(1)}%`;
 };
 
 const timeTag = (ms: number): string => `<time datetime="${iso(ms)}">${iso(ms).slice(11, 16)} UTC</time>`;
 
-const componentHtml = (component: ComponentNow, samples: readonly Sample[], now: number): string => {
-    const meta = COMPONENT_BY_ID.get(component.id);
-    const bars = slicesOf(samples, now)
-        .map((slice) => {
-            const title = `${iso(slice.start).slice(11, 16)} UTC: ${slice.state === undefined ? `no data` : `${LABEL[slice.state]} (${slice.count} checks)`}`;
-            return `<i class="${slice.state ?? `none`}" title="${title}"></i>`;
+const componentHtml = ({ state, since, latest, day }: Kept, now: number): string => {
+    const meta = COMPONENT_BY_ID.get(latest.id);
+    const bars = slicesOf(day, now)
+        .map(({ start, slice }) => {
+            const title = `${iso(start).slice(11, 16)} UTC: ${slice === undefined ? `no data` : `${LABEL[slice.state]} (${slice.count} checks)`}`;
+            return `<i class="${slice?.state ?? `none`}" title="${title}"></i>`;
         })
         .join(``);
-    const latency = component.latencyMs === null ? `no answer` : `${component.latencyMs} ms`;
+    const latency = latest.latencyMs === null ? `no answer` : `${latest.latencyMs} ms`;
     return `<section class="component">
   <header>
-    <div><h2>${escapeHtml(meta?.name ?? component.id)}</h2><p>${escapeHtml(meta?.about ?? ``)}</p></div>
-    <span class="pill ${component.state}">${LABEL[component.state]}</span>
+    <div><h2>${escapeHtml(meta?.name ?? latest.id)}</h2><p>${escapeHtml(meta?.about ?? ``)}</p></div>
+    <span class="pill ${state}">${LABEL[state]}</span>
   </header>
-  <p class="facts">${latency} · since ${timeTag(component.since)}${component.detail === `` ? `` : ` · ${escapeHtml(component.detail)}`}</p>
-  <div class="bar" role="img" aria-label="The last 24 hours of ${escapeHtml(meta?.name ?? component.id)}">${bars}</div>
-  <p class="scale"><span>24 h ago</span><span>${uptimeOf(samples)} operational</span><span>now</span></p>
+  <p class="facts">${latency} · since ${timeTag(since)}${latest.detail === `` ? `` : ` · ${escapeHtml(latest.detail)}`}</p>
+  <div class="bar" role="img" aria-label="The last 24 hours of ${escapeHtml(meta?.name ?? latest.id)}">${bars}</div>
+  <p class="scale"><span>24 h ago</span><span>${uptimeOf(day)} operational</span><span>now</span></p>
 </section>`;
 };
 
-const pageHtml = (snapshot: Snapshot, now: number): string => {
-    const overall = worst(snapshot.components.map((component) => component.state));
-    const sections = snapshot.components.map((component) =>
-        componentHtml(
-            component,
-            snapshot.history.filter((sample) => sample.id === component.id),
-            now,
-        ),
-    );
-    const checked = snapshot.updatedAt === null ? `not yet` : timeTag(snapshot.updatedAt);
+const pageHtml = (log: readonly Kept[], now: number): string => {
+    const overall = worst(log.map((kept) => kept.state));
+    const sections = log.map((kept) => componentHtml(kept, now));
+    const checked = log.length === 0 ? `not yet` : timeTag(Math.max(...log.map(({ latest }) => latest.at)));
     return `<!doctype html>
 <html lang="en">
 <head>
@@ -467,10 +448,10 @@ export default {
             return new Response(`Method not allowed\n`, { status: 405, headers: { allow: `GET, HEAD, OPTIONS` } });
         }
         if (pathname === `/api/status`) {
-            return Response.json(statusJson(await current(env, (log) => log.standing())), { headers: API_HEADERS });
+            return Response.json(statusJson(await current(env)), { headers: API_HEADERS });
         }
         if (pathname === `/`) {
-            const html = pageHtml(await current(env, (log) => log.snapshot()), Date.now());
+            const html = pageHtml(await current(env), Date.now());
             return new Response(html, {
                 headers: {
                     "content-type": `text/html; charset=utf-8`,
