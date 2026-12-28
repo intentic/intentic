@@ -1,0 +1,49 @@
+A picture that the screen did not take is drawn again, not left until something moves. wlroots-busy.patch has why a screen refuses one.
+
+--- a/include/sway/output.h
++++ b/include/sway/output.h
+@@ -69,6 +69,7 @@ struct sway_output {
+ 	uint32_t refresh_nsec;
+ 	int max_render_time; // In milliseconds
+ 	struct wl_event_source *repaint_timer;
++	int refused; // INTENTIC OS: how many pictures in a row the screen did not take (output.c)
+ 
+ 	// INTENTIC OS: `max_render_time auto` (output.c). While it is on, max_render_time is what holds right now.
+ 	struct {
+--- a/sway/desktop/output.c
++++ b/sway/desktop/output.c
+@@ -362,9 +362,24 @@ static void pace_arrived(struct sway_output *output, const struct wlr_output_eve
+ 	output->pace.late = output->pace.waited && behind > output->refresh_nsec / 2;
+ }
+ 
++// INTENTIC OS: A PICTURE THE SCREEN DID NOT TAKE IS DRAWN AGAIN. Sway let it go and drew the next one when something moved, so
++// that what had just stopped moving stayed on the screen half done. It is tried after 1 ms, 2, 4 and so on up to this many
++// times, a quarter of a second in all: what does not go by then is not a screen that was busy.
++static const int REFUSED_MANY = 8;
++
++static void draw_again(struct sway_output *output) {
++	if (output->refused < REFUSED_MANY) {
++		output->wlr_output->frame_pending = true;
++		wl_event_source_timer_update(output->repaint_timer, 1 << output->refused++);
++	}
++}
++
+ static int output_repaint_timer_handler(void *data) {
+ 	struct sway_output *output = data;
+ 
++	if (output->refused > 0) {
++		wl_event_source_timer_update(output->repaint_timer, 0); // this is that time, whoever asked for it
++	}
+ 	output->wlr_output->frame_pending = false;
+ 	if (!output->wlr_output->enabled) {
+ 		return 0;
+@@ -401,7 +416,9 @@ static int output_repaint_timer_handler(void *data) {
+ 
+ 	if (!wlr_output_commit_state(output->wlr_output, &pending)) {
+ 		sway_log(SWAY_ERROR, "Page-flip failed on output %s", output->wlr_output->name);
++		draw_again(output);
+ 	} else {
++		output->refused = 0;
+ 		output->pace.drawn = opts.timer != NULL;
+ 	}
+ 	wlr_output_state_finish(&pending);

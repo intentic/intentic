@@ -1,0 +1,115 @@
+A game stood still for good while every core was busy: the kernel refused its pictures, and it never got them back to draw in.
+atomic.c keeps from what they were refused for, and output.c gives back one that is refused all the same.
+
+--- a/backend/drm/atomic.c
++++ b/backend/drm/atomic.c
+@@ -560,7 +560,11 @@ static void atomic_connector_add(struct atomic *atom,
+ 					atomic_add(atom, crtc->cursor->id,
+ 						crtc->cursor->props.hotspot_y, conn->cursor_hotspot_y);
+ 				}
+-			} else {
++			} else if (modeset || !crtc->cursor->off) {
++				// INTENTIC OS: ONCE, NOT WITH EVERY PICTURE. The kernel calls a plane that was off already busy
++				// until a worker of its own has run, which is after it says that the picture is on the screen
++				// (crtc_or_fake_commit() in drm_atomic_helper.c). On a busy computer the next picture was there
++				// first, and the kernel refused it with EBUSY.
+ 				plane_disable(atom, crtc->cursor);
+ 			}
+ 		}
+--- a/backend/drm/drm.c
++++ b/backend/drm/drm.c
+@@ -581,6 +581,7 @@ static void drm_connector_apply_commit(const struct wlr_drm_connector_state *sta
+ 	crtc->primary->viewport = state->primary_viewport;
+ 	if (crtc->cursor != NULL) {
+ 		drm_fb_copy(&crtc->cursor->queued_fb, state->cursor_fb);
++		crtc->cursor->off = state->active && !drm_connector_is_cursor_visible(conn);
+ 	}
+ 	drm_fb_clear(&conn->cursor_pending_fb);
+ 
+--- a/include/backend/drm/drm.h
++++ b/include/backend/drm/drm.h
+@@ -37,6 +37,8 @@ struct wlr_drm_plane {
+ 	uint64_t current_release_point;
+ 	/* Viewport belonging to the last committed fb */
+ 	struct wlr_drm_viewport viewport;
++	/* INTENTIC OS: the kernel has this plane off already (atomic.c), known for the cursor's */
++	bool off;
+ 
+ 	struct wlr_drm_format_set formats;
+ 
+--- a/types/output/output.c
++++ b/types/output/output.c
+@@ -4,6 +4,7 @@
+ #include <wlr/backend.h>
+ #include <wlr/interfaces/wlr_output.h>
+ #include <wlr/render/allocator.h>
++#include <wlr/render/drm_syncobj.h>
+ #include <wlr/render/swapchain.h>
+ #include <wlr/types/wlr_compositor.h>
+ #include <wlr/types/wlr_output_layer.h>
+@@ -790,7 +791,15 @@ void output_send_commit_event(struct wlr_output *output, const struct wlr_output
+ 	wl_signal_emit_mutable(&output->events.commit, &event);
+ }
+ 
+-bool wlr_output_commit_state(struct wlr_output *output,
++// INTENTIC OS: THE SCREEN DID NOT TAKE THIS PICTURE, SO IT NEVER LEAVES THE SCREEN EITHER. Whoever drew it waits to hear that it
++// did, before drawing in the same memory again. A game that lost all its three or four pictures like that stood still for good.
++static void output_let_go(const struct wlr_output_state *state) {
++	if (state->committed & WLR_OUTPUT_STATE_SIGNAL_TIMELINE) {
++		wlr_drm_syncobj_timeline_signal(state->signal_timeline, state->signal_point);
++	}
++}
++
++static bool output_commit_state(struct wlr_output *output,
+ 		const struct wlr_output_state *state) {
+ 	uint32_t unchanged = output_compare_state(output, state);
+ 
+@@ -830,6 +839,15 @@ bool wlr_output_commit_state(struct wlr_output *output,
+ 	return true;
+ }
+ 
++bool wlr_output_commit_state(struct wlr_output *output,
++		const struct wlr_output_state *state) {
++	bool ok = output_commit_state(output, state);
++	if (!ok) {
++		output_let_go(state);
++	}
++	return ok;
++}
++
+ void wlr_output_send_frame(struct wlr_output *output) {
+ 	output->frame_pending = false;
+ 	if (output->enabled) {
+--- a/types/scene/wlr_scene.c
++++ b/types/scene/wlr_scene.c
+@@ -2157,9 +2157,17 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
+ 		wlr_output_state_set_wait_timeline(&pending, buffer->wait_timeline, buffer->wait_point);
+ 	}
+ 
++	// INTENTIC OS: a timeline for this picture alone, as it is let go of before the one on the screen when the screen does not
++	// take it (output_let_go()), and a point of a timeline stands for all the points before it.
+ 	if (scene_output->out_timeline) {
+-		scene_output->out_point++;
+-		wlr_output_state_set_signal_timeline(&pending, scene_output->out_timeline, scene_output->out_point);
++		struct wlr_drm_syncobj_timeline *shown =
++			wlr_drm_syncobj_timeline_create(scene_output->out_timeline->drm_fd);
++		if (shown == NULL) {
++			wlr_output_state_finish(&pending);
++			return SCANOUT_CANDIDATE;
++		}
++		wlr_output_state_set_signal_timeline(&pending, shown, 1);
++		wlr_drm_syncobj_timeline_unref(shown);
+ 	}
+ 
+ 	if (!wlr_output_test_state(scene_output->output, &pending)) {
+@@ -2176,8 +2184,8 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
+ 	struct wlr_scene_output_sample_event sample_event = {
+ 		.output = scene_output,
+ 		.direct_scanout = true,
+-		.release_timeline = data->output->out_timeline,
+-		.release_point = data->output->out_point,
++		.release_timeline = state->signal_timeline,
++		.release_point = state->signal_point,
+ 	};
+ 	wl_signal_emit_mutable(&buffer->events.output_sample, &sample_event);
+ 	return SCANOUT_SUCCESS;

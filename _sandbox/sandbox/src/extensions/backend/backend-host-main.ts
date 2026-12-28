@@ -10,6 +10,9 @@ if (raw === undefined || raw === "") {
     console.error(`missing ${BACKEND_CONFIG_ENV}: this process is only ever started by the sandbox daemon`);
     process.exit(1);
 }
+// Read, so out of the environment before an extension loads: it holds every extension's token, and what an extension starts
+// (a game, a player) inherits this process's environment (seams/sealed-env.ts does the same for the daemon).
+delete process.env[BACKEND_CONFIG_ENV];
 const config = JSON.parse(raw) as BackendDeviceConfig;
 // The supervisor injects the version it compiled against rather than trusting the config to stay honest, but
 // a mismatch here would mean two builds in one dist, so it is asserted, not handled.

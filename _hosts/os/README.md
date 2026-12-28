@@ -139,6 +139,8 @@ Each command changes only the named settings. Use a connector from `status`. Eac
 
 The owner can grant a sandbox access to gamepads and joysticks with `ic os devices allow box --controllers`. Replace `box` with the sandbox name and recreate the sandbox once. [The controller service](../ic/src/os/devices/mirror.blood) tracks hotplug and removes the nodes on `ic os devices deny box --controllers`. A filter on the parent cgroup restricts input devices to the granted controllers. Privileged containers can access those controllers while a grant is active. MicroVMs cannot. The grant does not include `/dev/uinput` for virtual controllers. Sandboxes with screen access already get `/dev/ntsync` for Wine.
 
+Until 2026-12-28 a full-screen game could freeze for good while every core was busy, then draw a picture every 5 seconds. The kernel had refused its last few pictures (`Atomic commit failed: Device or resource busy` in `/var/log/os/session.log`), and sway neither gave them back to the game nor drew again. [nix/wlroots-busy.patch](nix/wlroots-busy.patch) takes away why it refused them and gives back one refused all the same. [nix/sway-again.patch](nix/sway-again.patch) draws again. When sway or wlroots is updated, play a game beside twelve busy processes and look for that line: there should be none.
+
 The `controllers` VM test uses a virtual gamepad. Verify physical controllers, VRR, Dynamic Boost and frame times on the target machine before drawing performance conclusions.
 
 ## Key files

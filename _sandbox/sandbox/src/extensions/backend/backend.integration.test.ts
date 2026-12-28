@@ -14,6 +14,7 @@ import { testConfig } from "../../env.config.testing.js";
 import { workspaceExtensionsRoot } from "../../capabilities/extension-dirs.js";
 import { workspacePaths } from "../../workspace/workspace.js";
 import { approveExtension } from "../../capabilities/extension-inventory/extension-approvals.js";
+import { BACKEND_CONFIG_ENV } from "./backend-host-config.js";
 import { createExtensionBackend, type ExtensionBackend } from "./backend-supervisor.js";
 import { extensionMcpToolsOf } from "./extension-mcp.js";
 import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
@@ -46,6 +47,9 @@ const echoServer = `export const activateServer = (api, context) => {
                     },
                 },
             );
+        }
+        if (request.method === "GET" && url.pathname === "/inherited") {
+            return Response.json(Object.keys(process.env));
         }
         if (request.method === "POST" && url.pathname === "/echo") {
             return Response.json({ echoed: await request.text() });
@@ -127,6 +131,10 @@ test("one host serves every approved backend under /x, each its own row: one nob
     // x-backend-hop is named in Connection (hop-by-hop); x-backend-answer is ordinary and must survive the same filter.
     expect(["connection", "keep-alive", "x-backend-hop", "x-backend-answer"].map((name) => ping.headers.get(name))).toEqual([null, null, null, "preserved"]);
     expect(await (await at("acme.echo/echo", "round trip")).json()).toEqual({ echoed: "round trip" });
+    // What an extension starts inherits this, a game somebody downloaded included: every extension's token was in it.
+    const inherited = await (await at("acme.echo/inherited")).json();
+    expect(inherited).toContain("PATH");
+    expect(inherited).not.toContain(BACKEND_CONFIG_ENV);
     for (const path of ["acme.echo/nowhere", "acme.nobody/ping", "acme.stranger/ping"]) {
         expect({ path, status: (await at(path)).status }).toEqual({ path, status: 404 });
     }
