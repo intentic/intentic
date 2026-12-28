@@ -47,3 +47,13 @@ export const WORD = {
 // it that says which folder it is.
 const HOME = /^(?:\/home\/[^/]+|\/Users\/[^/]+|\/root|[A-Za-z]:\\Users\\[^\\]+)(?=[\\/]|$)/;
 export const homeShort = (path: string): string => path.replace(HOME, `~`);
+
+// THE PICTURE'S ONE LINE, shared by its systems, its sandboxes, its runners and its room, so every name, every bar and every
+// figure on it stands in one column whichever box it is in. The room's lines are outside the boxes, and stand in from the
+// card's edge by what a box takes (MachineMap.vue).
+export const MAP_BOX = `flex min-w-0 flex-col rounded-xl bg-content/[0.04] p-1.5`;
+/** What heads a box or a group in it: the Windows side, "Sandboxes", "Runners". A step over the lines under it. */
+export const MAP_HEADING = `text-sm font-medium`;
+export const MAP_ROW = `ui-row-select flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left`;
+export const MAP_BAR = `block w-1/4 shrink-0 @lg:w-1/3`;
+export const MAP_FIGURE = `w-28 shrink-0 whitespace-nowrap text-right text-2xs tabular-nums text-subtle`;

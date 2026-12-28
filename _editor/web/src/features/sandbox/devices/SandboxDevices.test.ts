@@ -249,13 +249,11 @@ const mount = (rows: Device[], at: Record<string, string> = {}): HTMLElement => 
 };
 
 // The page draws the computer once and opens one part of it at a time beside the picture: a sandbox by pressing its
-// plate (or its chip, for one whose files are only kept here), any other part by the address the picture writes.
+// line, whether it runs here or only its files are kept here, any other part by the address the picture writes.
 const openTile = async (el: HTMLElement, name: string): Promise<void> => {
-    const plate =
-        el.querySelector<HTMLButtonElement>(`[data-map-tile][aria-label="${name}"]`) ??
-        [...el.querySelectorAll<HTMLButtonElement>(`[data-map-kept]`)].find((chip) => (chip.textContent ?? ``).trim() === name);
-    expect(plate).toBeInstanceOf(HTMLElement);
-    plate?.click();
+    const line = el.querySelector<HTMLButtonElement>(`:is([data-map-tile], [data-map-kept])[aria-label="${name}"]`);
+    expect(line).toBeInstanceOf(HTMLElement);
+    line?.click();
     await nextTick();
 };
 const openPart = async (part: string): Promise<void> => {
@@ -805,6 +803,28 @@ describe(`a batch over the ticked rows`, () => {
 
 // Windows and the WSL distro on it answer as two devices, each its own agent and socket, and are one computer: one engine,
 // one card, one set of disks.
+describe(`the picture of a computer`, () => {
+    // One group of the box, from its heading to the next: what it says of itself, and the names under it.
+    const group = (el: HTMLElement, heading: string): string => {
+        const [, rest = ``] = words(el).split(heading);
+        return rest;
+    };
+
+    it(`keeps the runners out of the sandboxes, and says whose each one is`, async () => {
+        const runner = { ...container(`runner-omen`), name: `omen`, runnerOf: { url: `https://sandbox-other.example`, name: `studio` } };
+        const el = mount([managed({ sandboxes: [runner] })]);
+        await nextTick();
+        expect(group(el, `Sandboxes`)).toMatch(/^\s*none/u);
+        expect(group(el, `Runners`)).toMatch(/^\s*1.*omen.*for studio/su);
+    });
+
+    it(`does not say a computer runs none when it never listed what it runs`, async () => {
+        const el = mount([managed({ sandboxes: undefined })]);
+        await nextTick();
+        expect(group(el, `Sandboxes`)).toMatch(/^\s*not reported/u);
+    });
+});
+
 describe(`a PC and the distro on it`, () => {
     const windowsSide = (): Device =>
         managed({

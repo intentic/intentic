@@ -38,6 +38,7 @@ import SandboxInspector from "./map/SandboxInspector.vue";
 import AboutComputer from "./mobile/AboutComputer.vue";
 import MobileComputer from "./mobile/MobileComputer.vue";
 import { defaultPart, errandShown, errandsOf, MAP_JUMP, mapLayout, type MapPart, partExists, partOf, partValue } from "./map/machineMap";
+import { mapDoors } from "./map/mapDoors";
 import { useMachinePorts } from "./map/useMachinePorts";
 import { BACKUPS_ANCHOR, boardRoute, cardRoute, PART_QUERY } from "../../../models/sandbox/devices/deviceLinks";
 import { canSetShape } from "../../../models/sandbox/devices/shapeFlow";
@@ -77,8 +78,8 @@ import { useMoveTo } from "../placement/useMoveTo";
 // ONE COMPUTER, AS A PICTURE AND AN INSPECTOR (2026-12-15). Until today this page stacked nine sections down three and a
 // half screens (its sides, remote access, its readiness, sound, cameras, sandboxes, backups, runners, the danger zone),
 // so the sandboxes were on the third screen and the same fact was told three times. Now: one line for the computer, one
-// strip for what wants a hand, the computer drawn once (map/MachineMap.vue: its sides, its engine and the sandboxes in it
-// sized by what they take, its ports, its room), and beside it the inspector on whichever part is pressed, which holds
+// strip for what wants a hand, the computer drawn once (map/MachineMap.vue: its systems, what else it has, what it runs and
+// the memory each takes, its room), and beside it the inspector on whichever part is pressed, which holds
 // the same sections as before, one at a time. The part is in the URL (map/machineMap.ts). Every button acts on this one
 // machine, so one op at a time is still the whole page's rule (runners/deviceOps.ts); the dialogs those ops open are
 // mounted here, once, whichever part is open.
@@ -222,7 +223,7 @@ const pick = (group: DeviceSandboxGroup): void => {
     selection.pick(group, !selection.picked.value.has(group.sandboxId));
 };
 
-// Each plate's picture: the logo this account gave the sandbox, matched by slug as its name is (withSandboxNames).
+// Each sandbox's picture: the logo this account gave the sandbox, matched by slug as its name is (withSandboxNames).
 const { sandboxes: account } = useSandbox();
 const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
     group.sandbox === undefined ? undefined : account.value.find((sandbox) => slugOfDaemonUrl(sandbox.daemonUrl) === group.sandbox?.slug)?.image;
@@ -230,7 +231,9 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
 // THE PICTURE'S PARTS, and the one open.
 const layout = computed(() => mapLayout(machine.groups, lists.value.sandboxes, leadingIds.value));
 const ports = useMachinePorts(() => machine);
-const backups = computed(() => backupDoorOf(machine) !== undefined);
+const backupDoor = computed(() => backupDoorOf(machine));
+const backups = computed(() => backupDoor.value !== undefined);
+const doors = computed(() => mapDoors(ports.value, backupDoor.value));
 const wholes = computed(
     () =>
         new Set<MapPart[`kind`]>([
@@ -505,17 +508,17 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
                 :layout="layout"
                 :room="room"
                 :part="selecting ? undefined : part"
-                :ports="ports"
+                :doors="doors"
                 :errands="errands"
                 :version-of="versionOf"
                 :side-working="(side) => ops.agentOp(side) !== undefined"
                 :distros="distros"
                 :logo-of="logoOf"
+                :own-slug="ownSlug"
                 :busy="ops.workingIds.value"
                 :picking="selecting"
                 :picked="selection.picked.value"
                 :unpickable="selection.unpickable"
-                :backups="backups"
                 @open="open"
                 @pick="pick"
             >

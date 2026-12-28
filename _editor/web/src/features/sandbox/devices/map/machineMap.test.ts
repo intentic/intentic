@@ -2,7 +2,9 @@ import type { Device, DeviceSandbox } from "@intentic/sandbox-contract/schemas/d
 import type { DeviceConcern } from "../../../../models/sandbox/devices/deviceAttention";
 import { machineRows } from "../../../../models/sandbox/devices/deviceRows";
 import { listedDevice } from "../../../../testing/listedDevice";
-import { defaultPart, errandsOf, mapLayout, partExists, partOf, partValue } from "./machineMap";
+import { mapDoors } from "./mapDoors";
+import { defaultPart, errandsOf, mapLayout, memoryBar, memorySlices, partExists, partOf, partValue, usedBeside } from "./machineMap";
+import type { MapPort } from "./useMachinePorts";
 
 // One computer holding containers and the folder of a sandbox that runs somewhere else.
 const container = (slug: string): DeviceSandbox => ({ slug, container: `intentic-sandbox-${slug}`, running: true, image: `img:${slug}` });
@@ -66,6 +68,80 @@ describe(`what wants a hand`, () => {
         ]);
         expect(errands[0]?.part).toEqual({ kind: `side`, key: `rog` });
         expect(errands[2]?.part).toEqual({ kind: `sandbox`, id: `work` });
+    });
+});
+
+describe(`a distro asleep beside a Windows that answers`, () => {
+    it(`is no errand, and is one again once nothing on the computer answers`, () => {
+        const [side] = machineOf([]).environments;
+        const asleep = { side: { ...side!, device: { ...side!.device, key: `rog::wsl:Arch`, online: false } }, title: `Arch`, concerns: [concern(`gap`, `info`)] };
+        expect(errandsOf([{ side: side!, title: `Windows`, concerns: [] }, asleep], [], () => undefined)).toEqual([]);
+        expect(errandsOf([asleep], [], () => undefined).map((errand) => errand.key)).toEqual([`rog::wsl:Arch:gap`]);
+    });
+});
+
+describe(`the bars, all on the computer's own scale`, () => {
+    const GIB = 1024 ** 3;
+    const sized = (slug: string, used: number | undefined, cap?: number): DeviceSandbox => ({
+        ...container(slug),
+        ...(used === undefined ? {} : { usage: { memoryBytes: used * GIB } }),
+        ...(cap === undefined ? {} : { resources: { memoryBytes: cap * GIB, cpus: 4, privileged: false, gpu: false, hostRuntime: [], overlayRuntime: [] } }),
+    });
+    const layoutOf = (sandboxes: DeviceSandbox[]) => mapLayout(machineOf(sandboxes).groups, sandboxes, []);
+    const barOf = (sandbox: DeviceSandbox, total: number | undefined) => memoryBar(layoutOf([sandbox]).here[0]!, total);
+
+    it(`draws what a sandbox takes over what it may take, as shares of the computer`, () => {
+        expect(barOf(sized(`work`, 4, 16), 32 * GIB)).toEqual({ parts: [{ id: `work`, share: 0.125 }], ceiling: 0.5, full: false });
+        expect(barOf(sized(`work`, 4), 32 * GIB)).toEqual({ parts: [{ id: `work`, share: 0.125 }], ceiling: undefined, full: false });
+    });
+
+    it(`is full against its own ceiling, and no longer than the computer`, () => {
+        expect(barOf(sized(`work`, 3.8, 4), 32 * GIB)?.full).toBe(true);
+        expect(barOf(sized(`work`, 40, 64), 32 * GIB)).toEqual({ parts: [{ id: `work`, share: 1 }], ceiling: 1, full: false });
+    });
+
+    it(`draws none where the computer or the sandbox did not say`, () => {
+        expect(barOf(sized(`work`, 4), undefined)).toBeUndefined();
+        expect(barOf(sized(`work`, undefined, 16), 32 * GIB)).toBeUndefined();
+    });
+
+    it(`adds up to the total under them`, () => {
+        expect(memorySlices(layoutOf([sized(`work`, 4), sized(`docs`, 8), sized(`idle`, undefined)]), 32 * GIB)).toEqual([
+            { id: `docs`, share: 0.25 },
+            { id: `work`, share: 0.125 },
+        ]);
+    });
+
+    it(`says a unit once where both figures share it`, () => {
+        expect(usedBeside(6.2 * GIB, 16 * GIB)).toBe(`6.2`);
+        expect(usedBeside(614 * GIB, 2048 * GIB)).toBe(`614 GiB`);
+        expect(usedBeside(3.8 * GIB, undefined)).toBe(`3.8 GiB`);
+    });
+});
+
+describe(`what else the computer has`, () => {
+    const port = (kind: MapPort[`kind`], over: Partial<MapPort> = {}): MapPort => ({ kind, icon: `screen`, label: kind, lit: true, ...over });
+    const said = (ports: MapPort[], daily?: boolean) =>
+        mapDoors(ports, { hostId: `rog`, online: true, restore: false, deletes: false, device: { ...computer([]), facts: { os: `Arch Linux`, arch: `x64`, shell: `zsh`, home: `/home/ada`, roots: [], ...(daily === undefined ? {} : { sandboxBackups: daily }) } } }).map(
+            (door) => [door.kind, door.lit, door.state?.text],
+        );
+
+    it(`says where each stands`, () => {
+        expect(said([port(`remote`), port(`sound`, { lit: false }), port(`camera`, { lit: false, count: { value: 1, tone: `danger`, label: `1 watching now` } })], true)).toEqual([
+            [`remote`, true, `on`],
+            [`sound`, false, `off`],
+            [`camera`, true, `1 watching now`],
+            [`backups`, true, `every day`],
+        ]);
+        expect(said([port(`remote`, { count: { value: 4, tone: `warning`, label: `4 settings would stop remote access` } })], false)).toEqual([
+            [`remote`, true, `4 to fix`],
+            [`backups`, false, `off`],
+        ]);
+    });
+
+    it(`says nothing of backups the computer did not report, and offers none it cannot make`, () => {
+        expect(said([])).toEqual([[`backups`, true, undefined]]);
+        expect(mapDoors([], undefined)).toEqual([]);
     });
 });
 

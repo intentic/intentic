@@ -13,11 +13,11 @@ import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
 import { machineNames } from "../machineEnvironments";
 import { reachAttentionRows, reachSide } from "../../../../models/sandbox/devices/hostReach";
 
-// WHAT A COMPUTER LENDS THIS SANDBOX, AS THE PORTS ON ITS EDGE: its screen and terminals, its sound, its cameras. Each is
-// drawn only where the sandbox serves it (the same tests its section makes), lit where the computer's card lets the
-// sandbox use it and dim where every switch for it is off, with a count where something is true now: settings that
-// would stop the screen being reached, or someone hearing or seeing through it this minute. The glyphs are the
-// computer's switches' own (deviceSwitches.ts), so a port reads as the grant it is.
+// WHAT A COMPUTER LENDS THIS SANDBOX: its screen and terminals, its sound, its cameras. Each is there only where the sandbox
+// serves it (the same tests its section makes), lit where the computer's card lets the sandbox use it and dim where every
+// switch for it is off, with a count where something is true now: settings that would stop the screen being reached, or
+// someone hearing or seeing through it this minute. The glyphs are the computer's switches' own (deviceSwitches.ts), so a
+// port reads as the grant it is. The desktop's picture names each beside the computer's backups (mapDoors.ts).
 
 export interface MapPort {
     readonly kind: `remote` | `sound` | `camera`;

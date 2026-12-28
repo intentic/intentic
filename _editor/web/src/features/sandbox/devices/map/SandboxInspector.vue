@@ -29,7 +29,7 @@ const { machine, groups, manager, ops, selection, picking, readAt, canShip, move
     readAt: number;
     canShip: boolean;
     moveTo: ReturnType<typeof useMoveTo>;
-    /** Each sandbox's picture, as the page already reads it for the plates. */
+    /** Each sandbox's picture, as the page already reads it for the picture's lines. */
     logoOf: (group: DeviceSandboxGroup) => string | null | undefined;
 }>();
 

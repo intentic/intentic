@@ -101,7 +101,7 @@ export const backupRows = (door: BackupDoor, now: number): BackupRow[] =>
         .toSorted((a, b) => a.name.localeCompare(b.name));
 
 /** Whether the computer's daily round is on; undefined where its agent did not say. */
-const dailyOn = (door: BackupDoor): boolean | undefined => door.device.facts?.sandboxBackups;
+export const dailyOn = (door: BackupDoor): boolean | undefined => door.device.facts?.sandboxBackups;
 
 /** Backups days old while the daily round is on: the one thing the section warns about. */
 export interface BackupWarning {
