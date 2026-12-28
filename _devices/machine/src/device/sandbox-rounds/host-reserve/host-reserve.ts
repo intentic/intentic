@@ -274,6 +274,8 @@ export interface HostReserveDeps {
     readonly running: () => Promise<readonly string[]>;
     readonly writeReserve: (file: HostReserve) => Promise<void>;
     readonly requestCompaction: (text: string) => Promise<void>;
+    // Whether a request made is still waiting: a compaction takes it away, and may leave the drive short again.
+    readonly compactionRequested: () => Promise<boolean>;
     // Whether this computer's CI fleet service is keeping the drive now (device/ci-disk/ci-disk.ts).
     readonly fleetKeeps: () => boolean;
     readonly log: Log;
@@ -440,17 +442,18 @@ const rejectAfterAct = (state: HostReserveState, drive: DriveReading, now: numbe
     }
 };
 
-// wsl-maintenance.ps1's compaction asked for, once a stretch, of a VHDX that is not sparse and holds a lot unused.
+// wsl-maintenance.ps1's compaction asked for while one is wanted and no request waits, and said once a stretch.
 const askCompaction = async (reserve: ReserveState, deps: HostReserveDeps, drive: DriveReading, engine: string | undefined): Promise<string | undefined> => {
-    if (!compactWanted(reserve, drive)) {
+    if (!compactWanted(drive) || (reserve.compactAsked && (await deps.compactionRequested()))) {
         return undefined;
     }
+    const told = reserve.compactAsked;
     reserve.compactAsked = true;
     try {
         await deps.requestCompaction(compactRequestOf(drive, deps.now()));
-        return compactText(drive, engine);
+        return told ? undefined : compactText(drive, engine);
     } catch (error) {
-        return `Could not ask for a compaction of the engine's disk (${errorMessage(error)}).`;
+        return told ? undefined : `Could not ask for a compaction of the engine's disk (${errorMessage(error)}).`;
     }
 };
 
@@ -596,6 +599,7 @@ export const startHostReserve = (log: Log): Rounds => {
             await mkdir(hostHintDir(), { recursive: true });
             await writeFile(join(hostHintDir(), COMPACT_REQUEST_FILE), text);
         },
+        compactionRequested: async () => (await readTextIfExists(join(hostHintDir(), COMPACT_REQUEST_FILE))) !== undefined,
         fleetKeeps: () => keptByFleet(ciDisk(log)),
         log,
         now: Date.now,

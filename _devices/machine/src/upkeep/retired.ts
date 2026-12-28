@@ -70,10 +70,25 @@ export const retiredPaths = (
     files: [join(base, "sync.json.bak-loopback")],
 });
 
-const trashing = (context: UpkeepContext, path: string): Finding => ({
+// What intentic-host itself kept in `~/.intentic/host`. That folder is in use again since 2026-12-09: ic's disk hints, the
+// reserve and the request for a compaction live there (host-reserve.ts), and it is bound into every sandbox. Taken whole,
+// as it was until 2026-12-28, it lost rog's request within hours of each time it was made, and the engine's disk was
+// compacted only on a Sunday that happened to fall between the two.
+const HOST_LEFTOVERS = ["audit.jsonl", "bin", "browser", "config.json", "host.log", "host.pid", "trash"] as const;
+
+const trashing = (context: UpkeepContext, path: string, name?: string): Finding => ({
     what: path,
-    act: async () => void (await moveToTrash(context.base, path, context.now)),
+    act: async () => void (await moveToTrash(context.base, path, context.now, name)),
 });
+
+// What of a retired folder goes: all of it, or of `host` only the old agent's own.
+const leftoversIn = async (context: UpkeepContext, dir: string): Promise<Finding[]> => {
+    if (dir !== join(context.home, STATE_DIR, "host")) {
+        return [trashing(context, dir)];
+    }
+    const left = await Promise.all(HOST_LEFTOVERS.map(async (name) => ((await exists(join(dir, name))) ? name : undefined)));
+    return left.filter((name) => name !== undefined).map((name) => trashing(context, join(dir, name), `host-${name}`));
+};
 
 const retiredGenerations: UpkeepEntry = {
     id: "retired-generations",
@@ -91,9 +106,9 @@ const retiredGenerations: UpkeepEntry = {
             // ditto
             const running = await processesFrom(dir, context.platform);
             found.push(
-                running !== undefined && running.length > 0
-                    ? { what: dir, why: `a program from it is running (pid ${running.join(", ")}); it is moved once that has stopped` }
-                    : trashing(context, dir),
+                ...(running !== undefined && running.length > 0
+                    ? [{ what: dir, why: `a program from it is running (pid ${running.join(", ")}); it is moved once that has stopped` }]
+                    : await leftoversIn(context, dir)),
             );
         }
         for (const link of links) {

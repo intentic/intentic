@@ -76,13 +76,15 @@ interface KeeperOptions {
 interface Written {
     readonly reserve: HostReserve[];
     readonly compact: string[];
+    // Whether the last request is still there: a compaction, or anything else, takes the file away.
+    waiting: boolean;
 }
 
 const keeper = (answers: Record<string, IcRun>, { config = {}, at = 10 * HOUR, prior, fleetKeeps = false }: KeeperOptions = {}) => {
     const ic = fakeIc(answers);
     const lines: string[] = [];
     const clock = { now: at };
-    const files: Written = { reserve: [], compact: [] };
+    const files: Written = { reserve: [], compact: [], waiting: false };
     const deps: HostReserveDeps = {
         run: ic.run,
         config: async () => await Promise.resolve(config),
@@ -94,8 +96,10 @@ const keeper = (answers: Record<string, IcRun>, { config = {}, at = 10 * HOUR, p
         },
         requestCompaction: async (text) => {
             files.compact.push(text);
+            files.waiting = true;
             await Promise.resolve();
         },
+        compactionRequested: async () => await Promise.resolve(files.waiting),
         fleetKeeps: () => fleetKeeps,
         log: (line) => lines.push(line),
         now: () => clock.now,
@@ -246,6 +250,13 @@ describe("the reserve", () => {
         run.clock.now += ACT_AGAIN_MS;
         await run.round();
         expect(run.files.compact).toHaveLength(1);
+
+        // Taken away with the drive still short: asked again, and not said again.
+        run.files.waiting = false;
+        run.clock.now += ACT_AGAIN_MS;
+        await run.round();
+        expect(run.files.compact).toHaveLength(2);
+        expect(run.lines.filter((line) => line.includes("only a compaction gives it back"))).toHaveLength(1);
     });
 
     test("an ic from before the reserve's flags is asked again without them, and so for an hour", async () => {

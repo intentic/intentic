@@ -89,6 +89,10 @@ export interface BuildOutputLookup {
     readonly reapable: (path: string) => boolean;
 }
 
+// What the sandbox itself fills first, so a scan its budget cuts short has at least sized that: the workspace, last, is
+// mostly the owner's own files and by far the most of them.
+const WALK_ORDER = ["history", "tmp", "volume", "workspace"] as const satisfies readonly StorageRootKind[];
+
 const emptyItem = (): ItemTally => ({ bytes: 0, freeable: 0, newestMs: 0, busy: false, folder: false, objects: 0, promisor: false, runs: new Map() });
 
 const emptyRun = (): RunTally => ({ bytes: 0, freeable: 0, newestMs: 0, busy: false });
@@ -310,7 +314,8 @@ export const scanStorage = async (options: ScanOptions): Promise<StorageScan> =>
     const engine = options.docker?.().catch(() => undefined);
     let unreadable = 0;
     let complete = true;
-    for (const [root, base] of Object.entries(roots) as [StorageRootKind, string | undefined][]) {
+    for (const root of WALK_ORDER) {
+        const base = roots[root];
         if (base === undefined) {
             continue;
         }

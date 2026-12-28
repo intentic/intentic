@@ -107,6 +107,7 @@ import { takeSnapshot } from "./share-links/share-links-snapshot.js";
 import { oldPages } from "./share-links/share-old-pages.js";
 import { createNotesRoutes } from "./notes/notes.routes.js";
 import { createSkillsRoutes } from "./settings/skills.routes.js";
+import { profileTraits } from "./system/boot/profile.js";
 import { createStorageRoutes } from "./system/resources/storage/storage.routes.js";
 import { createDockerStorage } from "./capabilities/handlers/docker-storage.js";
 import { type BuildOutputReaper, createBuildOutputReaper } from "./conversations/registry/build-output-sweep/build-output-reaper.js";
@@ -198,6 +199,8 @@ const storageRoutes = (services: Services) => {
         storageBuildOutputs(reaper),
         storageCheckouts(services, reaper),
         createDockerStorage({ processes: services.processes, logger: services.logger }),
+        // The container's own; where the daemon runs on somebody's machine, /tmp is theirs and nothing here sizes it.
+        profileTraits(services.config).convergeHome ? "/tmp" : undefined,
     );
 };
 

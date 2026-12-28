@@ -59,7 +59,7 @@ const phaseOf = (role: Pick<ContainerRole, "roots" | "container">, retentionDays
 
 test("the retention passes are scoped by role: a guest sharing the history root prunes nothing of the root's", () => {
     const passesOf = (roots: boolean, container: boolean): string[] => retentionChores(phaseOf({ roots, container })).map((chore) => chore.name);
-    const containers = ["finished-terminal-sessions", "tmp-scratch", "tmp-cargo-targets"];
+    const containers = ["finished-terminal-sessions", "tmp-scratch", "tmp-cargo-targets", "tmp-idle"];
     expect(passesOf(false, false)).toEqual([]);
     expect(passesOf(false, true)).toEqual(containers);
     const roots = passesOf(true, false);

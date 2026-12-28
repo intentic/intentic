@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { statePath } from "../../../state-paths.js";
 import { leftoversRelief, LEFTOVERS_KEEP_MS } from "./pressure-reliefs.js";
 import { SHELF_BYTES } from "./storage-catalog.js";
 import { NAMED_WHOLE_BYTES } from "./storage-clean.js";
+import { reserve } from "./storage.testing.js";
 
 let base: string;
 let work: string;
@@ -59,8 +60,7 @@ describe("week-old leftovers", () => {
         put(join(artifacts(), "motion/capture-old/0001.png"), old);
         put(join(artifacts(), "motion/capture-new/0001.png"), 60_000);
         put(join(artifacts(), "motion/index.html"), old);
-        // Sparse, so a gigabyte costs the test nothing.
-        truncateSync(join(artifacts(), "motion/capture-old/0001.png"), SHELF_BYTES);
+        reserve(join(artifacts(), "motion/capture-old/0001.png"), SHELF_BYTES);
         utimesSync(join(artifacts(), "motion/capture-old/0001.png"), (Date.now() - old) / 1000, (Date.now() - old) / 1000);
         put(join(artifacts(), "report/img/chart.png"), old);
         put(join(artifacts(), "report/index.html"), 60_000);
@@ -91,7 +91,7 @@ describe("week-old leftovers", () => {
         put(join(artifacts(), "motion/out/final.mp4"), old);
         put(join(artifacts(), "motion/frames/0002.png"), old);
         put(join(artifacts(), "motion/frames/0001.png"));
-        truncateSync(join(artifacts(), "motion/frames/0001.png"), NAMED_WHOLE_BYTES);
+        reserve(join(artifacts(), "motion/frames/0001.png"), NAMED_WHOLE_BYTES);
         utimesSync(join(artifacts(), "motion/frames/0001.png"), (Date.now() - old) / 1000, (Date.now() - old) / 1000);
         expect(await relief(["motion/out/final.mp4", "motion"]).free(async () => false)).toBe(1);
         expect(readdirSync(join(artifacts(), "motion"))).toEqual(["out"]);

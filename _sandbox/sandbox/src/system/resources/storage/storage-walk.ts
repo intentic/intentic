@@ -45,6 +45,10 @@ export const abortError = (): DOMException => new DOMException("the storage walk
 
 export const isAbortError = (error: unknown): boolean => error instanceof DOMException && error.name === "AbortError";
 
+// What a file takes of the disk: its length, or less where it has holes. A virtual machine's 24 GB disk image that holds
+// 3 GB is 3 GB of the disk (2026-12-28: three of them made one folder read 60 GB larger than it was).
+export const heldBytes = (stats: Pick<Stats, "size" | "blocks">): number => Math.min(stats.size, stats.blocks * 512);
+
 // Walks everything below `root`, which the caller has already read as `context`; the root itself is never reported.
 export const walkTree = async <T>(root: string, context: T, visitor: TreeVisitor<T>, limits: WalkLimits = {}): Promise<WalkOutcome> => {
     let top: Stats;
@@ -79,7 +83,7 @@ export const walkTree = async <T>(root: string, context: T, visitor: TreeVisitor
             return;
         }
         if (stats.isFile()) {
-            visitor.file({ path, size: stats.size, mtimeMs: stats.mtimeMs, nlink: stats.nlink, inode: `${stats.dev}:${stats.ino}` }, inherited);
+            visitor.file({ path, size: heldBytes(stats), mtimeMs: stats.mtimeMs, nlink: stats.nlink, inode: `${stats.dev}:${stats.ino}` }, inherited);
             return;
         }
         // Another filesystem mounted here (a container's layer, a namespace's overlay) is not this volume's to count.

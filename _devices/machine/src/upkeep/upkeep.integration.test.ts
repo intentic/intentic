@@ -67,7 +67,8 @@ test("the retired agents' folders, their links on PATH and the set-aside sync.js
     const { context } = home();
     const { home: dir, base } = context;
     write(join(dir, STATE_DIR, "sync", "bin", "intentic-sync"));
-    write(join(dir, STATE_DIR, "host", "intentic-host"));
+    write(join(dir, STATE_DIR, "host", "bin", "intentic-host"));
+    write(join(dir, STATE_DIR, "host", "config.json"));
     mkdirSync(join(dir, ".local", "bin"), { recursive: true });
     symlinkSync(join(dir, STATE_DIR, "sync", "bin", "intentic-sync"), join(dir, ".local", "bin", "intentic-sync"));
     symlinkSync("/usr/bin/true", join(dir, ".local", "bin", "intentic-host"));
@@ -77,7 +78,8 @@ test("the retired agents' folders, their links on PATH and the set-aside sync.js
     // A dry run lists, and moves nothing.
     const dry = await reconcile(generations, context, { fix: false });
     expect(dry.map((item) => [item.what.slice(dir.length), item.outcome])).toEqual([
-        ["/.intentic/host", "would-fix"],
+        ["/.intentic/host/bin", "would-fix"],
+        ["/.intentic/host/config.json", "would-fix"],
         ["/.intentic/sync", "would-fix"],
         ["/.local/bin/intentic-sync", "would-fix"],
         ["/.intentic/machine/sync.json.bak-loopback", "would-fix"],
@@ -88,7 +90,8 @@ test("the retired agents' folders, their links on PATH and the set-aside sync.js
     expect(fixed.every((item) => item.outcome === "fixed")).toBe(true);
     const stamp = trashStamp(NOW);
     expect(readdirSync(join(base, "trash")).toSorted()).toEqual([
-        `${stamp}-host`,
+        `${stamp}-host-bin`,
+        `${stamp}-host-config.json`,
         `${stamp}-intentic-sync`,
         `${stamp}-sync`,
         `${stamp}-sync.json.bak-loopback`,
@@ -97,6 +100,17 @@ test("the retired agents' folders, their links on PATH and the set-aside sync.js
     expect(existsSync(join(dir, ".local", "bin", "intentic-host"))).toBe(true);
     // Converged: the next pass finds nothing.
     expect(await reconcile(generations, context, { fix: true })).toEqual([]);
+});
+
+// The folder is ic's and the host reserve's now; the request for a compaction went with it every few hours (2026-12-28).
+test("what today's agent keeps in the old agent's folder stays there", async () => {
+    const { context } = home();
+    const host = join(context.home, STATE_DIR, "host");
+    for (const name of ["compact-requested", "disk-intentic.json", "reserve.json"]) {
+        write(join(host, name));
+    }
+    expect(await reconcile([entry(RETIRED_ENTRIES, "retired-generations")], context, { fix: true })).toEqual([]);
+    expect(readdirSync(host).toSorted()).toEqual(["compact-requested", "disk-intentic.json", "reserve.json"]);
 });
 
 test("a retired folder a program still runs from is left, with the pid, until it stops", async () => {

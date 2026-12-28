@@ -36,9 +36,11 @@ import { reapBelowByShare } from "../system/resources/storage/disk-room/disk-sha
 import { activeDiskStorage, readLastStorageScan, resolveStorageRoots } from "../system/resources/storage/disk-storage.js";
 import { storageScanChore } from "../system/resources/storage/weekly-scan/storage-scan-chore.js";
 import { expireLeftovers, leftoversRelief } from "../system/resources/storage/pressure-reliefs.js";
+import { IDLE_SCRATCH_MS, idleScratchRelief, sweepIdleScratch } from "../system/resources/storage/idle-scratch.js";
 import { dropBrought } from "../runners/files/brought-shelf.js";
 import { handedBack, runnerReclaimChore } from "../runners/reclaim/runner-reclaim.js";
 import { CHILD_CHECKOUT_IDLE_GRACE_MS, idleChildCheckoutsRelief, retireIdleChildCheckouts } from "../agent/subagents/checkouts/child-checkout-retirement.js";
+import { removeQuietly } from "../conversations/worktrees/build-outputs/build-outputs.js";
 import { mainIncrementalRelief } from "../conversations/worktrees/build-outputs/main-incremental.js";
 import { mainStaleOutputRelief } from "../conversations/worktrees/build-outputs/main-stale-output.js";
 import { orphanedOutputsChore } from "../conversations/worktrees/build-outputs/orphaned-outputs.js";
@@ -66,6 +68,9 @@ const reapPolicyOf = ({ services }: BootPhase): ReapPolicy => ({
 });
 
 const BUILD_OUTPUT_SWEEP_MS = 15 * 60_000;
+
+// Where every turn's tools put what they do not mean to keep; the container's own, so only a container sweeps it.
+const SCRATCH_ROOT = "/tmp";
 
 // The tick interval: how soon a changed retention setting takes effect.
 const RETENTION_SETTINGS_EVERY_MS = 5 * 60_000;
@@ -206,7 +211,17 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
                   // A crashed turn's /tmp scratch (system/boot/reaping/scratch-sweep.ts); the reaper's minute pass carried it before.
                   { name: "tmp-scratch", everyMs: HOUR_MS, run: () => services.reaper.sweepScratch() },
                   // Cargo targets agents pointed into the container's /tmp, which no checkout sweep sees.
-                  { name: "tmp-cargo-targets", everyMs: HOUR_MS, run: async () => void (await reapTmpCargoTargets({ root: "/tmp", now: Date.now(), logger })) },
+                  {
+                      name: "tmp-cargo-targets",
+                      everyMs: HOUR_MS,
+                      run: async () => void (await reapTmpCargoTargets({ root: SCRATCH_ROOT, now: Date.now(), logger })),
+                  },
+                  // Whatever else is big there and left alone for a day, whoever made it.
+                  {
+                      name: "tmp-idle",
+                      everyMs: HOUR_MS,
+                      run: async () => void (await sweepIdleScratch({ root: SCRATCH_ROOT, remove: removeQuietly, logger }, IDLE_SCRATCH_MS)),
+                  },
               ]
             : []),
         // The apps' state between turns as well, so the owner's own changes get the hourly and daily points retention
@@ -365,7 +380,13 @@ const startDiskPressure = (phase: BootPhase): (() => void) => {
             ...regenerableReliefs(phase),
             // What git and docker make again by themselves, before any file an agent left is deleted.
             referenceClonesRelief({ roots, logger }),
-            ...(role.container ? [createDockerStorage({ processes: services.processes, logger }).relief(config.historyRoot)] : []),
+            ...(role.container
+                ? [
+                      createDockerStorage({ processes: services.processes, logger }).relief(config.historyRoot),
+                      // Before the artifacts: those were meant to last, and this goes with the next update anyway.
+                      idleScratchRelief({ root: SCRATCH_ROOT, historyRoot: config.historyRoot, remove: removeQuietly, logger }),
+                  ]
+                : []),
             leftoversRelief({ roots, historyRoot: config.historyRoot, named: services.namedArtifacts.all, now: Date.now }),
         ],
         lastScan: () => readLastStorageScan(config.historyRoot),

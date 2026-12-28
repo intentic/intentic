@@ -1,11 +1,11 @@
-import { link, lstat, lutimes, mkdir, readdir, rm, symlink, truncate, utimes } from "node:fs/promises";
+import { link, lstat, lutimes, mkdir, readdir, rm, symlink, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { statePath } from "../../../state-paths.js";
 import type { RunningProgram } from "./running-programs.js";
 import { SHELF_BYTES } from "./storage-catalog.js";
 import { type CleanDeps, cleanCategory } from "./storage-clean.js";
 import { scanStorage } from "./storage-scan.js";
-import { plant, removeStorageTrees, storageTree } from "./storage.testing.js";
+import { plant, removeStorageTrees, reserve, storageTree } from "./storage.testing.js";
 
 // Cleans real temp trees: every category rule is exercised against the filesystem it will meet, links and hard links
 // included, and the only thing any test here ever removes is inside the tree it made.
@@ -164,7 +164,7 @@ describe("cleanCategory", () => {
         const { roots } = await storageTree();
         const motion = statePath(roots.workspace, ".intentic/records/artifacts/", "motion");
         const frames = await plant(join(motion, "capture-dodge", "0001.png"), 1, NOW, OLD);
-        await truncate(frames, SHELF_BYTES);
+        reserve(frames, SHELF_BYTES);
         await utimes(frames, new Date(NOW - OLD), new Date(NOW - OLD));
         await plant(join(motion, "capture-today", "0001.png"), 300, NOW, HOUR);
         await plant(join(motion, "notes.md"), 20, NOW, OLD);

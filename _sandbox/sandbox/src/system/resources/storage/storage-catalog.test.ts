@@ -86,6 +86,15 @@ describe("classifyStoragePath", () => {
             category: "state",
             item: ".intentic/secrets",
         });
+        // What an agent keeps beside the declared state under a name of its own is nobody's, told apart by folder.
+        expect(classifyStoragePath("workspace", ".intentic/local/telemetry/vm/disk.img")).toEqual({
+            category: "other",
+            item: ".intentic/local/telemetry",
+            unit: false,
+            settled: true,
+        });
+        expect(classifyStoragePath("workspace", ".intentic/local/safety-log.json").category).toBe("state");
+        expect(classifyStoragePath("workspace", ".intentic/local")).toMatchObject({ category: "state", settled: false });
         expect(classifyStoragePath("history", "activity.jsonl").category).toBe("state");
         // A store's own backup of a file it could not parse rides that file's declaration.
         expect(classifyStoragePath("history", "account-usage.json.corrupt").category).toBe("state");
@@ -95,6 +104,12 @@ describe("classifyStoragePath", () => {
         expect(classifyStoragePath("volume", ".pnpm-store/v11/index.db").category).toBe("packageStores");
         expect(classifyStoragePath("volume", "lost+found/#12").category).toBe("other");
     });
+});
+
+test("the container's /tmp is sized as scratch, an item an entry, and no clean may take one", () => {
+    expect(classifyStoragePath("tmp", "arr6/xc/blood/v1/objs/a.o")).toEqual({ category: "scratch", item: "arr6", unit: false, settled: true });
+    expect(isProtectedStoragePath("tmp", "arr6")).toBe(true);
+    expect(categoryFolders("scratch").map((rule) => rule.root)).not.toContain("tmp");
 });
 
 test("only a folder inside one conversation's checkout is looked at for build output", () => {

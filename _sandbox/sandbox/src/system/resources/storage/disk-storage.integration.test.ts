@@ -1,3 +1,4 @@
+import { stat, truncate } from "node:fs/promises";
 import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
 import type { Logger } from "pino";
@@ -212,4 +213,31 @@ test("a hosted volume's walked Docker keeps its walked size and takes only the e
         cleanableBytes: 300,
         items: [{ path: join(volume, "docker"), bytes: 800 }],
     });
+});
+
+test("the container's /tmp is sized as scratch beside the volumes, and a clean takes nothing from it", async () => {
+    const { roots, outside } = await storageTree();
+    await plant(join(roots.history, "logs", "daemon.log"), 50, NOW);
+    const built = await plant(join(outside, "arr6", "xc", "a.o"), 4000, NOW, OLD);
+    const storage = storageOver(roots, { tmpRoot: outside });
+
+    const { scan } = await storage.scan();
+    expect(scan?.categories.find((category) => category.id === "scratch")).toMatchObject({
+        bytes: 4000,
+        cleanableBytes: 0,
+        items: [{ path: join(outside, "arr6"), bytes: 4000 }],
+    });
+    expect(await storage.clean("scratch")).toMatchObject({ freedBytes: 0, removed: 0 });
+    expect((await stat(built)).size).toBe(4000);
+});
+
+test("a file with holes counts what it takes of the disk, not its length", async () => {
+    const { roots } = await storageTree();
+    const image = await plant(join(roots.workspace, ".intentic", "local", "vm", "disk.img"), 10, NOW);
+    await truncate(image, 64 * 1024 * 1024);
+
+    const { scan } = await storageOver(roots).scan();
+    const vm = scan?.categories.find((category) => category.id === "other");
+    expect(vm?.items.map((item) => item.path)).toEqual([join(roots.workspace, ".intentic", "local", "vm")]);
+    expect(vm?.bytes).toBeLessThan(1024 * 1024);
 });

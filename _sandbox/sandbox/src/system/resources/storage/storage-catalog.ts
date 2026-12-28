@@ -1,6 +1,6 @@
 import { dirname, relative, sep } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
-import { ATTACHMENTS_DIR } from "@intentic/sandbox-contract/state/workspace-state";
+import { ATTACHMENTS_DIR, WORKSPACE_STATE_FILES } from "@intentic/sandbox-contract/state/workspace-state";
 import { HISTORY_STATE_FILES } from "../../../store/evolution/history-state.js";
 import { LOOP_DIR } from "@intentic/sandbox-contract/schemas/loops";
 import { STORAGE_CLEANABILITY, type StorageCategoryId } from "@intentic/sandbox-contract/schemas/metrics";
@@ -14,11 +14,14 @@ import { stateRelPath } from "../../../state-paths.js";
 // STORAGE_CLEANABILITY lets go. Pure: the scan sizes by it, the planner decides by it, and the cleaner asks it again
 // right before each removal, so the three cannot disagree about what a path is.
 
-// The volumes a scan walks, as real paths; `volume` is the hosted machine's one volume, holding the other two.
+// The volumes a scan walks, as real paths; `volume` is the hosted machine's one volume, holding the other two. `tmp` is the
+// container's own /tmp, which is no volume and yet fills the same disk on a local engine: only the scan names it, so no
+// clean ever reaches in (idle-scratch.ts is what empties it).
 export interface StorageRoots {
     readonly workspace: string;
     readonly history: string;
     readonly volume?: string;
+    readonly tmp?: string;
 }
 export type StorageRootKind = keyof StorageRoots;
 
@@ -205,7 +208,17 @@ const PATH_RULES: readonly StoragePathRule[] = [
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/runtime/")), category: "extensions", depth: 1 },
     { root: "volume", prefix: ".pnpm-store/", category: "packageStores", depth: 0 },
     { root: "volume", prefix: VOLUME_DOCKER, category: "docker", depth: 0 },
+    // What agents and their tools keep in /tmp, one item per entry (2026-12-28: 84 GB in one sandbox fifteen hours after its
+    // container was made, which Storage had no line for).
+    { root: "tmp", prefix: "", category: "scratch", depth: 1, protected: true },
 ];
+
+// The folder agents keep machine-local things in, beside the state the table declares there.
+const LOCAL = folder(dirname(stateRelPath(".intentic/local/cache/")));
+
+// What an agent put there under a name of its own, one item each and nobody's: a build tree, a virtual machine's disks. As
+// the sandbox's own state it was one line of 103 GB that named none of it (2026-12-28).
+const UNDECLARED_LOCAL: StoragePathRule = { root: "workspace", prefix: LOCAL, category: "other", depth: 1 };
 
 // A browser connection's marker, passkeys, fingerprint seed and stealth script, kept beside the profile folders.
 const PROTECTED_NAMES: readonly RegExp[] = [/\.connected$/, /\.passkeys\.json$/, /\.stealth\.js$/, /^\.fingerprint-seed$/];
@@ -225,11 +238,14 @@ const fallback = (root: StorageRootKind, rel: string): StoragePathRule => {
     return { root, prefix: "", category: "other", depth: 1 };
 };
 
+const undeclaredLocal = (root: StorageRootKind, rel: string): boolean =>
+    root === "workspace" && rel.startsWith(LOCAL) && stateFileFor(rel, WORKSPACE_STATE_FILES) === undefined;
+
 const ruleFor = (root: StorageRootKind, rel: string): StoragePathRule =>
-    PATH_RULES.filter((rule) => rule.root === root && under(rel, rule.prefix)).reduce<StoragePathRule | undefined>(
-        (best, rule) => (best === undefined || rule.prefix.length > best.prefix.length ? rule : best),
-        undefined,
-    ) ?? fallback(root, rel);
+    (undeclaredLocal(root, rel) ? [...PATH_RULES, UNDECLARED_LOCAL] : PATH_RULES)
+        .filter((rule) => rule.root === root && under(rel, rule.prefix))
+        .reduce<StoragePathRule | undefined>((best, rule) => (best === undefined || rule.prefix.length > best.prefix.length ? rule : best), undefined) ??
+    fallback(root, rel);
 
 export interface StorageClassification {
     readonly category: StorageCategoryId;

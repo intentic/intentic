@@ -10,6 +10,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/metrics";
 import { FLY_VOLUME_LAYOUT, FLY_VOLUME_PATH } from "@intentic/sandbox-run/fly";
 import type { Logger } from "pino";
+import { present } from "../../../opt.js";
 import { cacheFile } from "../../../store/open-document.js";
 import { type CleanDeps, cleanCategory } from "./storage-clean.js";
 import { readHistorySpace } from "./checkout-admission.js";
@@ -26,7 +27,9 @@ import type { RunningProgram } from "./running-programs.js";
 // Long enough for a million files on a busy volume; a scan that runs out answers `partial` rather than never.
 const SCAN_BUDGET_MS = 120_000;
 // A scan nobody waits for (storage-scan-chore.ts): one folder at a time with a pause after each, and as long as that takes.
-const GENTLE_BUDGET_MS = 45 * 60_000;
+// 45 minutes until 2026-12-28, which one sandbox's two million files outlasted: the scan ended before it reached the
+// history volume, so for a week nothing said what the conversations' checkouts held.
+const GENTLE_BUDGET_MS = 4 * 60 * 60_000;
 const GENTLE_PACE = { concurrency: 1, restMs: 1 } as const;
 
 export interface DiskStorage {
@@ -42,6 +45,8 @@ export interface DiskStorageOptions {
     // The volumes as configured; resolved to real paths per scan, since `/work` is a link on a hosted machine.
     readonly workspaceRoot: string;
     readonly historyRoot: string;
+    // The container's /tmp, sized beside them; absent where this daemon runs on somebody's own machine, whose /tmp is theirs.
+    readonly tmpRoot?: string;
     readonly logger: Logger;
     readonly programs: () => Promise<readonly RunningProgram[]>;
     readonly prune: (storeDir: string) => Promise<boolean>;
@@ -112,7 +117,7 @@ export const createDiskStorage = (options: DiskStorageOptions): DiskStorage => {
         await before;
         await inFlight;
         try {
-            const roots = await resolveStorageRoots(options.workspaceRoot, options.historyRoot);
+            const roots = { ...(await resolveStorageRoots(options.workspaceRoot, options.historyRoot)), ...present({ tmp: options.tmpRoot }) };
             const scan: ScanOptions = {
                 roots,
                 shown: { workspace: options.workspaceRoot, history: options.historyRoot },

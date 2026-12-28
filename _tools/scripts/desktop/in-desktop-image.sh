@@ -140,6 +140,13 @@ of_this_checkout='
         echo "==> another checkout built here last: this repository'"'"'s own crates are built anew"
         made | xargs -r rm -rf
     fi
+    # Nothing else ever empties this volume (33 GB on 2026-12-28), so each build first drops what the last three days of
+    # builds did not read: Cargo reads the fingerprint of every unit it finds fresh, and starts a new incremental session
+    # for each checkout that builds.
+    find /desktop-target -path "*/build/*/*/fingerprint" -type d -prune -print0 | while IFS= read -r -d "" unit; do
+        [ -n "$(find "$unit" -type f \( -newermt "3 days ago" -o -newerat "3 days ago" \) -print -quit)" ] || rm -rf "${unit%/fingerprint}"
+    done
+    find /desktop-target -path "*/incremental/*" -prune -type d -mtime +0 -exec rm -rf {} +
     code=0
     bash "$@" || code=$?
     echo "$0" > "$note"

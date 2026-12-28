@@ -303,9 +303,9 @@ export const liftStep = (
     return lift === undefined || now - since < LIFT_AFTER_MS ? { roomySince: since, lift: undefined } : { roomySince: now, lift };
 };
 
-/** Whether to ask for the engine's disk to be compacted: once a stretch, a VHDX that is not sparse holding a lot unused. Pure. */
-export const compactWanted = (state: ReserveState, drive: DriveReading): boolean =>
-    reserveBroken(drive) && !state.compactAsked && drive.sparse === false && drive.slackBytes >= COMPACT_REQUEST_MIN_BYTES;
+/** Whether the engine's disk should be compacted: a VHDX that is not sparse holding a lot unused. Pure. */
+export const compactWanted = (drive: DriveReading): boolean =>
+    reserveBroken(drive) && drive.sparse === false && drive.slackBytes >= COMPACT_REQUEST_MIN_BYTES;
 
 /** The file every runner on this host reads, and every sandbox its share of the disk. Pure. */
 export const reserveFileOf = (drive: DriveReading, state: ReserveState, now: number, running: readonly string[]): HostReserve => {

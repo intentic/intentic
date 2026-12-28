@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -32,6 +33,10 @@ export const plant = async (path: string, bytes: number, now: number, ageMs = 0)
     await utimes(path, at, at);
     return path;
 };
+
+// Gives the file at `path` that many bytes of real blocks without writing them, so a gigabyte costs a test nothing. A
+// `truncate` would only make a hole, which holds nothing and is counted as that.
+export const reserve = (path: string, bytes: number): void => void execFileSync("fallocate", ["-l", String(bytes), path]);
 
 export const removeStorageTrees = async (): Promise<void> => {
     for (const dir of made.splice(0)) {

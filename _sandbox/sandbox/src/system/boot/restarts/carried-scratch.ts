@@ -18,7 +18,7 @@ import { tmpSweepAgeOf } from "../reaping/scratch-sweep.js";
 // Whole and out of the way until complete, so a copy the exit cut short is never taken for an entry.
 const PARTIAL = ".partial";
 
-const ENTRY_MAX_BYTES = 32 * 1024 ** 2;
+export const ENTRY_MAX_BYTES = 32 * 1024 ** 2;
 const ENTRY_MAX_FILES = 5_000;
 const TOTAL_MAX_BYTES = 256 * 1024 ** 2;
 const UNTOUCHED_MS = 7 * 24 * 3_600_000;
@@ -33,7 +33,7 @@ const REPLACES_CONTAINER: ReadonlySet<string> = new Set<RestartAction>(["update"
 // sockets' homes, browser profiles and caches. The next run makes its own, and an old one there would only mislead it.
 const OF_ONE_RUN = ["intentic", "privacy-read-", "tmux-", "ssh-", "browser-windows-", "node-compile-cache"];
 
-const isScratch = (name: string): boolean => !name.startsWith(".") && tmpSweepAgeOf(name) === undefined && !OF_ONE_RUN.some((prefix) => name.startsWith(prefix));
+export const isScratch = (name: string): boolean => !name.startsWith(".") && tmpSweepAgeOf(name) === undefined && !OF_ONE_RUN.some((prefix) => name.startsWith(prefix));
 
 const carriedDir = (historyRoot: string): string => join(historyRoot, "cache/carried-scratch");
 

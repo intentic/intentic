@@ -9,6 +9,7 @@ import { systemContract } from "@intentic/sandbox-contract/contracts/system.cont
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../../app-env.js";
 import type { Services } from "../../../composition.js";
+import { present } from "../../../opt.js";
 import { createDiskStorage, type DiskStorageOptions, serveDiskStorage } from "./disk-storage.js";
 import { activeDiskPressure } from "./disk-pressure.js";
 import { readRunningPrograms } from "./running-programs.js";
@@ -26,6 +27,7 @@ export const createStorageRoutes = (
     buildOutputs?: DiskStorageOptions["buildOutputs"],
     checkouts?: CheckoutActions,
     docker?: DiskStorageOptions["docker"],
+    tmpRoot?: string,
 ) => {
     const i = implement(systemContract).$context<OrpcContext>();
     const options: DiskStorageOptions = {
@@ -34,6 +36,7 @@ export const createStorageRoutes = (
         logger: services.logger,
         programs: () => readRunningPrograms(),
         prune,
+        ...present({ tmpRoot }),
     };
     const engine = docker === undefined ? options : { ...options, docker };
     const storage = serveDiskStorage(createDiskStorage(buildOutputs === undefined ? engine : { ...engine, buildOutputs }));

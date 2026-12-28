@@ -6,7 +6,7 @@ import type { StorageCategoryId, StorageCleanResult } from "@intentic/sandbox-co
 import { BROWSER_LOCK, type CleanCandidate, inFlight, planClean, shelved } from "./clean-plan.js";
 import { namedByProgram, pnpmRunning, type RunningProgram } from "./running-programs.js";
 import { categoryFolders, classifyStoragePath, locateStoragePath, removalOf, type StorageRoots } from "./storage-catalog.js";
-import { walkTree, type WalkedFile } from "./storage-walk.js";
+import { heldBytes, walkTree, type WalkedFile } from "./storage-walk.js";
 
 // Removes what one category holds. Its candidates are read fresh from disk, the plan decides, and each path is asked of
 // the table once more right before it goes; a link is never followed, a category's own folder never removed, and
@@ -64,7 +64,7 @@ const measure = async (path: string): Promise<Measured | undefined> => {
         return undefined;
     }
     if (!stats.isDirectory()) {
-        const size = stats.isFile() ? stats.size : 0;
+        const size = stats.isFile() ? heldBytes(stats) : 0;
         return { folder: false, bytes: size, freeable: stats.nlink === 1 ? size : 0, newestMs: stats.mtimeMs, busy: inFlight(path) };
     }
     const tally = { folder: true, bytes: 0, freeable: 0, newestMs: 0, files: 0, busy: false };
