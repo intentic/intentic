@@ -265,6 +265,10 @@ describe("what the reader has answered", () => {
 
     test("in a message of their own is told to the sort beside the question, then and at later closings, and holds nothing back", async () => {
         const entry = conversationEntry({ leftOpen: { at: 1, run: "run-1", items: [RESTART] } });
+        // The line quotes the question the words were written under where it asked several.
+        const under = harness(entry, "none");
+        await onRunSettled(under.deps, settledOf(MENTIONED, { said: `> ${RESTART.text}\n\nnot today` }));
+        expect(under.held().leftOpenAnswered).toEqual([{ text: RESTART.text, words: `> ${RESTART.text} not today` }]);
         const typed = harness(entry, "none");
         await onRunSettled(typed.deps, settledOf(MENTIONED, { said: "1. not today" }));
         expect(sortPrompt(typed.asked[0]!)).toContain(`BEFORE THEY WROTE WHAT FOLLOWS:\n1. ${RESTART.text}`);

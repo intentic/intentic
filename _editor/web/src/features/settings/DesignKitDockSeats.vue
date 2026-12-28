@@ -52,7 +52,7 @@ const picked = ref<Readonly<Record<string, LeftPick>>>({ [listed[0]!]: `yes` });
             </ChatDockLine>
         </ChatDock>
         <div class="ui-field-shell relative rounded-2xl border-line-strong bg-overlay p-4 text-sm text-subtle shadow-lg">
-            Or answer in your own words…
+            Or reply in your own words…
         </div>
     </div>
 </template>

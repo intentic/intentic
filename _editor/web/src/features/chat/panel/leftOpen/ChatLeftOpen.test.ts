@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { LeftOpen, LeftOpenAnswer, LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
-import { type App, computed, defineComponent, h, nextTick, ref } from "vue";
+import { type App, computed, defineComponent, effectScope, h, nextTick, ref } from "vue";
 import { conversationView, PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
 import { Conversation } from "../../../../models/conversations/session/conversation";
 import { CHAT_SURFACE } from "../../../../models/conversations/tools/chatToolSurface";
@@ -101,19 +101,12 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
         listedButton: (label: string) => buttons(list()).find((button) => named(button) === label),
         pick: (item: LeftOpenItem, label: string) => pressIn(rowOf(item), label),
         fields: () => [...list().querySelectorAll(`textarea`)],
-        /** What the message box says while the line takes its words, and those words sent to it. */
-        placeholder: () => (dock.shown.value?.words ?? dock.shown.value?.along)?.placeholder,
-        say: async (typed: string): Promise<void> => {
-            dock.shown.value!.words!.take(typed);
-            await nextTick();
-        },
-        /** A message sent past the line, as it goes out. */
-        carried: (message: string): string => dock.shown.value?.along?.carry(message) ?? message,
-        /** Half a sentence in the message box, taken for this line's (dockAnswer.ts). */
-        typing: (typed: string): void => {
-            chat.draft.value = typed;
-            dock.typing.value = dock.shown.value!.seat;
-        },
+        /** What an empty message box says under the line. */
+        placeholder: () => dock.shown.value?.reply,
+        /** A message from the box, as it goes out. */
+        carried: (message: string): string => dock.lines.value.find((line) => line.along !== undefined)?.along?.carry(message) ?? message,
+        carryHint: () => dock.shown.value?.along?.hint,
+        dock: () => dock,
     };
 };
 
@@ -189,19 +182,19 @@ describe(`with something asked`, () => {
 
     // Five questions drawn as a list took more than half of a side pane (2026-12-27).
     it(`goes through its questions one at a time, and sends them together once the last has its answer`, async () => {
-        const { sent, aside, words, press, say, placeholder, button } = draw([DROP, WHICH]);
+        const { sent, aside, words, press, placeholder, button } = draw([DROP, WHICH]);
         expect(words()).toMatch(/^Drop the old column\?\s*1\/2/u);
         expect(words()).not.toContain(WHICH.text);
         await press(`Yes`);
         expect(words()).toMatch(/^Which account should it use\?\s*2\/2/u);
         expect([sent(), button(`Send 2 answers`)]).toEqual([[], undefined]);
         // No field on the line: the message box under it is the field.
-        expect(placeholder()).toBe(`Or answer in your own words…`);
-        await say(`the work one`);
-        expect(words()).toMatch(/^All answered\s*Yes · the work one/u);
+        expect(placeholder()).toBe(`Or reply in your own words…`);
+        await press(`You decide`);
+        expect(words()).toMatch(/^All answered\s*Yes · You decide/u);
         expect(placeholder()).toBe(`Add a note to your answers…`);
         await press(`Send 2 answers`);
-        expect([sent(), aside()]).toEqual([[`${DROP.text}\n→ Yes.\n\n${WHICH.text}\n→ the work one`], [[`q1`, `q2`]]]);
+        expect([sent(), aside()]).toEqual([[`${DROP.text}\n→ Yes.\n\n${WHICH.text}\n→ You decide.`], [[`q1`, `q2`]]]);
         expect([DROP, WHICH].some((item) => isAnswered(leftAnswer(`c1`, item)))).toBe(false);
     });
 
@@ -254,12 +247,6 @@ describe(`with something asked`, () => {
         await press(`Send answer`);
         expect(sent()).toEqual([`${APPROVAL.text}\n→ You do it.`]);
         expect(aside()).toEqual([[APPROVAL.id]]);
-    });
-
-    it(`sends one question's answer at once when it is typed`, async () => {
-        const { sent, say } = draw([WHICH]);
-        await say(`the work one`);
-        expect(sent()).toEqual([`${WHICH.text}\n→ the work one`]);
     });
 
     // As two lines, an offer taken up in one took the questions in the other off the record unanswered.
@@ -322,40 +309,45 @@ describe(`with something asked`, () => {
         ],
     ])(`puts its answers before a message sent %s, and takes them off the record`, async (_when, answer) => {
         const line = draw([DROP, EXCEL]);
+        expect(line.carryHint()).toBeUndefined();
         await answer(line);
+        expect(line.carryHint()).toBe(`Send with your answers`);
         expect(line.carried(`and keep it short`)).toBe(`${DROP.text}\n→ Yes.\n\nand keep it short`);
         expect([line.aside(), isAnswered(leftAnswer(`c1`, DROP))]).toEqual([[[`q1`]], false]);
     });
 
-    it(`says which question a message leaves open, once another has its answer`, async () => {
-        const { carried, press } = draw([DROP, WHICH]);
+    // "The work one" says nothing of which question of several it is about, and the line showed only one.
+    it(`quotes the question a message was written under while several stand, and none where it is the only one left`, async () => {
+        const first = draw([DROP, WHICH, SIGN]);
+        expect(first.carried(`only the old one`)).toBe(`> ${DROP.text}\n\nonly the old one`);
+        await first.press(`Yes`);
+        // The other one left goes unnamed: said to have no answer, words that did answer it would be taken for none.
+        expect(first.carried(`the work one`)).toBe(`${DROP.text}\n→ Yes.\n\n> ${WHICH.text}\n\nthe work one`);
+        const last = draw([DROP, WHICH]);
+        await last.press(`Yes`);
+        expect(last.carried(`the work one`)).toBe(`${DROP.text}\n→ Yes.\n\nthe work one`);
+        // With all of them open to read, none is the one before the reader.
+        const all = draw([DROP, WHICH]);
+        await all.open();
+        expect(all.carried(`1. yes 2. the work one`)).toBe(`1. yes 2. the work one`);
+    });
+
+    it(`sends the reader's words as they are to a lone question, and quotes none while another line stands`, () => {
+        expect(draw([DROP, EXCEL]).carried(`not now`)).toBe(`not now`);
+        const { carried, dock } = draw([DROP, WHICH]);
+        const scope = effectScope();
+        scope.run(() => dock().stand(() => ({ seat: `land`, tone: `done`, about: [`land`], icon: `check`, label: `Ready to land` })));
+        dock().pick(`land`);
+        expect(carried(`do the docs`)).toBe(`do the docs`);
+        scope.stop();
+    });
+
+    // Until 2026-12-28 a press took the words typed under the line with it, so what was in the box went or stayed by when it was begun.
+    it(`leaves what is in the message box where it is at a press on an answer`, async () => {
+        const { chat, sent, press } = draw([DROP]);
+        chat.draft.value = `do the docs too`;
         await press(`Yes`);
-        expect(carried(`do the docs too`)).toBe(`${DROP.text}\n→ Yes.\n\n${WHICH.text}\n→ No answer yet.\n\ndo the docs too`);
-    });
-
-    it(`leaves a message as it is where nothing is answered yet, on the line or in the list`, async () => {
-        const { carried, open, placeholder } = draw([DROP, WHICH]);
-        expect(carried(`not now`)).toBe(`not now`);
-        await open();
-        expect([carried(`not now`), placeholder()]).toEqual([`not now`, undefined]);
-    });
-
-    it(`takes the words typed to the question with a press on one of its answers, and leaves a message in the box`, async () => {
-        const typedTo = draw([DROP]);
-        typedTo.typing(`keep the export though`);
-        await typedTo.press(`Yes`);
-        expect([typedTo.sent(), typedTo.chat.draft.value]).toEqual([[`${DROP.text}\n→ Yes. keep the export though`], ``]);
-        const past = draw([DROP]);
-        past.chat.draft.value = `do the docs too`;
-        await past.press(`Yes`);
-        expect([past.sent(), past.chat.draft.value]).toEqual([[`${DROP.text}\n→ Yes.`], `do the docs too`]);
-    });
-
-    it(`keeps words half typed to the question on the line in its own field as the list opens`, async () => {
-        const { chat, open, typing, fields } = draw([DROP, WHICH]);
-        typing(`only the old one`);
-        await open();
-        expect([chat.draft.value, leftAnswer(`c1`, DROP).words, fields().map(({ value }) => value)]).toEqual([``, `only the old one`, [`only the old one`, ``]]);
+        expect([sent(), chat.draft.value]).toEqual([[`${DROP.text}\n→ Yes.`], `do the docs too`]);
     });
 
     it(`takes a pick back when it is pressed again in the list, and asks it again`, async () => {

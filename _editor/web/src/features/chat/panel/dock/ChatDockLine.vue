@@ -4,11 +4,11 @@ import type { IconName } from "@intentic/ui";
 import { computed } from "vue";
 import ChatDockRow from "./ChatDockRow.vue";
 import ChatDockSeats from "./ChatDockSeats.vue";
-import { type DockAlong, type DockSeat, type DockTone, type DockWords, useDock } from "./dockSeats";
+import { type DockAlong, type DockSeat, type DockTone, useDock } from "./dockSeats";
 
-// THE LINE JOINS THE MESSAGE BOX, which is its field: with `words`, an empty box invites an answer to it and what is typed
-// there goes to it (dockAnswer.ts), so no line carries a field or a pencil of its own. Its presses stand as they are while
-// words are typed: what else those words could be is said where they are sent from (ComposerSendButtons).
+// THE LINE JOINS THE MESSAGE BOX, which is its field: with `reply`, an empty box invites one and what is sent from it is the
+// reply (dockAnswer.ts), so no line carries a field or a pencil of its own. Its presses stand as they are while words are
+// typed, and leave them where they are.
 
 defineOptions({ inheritAttrs: false });
 
@@ -24,7 +24,7 @@ const props = defineProps<{
     prose?: boolean;
     opens?: string | undefined;
     count?: number | undefined;
-    words?: DockWords | undefined;
+    reply?: string | undefined;
     along?: DockAlong | undefined;
 }>();
 const emit = defineEmits<{ open: [] }>();
@@ -38,7 +38,7 @@ dock?.stand(() => ({
     spin: props.spin,
     label: props.kind === undefined ? props.title : `${props.kind} · ${props.title}`,
     count: props.count,
-    words: props.words,
+    reply: props.reply,
     along: props.along,
 }));
 

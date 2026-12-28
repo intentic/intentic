@@ -108,9 +108,9 @@ export const useLeftSending = (answeredHere: () => void) => {
         hint: computed(() => (onlySkips.value ? undefined : hint.value)),
         doLabel,
         /** Keeps an answer to one of several, sent with the rest. */
-        answer: (item: LeftOpenItem, pick: LeftPick | undefined, words = ``): void => setLeftAnswer(id.value, item, { pick, words }),
+        answer: (item: LeftOpenItem, pick: LeftPick): void => setLeftAnswer(id.value, item, { pick, words: `` }),
         /** Sends the answer to one item alone, there and then. */
-        reply: (item: LeftOpenItem, pick: LeftPick | undefined, words = ``): void => send([{ item, answer: { pick, words } }]),
+        reply: (item: LeftOpenItem, pick: LeftPick): void => send([{ item, answer: { pick, words: `` } }]),
         skip: (from: readonly LeftOpenItem[]): void => setAside(from.map(skipOf)),
         sendAll: (): void => {
             if (takesAll.value) {
@@ -119,8 +119,13 @@ export const useLeftSending = (answeredHere: () => void) => {
                 send(given.value);
             }
         },
-        /** The reader's next message with every answer given so far before it, spent by going out in it. */
-        carry: (message: string): string => [spend(given.value, false), message].filter(Boolean).join(`\n\n`),
+        /**
+         * The reader's next message with every answer given so far before it, spent by going out in it, and the question it
+         * was written under where there are several (`about`). One with no answer goes unnamed, unlike in a message of
+         * answers alone (`send`): the words may well answer it, and what still needs one is asked again.
+         */
+        carry: (message: string, about?: LeftOpenItem): string =>
+            [spend(answered.value, false), about === undefined ? `` : `> ${about.text}`, message].filter(Boolean).join(`\n\n`),
     };
 };
 

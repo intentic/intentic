@@ -15,10 +15,17 @@ export interface SendCaretHost {
     readonly continueLaterOffered: Readonly<Ref<boolean>>;
     readonly continueLater: (later: SendLater) => void;
     readonly submit: () => void;
-    // Which time the press names (composerSend's scheduledKind), and when the account reopens while it reads spent.
+}
+
+/**
+ * Whether the menu sends the words now: they came back with a time of their own (composerSend's `scheduledKind`). Not on a
+ * spent account, where the press without its time waits for the reopen instead. Apart from the menu, which stands by it.
+ */
+export const useSendsNow = (on: {
+    readonly staged: Readonly<Ref<boolean>>;
     readonly scheduledKind: Readonly<Ref<`picked` | `reopen` | undefined>>;
     readonly spentUntil: Readonly<Ref<number | undefined>>;
-}
+}) => computed(() => on.staged.value && on.scheduledKind.value === `picked` && on.spentUntil.value === undefined);
 
 export const useSendCaret = (host: SendCaretHost) => {
     // A caret that leaves takes its menu with it, so nothing floats over a composer gone back to a plain Send.
@@ -28,8 +35,6 @@ export const useSendCaret = (host: SendCaretHost) => {
         }
     });
     return {
-        // Not on a spent account, where the press without its time waits for the reopen instead.
-        sendsNow: computed(() => host.staged.value && host.scheduledKind.value === `picked` && host.spentUntil.value === undefined),
         sendNow: (): void => {
             host.open.value = false;
             host.conversation().sendLater.value = undefined;

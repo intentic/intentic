@@ -43,7 +43,7 @@ import { useComposerSend } from "./pane/composerSend";
 import { useLimitResend, useScheduledWays } from "./pane/scheduledSend";
 import { useComposerPopovers } from "./pane/composerPopovers";
 import { useComposerCommands } from "./pane/composerCommands";
-import { useSendCaret } from "./pane/sendCaret";
+import { useSendCaret, useSendsNow } from "./pane/sendCaret";
 import ComposerSendButtons from "./pane/ComposerSendButtons.vue";
 import { useComposerKeys, useRecallRing } from "./pane/composerKeys";
 import ChatCommandPopover from "../composer/commands/ChatCommandPopover.vue";
@@ -343,13 +343,12 @@ const {
 });
 
 const history = useRecallRing(() => props.conversation);
-// The question over the box, which what is typed in it answers.
+// The question over the box, which what is in it is the reply to.
 const dockAnswer = useDockAnswer({
     view: paneView,
     dock,
     asks: askDock,
     taken: () => voiceAgent.value || runThroughState.value !== `idle`,
-    refocus: () => input.value?.focus(),
 });
 // This chat's answer to a spent allowance, which a scheduled press sets and a stopped turn's bare press may find set.
 const limitResend = useLimitResend(() => props.conversation);
@@ -387,9 +386,7 @@ const composerSend = commands.intercept(useComposerSend({
 }));
 const {
     intent,
-    other,
-    submitOther,
-    readyToSend,
+    replies,
     waits,
     bookable,
     scheduledLabel,
@@ -433,10 +430,10 @@ const scheduledWays = useScheduledWays({
     open: laterOpen,
 });
 
-// The row's density cutoffs assume the round send press. A labelled schedule press, Answer beside Send, Start fresh or a home's landing adds
-// width to the right group, so the model's name drops at a wider container before the row breaks in two.
+// The row's density cutoffs assume the round send press. A labelled schedule press, a Reply, Start fresh or a home's landing adds width
+// to the right group, so the model's name drops at a wider container before the row breaks in two.
 const wideActions = computed(
-    () => landing.home.value !== undefined || fresh.shown.value || (sendShown.value && ((scheduledLabel.value ?? ``) !== `` || intent.value === `answer` || other.value !== undefined)),
+    () => landing.home.value !== undefined || fresh.shown.value || (sendShown.value && ((scheduledLabel.value ?? ``) !== `` || (replies.value && staged.value))),
 );
 // The model pill whose words are its meaning, kept at every width: the press to choose one (see the pill's own note in the
 // template).
@@ -460,6 +457,7 @@ const { fallbackName, canReset, resetting, note: waysNote, sendOnFallback, reset
 // something: on an empty box they were a greyed control beside a press they could not help, and a stopped turn's own
 // ways on are the strip's above. A reset that opened nothing leaves its reason there.
 const resetOffered = computed(() => canReset.value && reachable.value);
+const sendsNow = useSendsNow({ staged, scheduledKind, spentUntil });
 const hasWays = computed(() => staged.value && (sendsNow.value || fallbackName.value !== undefined || resetOffered.value || waysNote.value !== undefined));
 
 // THE SEND IS ONE SPLIT BUTTON. The press sends now, as Enter does; the caret beside it is when else: a reset, an hour, a day,
@@ -482,7 +480,7 @@ const caretShown = computed(() => connected.value && sendShown.value && (staged.
 const heldTurn = useHeldTurnTime(paneView);
 const setsHeldTurn = computed(() => heldTurn.settable.value && laterOffered.value && !staged.value);
 const stripShown = computed(() => continueStrip.value && wayOut.value === undefined && composing.value && !props.strip);
-const { sendAt, sendNow, sendsNow } = useSendCaret({
+const { sendAt, sendNow } = useSendCaret({
     conversation: () => props.conversation,
     open: laterOpen,
     shown: caretShown,
@@ -490,8 +488,6 @@ const { sendAt, sendNow, sendsNow } = useSendCaret({
     continueLaterOffered,
     continueLater,
     submit,
-    scheduledKind,
-    spentUntil,
 });
 
 // Hands-free voice: the mic, and what the pause does; below the send, since the pause is the send.
@@ -568,7 +564,6 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
     voice: { ...voice, slotHint: computed(() => talk.hint.value ?? voice.slotHint.value) },
     mobile,
     grow,
-    dockAnswer,
     send: composerSend,
 });
 const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
@@ -914,11 +909,9 @@ defineExpose({ listen: toggleVoice });
                                             :scheduled-icon="scheduledIcon"
                                             :retimes="retimes"
                                             :continue-name="continueName"
-                                            :answers="intent === `answer`"
-                                            :other="other"
-                                            :other-disabled="!readyToSend"
+                                            :replies="replies"
+                                            :staged="staged"
                                             @stop="paneView.stop()"
-                                            @other="submitOther"
                                         />
                                     </div>
                                 </div>

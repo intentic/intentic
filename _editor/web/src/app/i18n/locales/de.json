@@ -4880,7 +4880,6 @@
             "discardsRequest": "Verwirft Anfrage oben",
             "hintAnswer": "Als Antwort senden",
             "hintAnswerNote": "Geht sofort, statt einer Auswahl",
-            "hintMessage": "Als Nachricht senden",
             "hintAnyway": "Trotzdem senden",
             "hintAnywayNote": "Wird jetzt mit diesem Konto versucht. Wird es weiter abgelehnt, bleibt die Nachricht mit dem Grund des Anbieters stehen.",
             "hintEditOne": "Nachricht ersetzen",
@@ -6430,8 +6429,7 @@
         "dock": {
             "all": "Alle zeigen",
             "ownWords": "Oder in eigenen Worten antworten…",
-            "enterAnswers": "Eingabe antwortet · Esc für eine Nachricht",
-            "enterSends": "Eingabe sendet · Esc für eine Antwort",
+            "reply": "Antworten",
             "note": "Notiz zu deinen Antworten…",
             "noteHint": "Mit deinen Antworten senden"
         }

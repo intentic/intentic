@@ -3,12 +3,12 @@
 import type { LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
 import { Button, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { kindWord } from "../asks/askWords";
 import ChatDockLine from "../dock/ChatDockLine.vue";
 import ChatDockList from "../dock/ChatDockList.vue";
-import { type DockAlong, type DockWords, useDock } from "../dock/dockSeats";
+import { type DockAlong, useDock } from "../dock/dockSeats";
 import { isAnswered, isOffer, isSkipped, leftKind, type LeftPick, picksOf, pickWord } from "./leftAnswers";
 import LeftOpenList from "./LeftOpenList.vue";
 import { useLeftSending } from "./leftSending";
@@ -17,11 +17,15 @@ import { useLeftSending } from "./leftSending";
 // it, and answering meant scrolling back and typing "1. yes 2. you decide" against a list.
 //
 // ONE QUESTION AT A TIME, IN FULL (2026-12-27). Five of them drawn as a list took 337px over the composer, more than half
-// of a side pane. Now the line is the first one still to answer; a press or the reader's own words from the message box
-// answers it and brings up the next, and with none left the line says so and sends them together (leftAnswers.ts). One
-// thing alone is answered there and then. The count opens the line out into all of them (LeftOpenList), to answer in
-// another order or take one back. Any of them can be skipped: until 2026-12-28 only one alone could, so with three asked
-// the way past the first was to answer it.
+// of a side pane. Now the line is the first one still to answer; a press answers it and brings up the next, and with none
+// left the line says so and sends them together (leftAnswers.ts). One thing alone is answered there and then. The count
+// opens the line out into all of them (LeftOpenList), to answer in another order, each in words of its own, or take one
+// back. Any of them can be skipped: until 2026-12-28 only one alone could, so with three asked the way past the first was
+// to answer it.
+//
+// WORDS IN THE MESSAGE BOX ARE THE REPLY TO ALL OF IT, SENT AT THE PRESS (dockAnswer.ts), with the answers given so far
+// before them. Until 2026-12-28 they were kept as the answer to the one question on the line and nothing was sent, so what
+// the box did went by how many were left.
 //
 // AN OFFER NEVER ASKS. With offers alone the line is quiet and says the first of them; beside a question they are in the
 // list, and the line mentions them once the questions are answered.
@@ -65,10 +69,10 @@ const presses = computed(() =>
 const isLast = (pick: LeftPick): boolean => pick === presses.value.at(-1);
 const pressLabel = (pick: LeftPick): string => (only.value !== undefined && pick === `do` ? doLabel(pickWord(pick)) : pickWord(pick));
 // One alone goes at the press; one of several is kept, and the next comes up.
-const give = (pick: LeftPick | undefined, words = ``): void => {
+const give = (pick: LeftPick): void => {
     const item = current.value;
     if (item !== undefined) {
-        (only.value === undefined ? left.answer : left.reply)(item, pick, words);
+        (only.value === undefined ? left.answer : left.reply)(item, pick);
     }
 };
 // Skipping one of several is its answer, which the message says beside the others'. One alone comes off the record at the
@@ -84,38 +88,18 @@ const skip = (): void => {
     }
 };
 const listed = ref(false);
-// THE MESSAGE BOX ANSWERS THE QUESTION ON THE LINE, never an offer: nobody has to, and what is typed under one is the next
-// message. So it is with all of them open, each with a field of its own there, or all answered. Whatever message goes next
-// takes the answers given so far with it (`along`).
-const words = computed((): DockWords | undefined =>
-    listed.value || current.value === undefined || !asks.value || isOffer(current.value)
-        ? undefined
-        : { placeholder: t(`chat.dock.ownWords`), hint: t(`chat.composerIntent.hintAnswer`), take: (typed) => give(undefined, typed) },
-);
-const along = computed((): DockAlong | undefined =>
-    answered.value.length > 0 ? { placeholder: t(`chat.dock.note`), hint: t(`chat.dock.noteHint`), carry: left.carry } : undefined,
-);
+// What an empty box says: with a question left, that words of one's own do; with each answered, that a note can go along.
+// Offers alone ask for nothing, so what is typed under them is the next message.
+const reply = computed(() => {
+    const noted = answered.value.length > 0 && waiting.value.length === 0;
+    return noted ? t(`chat.dock.note`) : asks.value ? t(`chat.dock.ownWords`) : undefined;
+});
 const dock = useDock();
-const { draft, staged } = usePaneView();
-// A press on an answer takes the words typed to the same question with it: "Yes. Keep the export though."
-const choose = (pick: LeftPick): void => {
-    const typed = dock?.typing.value === `asked` ? draft.value.trim() : ``;
-    if (typed !== ``) {
-        draft.value = ``;
-    }
-    give(pick, typed);
-};
-// Words half typed to the question on the line go into its own field as the list opens over it.
-watch(
-    listed,
-    (now) => {
-        if (now && current.value !== undefined && dock?.typing.value === `asked`) {
-            left.answer(current.value, undefined, draft.value.trim());
-            draft.value = ``;
-        }
-    },
-    { flush: `sync` },
-);
+// The question before the reader as they send, where the message would not say which of several it is about.
+const carry = (message: string): string =>
+    left.carry(message, waiting.value.length > 1 && !listed.value && dock?.shown.value?.seat === `asked` ? current.value : undefined);
+const along = computed((): DockAlong => ({ hint: answered.value.length > 0 ? t(`chat.dock.noteHint`) : undefined, carry }));
+const { staged } = usePaneView();
 </script>
 
 <template>
@@ -127,7 +111,7 @@ watch(
         :tone="asks ? `ask` : `quiet`"
         v-bind="line"
         :count="asks ? waiting.length : couldDo.length"
-        :words="words"
+        :reply="reply"
         :along="along"
         role="status"
         data-left-open
@@ -158,7 +142,7 @@ watch(
                 thumb
                 :tier="asks && only !== undefined && isLast(pick) && !staged ? `accent` : `boring`"
                 v-tooltip.top="only === undefined ? undefined : hint"
-                @click="choose(pick)"
+                @click="give(pick)"
             >
                 <Icon v-if="only !== undefined && icon && isLast(pick)" :name="icon" class="mr-1 text-2xs" />{{ pressLabel(pick) }}
             </Button>

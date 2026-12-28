@@ -69,7 +69,7 @@ it(`goes on Escape, and hands the keyboard back to the count it was opened from`
     expect([sheet(), document.activeElement === at(`[data-dock-list]`)]).toEqual([null, true]);
 });
 
-// There it says what those words are: an answer, or a message instead (dockAnswer.ts).
+// There it may close a list of the box's own, of files or commands.
 it(`leaves Escape to a message box with words in it`, async () => {
     const { at, sheet, escape } = await footer();
     at<HTMLTextAreaElement>(`textarea`).value = `a note`;

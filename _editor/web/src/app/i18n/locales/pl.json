@@ -4880,7 +4880,6 @@
             "discardsRequest": "Odrzuca prośbę powyżej",
             "hintAnswer": "Wyślij jako odpowiedź",
             "hintAnswerNote": "Idzie od razu, zamiast wyboru",
-            "hintMessage": "Wyślij jako wiadomość",
             "hintAnyway": "Wyślij mimo to",
             "hintAnywayNote": "Próba na tym koncie teraz. Jeśli nadal odmówi, wiadomość zostaje z powodem podanym przez dostawcę.",
             "hintEditOne": "Zastąp wiadomość",
@@ -6430,8 +6429,7 @@
         "dock": {
             "all": "Pokaż wszystkie",
             "ownWords": "Albo odpowiedz własnymi słowami…",
-            "enterAnswers": "Enter odpowiada · Esc, aby wysłać wiadomość",
-            "enterSends": "Enter wysyła · Esc, aby odpowiedzieć",
+            "reply": "Odpowiedz",
             "note": "Dodaj notatkę do odpowiedzi…",
             "noteHint": "Wyślij razem z odpowiedziami"
         }

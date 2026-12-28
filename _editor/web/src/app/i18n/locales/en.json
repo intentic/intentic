@@ -4880,7 +4880,6 @@
             "discardsRequest": "Discards request above",
             "hintAnswer": "Send as answer",
             "hintAnswerNote": "Goes now, instead of picking",
-            "hintMessage": "Send as a message",
             "hintAnyway": "Send anyway",
             "hintAnywayNote": "Tried on this account now. If it is still refused, the message stays with the provider's reason.",
             "hintEditOne": "Replace message",
@@ -6429,9 +6428,8 @@
         },
         "dock": {
             "all": "Show all",
-            "ownWords": "Or answer in your own words…",
-            "enterAnswers": "Enter answers · Esc for a message",
-            "enterSends": "Enter sends · Esc for an answer",
+            "ownWords": "Or reply in your own words…",
+            "reply": "Reply",
             "note": "Add a note to your answers…",
             "noteHint": "Send with your answers"
         }

@@ -7,8 +7,6 @@ import {
     onScopeDispose,
     provide,
     reactive,
-    type Ref,
-    ref,
     shallowReactive,
     type ShallowRef,
     shallowRef,
@@ -54,24 +52,15 @@ export const DOCK_INK = {
 export const DOCK_SEATS = [`ask`, `held`, `stopped`, `stuck`, `asked`, `reader`, `land`, `offered`, `running`] as const;
 export type DockSeat = (typeof DOCK_SEATS)[number];
 
-/** How the message box answers the line that stands: what an empty box invites, and what the words typed in it do. */
-export interface DockWords {
-    readonly placeholder: string;
-    /** What answering does, for the press's hover. */
-    readonly hint: string;
-    readonly take: (words: string) => void;
-}
-
 /**
- * Answers already given on a line and not sent yet. The next message takes the turn and the questions with it, so it takes
- * these too, whatever it says and whichever line stands: until 2026-12-28 one sent with half of them given lost those.
+ * What the next message takes with it from a line: the answers given there and not sent yet, whatever it says and whichever
+ * line stands, since it takes the turn and the questions with it (until 2026-12-28 one sent with half of them given lost
+ * those), and which of several questions it was written under.
  */
 export interface DockAlong {
-    /** What an empty box says while the line stands with no question left on it. */
-    readonly placeholder: string;
-    /** What sending does, for the send button's hover. */
-    readonly hint: string;
-    /** The message with the answers before it, which are spent by this. */
+    /** What sending does, for the send button's hover, where answers go with it. */
+    readonly hint: string | undefined;
+    /** The message with those before it, the answers spent by this. */
     readonly carry: (message: string) => string;
 }
 
@@ -86,8 +75,8 @@ export interface DockEntry {
     readonly label: string;
     /** How many things it stands for, on its icon where that is more than one. */
     readonly count?: number | undefined;
-    /** Only a line whose answer may be the reader's own words. */
-    readonly words?: DockWords | undefined;
+    /** What an empty message box says under it: only a line of questions, which the next message is the reply to (dockAnswer.ts). */
+    readonly reply?: string | undefined;
     readonly along?: DockAlong | undefined;
 }
 
@@ -134,8 +123,6 @@ export interface Dock {
     readonly stand: (entry: () => DockEntry | undefined) => void;
     /** The other strips over the composer, and the press that brings the dock back in front of one of them. */
     readonly strips: ShallowRef<{ readonly marks: readonly StripMark[]; readonly bring: () => void } | undefined>;
-    /** The seat whose question the words in the box answer (dockAnswer.ts). */
-    readonly typing: Ref<DockSeat | undefined>;
 }
 
 // What the reader did with each chat's dock, for this window's life: switching tabs and back keeps it as they left it.
@@ -169,7 +156,6 @@ export const createDock = (conversationId: () => string): Dock => {
             onScopeDispose(() => void entries.delete(own));
         },
         strips,
-        typing: ref(),
     };
 };
 

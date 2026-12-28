@@ -26,7 +26,7 @@ const onPointerDown = ({ target }: Event): void => {
         emit(`close`);
     }
 };
-// Escape in a message box with words in it is the box's (dockAnswer.ts): it says what those words are.
+// Escape in a message box with words in it is the box's, which may have a list of its own open over them.
 const onKeydown = (event: KeyboardEvent): void => {
     if (event.key !== `Escape` || (outside(event.target) && event.target instanceof HTMLTextAreaElement && event.target.value !== ``)) {
         return;

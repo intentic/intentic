@@ -4880,7 +4880,6 @@
             "discardsRequest": "Descarta la solicitud",
             "hintAnswer": "Enviar como respuesta",
             "hintAnswerNote": "Sale ya, sin elegir opción",
-            "hintMessage": "Enviar como mensaje",
             "hintAnyway": "Enviar de todos modos",
             "hintAnywayNote": "Se prueba ahora en esta cuenta. Si sigue rechazada, el mensaje se queda con el motivo del proveedor.",
             "hintEditOne": "Reemplazar mensaje",
@@ -6430,8 +6429,7 @@
         "dock": {
             "all": "Mostrar todo",
             "ownWords": "O responde con tus palabras…",
-            "enterAnswers": "Intro responde · Esc para un mensaje",
-            "enterSends": "Intro envía · Esc para una respuesta",
+            "reply": "Responder",
             "note": "Añade una nota a tus respuestas…",
             "noteHint": "Enviar con tus respuestas"
         }

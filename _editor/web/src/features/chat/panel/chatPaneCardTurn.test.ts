@@ -6,6 +6,7 @@ import { useChat } from "../../../models/conversations/run/useChat";
 import { NO_ATTENTION } from "../../../models/agent-status/agentStatus-lanes";
 import * as agentActionsOriginal from "../../../models/fleet/agentActions";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
+import type { ChatMessage } from "../../../models/conversations/transcript/transcript";
 import { runningTurn } from "../../../testing/runningTurn";
 
 // The board's Stop, caught: what it sends is pinned in useChat-view.test.ts.
@@ -72,4 +73,21 @@ it(`gives the slot to Stop for a turn this window follows, back to Send at the f
     conversation.attachments.value = [{ id: `a-1`, name: `shot.png`, path: `shot.png`, status: `uploading`, progress: 0.4 }];
     await settle();
     expect(slot().at(-1)).toMatchObject({ ariaLabel: `Send`, disabled: true });
+});
+
+// 2026-12-28: the pane failed to open at all over one: whether Send has a caret was read before the half it turns on was made.
+it(`opens on a card with words already in the box, as one press that replies to a question and never to a plan`, async () => {
+    const conversation = useChat().active.value;
+    const raise = (row: Partial<ChatMessage>): void => {
+        conversation.transcript.adopt([{ id: 1, role: `assistant`, text: ``, ...row }]);
+        runningTurn(conversation.turn);
+    };
+    raise({ question: { requestId: `q1`, status: `pending`, questions: [{ question: `Which?`, header: ``, multiSelect: false, options: [{ label: `A`, description: `` }] }] } });
+    conversation.draft.value = `neither`;
+    await mountPanel();
+    expect(slot().map((element) => [element.ariaLabel, element.textContent?.trim()])).toEqual([[`Stop the turn`, ``], [`Reply`, `Reply`]]);
+
+    raise({ plan: { requestId: `p1`, status: `pending`, text: `1. Do it` } });
+    await settle();
+    expect(slot().map((element) => [element.ariaLabel, element.textContent?.trim()])).toEqual([[`Stop the turn`, ``], [`Send`, ``]]);
 });

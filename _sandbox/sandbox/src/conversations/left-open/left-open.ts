@@ -331,10 +331,11 @@ export const whatHappened = (held: LeftOpen | undefined, happened: Happened): Le
     return met.length === 0 ? held : setAside(held, met);
 };
 
-// The questions a message of the reader's own words was written over. One it quotes is the card's own message, which says of
-// each whether it was answered (leftAnswers.ts), and its answer was given to the record as it was sent.
+// The questions a message of the reader's own words was written over. One with an answer line under it was given that on the
+// card, which says of each whether it was answered (leftAnswers.ts) and gave the record its answer as it was sent; one only
+// quoted is what the words were written under.
 const writtenOver = ({ leftOpen }: PersistedAgent, said: string | undefined): string[] =>
-    said === undefined ? [] : (leftOpen?.items.filter(({ asks, text }) => asks !== undefined && !said.includes(text)).map(({ text }) => text) ?? []);
+    said === undefined ? [] : (leftOpen?.items.filter(({ asks, text }) => asks !== undefined && !said.includes(`${text}\n→ `)).map(({ text }) => text) ?? []);
 
 // The record once a closing is read, `typed` being what the reader's own message answered. An item taken off while the model
 // read it stays off, and one asked anew stands without its old answer, which would close it at the next closing.

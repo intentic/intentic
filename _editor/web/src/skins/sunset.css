@@ -114,7 +114,7 @@
     border-color: var(--color-primary-500);
 }
 /* Its presses are flat plates. Only the resting colours are restated: a refused send keeps the kit's blank, and Send anyway
-   its warning tone. */
+   its warning tone. The plate brings its own dark ink, or a quiet press keeps the pale glyph of a dark one (2026-12-28). */
 [data-skin="sanctum-sunset"] .composer-send {
     border-radius: 0.625rem;
     background-image: none;
@@ -124,6 +124,7 @@
     box-shadow: none;
 }
 [data-skin="sanctum-sunset"] .composer-send:where(:not(.composer-stop, .p-button-warn)):enabled {
+    color: #1d160e;
     background-color: #cfc3ae;
 }
 [data-skin="sanctum-sunset"] .composer-send:where(:not(.composer-stop, .p-button-warn)):enabled:hover {

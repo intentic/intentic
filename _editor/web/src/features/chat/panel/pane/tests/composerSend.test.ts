@@ -29,7 +29,7 @@ import type { SendIntent } from "../../../composer/composerIntent";
 import { useDockAnswer } from "../../dock/dockAnswer";
 import { createDock, type DockEntry } from "../../dock/dockSeats";
 import { useComposerSend } from "../composerSend";
-import { useSendCaret } from "../sendCaret";
+import { useSendCaret, useSendsNow } from "../sendCaret";
 
 const CHIP: PendingAttachment = { id: `u1`, name: `shot.png`, path: `${STATE_DIR}/a/shot.png`, status: `done`, progress: 100 };
 const SENT_CHIP = { name: CHIP.name, path: CHIP.path };
@@ -50,7 +50,7 @@ const cardOf = (status: AgentStatus): Card => ({ status, attention: NO_ATTENTION
 const none = computed(() => undefined);
 let unmount: (() => void) | undefined;
 // A pane's composer on one connected Claude account, spent until `spentReopensAt` when given one.
-const composerOf = (spentReopensAt?: number, line?: Pick<DockEntry, `words` | `along`>) => {
+const composerOf = (spentReopensAt?: number, line?: Pick<DockEntry, `reply` | `along`>) => {
     claudeIs(spentReopensAt === undefined ? {} : { usage: allowance(100, spentReopensAt) });
     const chat = new Conversation(`c1`);
     const card = shallowRef<Card>();
@@ -94,11 +94,10 @@ const composerOf = (spentReopensAt?: number, line?: Pick<DockEntry, `words` | `a
         titleOf: (id: string): string | undefined => (id === `brave-otter` ? `Fix the login bug` : undefined),
     };
     // The line over the box, which a chat with one has a dock for.
-    const { result: { send, dockAnswer }, stop } = inSetup(() => {
+    const { result: send, stop } = inSetup(() => {
         const dock = createDock(() => shown.value.conversationId);
         dock.stand(() => (line === undefined ? undefined : { seat: `asked`, tone: `ask`, about: [`r1`], icon: `comments`, label: `Drop the column?`, ...line }));
-        const answer = useDockAnswer({ view, dock, asks: { selected: none }, taken: () => host.voiceAgent.value, refocus: host.refocus });
-        return { send: useComposerSend({ ...host, dockAnswer: answer }), dockAnswer: answer };
+        return useComposerSend({ ...host, dockAnswer: useDockAnswer({ view, dock, asks: { selected: none }, taken: () => host.voiceAgent.value }) });
     });
     unmount = stop;
     /** The doors gone through since the last asking, each with what it was handed. */
@@ -108,17 +107,11 @@ const composerOf = (spentReopensAt?: number, line?: Pick<DockEntry, `words` | `a
         return Object.fromEntries(calls);
     };
     const box = (): unknown[] => [chat.draft.value, stagedFiles(chat.attachments.value)];
-    /** Keystrokes of the reader's own, once what stands over the box is on screen. */
-    const type = async (words: string): Promise<void> => {
-        await nextTick();
-        chat.draft.value = words;
-        dockAnswer.typed();
-    };
     const editing = (): void => {
         chat.transcript.adopt([{ id: 1, role: `user`, text: `original`, rewindIndex: 0 }, { id: 2, role: `assistant`, text: `answer` }]);
         chat.transcript.beginEdit(chat.transcript.messages.value[0]!);
     };
-    return { chat, shown, view, card, steers, host, doors, told, send, went, box, type, editing };
+    return { chat, shown, view, card, steers, host, doors, told, send, went, box, editing };
 };
 
 afterEach(() => {
@@ -284,7 +277,7 @@ describe(`a time or an agent the reader picked`, () => {
             chat.sendLater.value = { kind: `at`, at: Date.now() + 3 * HOUR };
             chat.draft.value = `ship it`;
             const { result, stop } = inSetup(() =>
-                useSendCaret({ ...send, conversation: () => chat, open: ref(true), shown: ref(true), staged: view.staged }),
+                ({ ...useSendCaret({ ...send, conversation: () => chat, open: ref(true), shown: ref(true), staged: view.staged }), sendsNow: useSendsNow({ ...send, staged: view.staged }) }),
             );
             stop();
             return result;
@@ -696,73 +689,50 @@ describe(`while the sandbox is away`, () => {
         expect(host.refocus).not.toHaveBeenCalled();
     });
 
-    // The line's own message goes the ordinary way, to the outbox, so nothing here is held for it.
-    it(`hands words typed to what the last reply asked to the line that asked, at the press`, async () => {
-        const take = jest.fn();
-        const { host, send, went, box, type } = composerOf(undefined, { words: { placeholder: `Or answer`, hint: `Answers it`, take } });
-        expect(send.composerPlaceholder.value).toBe(`Or answer`);
-        sandboxIs(`away`);
-        await type(` only the old one `);
-        expect(send.intent.value).toBe(`answer`);
-        send.submit();
-        expect([take.mock.calls, went(), ...box(), send.held.value]).toEqual([[[`only the old one`]], {}, ``, [], false]);
-        expect(host.history.value.previous(``)).toBe(`only the old one`);
-        await nextTick();
-        expect(host.refocus).toHaveBeenCalledTimes(1);
-    });
-
-    // 2026-12-28: a message already begun when a question came could only be sent as one, and nothing said so.
-    it(`has the other press beside Send's own: a message there before the question as its answer, and an answer as a message`, async () => {
-        const take = jest.fn();
-        const { chat, send, went, box, type } = composerOf(undefined, { words: { placeholder: `Or answer`, hint: `Answers it`, take } });
-        expect(send.other.value).toBeUndefined();
+    // 2026-12-28: what was in the box when a question came could only be sent past it, and then stood under two presses to
+    // choose between. It is the reply either way.
+    it(`sends what is in the box as the reply to what the last reply asked, an ordinary message at the press`, () => {
+        const { chat, send, went, box } = composerOf(undefined, { reply: `Or reply` });
+        expect([send.composerPlaceholder.value, send.replies.value]).toEqual([`Or reply`, true]);
         chat.draft.value = `only the old one`;
-        expect([send.intent.value, send.other.value]).toEqual([`idle`, { answers: true, hint: `Answers it` }]);
-        send.submitOther();
-        expect([take.mock.calls, went(), box()]).toEqual([[[`only the old one`]], {}, [``, []]]);
-        await type(`do the docs too`);
-        expect([send.intent.value, send.other.value]).toEqual([`answer`, { answers: false, hint: `Send as a message` }]);
-        send.submitOther();
-        expect([take.mock.calls.length, went(), box()]).toEqual([1, { say: [[`do the docs too`, [], undefined]] }, [``, []]]);
+        chat.attachments.value = [CHIP];
+        expect([send.intent.value, send.replies.value]).toEqual([`idle`, true]);
+        send.submit();
+        expect([went(), ...box()]).toEqual([{ say: [[`only the old one`, [SENT_CHIP], undefined]] }, ``, []]);
     });
 
-    it(`answers a card with words that were there before it, and keeps them for after it at the plain press`, () => {
+    it(`answers a card with words that were there before it`, () => {
         const { chat, send, went, box } = composerOf();
         chat.draft.value = `neither`;
         raise(chat, QUESTION);
-        expect([send.intent.value, send.other.value?.answers]).toEqual([`parked`, true]);
-        send.submitOther();
+        expect([send.intent.value, send.replies.value]).toEqual([`answer`, true]);
+        send.submit();
         expect([went(), box()]).toEqual([{ reply: [[`q1`, { kind: `question`, answers: { "Which?": [`neither`] } }]] }, [``, []]]);
     });
 
-    it(`says when a message past the question goes, where that is not now`, async () => {
-        const { send, type } = composerOf(secondsAhead(HOUR / 1_000), { words: { placeholder: `Or answer`, hint: `Answers it`, take: jest.fn() } });
-        await type(`do the docs too`);
-        expect(send.other.value).toEqual({ answers: false, hint: { title: `Send as a message`, rows: [{ label: `Sends`, value: expect.any(String) }], note: expect.any(String) } });
-    });
-
-    it(`says that a message past the question takes the answers given before it`, async () => {
-        const words = { placeholder: `Or answer`, hint: `Answers it`, take: jest.fn() };
-        const { send, type } = composerOf(undefined, { words, along: { placeholder: `Add a note`, hint: `With your answers`, carry: (message) => message } });
-        await type(`do the docs too`);
-        expect(send.other.value).toEqual({ answers: false, hint: { title: `Send as a message`, note: `With your answers` } });
+    it(`books the reply for the reopen on a spent account, whose press says when and not what it is`, () => {
+        const { chat, send, went } = composerOf(secondsAhead(HOUR / 1_000), { reply: `Or reply` });
+        chat.draft.value = `only the old one`;
+        expect([send.intent.value, send.replies.value, send.composerPlaceholder.value]).toEqual([`scheduled`, false, expect.any(String)]);
+        send.submit();
+        expect(Object.keys(went())).toContain(`schedule`);
     });
 
     it.each<[string, (made: ReturnType<typeof composerOf>) => void]>([
         [`an armed edit`, ({ editing }) => editing()],
         [`the agent's voice`, ({ host }) => void (host.voiceAgent.value = true)],
-        [`a plan`, ({ chat }) => raise(chat, { id: 2, role: `assistant`, text: ``, plan: { requestId: `p1`, text: `1. Do it`, status: `pending` } })],
-    ])(`has no other press for words that are for %s`, (_what, arm) => {
-        const made = composerOf(undefined, { words: { placeholder: `Or answer`, hint: `Answers it`, take: jest.fn() } });
+        [`a plan`, ({ chat }) => raise(chat, PLAN)],
+    ])(`has no reply in words that are for %s`, (_what, arm) => {
+        const made = composerOf(undefined, { reply: `Or reply` });
         arm(made);
         made.chat.draft.value = `only the old one`;
-        expect(made.send.other.value).toBeUndefined();
+        expect(made.send.replies.value).toBe(false);
     });
 
     // Sent past a line with some of its answers given, the message took the turn and those were lost.
     it(`takes the answers given so far with a message, its files and its booked time too, but recalls only its own words`, () => {
         const carry = (message: string): string => `Q → Yes.\n\n${message}`;
-        const { chat, host, send, went } = composerOf(undefined, { along: { placeholder: `Add a note`, hint: `With your answers`, carry } });
+        const { chat, host, send, went } = composerOf(undefined, { reply: `Add a note`, along: { hint: `With your answers`, carry } });
         expect(send.composerPlaceholder.value).toBe(`Add a note`);
         chat.draft.value = `do the docs too`;
         chat.attachments.value = [CHIP];
