@@ -35,7 +35,8 @@ ln -s bin "$root/usr/sbin"; ln -s var/home "$root/home"
 cp -a "$PARTS/." "$root/"
 chmod -R u+w "$root"
 cp -a "$here/root/." "$root/"
-if [ -n "${NVIDIA:-}" ]; then cp -a "$NVIDIA/." "$root/"; chmod -R u+w "$root/usr"; fi
+# The copy makes the root itself read-only too, as everything in the Nix store is.
+if [ -n "${NVIDIA:-}" ]; then cp -a "$NVIDIA/." "$root/"; chmod -R u+w "$root"; fi
 if [ "${OS_EDITION:-server}" = desktop ]; then
   mkdir -p "$root/nix/store"
   xargs cp -a -t "$root/nix/store" < "$DESKTOP_PATHS"
