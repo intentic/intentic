@@ -1,0 +1,266 @@
+`max_render_time auto`: a picture is drawn 8 ms before a refresh, so that the pointer in it is newer, for as long as the pictures are
+quick to draw. The numbers and the reasons are at output.c's pace_set().
+
+--- a/include/sway/config.h
++++ b/include/sway/config.h
+@@ -1,6 +1,7 @@
+ #ifndef _SWAY_CONFIG_H
+ #define _SWAY_CONFIG_H
+ #include <libinput.h>
++#include <limits.h>
+ #include <stdint.h>
+ #include <string.h>
+ #include <time.h>
+@@ -273,6 +274,9 @@
+ 	COLOR_PROFILE_TRANSFORM_WITH_DEVICE_PRIMARIES, // create transform from wlr_output
+ };
+ 
++// INTENTIC OS: `max_render_time auto`, which output_pace() carries out.
++#define MAX_RENDER_TIME_AUTO INT_MAX
++
+ /**
+  * Size and position configuration for a particular output.
+  *
+@@ -291,7 +295,7 @@
+ 	enum scale_filter_mode scale_filter;
+ 	int32_t transform;
+ 	enum wl_output_subpixel subpixel;
+-	int max_render_time; // In milliseconds
++	int max_render_time; // In milliseconds, or MAX_RENDER_TIME_AUTO
+ 	int adaptive_sync;
+ 	enum render_bit_depth render_bit_depth;
+ 	enum color_profile color_profile;
+--- a/include/sway/output.h
++++ b/include/sway/output.h
+@@ -70,6 +70,18 @@
+ 	int max_render_time; // In milliseconds
+ 	struct wl_event_source *repaint_timer;
+ 
++	// INTENTIC OS: `max_render_time auto` (output.c). While it is on, max_render_time is what holds right now.
++	struct {
++		bool on;
++		struct wlr_scene_timer timer; // how long the last picture took, once it is on the screen
++		bool drawn; // the timer holds one that was not looked at
++		bool waited, late; // that one was held back for `due`, and came after it
++		struct timespec due;
++		uint32_t slow; // a bit for each of the last 32 pictures
++		int unread; // how many in a row the driver did not tell of
++		int64_t since, again_after; // in ms: when max_render_time last changed, and how long it is left off at least
++	} pace;
++
+ 	bool allow_tearing;
+ 	bool hdr;
+ };
+@@ -118,6 +130,12 @@
+ 
+ struct sway_workspace *output_get_active_workspace(struct sway_output *output);
+ 
++// Has max_render_time follow how long this output's pictures take, where that can be known and is of use.
++void output_pace(struct sway_output *output);
++
++// Lets go of what was made with the renderer, which is about to be destroyed.
++void output_forget_drawn(struct sway_output *output);
++
+ // Has the windows go on that a lock or a dark screen hides.
+ void output_keep_unseen_drawing(void);
+ 
+--- a/sway/commands/output/max_render_time.c
++++ b/sway/commands/output/max_render_time.c
+@@ -13,6 +13,8 @@
+ 	int max_render_time;
+ 	if (!strcmp(*argv, "off")) {
+ 		max_render_time = 0;
++	} else if (!strcmp(*argv, "auto")) {
++		max_render_time = MAX_RENDER_TIME_AUTO;
+ 	} else {
+ 		char *end;
+ 		max_render_time = strtol(*argv, &end, 10);
+--- a/sway/config/output.c
++++ b/sway/config/output.c
+@@ -684,7 +684,12 @@
+ 	}
+ 	output->color_transform = config_applied->color_transform;
+ 
+-	output->max_render_time = oc && oc->max_render_time > 0 ? oc->max_render_time : 0;
++	if (oc && oc->max_render_time == MAX_RENDER_TIME_AUTO) {
++		output_pace(output);
++	} else {
++		output->pace.on = false;
++		output->max_render_time = oc && oc->max_render_time > 0 ? oc->max_render_time : 0;
++	}
+ 	output->allow_tearing = oc && oc->allow_tearing > 0;
+ 	output->hdr = applied->image_description != NULL;
+ 
+--- a/sway/desktop/output.c
++++ b/sway/desktop/output.c
+@@ -267,6 +267,101 @@
+ 	return false;
+ }
+ 
++// INTENTIC OS: THE POINTER IS AS NEAR THE HAND AS THE GRAPHICS CHIP ALLOWS. Drawn right after a refresh, a picture waits a
++// whole one to be shown, and the pointer in it with it. `max_render_time 8` draws it 8 ms before the next instead, which
++// halves that at 60 Hz. But where a picture takes longer than that, every other refresh is missed and the whole screen goes
++// at half its pace. So `max_render_time auto` waits only for as long as the pictures are quick to draw and arrive in time.
++static const int PACE_MS = 8;
++// It begins with pictures quicker than the first and ends with ones slower than the second, so that it does not go back and
++// forth. On an Intel laptop chip, pictures of 6 ms still arrived in time and those of 8 did not.
++static const int64_t PACE_QUICK_NS = 3000000;
++static const int64_t PACE_SLOW_NS = 5000000;
++// One slow picture now and then is nobody's fault. This many of the last 32 end it, and keep it from beginning.
++static const int PACE_SLOW_MANY = 3;
++// A driver that has a clock and never tells the time is not asked for ever: wlroots writes an error down each time.
++static const int PACE_UNREAD_MANY = 32;
++// How long it is left off: twice as long each time it did not last.
++static const int64_t PACE_AGAIN_MS = 1000;
++static const int64_t PACE_AGAIN_MOST_MS = 60000;
++static const int64_t PACE_LASTED_MS = 10000;
++
++static void pace_set(struct sway_output *output, int max_render_time) {
++	struct timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	output->pace.since = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
++	// Each value is judged by pictures of its own: waiting is good until shown bad, and the other way round.
++	output->pace.slow = max_render_time ? 0 : UINT32_MAX;
++	output->max_render_time = max_render_time;
++	sway_log(SWAY_DEBUG, "%s: max_render_time auto is %d now", output->wlr_output->name, max_render_time);
++}
++
++void output_pace(struct sway_output *output) {
++	// On a screen of more than 111 Hz there is nothing to wait for, and nothing is to be known without a clock in the driver.
++	int64_t refresh = output->wlr_output->refresh; // in mHz
++	bool on = output->wlr_output->enabled && refresh > 0 && refresh * (PACE_MS + 1) < 1000000;
++	if (on && !output->pace.on) {
++		struct wlr_render_timer *timer = wlr_render_timer_create(output->wlr_output->renderer);
++		on = timer != NULL;
++		if (timer) {
++			wlr_render_timer_destroy(timer);
++		}
++	}
++	if (!on || !output->pace.on) {
++		output->pace.again_after = PACE_AGAIN_MS;
++		output->pace.unread = 0;
++		pace_set(output, 0);
++	}
++	output->pace.on = on;
++}
++
++void output_forget_drawn(struct sway_output *output) {
++	wlr_scene_timer_finish(&output->pace.timer);
++	output->pace.timer = (struct wlr_scene_timer){0};
++	output->pace.drawn = false;
++}
++
++// The last picture is on the screen, so how long it took is known.
++static void pace_judge(struct sway_output *output) {
++	if (!output->pace.drawn) {
++		return;
++	}
++	int64_t took = wlr_scene_timer_get_duration_ns(&output->pace.timer);
++	output_forget_drawn(output);
++	if (!output->pace.on) {
++		return;
++	}
++	output->pace.unread = took < 0 ? output->pace.unread + 1 : 0;
++	if (output->pace.unread >= PACE_UNREAD_MANY) {
++		output->pace.on = false;
++		pace_set(output, 0);
++		return;
++	}
++	bool waits = output->max_render_time != 0;
++	bool slow = output->pace.late || took < 0 || took > (waits ? PACE_SLOW_NS : PACE_QUICK_NS);
++	output->pace.slow = output->pace.slow << 1 | slow;
++	bool too_slow = __builtin_popcount(output->pace.slow) >= PACE_SLOW_MANY;
++	if (waits != too_slow) {
++		return;
++	}
++	struct timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	int64_t held = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000 - output->pace.since;
++	if (waits) {
++		output->pace.again_after = held >= PACE_LASTED_MS ? PACE_AGAIN_MS :
++			MIN(output->pace.again_after * 2, PACE_AGAIN_MOST_MS);
++		pace_set(output, 0);
++	} else if (held >= output->pace.again_after) {
++		pace_set(output, PACE_MS);
++	}
++}
++
++// Whether a picture that was held back came at the refresh it was held back for, or at a later one.
++static void pace_arrived(struct sway_output *output, const struct wlr_output_event_present *event) {
++	int64_t behind = (int64_t)(event->when.tv_sec - output->pace.due.tv_sec) * 1000000000 +
++		event->when.tv_nsec - output->pace.due.tv_nsec;
++	output->pace.late = output->pace.waited && behind > output->refresh_nsec / 2;
++}
++
+ static int output_repaint_timer_handler(void *data) {
+ 	struct sway_output *output = data;
+ 
+@@ -279,6 +374,7 @@
+ 
+ 	struct wlr_scene_output_state_options opts = {
+ 		.color_transform = output->color_transform,
++		.timer = output->pace.on ? &output->pace.timer : NULL,
+ 	};
+ 
+ 	struct wlr_scene_output *scene_output = output->scene_output;
+@@ -305,6 +401,8 @@
+ 
+ 	if (!wlr_output_commit_state(output->wlr_output, &pending)) {
+ 		sway_log(SWAY_ERROR, "Page-flip failed on output %s", output->wlr_output->name);
++	} else {
++		output->pace.drawn = opts.timer != NULL;
+ 	}
+ 	wlr_output_state_finish(&pending);
+ 	return 0;
+@@ -317,6 +415,9 @@
+ 		return;
+ 	}
+ 
++	pace_judge(output);
++	output->pace.waited = output->pace.late = false;
++
+ 	// Compute predicted milliseconds until the next refresh. It's used for
+ 	// delaying both output rendering and surface frame callbacks.
+ 	int msec_until_refresh = 0;
+@@ -352,6 +453,7 @@
+ 			// as if we had only 7 msec, so that we don't accidentally delay
+ 			// more than necessary and miss a frame.
+ 			msec_until_refresh = nsec_until_refresh / 1000000;
++			output->pace.due = predicted_refresh;
+ 		}
+ 	}
+ 
+@@ -363,6 +465,7 @@
+ 		output_repaint_timer_handler(output);
+ 	} else {
+ 		output->wlr_output->frame_pending = true;
++		output->pace.waited = true;
+ 		wl_event_source_timer_update(output->repaint_timer, delay);
+ 	}
+ 
+@@ -480,6 +583,7 @@
+ 	wl_list_remove(&output->present.link);
+ 	wl_list_remove(&output->frame.link);
+ 	wl_list_remove(&output->request_state.link);
++	output_forget_drawn(output);
+ 
+ 	// Remove the scene_output first to ensure that the scene does not emit
+ 	// events for this output.
+@@ -521,6 +625,7 @@
+ 
+ 	output->last_presentation = output_event->when;
+ 	output->refresh_nsec = output_event->refresh;
++	pace_arrived(output, output_event);
+ }
+ 
+ static void handle_request_state(struct wl_listener *listener, void *data) {
+--- a/sway/server.c
++++ b/sway/server.c
+@@ -207,6 +207,7 @@
+ 
+ 	struct sway_output *output;
+ 	wl_list_for_each(output, &root->all_outputs, link) {
++		output_forget_drawn(output);
+ 		wlr_output_init_render(output->wlr_output,
+ 			server->allocator, server->renderer);
+ 	}

@@ -108,6 +108,10 @@ A dark or locked screen stops nothing. Asleep, the hardware stops, and every san
 - [base/power.blood](base/power.blood) does what only root may: the sleep itself, thrift on battery, and stopping in order at 3 %.
 - [nix/sway-unseen.patch](nix/sway-unseen.patch) keeps windows drawing that a lock or a dark screen hides, and lets no program type at the lock screen. When sway is updated, `test/system.py work images windows rest` says whether it still does.
 
+## The pointer at 60 Hz
+
+`max_render_time 8` halves how far the pointer trails the hand, but on a slow graphics chip it halves the frame rate too. [nix/sway-pace.patch](nix/sway-pace.patch) adds `auto`, which uses it only while pictures are quick to draw. `swaymsg -t get_outputs` shows what holds right now: 8, or 0 for off. Above 111 Hz it is always off.
+
 ## Key files
 
 - [base/init/init.blood](base/init/init.blood): PID 1, in order.

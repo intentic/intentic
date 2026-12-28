@@ -85,8 +85,11 @@ let
 
   fonts = pkgs.makeFontsConf { fontDirectories = with pkgs; [ noto-fonts noto-fonts-color-emoji ]; };
 
-  # An agent works in windows of this screen whether or not anybody looks at it: locked and dark, they go on.
-  sway = pkgs.sway-unwrapped.overrideAttrs (was: { patches = was.patches ++ [ ./sway-unseen.patch ]; });
+  # An agent works in windows of this screen whether or not anybody looks at it: locked and dark, they go on. And the pointer
+  # follows the hand more closely where the graphics chip is quick enough (`max_render_time auto`).
+  sway = (pkgs.sway-unwrapped.override {
+    wlroots_0_20 = pkgs.wlroots_0_20.overrideAttrs (was: { patches = (was.patches or [ ]) ++ [ ./wlroots-clock.patch ]; });
+  }).overrideAttrs (was: { patches = was.patches ++ [ ./sway-unseen.patch ./sway-pace.patch ]; });
 
   # The Print Screen key's clipboard and recorder (the app's shell/capture.rs), without what only their packages bring: a
   # wrapper that finds what kind a file is, which the app says itself, and all that ffmpeg can do beyond VP9 and Opus in WebM.

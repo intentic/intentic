@@ -117,6 +117,7 @@ with subprocess.Popen(["sway", "-c", config]) as sway:
         with subprocess.Popen(["./wide"]) as client:
             try:
                 check()
+                command("output * max_render_time auto")  # ours too, and in the image's sway.conf
             finally:
                 client.terminate()
     finally:

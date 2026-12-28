@@ -1,0 +1,56 @@
+How long a picture took to draw, with NVIDIA's driver too, for `max_render_time auto` (sway-pace.patch). It lacks two of the functions
+wlroots asks with, so every answer was whatever stood in memory.
+
+--- a/include/render/gles2.h
++++ b/include/render/gles2.h
+@@ -68,7 +68,6 @@
+ 		PFNGLGENQUERIESEXTPROC glGenQueriesEXT;
+ 		PFNGLDELETEQUERIESEXTPROC glDeleteQueriesEXT;
+ 		PFNGLQUERYCOUNTEREXTPROC glQueryCounterEXT;
+-		PFNGLGETQUERYOBJECTIVEXTPROC glGetQueryObjectivEXT;
+ 		PFNGLGETQUERYOBJECTUI64VEXTPROC glGetQueryObjectui64vEXT;
+ 		PFNGLGETINTEGER64VEXTPROC glGetInteger64vEXT;
+ 	} procs;
+--- a/render/gles2/renderer.c
++++ b/render/gles2/renderer.c
+@@ -314,7 +314,7 @@
+ 	struct wlr_egl_context prev_ctx;
+ 	wlr_egl_make_current(renderer->egl, &prev_ctx);
+ 
+-	GLint64 disjoint;
++	GLint64 disjoint = 0;
+ 	renderer->procs.glGetInteger64vEXT(GL_GPU_DISJOINT_EXT, &disjoint);
+ 	if (disjoint) {
+ 		wlr_log(WLR_ERROR, "a disjoint operation occurred and the render timer is invalid");
+@@ -322,8 +322,8 @@
+ 		return -1;
+ 	}
+ 
+-	GLint available;
+-	renderer->procs.glGetQueryObjectivEXT(timer->id,
++	GLuint64 available = 0;
++	renderer->procs.glGetQueryObjectui64vEXT(timer->id,
+ 		GL_QUERY_RESULT_AVAILABLE_EXT, &available);
+ 	if (!available) {
+ 		wlr_log(WLR_ERROR, "timer was read too early, gpu isn't done!");
+@@ -609,13 +609,18 @@
+ 		load_gl_proc(&renderer->procs.glGenQueriesEXT, "glGenQueriesEXT");
+ 		load_gl_proc(&renderer->procs.glDeleteQueriesEXT, "glDeleteQueriesEXT");
+ 		load_gl_proc(&renderer->procs.glQueryCounterEXT, "glQueryCounterEXT");
+-		load_gl_proc(&renderer->procs.glGetQueryObjectivEXT, "glGetQueryObjectivEXT");
+ 		load_gl_proc(&renderer->procs.glGetQueryObjectui64vEXT, "glGetQueryObjectui64vEXT");
++		// INTENTIC OS: eglGetProcAddress() has something for any name, and what NVIDIA's driver lacks then does nothing.
++		GLint64 now = 0;
+ 		if (eglGetProcAddress("glGetInteger64vEXT")) {
+ 			load_gl_proc(&renderer->procs.glGetInteger64vEXT, "glGetInteger64vEXT");
+-		} else {
++			renderer->procs.glGetInteger64vEXT(GL_TIMESTAMP_EXT, &now);
++		}
++		if (now == 0) {
+ 			load_gl_proc(&renderer->procs.glGetInteger64vEXT, "glGetInteger64v");
++			renderer->procs.glGetInteger64vEXT(GL_TIMESTAMP_EXT, &now);
+ 		}
++		renderer->exts.EXT_disjoint_timer_query = now != 0;
+ 	}
+ 
+ 	if (renderer->exts.KHR_debug) {
