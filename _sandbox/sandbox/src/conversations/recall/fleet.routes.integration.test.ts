@@ -401,7 +401,10 @@ test("the agent token reaches the two reads and the one write, and nothing that 
     expect((await app.request("http://sandbox.test/fleet", { method: "POST", ...AGENT })).status).toBe(403);
     expect((await app.request("http://sandbox.test/fleet/fair-sage-ey2r", { method: "DELETE", ...AGENT })).status).toBe(403);
     expect((await app.request("http://sandbox.test/agents", AGENT)).status).toBe(403);
-    expect((await app.request("http://sandbox.test/agents/fair-sage-ey2r/land", { method: "POST", ...AGENT })).status).toBe(403);
+    expect((await app.request("http://sandbox.test/agents/fair-sage-ey2r/place", { method: "POST", ...AGENT })).status).toBe(403);
+    // A turn may ask to land (manage/manage-gate.ts), and a token that names no turn is turned away before it lands anything.
+    const landed = await app.request("http://sandbox.test/agents/fair-sage-ey2r/land", { method: "POST", ...AGENT });
+    expect([landed.status, await landed.json()]).toMatchObject([409, { error: { type: "no_conversation" } }]);
     // Wrong token on an in-scope route is 401, not a fall-through to whatever authorizes behind it.
     expect((await app.request("http://sandbox.test/fleet", { headers: { "x-intentic-agent": "intruder" } })).status).toBe(401);
 });
