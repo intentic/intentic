@@ -224,7 +224,11 @@ export type RunnerFleetNotPlaced = z.infer<typeof RunnerFleetNotPlacedSchema>;
 // does the write itself, as before.
 export const RUNNER_FLEET_WRITES = ["/message", "/resume", "/loop", "/loop/stop", "/continue"] as const;
 export type RunnerFleetWrite = (typeof RUNNER_FLEET_WRITES)[number];
-// What the sender's own turn had taken in, as the runner running it read it, on a message: URI-encoded JSON of
+// A runner's turn asking for its own conversation to move to the parent (2026-12-28), POSTed as those writes are: booked
+// there, and done once the turn has ended. A parent without it answers no door header, and the turn is told so.
+export const RUNNER_FLEET_MOVE_HERE = "/move-here";
+export const RunnerMoveHereSchema = z.object({ why: z.string().trim().min(1) });
+// What the sender's own turn had taken in, as the runner running it read it, on a message or a move: URI-encoded JSON of
 // RunnerSenderTurnSchema (`source` absent for a clean turn); left off when the runner has no live turn of it to read,
 // which the parent takes as a turn it cannot see.
 export const RUNNER_FLEET_SENDER_TURN_HEADER = "x-intentic-runner-sender-turn";

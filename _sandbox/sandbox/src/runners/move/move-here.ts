@@ -2,6 +2,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { newRowId } from "@intentic/sandbox-contract/ids/row-ids";
 import { errorMessage } from "@intentic/base/errors";
+import { oneLine } from "@intentic/base/one-line";
 import { ORPCError } from "@orpc/server";
 import type { Services } from "../../composition.js";
 import { keptRemoteJobs, quietRemoteHalted } from "../live/remote-halt.js";
@@ -29,6 +30,38 @@ const EVERY_OUTPUT_MS = Number.MAX_SAFE_INTEGER;
 const RESWEEP_SLACK_MS = 5 * 60 * 1000;
 // Names listed in a notice before the rest are counted.
 const NAMED = 10;
+
+/* WHO MOVED IT, AND WHY (2026-12-28). A move is a press on a conversation somebody else may be reading, and since agents
+   press it too, or the sandbox by itself, most of them are nobody's who opens the chat next. Its row named only the runner
+   it came from, so breeze-4vhr's owner found the chat moved and had to ask who did it. */
+
+/** Who moved a conversation off its runner: a person by name, an agent (the conversation's own, or another's by its title), or the sandbox. */
+export type MovedBy =
+    | { readonly kind: "person"; readonly name?: string | undefined }
+    | { readonly kind: "agent"; readonly title?: string | undefined; readonly why: string }
+    | { readonly kind: "ownAgent"; readonly why: string }
+    | { readonly kind: "sandbox"; readonly why: string };
+
+const WHY_MAX = 280;
+
+const movedWords = (by: MovedBy, runner: string): string => {
+    const from = `from the runner "${runner}", with its work`;
+    if (by.kind === "person") {
+        return `${by.name === undefined ? "Moved here" : `${by.name} moved this chat here`} ${from}.`;
+    }
+    const who = by.kind === "sandbox" ? "The sandbox" : by.kind === "ownAgent" ? "Its own agent" : by.title === undefined ? "Another chat's agent" : `The agent of "${by.title}"`;
+    const why = oneLine(by.why, WHY_MAX);
+    return `${who} moved this chat here ${from}: ${/[.!?…]$/u.test(why) ? why : `${why}.`}`;
+};
+
+/** What a move now would leave on the conversation's runner for good, as a sentence; undefined where nothing would stay:
+ *  a build from before its sync kept a turn's work sends the branch's commits only. A conversation no turn ran of has none. */
+export const leftBehind = (services: Parameters<typeof outdatedRunner>[0], entry: Pick<PersistedAgent, "placement" | "totals">): string | undefined => {
+    const runner = entry.placement.kind === "worktree" ? entry.placement.runner : undefined;
+    return runner === undefined || entry.totals.turns === 0 || outdatedRunner(services, runner) === undefined
+        ? undefined
+        : `The runner "${runner}" is on a build too old to send what this chat's last turn left uncommitted there: it stays on the runner.`;
+};
 
 // The doors of a runner a move uses.
 type MoveDoor = RunnerClient;
@@ -93,11 +126,11 @@ const heldBack = async (client: MoveDoor, conversationId: string, runner: string
 
 /** Brings a runner conversation's work home and takes it off the runner; refused (CONFLICT) while that would leave work
  *  behind: a turn running, a runner out of reach, a push that failed. Answers with the runner it was on. */
-export const moveConversationHere = async (services: MoveHereDeps, conversationId: string): Promise<{ readonly from: string }> => {
+export const moveConversationHere = async (services: MoveHereDeps, conversationId: string, by: MovedBy): Promise<{ readonly from: string }> => {
     const entry = services.entry(conversationId);
     const placement = entry?.placement.kind === "worktree" ? entry.placement : undefined;
     const runner = placement?.runner;
-    if (placement === undefined || runner === undefined) {
+    if (entry === undefined || placement === undefined || runner === undefined) {
         throw new ORPCError("BAD_REQUEST", { message: "this conversation already runs in this sandbox" });
     }
     const client = services.runnerHub.client(runner);
@@ -174,12 +207,11 @@ export const moveConversationHere = async (services: MoveHereDeps, conversationI
         await services.placeHere(conversationId);
         // The runtime's session is on the runner's disk: the next turn here opens one seeded from the record.
         await services.clearSession(conversationId);
-        const outdated = outdatedRunner(services, runner) !== undefined;
+        const left = leftBehind(services, entry);
         const rows = [
             notice(
-                `Moved here from the runner "${runner}" with its work. The next message runs in this sandbox, in the same checkout, with a fresh session that starts from this conversation's record.${ 
-                    outdated ? ` That runner runs an older build, which sends a branch's commits only: anything its last turn left uncommitted there is still on it.` : ""}`,
-                outdated ? "warning" : "info",
+                `${movedWords(by, runner)} It goes on in this sandbox, in the same checkout, in a fresh session that starts from its record.${left === undefined ? "" : ` ${left}`}`,
+                left === undefined ? "info" : "warning",
             ),
             // Said, since nothing here takes them up: breeze-4vhr came home on 2026-12-28 without the reminder it had set.
             ...(watched.length === 0 ? [] : [notice(`What it waited for on the runner no longer wakes it: ${watched.join("; ")}. Set it again here if it still matters.`, "warning")]),
@@ -195,6 +227,6 @@ export const moveConversationHere = async (services: MoveHereDeps, conversationI
     if (moved === undefined) {
         throw new ORPCError("CONFLICT", { message: MOVE_HERE_BUSY });
     }
-    services.logger.info({ id: conversationId, runner }, "runners: moved a conversation off its runner");
+    services.logger.info({ id: conversationId, runner, by }, "runners: moved a conversation off its runner");
     return { from: runner };
 };

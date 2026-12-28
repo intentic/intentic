@@ -80,6 +80,7 @@ test("a turn on a runner is told what stayed behind and how to bring it, and no 
     try {
         for (const facts of [NOTHING_MOUNTED, OTHER_MOUNTED]) {
             expect(guidanceSplit(facts).shared).toContain("`bring ls refs`");
+            expect(guidanceSplit(facts).shared).toContain("`manage agents.moveHere id=self");
         }
     } finally {
         lendDiskAs(undefined);

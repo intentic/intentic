@@ -290,6 +290,7 @@ const ownShieldRefusal = (
     const version = services.runnerHub.state(runnerId).announced?.version ?? "unknown";
     return {
         kind: "error",
+        code: "runner-unfit",
         message:
             `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${version}) with a privacy shield of its own, which turned ${providerLabel(turn.agent)} away ` +
             `whatever this sandbox's shield says, so nothing was sent. ${WAYS_ON}`,
@@ -609,7 +610,7 @@ async function* prepareRunner(at: {
         if (brought?.updated === true && back !== undefined) {
             return yield* prepareRunner({ ...at, client: back, updated: true });
         }
-        yield { kind: "error", message: [outdated, ...(brought?.updated === false ? [brought.why] : []), WAYS_ON].join(" ") };
+        yield { kind: "error", code: "runner-unfit", message: [outdated, ...(brought?.updated === false ? [brought.why] : []), WAYS_ON].join(" ") };
         return undefined;
     }
     if (line !== undefined) {

@@ -21,6 +21,8 @@ import { loopRunning } from "./loop-runner.js";
    runner is stopped by a move, and a build without `sync-keeps-work` sends home only what its last turn committed
    (move-here.ts). A loop's round is its loop's to answer. */
 
+const MOVED_BECAUSE = "the runner's build is too old for this chat's next turn, and it could not be updated now";
+
 /** What the reaction reads and does, as plain doors over the daemon's services (leaveOutdatedDeps). */
 export interface LeaveOutdatedDeps {
     readonly entryOf: (conversationId: string) => PersistedAgent | undefined;
@@ -42,7 +44,7 @@ const leaveOutdatedDeps = (services: Services): LeaveOutdatedDeps => ({
         isSpawnedChild(services.conversations, conversationId),
     losesWork: (conversationId, runner) =>
         outdatedRunner(services, runner) !== undefined || (services.conversations.state(conversationId)?.runnerJobs ?? []).some((job) => job.endedAt === undefined),
-    moveHere: (conversationId) => moveConversationHere(moveHereDeps(services), conversationId),
+    moveHere: (conversationId) => moveConversationHere(moveHereDeps(services), conversationId, { kind: "sandbox", why: MOVED_BECAUSE }),
     start: (turn, options) => services.turns.start(turn, options),
     logger: services.logger,
 });
@@ -73,10 +75,25 @@ export const onRunRefused = async (deps: LeaveOutdatedDeps, settled: DomainEvent
     return true;
 };
 
+// What becomes of each refusal, while it is being decided.
+const deciding = new Map<string, Promise<boolean>>();
+
+/** Whether the conversation whose run just settled goes on here, once that is decided: false for one never refused. */
+export const goesOnHere = async (conversationId: string): Promise<boolean> => (await deciding.get(conversationId)) ?? false;
+
 /** Subscribes the reaction; boot-schedulers.ts calls it once. */
 export const leaveOutdatedRunners = (services: Services): (() => void) => {
     const deps = leaveOutdatedDeps(services);
     return services.events.subscribe("run.settled", async (settled) => {
-        await onRunRefused(deps, settled);
+        const { conversationId } = settled;
+        const decided = onRunRefused(deps, settled).catch((cause: unknown) => {
+            deps.logger.warn({ conversationId, err: errorMessage(cause) }, "runners: a refused conversation could not be carried on here");
+            return false;
+        });
+        deciding.set(conversationId, decided);
+        await decided;
+        if (deciding.get(conversationId) === decided) {
+            deciding.delete(conversationId);
+        }
     });
 };

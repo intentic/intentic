@@ -9,7 +9,7 @@ import { DESK_AWAITING_ID, DESK_FEATURED_ID, deskRoster } from "../../fixture/de
 import { AWAITING_AGENT_ID, busyFinished, busyFleet, FEATURED_AGENT_ID, fleetRoster, quietCard } from "../../fixture/fleet";
 import { vastFleet } from "../../fixture/vast";
 import { demoNeeds } from "../../fixture/needs";
-import { accessWallCard, repeatedFailureCard, specimenCard, workspaceBrokenCard } from "../../fixture/specimen";
+import { accessWallCard, repeatedFailureCard, runnerUnfitCard, specimenCard, workspaceBrokenCard } from "../../fixture/specimen";
 import { contactTaskCard } from "../../fixture/specimens/contactTask";
 import { handedOnCards } from "../../fixture/home/handedOn";
 import { homeAgent } from "../../fixture/home/recording";
@@ -48,6 +48,7 @@ const servedRoster = (): AgentSummary[] => {
         accessWallCard(STARTED_AT),
         workspaceBrokenCard(STARTED_AT),
         repeatedFailureCard(STARTED_AT),
+        runnerUnfitCard(STARTED_AT),
         contactTaskCard(STARTED_AT),
     ];
     const served = import.meta.env.DEV && !photographed && !freshEdition && demoMode.id !== `hero` ? [...agents, ...specimens] : agents;

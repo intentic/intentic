@@ -95,8 +95,13 @@ const WorktreePlacementSchema = z.object({
     // turn), latched by the opening compose. Each is cut from, synced onto and lands as commits onto that branch
     // (land/branch-repos.ts); its `base` and landed provenance name the branch's commits, never the main tree's.
     branches: z.array(z.object({ repo: z.string(), branch: z.string() })).optional(),
+    // Added 2026-12-28, optional: its own agent asked for it to come off `runner`: when, in epoch ms, why, in its words, and
+    // what brought outside content into the turn that asked. Done once that turn has ended (loops/asked-move.ts), and gone
+    // with the runner.
+    leaving: z.object({ at: z.number(), why: z.string(), source: z.string().optional() }).optional(),
 });
 export type WorktreePlacement = z.infer<typeof WorktreePlacementSchema>;
+export type LeavingRunner = NonNullable<WorktreePlacement["leaving"]>;
 const PlacementSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("main") }), WorktreePlacementSchema]);
 export type Placement = z.infer<typeof PlacementSchema>;
 

@@ -4258,6 +4258,7 @@
             "copyDetails": "Copiar detalles",
             "copyValue": "Copiar {name}",
             "workspaceBroken": "La copia del espacio de trabajo no se puede preparar; reenviar fallará igual.",
+            "runnerUnfit": "El runner no puede ejecutar este turno; no se envió nada allí.",
             "settings": "El modelo rechazó los ajustes que le envió este turno."
         },
         "chatJobRow": {
@@ -6292,7 +6293,9 @@
             "otherModel": "Probar otro modelo",
             "tryAgain": "Volver a intentarlo",
             "tryTitle": "Misma conversación",
-            "tryNote": "Lo más probable es que vuelva a fallar"
+            "tryNote": "Lo más probable es que vuelva a fallar",
+            "tryRunnerNote": "Funciona cuando se actualice el runner",
+            "runner": "Este chat se ejecuta en {runner}, que no puede ejecutar sus turnos."
         },
         "leakSelectionReport": {
             "action": "Debería haberse enmascarado",

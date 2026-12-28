@@ -111,6 +111,13 @@ const heldWords = (to: string, held: HeldRecord | undefined): string | undefined
     return `It is held there until somebody presses its Continue: \`agents resume ${to}\` sends it again, and \`--provider <id> --model <id>\` moves it off ${provider} (\`agents providers\` lists what has room). Otherwise tell your user what refused it.`;
 };
 
+// Whether the conversation stands on a turn its runner's build refused.
+const refusedByRunner = (services: Pick<Services, "agents">, to: string): boolean => {
+    const ending = services.agents.entry(to)?.ending;
+    return ending?.kind === "failed" && ending.code === "runner-unfit";
+};
+const moveWords = (to: string): string => `\`manage agents.moveHere id=${to} --why "..."\` moves it off that runner, and it goes on by itself then.`;
+
 /**
  * What holds the conversation's turn after it failed, or what would let it go: a re-run the sandbox booked, a wait for
  * memory, a hold it tries past by itself or only a press releases, or nothing at all. Read at the settle itself, before
@@ -122,11 +129,14 @@ export const holdingWords = (services: Pick<Services, "agents" | "conversations"
     // What an outage's or a stopped turn's re-run waits on says more than its instant, which moves with each failed try.
     const booked = services.agents.get(to)?.next;
     const next = booked?.kind === "rerun" && held?.reason !== "limit" ? undefined : booked;
+    // Said before the sandbox has tried its own move (loops/leave-outdated-runner.ts), which may take a minute.
+    const unfit = refusedByRunner(services, to) ? `The sandbox moves it off that runner and carries it on where it can: \`agents show ${to}\` says. If it stays there, ${moveWords(to)}` : undefined;
     const room = next?.kind === "room" ? "It is held until the sandbox has memory to spare, and goes by itself then." : undefined;
     return (
         rerunWords(to, next, settled.rerun) ??
         room ??
         heldWords(to, held) ??
+        unfit ??
         `Nothing sends it again by itself: say it again with \`agents message ${to}\` once what refused it is fixed, or tell your user.`
     );
 };
@@ -165,9 +175,14 @@ const senderToWake = (services: Pick<Services, "agents">, message: PeerMessage, 
  * Off every settled run: the messages that opened it, or were waiting to, stop being followed, and the sender of one
  * whose turn failed or is held is told once. The wake is the sandbox's own words, so the turn it opens on the sender is no
  * peer message and nothing it does wakes anybody back; nor does it spend the sender's hourly start budget. Never throws:
- * it runs off a turn's ending.
+ * it runs off a turn's ending. `goesOnHere` answers whether the sandbox moved a conversation its runner refused and
+ * carried it on, which is no news to anybody.
  */
-export const reportPeerMessageOutcome = async (services: Services, settled: Settled): Promise<void> => {
+export const reportPeerMessageOutcome = async (
+    services: Services,
+    settled: Settled,
+    goesOnHere: (conversationId: string) => Promise<boolean> = async () => false,
+): Promise<void> => {
     try {
         const followed = services.conversations.holdings(PEER_MESSAGES);
         // All of it decided in the breath the settle is announced in: the next turn's start, which the drain makes only
@@ -184,6 +199,9 @@ export const reportPeerMessageOutcome = async (services: Services, settled: Sett
                 ? []
                 : [{ sender, message, prompt: peerOutcomePrompt({ to: message.to, failure: settled.failure, ranNothing: ranNothing(services, settled), holding: holdingWords(services, settled) }) }];
         });
+        if (told.length > 0 && refusedByRunner(services, settled.conversationId) && (await goesOnHere(settled.conversationId))) {
+            return;
+        }
         for (const { sender, message, prompt } of told) {
             await wakeSender(services, sender, prompt, message);
         }

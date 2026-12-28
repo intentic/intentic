@@ -32,8 +32,10 @@ import { endingOf } from "./registry/projection/turn-ending.js";
 import { forgetConversations, purgeArchived } from "./registry/archive.js";
 import { archivableNow, archiveOnPress } from "./registry/archive-press.js";
 import { STOP_WAIT_MS } from "../agent/run/frames/stop-grace.js";
+import { speakerOf, spokenBy } from "../seams/turn-speaker.js";
 import { landByHandLeased, landPressOf, settleByHand } from "./land/land-by-hand.js";
 import { assignVerdict, fenceVerdict, isMemberAddress } from "./ownership.js";
+import { pressOf } from "../auth/pressed.js";
 import { ownerOf } from "../auth/principal.js";
 import { framedSummary, listedTo, provenanceOf, visibleTo } from "../auth/fleet-scope.js";
 import { agentLookups } from "./agent-lookups.js";
@@ -49,7 +51,7 @@ import { cardStopRoutes } from "./card-stops.routes.js";
 import { scratchRoutes } from "./scratch.routes.js";
 import { createAgentQueuedFixes, queuedFixRoutes } from "./land/settle/queued-fixes.routes.js";
 
-import { moveConversationHere, moveHereDeps } from "../runners/move/move-here.js";
+import { movePressDeps, pressMoveHere } from "../loops/pressed-move.js";
 import { answered } from "./left-open/left-open.js";
 // Fleet routes: list/get the registry, review a worktree's delta against its recorded bases, land it, archive it, or
 // discard it. Unknown id is NOT_FOUND; land/discard/archive on a running turn is CONFLICT, but an archive waits out a stop.
@@ -490,15 +492,16 @@ export const createAgentsRoutes = (services: Services) => {
             await cancelFamily(services, family, "discarded");
             return { ok: true } as const;
         }),
-        // Held work somebody brought in by hand, recorded as landed with nothing written (land/land-by-hand.ts).
-        // The work comes home first and the conversation follows it (runners/move-here.ts); refused rather than leaving
-        // any of it on the runner.
+        // The work comes home first and the conversation follows it (runners/move/move-here.ts); refused rather than leaving
+        // any of it on the runner, and while a turn or a rewind holds the conversation.
         moveHere: i.moveHere.handler(async ({ input, context }) => {
-            workEntryFor(input.id, context, "drive");
-            notRunning(input.id);
-            await moveConversationHere(moveHereDeps(services), input.id);
+            const entry = workEntryFor(input.id, context, "drive");
+            const pressed = pressOf(context.headers);
+            const speaker = pressed === undefined ? speakerOf(context.actor) : { kind: "agent" as const, conversationId: pressed.conversationId };
+            await pressMoveHere(movePressDeps(services), entry, { pressed, person: ownerOf(context.identity), starter: spokenBy(speaker) });
             return framed(context, services.agents.get(input.id));
         }),
+        // Held work somebody brought in by hand, recorded as landed with nothing written (land/land-by-hand.ts).
         settle: i.settle.handler(async ({ input, context }) => {
             const entry = isolatedEntryOf(input.id, context);
             notRunning(input.id);

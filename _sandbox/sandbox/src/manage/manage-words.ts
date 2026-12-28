@@ -14,6 +14,8 @@ export interface PressAsk {
     // What a conversation's id reads as to a person, where one is named.
     readonly titleOf: (id: string) => string | undefined;
     readonly why?: string | undefined;
+    // What doing it now would lose for good, where that is why a person is asked: said in place of what the action does.
+    readonly loses?: string | undefined;
 }
 
 const NAME_MAX = 120;
@@ -58,7 +60,7 @@ export const pressCard = (ask: PressAsk): { readonly title: string; readonly des
     const facts = factsOf(ask);
     return {
         title: `${ask.route.summary}?`,
-        description: [facts === "" ? "" : sentence(facts), firstSentence(ask.route.description), ask.why === undefined ? "" : `The agent's case: ${oneLine(ask.why)}`].filter((part) => part !== "").join(" "),
+        description: [facts === "" ? "" : sentence(facts), ask.loses ?? firstSentence(ask.route.description), ask.why === undefined ? "" : `The agent's case: ${oneLine(ask.why)}`].filter((part) => part !== "").join(" "),
     };
 };
 

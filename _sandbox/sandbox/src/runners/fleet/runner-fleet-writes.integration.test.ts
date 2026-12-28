@@ -14,11 +14,13 @@ import { doneWhere } from "../../conversations/recall/fleet.routes.js";
 import { createFleetWrites } from "../../conversations/recall/fleet-writes.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
+import { nobodyToAsk } from "../../guard/person-gate.testing.js";
 import { peerTaintSource } from "../../guard/turn-taint.js";
+import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import { turnProof } from "../../seams/workload-stamp.js";
 import type { TurnInput } from "../../seams/turn-starter.js";
-import { parentFleetCall } from "./parent-fleet.js";
-import { runnerFleetDoor, runnerFleetWriter } from "./runner-fleet.routes.js";
+import { parentFleetCall, relayMoveToParent } from "./parent-fleet.js";
+import { runnerFleetDoor, runnerFleetWriter, runnerMoveHere } from "./runner-fleet.routes.js";
 
 /* A message a turn on a runner sends reaches the conversation it names at the parent, from that turn's conversation: the
    runner's relay (parent-fleet.ts) in front of the shell's route, over real HTTP to the parent's door
@@ -60,6 +62,9 @@ const parentServices = async (): Promise<Services> => {
         ownerEmail: async () => "owner@example.com",
         members: unstubbed<Services["members"]>("members", { list: async () => [] }),
         config: unstubbed<Services["config"]>("config", { historyRoot }),
+        guardrails: guardrailsAt({ posture: "comfort" }),
+        auth: undefined,
+        runnerHub: unstubbed<Services["runnerHub"]>("runnerHub", { state: () => ({ online: true }) }),
     });
     started = daemon.started;
     return daemon.services;
@@ -72,6 +77,7 @@ beforeAll(async () => {
     const app = new Hono<AppEnv>();
     // Read per request, so each test's registry answers.
     app.post("/system/runners/fleet/message", async (c) => await runnerFleetDoor(services, createFleetWrites(services, runnerFleetWriter(services)).message)(c));
+    app.post("/system/runners/fleet/move-here", async (c) => await runnerFleetDoor(services, runnerMoveHere(services, nobodyToAsk))(c));
     parent = await new Promise<ServerType>((resolve) => {
         const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => resolve(server));
     });
@@ -161,4 +167,23 @@ test("a runner cannot write as a conversation the parent did not place on it, no
     expect(await notPlaced.json()).toMatchObject({ placed: false });
     expect((await ask("stolen-token", PLACED)).status).toBe(401);
     expect(started).toEqual([]);
+});
+
+// (2026-12-28) A turn on a runner that needed something only the parent has could only say so and stop.
+test("a turn's ask to come off its runner is booked at the parent on its own conversation, with what the turn had read", async () => {
+    const booked: unknown[] = [];
+    services = { ...services, agents: { ...services.agents, askOffRunner: async (id, asked) => void booked.push([id, asked]) as undefined } };
+    const relay = {
+        runnerParent: { current: { fleet: parentFleetCall({ parentUrl, id: "omen", token: "omen-token", enrolledAt: 0 }) } },
+        logger: { warn: () => {} },
+    };
+    // SAFETY: the relay reads only the two services stubbed above.
+    const ask = (conversationId: string) =>
+        relayMoveToParent(relay as never, { conversationId, why: "it drives marta's screen", turn: { source: "a fetched page" }, signal: new AbortController().signal });
+    const answer = await ask(PLACED);
+    expect(answer?.status).toBe(200);
+    expect(await answer?.json()).toMatchObject({ ok: true, message: expect.stringContaining("When this turn ends") });
+    expect(booked).toEqual([[PLACED, { at: expect.any(Number), why: "it drives marta's screen", source: "a fetched page" }]]);
+    // One the parent never placed there is that runner's own, and its turn is told so there.
+    expect(await ask(PARENT)).toBeUndefined();
 });

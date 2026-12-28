@@ -3,6 +3,7 @@ import {
     RUNNER_FLEET_DOOR_HEADER,
     RUNNER_FLEET_SENDER_TURN_HEADER,
     type RunnerFleetNotPlaced,
+    RunnerMoveHereSchema,
     RunnerSenderTurnSchema,
 } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { Context } from "hono";
@@ -13,8 +14,12 @@ import { recordedPromptReader } from "../../agent/prompt/prompt-disclosure.js";
 import { createFleetReads } from "../../conversations/recall/fleet-reads.js";
 import { createFleetWrites, type FleetWriter } from "../../conversations/recall/fleet-writes.js";
 import type { SenderTurnRead } from "../../conversations/recall/fleet-message.js";
+import type { AskDeps } from "../../guard/ask-person.js";
+import { askOffRunner } from "../../loops/asked-move.js";
 import { createFleetLoopWrites } from "../../loops/fleet-loop.routes.js";
+import { mayLeaveRunner } from "../../manage/manage-gate.js";
 import { worktreeOf } from "../../conversations/registry/agents-store.js";
+import { answerResponse, jsonAnswer, refusalAnswer } from "../../http/cli-answer.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { bearerPeer } from "../../peers/peer-store.js";
 
@@ -27,7 +32,9 @@ import { bearerPeer } from "../../peers/peer-store.js";
    chose to run that conversation there.
    AND ITS WRITES (2026-12-08): `agents message|resume|loop|continue` from such a turn, done exactly as `POST /fleet/…`
    does them for a turn of that conversation running here: sent as that conversation, reaching what its people may. A
-   message carries what the sending turn had taken in as the runner read it, where the turn is; nothing here can see it. */
+   message carries what the sending turn had taken in as the runner read it, where the turn is; nothing here can see it.
+   AND ITS ASK TO COME HERE (2026-12-28): `manage agents.moveHere` from such a turn on its own conversation, through the
+   gate a turn here meets for the same press, then booked for when the turn ends (loops/asked-move.ts). */
 
 export type RunnerFleetDeps = Pick<Services, "runners" | "agents">;
 
@@ -88,6 +95,23 @@ export const runnerFleetWriter = (services: Pick<Services, "agents" | "members" 
     return { callerOf: (c) => ({ from: placed(c) }), readerOf: async (c) => await conversationTurnReader(services, placed(c)), senderTurnOf };
 };
 
+/** A turn's ask to come off its runner: gated as the same press made here is, then booked for when it ends. */
+export const runnerMoveHere =
+    (services: Services, deps?: AskDeps) =>
+    async (c: Context<AppEnv>): Promise<Response> => {
+        const conversationId = c.req.header(RUNNER_FLEET_CONVERSATION_HEADER) ?? "";
+        const asked = RunnerMoveHereSchema.safeParse(await c.req.json().catch(() => undefined));
+        if (!asked.success) {
+            return answerResponse(c, refusalAnswer(400, "invalid_request", "A move says why, as `why`."));
+        }
+        const goes = await mayLeaveRunner(services, { conversationId, why: asked.data.why, turn: senderTurnOf(c)(conversationId), signal: c.req.raw.signal }, deps);
+        if ("body" in goes) {
+            return answerResponse(c, goes);
+        }
+        const booked = await askOffRunner(services, conversationId, goes, Date.now());
+        return answerResponse(c, booked.ok ? jsonAnswer(200, booked) : refusalAnswer(409, "cannot_move", booked.message));
+    };
+
 export const runnerFleetRawRoutes = defineRawRoutes((services: Services) => {
     // Called only once the door has let the request through, so the header names a conversation placed on that runner.
     const writer = runnerFleetWriter(services);
@@ -104,5 +128,6 @@ export const runnerFleetRawRoutes = defineRawRoutes((services: Services) => {
         "POST /system/runners/fleet/loop": behind(loops.loop),
         "POST /system/runners/fleet/loop/stop": behind(loops.stop),
         "POST /system/runners/fleet/continue": behind(loops.continue),
+        "POST /system/runners/fleet/move-here": behind(runnerMoveHere(services)),
     };
 });

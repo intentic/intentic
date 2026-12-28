@@ -8,14 +8,16 @@ import { usePaneView } from "../../../../models/conversations/panel/useChat-view
 import { turnFailureTelemetry } from "../../../../models/agent-status/turnFailureTelemetry";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
+import { useMoveHere } from "../../session/chatPresses";
 import ChatChooseModelButton from "../../models/ChatChooseModelButton.vue";
 import ChatDockLine from "../dock/ChatDockLine.vue";
 
 /* THE WAYS OUT OF A WALL THE SAME TURN KEEPS HITTING (wayOut.ts): drawn where Continue would be, on the same card, once
    the daemon has withdrawn Continue because pressing it again would only fail the same way. Every way is a press, and
    nothing here goes by itself. The bright one carries the conversation into a new one, which gets a copy of the
-   workspace of its own; another model and one more try here stand beside it. The failure's own row above holds what
-   happened in full, and its details hold (and copy) what the sandbox said, so this card says only how it repeats. */
+   workspace of its own; another model and one more try here stand beside it. One its runner can't take is moved here
+   instead, and goes on by that press. The failure's own row above holds what happened in full, and its details hold (and
+   copy) what the sandbox said, so this card says only how it repeats, or which runner it is. */
 
 const props = defineProps<{ wayOut: WayOut }>();
 
@@ -31,8 +33,14 @@ const card = computed(() => agentById(conversation.value.conversationId));
 const accessWall = useAccessWall();
 const shown = computed(() => accessWall.value === undefined);
 
+const { busy: moving, failure: moveRefused, press: moveHere } = useMoveHere(() => conversation.value);
+const moveFailure = computed(() => moveRefused.value?.detail ?? moveRefused.value?.title);
+
 const status = computed(() => {
     const { layer, repeats } = props.wayOut;
+    if (layer === `runner`) {
+        return moveFailure.value ?? t(`chat.wayOut.runner`, { runner: card.value?.runner ?? conversation.value.runner.value ?? `` });
+    }
     if (layer === `workspace`) {
         return repeats >= 2 ? t(`chat.wayOut.workspaceRepeated`, { count: repeats }) : t(`chat.wayOut.workspace`);
     }
@@ -47,7 +55,7 @@ const retryOffered = computed(() => offers(`retry`) && waiting.value.length === 
 // The ways on offer, quiet to bright: the recommended one stands last, where every line of the dock keeps its lit press.
 const RANK = { quiet: 0, boring: 1, accent: 2 } as const;
 const ways = computed(() =>
-    ([`retry`, `otherModel`, `newConversation`] as const)
+    ([`retry`, `otherModel`, `newConversation`, `moveHere`] as const)
         .filter((way) => (way === `retry` ? retryOffered.value : offers(way)))
         .toSorted((a, b) => RANK[tierOf(a)] - RANK[tierOf(b)]),
 );
@@ -82,7 +90,12 @@ const startNew = (): void => {
     taken(`newConversation`, fork.conversationId, undefined);
 };
 
-const retryHint = computed((): Tip => ({ title: t(`chat.wayOut.tryTitle`), note: t(`chat.wayOut.tryNote`) }));
+const move = (): void => {
+    taken(`moveHere`, conversation.value.conversationId, card.value?.updatedAt);
+    void moveHere();
+};
+
+const retryHint = computed((): Tip => ({ title: t(`chat.wayOut.tryTitle`), note: t(props.wayOut.layer === `runner` ? `chat.wayOut.tryRunnerNote` : `chat.wayOut.tryNote`) }));
 const retry = (): void => {
     if (continuing.value) {
         return;
@@ -102,7 +115,7 @@ const retry = (): void => {
                     size="small"
                     thumb
                     :tier="tierOf(`retry`)"
-                    :disabled="continuing"
+                    :disabled="continuing || moving"
                     :loading="continuing"
                     v-tooltip.top="retryHint"
                     @click="retry"
@@ -115,6 +128,9 @@ const retry = (): void => {
                     :label="t(`chat.wayOut.otherModel`)"
                     @click="taken(`otherModel`, conversation.conversationId, card?.updatedAt)"
                 />
+                <Button v-else-if="way === `moveHere`" size="small" thumb :tier="tierOf(`moveHere`)" :disabled="moving" :loading="moving" @click="move">
+                    <Icon name="box" />{{ t(`chat.chatPlacementMenu.moveHere`) }}
+                </Button>
                 <Button v-else size="small" thumb :tier="tierOf(`newConversation`)" v-tooltip.top="newSessionHint" @click="startNew">
                     <Icon name="fork" />{{ t(`chat.wayOut.newConversation`) }}
                 </Button>

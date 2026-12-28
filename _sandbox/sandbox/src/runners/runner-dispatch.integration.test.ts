@@ -310,7 +310,7 @@ test("a turn an older runner's own privacy shield turned away says so, and point
     const frames = await dispatched(older.services, { agent: "devin" });
     expect(runner?.ruled()).toEqual([]);
     expect(frames.filter((frame) => frame.kind === "error")).toEqual([
-        { kind: "error", message: expect.stringMatching(/"rog" runs an older build \(1\.486\.0\) with a privacy shield of its own, which turned Devin away/u) },
+        { kind: "error", code: "runner-unfit", message: expect.stringMatching(/"rog" runs an older build \(1\.486\.0\) with a privacy shield of its own, which turned Devin away/u) },
     ]);
     expect(errors(frames)[0]).toStartWith(RUNNER_PREP_FAILED);
 
@@ -406,20 +406,20 @@ describe("a turn its runner's build would run without its role, permissions or r
         const [runner] = await through([[delta("never"), done]]);
         let asked = 0;
         const ending = async (ended: { readonly updated: true } | { readonly updated: false; readonly why: string }) => {
-            const [message = ""] = errors(
-                await dispatched(
-                    {
-                        ...services,
-                        async *updateRunner() {
-                            asked += 1;
-                            yield "updating";
-                            return ended;
-                        },
+            const frames = await dispatched(
+                {
+                    ...services,
+                    async *updateRunner() {
+                        asked += 1;
+                        yield "updating";
+                        return ended;
                     },
-                    { turn: WAKE },
-                ),
+                },
+                { turn: WAKE },
             );
+            const [message = ""] = errors(frames);
             expect(refusedAsOutdated(message)).toBe(true);
+            expect(frames.find((frame) => frame.kind === "error")).toMatchObject({ code: "runner-unfit" });
             return message;
         };
         expect(await ending({ updated: false, why: "Its release channel has no newer build yet." })).toContain("no newer build yet");

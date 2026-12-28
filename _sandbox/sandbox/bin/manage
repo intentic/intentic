@@ -7,7 +7,7 @@
 // It decides nothing. The daemon answers each call by the owner's guardrails (`sandbox.manage`), or holds it for a person's
 // yes on a card (manage/manage-gate.ts), and what it says is printed as it said it.
 
-import { call, die, EXIT_OPEN, holdRecord, messageOf, parseArgs, refusalOf } from "./needs-cli.mjs";
+import { call, CONVERSATION, die, EXIT_OPEN, holdRecord, messageOf, parseArgs, refusalOf } from "./needs-cli.mjs";
 
 const COMMAND = "manage";
 
@@ -21,7 +21,7 @@ const USAGE = `manage — do what a person does with this sandbox in the editor
         --why "..."                    your case, shown to the person where one is asked
 
 An action's short name works where only one ends in it: \`manage addRunner host=omen name=build\`.
-A list is given as a,b,c or as JSON. A conversation is named by its id, as \`agents\` prints it.
+A list is given as a,b,c or as JSON. A conversation is named by its id, as \`agents\` prints it; self is this one.
 
 Answers now: allow, it is done. ask, a card, and the call waits for a person. queue, it is not done now and your turn
 goes on; their yes wakes this conversation to run it again. never, it is refused. \`guardrails\` says why.
@@ -93,10 +93,16 @@ const show = ({ name, summary, description, rule, press, inputs }) => {
 
 const kindsOf = (schema) => (Array.isArray(schema.anyOf) ? schema.anyOf.flatMap(kindsOf) : [schema.type].flat());
 
+// As `agents` takes it: this turn's own conversation, without its id.
+const SELF = new Set(["self", "me"]);
+
 // A value as its input takes it: the text itself where text is taken, else what it reads as in JSON, and a list from its
 // comma-separated items.
-const valueOf = (name, schema, text) => {
+const valueOf = (action, name, schema, text) => {
     const kinds = kindsOf(schema);
+    if (SELF.has(text) && CONVERSATION !== "" && action.name.startsWith("agents.") && name === "id") {
+        return CONVERSATION;
+    }
     if (kinds.includes("null") && text === "null") {
         return null;
     }
@@ -129,7 +135,7 @@ const inputsFrom = (action, pairs, json) => {
         if (input === undefined) {
             die(COMMAND, `${action.name} takes ${[...known.keys()].map((name) => `${name}=`).join(" ") || "nothing"}, not "${pair}"`);
         }
-        given[input.name] = valueOf(input.name, input.schema, pair.slice(cut + 1));
+        given[input.name] = valueOf(action, input.name, input.schema, pair.slice(cut + 1));
     }
     const strange = Object.keys(given).find((name) => !known.has(name));
     if (strange !== undefined) {
@@ -183,6 +189,16 @@ const follow = () => {
     };
 };
 
+// An action that answers in a sentence is printed as that sentence.
+const saidIn = (text) => {
+    try {
+        const answer = JSON.parse(text);
+        return answer?.ok === true && typeof answer.message === "string" ? answer.message : undefined;
+    } catch {
+        return undefined;
+    }
+};
+
 const WAITING = new Set(["awaiting_owner", "queued_for_owner"]);
 const typeOf = (text) => {
     try {
@@ -215,7 +231,7 @@ const run = async (action, given, why) => {
         process.exit(stream.failed() ? 1 : 0);
     }
     if (status >= 200 && status < 300) {
-        print(text === "" || text === '{"ok":true}' ? `Done: ${action.summary.charAt(0).toLowerCase()}${action.summary.slice(1)}.` : text);
+        print(text === "" || text === '{"ok":true}' ? `Done: ${action.summary.charAt(0).toLowerCase()}${action.summary.slice(1)}.` : (saidIn(text) ?? text));
         return;
     }
     print(refusalOf(text));

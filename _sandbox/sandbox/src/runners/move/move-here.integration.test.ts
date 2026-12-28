@@ -12,13 +12,16 @@ import type { PersistedAgent } from "../../conversations/registry/agents-store.j
 import type { ConversationState } from "../../conversations/actor/conversation-state.js";
 import type { ConversationActors } from "../../conversations/actor/conversation-actors.js";
 import type { RunnerClient } from "../runner-peer.js";
-import { moveConversationHere, type MoveHereDeps } from "./move-here.js";
+import { leftBehind, moveConversationHere, type MovedBy, type MoveHereDeps } from "./move-here.js";
 
 // zipper-a6t4 (2026-11-24) was a new conversation told to "pick up the work of" ginger-v2nz, whose runner had stopped
 // taking its turns: it found the work on the runner's disk by hand. The conversation itself now comes home, its work
 // first, and nothing moves while any of that work would stay behind.
 
 const placement = { kind: "worktree" as const, branch: "agent/c1", runner: "omen", repos: [{ repo: "intentic", base: "abc" }] };
+
+const BY: MovedBy = { kind: "person" };
+const entry = () => unstubbed<PersistedAgent>("entry", { id: "c1", placement, totals: unstubbed<PersistedAgent["totals"]>("totals", { turns: 3 }) });
 
 // SAFETY: every double supplies only the runner procedures its seam calls; anything missing fails that test.
 const double = <T>(value: object): T => value as T;
@@ -84,8 +87,8 @@ const fakeServices = (options: { online?: boolean; held?: RunnerHeldTurn; push?:
         },
     });
     const services: MoveHereDeps = {
-        entry: () => unstubbed<PersistedAgent>("entry", { id: "c1", placement }),
-        agents: { entry: () => unstubbed<PersistedAgent>("entry", { id: "c1", placement }) },
+        entry,
+        agents: { entry },
         conversations: unstubbed<ConversationActors>("conversations", {
             state: () =>
                 options.keptJob === true
@@ -122,7 +125,7 @@ test("a runner conversation comes here with its work: pushed, taken off the runn
     };
     const { services, pushes, placed, sent, rows } = fakeServices({ push: [rescue, { kind: "done", ok: true }] });
 
-    await expect(moveConversationHere(services, "c1")).resolves.toEqual({ from: "omen" });
+    await expect(moveConversationHere(services, "c1", BY)).resolves.toEqual({ from: "omen" });
 
     expect(pushes).toEqual([{ op: "push", conversationId: "c1", branch: "agent/c1", repos: [{ repo: "intentic", dir: "intentic", mainBranch: "main" }] }]);
     expect(placed).toEqual(["c1"]);
@@ -137,7 +140,7 @@ test("Move here copies only absent top-level references and leaves existing and 
         await writeFile(join(root, "refs", "existing", "readme.txt"), "home");
         const { services, placed } = fakeServices({ root, newRef: true });
 
-        await moveConversationHere(services, "c1");
+        await moveConversationHere(services, "c1", BY);
 
         expect(placed).toEqual(["c1"]);
         expect(await readFile(join(root, "refs", "ref-one", "readme.txt"), "utf8")).toBe("new");
@@ -150,7 +153,7 @@ test("Move here copies only absent top-level references and leaves existing and 
 
 test("a runner out of reach keeps its conversation: nothing moves", async () => {
     const { services, placed } = fakeServices({ online: false });
-    await expect(moveConversationHere(services, "c1")).rejects.toThrow(/offline/);
+    await expect(moveConversationHere(services, "c1", BY)).rejects.toThrow(/offline/);
     expect(placed).toEqual([]);
 });
 
@@ -160,7 +163,7 @@ test("a turn still running there, or one not shown here yet, keeps the conversat
         { state: "finished", events: 5, acked: 2 },
     ] as const) {
         const { services, pushes, placed } = fakeServices({ held });
-        await expect(moveConversationHere(services, "c1")).rejects.toThrow(/runner "omen"/);
+        await expect(moveConversationHere(services, "c1", BY)).rejects.toThrow(/runner "omen"/);
         expect(pushes).toEqual([]);
         expect(placed).toEqual([]);
     }
@@ -168,51 +171,51 @@ test("a turn still running there, or one not shown here yet, keeps the conversat
 
 test("a push that fails keeps the conversation on its runner, saying why", async () => {
     const { services, placed } = fakeServices({ push: [{ kind: "done", ok: false, detail: "the parent refused the push" }] });
-    await expect(moveConversationHere(services, "c1")).rejects.toThrow(/the parent refused the push/);
+    await expect(moveConversationHere(services, "c1", BY)).rejects.toThrow(/the parent refused the push/);
     expect(placed).toEqual([]);
 });
 
 test("a deliberately kept server blocks the move instead of being stranded without controls", async () => {
     const { services, pushes, placed } = fakeServices({ keptJob: true });
-    await expect(moveConversationHere(services, "c1")).rejects.toThrow(/kept server/);
+    await expect(moveConversationHere(services, "c1", BY)).rejects.toThrow(/kept server/);
     expect(pushes).toEqual([]);
     expect(placed).toEqual([]);
 });
 
 test("an ignored output that cannot be brought home blocks the move", async () => {
     const { services, placed } = fakeServices({ outputsFailure: true });
-    await expect(moveConversationHere(services, "c1")).rejects.toThrow(/ignored output/);
+    await expect(moveConversationHere(services, "c1", BY)).rejects.toThrow(/ignored output/);
     expect(placed).toEqual([]);
 });
 
 test("outputs of any age are asked for, and a listing that fails blocks the move", async () => {
     const whole = fakeServices();
-    await moveConversationHere(whole.services, "c1");
+    await moveConversationHere(whole.services, "c1", BY);
     expect(whole.swept).toEqual([Number.MAX_SAFE_INTEGER]);
     const cut = fakeServices({ outputsUnlisted: true });
-    await expect(moveConversationHere(cut.services, "c1")).rejects.toThrow(/ignored output.*the listing was cut/);
+    await expect(moveConversationHere(cut.services, "c1", BY)).rejects.toThrow(/ignored output.*the listing was cut/);
     expect(cut.placed).toEqual([]);
 });
 
 test("outputs past what the runner's listing holds refuse the move instead of being stranded", async () => {
     const { services, placed } = fakeServices({ outputsMore: 7 });
-    await expect(moveConversationHere(services, "c1")).rejects.toThrow(/7 more/);
+    await expect(moveConversationHere(services, "c1", BY)).rejects.toThrow(/7 more/);
     expect(placed).toEqual([]);
 });
 
 test("background work is stopped only once everything else is here, and what it wrote until then is brought too", async () => {
     const refused = fakeServices({ job: true, outputsUnlisted: true });
-    await expect(moveConversationHere(refused.services, "c1")).rejects.toThrow(/ignored output/);
+    await expect(moveConversationHere(refused.services, "c1", BY)).rejects.toThrow(/ignored output/);
     expect(refused.asked).toEqual(["push", "outputs"]);
     const moved = fakeServices({ job: true });
-    await moveConversationHere(moved.services, "c1");
+    await moveConversationHere(moved.services, "c1", BY);
     expect(moved.asked).toEqual(["push", "outputs", "stop job", "stop watching", "push", "outputs"]);
     expect(moved.placed).toEqual(["c1"]);
 });
 
 test("a watch the move ends on the runner is named in the record", async () => {
     const { services, rows } = fakeServices({ watch: "ask db2ee8ca for the laptop" });
-    await moveConversationHere(services, "c1");
+    await moveConversationHere(services, "c1", BY);
     expect(rows.map((row) => row.text)).toContainEqual(expect.stringContaining("ask db2ee8ca for the laptop"));
 });
 
@@ -221,11 +224,11 @@ test("references cut off halfway leave nothing here, so the next Move here bring
     try {
         let cut = true;
         const { services, placed } = fakeServices({ root, newRef: true, refCut: () => cut });
-        await expect(moveConversationHere(services, "c1")).rejects.toThrow(/new reference entry.*the link dropped/);
+        await expect(moveConversationHere(services, "c1", BY)).rejects.toThrow(/new reference entry.*the link dropped/);
         expect(placed).toEqual([]);
         expect(await readdir(join(root, "refs")).catch(() => [])).toEqual([]);
         cut = false;
-        await moveConversationHere(services, "c1");
+        await moveConversationHere(services, "c1", BY);
         expect(placed).toEqual(["c1"]);
         expect(await readFile(join(root, "refs", "ref-one", "readme.txt"), "utf8")).toBe("new");
     } finally {
@@ -235,20 +238,39 @@ test("references cut off halfway leave nothing here, so the next Move here bring
 
 test("a reference that cannot travel refuses the move rather than staying behind without a later sweep", async () => {
     const { services, placed } = fakeServices({ refsSkipped: ["huge-checkout"] });
-    await expect(moveConversationHere(services, "c1")).rejects.toThrow(/refs\/huge-checkout/);
+    await expect(moveConversationHere(services, "c1", BY)).rejects.toThrow(/refs\/huge-checkout/);
     expect(placed).toEqual([]);
 });
 
 test("a runner older than the shelf and the stops still gives its conversation up", async () => {
     const { services, placed } = fakeServices({ older: true });
-    await moveConversationHere(services, "c1");
+    await moveConversationHere(services, "c1", BY);
     expect(placed).toEqual(["c1"]);
 });
 
 test("from a runner on an older build it still moves, and says what such a build leaves on the runner", async () => {
     const { services, placed, rows } = fakeServices({ capabilities: [] });
-    await moveConversationHere(services, "c1");
+    await moveConversationHere(services, "c1", BY);
     expect(placed).toEqual(["c1"]);
-    expect(rows[0]?.text).toContain("left uncommitted there is still on it");
+    expect(rows[0]?.text).toContain("it stays on the runner");
     expect(rows[0]?.agentNotice?.level).toBe("warning");
+});
+
+test.each<[string, MovedBy, string]>([
+    ["a person", { kind: "person", name: "Ada" }, 'Ada moved this chat here from the runner "omen", with its work. It goes on in this sandbox'],
+    ["another chat's agent", { kind: "agent", title: "Win at Settlers", why: "it needs\nthe owner's computer" }, `The agent of "Win at Settlers" moved this chat here from the runner "omen", with its work: it needs the owner's computer. It goes on`],
+    ["its own agent", { kind: "ownAgent", why: "it drives marta's screen." }, `Its own agent moved this chat here from the runner "omen", with its work: it drives marta's screen. It goes on`],
+    ["the sandbox", { kind: "sandbox", why: "the runner's build is too old" }, `The sandbox moved this chat here from the runner "omen", with its work: the runner's build is too old. It goes on`],
+])("the record says %s moved it, and why", async (_who, by, words) => {
+    const { services, rows } = fakeServices();
+    await moveConversationHere(services, "c1", by);
+    expect(rows[0]?.text).toStartWith(words);
+});
+
+test("only an older build, on a conversation a turn ran of, would keep any of its work", () => {
+    const { services: older } = fakeServices({ capabilities: [] });
+    expect(leftBehind(older, entry())).toContain('The runner "omen"');
+    expect(leftBehind(older, { placement, totals: unstubbed<PersistedAgent["totals"]>("totals", { turns: 0 }) })).toBeUndefined();
+    expect(leftBehind(older, { placement: { kind: "main" }, totals: entry().totals })).toBeUndefined();
+    expect(leftBehind(fakeServices().services, entry())).toBeUndefined();
 });

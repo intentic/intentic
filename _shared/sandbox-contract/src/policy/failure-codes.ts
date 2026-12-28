@@ -136,6 +136,10 @@ export const FAILURE_CODES = {
     "workspace-setup": { kind: "held", course: "door" },
     // The conversation's own view of the workspace failed with an error of its own, past the sandbox's one repair.
     "workspace-broken": { kind: "held", course: "door", repeats: true },
+    // The conversation's runner is on a build that cannot take the turn. The sandbox updates the runner or moves the
+    // conversation here by itself (loops/leave-outdated-runner.ts), and carries on from the record, where the words are:
+    // so nothing is held at the door for it.
+    "runner-unfit": { kind: "held", course: "bare", repeats: true },
     "sandbox-disk-low": { kind: "held", course: "door" },
     // The turn reached its own iteration or time ceiling, its work perhaps half done: carried on by a press, never by a
     // clock, since a re-run on a timer is the runaway the ceiling exists to stop.

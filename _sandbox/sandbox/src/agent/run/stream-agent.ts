@@ -283,7 +283,7 @@ async function* runConversationTurn(
     const runner = runnerOf(services, existing, input);
     const unfit = runner === undefined ? undefined : unfitForRunner(services, input, runner);
     if (unfit !== undefined) {
-        yield* endedOn({ kind: "error", message: unfit, own: true });
+        yield* endedOn({ kind: "error", code: "runner-unfit", message: unfit, own: true });
         return;
     }
     // A runner calls its provider from its own machine, past this sandbox's privacy shield: while the shield masks, only

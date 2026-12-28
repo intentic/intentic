@@ -1272,10 +1272,14 @@ export const accessWallCard = (now: number): AgentSummary => ({
 // offers the ways out instead (`@intentic/web` ChatWayOutStrip, wayOut.ts). Dev builds only, beside the specimen.
 export const WORKSPACE_BROKEN_CHAT_ID = `cnv_workspace_broken_specimen`;
 export const REPEATED_FAILURE_CHAT_ID = `cnv_repeated_failure_specimen`;
+// The third runs on a runner whose build is too old for its turns, and no update got it there (2026-12-28).
+export const RUNNER_UNFIT_CHAT_ID = `cnv_runner_unfit_specimen`;
 
 // The sandbox's sentence and the namespace holder's own error after it, as setup-refusal.ts writes them.
 const WORKSPACE_BROKEN = `This conversation's copy of the workspace could not be set up, and setting it up again did not help. Nothing ran, and sending again will fail the same way: continue in a new conversation, which gets a copy of its own. (namespace setup exited 1: bwrap: Can't make overlay mount on /newroot/work/intentic with options lowerdir=/work/intentic,upperdir=/history/overlays/cnv_workspace_broken_specimen/upper: Invalid argument)`;
 const REPEATED_FAILURE = `Claude Code process exited with code 1. stderr: Error: spawn /opt/claude/cli.js EACCES\n    at ChildProcess._handle.onexit (node:internal/child_process:286:19)`;
+
+const RUNNER_UNFIT = `Preparing the runner's workspace failed: the runner "omen" runs an older build (1.431.0), whose sync can lose a turn's uncommitted work, so nothing was sent there. Its release channel has no newer build yet. Update it (Devices, its Update button), or move this conversation here to go on in this sandbox.`;
 
 const failedRow = (event: Parameters<TranscriptFold[`apply`]>[0]): TranscriptRow => {
     const fold = new TranscriptFold([], () => Date.now());
@@ -1304,6 +1308,19 @@ export const workspaceBrokenTranscript = () => ({
             text: `Now cover the timeout path with a test: a chunk that never answers is retried, then the upload fails with a clear error.`,
         },
         failedRow({ kind: `error`, code: `workspace-broken`, message: WORKSPACE_BROKEN, own: true, held: { ran: false } }),
+    ] satisfies TranscriptRow[],
+});
+
+export const runnerUnfitTranscript = () => ({
+    sessionId: `ses_01j9runnerunfit`,
+    provider: `claude` as const,
+    harness: `claude-code` as const,
+    account: `acc_claude_demo`,
+    messages: [
+        { role: `user`, text: `Sort the settlement list by name, and keep the player's own first.` },
+        { role: `assistant`, text: `The list sorts by name now, with the player's own settlements first. The ranking tests pass.` },
+        { role: `user`, text: `Now play one round against it and tell me whether the order holds.` },
+        failedRow({ kind: `error`, code: `runner-unfit`, message: RUNNER_UNFIT }),
     ] satisfies TranscriptRow[],
 });
 
@@ -1351,6 +1368,16 @@ export const workspaceBrokenCard = (now: number): AgentSummary =>
         failureCode: `workspace-broken`,
         failure: WORKSPACE_BROKEN,
         failureOwn: true,
+    });
+
+export const runnerUnfitCard = (now: number): AgentSummary =>
+    wallCard(now, {
+        id: RUNNER_UNFIT_CHAT_ID,
+        title: `Sort the settlement list`,
+        branch: `agent/settlement-sort`,
+        runner: `omen`,
+        failureCode: `runner-unfit`,
+        failure: RUNNER_UNFIT,
     });
 
 export const repeatedFailureCard = (now: number): AgentSummary =>

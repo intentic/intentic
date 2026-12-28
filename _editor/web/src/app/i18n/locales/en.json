@@ -4258,6 +4258,7 @@
             "copyDetails": "Copy details",
             "copyValue": "Copy {name}",
             "workspaceBroken": "The workspace copy can't be set up; sending again fails the same way.",
+            "runnerUnfit": "The runner can't take this turn; nothing was sent there.",
             "settings": "The model refused the settings this turn sent it."
         },
         "chatJobRow": {
@@ -6292,7 +6293,9 @@
             "otherModel": "Try another model",
             "tryAgain": "Try again",
             "tryTitle": "Same conversation",
-            "tryNote": "Most likely fails again"
+            "tryNote": "Most likely fails again",
+            "tryRunnerNote": "Works once the runner is updated",
+            "runner": "This chat runs on {runner}, which can't take its turns."
         },
         "leakSelectionReport": {
             "action": "Should have been masked",

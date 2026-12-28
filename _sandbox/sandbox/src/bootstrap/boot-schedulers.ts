@@ -65,8 +65,9 @@ import { startMemoryKillFollower } from "../agent/tools/jobs/memory-kills.js";
 import { countLandsForRuns } from "../hosts/runs/run-builds.js";
 import { startLandedExtensions } from "../extensions/landed-extensions.js";
 import { startUnaskedExtensions } from "../extensions/unasked-extensions.js";
+import { moveAsAsked } from "../loops/asked-move.js";
 import { continueAfterContextStops } from "../loops/context-continue.js";
-import { leaveOutdatedRunners } from "../loops/leave-outdated-runner.js";
+import { goesOnHere, leaveOutdatedRunners } from "../loops/leave-outdated-runner.js";
 import { recordWhatTurnsLeftOpen } from "./left-open-wiring.js";
 import { startOwnerBack } from "../agent/away/owner-back.js";
 import { startPhoneRules } from "../phones/rules/phone-rules-watch.js";
@@ -426,12 +427,15 @@ export const startBootSchedulers = ({ role, services, config, logger, shutdown, 
     shutdown.push(inBackground("watchers", () => startWatchers(services, landWhenWakeGoes(services))));
 
     const childReports = wireChildReports(services, logger, shutdown);
+    // A conversation its runner's build cannot take a turn of, and no update helped, goes on here (loops/leave-outdated-runner.ts).
+    // Ahead of the note below, which asks it whether the turn went on.
+    shutdown.push(leaveOutdatedRunners(services));
     // A turn a peer's `agents message` opened that failed or is held is news to the peer that sent it, once.
-    shutdown.push(services.events.subscribe("run.settled", (settled) => reportPeerMessageOutcome(services, settled)));
+    shutdown.push(services.events.subscribe("run.settled", (settled) => reportPeerMessageOutcome(services, settled, goesOnHere)));
     // A turn that stopped on a large context with work open carries on fresh, or says it could (loops/context-continue.ts).
     shutdown.push(continueAfterContextStops(services));
-    // A conversation its runner's build cannot take a turn of, and no update helped, goes on here (loops/leave-outdated-runner.ts).
-    shutdown.push(leaveOutdatedRunners(services));
+    // A conversation whose own agent asked to come off its runner comes here as that turn ends (loops/asked-move.ts).
+    shutdown.push(moveAsAsked(services));
     // What a turn's closing asks and what it says it left undone stay on its card until a later turn, a person or a land
     // settles them (conversations/left-open/left-open.ts).
     shutdown.push(recordWhatTurnsLeftOpen(services));

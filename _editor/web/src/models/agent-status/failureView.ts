@@ -51,9 +51,11 @@ const WORDED = {
 const WORDED_BY_CODE = new Map<string, (said: string) => string>(Object.entries(WORDED));
 
 // The sandbox's own sentences this build words itself and keeps whole behind the details press: a broken copy of the
-// workspace carries the namespace holder's own error after its sentence, which only someone repairing it reads.
+// workspace carries the namespace holder's own error after its sentence, which only someone repairing it reads; a runner
+// that cannot take the turn, the build it is on and what an update to it met.
 const WORDED_WITH_DETAILS = {
     "workspace-broken": () => t(`chat.failure.workspaceBroken`),
+    "runner-unfit": () => t(`chat.failure.runnerUnfit`),
 } as const satisfies Partial<Record<AgentErrorCode, () => string>>;
 const DETAILED_BY_CODE = new Map<string, () => string>(Object.entries(WORDED_WITH_DETAILS));
 

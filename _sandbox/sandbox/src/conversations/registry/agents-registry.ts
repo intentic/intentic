@@ -41,7 +41,7 @@ import { unfinishedOf } from "./unfinished-work.js";
 import { identityOf, peopleOfConversation, servicesOfConversation } from "../actor/identity-latch.js";
 import { activityLive, NO_USAGE } from "../actor/conversation-state.js";
 import { conversationStatus, needsUndrawn, parkedKinds, permissionAskOf } from "../actor/conversation-status.js";
-import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type LeftOpenHeld, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social } from "./agents-store.js";
+import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type LeavingRunner, type LeftOpenHeld, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social } from "./agents-store.js";
 import type { LandOutcome } from "../land/land.js";
 import { openingPostures } from "../land/kept-separate.js";
 import { landingComes, landsItself } from "../land/lands-itself.js";
@@ -121,6 +121,16 @@ const socialOf = (held: PersistedAgent, turn: BeginTurn, entryOf: (id: string) =
     return asker === undefined ? social : (joinedEntry({ ...held, social }, asker, "prompt", now)?.social ?? social);
 };
 
+// A refusal that stood on the runner stands on nothing once the conversation is off it: its card offers Continue again,
+// where it offered the move (the editor's wayOut.ts).
+const offRunnerEnding = (ending: Ending): Ending => {
+    if (ending.kind !== "failed" || ending.code !== "runner-unfit") {
+        return ending;
+    }
+    const { code: _refused, repeats: _count, ...failed } = ending;
+    return failed;
+};
+
 // A conversation's checkout taken off its runner: the one exception to placement latching (below), for a spawned child
 // whose runner could not prepare its workspace, so nothing ran there (children.ts): its turns run here from then on, in
 // the worktree its runner turns mirrored into. Undefined for one on no runner.
@@ -128,8 +138,17 @@ const offRunner = (entry: PersistedAgent): PersistedAgent | undefined => {
     if (entry.placement.kind !== "worktree" || entry.placement.runner === undefined) {
         return undefined;
     }
-    const { runner: _left, ...placement } = entry.placement;
-    return { ...entry, placement };
+    const { runner: _left, leaving: _asked, ...placement } = entry.placement;
+    return { ...entry, placement, ending: offRunnerEnding(entry.ending) };
+};
+
+// Books its own agent's ask to come off its runner, or drops it; undefined for one on no runner.
+const leavingRunner = (entry: PersistedAgent, asked: LeavingRunner | undefined): PersistedAgent | undefined => {
+    if (entry.placement.kind !== "worktree" || entry.placement.runner === undefined) {
+        return undefined;
+    }
+    const { leaving: _before, ...placement } = entry.placement;
+    return { ...entry, placement: { ...placement, ...opt("leaving", asked) } };
 };
 
 // What a conversation's first turn starts from. Placement latches with identity from here on: a later turn keeps its
@@ -446,6 +465,8 @@ export interface AgentsRegistry {
     readonly setLeftOpenStale: (id: string, stale: boolean) => void;
     // Takes a conversation off the runner it was placed on, for one whose turn could not start there (offRunner).
     readonly placeHere: (id: string) => Promise<AgentSummary | undefined>;
+    // Books its own agent's ask to come off its runner once its turn ends (loops/asked-move.ts), or drops it.
+    readonly askOffRunner: (id: string, asked: LeavingRunner | undefined) => Promise<AgentSummary | undefined>;
     // Adds or takes back one person's mark. `on` is the intent, not a flip, so a retried request settles where the
     // first one did. Leaves `updatedAt` alone: somebody reacting is not the conversation doing something.
     readonly react: (id: string, emoji: string, by: { email: string; name?: string | undefined }, on: boolean, at: number) => Promise<AgentSummary | undefined>;
@@ -1246,6 +1267,7 @@ export const createFleet = (
         assign: (id, to, at) =>
             amend(id, (entry) => ({ ...entry, social: { ...entry.social, owner: { email: to.email, ...opt("name", to.name), since: at } } })),
         placeHere: (id) => amend(id, offRunner),
+        askOffRunner: (id, asked) => amend(id, (entry) => leavingRunner(entry, asked)),
         setSeal: (id, seal) =>
             amend(id, ({ seal: _held, ...entry }) => (seal === undefined ? entry : { ...entry, seal })),
         amendLeftOpen: (id, change) => amend(id, (entry) => withLeftOpen(entry, change)),

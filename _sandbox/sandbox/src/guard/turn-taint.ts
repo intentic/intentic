@@ -124,6 +124,14 @@ export const settleTurnTaint = (conversationId: string): void => {
 };
 
 /**
+ * Files what a turn that ran elsewhere had taken in as the conversation's last: one off its runner, whose bit lived there,
+ * goes on here in a turn the sandbox starts (loops/asked-move.ts), which would otherwise be born clean.
+ */
+export const carryTurnTaint = (conversationId: string, source: string): void => {
+    settled.set(conversationId, source);
+};
+
+/**
  * What the conversation's last turn had taken in, for the next turn to be born with: read when no turn of it is live,
  * from the settled record, or from a published bit a runtime left in place past its turn (the Claude Code loop's). The
  * session that turn ran in still holds the outside content, so a turn that continues it without a person's own words

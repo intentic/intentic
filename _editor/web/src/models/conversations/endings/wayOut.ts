@@ -1,3 +1,4 @@
+import type { AgentErrorCode } from "@intentic/sandbox-contract/events/agent-events";
 import { repeatsUntilRepaired } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
@@ -7,13 +8,16 @@ import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript
    that has already ended two turns in a row the same way before the model answered (AgentSummary.failureRepeats). For
    those the daemon withdraws the Continue press, and the chat offers the ways out instead, every one a press: a new
    conversation carrying this one, another model, and trying again here once more (2026-11-05: a person pressed Continue
-   twenty times into one such wall). */
+   twenty times into one such wall).
+   A runner on a build that cannot take the conversation's turns (`runner-unfit`) is the one wall it can leave whole: moved
+   here with its work, it goes on by that press (2026-12-28: breeze-4vhr's owner found Continue on it, and Move here two
+   menus away). */
 
 /** One way out, in the order it is offered. */
-export type WayOutKind = `newConversation` | `otherModel` | `retry`;
+export type WayOutKind = `newConversation` | `otherModel` | `retry` | `moveHere`;
 
-/** What the wall is known to stand in: the conversation's copy of the workspace, or nothing anyone named. */
-export type WayOutLayer = `workspace` | `unknown`;
+/** What the wall is known to stand in: the conversation's copy of the workspace, its runner, or nothing anyone named. */
+export type WayOutLayer = `workspace` | `runner` | `unknown`;
 
 export interface WayOut {
     readonly layer: WayOutLayer;
@@ -29,6 +33,8 @@ export type WayOutFacts = Partial<Pick<AgentSummary, `failureCode` | `failureRep
 // The workspace is the conversation's own: a new conversation gets a copy of its own, while another model would run in
 // the same broken one, and the daemon already made the one repair it can.
 const WORKSPACE_WAYS: readonly WayOutKind[] = [`newConversation`, `retry`];
+// Trying again is for once somebody has updated the runner.
+const RUNNER_WAYS: readonly WayOutKind[] = [`moveHere`, `retry`];
 // Nothing says what the wall is: every way is worth offering, a new conversation first since it leaves the most behind.
 const UNKNOWN_WAYS: readonly WayOutKind[] = [`newConversation`, `otherModel`, `retry`];
 
@@ -38,6 +44,9 @@ export const wayOutOf = ({ status, failureCode, failureRepeats }: WayOutFacts): 
         return undefined;
     }
     const repeats = failureRepeats ?? 1;
+    if (failureCode === (`runner-unfit` satisfies AgentErrorCode)) {
+        return { layer: `runner`, repeats, recommended: RUNNER_WAYS[0]!, ways: RUNNER_WAYS };
+    }
     if (repeatsUntilRepaired(failureCode)) {
         return { layer: `workspace`, repeats, recommended: WORKSPACE_WAYS[0]!, ways: WORKSPACE_WAYS };
     }

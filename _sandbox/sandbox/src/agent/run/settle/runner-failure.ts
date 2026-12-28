@@ -21,8 +21,9 @@ const metThere = ({ held: _held, autoResume: _resume, nextAt: _next, retries: _t
 
 /* Whether the turn itself failed on the runner, told by its code or by the runner having had a turn to hold. A sentence
    with neither is the relay's own (the runner offline, its link lost, its copy of the workspace not brought level) or a
-   turn turned away before it ran: nothing says that turn is over there, so none of it is a death to send again. */
-const failedThere = (frame: ErrorFrame): boolean => frame.code !== undefined || frame.held !== undefined;
+   turn turned away before it ran: nothing says that turn is over there, so none of it is a death to send again. Nor is
+   this sandbox's own refusal of the runner's build, which has a code and was sent nowhere (runner-dispatch.ts). */
+const failedThere = (frame: ErrorFrame): boolean => frame.code !== "runner-unfit" && (frame.code !== undefined || frame.held !== undefined);
 
 /** The turn a runner ran, as this sandbox has it when its failure arrives. */
 export type RunnerFailedTurn = Omit<FailedTurn, "door" | "elsewhere" | "remint">;

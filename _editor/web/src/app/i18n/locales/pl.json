@@ -4258,6 +4258,7 @@
             "copyDetails": "Kopiuj szczegóły",
             "copyValue": "Kopiuj: {name}",
             "workspaceBroken": "Nie da się przygotować kopii przestrzeni roboczej; ponowne wysłanie skończy się tak samo.",
+            "runnerUnfit": "Runner nie może wykonać tej tury; nic tam nie wysłano.",
             "settings": "Model odrzucił ustawienia, z którymi wysłano tę turę."
         },
         "chatJobRow": {
@@ -6292,7 +6293,9 @@
             "otherModel": "Wypróbuj inny model",
             "tryAgain": "Spróbuj ponownie",
             "tryTitle": "Ta sama rozmowa",
-            "tryNote": "Najpewniej znów się nie uda"
+            "tryNote": "Najpewniej znów się nie uda",
+            "tryRunnerNote": "Zadziała po aktualizacji runnera",
+            "runner": "Ten czat działa na {runner}, który nie może wykonywać jego tur."
         },
         "leakSelectionReport": {
             "action": "Powinno być zamaskowane",

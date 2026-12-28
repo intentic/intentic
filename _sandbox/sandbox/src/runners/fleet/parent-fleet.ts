@@ -3,6 +3,7 @@ import { parseJsonWith } from "@intentic/base/json";
 import {
     RUNNER_FLEET_CONVERSATION_HEADER,
     RUNNER_FLEET_DOOR_HEADER,
+    RUNNER_FLEET_MOVE_HERE,
     RUNNER_FLEET_SENDER_TURN_HEADER,
     RunnerFleetNotPlacedSchema,
     type RunnerFleetWrite,
@@ -33,6 +34,8 @@ const FLEET_READ_TIMEOUT_MS = 60_000;
 // A write that does not wait (a message steered or a turn opened, a press of Continue, a loop started) is answered well
 // within this, admission included, as a children tool's plain call is (agent/subagents/waiting/parent-forward.ts).
 const FLEET_WRITE_TIMEOUT_MS = 300_000;
+// One a person may be asked about first: the longest a call is held for them (guard/queue/queued-asks.ts), and a minute.
+const FLEET_ASKED_TIMEOUT_MS = 600_000;
 // A message's wait: its default and ceiling (fleet-writes.ts), and how long past it the parent is given to answer.
 const WAIT_DEFAULT_S = 600;
 const WAIT_MAX_S = 1800;
@@ -246,4 +249,23 @@ export const relayFleetWriteToParent = async (
         (why) =>
             `This conversation runs on a runner, and the conversations it names are in the sandbox it runs for, which did not answer (${why}). Whether it was done there is not known: \`agents show\` says, once it is back.`,
     );
+};
+
+/**
+ * A turn's ask for its own conversation to come off this runner, put to the parent, which books it and does it once the
+ * turn has ended (loops/asked-move.ts); undefined where the parent placed no such conversation here or has no such door.
+ */
+export const relayMoveToParent = async (
+    services: FleetRelayDeps,
+    ask: { readonly conversationId: string; readonly why: string; readonly turn: LiveTaint | undefined; readonly signal: AbortSignal },
+): Promise<Response | undefined> => {
+    const { conversationId, why } = ask;
+    const answer = await services.runnerParent.current?.fleet?.(RUNNER_FLEET_MOVE_HERE, conversationId, ask.signal, {
+        body: JSON.stringify({ why }),
+        timeoutMs: FLEET_ASKED_TIMEOUT_MS,
+        senderTurn: senderTurnHeader(ask.turn),
+    });
+    return answer === undefined
+        ? undefined
+        : relayedAnswer(services, conversationId, answer, (unanswered) => `The sandbox this runner works for did not answer (${unanswered}), so the move may not be booked: ask again.`);
 };

@@ -56,6 +56,7 @@ const SANDBOX_SIDE: ReadonlySet<string> = new Set([
     "sandbox-memory-low",
     "workspace-setup",
     "workspace-broken",
+    "runner-unfit",
     "sandbox-disk-low",
     "privacy-unshielded",
     "privacy-instructions",

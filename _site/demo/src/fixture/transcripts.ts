@@ -5,6 +5,8 @@ import {
     repeatedFailureTranscript,
     SPECIMEN_CHAT_ID,
     SPECIMEN_TRANSCRIPT,
+    RUNNER_UNFIT_CHAT_ID,
+    runnerUnfitTranscript,
     WORKSPACE_BROKEN_CHAT_ID,
     workspaceBrokenTranscript,
 } from "./specimen";
@@ -720,6 +722,7 @@ const TRANSCRIPTS: Record<string, AgentTranscript> = {
     [SPECIMEN_CHAT_ID]: SPECIMEN_TRANSCRIPT,
     [ACCESS_WALL_CHAT_ID]: accessWallTranscript(),
     [WORKSPACE_BROKEN_CHAT_ID]: workspaceBrokenTranscript(),
+    [RUNNER_UNFIT_CHAT_ID]: runnerUnfitTranscript(),
     [REPEATED_FAILURE_CHAT_ID]: repeatedFailureTranscript(),
     [CONTACT_TASK_CHAT_ID]: contactTaskTranscript(Date.now()),
 };

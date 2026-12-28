@@ -9,8 +9,8 @@ import type { RoutedTurn } from "../../../seams/turn-starter.js";
    sandbox keeps (runners/sign-ins/reach.ts). For the two that are left, a program's own sign-in and a runner on an older
    build, it is said before anything is sent there (2026-12-27, cart-r4pe: prepared on "omen" for half a minute, then
    refused). A new chat has nothing on the runner yet, so it opens here instead and says so. One already there has its
-   work there, and a chat leaves its machine only when a person moves it (runners/move/move-here.ts), so its turn is
-   refused with the way on. */
+   work there: on an older build its turn goes on to the dispatch, which updates the runner for it (runner-dispatch.ts),
+   and on a program's own sign-in, which no update brings there, it is refused with the way on. */
 
 type Routed = Pick<RoutedTurn, "agent" | "harness" | "placement">;
 type Runners = Pick<Services, "runnerHub">;
@@ -40,8 +40,6 @@ export const openedHereNotice = (services: Runners, turn: Routed): AgentEvent | 
     return vain === undefined ? undefined : { kind: "agent_notice", level: "info", text: `${cannotRun(turn, vain.runner, vain.why)} This chat runs here instead.` };
 };
 
-/** Why the turn of a conversation already on `runner` cannot run there; undefined when it can. */
-export const unfitForRunner = (services: Runners, turn: Routed, runner: string): string | undefined => {
-    const why = unreachedOn(services, runner, turn);
-    return why === undefined ? undefined : `${cannotRun(turn, runner, why)} To go on here with this chat's work, press Move here under "Where this runs".`;
-};
+/** Why no build of `runner` could run the turn of a conversation already on it; undefined when one can. */
+export const unfitForRunner = (services: Runners, turn: Routed, runner: string): string | undefined =>
+    unreachedOn(services, runner, turn) === "program" ? `${cannotRun(turn, runner, "program")} Move the chat here to go on with its work.` : undefined;

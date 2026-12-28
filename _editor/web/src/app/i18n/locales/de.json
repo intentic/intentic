@@ -4258,6 +4258,7 @@
             "copyDetails": "Details kopieren",
             "copyValue": "{name} kopieren",
             "workspaceBroken": "Die Workspace-Kopie lässt sich nicht einrichten; erneutes Senden scheitert genauso.",
+            "runnerUnfit": "Der Runner kann diesen Durchgang nicht übernehmen; es wurde nichts dorthin gesendet.",
             "settings": "Das Modell hat die Einstellungen abgelehnt, mit denen dieser Zug gesendet wurde."
         },
         "chatJobRow": {
@@ -6292,7 +6293,9 @@
             "otherModel": "Anderes Modell versuchen",
             "tryAgain": "Erneut versuchen",
             "tryTitle": "Dieselbe Unterhaltung",
-            "tryNote": "Schlägt wohl erneut fehl"
+            "tryNote": "Schlägt wohl erneut fehl",
+            "tryRunnerNote": "Geht, sobald der Runner aktualisiert ist",
+            "runner": "Dieser Chat läuft auf {runner}, und dort lassen sich seine Durchgänge nicht ausführen."
         },
         "leakSelectionReport": {
             "action": "Hätte maskiert werden sollen",

@@ -121,6 +121,10 @@ export const AgentErrorCodeSchema = z.enum([
     // refused), not for want of time, and the one repair the sandbox makes by itself did not clear it: nothing ran, and
     // sending again fails the same way. Held at the door with the person's words; the way on is a new conversation.
     "workspace-broken",
+    // (2026-12-28) The runner this conversation runs on is on a build that cannot take the turn, and no update brought it
+    // up to one: nothing was sent there, and sending again ends the same way until the runner is updated or the
+    // conversation is moved off it.
+    "runner-unfit",
     // The history volume cannot fit a new conversation checkout while keeping its free-space floor.
     "sandbox-disk-low",
     // The runtime hit its own iteration ceiling and stopped; the work may be half done, so the user

@@ -1,13 +1,14 @@
 import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { GateCard } from "@intentic/sandbox-contract/schemas/queued-need";
+import { RUNNER_CAPABILITIES } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
 import { auditRequests } from "../audit/audit-http.js";
 import { ensureMaintainer, ensureOwner } from "../auth/owner-gates.js";
-import { pressedBy } from "../auth/pressed.js";
+import { type AgentPressed, pressOf } from "../auth/pressed.js";
 import type { Services } from "../composition.js";
 import { recordTurnStanding, type TurnStanding } from "../conversations/actor/turn-standing.js";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
@@ -17,7 +18,7 @@ import { createTurnTaint, NO_TAINT, publishTurnTaint } from "../guard/turn-taint
 import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import { inertAudit, services } from "../harness/route-services.testing.js";
 import { provenTurnHeaders } from "../seams/workload-stamp.testing.js";
-import { agentPresses, MANAGE_WHY_HEADER } from "./manage-gate.js";
+import { agentPresses, MANAGE_WHY_HEADER, mayLeaveRunner } from "./manage-gate.js";
 
 // (2026-12-28) An agent asked for one of the editor's own actions was refused before anyone was asked, whatever the
 // guardrails said, and told its person which button to look for.
@@ -53,14 +54,14 @@ const world = ({ guardrails = { posture: "comfort" }, people = [OWNER], members 
         ownerEmail: async () => OWNER,
         ...over,
     });
-    const done: { path: string; body: unknown; as: string | undefined }[] = [];
+    const done: { path: string; body: unknown; as: AgentPressed | undefined }[] = [];
     const audit = inertAudit();
     const app = new Hono<AppEnv>();
     app.use("*", auditRequests(audit));
     app.use("*", agentPresses(composed, harness.deps));
     app.all("*", async (c) => {
         await ensureMaintainer(composed, c.req.raw.headers);
-        done.push({ path: c.req.path, body: await c.req.json().catch(() => undefined), as: pressedBy(c.req.raw.headers) });
+        done.push({ path: c.req.path, body: await c.req.json().catch(() => undefined), as: pressOf(c.req.raw.headers) });
         return c.json({ ok: true });
     });
     app.onError((error, c) => c.json({ code: (error as { code?: string }).code ?? "error" }, 403));
@@ -77,7 +78,7 @@ const LAND = `/agents/${ASKED_IN}/land`;
 test("comfort: an agent's press is done at once, past the handler's own gate, as that conversation", async () => {
     const { press, done } = world();
     expect((await press("POST", LAND, {})).status).toBe(200);
-    expect(done).toEqual([{ path: LAND, body: {}, as: ASKED_IN }]);
+    expect(done).toEqual([{ path: LAND, body: {}, as: { conversationId: ASKED_IN } }]);
     expect(harness.raised()).toEqual([]);
 });
 
@@ -198,6 +199,72 @@ test("on a runner, and in a role managing is left out of, it is refused in words
     recordTurnStanding(composed.conversations, ASKED_IN, unstubbed<TurnStanding>("standing", { powers: unstubbed<TurnStanding["powers"]>("powers", { sandbox: false }) }));
     expect((await press("POST", LAND, {})).text).toContain("role");
     expect([...parented.done, ...done]).toEqual([]);
+});
+
+// Moving a chat off its runner (2026-12-28): the one press whose case is on the chat for good, and the one a turn on a
+// runner may make, of its own chat.
+const MOVE = "/agents/placed/move-here";
+const saying = (why: string) => ({ ...AGENT, ...provenTurnHeaders(ASKED_IN), [MANAGE_WHY_HEADER]: encodeURIComponent(why) });
+const placedOn = (capabilities: readonly string[]): World => ({
+    conversations: {
+        placed: { placement: { kind: "worktree", branch: "agent/placed", repos: [], runner: "omen" }, totals: { costUsd: 0, inputTokens: 0, outputTokens: 0, turns: 3, toolUses: 0, subagents: 0 } },
+    },
+    over: { runnerHub: unstubbed<Services["runnerHub"]>("runnerHub", { state: () => ({ online: true, announced: { version: "1.431.0", image: "dev", capabilities: [...capabilities] } }) }) },
+});
+
+test("a chat is moved off its runner only with a case, which its handler is handed", async () => {
+    const { press, done } = world(placedOn(RUNNER_CAPABILITIES));
+    const bare = await press("POST", MOVE);
+    expect(bare.status).toBe(400);
+    expect(bare.text).toContain("--why");
+    expect(done).toEqual([]);
+    expect((await press("POST", MOVE, undefined, saying("it drives marta"))).status).toBe(200);
+    expect(done).toEqual([{ path: MOVE, body: undefined, as: { conversationId: ASKED_IN, why: "it drives marta" } }]);
+    expect(harness.raised()).toEqual([]);
+});
+
+test("a move that would leave work on an older runner waits for a person on comfort, who is told what stays", async () => {
+    const { press, done } = world(placedOn([]));
+    const pressing = press("POST", MOVE, undefined, saying("it drives marta"));
+    await waitFor(() => expect(harness.raised()).toHaveLength(1));
+    expect(harness.raised()[0]).toMatchObject({ kind: "permission", description: expect.stringContaining("it stays on the runner") });
+    expect(harness.raised()[0]).toMatchObject({ description: expect.stringContaining("The agent's case: it drives marta") });
+    expect(done).toEqual([]);
+    const [need] = await harness.all();
+    await harness.approve(need!.id);
+    expect((await pressing).status).toBe(200);
+});
+
+test("on a runner, a turn's ask to move its own chat goes to the sandbox it runs for, with its case and what it had read", async () => {
+    const asked: unknown[] = [];
+    const answers = [{ kind: "answered" as const, status: 200, body: JSON.stringify({ ok: true, message: "Booked." }) }, { kind: "no-door" as const, status: 404 }];
+    const fleet = async (rest: string, conversationId: string, _signal: unknown, write: { body: string; senderTurn?: string }) => {
+        asked.push([rest, conversationId, JSON.parse(write.body), write.senderTurn]);
+        return answers.shift();
+    };
+    const { press, done } = world({ over: { runnerParent: { current: { fleet } } as unknown as Services["runnerParent"] } });
+    const own = `/agents/${ASKED_IN}/move-here`;
+    expect((await press("POST", own)).text).toContain("--why");
+    expect(asked).toEqual([]);
+    const booked = await press("POST", own, undefined, saying("it drives marta"));
+    expect(booked).toMatchObject({ status: 200, text: expect.stringContaining("Booked.") });
+    expect(asked).toEqual([["/move-here", ASKED_IN, { why: "it drives marta" }, encodeURIComponent("{}")]]);
+    // An older sandbox has no such door, and any other chat is not this turn's to move.
+    expect((await press("POST", own, undefined, saying("it drives marta"))).text).toContain("older build");
+    expect((await press("POST", MOVE, undefined, saying("it drives marta"))).text).toContain("manage agents.moveHere id=self");
+    expect(asked).toHaveLength(2);
+    expect(done).toEqual([]);
+});
+
+test("the sandbox answers that ask by the owner's guardrails, and hands on what the turn had read, or that it cannot see it", async () => {
+    const ask = { conversationId: ASKED_IN, why: "it drives marta", signal: new AbortController().signal };
+    const read = { source: "a page fetched from example.com" };
+    const { composed } = world();
+    expect(await mayLeaveRunner(composed, { ...ask, turn: read }, harness.deps)).toEqual({ why: ask.why, ...read });
+    expect(await mayLeaveRunner(composed, { ...ask, turn: { source: undefined } }, harness.deps)).toEqual({ why: ask.why, source: undefined });
+    expect(await mayLeaveRunner(composed, { ...ask, turn: undefined }, harness.deps)).toEqual({ why: ask.why, source: expect.stringContaining("cannot see") });
+    const never = world({ guardrails: { posture: "comfort", useCases: { "sandbox.manage": "never" } } });
+    expect(await mayLeaveRunner(never.composed, { ...ask, turn: read }, harness.deps)).toMatchObject({ status: 403 });
 });
 
 test("everything but an agent's press on one of these passes untouched", async () => {

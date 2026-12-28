@@ -586,7 +586,7 @@ export const agentsContract = {
         .meta({ agent: "card", control: "land" })
         .input(AgentIdSchema)
         .output(OkSchema),
-    // The placement menu's "Move here" on a conversation latched to a runner (sandbox runners/move-here.ts).
+    // The placement menu's "Move here" on a conversation latched to a runner (sandbox runners/move/move-here.ts).
     moveHere: procedure
         .meta({ agent: "managed" })
         .route({
@@ -594,7 +594,7 @@ export const agentsContract = {
             path: "/agents/{id}/move-here",
             summary: "Bring a runner conversation to this sandbox",
             description:
-                "For a conversation that runs on a runner: the runner sends everything it holds of its work here (what its last turn left uncommitted, committed first), and the conversation goes on in this sandbox, in the same checkout, its next message opening a fresh session from its record. Refused while its turn runs, while the runner is out of reach or still holds a turn not shown here, and when the work cannot be sent; nothing moves then.",
+                "For a conversation that runs on a runner: the runner sends everything it holds of its work here (what its last turn left uncommitted, committed first), and the conversation goes on in this sandbox, in the same checkout, its next message opening a fresh session from its record. A turn its runner refused is carried on here by itself. The chat says who moved it, and an agent says why (`--why`); a turn on a runner may ask for its own conversation, moved once that turn ends. A move that would leave uncommitted work on the runner waits for a person. Refused while its turn runs, while the runner is out of reach or still holds a turn not shown here, and when the work cannot be sent; nothing moves then.",
         })
         .input(AgentIdSchema)
         .output(AgentSummarySchema),

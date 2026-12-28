@@ -13,7 +13,7 @@ const PORT = process.env.SANDBOX_PORT ?? "8787";
 
 // The conversation this shell was spawned for (platform/leftovers.ts workloadStamp): whose chat the card goes in. The
 // daemon falls back to the sole live turn when it is unset, and refuses rather than guessing between two.
-const CONVERSATION = process.env.INTENTIC_TURN_OWNER ?? "";
+export const CONVERSATION = process.env.INTENTIC_TURN_OWNER ?? "";
 // The proof that goes with that name, which this daemon run alone can make: what lets a read count as that turn's.
 const PROOF = process.env.INTENTIC_TURN_PROOF ?? "";
 

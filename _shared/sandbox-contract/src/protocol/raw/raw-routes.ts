@@ -345,6 +345,9 @@ export const RAW_ROUTES = {
     "POST /system/runners/fleet/loop": { auth: "door", control: "never" },
     "POST /system/runners/fleet/loop/stop": { auth: "door", control: "never" },
     "POST /system/runners/fleet/continue": { auth: "door", control: "never" },
+    // Its turn asking for its own conversation to move here (runner-protocol.ts RUNNER_FLEET_MOVE_HERE), held for as long as
+    // a person's yes to it may take, up to nine minutes.
+    "POST /system/runners/fleet/move-here": { auth: "door", control: "never", stream: true },
     // A runner's turn calling one of its `subagents` tools for the conversation it was placed there for (runner-protocol.ts
     // runnerSubagentsPath), run here as that conversation's turn running here runs it. A `wait` parks for up to 31 minutes.
     "POST /system/runners/subagents/{tool}": { auth: "door", control: "never", stream: true },

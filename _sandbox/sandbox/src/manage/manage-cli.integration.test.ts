@@ -93,6 +93,15 @@ test("sends each input where its route reads it, with the case beside it and nev
     ]);
 });
 
+test("names the turn's own conversation as self, and prints an action that answers in a sentence as that sentence", async () => {
+    answer = { status: 200, body: JSON.stringify({ ok: true, message: "Booked. When this turn ends, it moves." }) };
+    expect(await run("moveHere", "id=self", "--why", "it drives marta")).toEqual({ code: 0, out: "Booked. When this turn ends, it moves.\n" });
+    expect(calls[0]?.line).toBe("POST /agents/conv-cli/move-here");
+    // Only a conversation is ever "self": any other action's id is what it says.
+    await run("automations.setEnabled", "id=self", "enabled=false");
+    expect(calls[1]?.line).toBe("POST /automations/self/enabled");
+});
+
 test("prints a streamed action line by line, and fails when it did", async () => {
     const frames = (...sent: object[]) => sent.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("");
     answer = { status: 200, type: "text/event-stream", body: frames({ kind: "line", text: "pulling" }, { kind: "result", message: "Runner build is up." }) };

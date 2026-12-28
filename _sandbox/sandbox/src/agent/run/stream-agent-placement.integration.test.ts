@@ -229,7 +229,7 @@ test("a new chat put on a runner whose build cannot use its sign-in runs here, i
     expect(again.filter((frame) => frame.kind === "agent_notice" || frame.kind === "error")).toEqual([]);
 });
 
-test("a chat already on a runner is told its new model cannot run there and how to go on, and stays where its work is", async () => {
+test("a chat already on a runner whose build is too old for its new model goes on to the dispatch, which can update it", async () => {
     const { worktrees } = await checkout("placed-switched");
     const ran: string[] = [];
     const s = googleServices(worktrees, ran);
@@ -239,9 +239,25 @@ test("a chat already on a runner is told its new model cannot run there and how 
 
     const frames = await collect(streamAgent(s, { prompt: "carry on", conversationId: "placed-switched", agent: "gemini" }, undefined));
 
-    expect(frames).toStrictEqual([{ kind: "error", message: expect.stringMatching(/"omen" runs an older build.*Update it.*Move here/), own: true }, { kind: "done" }]);
     expect(ran).toEqual([]);
+    expect(frames.find((frame) => frame.kind === "error")).toMatchObject({ message: expect.stringContaining('"omen" is offline') });
     expect(s.agents.entry("placed-switched")?.placement).toMatchObject({ runner: "omen" });
+});
+
+test("a chat already on a runner is told a program's own sign-in cannot run there, on a failure that offers the move", async () => {
+    const { worktrees } = await checkout("placed-program");
+    const ran: string[] = [];
+    const s = googleServices(worktrees, ran, RUNNER_CAPABILITIES);
+    const held = { conversationId: "placed-program", isolated: true, runner: "omen", prompt: "first", profile: { agent: "claude", harness: "native" } } as const;
+    await beginTurn(s.conversations, held, 1_000);
+    await s.conversations.send("placed-program", { kind: "settle" }, 2_000).settled;
+
+    const frames = await collect(streamAgent(s, { prompt: "carry on", conversationId: "placed-program", agent: "kimi", harness: "vendor" }, undefined));
+
+    expect(frames).toStrictEqual([
+        { kind: "error", code: "runner-unfit", message: expect.stringMatching(/can't run on the runner "omen".*Move the chat here/), own: true },
+        { kind: "done" },
+    ]);
 });
 
 test("a main-tree turn checkpoints before it runs, snapshots after, and raises no land or settled event", async () => {

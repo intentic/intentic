@@ -4258,6 +4258,7 @@
             "copyDetails": "Copier les détails",
             "copyValue": "Copier {name}",
             "workspaceBroken": "La copie de l'espace de travail ne peut pas être préparée ; renvoyer échouera pareil.",
+            "runnerUnfit": "Le runner ne peut pas exécuter ce tour ; rien n'y a été envoyé.",
             "settings": "Le modèle a refusé les réglages que ce tour lui a envoyés."
         },
         "chatJobRow": {
@@ -6292,7 +6293,9 @@
             "otherModel": "Essayer un autre modèle",
             "tryAgain": "Réessayer",
             "tryTitle": "Même conversation",
-            "tryNote": "Échouera sans doute encore"
+            "tryNote": "Échouera sans doute encore",
+            "tryRunnerNote": "Fonctionne une fois le runner mis à jour",
+            "runner": "Ce chat tourne sur {runner}, qui ne peut pas exécuter ses tours."
         },
         "leakSelectionReport": {
             "action": "Aurait dû être masqué",

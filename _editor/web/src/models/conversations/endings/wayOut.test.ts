@@ -1,4 +1,5 @@
 import { AgentErrorCodeSchema } from "@intentic/sandbox-contract/events/agent-events";
+import { repeatsUntilRepaired } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { wayOutCut, wayOutOf } from "./wayOut";
 
@@ -18,6 +19,11 @@ describe(`wayOutOf`, () => {
             recommended: `newConversation`,
             ways: [`newConversation`, `retry`],
         });
+    });
+
+    it(`offers the move off a runner that can't take its turns, then trying again, however often it was refused`, () => {
+        expect(wayOutOf({ status: `error`, failureCode: `runner-unfit` })).toEqual({ layer: `runner`, repeats: 1, recommended: `moveHere`, ways: [`moveHere`, `retry`] });
+        expect(wayOutOf({ status: `error`, failureCode: `runner-unfit`, failureRepeats: 3 })).toMatchObject({ layer: `runner`, recommended: `moveHere` });
     });
 
     it(`offers every way out once any failure has come back the same, counting from the second`, () => {
@@ -42,11 +48,12 @@ describe(`wayOutOf`, () => {
         expect(wayOutOf({})).toBeUndefined();
     });
 
-    // The one code the contract marks as repeating is the one this reads as the workspace; any other the wire names, met
-    // once, leaves the chat's own press.
-    it(`reads only the code that repeats until repaired as the workspace`, () => {
-        const once = AgentErrorCodeSchema.options.filter((code) => wayOutOf({ status: `error`, failureCode: code }) !== undefined);
-        expect(once).toEqual([`workspace-broken`]);
+    // The codes the contract marks as repeating are the ones these read a wall off; any other the wire names, met once,
+    // leaves the chat's own press.
+    it(`reads only the codes that repeat until repaired as a wall`, () => {
+        const once = AgentErrorCodeSchema.options.flatMap((code) => wayOutOf({ status: `error`, failureCode: code })?.layer ?? []);
+        expect(once).toEqual([`workspace`, `runner`]);
+        expect(AgentErrorCodeSchema.options.filter((code) => repeatsUntilRepaired(code))).toHaveLength(2);
     });
 });
 

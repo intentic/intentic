@@ -64,6 +64,23 @@ describe("the sender of a message whose turn did not run", () => {
         expect(started).toHaveLength(2);
     });
 
+    // breeze-4vhr (2026-12-28): two messages to a conversation on an outdated runner were refused, and their senders were
+    // told to say it again, while all it took was moving that conversation.
+    test("of one its runner refused is told only where the conversation stays there, with what moves it", async () => {
+        const refused = async (goesOnHere: boolean) => {
+            const fleet = await workspace();
+            const { services, started } = messageDaemon(fleet);
+            await messageConversation(services, "sender", "target", "support replied", memoryStartWindow());
+            await beginTurn(fleet.conversations, { conversationId: "target", isolated: false, prompt: "support replied", profile: { agent: "claude", harness: "native" } }, 3);
+            await fleet.conversations.send("target", { kind: "frame", frame: { kind: "error", code: "runner-unfit", message: REFUSAL } }).settled;
+            await fleet.conversations.send("target", { kind: "settle" }, 4).settled;
+            await reportPeerMessageOutcome(services, settledOf({ failure: REFUSAL }), async () => goesOnHere);
+            return started.slice(1);
+        };
+        expect(await refused(true)).toEqual([]);
+        expect((await refused(false)).map((turn) => turn.prompt)).toEqual([expect.stringContaining("`manage agents.moveHere id=target")]);
+    });
+
     const input = { conversationId: "target", prompt: "go", agent: "claude" } as const;
     test.each<[string, HeldTurn | undefined, { readonly at: number } | undefined, string, boolean]>([
         ["held for a press", { input, reason: "door", ran: false, run: "run-1" }, undefined, "`agents resume target` sends it again, and `--provider <id> --model <id>` moves it off claude", true],

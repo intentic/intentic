@@ -201,7 +201,9 @@ const ENTRIES: readonly GuidanceEntry[] = [
             "This machine is a runner working for another sandbox, and holds only what git carries of its workspace. The " +
             "rest stayed there: `refs/`, artifacts (`.intentic/records/artifacts/`), uncommitted and ignored files, other " +
             "conversations’ checkouts. A path like that missing here may exist there: `bring ls refs` lists the shelf, and " +
-            "`bring <path>` copies a file or folder over. Try it before cloning or downloading a reference again.",
+            "`bring <path>` copies a file or folder over. Try it before cloning or downloading a reference again. That sandbox " +
+            "alone reaches the owner’s computers and its own settings: `manage agents.moveHere id=self --why \"...\"` moves this " +
+            "conversation there once this turn ends, where it goes on by itself.",
     },
     {
         id: "unwatched",

@@ -1,6 +1,8 @@
 import "@intentic/testing/dom";
+import { waitFor } from "@intentic/testing/bun";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { computed } from "vue";
+import * as agentActions from "../../../../models/fleet/agentActions";
 import { type WayOut, wayOutOf } from "../../../../models/conversations/endings/wayOut";
 import { conversationView, PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
 import { Conversation } from "../../../../models/conversations/session/conversation";
@@ -42,4 +44,20 @@ it.each<[string, WayOut, boolean, ChatMessage[], [number, `then` | `now`]]>([
     [...element.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Continue in a new chat`))!.click();
     expect(forkAt.mock.calls).toEqual([forked]);
     expect(fork.draft.value).toBe(`and fix the call sites`);
+});
+
+// The way off a runner that can't take the chat's turns was in a menu of the composer, while the failure offered Continue
+// (breeze-4vhr, 2026-12-28).
+it(`moves a chat off the runner that can't take it, and says there why it could not`, async () => {
+    const chat = new Conversation(`c1`);
+    chat.runner.value = `omen`;
+    chat.transcript.adopt(ASKED);
+    const move = jest.spyOn(agentActions, `moveAgentHere`).mockRejectedValue(new Error(`the runner "omen" is offline`));
+    const view = conversationView(computed(() => chat));
+    const element = mount(ChatWayOutStrip, { wayOut: wayOutOf({ status: `error`, failureCode: `runner-unfit` })! }, { provides: [{ key: PANE_VIEW, value: view }] });
+    expect(element.textContent).toContain(`omen`);
+    expect([...element.querySelectorAll(`button`)].map((button) => button.textContent?.trim())).toEqual([`Try again`, `Move here`]);
+    [...element.querySelectorAll(`button`)].at(-1)!.click();
+    await waitFor(() => expect(element.textContent).toContain(`is offline`));
+    expect(move.mock.calls).toEqual([[`c1`]]);
 });
