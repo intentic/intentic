@@ -32,6 +32,7 @@ import { testGatewayBase } from "./agent/providers/translator-gateway.testing.js
 import { automationRecord } from "./harness/route-stores.testing.js";
 import { memoryAutomationsStore } from "./automations/automations-slice.testing.js";
 import { memoryCapabilitiesStore } from "./capabilities/capabilities-slice.testing.js";
+import { REMOTE_CLIENT_TIMEOUT_MS } from "./capabilities/mcp-oauth/mcp-call-deadline.js";
 import { runAgentTurn, startedRun } from "./harness/route-turns.testing.js";
 import { transcriptPageOf } from "./sessions/agent-transcript.js";
 
@@ -614,7 +615,7 @@ test("agent.run merges internal (env) tools with the mcp-kind capabilities for t
     const remote = request?.tools.remote?.filter((tool) => tool.name !== ROUTED_BROWSER_SERVER);
     expect(remote).toEqual([
         { name: "obs", url: "https://signoz.example.com/mcp", token: "internal" },
-        { name: "linear", url: expect.stringMatching(/\/mcp\/linear$/), token: expect.any(String) },
+        { name: "linear", url: expect.stringMatching(/\/mcp\/linear$/), token: expect.any(String), timeoutMs: REMOTE_CLIENT_TIMEOUT_MS, connected: true },
         { name: "network", url: expect.stringMatching(/\/mcp\/network$/), token: expect.any(String) },
         { name: "inbox", url: expect.stringMatching(/\/mcp\/inbox$/), token: expect.any(String), onDemand: expect.any(String) },
     ]);
