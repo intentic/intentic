@@ -262,7 +262,11 @@ self.addEventListener("push", (event) => {
             tag: payload.tag,
             requireInteraction: payload.requireInteraction === true && (payload.call === undefined || rings),
             // The replacement for an ask that stopped waiting (push.ts `withdraw`) takes its place without a buzz.
-            silent: payload.silent === true || (payload.call !== undefined && !rings),
+            // News to find rather than be called for (`quiet`) is shown without one too.
+            silent: payload.silent === true || payload.quiet === true || (payload.call !== undefined && !rings),
+            // The one summary of what finished (sandbox-contract schemas/push.ts FINISHED_TAG) is rewritten in place, and
+            // sounds again when it says it is time to look. A browser refuses `renotify` beside `silent`.
+            ...(payload.tag === "finished" && payload.quiet !== true && payload.silent !== true ? { renotify: true } : {}),
             ...(rings ? { vibrate: RING, actions: [{ action: "answer", title: "Answer" }] } : {}),
             // Read back by the click handler; `data` is the only channel from here to there.
             data: { url: payload.url || "/" },

@@ -13,6 +13,9 @@ import java.util.concurrent.ConcurrentHashMap
  * waits on anyone, or is gone, settles every ask of its ([Notice.onCard]; an alert is over when the daemon says so). A board said before the link came up may be the
  * one kept from long ago, so only a board that changes while live counts. The daemon's own withdrawal (a message under
  * the same tag) and the asks read as a message arrives settle the rest (NotifyService).
+ *
+ * The link is live only while the app is in sight, so the board coming live is also the person seeing it: the open
+ * sandbox's summary of what finished goes then.
  */
 object Settle {
     /** A waiting notification on screen: what it is about. */
@@ -44,6 +47,7 @@ object Settle {
             if (!live) {
                 live = true
                 board = cards
+                snapshot.open?.let(Shade(app)::caughtUp)
                 return@watch
             }
             if (cards === board) return@watch

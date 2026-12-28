@@ -36,6 +36,7 @@ import { createPeerHub } from "../../peers/peer-hub.js";
 import { filePeerStore } from "../../peers/peer-store.js";
 import { pushNews } from "../../push/news-push.js";
 import { createPushSender } from "../../push/push.js";
+import { pacedOver } from "../../push/pace/pace.testing.js";
 import { filePushStore } from "../../push/push-store.js";
 import type { TurnStarter } from "../../seams/turn-starter.js";
 import { conversationsDbPath, openConversationsDb } from "../../store/conversations-db.js";
@@ -159,7 +160,7 @@ const stand = async (says: string) => {
         phones: filePeerStore(root, PHONE_PEER.store),
         phoneHub: createPeerHub<PhoneClient, PhoneAnnounced, PhoneFacts, ReturnType<typeof PhoneScopesSchema.parse>>(PHONE_PEER.hub, logger),
         phoneWake: filePhoneWake(root, logger, async () => ({ delivered: true })),
-        pushSender: createPushSender(push, logger, async () => rosterReader(whole)()),
+        pushSender: pacedOver(createPushSender(push, logger, async () => rosterReader(whole)()), { agents, roster: rosterReader(whole) }),
         ...phoneRulesSlice.build(unstubbed<CompositionCore>("core", { authRoot: join(root, "auth"), config, logger, whole })),
     });
 

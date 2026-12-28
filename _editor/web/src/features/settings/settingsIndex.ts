@@ -2,6 +2,7 @@ import { t } from "@intentic/ui/i18n";
 import { analyticsAvailable } from "../../app/analyticsConsent";
 import { localFace } from "../../app/environments/local";
 import { embedded, nativeSetsLanguage } from "../../app/environments/nativeApp";
+import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import type { HubPage, SettingEntry } from "../../workbench/hub/hubSearch";
 import type { SettingsSection } from "./settingsNav";
 
@@ -133,6 +134,18 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         slug: `notifications`,
         title: () => t(`settings.settingsNotifications.pushNotifications`),
         terms: () => [t(`settings.settingsNotifications.notifyDevice`), t(`settings.search.pushNotifications`)],
+    },
+    {
+        id: `push-reach`,
+        slug: `notifications`,
+        title: () => t(`settings.settingsNotifications.reach`),
+        terms: () => [
+            t(`settings.settingsNotifications.reachAll`),
+            t(`settings.settingsNotifications.reachSmart`),
+            t(`settings.settingsNotifications.reachAsks`),
+            t(`settings.search.pushReach`),
+        ],
+        shown: () => supportsRoute(`push.reach`),
     },
     {
         id: `status-badge`,

@@ -78,3 +78,13 @@ it(`has a call break through a Focus until it stops ringing, and nothing else`, 
         close();
     }
 });
+
+it(`shows a quiet one without a sound or lighting the screen`, async () => {
+    const { heard, forwarder, close } = await apple();
+    try {
+        await forwarder.send(`tok-1`, { title: `2 chats finished`, body: `Fix the login`, tag: `finished`, quiet: true });
+        expect(heard[0]?.body.aps).toEqual({ alert: { title: `2 chats finished`, body: `Fix the login` }, "interruption-level": `passive`, "thread-id": `finished` });
+    } finally {
+        close();
+    }
+});

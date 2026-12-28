@@ -292,6 +292,7 @@
     <string name="agents_agent_session_menu_lands_if_conflicts_gone">Lands if the conflicts are gone</string>
     <string name="agents_agent_session_menu_proceed_without_asking">Proceed without asking</string>
     <string name="agents_agent_session_menu_proceed_hint">Its turns, and its subagents\', carry on with their own recommendation instead of stopping for your go-ahead</string>
+    <string name="agents_agent_session_menu_tell_when_done">Tell me when it\'s done</string>
     <string name="agents_agent_session_menu_notify_label">Notify me</string>
     <string name="agents_agent_session_menu_notify_all">About everything</string>
     <string name="agents_agent_session_menu_notify_all_hint">Every finished turn and every card it waits on</string>

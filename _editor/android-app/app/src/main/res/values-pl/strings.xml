@@ -312,6 +312,7 @@
     <string name="agents_agent_session_menu_lands_if_conflicts_gone">Scala, jeśli konflikty zniknęły</string>
     <string name="agents_agent_session_menu_proceed_without_asking">Działaj bez pytania</string>
     <string name="agents_agent_session_menu_proceed_hint">Jego tury i tury jego podagentów idą za własną rekomendacją, zamiast czekać na twoją zgodę</string>
+    <string name="agents_agent_session_menu_tell_when_done">Powiedz mi, gdy skończy</string>
     <string name="agents_agent_session_menu_notify_label">Powiadamiaj mnie</string>
     <string name="agents_agent_session_menu_notify_all">O wszystkim</string>
     <string name="agents_agent_session_menu_notify_all_hint">Każda zakończona tura i każda karta, która na ciebie czeka</string>

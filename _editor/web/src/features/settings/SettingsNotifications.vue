@@ -2,6 +2,7 @@
 import { Button, Row, RowGroup, ToggleSwitch } from "@intentic/ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { usePushNotifications } from "../../workbench/push/usePushNotifications";
+import { usePushReach } from "../../workbench/push/usePushReach";
 import { type Chime, playChime } from "../../workbench/browser-tab/chimes";
 import { sendTestNotice } from "../../shell/browser-tab/desktopSignal";
 import { chimeAlerts, chimeAsks, chimeFinished, noticeAsks, noticeFinished, tabStatus } from "../../workbench/browser-tab/tabPreferences";
@@ -15,6 +16,7 @@ import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
 import { usePageDetail } from "../../parts/sandbox/pageDetail";
 import AlertHint from "./hints/AlertHint.vue";
 import StatusMarkHint from "./hints/StatusMarkHint.vue";
+import PushReachRow from "./PushReachRow.vue";
 
 // Whether this sandbox may reach you when you're not looking at it. Per-device: enabling here does not affect other
 // devices, and the daemon suppresses sends while any tab on this sandbox is open and active. Shown as a footnote under
@@ -36,6 +38,7 @@ const detail = usePageDetail(`notifications`, () => t(`settings.section.notifica
 const { advanced, level } = detail;
 
 const { state, busy, error, delivered, canToggle, enable, disable, sendTest } = usePushNotifications();
+const { reach, choose, error: reachError } = usePushReach();
 
 const enabled = computed(() => state.value === `on`);
 // The switch shows where a press is taking it while the chain runs, then where it landed. PrimeVue's ToggleSwitch keeps
@@ -176,8 +179,12 @@ const status = computed(() => {
         <div class="flex flex-col gap-2" data-setting="push-notifications">
             <RowGroup v-if="opensPhone" :label="t(`shell.mobileMenu.phone`)">
                 <Row as="button" icon="mobile" :title="t(`settings.section.notifications`)" chevron @click="openPhone" />
+                <PushReachRow v-if="reach" :reach="reach" @choose="choose" />
             </RowGroup>
-            <p v-else-if="inPhoneApp" class="px-1 text-sm text-muted">{{ t(`settings.settingsNotifications.inPhoneApp`) }}</p>
+            <template v-else-if="inPhoneApp">
+                <p class="px-1 text-sm text-muted">{{ t(`settings.settingsNotifications.inPhoneApp`) }}</p>
+                <RowGroup v-if="reach"><PushReachRow :reach="reach" @choose="choose" /></RowGroup>
+            </template>
             <RowGroup v-else :label="t(`settings.settingsNotifications.pushNotifications`)">
                 <Row icon="bolt" :title="t(`settings.settingsNotifications.notifyDevice`)" :description="status">
                     <template #control><ToggleSwitch :model-value="shown" :disabled="!canToggle" @update:model-value="toggle" /></template>
@@ -189,8 +196,9 @@ const status = computed(() => {
                         </Button>
                     </template>
                 </Row>
+                <PushReachRow v-if="reach" :reach="reach" @choose="choose" />
             </RowGroup>
-            <p v-if="error" class="text-xs text-danger">{{ error }}</p>
+            <p v-if="error ?? reachError" class="text-xs text-danger">{{ error ?? reachError }}</p>
             <p v-else-if="sent" class="flex items-center gap-1.5 text-xs text-muted">
                 <Icon name="check-circle" class="shrink-0 text-success" />{{ sent }}
             </p>

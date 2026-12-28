@@ -20,6 +20,9 @@
       "autoLand": false,
       "proceedWithoutAsking": true,
       "autoApprove": "own",
+      "tellWhenDone": [
+        "ada@example.com"
+      ],
       "notify": [
         {
           "email": "ada@example.com",
@@ -121,6 +124,16 @@
     "the default again": {
       "id": "cnv_session",
       "level": null
+    }
+  },
+  "TellWhenDoneSchema": {
+    "told of its next ending": {
+      "id": "cnv_session",
+      "on": true
+    },
+    "not after all": {
+      "id": "cnv_session",
+      "on": false
     }
   },
   "AgentIdSchema": {

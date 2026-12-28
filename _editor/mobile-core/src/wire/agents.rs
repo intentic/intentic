@@ -180,6 +180,9 @@ pub struct AgentSummary {
     /// The reader's own answer to how much of it reaches them; nobody else's is sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify: Option<Vec<NotifyChoice>>,
+    /// The reader's own address where they asked to be told when it is next done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tell_when_done: Option<Vec<String>>,
     /// Who took part besides its starter and owner: they hear its news by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub participants: Option<Vec<Participant>>,

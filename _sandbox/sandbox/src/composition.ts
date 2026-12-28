@@ -59,7 +59,8 @@ import { codexRolloutRemover } from "./runtimes/codex/codex-sessions.js";
 import { createPanelUpstreamResolver, panelListeners, type PanelUpstreamResolver } from "./panels/panel-upstream.js";
 import { discoverRepos } from "./workspace/layout/repo-discovery.js";
 import { filePushStore, pushDocument, type PushStore } from "./push/push-store.js";
-import { createPushSender, type PushSender } from "./push/push.js";
+import { createPushSender } from "./push/push.js";
+import { createPacedSender, type PacedSender } from "./push/pace/pace.js";
 import { createPortForwards } from "./ports/port-forwards.js";
 import { scanPortsWith } from "./ports/owned-ports.js";
 import { transcriptSearchMetrics } from "./sessions/search/transcript-search.js";
@@ -79,8 +80,9 @@ import { automationsListen } from "./automations/announced-events.js";
 import { clearTurnTaint } from "./guard/turn-taint.js";
 import { awaitingResolved } from "./push/notifications.js";
 import { pushNews } from "./push/news-push.js";
-import { type NewsDesk, openNewsDesk } from "./conversations/news/news-desk.js";
+import { awaitedOf, FINISHED_STANDS_MS, type NewsDesk, openNewsDesk } from "./conversations/news/news-desk.js";
 import { rosterReader } from "./auth/members/member-caller.js";
+import { editorVisits, lastLooked, presentMembers } from "./system/presence.js";
 import { mentionsOfRun } from "./conversations/people/take-part.js";
 import { notifyAwaiting } from "./push/awaiting-detail.js";
 import { createDomainEvents, type DomainEvents } from "./seams/domain-events.js";
@@ -238,7 +240,7 @@ export interface Services
     // Push state: this sandbox's VAPID keypair plus one channel per device; outside agent reach, can forge a push.
     readonly push: PushStore;
     // Sends push notifications; notifyIfAway is suppressed while someone is actively watching, notify always fires.
-    readonly pushSender: PushSender;
+    readonly pushSender: PacedSender;
     // What turns and the fleet announce; `wireReactions` below subscribes what reacts to it.
     readonly events: DomainEvents;
     // Decides what of the fleet is news, for every window's sound and every phone's push (conversations/news/news-desk.ts).
@@ -818,7 +820,15 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         push,
         // A native install's notification passes the privacy shield on its way to Apple; read through `whole` since the
         // shield is composed in this same object. A tap opens this sandbox once its announce has named its platform row (push.ts).
-        pushSender: createPushSender(push, logger, rosterReader(whole), (text) => whole().privacyShield.redactForDisplay(text), () => readPlatformRow(config.historyRoot)),
+        pushSender: createPacedSender({
+            sender: createPushSender(push, logger, rosterReader(whole), (text) => whole().privacyShield.redactForDisplay(text), () => readPlatformRow(config.historyRoot)),
+            agents,
+            endings: { awaited: awaitedOf, standsMs: FINISHED_STANDS_MS },
+            reach: push.reach,
+            roster: rosterReader(whole),
+            presence: { here: presentMembers, lastLooked, visits: editorVisits },
+            failed: (error) => logger.warn({ err: error }, "push: telling somebody who is away failed"),
+        }),
         events,
         newsDesk: openNewsDesk({
             agents,
@@ -865,6 +875,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
 // keep different rosters. A member that starts something when it is built gains its stop here, beside its creation.
 export const servicesTeardown = (services: Services): readonly (() => unknown)[] => [
     () => services.newsDesk.stop(),
+    () => services.pushSender.stop(),
     () => services.resources.stop(),
     () => services.perf.stop(),
     () => services.ciHooks.stop(),

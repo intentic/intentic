@@ -72,6 +72,12 @@ export const PushNotificationSchema = z.object({
         .describe(
             "Arrive without sound or vibration. Used for the replacement that says an ask stopped waiting: it takes the waiting one's place under the same tag, and is news nobody has to act on.",
         ),
+    // (2026-12-28) Not `silent`, which an Android app reads as a withdrawal and takes the notification away for. An app or
+    // relay from before it ignores it and rings.
+    quiet: z
+        .boolean()
+        .optional()
+        .describe("News to find rather than be called for: it shows, without sound or vibration, and stays like any other."),
     // (2026-12-27) Optional like `silent`: a service worker or relay from before calls shows its words alone.
     call: z
         .object({
@@ -83,6 +89,22 @@ export const PushNotificationSchema = z.object({
         .describe("Somebody is calling, now: ring until it is answered, declined or `until`. The replacement under the same tag, which carries none, says it is over."),
 });
 export type PushNotification = z.infer<typeof PushNotificationSchema>;
+// The one notification that stands for every chat that finished while its reader was away. It is rewritten as more finish,
+// so unlike any other tag's a new one that is not `quiet` rings although the last is still on screen; the service worker
+// (_editor/web/public/sw.js) and the Android app (push/Offers.kt) know it by this tag.
+export const FINISHED_TAG = "finished";
+// HOW MUCH REACHES A PERSON'S DEVICES while they are away (the daemon's push/pace/pace.ts), their own answer for each
+// sandbox. (2026-12-28) `all` was the only behaviour: a day of 59 conversations rang a phone some seventy times, eight of
+// them for something it was asked. One conversation's own answer (agent-people.ts) stands over it.
+export const PUSH_REACHES = ["all", "smart", "asks"] as const;
+export const PushReachSchema = z.enum(PUSH_REACHES);
+export type PushReach = z.infer<typeof PushReachSchema>;
+export const DEFAULT_PUSH_REACH: PushReach = "smart";
+export const PushReachChoiceSchema = z.object({
+    reach: PushReachSchema.describe(
+        "`all` rings for every finished turn and every ask. `smart` rings when an agent waits on you, and when the last thing you had running is done; what finishes before that goes into one quiet summary, which rings by itself after 30 minutes away, then after 1, 2 and 4 hours. `asks` rings only when an agent waits on you.",
+    ),
+});
 export const PushSentQuerySchema = z.object({
     tag: z.string().min(1).describe("The tag the push carried, which is all a native app's push says about what it was."),
 });
@@ -100,6 +122,8 @@ export const PushConfigSchema = z.object({
         .describe(
             "Whether the asking device is already registered, so a toggle can show its real state instead of trusting the device's own permission, which can be granted with nothing behind it.",
         ),
+    // Absent from a sandbox older than the choice, which sends everything.
+    reach: PushReachSchema.optional().describe("How much reaches your devices while you are away, on every one of them alike."),
 });
 export type PushConfig = z.infer<typeof PushConfigSchema>;
 export const PushChannelIdSchema = z.object({

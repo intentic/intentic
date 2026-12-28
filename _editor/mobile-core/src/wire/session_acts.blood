@@ -13,6 +13,8 @@ pub const AUTO_LAND: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/au
 pub const PROCEED: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/proceed" }
 /// `AgentNotify` in, the card out.
 pub const NOTIFY: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/notify" }
+/// `TellWhenDone` in, the card out. Absent from a sandbox older than 2026-12-28.
+pub const TELL_WHEN_DONE: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/tell-when-done" }
 /// `AgentId` in, `{ ok: true }` out. Refused while a turn runs, and for a conversation in the shared tree.
 pub const DISCARD: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/discard" }
 /// `AgentStopJob` in; the answer (whether anything stopped, and why not) is not read.
@@ -50,6 +52,13 @@ pub struct AgentProceed {
 pub struct AgentNotify {
     pub id: str
     pub level: Option<NotifyLevel> = .None
+}
+
+/// `TellWhenDoneSchema`: whether the reader is told of its next ending.
+@derive(jsonx.Json, Eq)
+pub struct TellWhenDone {
+    pub id: str
+    pub on: bool
 }
 
 /// `AgentIdSchema`.

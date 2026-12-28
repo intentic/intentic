@@ -312,11 +312,26 @@ describe(`what the worker keeps ahead`, () => {
     });
 });
 
+const push = async (worker: ReturnType<typeof boot>, payload: object): Promise<Record<string, unknown> | undefined> => {
+    await worker.dispatch(`push`, { data: { json: () => payload } }).settled();
+    return worker.shown.at(-1);
+};
+
+// One notification, rewritten as more chats finish: a browser puts a replacement up without a sound unless it is told to.
+describe(`the summary of what finished`, () => {
+    it(`is rewritten without a sound while it is quiet, and sounds again when it is not`, async () => {
+        const worker = boot({ manifest: null });
+        const summary = { title: `2 chats finished`, body: `Fix the login`, tag: `finished` };
+        const quiet = await push(worker, { ...summary, quiet: true });
+        expect(quiet).toMatchObject({ silent: true, tag: `finished` });
+        // A browser throws on the two together.
+        expect(quiet).not.toHaveProperty(`renotify`);
+        expect(await push(worker, summary)).toMatchObject({ silent: false, renotify: true });
+        expect(await push(worker, { title: `Turn finished`, body: `Fix the login`, tag: `turn-c1` })).not.toHaveProperty(`renotify`);
+    });
+});
+
 describe(`somebody calling`, () => {
-    const push = async (worker: ReturnType<typeof boot>, payload: object): Promise<Record<string, unknown> | undefined> => {
-        await worker.dispatch(`push`, { data: { json: () => payload } }).settled();
-        return worker.shown.at(-1);
-    };
     const press = async (worker: ReturnType<typeof boot>, action: string, url: string): Promise<string | undefined> => {
         await worker.dispatch(`notificationclick`, { action, notification: { close: () => undefined, data: { url } } }).settled();
         return worker.opened.at(-1);

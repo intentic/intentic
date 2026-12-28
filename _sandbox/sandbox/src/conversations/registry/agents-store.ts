@@ -275,6 +275,9 @@ const SocialSchema = z.object({
     // nobody take part but its starter, and nobody answer.
     participants: z.array(ParticipantSchema).optional(),
     notify: z.array(NotifyChoiceSchema).optional(),
+    // Who asked to be told of its next ending, lowercased; taken off as it is told (agents-registry.ts markTold). Added
+    // 2026-12-28, optional: a row from before it has nobody.
+    tellWhenDone: z.array(z.string()).optional(),
 });
 export type Social = z.infer<typeof SocialSchema>;
 
@@ -367,6 +370,11 @@ export const PersistedAgentSchema = z.object({
     // again by every turn that begins, absent for one nobody typed. Added 2026-12-26, optional: a row from before it
     // reads as whoever opened it.
     typed: z.enum(TYPED_BY).optional(),
+    // Whether words a person sent it still wait for an ending: set by the turn that takes them, kept through whatever
+    // carries that turn on (a subagent's report, a watch, the sandbox's own rebase), false once an ending was told. `typed`
+    // speaks of the last turn alone, and an answer often comes at the end of one nobody typed. What a phone rings for
+    // (push/pace/pace.ts). Added 2026-12-28, optional: a row from before it goes by `typed`.
+    awaited: z.boolean().optional(),
     // What of its news was told (news-marks.ts). Added 2026-12-26, optional: a row without it is from before the sandbox
     // told any, so how it stands is taken as told.
     news: NewsMarksSchema.optional(),

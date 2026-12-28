@@ -152,7 +152,7 @@ class PreviewConversation : ConversationActivity() {
         val running = state == "running"
         read(Outcome.SessionFacts(OutcomeSessionFactsInner(SessionFacts(
             title = TITLE, status = statusOf(state), writing = running, branch = "agent/$agent", archived = false, reactions = emptyList(),
-            notifyDefault = NotifyLevel.All, diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u, jobs = emptyList(), left = left, secrets = true,
+            notify = NotifyLevel.All, notifyDefault = NotifyLevel.All, tellWhenDone = if (running) false else null, diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u, jobs = emptyList(), left = left, secrets = true,
             elsewhere = if (!intent.getBooleanExtra("elsewhere", false)) emptyList() else listOf(
                 AskElsewhere(agent = agent, need = "need-1", title = "Approve the release of 2.4 to production"),
                 AskElsewhere(agent = "rider1", title = "Rename the billing module"),

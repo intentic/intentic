@@ -25,7 +25,8 @@ use crate::wire::attach::AgentTranscript;
 use crate::wire::lenient::True;
 use crate::wire::session_acts::{
     AUTO_LAND, AgentAutoLand, AgentId, AgentNotify, AgentProceed, AgentStopJob, CARD, DISCARD,
-    GUARDRAILS, GuardrailsView, NOTIFY, PROCEED, REWIND, RewindResult, RewindTurn,
+    GUARDRAILS, GuardrailsView, NOTIFY, PROCEED, REWIND, RewindResult, RewindTurn, TELL_WHEN_DONE,
+    TellWhenDone,
     SET_ASIDE_LEFT_OPEN, SETTINGS, STOP_JOB, SettingsRules,
 };
 use crate::wire::transcript::{Role, TranscriptRow};
@@ -69,6 +70,18 @@ impl Client {
                 };
                 self.mark(&agent, &NOTIFY.path_with(&[("id", &agent)]), &input)
                     .await
+            }
+            Request::TellWhenDone { agent, on } => {
+                let input = TellWhenDone {
+                    id: agent.clone(),
+                    on,
+                };
+                self.mark(
+                    &agent,
+                    &TELL_WHEN_DONE.path_with(&[("id", &agent)]),
+                    &input,
+                )
+                .await
             }
             Request::Discard { agent } => self.discard(agent).await,
             Request::StopJob { agent, job } => self.stop_job(agent, job).await,
@@ -128,6 +141,9 @@ impl Client {
         let reader = self.reader(&sandbox).await;
         let mut facts = facts(&summary, &all, reader.as_deref());
         facts.secrets = self.takes_secrets(&sandbox);
+        facts.tell_when_done = facts
+            .tell_when_done
+            .filter(|_| self.tells_when_done(&sandbox));
         let carried = self.on_their_way(&sandbox, &summary);
         facts.left = left::left_over(&summary, &carried, facts.secrets);
         facts.elsewhere = elsewhere::elsewhere(&summary, &all, self.maintains(&sandbox));
@@ -518,6 +534,7 @@ pub(crate) fn facts(
         }),
         notify: reader.map(|_| own_notify.unwrap_or(notify_default)),
         notify_default,
+        tell_when_done: reader.and_then(|reader| tell_when_done(summary, reader)),
         diff_files: diff.map(|diff| diff.files as u32),
         diff_insertions: diff.map(|diff| diff.insertions as u32),
         diff_deletions: diff.map(|diff| diff.deletions as u32),
@@ -529,6 +546,21 @@ pub(crate) fn facts(
         elsewhere: Vec::new(),
         secrets: false,
     }
+}
+
+/// Whether `reader` asked to be told when it is next done, while there is an ending to come or they asked (the web's
+/// `tellRows`).
+fn tell_when_done(summary: &AgentSummary, reader: &str) -> Option<bool> {
+    let asked = summary
+        .tell_when_done
+        .iter()
+        .flatten()
+        .any(|email| same(email, reader));
+    let goes = summary.turn_in_flight()
+        || summary.status == AgentStatus::Awaiting
+        || summary.family_going()
+        || summary.awaiting_wake == Some(true);
+    (summary.archived_at.is_none() && (asked || goes)).then_some(asked)
 }
 
 /// What Continue does now, when it does anything.
@@ -780,6 +812,22 @@ mod tests {
             base.extend(extra.clone());
         }
         serde_json::from_value(base).unwrap()
+    }
+
+    #[test]
+    fn offers_to_say_when_it_is_done_while_an_ending_is_to_come_or_was_asked_for() {
+        let ada = Some("ada@example.com");
+        let going = summary(serde_json::json!({"status": "running"}));
+        assert_eq!(facts(&going, &[], ada).tell_when_done, Some(false));
+        assert_eq!(facts(&going, &[], None).tell_when_done, None);
+        let rests = summary(serde_json::json!({}));
+        assert_eq!(facts(&rests, &[], ada).tell_when_done, None);
+        let asked = summary(serde_json::json!({"tellWhenDone": ["Ada@example.com"]}));
+        assert_eq!(facts(&asked, &[], ada).tell_when_done, Some(true));
+        assert_eq!(
+            facts(&asked, &[], Some("bo@example.com")).tell_when_done,
+            None
+        );
     }
 
     #[test]

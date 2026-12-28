@@ -21,6 +21,7 @@ fn session_facts(core: Core, agent: str, errand: mobile.net.Errand) -> Option<mo
     let summary: mobile.wire.AgentSummary = summary?
     let facts = mobile.chrome.facts(summary, all[..], reader(core, sandbox))
     facts.secrets = takes_secrets(core, sandbox)
+    if !tells_when_done(core, sandbox) { facts.tell_when_done = .None }
     facts.left = mobile.left.left_over(summary, on_their_way(core, sandbox, summary)[..], facts.secrets)
     facts.elsewhere = mobile.elsewhere.elsewhere(summary, all[..], maintains(core, sandbox))
     .Some(facts)
@@ -108,6 +109,10 @@ fn set_notify(core: Core, agent: str, level: Option<mobile.bridge.NotifyLevel>, 
         .None => .None
     }
     mark(core, agent, mobile.wire.NOTIFY, jsonx.encode(mobile.wire.AgentNotify { id: agent.clone(), level }), errand)?
+}
+
+fn set_tell_when_done(core: Core, agent: str, on: bool, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    mark(core, agent, mobile.wire.TELL_WHEN_DONE, jsonx.encode(mobile.wire.TellWhenDone { id: agent.clone(), on }), errand)?
 }
 
 fn discard(core: Core, agent: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {

@@ -285,3 +285,17 @@ test("kept words are forgotten after a day, and nothing untagged or sent to no m
     expect(push.sent("turn-c1", "bob@example.com")).toBeUndefined();
     jest.useRealTimers();
 });
+
+// What push/pace/pace.ts sends by: it weighs each person by themselves, and the ones at a screen it has left out already.
+test("a push for one person reaches that person's devices alone, at a screen or not, and only where it is theirs", async () => {
+    const reached = stubSends();
+    tab("ada-tab", "ada@example.com");
+    const push = sender(storeOf(device("https://push.example/ada", "Ada@example.com"), device("https://push.example/bob", "bob@example.com"), device("https://push.example/unnamed")));
+    await push.notifyOne(waiting, ADA_AND_BOB, "ada@example.com");
+    expect(reached.map(({ endpoint }) => endpoint)).toEqual(["https://push.example/ada"]);
+    expect(await push.notifyOne(waiting, BOB, "ada@example.com")).toMatchObject({ skipped: "nobody it is for has a device" });
+    expect(await push.reached(ADA_AND_BOB)).toEqual({ registered: true, members: ["ada@example.com", "bob@example.com"], unnamed: false });
+    // One naming nobody hears the sandbox's own news, once nobody at all is watching.
+    expect(await push.reached(OPERATORS)).toEqual({ registered: true, members: [], unnamed: true });
+    expect(await push.notifyUnnamed({ title: "The disk is nearly full", body: "" }, OPERATORS)).toMatchObject({ skipped: "everyone is watching" });
+});

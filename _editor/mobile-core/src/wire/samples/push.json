@@ -33,6 +33,14 @@
             "tag": "awaiting-req_1",
             "silent": true,
             "sentAt": "2026-10-20T08:01:00.000Z"
+        },
+        "what finished while they were away": {
+            "title": "2 chats finished",
+            "body": "Fix the login redirect\nTidy the caches\n1 still running",
+            "url": "/agents",
+            "tag": "finished",
+            "quiet": true,
+            "sentAt": "2026-12-28T08:01:00.000Z"
         }
     },
     "PushSentQuerySchema": {

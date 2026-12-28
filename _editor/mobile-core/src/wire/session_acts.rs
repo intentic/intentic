@@ -17,6 +17,8 @@ pub const AUTO_LAND: Endpoint = Endpoint::post("/agents/{id}/auto-land");
 pub const PROCEED: Endpoint = Endpoint::post("/agents/{id}/proceed");
 /// [`AgentNotify`] in, the card out.
 pub const NOTIFY: Endpoint = Endpoint::post("/agents/{id}/notify");
+/// [`TellWhenDone`] in, the card out. Absent from a sandbox older than 2026-12-28.
+pub const TELL_WHEN_DONE: Endpoint = Endpoint::post("/agents/{id}/tell-when-done");
 /// [`AgentId`] in, `{ ok: true }` out. Refused while a turn runs, and for a conversation in the shared tree.
 pub const DISCARD: Endpoint = Endpoint::post("/agents/{id}/discard");
 /// [`AgentStopJob`] in; the answer (whether anything stopped, and why not) is not read.
@@ -56,6 +58,13 @@ pub struct AgentProceed {
 pub struct AgentNotify {
     pub id: String,
     pub level: Option<super::agents::NotifyLevel>,
+}
+
+/// `TellWhenDoneSchema`: whether the reader is told of its next ending.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TellWhenDone {
+    pub id: String,
+    pub on: bool,
 }
 
 /// `AgentIdSchema`.

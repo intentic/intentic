@@ -1,4 +1,4 @@
-import { channelId, type PushChannel, type PushConfig } from "@intentic/sandbox-contract/schemas/push";
+import { channelId, DEFAULT_PUSH_REACH, type PushChannel, type PushConfig, type PushReach } from "@intentic/sandbox-contract/schemas/push";
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { pause } from "./machineKit";
 
@@ -12,7 +12,14 @@ const TEST_MS = 1_100;
 
 const channels = new Map<string, PushChannel>();
 
-export const pushConfig = (id: string | undefined): PushConfig => ({ publicKey: PUBLIC_KEY, subscribed: id !== undefined && channels.has(id) });
+let chosen: PushReach = DEFAULT_PUSH_REACH;
+
+export const pushConfig = (id: string | undefined): PushConfig => ({ publicKey: PUBLIC_KEY, subscribed: id !== undefined && channels.has(id), reach: chosen });
+
+export const choosePushReach = (reach: PushReach): SandboxHandlerOutput<`push`, `reach`> => {
+    chosen = reach;
+    return { ok: true };
+};
 
 export const subscribePush = (channel: PushChannel): SandboxHandlerOutput<`push`, `subscribe`> => {
     channels.set(channelId(channel), channel);

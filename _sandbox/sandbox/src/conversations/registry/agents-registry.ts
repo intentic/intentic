@@ -1,7 +1,7 @@
 import { inheritedSeal } from "../seal/seal-birth.js";
 import type { Seal } from "@intentic/sandbox-contract/schemas/seal";
 import { type AgentStatus, type AgentSummary, HOME_COMMITS_KEPT, type HomeCommit, type LandConflictReason, type LandedMessageDraft, type NotifyLevel, type Participation, type SessionOwner, type TurnReach } from "@intentic/sandbox-contract/schemas/agents";
-import { joinedEntry, notifiedEntry, type Person, personAsking } from "../people/participation.js";
+import { joinedEntry, notifiedEntry, type Person, personAsking, tellWhenDoneEntry } from "../people/participation.js";
 import { markedSeen, type Reader } from "../../auth/scope/read-markers.js";
 import { isTurnBreakPolicy, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { planParts } from "@intentic/sandbox-contract/text/title";
@@ -177,6 +177,7 @@ const openedEntry = (
         },
         profile: settingsOf(held.profile, turn.profile),
         typed: turn.typed,
+        ...opt("awaited", turn.typed === undefined ? held.awaited : true),
         // What was told stands: an ending is told by its own turn. A turn of a conversation the sandbox never told
         // anything of starts it, so what this one comes to is news.
         news: held.news ?? {},
@@ -291,6 +292,7 @@ const settledEntry =(entry: PersistedAgent, flush: SettleFlush, now: number): Pe
         ...opt("sessionId", flush.sessionId ?? entry.sessionId),
         ...opt("context", settledContext(entry, flush)),
         ...opt("typed", entry.typed ?? (flush.steered === true ? "steered" : undefined)),
+        ...opt("awaited", flush.steered === true ? true : entry.awaited),
         // The one field here that can be true even of a turn that ended perfectly cleanly.
         ...opt("unfinished", unfinishedOf(entry, flush, now)),
         // A turn that touched no code brings no proof, and the branch's last record stands.
@@ -317,6 +319,16 @@ const settledEntry =(entry: PersistedAgent, flush: SettleFlush, now: number): Pe
         },
         updatedAt: now,
     };
+};
+
+// The record with this much of its news told. An ending answers whoever waited for one: the person whose words it took,
+// and everybody who asked to be told when it is done.
+const toldEntry = (entry: PersistedAgent, news: NewsMarks): PersistedAgent => {
+    if (news.finished === undefined || news.finished.turn === entry.news?.finished?.turn) {
+        return { ...entry, news };
+    }
+    const { tellWhenDone: _told, ...social } = entry.social;
+    return { ...entry, news, awaited: false, social };
 };
 
 // A spent allowance's hold, booking and move stand after a restart only where the entry kept the held turn itself
@@ -441,6 +453,8 @@ export interface AgentsRegistry {
     // news reaches them (null clears it). Neither writes when nothing changes; both leave `updatedAt` alone.
     readonly join: (id: string, person: Person, via: Participation, at: number) => Promise<AgentSummary | undefined>;
     readonly setNotify: (id: string, email: string, level: NotifyLevel | null, at: number) => Promise<AgentSummary | undefined>;
+    /** Whether this person is told of its next ending, once (push/pace/pace.ts). */
+    readonly setTellWhenDone: (id: string, email: string, on: boolean) => Promise<AgentSummary | undefined>;
     // Stamps one reader's marker on every card they are shown at once (`shown`, archived ones included; absent is every
     // card), the board's one escape hatch for unread badges.
     readonly markAllSeen: (reader: Reader, now: number, shown?: (entry: PersistedAgent) => boolean) => Promise<void>;
@@ -1228,6 +1242,7 @@ export const createFleet = (
         requestLand: (id, by, at) => amend(id, (entry) => landAsked(entry, by, at)),
         join: (id, person, via, at) => amend(id, (entry) => joinedEntry(entry, person, via, at)),
         setNotify: (id, email, level, at) => amend(id, (entry) => notifiedEntry(entry, email, level, at)),
+        setTellWhenDone: (id, email, on) => amend(id, (entry) => tellWhenDoneEntry(entry, email, on)),
         assign: (id, to, at) =>
             amend(id, (entry) => ({ ...entry, social: { ...entry.social, owner: { email: to.email, ...opt("name", to.name), since: at } } })),
         placeHere: (id) => amend(id, offRunner),
@@ -1386,7 +1401,7 @@ export const createFleet = (
             replaceMany(
                 [...told].flatMap(([id, news]) => {
                     const entry = entryOf(id);
-                    return entry === undefined ? [] : [{ ...entry, news }];
+                    return entry === undefined ? [] : [toldEntry(entry, news)];
                 }),
             );
             await persist();

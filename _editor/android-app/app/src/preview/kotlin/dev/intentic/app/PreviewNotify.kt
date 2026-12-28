@@ -31,13 +31,13 @@ import dev.intentic.app.state.AppState
 
 /**
  * Preview builds only. Posts the approved mock's "Answer from the shade" notifications (a question, a plan, a permission,
- * work ready to land) in sandbox acme-shop, through the same Shade and Offers a pushed message goes through, with no
+ * work ready to land), and the silent summary of what finished, in sandbox acme-shop, through the same Shade and Offers a pushed message goes through, with no
  * sandbox and no Firebase: `adb shell am start -n dev.intentic.app.bench/dev.intentic.app.PreviewNotify`.
  *
  * A press goes through the real receiver; only the sandbox is stood in for. Each answer crosses the core (a Ping, after
  * the core has started), then is answered as `--es answer` says: `done` (the default), `fail` (the sandbox could not be
  * reached), or `gone` (someone answered it first). A process started afresh by a press has no stand-in, and meets the
- * real core: signed out, it fails, which shows the failure. `--es only q` (or `plan`, `perm`, `copy`) posts one of them.
+ * real core: signed out, it fails, which shows the failure. `--es only q` (or `plan`, `perm`, `copy`, `finished`) posts one of them.
  */
 class PreviewNotify : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,6 +91,7 @@ class PreviewNotify : Activity() {
             watching = false, reactions = emptyList(), diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u,
         )
         return listOf(
+            Triple(notice(Notice.FINISHED, "cnv_copy", "3 chats finished", "Rewrite the annual pricing copy\nTidy the changelog\n2 still running", waiting = false).copy(quiet = true), null, null),
             Triple(notice("turn-cnv_copy", "cnv_copy", "Turn finished", "Rewrite the annual pricing copy", waiting = false), null, ready),
             Triple(notice("awaiting-req_perm", "cnv_stripe", "Add Stripe checkout to the pricing page", "Run pnpm add stripe@17.4.0?"), listOf(ask(CardRowKind.Permission, "req_perm")), null),
             Triple(notice("awaiting-req_plan", "cnv_soft", "Soft deletes for users", "Plan ready · 3 steps: add deletedAt, filter queries, restore button"), listOf(ask(CardRowKind.Plan, "req_plan")), null),

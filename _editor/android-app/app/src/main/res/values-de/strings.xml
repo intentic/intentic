@@ -292,6 +292,7 @@
     <string name="agents_agent_session_menu_lands_if_conflicts_gone">Landet, wenn die Konflikte weg sind</string>
     <string name="agents_agent_session_menu_proceed_without_asking">Ohne Rückfrage weitermachen</string>
     <string name="agents_agent_session_menu_proceed_hint">Seine Durchläufe und die seiner Subagenten folgen ihrer eigenen Empfehlung, statt auf dein Okay zu warten</string>
+    <string name="agents_agent_session_menu_tell_when_done">Bescheid geben, wenn es fertig ist</string>
     <string name="agents_agent_session_menu_notify_label">Benachrichtigen</string>
     <string name="agents_agent_session_menu_notify_all">Über alles</string>
     <string name="agents_agent_session_menu_notify_all_hint">Jeder beendete Zug und jede Karte, die auf dich wartet</string>

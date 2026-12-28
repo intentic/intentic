@@ -1154,6 +1154,9 @@ data class SessionFacts (
 	val notify: NotifyLevel? = null,
 	/// What clearing their answer goes back to: `All` for a conversation they took part in.
 	val notifyDefault: NotifyLevel,
+	/// Whether this reader asked to be told when it is next done; absent where there is no ending to come or the sandbox
+	/// cannot say.
+	val tellWhenDone: Boolean? = null,
 	/// Everything it has written, measured from where it started.
 	val diffFiles: UInt? = null,
 	val diffInsertions: UInt? = null,
@@ -1494,7 +1497,9 @@ data class OutcomeNotificationInner (
 	/// The in-app path it opens: `/s/<sandbox>?conversation=<id>`, `/s/<sandbox>/workspace`, `/s/<sandbox>/ext/automations`.
 	val url: String? = null,
 	val requireInteraction: Boolean,
-	val silent: Boolean
+	val silent: Boolean,
+	/// Shown without a sound, to be found rather than called for.
+	val quiet: Boolean
 )
 
 /// Generated type representing the anonymous struct variant `Sent` of the `Outcome` Rust enum
@@ -1989,6 +1994,13 @@ data class RequestNotifyInner (
 	val level: NotifyLevel? = null
 )
 
+/// Generated type representing the anonymous struct variant `TellWhenDone` of the `Request` Rust enum
+@Serializable
+data class RequestTellWhenDoneInner (
+	val agent: String,
+	val on: Boolean
+)
+
 /// Generated type representing the anonymous struct variant `Discard` of the `Request` Rust enum
 @Serializable
 data class RequestDiscardInner (
@@ -2355,6 +2367,10 @@ sealed class Request {
 	@Serializable
 	@SerialName("Notify")
 	data class Notify(val content: RequestNotifyInner): Request()
+	/// Whether this person is told of `agent`'s next ending, once, whatever else is running.
+	@Serializable
+	@SerialName("TellWhenDone")
+	data class TellWhenDone(val content: RequestTellWhenDoneInner): Request()
 	/// Throws `agent`'s work away: its working copies, its branches and its entry.
 	@Serializable
 	@SerialName("Discard")

@@ -23,6 +23,9 @@ pub struct SessionFacts {
     pub notify: Option<NotifyLevel> = .None
     /// What clearing their answer goes back to: `All` for a conversation they took part in.
     pub notify_default: NotifyLevel
+    /// Whether this reader asked to be told when it is next done; absent where there is no ending to come or the sandbox
+    /// cannot say.
+    pub tell_when_done: Option<bool> = .None
     /// Everything it has written, measured from where it started.
     pub diff_files: Option<u32> = .None
     pub diff_insertions: Option<u32> = .None

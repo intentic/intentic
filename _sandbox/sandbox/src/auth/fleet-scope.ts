@@ -116,12 +116,15 @@ const ownNews = (caller: Caller | undefined, summary: RosterCard): AgentSummary 
 // How much of a conversation reaches a person is their own business: each reader is shown their own answer alone. The
 // owner's own tools (no identity) are shown every answer, as they are shown everything.
 const ownNotify = (caller: Caller | undefined, summary: AgentSummary): AgentSummary => {
-    if (caller === undefined || summary.notify === undefined) {
+    if (caller === undefined || (summary.notify === undefined && summary.tellWhenDone === undefined)) {
         return summary;
     }
-    const { notify, ...rest } = summary;
-    const mine = notify.filter((choice) => sameEmail(choice.email, caller.email));
-    return mine.length === 0 ? rest : { ...rest, notify: mine };
+    const { notify, tellWhenDone, ...rest } = summary;
+    const own = <T>(all: readonly T[] | undefined, whose: (one: T) => string): T[] | undefined => {
+        const mine = all?.filter((one) => sameEmail(whose(one), caller.email)) ?? [];
+        return mine.length === 0 ? undefined : mine;
+    };
+    return { ...rest, ...opt("notify", own(notify, (choice) => choice.email)), ...opt("tellWhenDone", own(tellWhenDone, (email) => email)) };
 };
 
 // The refusal a guest meets on someone else's conversation. Unnamed on purpose: whose it is would say what the guest

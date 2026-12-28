@@ -197,3 +197,14 @@ it(`is switched off without a usable service account`, async () => {
     expect(createFcmForwarder(config(``)).enabled).toBe(false);
     expect(createFcmForwarder(config(`{"not":"an account"}`)).enabled).toBe(false);
 });
+
+it(`lets a quiet one wait for the phone, and tells the app to show it without a sound`, async () => {
+    const { calls, fetcher } = google({ status: 200 });
+    await createFcmForwarder(config(), fetcher).send(`fcm-e`, { title: `2 chats finished`, body: `never this`, tag: `finished`, quiet: true }, editor);
+    const [summary] = calls.filter((entry) => entry.url.includes(`messages:send`)).map((entry) => JSON.parse(entry.body).message);
+    expect(summary).toEqual({
+        token: `fcm-e`,
+        data: { kind: `notify`, tag: `finished`, sandbox: `sbx-1`, quiet: `true` },
+        android: { priority: `NORMAL`, ttl: `21600s`, collapse_key: `finished` },
+    });
+});

@@ -302,6 +302,7 @@
     <string name="agents_agent_session_menu_lands_if_conflicts_gone">Intègre si les conflits ont disparu</string>
     <string name="agents_agent_session_menu_proceed_without_asking">Continuer sans demander</string>
     <string name="agents_agent_session_menu_proceed_hint">Ses tours, et ceux de ses sous-agents, suivent leur propre recommandation au lieu d\'attendre ton feu vert</string>
+    <string name="agents_agent_session_menu_tell_when_done">Me prévenir quand c\'est terminé</string>
     <string name="agents_agent_session_menu_notify_label">Me prévenir</string>
     <string name="agents_agent_session_menu_notify_all">De tout</string>
     <string name="agents_agent_session_menu_notify_all_hint">Chaque tour terminé et chaque carte qui vous attend</string>

@@ -71,6 +71,9 @@ pub struct SentNotification {
     /// The ask under this tag stopped waiting: replace it quietly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub silent: Option<bool>,
+    /// News to find rather than be called for: shown, without a sound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet: Option<bool>,
     /// ISO instant.
     pub sent_at: String,
 }

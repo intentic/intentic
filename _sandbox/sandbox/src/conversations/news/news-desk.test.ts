@@ -27,6 +27,8 @@ const started = async (store: FleetStore = fleetStoreOver(openConversationsDb(IN
     const { now, wake, pass, armed } = deskClock(from);
     const fleet = memoryFleet(store);
     const told: string[] = [];
+    const awaited: boolean[] = [];
+    const tell: (readonly string[])[] = [];
     let ended: (turn: DomainEventMap["turn.finished"]) => void = () => undefined;
     const desk = openNewsDesk({
         agents: fleet.agents,
@@ -34,7 +36,11 @@ const started = async (store: FleetStore = fleetStoreOver(openConversationsDb(IN
             ended = listener;
             return () => undefined;
         },
-        told: ({ kind, card, turn }) => told.push([kind, card.id, ...(turn?.closing === undefined ? [] : [turn.closing])].join(":")),
+        told: ({ kind, card, turn, ...whose }) => {
+            told.push([kind, card.id, ...(turn?.closing === undefined ? [] : [turn.closing])].join(":"));
+            awaited.push(whose.awaited);
+            tell.push(whose.tell);
+        },
         failed: (error) => {
             throw error;
         },
@@ -59,7 +65,7 @@ const started = async (store: FleetStore = fleetStoreOver(openConversationsDb(IN
         const card = fleet.agents.list().find((agent) => agent.id === id);
         return card === undefined ? undefined : framedSummary(caller, card)?.news;
     };
-    return { fleet, desk, told, pass, turn, settle, news, at: now, armed };
+    return { fleet, desk, told, awaited, tell, pass, turn, settle, news, at: now, armed };
 };
 
 test("an ending is told once, after it has stood, and its card carries it until its reader opens it", async () => {
@@ -194,4 +200,42 @@ test("an ending a restart fell on is told once the sandbox is back", async () =>
     before.desk.stop();
     const after = await started(store, before.at());
     expect(after.told).toEqual(["finished:c1"]);
+});
+
+test("an ending answers whoever's words it took, through every turn the sandbox ran for them in between, and once", async () => {
+    const { fleet, news, pass, turn, settle, awaited } = await started();
+    await turn("c1");
+    await settle("c1");
+    await pass(4_000);
+    // A subagent's report wakes it before its ending has stood: still what Ada asked for.
+    await turn("c1", {}, true);
+    await settle("c1");
+    await pass(FINISHED_STANDS_MS + 1_000);
+    expect(news("c1")?.kind).toBe("finished");
+    expect(awaited).toEqual([true]);
+    // She has her answer, so a watch firing in it later is nobody's.
+    await turn("c1", {}, true);
+    await settle("c1");
+    await pass(FINISHED_STANDS_MS + 1_000);
+    expect(awaited).toEqual([true, false]);
+    expect(fleet.agents.entry("c1")?.news?.finished?.awaited).toBeUndefined();
+});
+
+test("whoever asked to be told when it is done is told of the next ending alone, and only they see that they asked", async () => {
+    const { fleet, pass, turn, settle, tell } = await started();
+    const BOB: Caller = { email: "bob@example.com", tier: "maintainer" };
+    const asked = (caller: Caller) => fleet.agents.list().flatMap((card) => framedSummary(caller, card)?.tellWhenDone ?? []);
+    await turn("c1");
+    await fleet.agents.setTellWhenDone("c1", "Bob@Example.com", true);
+    expect([asked(BOB), asked(OWNER)]).toEqual([["bob@example.com"], []]);
+    await settle("c1");
+    await pass(FINISHED_STANDS_MS + 1_000);
+    expect(asked(BOB)).toEqual([]);
+    await turn("c1");
+    await settle("c1");
+    await pass(FINISHED_STANDS_MS + 1_000);
+    expect(tell).toEqual([["bob@example.com"], []]);
+    await fleet.agents.setTellWhenDone("c1", BOB.email, true);
+    await fleet.agents.setTellWhenDone("c1", BOB.email, false);
+    expect(asked(BOB)).toEqual([]);
 });

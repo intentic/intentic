@@ -58,6 +58,7 @@ fn counts_hello(core: Core, mut s: State, sandbox: str, hello: mobile.wire.Hello
     s.tally.tasks = serves(hello, "GET /s2s/tasks")
     s.tally.judges = serves(hello, "GET /system/needs-you")
     s.tally.secrets = lists(hello.routes, "needs.keepSecret")
+    s.tally.tells = lists(hello.routes, "agents.tellWhenDone")
     counts_stale(core, mut s, sandbox, mobile.counts.ALL)
 }
 
@@ -68,6 +69,9 @@ priv fn lists(served: Option<Vec<str>>, route: str) -> bool { if served is .Some
 
 /// Whether this reader's answers in `sandbox` may carry secrets: only the open one's daemon has said that it keeps them.
 fn takes_secrets(core: Core, sandbox: str) -> bool { maintains(core, sandbox) && Shared.with_mutex(core.state) { mut s => s.tally.secrets } }
+
+/// Whether `sandbox`, the open one, tells of one chat's next ending on asking, by its daemon's own word.
+fn tells_when_done(core: Core, sandbox: str) -> bool { Shared.with_mutex(core.state) { mut s => s.tally.is_of(sandbox) && s.tally.tells } }
 
 /// Whether this reader, a maintainer at least, may answer the needs of `sandbox`, the open one.
 fn maintains(core: Core, sandbox: str) -> bool { Shared.with_mutex(core.state) { mut s => s.tally.is_of(sandbox) && s.tally.at_least(.Maintainer) } }

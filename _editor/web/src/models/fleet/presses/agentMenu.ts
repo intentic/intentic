@@ -1,14 +1,14 @@
 import { clipboardOf } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { FreshKind } from "@intentic/sandbox-contract/schemas/agent";
-import { notifyLevelOf, tookPart } from "@intentic/sandbox-contract/schemas/agent-people";
+import { notifyLevelOf, tookPart, waitsForDone } from "@intentic/sandbox-contract/schemas/agent-people";
 import type { NotifyLevel } from "@intentic/sandbox-contract/schemas/agents";
 import type { MenuItem } from "primevue/menuitem";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { startOperation } from "../../../workbench/operations/operations";
 import { agentWork } from "../agentActions";
 import { changesToRead } from "../../agent-status/agentStatus-attention";
-import { endingByHand, unregistered, watching } from "../../agent-status/agentStatus-standing";
+import { awaitingUser, endingByHand, turnInFlight, unregistered, watching } from "../../agent-status/agentStatus-standing";
 import { mayAssign, ownedBy } from "../../agent-status/ownership";
 import { FRESH_ICONS } from "../freshKinds";
 import { canScheduleFresh, canStartFresh, freshKindLabel, freshKindsOf } from "../freshSession";
@@ -41,6 +41,7 @@ const AUTO_APPROVE_ROUTE = `agents.autoApprove` as const;
 const PROCEED_ROUTE = `agents.proceed` as const;
 const AVOID_ACCOUNT_ROUTE = `agents.avoidAccount` as const;
 const NOTIFY_ROUTE = `agents.notify` as const;
+const TELL_ROUTE = `agents.tellWhenDone` as const;
 const SEND_BOOKED_ROUTE = `agent.queueResume` as const;
 const BUNDLE_ROUTE = `GET /fleet/{handle}/bundle` as const;
 export type MenuRoute =
@@ -48,6 +49,7 @@ export type MenuRoute =
     | typeof PROCEED_ROUTE
     | typeof AVOID_ACCOUNT_ROUTE
     | typeof NOTIFY_ROUTE
+    | typeof TELL_ROUTE
     | typeof BUNDLE_ROUTE
     | typeof SEND_BOOKED_ROUTE
     | `agent.run`
@@ -104,6 +106,8 @@ export interface AgentMenuActions {
     readonly exportBundle: (agent: FleetAgent) => void;
     readonly claim: (agent: FleetAgent) => void;
     readonly notify: (agent: FleetAgent, level: NotifyLevel | null) => void;
+    // Told of its next ending, once, whatever else is running.
+    readonly tellWhenDone: (agent: FleetAgent, on: boolean) => void;
     // What is booked in it for later, sent now (sendBooked.ts).
     readonly sendBooked: (agent: FleetAgent) => void;
     // Its turn, its workflow runs and every agent below it, stopped together (familyStop.ts).
@@ -254,6 +258,18 @@ const notifyRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActi
             })),
         },
     ];
+};
+
+// The one chat they are waiting for among many: rung for its next ending, which the sandbox would gather with the others'.
+// Offered while there is an ending to come, and kept while asked for so it can be taken back.
+const tellRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActions): MenuItem[] => {
+    const { me } = facts;
+    if (me === undefined || !facts.here || agent.archivedAt !== undefined || unregistered(agent.status) || !facts.may(TELL_ROUTE)) {
+        return [];
+    }
+    const asked = waitsForDone(agent, me);
+    const goes = turnInFlight(agent) || awaitingUser(agent) || familyGoing(agent) || watching(agent);
+    return asked || goes ? [{ label: t(`agents.agentSessionMenu.tellWhenDone`), icon: `bell`, checked: asked, command: () => act.tellWhenDone(agent, !asked) }] : [];
 };
 
 // Whose the session is, only on a sandbox somebody else is on (`shared`): one of claim or take over, then hand over where
@@ -437,7 +453,7 @@ export const agentMenuItems = (agent: FleetAgent, facts: AgentMenuFacts, act: Ag
         [...(own.lead ?? []), ...viewRows(agent, facts, act), ...landRows(agent, facts, act)],
         freshRows(agent, facts, act),
         conversationRows(agent, facts, act, own),
-        [...ownerRows(agent, facts, act), ...notifyRows(agent, facts, act)],
+        [...ownerRows(agent, facts, act), ...tellRows(agent, facts, act), ...notifyRows(agent, facts, act)],
         goingRows(agent, facts, act),
         [...accountRows(agent, facts, act), ...askingRows(agent, facts, act)],
         own.place ?? [],

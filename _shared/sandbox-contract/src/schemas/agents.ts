@@ -478,6 +478,10 @@ export const AgentSummarySchema = z.object({
         .describe(
             "Your own answer to how much of this conversation's news reaches you, when you gave one; nobody else's answer is shown to you. Absent means you follow the default: everything if you took part in it, else nothing.",
         ),
+    tellWhenDone: z
+        .array(z.string())
+        .optional()
+        .describe("Your own address where you asked to be told when it is next done; nobody else's is shown to you. Gone once you were told."),
     // Recorded once on the fork's first turn and never cleared; rides the summary so the link survives closing and
     // reopening either tab.
     forkedFrom: ForkedFromSchema.optional().describe(

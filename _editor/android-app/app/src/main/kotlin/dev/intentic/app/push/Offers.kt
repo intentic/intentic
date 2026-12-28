@@ -19,7 +19,9 @@ import java.net.URLDecoder
  * A notification as the relay's message and the daemon's words make it (redesign area 7): `tag` is the daemon's
  * (`awaiting-<request>`, `need-<id>`, `turn-<conversation>`, `mention-<conversation>`, ...), `agent` the conversation
  * its in-app path names, and `waiting` that the agent is parked on the person. `assistant` is the person's own
- * assistant speaking (`turn-home-…`): its title and body are the whole message, not news of a turn that ended.
+ * assistant speaking (`turn-home-…`): its title and body are the whole message, not news of a turn that ended. `summary`
+ * is a sandbox's one word on everything that finished while they were away, written again as more does, and `quiet` that
+ * it is shown without a sound: the daemon weighed it as something to find, not to be called for (`push/pace`).
  */
 data class Notice(
     val tag: String,
@@ -29,6 +31,7 @@ data class Notice(
     val url: String?,
     val waiting: Boolean,
     val silent: Boolean,
+    val quiet: Boolean = false,
 ) {
     val agent: String? get() = conversationOf(url)
 
@@ -50,19 +53,28 @@ data class Notice(
 
     val assistant: Boolean get() = tag.startsWith(TURN + HOME)
 
+    val summary: Boolean get() = tag == FINISHED
+
     /**
-     * What Android tells this notification from the others by. The daemon's tag, but for the assistant's: a person's
-     * conversation with it has one id in every sandbox they have, so the sandbox is part of the name there.
+     * What Android tells this notification from the others by. The daemon's tag, but for the assistant's and the summary:
+     * a person's conversation with it has one id in every sandbox they have, and every sandbox's summary has one tag, so
+     * the sandbox is part of the name there.
      */
-    val key: String get() = if (assistant) "$tag@$sandbox" else tag
+    val key: String get() = if (assistant || summary) "$tag@$sandbox" else tag
 
     companion object {
         const val AWAITING = "awaiting-"
         const val NEED = "need-"
         const val TURN = "turn-"
 
+        /** The tag of a sandbox's summary (`notifications.ts` `FINISHED_TAG`). */
+        const val FINISHED = "finished"
+
         /** What the id of a person's conversation with their assistant starts with (`conversation-ids.ts` `HOME_PREFIX`). */
         const val HOME = "home-"
+
+        /** The [key] of [sandbox]'s summary. */
+        fun summaryKey(sandbox: String): String = "$FINISHED@$sandbox"
 
         /** The [key] of what the assistant said in [agent]. */
         fun assistantKey(agent: String, sandbox: String): String = "$TURN$agent@$sandbox"
@@ -168,7 +180,8 @@ object Offers {
                 ?: return Offer(emptyList(), settled = true)
             return Offer(forAsk(ask), whole = whole(ask))
         }
-        if (notice.tag.startsWith(Notice.NEED)) return OPEN_ONLY
+        // The summary opens on one of the chats it counts, if on any: a reply or a landing there would be to that one alone.
+        if (notice.tag.startsWith(Notice.NEED) || notice.summary) return OPEN_ONLY
         if (card != null && canLand && !notice.assistant && !card.archived && card.status == READY) {
             val land = Act(Move.LAND, Words(R.string.agents_words_land_now), settled = Words(R.string.agents_agent_status_landed))
             return Offer(listOf(land, Act(Move.REVIEW, Words(R.string.shared_review))), ready = card)

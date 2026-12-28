@@ -39,7 +39,7 @@ import { subscribeFileFrames } from "./file-frames.js";
 import { subscribeRefChanges } from "../git/remote/ref-watch.js";
 import { ownedFingerprint } from "../ports/owned-ports.js";
 import { subscribeRuntimeChanges } from "./runtime-watch.js";
-import { registerPresence, subscribePresence, updatePresence } from "./presence.js";
+import { isHandheld, registerPresence, subscribePresence, updatePresence } from "./presence.js";
 import { subscribeCapacityFrames, subscribeUsageFrames } from "../usage/serviceability/capacity-frames.js";
 import { jobSessionLabel } from "../terminal/terminal-session.js";
 import { terminalHelpFor } from "../terminal/terminal-help.js";
@@ -107,7 +107,7 @@ async function* systemEvents(
     signal: AbortSignal | undefined,
     identity: Caller | undefined,
     { clientId, roster, capacity }: EventsAsk,
-    principal?: Principal,
+    { headers, principal }: { readonly headers: Headers; readonly principal?: Principal },
 ): AsyncGenerator<SystemEvent> {
     if (signal?.aborted === true) {
         return;
@@ -162,7 +162,7 @@ async function* systemEvents(
     };
     // Registers before subscribing, so the broadcast reaches existing members before the snapshot paints back.
     if (identity !== undefined && clientId !== undefined) {
-        releases.push(registerPresence(clientId, identity));
+        releases.push(registerPresence(clientId, identity, isHandheld(headers.get("user-agent") ?? undefined)));
     }
     releases.push(
         subscribePresence((users) => send({ kind: "presence", users })),
@@ -488,7 +488,7 @@ export const createSystemRoutes = (services: Services) => {
             );
             return { ...minted, email, now: Date.now() };
         }),
-        events: i.events.handler(({ input, context, signal }) => systemEvents(services, signal, context.identity, input, context.principal)),
+        events: i.events.handler(({ input, context, signal }) => systemEvents(services, signal, context.identity, input, context)),
         // A tab's self-report, accepted only for its own live connection; identity-less callers update nothing.
         presence: i.presence.handler(({ input, context }) => {
             if (context.identity !== undefined) {

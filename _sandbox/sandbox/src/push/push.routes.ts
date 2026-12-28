@@ -14,7 +14,7 @@ export const createPushRoutes = (services: PushRoutesDeps) => {
     const i = implement(pushContract).$context<OrpcContext>();
     return {
         config: i.config.handler(async ({ input, context }) => {
-            const [keys, channels] = await Promise.all([services.push.keys(), services.push.list()]);
+            const [keys, channels, reach] = await Promise.all([services.push.keys(), services.push.list(), services.push.reach(context.identity?.email)]);
             // A device registered before devices named their person hears only the sandbox's own news (push.ts): the
             // person whose editor asks after it, signed in, is whose it is, and from now on it hears what they do.
             const unnamed = channels.find((entry) => channelId(entry) === input.id && entry.member === undefined);
@@ -26,7 +26,16 @@ export const createPushRoutes = (services: PushRoutesDeps) => {
                 // Answered for the asking device specifically, so the toggle can tell "no row" apart from "granted but
                 // not notified".
                 subscribed: input.id !== undefined && channels.some((entry) => channelId(entry) === input.id),
+                reach,
             };
+        }),
+        // The caller's own, by their verified identity, so nobody turns down what reaches somebody else.
+        reach: i.reach.handler(async ({ input, context }) => {
+            if (context.identity === undefined) {
+                throw new ORPCError("UNAUTHORIZED", { message: "no verified identity to choose for" });
+            }
+            await services.push.setReach(context.identity.email, input.reach);
+            return { ok: true } as const;
         }),
         // Filed under the caller's verified identity, never one the device names, so a notification skips only the
         // devices of the member who is looking.

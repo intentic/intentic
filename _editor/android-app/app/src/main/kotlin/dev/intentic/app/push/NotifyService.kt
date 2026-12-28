@@ -24,7 +24,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * The relay's data-only `{kind: "notify", tag, url, sandbox, requireInteraction?, silent?}`: no words ride through
+ * The relay's data-only `{kind: "notify", tag, url, sandbox, requireInteraction?, silent?, quiet?}`: no words ride through
  * Google. The core fetches them from the sandbox over the person's own session (`GET /push/notification`), and the
  * notification is drawn under the message's tag, so a newer one under the same tag replaces it. When the sandbox no
  * longer has the words (or cannot be reached), generic ones stand in: a high-priority message must show something.
@@ -71,6 +71,7 @@ class NotifyService : FirebaseMessagingService() {
             url = data["url"],
             waiting = data["requireInteraction"] == "true",
             silent = data["silent"] == "true",
+            quiet = data["quiet"] == "true",
         )
         if (sent.withdrawn) {
             shade.cancel(sent)
@@ -80,12 +81,14 @@ class NotifyService : FirebaseMessagingService() {
         val words = Waiting<Outcome>()
         val read = Waiting<Pair<List<AskCard>?, BoardCard?>>()
         val agent = sent.agent
-        // An assistant's message has no card to answer or land: nothing to read, so it is drawn whole, once.
-        if (sent.assistant) read.put(null to null)
+        // An assistant's message and the summary have no card to answer or land: nothing to read, so they are drawn whole,
+        // once, and ring once.
+        val whole = sent.assistant || sent.summary
+        if (whole) read.put(null to null)
         CoreStart.then {
             Calls.send(Request.Notification(RequestNotificationInner(sandbox = sandbox, tag = tag)), words::put)
             when {
-                sent.assistant -> Unit
+                whole -> Unit
                 agent == null || sandbox.isEmpty() -> read.put(null to null)
                 sent.asked != null -> Calls.send(Request.PendingAsks(RequestPendingAsksInner(agent = agent, sandbox = sandbox))) { outcome ->
                     read.put((outcome as? Outcome.Asks)?.content?.asks to null)
@@ -103,12 +106,13 @@ class NotifyService : FirebaseMessagingService() {
             body = said?.body ?: when {
                 sent.assistant -> ""
                 sent.waiting -> getString(R.string.chat_chat_quick_bar_agent_waiting_for_you)
-                tag.startsWith(Notice.TURN) -> getString(R.string.shell_desktop_signal_finished)
+                sent.summary || tag.startsWith(Notice.TURN) -> getString(R.string.shell_desktop_signal_finished)
                 else -> ""
             },
             url = said?.url ?: sent.url,
             waiting = sent.waiting || said?.requireInteraction == true,
             silent = sent.silent || said?.silent == true,
+            quiet = sent.quiet || said?.quiet == true,
         )
         if (notice.withdrawn) {
             shade.cancel(notice)

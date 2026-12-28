@@ -302,6 +302,7 @@
     <string name="agents_agent_session_menu_lands_if_conflicts_gone">Integra si ya no hay conflictos</string>
     <string name="agents_agent_session_menu_proceed_without_asking">Seguir sin preguntar</string>
     <string name="agents_agent_session_menu_proceed_hint">Sus turnos, y los de sus subagentes, siguen con su propia recomendación en lugar de esperar tu visto bueno</string>
+    <string name="agents_agent_session_menu_tell_when_done">Avisarme cuando termine</string>
     <string name="agents_agent_session_menu_notify_label">Avisarme</string>
     <string name="agents_agent_session_menu_notify_all">De todo</string>
     <string name="agents_agent_session_menu_notify_all_hint">Cada turno terminado y cada tarjeta que espera por ti</string>

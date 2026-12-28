@@ -221,6 +221,11 @@ pub enum Request {
         agent: str
         level: Option<NotifyLevel> = .None
     }
+    /// Whether this person is told of `agent`'s next ending, once, whatever else is running.
+    TellWhenDone {
+        agent: str
+        on: bool
+    }
     /// Throws `agent`'s work away: its working copies, its branches and its entry.
     Discard {
         agent: str
@@ -536,6 +541,8 @@ pub enum Outcome {
         url: Option<str> = .None
         require_interaction: bool
         silent: bool
+        /// Shown without a sound, to be found rather than called for.
+        quiet: bool
     }
     /// A message went out, or is kept to go out (`queued` false means the daemon took it).
     Sent {

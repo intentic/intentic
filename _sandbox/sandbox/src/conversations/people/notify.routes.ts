@@ -18,4 +18,11 @@ export const notifyRoutes = (i: AgentsImplementer, services: Pick<Services, "age
         }
         return framed(context, await services.agents.setNotify(input.id, context.identity.email, input.level, Date.now()));
     }),
+    tellWhenDone: i.tellWhenDone.handler(async ({ input, context }) => {
+        entryFor(input.id, context);
+        if (context.identity === undefined) {
+            throw new ORPCError("UNAUTHORIZED", { message: "no verified identity to tell" });
+        }
+        return framed(context, await services.agents.setTellWhenDone(input.id, context.identity.email, input.on));
+    }),
 });

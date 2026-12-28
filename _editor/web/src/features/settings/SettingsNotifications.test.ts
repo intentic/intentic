@@ -4,9 +4,11 @@
 // there for good. jsdom: mounts the page and presses the real switch.
 import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
+import { t } from "@intentic/ui/i18n";
 import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
 import { type App, computed, createApp, nextTick, ref } from "vue";
+import type { PushReach } from "@intentic/sandbox-contract/schemas/push";
 import type { PushState } from "../../workbench/push/usePushNotifications";
 
 const state = ref<PushState>(`off`);
@@ -41,6 +43,9 @@ jest.doMock(`../../workbench/push/usePushNotifications`, () => ({
         sendTest: jest.fn(),
     }),
 }));
+const reach = ref<PushReach | undefined>(`smart`);
+const choose = jest.fn();
+jest.doMock(`../../workbench/push/usePushReach`, () => ({ usePushReach: () => ({ reach, choose, error: ref(undefined) }) }));
 // Reaches the agents fleet at import, which this page never reads; only its test notice is pressed from here.
 jest.doMock(`../../shell/browser-tab/desktopSignal`, () => ({ sendTestNotice: jest.fn() }));
 // The phone app around the page, for the tests that put it there.
@@ -77,6 +82,7 @@ afterEach(() => {
     busy.value = false;
     setsNotifications = false;
     inPhoneApp = false;
+    reach.value = `smart`;
     jest.clearAllMocks();
 });
 
@@ -130,4 +136,19 @@ test(`an app that opens the phone's own switch offers it as a press, in place of
     const press = [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Notifications`));
     press?.click();
     expect(tellNative).toHaveBeenCalledWith({ kind: `notifications` });
+});
+
+// The reader's choice for all their devices, so it stands where this window takes no push of its own too: a phone app's page.
+test(`how much rings is chosen from any window, says what the pick means, and is not offered by a sandbox without it`, async () => {
+    state.value = `unsupported`;
+    inPhoneApp = true;
+    setsNotifications = true;
+    const el = mount();
+    expect(el.textContent).toContain(t(`settings.settingsNotifications.reachSmartLine`));
+    const asks = [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === t(`settings.settingsNotifications.reachAsks`));
+    asks?.click();
+    expect(choose.mock.calls).toEqual([[`asks`]]);
+    reach.value = undefined;
+    await nextTick();
+    expect(el.textContent).not.toContain(t(`settings.settingsNotifications.reach`));
 });

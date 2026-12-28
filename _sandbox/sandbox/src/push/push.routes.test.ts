@@ -1,4 +1,4 @@
-import type { PushChannel } from "@intentic/sandbox-contract/schemas/push";
+import type { PushChannel, PushReach } from "@intentic/sandbox-contract/schemas/push";
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
@@ -68,6 +68,7 @@ test("a device that names nobody becomes the member's whose signed-in editor ask
         push: unstubbed<Services["push"]>("push", {
             keys: async () => ({ publicKey: "public-key", privateKey: "private-key" }),
             list: async () => [laptop],
+            reach: async () => "smart",
             add: async (channel, member) => {
                 filed.push({ channel, member });
             },
@@ -125,4 +126,22 @@ test("a guest unregisters their own devices and nobody else's, and is told no di
     expect(removed).toEqual([]);
     await call(push.unsubscribe, { id: "sams" }, { context: asGuest("sam@example.com") });
     expect(removed).toEqual(["sams"]);
+});
+
+test("how much reaches a person is their own to choose and to read, by who they are signed in as", async () => {
+    const chosen = new Map<string, PushReach>();
+    const push = createPushRoutes({
+        config,
+        push: unstubbed<Services["push"]>("push", {
+            keys: async () => ({ publicKey: "public-key", privateKey: "private-key" }),
+            list: async () => [],
+            reach: async (member) => chosen.get(member ?? "") ?? "smart",
+            setReach: async (member, reach) => void chosen.set(member, reach),
+        }),
+        pushSender: unstubbed<Services["pushSender"]>("pushSender", {}),
+    });
+    await call(push.reach, { reach: "asks" }, { context: signedIn("ada@example.com") });
+    await expect(call(push.config, {}, { context: signedIn("ada@example.com") })).resolves.toMatchObject({ reach: "asks" });
+    await expect(call(push.config, {}, { context: signedIn("bob@example.com") })).resolves.toMatchObject({ reach: "smart" });
+    await expect(call(push.reach, { reach: "all" }, { context: anonymous })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 });

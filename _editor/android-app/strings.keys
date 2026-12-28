@@ -281,6 +281,7 @@ agents.agentSessionMenu.tryLandAgain
 agents.agentSessionMenu.landsIfConflictsGone
 agents.agentSessionMenu.proceedWithoutAsking
 agents.agentSessionMenu.proceedHint
+agents.agentSessionMenu.tellWhenDone
 agents.agentSessionMenu.notifyLabel
 agents.agentSessionMenu.notifyAll
 agents.agentSessionMenu.notifyAllHint

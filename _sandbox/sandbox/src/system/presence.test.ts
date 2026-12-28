@@ -1,5 +1,5 @@
 import type { PresenceUser } from "@intentic/sandbox-contract/events/system-events";
-import { editorActiveAt, editorQuietMs, idleEverywhere, peopleAtEditor, presentMembers, registerPresence, subscribePresence, updatePresence } from "./presence.js";
+import { editorActiveAt, editorQuietMs, idleEverywhere, isHandheld, lastLooked, peopleAtEditor, presentMembers, registerPresence, subscribePresence, updatePresence } from "./presence.js";
 
 // The registry is module-level state shared across tests; each test registers under unique clientIds and
 // unregisters what it created, so tests stay order-independent.
@@ -135,6 +135,22 @@ describe("presence registry", () => {
             // No connection was ever at work since the daemon began: the quiet is counted from its start, not from the epoch.
             expect(editorQuietMs(0)).toBe(0);
             leave();
+        });
+
+        test("when a person last had an editor on screen, and whether it was a phone's; untouched on screen is still there", () => {
+            const email = "looked@example.com";
+            const leave = registerPresence("k1", { email, tier: "owner" });
+            updatePresence({ email }, { clientId: "k1", idle: false, away: true });
+            expect(lastLooked(email)).toBeUndefined();
+            stampedDuring(() => updatePresence({ email }, { clientId: "k1", idle: true }));
+            const covered = lastLooked("Looked@Example.com");
+            expect(covered).toEqual({ at: editorActiveAt(LATER), handheld: false });
+            // Closing one already covered says nothing new.
+            leave();
+            expect(lastLooked(email)).toEqual(covered);
+            registerPresence("k2", { email, tier: "owner" }, isHandheld("Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/145 Mobile Safari/537.36"))();
+            expect(lastLooked(email)?.handheld).toBe(true);
+            expect([isHandheld("IntenticAndroid/1.4"), isHandheld("Mozilla/5.0 (X11; Linux x86_64) Chrome/145 Safari/537.36"), isHandheld(undefined)]).toEqual([true, false, false]);
         });
 
         test("one tab at work holds it whatever the others do; closing the last one at work is its last activity", () => {

@@ -313,6 +313,11 @@ export const reactToAgent = (id: string, emoji: string, on: boolean, at: AgentRe
 export const notifyFromAgent = (id: string, level: NotifyLevel | null, at: AgentReach = undefined): Promise<AgentSummary> =>
     sandboxRpc.agents.notify({ id, level }, { context: { at } });
 
+// Rings the caller's devices for this conversation's next ending, once, however little they chose to hear (`on` states
+// which, as for a mark). The daemon takes it off as it tells them.
+export const tellWhenDone = (id: string, on: boolean, at: AgentReach = undefined): Promise<AgentSummary> =>
+    sandboxRpc.agents.tellWhenDone({ id, on }, { context: { at } });
+
 // The same press on a card no turn has started yet (a draft, an open new chat), which has no registry entry for `react`
 // to mark: the sandbox keeps the caller's marks beside their draft until the first turn carries them onto the card.
 // Answered with the marks it now carries; rejects, saying why, against a sandbox too old to keep them.

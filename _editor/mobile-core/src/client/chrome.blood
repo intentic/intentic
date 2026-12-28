@@ -37,6 +37,7 @@ pub fn facts(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary],
         auto_approve: mobile.board.auto_approve(summary)
         notify: match reader { .Some(reader) => .Some(chosen(summary, reader) ?? default), .None => .None }
         notify_default: default
+        tell_when_done: match reader { .Some(reader) => tell_when_done(summary, reader), .None => .None }
         diff_files: match summary.diff { .Some(diff) => .Some(diff.files.to_u32()), .None => .None }
         diff_insertions: match summary.diff { .Some(diff) => .Some(diff.insertions.to_u32()), .None => .None }
         diff_deletions: match summary.diff { .Some(diff) => .Some(diff.deletions.to_u32()), .None => .None }
@@ -68,6 +69,14 @@ priv fn chosen(summary: mobile.wire.AgentSummary, reader: str) -> Option<mobile.
         }
     }
     .None
+}
+
+/// Whether `reader` asked to be told when it is next done, while there is an ending to come or they asked (the web's `tellRows`).
+priv fn tell_when_done(summary: mobile.wire.AgentSummary, reader: str) -> Option<bool> {
+    let asked = false
+    for email in summary.tell_when_done ?? [] { if same(email, reader) { asked = true } }
+    let goes = summary.turn_in_flight() || summary.status is .Awaiting || summary.family_going() || summary.awaiting_wake == .Some(true)
+    if summary.archived_at is .None && (asked || goes) { .Some(asked) } else { .None }
 }
 
 /// What Continue does now, when it does anything.

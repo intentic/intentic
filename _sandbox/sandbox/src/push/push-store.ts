@@ -1,4 +1,4 @@
-import { channelId, type PushChannel, RelayChannelSchema, WebPushChannelSchema } from "@intentic/sandbox-contract/schemas/push";
+import { channelId, DEFAULT_PUSH_REACH, type PushChannel, type PushReach, PushReachSchema, RelayChannelSchema, WebPushChannelSchema } from "@intentic/sandbox-contract/schemas/push";
 // allow(crypto-primitives): Web Push (RFC 8291, RFC 8292): VAPID and the payload encryption are P-256, which the browsers' push services fix
 import webpush from "web-push";
 import { z } from "zod";
@@ -24,6 +24,7 @@ export interface PushState {
     readonly publicKey: string;
     readonly privateKey: string;
     readonly channels: readonly StoredChannel[];
+    readonly reach?: Readonly<Record<string, PushReach>> | undefined;
 }
 
 export interface PushStore {
@@ -34,12 +35,17 @@ export interface PushStore {
     // registered it last (`member`, absent for a caller with no member identity).
     readonly add: (channel: PushChannel, member?: string) => Promise<void>;
     readonly remove: (id: string) => Promise<void>;
+    /** How much reaches this person's devices: their own answer, else the default. */
+    readonly reach: (member: string | undefined) => Promise<PushReach>;
+    readonly setReach: (member: string, reach: PushReach) => Promise<void>;
 }
 
 const StoredStateSchema = z.object({
     publicKey: z.string().min(1),
     privateKey: z.string().min(1),
     channels: z.array(StoredChannelSchema).default([]),
+    // Each person's own answer, by lowercased email. Added 2026-12-28, optional: nobody had one before it.
+    reach: z.record(z.string(), PushReachSchema).optional(),
 });
 
 export const pushDocument = defineDocument({
@@ -82,6 +88,10 @@ export const filePushStore = (path: string): PushStore => {
                 // Returns the same reference when the id wasn't registered, so a stale unsubscribe writes nothing.
                 return channels.length === state.channels.length ? state : { ...state, channels };
             });
+        },
+        reach: async (member) => (member === undefined ? undefined : (await file.read()).reach?.[member.toLowerCase()]) ?? DEFAULT_PUSH_REACH,
+        setReach: async (member, reach) => {
+            await file.update((state) => ({ ...keyed(state), reach: { ...state.reach, [member.toLowerCase()]: reach } }));
         },
     };
 };

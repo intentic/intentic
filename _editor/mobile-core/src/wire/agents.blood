@@ -121,6 +121,8 @@ pub struct AgentSummary {
     @jsonx.Json(omit: true) pub proceed_without_asking: Option<bool> = .None
     /// The reader's own answer to how much of it reaches them; nobody else's is sent.
     @jsonx.Json(omit: true) pub notify: Option<Vec<NotifyChoice>> = .None
+    /// The reader's own address where they asked to be told when it is next done.
+    @jsonx.Json(omit: true) pub tell_when_done: Option<Vec<str>> = .None
     /// Who took part besides its starter and owner: they hear its news by default.
     @jsonx.Json(omit: true) pub participants: Option<Vec<Participant>> = .None
     /// The daemon's reading of what a person's Continue does now.

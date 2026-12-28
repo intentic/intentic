@@ -812,6 +812,7 @@ impl Client {
             | Request::SetAutoLand { .. }
             | Request::SetProceed { .. }
             | Request::Notify { .. }
+            | Request::TellWhenDone { .. }
             | Request::Discard { .. }
             | Request::StopJob { .. }
             | Request::Continue { .. }

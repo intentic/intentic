@@ -50,6 +50,8 @@ pub struct SentNotification {
     @jsonx.Json(omit: true) pub require_interaction: Option<bool> = .None
     /// The ask under this tag stopped waiting: replace it quietly.
     @jsonx.Json(omit: true) pub silent: Option<bool> = .None
+    /// News to find rather than be called for: shown, without a sound.
+    @jsonx.Json(omit: true) pub quiet: Option<bool> = .None
     /// ISO instant.
     pub sent_at: str
 }

@@ -8,7 +8,7 @@ import { startOperation } from "../../../workbench/operations/operations";
 import { askConversationShare } from "../../share-links/shareLinkAsk";
 import { useGuardrails } from "../../sandbox/guardrails/useGuardrails";
 import { useSandboxSharedAccess } from "../../sandbox/useSandboxSharedAccess";
-import { agentWork, assignAgent, notifyFromAgent } from "../agentActions";
+import { agentWork, assignAgent, notifyFromAgent, tellWhenDone } from "../agentActions";
 import { downloadBundle } from "./agentBundle";
 import { isRemote } from "../fleetScope";
 import { draftFreshSession } from "../freshSession";
@@ -80,6 +80,15 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
                 quiet: true,
                 failed: t(`agents.agentSessionMenu.notifyFailed`),
                 task: () => notifyFromAgent(agent.id, level, agent.sandboxId),
+            }),
+        tellWhenDone: (agent, on) =>
+            void startOperation(`${agentWork(agent.id)}/tell-when-done`, {
+                what: t(`agents.agentSessionMenu.tellWhenDone`),
+                // The menu closed on the press and a check in it is seen only on opening it again, so asking says so.
+                quiet: !on,
+                done: () => t(`agents.agentSessionMenu.tellWhenDoneSet`),
+                failed: t(`agents.agentSessionMenu.notifyFailed`),
+                task: () => tellWhenDone(agent.id, on, agent.sandboxId),
             }),
         sendBooked: (agent) => pressSendBooked(agent),
         stopAll: (agent) => pressStopFamily(agent),

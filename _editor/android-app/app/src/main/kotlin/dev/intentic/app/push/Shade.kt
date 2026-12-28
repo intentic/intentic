@@ -106,6 +106,12 @@ class Shade(private val context: Context) {
         }
     }
 
+    /** Takes away [sandbox]'s summary of what finished: its board is on screen, and says it all. */
+    fun caughtUp(sandbox: String) {
+        val key = Notice.summaryKey(sandbox)
+        if (active().any { it.id == ID && it.tag == key }) cancel(key, sandbox)
+    }
+
     /** Takes away every notification of the account that signed out: its words are not for whoever signs in next. */
     fun clear() {
         for (shown in active()) {
@@ -142,9 +148,9 @@ class Shade(private val context: Context) {
             .setGroup(group(notice.sandbox))
             .setAutoCancel(true)
             // Drawn again with its buttons, a notification does not ring again. The assistant's next message replaces the
-            // one before it too, and that is somebody speaking again.
-            .setOnlyAlertOnce(!notice.assistant)
-            .setSilent(notice.silent)
+            // one before it too, and that is somebody speaking again; the summary rings when the daemon says it does.
+            .setOnlyAlertOnce(!notice.assistant && !notice.summary)
+            .setSilent(notice.silent || notice.quiet)
             .setCategory(
                 when {
                     notice.waiting -> NotificationCompat.CATEGORY_REMINDER

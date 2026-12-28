@@ -98,7 +98,9 @@ const notifyWakeSettled = (services: Services, automation: AutomationRecord, con
     }
     const outcome = failure === undefined ? { ok: true } : { ok: false, error: failure };
     const to = automationAudience((id) => services.agents.entry(id), automation.createdBy);
-    void services.pushSender.notifyIfAway(turnFinished(conversationId, automation.note ?? automation.prompt, outcome), to);
+    // A wait for one thing is over and its person asked to hear it; a watch that keeps firing has only run once more.
+    const once = automation.trigger.kind === "once" || automation.until === "first-fire";
+    void services.pushSender.notifyIfAway(turnFinished(conversationId, automation.note ?? automation.prompt, outcome), to, { weight: outcome.ok && !once ? "news" : "ask" });
 };
 
 // What a held wake keeps of the fire that was stopped, so an approved run replays it: the payload and origin, the

@@ -93,6 +93,8 @@ pub(super) struct Tally {
     judges: bool,
     /// The daemon keeps a secret given as an answer (its hello lists `needs.keepSecret`).
     secrets: bool,
+    /// The daemon tells of one chat's next ending on asking (its hello lists `agents.tellWhenDone`).
+    tells: bool,
     /// Reads asked for and not made yet; a round under way takes them when it is done with its own.
     pending: u32,
     reading: bool,
@@ -391,6 +393,7 @@ impl Client {
             tally.tasks = serves("GET /s2s/tasks");
             tally.judges = serves("GET /system/needs-you");
             tally.secrets = lists(&hello.routes, "needs.keepSecret");
+            tally.tells = lists(&hello.routes, "agents.tellWhenDone");
         }
         self.counts_stale(sandbox, reads::ALL);
     }
@@ -399,6 +402,13 @@ impl Client {
     /// them.
     pub(super) fn takes_secrets(&self, sandbox: &str) -> bool {
         self.maintains(sandbox) && self.tally.lock().is_ok_and(|tally| tally.secrets)
+    }
+
+    /// Whether `sandbox`, the open one, tells of one chat's next ending on asking, by its daemon's own word.
+    pub(super) fn tells_when_done(&self, sandbox: &str) -> bool {
+        self.tally
+            .lock()
+            .is_ok_and(|tally| tally.sandbox.as_deref() == Some(sandbox) && tally.tells)
     }
 
     /// Whether this reader, a maintainer at least, may answer the needs of `sandbox`, the open one.

@@ -24,7 +24,7 @@ export type CardPlacing = Pick<RosterCard, "board" | "askedOn">;
 
 const same = (a: BoardPlace, b: BoardPlace | undefined): boolean => a.lane === b?.lane && a.why === b.why && a.rides?.under === b.rides?.under && a.rides?.asks === b.rides?.asks;
 
-const peopleOf = ({ owner, startedBy, participants, notify }: AudienceFacts): AudienceFacts => ({ owner, startedBy, participants, notify });
+const peopleOf = ({ owner, startedBy, participants, notify, tellWhenDone }: AudienceFacts): AudienceFacts => ({ owner, startedBy, participants, notify, tellWhenDone });
 
 // Each card's place among `cards`, with the people an ask riding another card waits on.
 const placing = (cards: readonly RosterCard[]): ((card: RosterCard) => CardPlacing) => {

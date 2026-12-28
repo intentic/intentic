@@ -3,7 +3,7 @@ import { commandRunOutcome } from "@intentic/sandbox-contract/policy/command-run
 import type { Alert } from "@intentic/sandbox-contract/schemas/alerts";
 import type { Block } from "@intentic/sandbox-contract/schemas/blocks";
 import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
+import { FINISHED_TAG, type PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
 import { plainWords } from "@intentic/base/plain-words";
 import type { CiDiskTrouble } from "@intentic/sandbox-contract/schemas/ci-disk";
@@ -40,6 +40,35 @@ export const turnFinished = (conversationId: string, prompt: string, outcome: { 
     url: conversationUrl(conversationId),
     tag: `turn-${conversationId}`,
 });
+
+// Names a lock screen has room for, opened out.
+const NAMED = 5;
+
+/**
+ * The chats that finished while their reader was away, as one notification (push/pace/pace.ts): the ones they asked for by
+ * name, how many more only carried on by themselves, and how many are still at work. One tag, so it is rewritten rather
+ * than joined by another.
+ */
+export const finishedSummary = (chats: readonly { readonly id: string; readonly title: string; readonly awaited: boolean }[], going: number): PushNotification => {
+    const asked = chats.filter((chat) => chat.awaited);
+    // With nothing they asked for among them, the names of what there is.
+    const named = asked.length === 0 ? chats : asked;
+    const more = named.length - NAMED;
+    const aside = chats.length - named.length;
+    const [only] = chats;
+    const lines = [
+        ...named.slice(0, NAMED).map(({ title }) => summarize(title === "" ? "Untitled chat" : title, 60)),
+        ...(more > 0 ? [`and ${String(more)} more`] : []),
+        ...(aside > 0 ? [`and ${String(aside)} that carried on by ${aside === 1 ? "itself" : "themselves"}`] : []),
+        ...(going > 0 ? [`${String(going)} still running`] : []),
+    ];
+    return {
+        title: chats.length === 1 ? "1 chat finished" : `${String(chats.length)} chats finished`,
+        body: lines.join("\n"),
+        url: chats.length === 1 && only !== undefined ? conversationUrl(only.id) : legacyPathOf(page.agents()),
+        tag: FINISHED_TAG,
+    };
+};
 
 // What a conversation left waiting on a person with no card of its own to answer, by why its card in Attention says it is
 // there (sandbox-contract schemas/agent-board.ts BoardWhy); one that failed is `turnFinished`'s, in the failure's words.

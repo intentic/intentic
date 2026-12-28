@@ -22,6 +22,23 @@ let leftAt = 0;
 // owner chose rather than ten minutes more.
 let touchedAt = 0;
 
+// When each person last had an editor on screen, by lowercased email, and whether it was a phone's: what a push waits from
+// (push/pace/pace.ts), since an editor just covered is not yet somebody who left. Nobody's before this boot.
+export interface LastLooked {
+    readonly at: number;
+    readonly handheld: boolean;
+}
+const looked = new Map<string, LastLooked>();
+const handhelds = new Set<string>();
+const stoppedLooking = (user: PresenceUser): void => {
+    looked.set(user.email.toLowerCase(), { at: Date.now(), handheld: handhelds.has(user.clientId) });
+};
+export const lastLooked = (email: string): LastLooked | undefined => looked.get(email.toLowerCase());
+
+// The Android app's core (mobile-core net/mod.rs), or a phone's browser.
+const HANDHELD = /\bIntenticAndroid\b|\bMobile\b/;
+export const isHandheld = (userAgent: string | undefined): boolean => userAgent !== undefined && HANDHELD.test(userAgent);
+
 // Broadcasts the full roster on every change; snapshots are small enough that reconnects just take the latest frame, no
 // diffing.
 const broadcast = (): void => {
@@ -31,7 +48,10 @@ const broadcast = (): void => {
     }
 };
 
-export const registerPresence = (clientId: string, identity: Caller): (() => void) => {
+export const registerPresence = (clientId: string, identity: Caller, handheld = false): (() => void) => {
+    if (handheld) {
+        handhelds.add(clientId);
+    }
     entries.set(clientId, {
         clientId,
         email: identity.email,
@@ -46,6 +66,10 @@ export const registerPresence = (clientId: string, identity: Caller): (() => voi
             leftAt = Date.now();
             touchedAt = leftAt;
         }
+        if (entry?.idle === false) {
+            stoppedLooking(entry);
+        }
+        handhelds.delete(clientId);
         entries.delete(clientId);
         broadcast();
     };
@@ -61,6 +85,9 @@ export const updatePresence = (identity: VerifiedIdentity, report: PresenceRepor
     if (atWork(entry) && (report.idle || report.away === true)) {
         leftAt = Date.now();
         touchedAt = Math.max(touchedAt, report.away === true ? leftAt - UNTOUCHED_AFTER_MS : leftAt);
+    }
+    if (!entry.idle && report.idle) {
+        stoppedLooking(entry);
     }
     entries.set(report.clientId, {
         clientId: entry.clientId,

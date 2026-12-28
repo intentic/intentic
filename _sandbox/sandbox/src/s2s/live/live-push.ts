@@ -1,7 +1,7 @@
 import { legacyPathOf, page } from "@intentic/sandbox-contract/app-routes";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import { OPERATORS, peopleAudience } from "../../push/push-audience.js";
-import type { PushSender } from "../../push/push.js";
+import type { PacedSender } from "../../push/pace/pace.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { LiveRinging } from "./live-calls.js";
 
@@ -29,10 +29,10 @@ const callStopped = (call: LiveRinging, how: "answered" | "missed" | "declined")
     silent: true,
 });
 
-export const livePushes = (sender: () => Pick<PushSender, "notifyIfAway" | "withdraw">) => ({
+export const livePushes = (sender: () => Pick<PacedSender, "notifyIfAway" | "withdraw">) => ({
     rings: (row: ContactRow, call: LiveRinging): void => {
         const to = row.scope.kind === "person" ? peopleAudience([row.scope.person]) : OPERATORS;
-        void sender().notifyIfAway(callRings(row.name ?? row.document.name, call), to);
+        void sender().notifyIfAway(callRings(row.name ?? row.document.name, call), to, { weight: "now" });
     },
     quiet: (call: LiveRinging, how: "answered" | "missed" | "declined"): void => {
         void sender().withdraw(callStopped(call, how));

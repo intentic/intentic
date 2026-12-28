@@ -178,6 +178,27 @@ class OffersTest {
     }
 
     @Test
+    fun theSummaryOfWhatFinishedIsItsSandboxsAndOnlyOpens() {
+        val summary = notice(Notice.FINISHED, waiting = false).copy(quiet = true)
+        assertTrue(summary.summary)
+        // Every sandbox writes its own under the one tag.
+        assertEquals(Notice.summaryKey("sbx"), summary.key)
+        assertNotEquals(summary.key, summary.copy(sandbox = "other").key)
+        // It counts several chats: a reply, or a landing, would be to the one it opens on.
+        assertEquals(Offers.OPEN_ONLY, Offers.of(summary, null, boardCard("cnv_1", status = "ready"), canLand = true))
+        assertEquals(false, notice("turn-cnv_1", waiting = false).summary)
+    }
+
+    @Test
+    fun aQuietNoticeIsShownWithItsButtonsNotTakenAway() {
+        assertEquals(false, notice(Notice.FINISHED, waiting = false).copy(quiet = true).withdrawn)
+        val ask = notice("awaiting-req_1").copy(quiet = true)
+        assertEquals(false, ask.withdrawn)
+        val asks = listOf(ask(CardRowKind.Question, questions = listOf(question("Hosted page", "Embedded form"))))
+        assertEquals(moves(Offers.of(ask.copy(quiet = false), asks, null, canLand = true)), moves(Offers.of(ask, asks, null, canLand = true)))
+    }
+
+    @Test
     fun aNoticeReadsItsAgentAndWhetherItIsWithdrawn() {
         assertEquals("cnv 1", Notice.conversationOf("/s/acme-shop-zi4n3i?conversation=cnv%201&need=n1"))
         assertNull(Notice.conversationOf("/s/acme/workspace"))

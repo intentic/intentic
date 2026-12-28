@@ -502,7 +502,7 @@ const onBegin = (state: ConversationState, turn: BeginTurn, now: number, entry: 
                 lastAt: now,
                 promptToFile: session === undefined ? turn.prompt : undefined,
                 endingBefore: endingSetAside(entry?.ending),
-                entryBefore: entry === undefined ? undefined : { ending: entry.ending, sessionId: entry.sessionId, profile: entry.profile, pick: entry.pick, typed: entry.typed },
+                entryBefore: entry === undefined ? undefined : { ending: entry.ending, sessionId: entry.sessionId, profile: entry.profile, pick: entry.pick, typed: entry.typed, awaited: entry.awaited },
                 keptWarm: kept === undefined || kept.ended !== undefined ? undefined : { forMs: now - kept.since, refreshes: kept.refreshes },
             },
             journal: staged === undefined ? state.journal : { ...staged, written: true },

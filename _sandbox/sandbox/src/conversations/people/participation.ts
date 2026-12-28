@@ -44,6 +44,18 @@ export const notifiedEntry = (entry: PersistedAgent, email: string, level: Notif
     return { ...entry, social: notify.length === 0 ? social : { ...social, notify } };
 };
 
+/** The record with this person told of its next ending, or no longer; undefined when that already stands. */
+export const tellWhenDoneEntry = (entry: PersistedAgent, email: string, on: boolean): PersistedAgent | undefined => {
+    const address = email.toLowerCase();
+    const held = entry.social.tellWhenDone ?? [];
+    if (held.includes(address) === on) {
+        return undefined;
+    }
+    const people = on ? [...held, address] : held.filter((person) => person !== address);
+    const { tellWhenDone: _held, ...social } = entry.social;
+    return { ...entry, social: people.length === 0 ? social : { ...social, tellWhenDone: people } };
+};
+
 // `@` and an address, as a message names a person to bring them in (`@ola@acme.dev`). Read only against the roster, so
 // an address nobody holds names nobody.
 const MENTION = /(?:^|[^\w@.])@([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g;

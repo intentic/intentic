@@ -16,7 +16,7 @@ export const alertsSlice = defineSlice<AlertsSlice>({
         alerts: createAlertStore({
             changed: () => publishRuntimeMilestone("alerts"),
             // The editor's own card reaches whoever is at a screen; the devices are for whoever is not.
-            raised: (alert: Alert) => void whole().pushSender.notifyIfAway(alertRaised(alert), OPERATORS),
+            raised: (alert: Alert) => void whole().pushSender.notifyIfAway(alertRaised(alert), OPERATORS, { weight: "now" }),
             // A tab open on a screen nobody looks at counts as present, so the devices hear of it all the same.
             nudged: (alert: Alert) => void whole().pushSender.notify(alertRaised(alert), OPERATORS),
             ended: (alert: Alert) => void whole().pushSender.withdraw(alertEnded(alert)),

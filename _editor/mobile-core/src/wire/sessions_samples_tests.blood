@@ -37,6 +37,7 @@ test "session changes and reads" {
         assert cleared
         let _ = samples.checked<AgentProceed>("AgentProceedSchema")?
         let _ = samples.checked<AgentNotify>("AgentNotifySchema")?
+        let _ = samples.checked<TellWhenDone>("TellWhenDoneSchema")?
         let _ = samples.checked<AgentId>("AgentIdSchema")?
         let _ = samples.checked<AgentStopJob>("AgentStopJobSchema")?
         let aside: Vec<(str, AgentSetAsideLeftOpen)> = samples.checked<AgentSetAsideLeftOpen>("AgentSetAsideLeftOpenSchema")?
@@ -76,7 +77,7 @@ test "session changes and reads" {
         assert hands_off == [false, false, true]
         shared_acts(mut samples)?
         samples.finish()?
-        samples.contract.daemon_routes([AUTO_LAND, PROCEED, NOTIFY, DISCARD, STOP_JOB, REWIND, SETTINGS, GUARDRAILS, CARD, SET_ASIDE_LEFT_OPEN, KEEP_SECRET])?
+        samples.contract.daemon_routes([AUTO_LAND, PROCEED, NOTIFY, TELL_WHEN_DONE, DISCARD, STOP_JOB, REWIND, SETTINGS, GUARDRAILS, CARD, SET_ASIDE_LEFT_OPEN, KEEP_SECRET])?
     }
 }
 

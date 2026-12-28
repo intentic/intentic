@@ -234,6 +234,11 @@ pub enum Request {
         agent: String,
         level: Option<NotifyLevel>,
     },
+    /// Whether this person is told of `agent`'s next ending, once, whatever else is running.
+    TellWhenDone {
+        agent: String,
+        on: bool,
+    },
     /// Throws `agent`'s work away: its working copies, its branches and its entry.
     Discard {
         agent: String,
@@ -968,6 +973,8 @@ pub enum Outcome {
         url: Option<String>,
         require_interaction: bool,
         silent: bool,
+        /// Shown without a sound, to be found rather than called for.
+        quiet: bool,
     },
     /// A message went out, or is kept to go out (`queued` false means the daemon took it).
     Sent {
@@ -1674,6 +1681,9 @@ pub struct SessionFacts {
     pub notify: Option<NotifyLevel>,
     /// What clearing their answer goes back to: `All` for a conversation they took part in.
     pub notify_default: NotifyLevel,
+    /// Whether this reader asked to be told when it is next done; absent where there is no ending to come or the sandbox
+    /// cannot say.
+    pub tell_when_done: Option<bool>,
     /// Everything it has written, measured from where it started.
     pub diff_files: Option<u32>,
     pub diff_insertions: Option<u32>,

@@ -30,12 +30,21 @@ export interface PushDelivery {
     // Why nothing was sent, when nothing was: no device registered, or every device's person is at a screen.
     // Or a card that stopped waiting before anybody was told, answered for an owner who is away or by a conversation's
     // standing yes as it was raised, or by a person quicker than the push (awaiting-detail.ts): it waits on nobody.
-    readonly skipped?: "no device registered" | "nobody it is for has a device" | "everyone is watching" | "it never showed" | "answered before anyone was told";
+    // Or it is held: they only just left a screen, or chose not to be rung for it (push/pace/pace.ts).
+    readonly skipped?: "no device registered" | "nobody it is for has a device" | "everyone is watching" | "it never showed" | "answered before anyone was told" | "held for now" | "they chose not to hear it";
 }
 
 // Who each device's person is as the roster admits them now (auth/members/member-caller.ts rosterCaller), read per send.
 interface PushRoster {
     readonly callerOf: (email: string) => Caller | undefined;
+}
+
+// Whose devices an audience comes down to: each person with one, lowercased, and whether one that names nobody is among
+// them. `registered`: any device at all is.
+export interface Reached {
+    readonly registered: boolean;
+    readonly members: readonly string[];
+    readonly unnamed: boolean;
 }
 
 export interface PushSender {
@@ -45,6 +54,12 @@ export interface PushSender {
     readonly notify: (notification: PushNotification, to: Audience) => Promise<PushDelivery>;
     // The same, skipping the devices of whoever is watching a screen.
     readonly notifyIfAway: (notification: PushNotification, to: Audience) => Promise<PushDelivery>;
+    // To one person of `to`, whether or not they are at a screen, and who `to` comes down to: what push/pace/pace.ts sends by,
+    // which weighs each person by themselves.
+    readonly notifyOne: (notification: PushNotification, to: Audience, member: string) => Promise<PushDelivery>;
+    // The devices of `to` that name nobody, while nobody at all is watching.
+    readonly notifyUnnamed: (notification: PushNotification, to: Audience) => Promise<PushDelivery>;
+    readonly reached: (to: Audience) => Promise<Reached>;
     // The settings page's test: this person's own devices (a device naming no one, for a caller with no identity).
     readonly test: (notification: PushNotification, member: string | undefined) => Promise<PushDelivery>;
     // Replaces an ask that stopped waiting (answered here or elsewhere, stopped) under its tag, on exactly the devices
@@ -135,7 +150,7 @@ const platformIdOf = async (sandbox: (() => Promise<string | undefined>) | undef
 // they showed, and a card can be answered in the moment between its push being asked for and landing (a person quick on
 // another tab), so a withdrawal waits for them: one that did not would find nothing shown, replace nothing, and leave
 // the ask on the lock screen for a card that no longer waits.
-const asksOnTheirWay = () => {
+export const asksOnTheirWay = () => {
     const sending = new Map<string, Set<Promise<unknown>>>();
     return {
         track: (notification: PushNotification, delivery: Promise<PushDelivery>): Promise<PushDelivery> => {
@@ -240,6 +255,28 @@ export const createPushSender = (
         notifyIfAway: (notification, to) => {
             const away = awayNow();
             return flying.track(notification, (async () => send(notification, await meantFor(to), away))());
+        },
+        notifyOne: (notification, to, member) =>
+            flying.track(
+                notification,
+                (async () => {
+                    const meant = await meantFor(to);
+                    return send(notification, (channel) => channel.member?.toLowerCase() === member.toLowerCase() && meant(channel));
+                })(),
+            ),
+        notifyUnnamed: async (notification, to) => {
+            const away = awayNow();
+            const meant = await meantFor(to);
+            return send(notification, (channel) => channel.member === undefined && meant(channel), away);
+        },
+        reached: async (to) => {
+            const registered = await store.list();
+            const channels = registered.filter(await meantFor(to));
+            return {
+                registered: registered.length > 0,
+                members: [...new Set(channels.flatMap((channel) => (channel.member === undefined ? [] : [channel.member.toLowerCase()])))],
+                unnamed: channels.some((channel) => channel.member === undefined),
+            };
         },
         test: (notification, member) => send(notification, (channel) => (member === undefined ? channel.member === undefined : channel.member?.toLowerCase() === member.toLowerCase())),
         withdraw: async (replacement) => {

@@ -4,6 +4,7 @@ import {
     PushChannelSchema,
     PushConfigQuerySchema,
     PushConfigSchema,
+    PushReachChoiceSchema,
     PushSentNotificationSchema,
     PushSentQuerySchema,
     PushTestSchema,
@@ -57,6 +58,19 @@ export const pushContract = {
         })
         .meta({ floor: "collaborator", guest: true })
         .input(PushChannelIdSchema)
+        .output(OkSchema),
+    // The person's, not the device's: a phone and a laptop that disagreed about what is worth ringing for would each have
+    // to be told, and the sandbox would keep a summary per device.
+    reach: pushRoute
+        .route({
+            method: "POST",
+            path: "/push/reach",
+            summary: "Choose how much reaches your devices",
+            description:
+                "Sets what this sandbox rings your devices for while you are away: everything, only what waits on you, or the default between them, which gathers finished work into one quiet summary. It holds on every device of yours. A conversation's own answer stands over it.",
+        })
+        .meta({ floor: "collaborator", guest: true })
+        .input(PushReachChoiceSchema)
         .output(OkSchema),
     test: pushRoute
         .route({

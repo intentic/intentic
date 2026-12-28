@@ -74,6 +74,10 @@ export const agentsDoors = {
                 return notify.length === 0 ? card : { ...card, notify };
             }),
         ),
+    tellWhenDone: ({ id, on }) =>
+        agentAnswer(
+            amendAgent(id, ({ tellWhenDone: _held, ...card }) => (on ? { ...card, tellWhenDone: [OWNER.email.toLowerCase()] } : card)),
+        ),
     assign: assignAgent,
     // As the registry does: `null` clears the conversation's own answer back to the sandbox's.
     autoLand: ({ id, autoLand }) =>

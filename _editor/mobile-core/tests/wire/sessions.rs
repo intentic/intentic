@@ -9,7 +9,7 @@ use intentic_mobile::wire::agents::{AgentPress, AgentSummary, AutoApprove, Endin
 use intentic_mobile::wire::session_acts::{
     self, AgentAutoLand, AgentId, AgentNotify, AgentProceed, AgentSetAsideLeftOpen, AgentStopJob,
     GuardrailsView, LeftOpenPick, RewindResult, RewindTurn, SecretAnswer, SecretKept,
-    SettingsRules,
+    SettingsRules, TellWhenDone,
 };
 
 #[test]
@@ -31,6 +31,7 @@ fn session_changes_and_reads() {
     assert!(lands.iter().any(|(_, land)| land.auto_land.is_none()));
     samples.checked::<AgentProceed>("AgentProceedSchema");
     samples.checked::<AgentNotify>("AgentNotifySchema");
+    samples.checked::<TellWhenDone>("TellWhenDoneSchema");
     samples.checked::<AgentId>("AgentIdSchema");
     samples.checked::<AgentStopJob>("AgentStopJobSchema");
     let aside = samples.checked::<AgentSetAsideLeftOpen>("AgentSetAsideLeftOpenSchema");
@@ -92,6 +93,7 @@ fn session_changes_and_reads() {
         session_acts::AUTO_LAND,
         session_acts::PROCEED,
         session_acts::NOTIFY,
+        session_acts::TELL_WHEN_DONE,
         session_acts::DISCARD,
         session_acts::STOP_JOB,
         session_acts::REWIND,

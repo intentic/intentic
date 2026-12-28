@@ -41,6 +41,10 @@ export interface ToldNews {
     readonly card: AgentSummary;
     /** The turn it ended with, as it was announced; absent for one that ended before the sandbox last started. */
     readonly turn: Finished | undefined;
+    /** The ending of what a person asked it for, rather than of a turn nobody was waiting on (agents-store.ts `awaited`). */
+    readonly awaited: boolean;
+    /** Who asked to be told of this very ending, lowercased; the record forgets them as it is written down as told. */
+    readonly tell: readonly string[];
 }
 
 export interface NewsDeskDeps {
@@ -90,6 +94,9 @@ const nothingToSay = (entry: PersistedAgent, turn: Finished | undefined): boolea
     return said === "" || said === NOTHING_TO_SAY;
 };
 
+/** Whether somebody's words still wait for this conversation's ending; a record from before that was kept goes by its last turn. */
+export const awaitedOf = (entry: Pick<PersistedAgent, "awaited" | "typed">): boolean => entry.awaited ?? entry.typed !== undefined;
+
 // The marks once nothing is asked any more; the ones held where nothing was.
 const withoutAsk = (marks: NewsMarks | undefined): NewsMarks | undefined => {
     if (marks?.asks === undefined) {
@@ -100,11 +107,11 @@ const withoutAsk = (marks: NewsMarks | undefined): NewsMarks | undefined => {
 };
 
 /** The marks with this written on them as told. */
-const markedTold = (marks: NewsMarks, tells: CardTells, card: AgentSummary, at: number, quiet: boolean): NewsMarks => {
+const markedTold = (marks: NewsMarks, tells: CardTells, card: AgentSummary, { at, quiet = false, awaited = false }: { readonly at: number; readonly quiet?: boolean; readonly awaited?: boolean }): NewsMarks => {
     if (tells.kind === "asks") {
         return { ...marks, asks: { at } };
     }
-    return card.answeredAt === undefined ? marks : { ...marks, finished: { turn: card.answeredAt, at, ...(quiet ? { quiet: true as const } : {}) } };
+    return card.answeredAt === undefined ? marks : { ...marks, finished: { turn: card.answeredAt, at, ...(quiet ? { quiet: true as const } : {}), ...(awaited ? { awaited: true as const } : {}) } };
 };
 
 export interface NewsDesk {
@@ -156,7 +163,7 @@ export const openNewsDesk = ({ agents, turns, told, failed, now = Date.now, wake
         }
         if (kept === undefined) {
             // From before the sandbox told any news: whoever uses it knows how it stands, so it is told to nobody.
-            return { marks: untold ? markedTold({}, tells, card, tells.kind === "asks" ? card.updatedAt : (card.answeredAt ?? at), false) : {} };
+            return { marks: untold ? markedTold({}, tells, card, { at: tells.kind === "asks" ? card.updatedAt : (card.answeredAt ?? at) }) : {} };
         }
         const cleared = kept === entry.news ? {} : { marks: kept };
         const due = since + (tells?.kind === "asks" ? ASKS_STAND_MS : FINISHED_STANDS_MS);
@@ -166,7 +173,9 @@ export const openNewsDesk = ({ agents, turns, told, failed, now = Date.now, wake
         standing.delete(card.id);
         const turn = ended.get(card.id);
         const quiet = tells.kind === "finished" && nothingToSay(entry, turn);
-        return { marks: markedTold(kept, tells, card, since, quiet), ...(quiet ? {} : { news: { kind: tells.kind, card, turn } }) };
+        const awaited = awaitedOf(entry);
+        const news = { kind: tells.kind, card, turn, awaited, tell: entry.social.tellWhenDone ?? [] };
+        return { marks: markedTold(kept, tells, card, { at: since, quiet, awaited }), ...(quiet ? {} : { news }) };
     };
 
     // What left the board has nothing to tell from it, and no words kept for it.

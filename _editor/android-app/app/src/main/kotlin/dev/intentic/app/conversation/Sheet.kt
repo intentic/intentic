@@ -134,7 +134,7 @@ class Sheet(private val activity: Activity, heading: CharSequence?, private val 
      * A setting that is on or off, with the switch that says which at its end: what it does is one sentence whichever it
      * is, and a press turns it over in place, handing [turned] the new answer. The sheet stays, so the answer is seen.
      */
-    fun toggle(icon: Int, label: CharSequence, hint: CharSequence, on: Boolean, turned: (on: Boolean, back: () -> Unit) -> Unit): Row {
+    fun toggle(icon: Int, label: CharSequence, hint: CharSequence?, on: Boolean, turned: (on: Boolean, back: () -> Unit) -> Unit): Row {
         val mark = SwitchMark(ui, on)
         val row = row(icon, label, hint, end = mark) {
             mark.on = !mark.on

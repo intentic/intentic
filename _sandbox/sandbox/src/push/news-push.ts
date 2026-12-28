@@ -7,7 +7,7 @@ import { type Reader as MarkReader, readerOf } from "../auth/scope/read-markers.
 import type { ToldNews } from "../conversations/news/news-desk.js";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import { assistantSaid, isLeftWaiting, leftWaiting, turnFinished } from "./notifications.js";
-import type { PushSender } from "./push.js";
+import type { PacedSender } from "./pace/pace.js";
 import { askedAudience, finishedAudience } from "./push-audience.js";
 
 // THE FLEET'S NEWS ON A PHONE: what the news desk told (conversations/news/news-desk.ts), which every window sounds from
@@ -39,7 +39,7 @@ const endingWords = ({ card, turn }: ToldNews): PushNotification => {
 export const pushNews = async (
     services: {
         readonly agents: { readonly entry: (id: string) => PersistedAgent | undefined };
-        readonly pushSender: Pick<PushSender, "notifyIfAway">;
+        readonly pushSender: Pick<PacedSender, "notifyIfAway" | "ended">;
         /** Who each person is on the roster now (member-caller.ts rosterReader), for whose read marker theirs is. */
         readonly roster: () => Promise<{ readonly callerOf: (email: string) => Caller | undefined }>;
     },
@@ -53,7 +53,9 @@ export const pushNews = async (
     if (news.kind === "asks") {
         const words = automationOf(card) === undefined || entry.typed !== undefined ? askWords(news) : undefined;
         if (words !== undefined) {
-            await services.pushSender.notifyIfAway(words, askedAudience(services.agents.entry, card.id));
+            // Held for somebody who only just left, it is sent only if it still waits by then.
+            const still = (): boolean => services.agents.entry(card.id)?.news?.asks !== undefined;
+            await services.pushSender.notifyIfAway(words, askedAudience(services.agents.entry, card.id), { still });
         }
         return;
     }
@@ -63,5 +65,9 @@ export const pushNews = async (
         // Off the roster since: the sender drops them, whatever they had read.
         return caller === undefined ? { email } : readerOf(caller);
     };
-    await services.pushSender.notifyIfAway(endingWords(news), finishedAudience(entry, markerOf));
+    // The record has let go of whoever asked to be told of this one, so they are put back for the asking.
+    const heard = news.tell.length === 0 ? entry : { ...entry, social: { ...entry.social, tellWhenDone: [...news.tell] } };
+    const to = finishedAudience(heard, markerOf);
+    const { awaited, tell } = news;
+    await services.pushSender.ended({ id: card.id, words: endingWords(news), awaited, tell, said: isHomeConversationId(card.id) }, to);
 };

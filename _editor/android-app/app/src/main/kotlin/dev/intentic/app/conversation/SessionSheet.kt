@@ -33,6 +33,7 @@ import dev.intentic.app.core.RequestSetAutoLandInner
 import dev.intentic.app.core.RequestSetProceedInner
 import dev.intentic.app.core.RequestStopFamilyInner
 import dev.intentic.app.core.RequestStopWatchingInner
+import dev.intentic.app.core.RequestTellWhenDoneInner
 import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.askTitle
@@ -150,6 +151,11 @@ class SessionSheet(
                 on = facts.autoApprove != null) { on, back ->
                 set(Request.AutoApprove(RequestAutoApproveInner(listOf(agent), on)), back)
             }.enabled = !inherited
+        }
+        facts.tellWhenDone?.let { asked ->
+            sheet.toggle(R.drawable.glyph_check_circle, activity.getString(R.string.agents_agent_session_menu_tell_when_done), null, on = asked) { on, back ->
+                set(Request.TellWhenDone(RequestTellWhenDoneInner(agent, on)), back)
+            }
         }
         facts.notify?.let { level ->
             sheet.value(R.drawable.ic_session_bell, activity.getString(R.string.agents_agent_session_menu_notify_label), activity.getString(NOTIFY.first { it.first == level }.second.first),

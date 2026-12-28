@@ -27,7 +27,8 @@ To see and use the phone's screen yourself, see [Use your Android phone from the
 
 - No notifications arrive while intentic is open on a screen you are using, apart from a few urgent ones such as a mention.
 - On an iPhone, notifications work only from the Home Screen icon.
-- In an agent's menu, **Notify me** sets how much you hear about that agent.
+- **Settings ▸ Notifications ▸ While I'm away** sets what rings. **Smart** rings when an agent needs you and when everything you started is done.
+- An agent's menu has **Notify me** and **Tell me when it's done**, for that agent alone.
 - Before you walk away, press the moon at the top of the board and then **I'm leaving**. Agents then stop waiting on questions, but permissions still wait for you.
 - With the app from Google Play an agent can see the screen, the folders you pick and your notifications, but it cannot tap or type. For that, install the app from https://intentic.dev/phone.
 - A sandbox on your own machine answers only while that machine is awake.

@@ -19,6 +19,7 @@ const actions = () => ({
     exportBundle: jest.fn(),
     claim: jest.fn(),
     notify: jest.fn(),
+    tellWhenDone: jest.fn(),
     sendBooked: jest.fn(),
     stopAll: jest.fn(),
     stopWatching: jest.fn(),
@@ -170,4 +171,20 @@ it(`offers a press only on a card it can act on`, () => {
     expect(offered({ next: { kind: `land`, after: `b1`, count: 1 } })).toEqual([`send`, `archive`]);
     expect(offered({ next, status: `running` })).toEqual([`view`]);
     expect(offered({ next: { kind: `room` } })).toEqual([`archive`]);
+});
+
+// Asked of the one chat somebody waits for, so it is there while an ending is to come, and to take back while it stands.
+it(`offers to say when it is done while it is at work, and to take that back`, () => {
+    const act = actions();
+    const TELL = t(`agents.agentSessionMenu.tellWhenDone`);
+    const row = (over: Partial<FleetAgent>, given: Partial<AgentMenuFacts> = { me: ME }): MenuItem | undefined => find(agentMenuItems(card(over), facts(given), act), TELL);
+    expect(row({ status: `idle` })).toBeUndefined();
+    expect(row({ status: `running` }, {})).toBeUndefined();
+    expect(row({ status: `running` }, { me: ME, may: (route) => route !== `agents.tellWhenDone` })).toBeUndefined();
+    const going = row({ status: `running` });
+    const asked = row({ status: `idle`, tellWhenDone: [ME] });
+    expect([going?.[`checked`], asked?.[`checked`]]).toEqual([false, true]);
+    press(going);
+    press(asked);
+    expect(act.tellWhenDone.mock.calls.map(([, on]) => on)).toEqual([true, false]);
 });

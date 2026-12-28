@@ -16,6 +16,17 @@ priv fn page(messages: str, from: u64, more: bool) -> mobile.conversation.Conver
     held
 }
 
+test "offers to say when it is done while an ending is to come or was asked for" {
+    let ada: Option<str> = .Some("ada@example.com")
+    let going = summary(r#""status": "running""#)?
+    assert facts(going, [], ada).tell_when_done == .Some(false)
+    assert facts(going, [], .None).tell_when_done is .None
+    assert facts(summary("")?, [], ada).tell_when_done is .None
+    let asked = summary(r#""tellWhenDone": ["Ada@example.com"]"#)?
+    assert facts(asked, [], ada).tell_when_done == .Some(true)
+    assert facts(asked, [], .Some("bo@example.com")).tell_when_done is .None
+}
+
 test "hears everything of a conversation it took part in unless it said otherwise" {
     let started = summary(r#""startedBy": "Ada@example.com""#)?
     assert facts(started, [], .Some("ada@example.com")).notify == .Some(.All)

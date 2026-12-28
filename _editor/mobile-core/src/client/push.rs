@@ -168,6 +168,7 @@ impl Client {
                 url: answer.url,
                 require_interaction: answer.require_interaction.unwrap_or(false),
                 silent: answer.silent.unwrap_or(false),
+                quiet: answer.quiet.unwrap_or(false),
             },
             Err(SessionError::Http(HttpError::Status { status: 404, .. })) => {
                 Outcome::Notification {
@@ -176,6 +177,7 @@ impl Client {
                     url: None,
                     require_interaction: false,
                     silent: false,
+                    quiet: false,
                 }
             }
             Err(error) => return Err(error),

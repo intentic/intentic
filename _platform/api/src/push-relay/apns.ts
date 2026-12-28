@@ -119,11 +119,13 @@ export const createApnsForwarder = (config: Config): ApnsForwarder => {
             aps: {
                 alert: { title: notification.title, body: notification.body },
                 // A silent one replaces an ask that stopped waiting under its collapse id; nobody has to act on it, so
-                // it makes no sound (JSON drops the undefined key).
-                sound: notification.silent === true ? undefined : "default",
+                // it makes no sound (JSON drops the undefined key). A quiet one is there to be found.
+                sound: notification.silent === true || notification.quiet === true ? undefined : "default",
                 // Somebody calling breaks through a Focus and the scheduled summary, as Apple allows what needs an answer
                 // now (the app's time-sensitive entitlement, _editor/ios-app/native/App.entitlements).
                 ...(notification.call === undefined ? {} : { "interruption-level": "time-sensitive" }),
+                // Into the notification list without lighting the screen.
+                ...(notification.quiet === true ? { "interruption-level": "passive" } : {}),
                 ...(notification.tag === undefined ? {} : { "thread-id": notification.tag }),
             },
             ...(notification.url === undefined ? {} : { url: notification.url }),

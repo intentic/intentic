@@ -72,6 +72,14 @@ export const AgentNotifySchema = z.object({
 });
 export type AgentNotify = z.infer<typeof AgentNotifySchema>;
 
+// Being told of the next ending, once, whatever the sandbox would do with it (push/pace/pace.ts): for the one chat a person
+// is waiting for among many. The daemon takes it off as that ending is told.
+export const TellWhenDoneSchema = z.object({
+    id: z.string().min(1).describe("Which conversation."),
+    on: z.boolean().describe("Whether to tell you."),
+});
+export type TellWhenDone = z.infer<typeof TellWhenDoneSchema>;
+
 // WHO A CONVERSATION'S NEWS IS FOR, decided once for the daemon's pushes (push/audience.ts) and the editor's chime, tab
 // and badge (browserTab.ts), so a phone and a tab never disagree about whether something was yours to hear.
 // The people who took part hear it: whoever answers for it, whoever started it, and everyone who sent it a message,
@@ -88,6 +96,8 @@ export interface AudienceFacts {
     readonly startedBy?: string | undefined;
     readonly participants?: readonly Pick<Participant, "email">[] | undefined;
     readonly notify?: readonly Pick<NotifyChoice, "email" | "level">[] | undefined;
+    /** Who asked to be told of its next ending, lowercased. */
+    readonly tellWhenDone?: readonly string[] | undefined;
     // The answer itself, on a card the daemon sent this reader (AgentSummary.hears), where the choices beside it are the
     // reader's own alone: a window never knew that a card's only person had turned it off, so that it now fell to whoever
     // runs the sandbox (2026-12-26). Absent from a sandbox older than it, and on the daemon's own records.
@@ -110,8 +120,17 @@ export const tookPart = (facts: AudienceFacts, email: string): boolean =>
 export const notifyLevelOf = (facts: AudienceFacts, email: string): NotifyLevel =>
     facts.notify?.find((choice) => same(choice.email, email))?.level ?? (tookPart(facts, email) ? "all" : "none");
 
+/** Whether this person asked to be told of its next ending. */
+export const waitsForDone = (facts: AudienceFacts, email: string): boolean => facts.tellWhenDone?.some((person) => same(person, email)) ?? false;
+
+/** Whether this person chose, for this conversation, to hear every ending of it: more than having the default. */
+export const wantsEveryEnding = (facts: AudienceFacts, email: string): boolean => facts.notify?.some((choice) => same(choice.email, email) && choice.level === "all") ?? false;
+
 /** Whether this news of the conversation is for this person. */
 export const hears = (facts: AudienceFacts, email: string, news: ConversationNews): boolean => {
+    if (news === "finished" && waitsForDone(facts, email)) {
+        return true;
+    }
     const level = notifyLevelOf(facts, email);
     return level === "all" || (level === "asks" && news === "asks");
 };
@@ -145,6 +164,7 @@ export const recordFacts = (record: { readonly identity: { readonly startedBy?: 
     startedBy: record.identity.startedBy,
     participants: record.social.participants,
     notify: record.social.notify,
+    tellWhenDone: record.social.tellWhenDone,
 });
 
 // Everyone with a part in it or an answer about it, lowercased, each once, in the order they came to it.
@@ -159,7 +179,8 @@ const peopleOf = (facts: AudienceFacts): string[] => {
 };
 
 /** Everyone this news is for, lowercased, each once, in the order they came to it. */
-export const audienceOf = (facts: AudienceFacts, news: ConversationNews): string[] => peopleOf(facts).filter((email) => hears(facts, email, news));
+export const audienceOf = (facts: AudienceFacts, news: ConversationNews): string[] =>
+    [...new Set([...peopleOf(facts), ...(facts.tellWhenDone ?? []).map((email) => email.toLowerCase())])].filter((email) => hears(facts, email, news));
 
 /**
  * Whether nobody takes part in it, so what it asks waits on whoever runs the sandbox. Somebody who turned it off still

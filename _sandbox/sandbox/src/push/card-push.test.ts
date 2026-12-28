@@ -12,6 +12,7 @@ import { conversationEntry } from "../conversations/registry/agents-store.testin
 import { raiseRequest } from "../guard/card-offers.js";
 import { notifyAwaiting } from "./awaiting-detail.js";
 import { awaitingResolved } from "./notifications.js";
+import { pacedOver } from "./pace/pace.testing.js";
 import { createPushSender, type PushDelivery } from "./push.js";
 import type { PushStore } from "./push-store.js";
 
@@ -70,7 +71,7 @@ const TITLE = { text: "Clean the build caches", source: "derived" } as const;
 // stops waiting is withdrawn (conversations-slice.ts `cardSettled`).
 const wired = (allowed: ReadonlySet<string>, landing = Promise.resolve()) => {
     const { reached, asked } = stubSends(landing);
-    const pushSender = createPushSender(phone, pino({ level: "silent" }), async () => ({ callerOf: () => undefined }));
+    const pushSender = pacedOver(createPushSender(phone, pino({ level: "silent" }), async () => ({ callerOf: () => undefined })));
     const withdrawals: Promise<PushDelivery>[] = [];
     const cards = parkedCards(memoryFleet().conversations, standingFor(allowed), (requestId, conversationId) => {
         if (conversationId !== undefined) {

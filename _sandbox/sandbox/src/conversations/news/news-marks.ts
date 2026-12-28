@@ -14,6 +14,9 @@ export const NewsMarksSchema = z.object({
             at: z.number(),
             // An assistant that answered words nobody typed and had nothing to say: over, and no news to anybody.
             quiet: z.literal(true).optional(),
+            // It answered words a person sent, rather than a watch or another agent (news-desk.ts awaitedOf). Added
+            // 2026-12-28, optional.
+            awaited: z.literal(true).optional(),
         })
         .optional(),
 });

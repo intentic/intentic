@@ -74,10 +74,11 @@ fn notification(core: Core, sandbox: str, tag: str, errand: mobile.net.Errand) -
             url: sent.url
             require_interaction: sent.require_interaction ?? false
             silent: sent.silent ?? false
+            quiet: sent.quiet ?? false
         }
         .Err(why) => {
             if !is_status(why, 404) { fail why }
-            .Notification { title: .None, body: .None, url: .None, require_interaction: false, silent: false }
+            .Notification { title: .None, body: .None, url: .None, require_interaction: false, silent: false, quiet: false }
         }
     }
 }

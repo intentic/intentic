@@ -130,3 +130,14 @@ test.each([
     expect(await sendingTo([relayChannel("refusing"), relayChannel("live")])).toEqual({ delivery: { delivered: 1, failed: 1 }, left });
     expect(posted).toEqual([["https://platform.example/rpc/push/send", { deviceId: "live", secret: "secret-live", notification: sample }]]);
 });
+
+test("how much reaches a person is kept for them alone, and is the default until they choose", async () => {
+    const path = await storePath();
+    const store = filePushStore(path);
+    await store.add(subscription("https://push.example/laptop"), "ada@example.com");
+    expect(await store.reach("ada@example.com")).toBe("smart");
+    await store.setReach("Ada@Example.com", "asks");
+    const reloaded = filePushStore(path);
+    expect([await reloaded.reach("ada@example.com"), await reloaded.reach("bob@example.com"), await reloaded.reach(undefined)]).toEqual(["asks", "smart", "smart"]);
+    expect(await reloaded.list()).toHaveLength(1);
+});

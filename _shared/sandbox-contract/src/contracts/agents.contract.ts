@@ -3,6 +3,7 @@ import { procedure } from "../protocol/route-meta.js";
 import { AgentToolChildrenSchema, SessionTranscriptSchema } from "../events/transcript.js";
 import { AgentTranscriptSchema } from "../events/agent-transcript.js";
 import { AgentFamilyStoppedSchema, AgentStopFamilySchema } from "../schemas/agent-background.js";
+import { TellWhenDoneSchema } from "../schemas/agent-people.js";
 import { AgentAssignSchema, AgentAutoLandSchema, AgentNotifySchema, AgentBreakPolicySchema, AgentFileDiffQuerySchema, AgentIdSchema, AgentToolChildrenQuerySchema, AgentTranscriptQuerySchema, AgentIdsSchema, AgentLandSchema, AgentReactSchema, AgentRenameSchema, AgentSetAsideLeftOpenSchema, AgentStopAnswerSchema, AgentStopJobSchema, AgentStopWatchingSchema, AgentSubagentQuerySchema, AgentsArchivedSchema, AgentsMovedSchema, AgentsRemovedSchema, AgentSummarySchema, AgentUnsentSchema, LandResultSchema } from "../schemas/agents.js";
 import { AgentSearchQuerySchema, AgentSearchResultSchema } from "../schemas/agent-search.js";
 import { AgentsAttentionSchema, AgentsListSchema, HomeConversationSchema } from "../schemas/agents-list.js";
@@ -560,6 +561,19 @@ export const agentsContract = {
         })
         .meta({ floor: "viewer", guest: true, guided: false })
         .input(AgentNotifySchema)
+        .output(AgentSummarySchema),
+    // Its own route rather than a fourth level of `notify`: it stands beside whatever level a person chose and is gone once
+    // it was answered, and an app from before it would not read a level it does not know.
+    tellWhenDone: procedure
+        .route({
+            method: "POST",
+            path: "/agents/{id}/tell-when-done",
+            summary: "Be told when a conversation is next done",
+            description:
+                "Rings your devices for the next ending of this conversation, once, whatever else is running and however little you chose to hear. It is taken off as you are told. Only you see it.",
+        })
+        .meta({ floor: "viewer", guest: true, guided: false })
+        .input(TellWhenDoneSchema)
         .output(AgentSummarySchema),
     discard: procedure
         .route({

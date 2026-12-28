@@ -133,7 +133,7 @@ export interface TurnRuntime {
 }
 
 // How a conversation stood before a turn began in it: its ending, and the session and settings it would go on with.
-export type EntryBefore = Pick<PersistedAgent, "ending" | "sessionId" | "profile" | "pick" | "typed">;
+export type EntryBefore = Pick<PersistedAgent, "ending" | "sessionId" | "profile" | "pick" | "typed" | "awaited">;
 
 // The land lease's holders, the running land and those queued behind it; a count, so it outlives any one turn.
 export interface LandLease {

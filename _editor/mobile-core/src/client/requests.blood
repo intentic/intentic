@@ -89,6 +89,7 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .SetAutoLand { agent, auto_land } => set_auto_land(core, agent, auto_land, errand)?
         .SetProceed { agent, proceed } => set_proceed(core, agent, proceed, errand)?
         .Notify { agent, level } => set_notify(core, agent, level, errand)?
+        .TellWhenDone { agent, on } => set_tell_when_done(core, agent, on, errand)?
         .Discard { agent } => discard(core, agent, errand)?
         .StopJob { agent, job } => stop_job(core, agent, job, errand)?
         .AnswerLeft { agent, answers, options } => return answer_left(core, agent, answers, options, errand)?

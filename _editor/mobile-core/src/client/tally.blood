@@ -51,6 +51,8 @@ pub struct Tally {
     pub judges: bool
     /// The daemon keeps a secret given as an answer (its hello lists `needs.keepSecret`).
     pub secrets: bool
+    /// The daemon tells of one chat's next ending on asking (its hello lists `agents.tellWhenDone`).
+    pub tells: bool
     /// Reads asked for and not made yet; a round under way takes them when it is done with its own.
     pub pending: u32
     pub reading: bool
