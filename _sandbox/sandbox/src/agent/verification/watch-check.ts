@@ -1,8 +1,7 @@
 import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { shellQuote } from "@intentic/sandbox-run/quote";
-import { type IsolationPlan, isolationScript, type MountView, prepareMountView, startAnchor, type TurnIsolation } from "../../conversations/worktrees/isolation.js";
+import { type IsolationPlan, startAnchor, type TurnIsolation } from "../../conversations/worktrees/isolation.js";
 import { namespaceTargetOf, nsenterArgv } from "../../workload/namespace-entry.js";
 import { jailPlanOf, sandboxEnv } from "../../conversations/worktrees/turn-sandbox.js";
 import { redirectCommand } from "../../conversations/worktrees/worktree-redirect.js";
@@ -18,9 +17,6 @@ const OUTPUT_TAIL = 3_000;
 // Bytes captured per stream before capture stops.
 const MAX_CAPTURE = 1024 * 1024;
 
-// Printed once the namespace is up; absent from stdout means the namespace failed, not the check.
-const CHECK_READY = "intentic-watch-check-ready";
-
 /** An isolated conversation's worktree, whether its namespace is fenced, and to which folders. */
 export interface WatchPlacement {
     readonly worktree: string;
@@ -35,6 +31,9 @@ export interface CheckResult {
     readonly output: string;
     // Why the check cannot run at all, which is never "still waiting".
     readonly broken?: string;
+    // Set beside `broken` when it was the machine that failed this check (its environment did not come up, or the shell did
+    // not start), not something the watch names that is gone: a later check may run (watch-record.ts verdictOf).
+    readonly mayPass?: true;
 }
 
 export interface CheckOptions {
@@ -84,54 +83,32 @@ const exists = (path: string): Promise<boolean> =>
         () => false,
     );
 
+const ranAs = (done: Spawned): CheckResult => ({
+    exitCode: done.failed === undefined ? done.code : undefined,
+    output: tailOf(done.stdout, done.stderr),
+    ...(done.failed === undefined ? {} : { broken: `the check could not start: ${done.failed}`, mayPass: true }),
+});
+
 const plainCheck = async (command: string, options: CheckOptions): Promise<CheckResult> => {
     if (!(await exists(options.cwd))) {
         return { exitCode: undefined, output: "", broken: `the directory it runs in, ${options.cwd}, is gone` };
     }
-    const done = await run(["bash", ...checkArgs(command)], options);
-    return done.failed === undefined
-        ? { exitCode: done.code, output: tailOf(done.stdout, done.stderr) }
-        : { exitCode: undefined, output: tailOf(done.stdout, done.stderr), broken: `the check could not start: ${done.failed}` };
+    return ranAs(await run(["bash", ...checkArgs(command)], options));
 };
 
-// The anchor's own script with the check as its trailer; the inherited PWD names the daemon's tree, so it is unset.
-const namespacedCheck = async (command: string, options: CheckOptions, script: (trailer: string) => string, root: string): Promise<CheckResult> => {
-    const trailer = [`echo ${CHECK_READY}`, `cd ${shellQuote(root)}`, `exec env -u PWD -u OLDPWD bash ${checkArgs(command).map(shellQuote).join(" ")}`].join("\n");
-    const done = await run(["unshare", "--mount", "--propagation", "private", "sh", "-c", script(trailer)], { cwd: "/", env: options.env, owner: options.owner });
-    const marker = done.stdout.indexOf(`${CHECK_READY}\n`);
-    if (done.failed !== undefined || marker === -1) {
-        return {
-            exitCode: undefined,
-            output: tailOf(done.stdout, done.stderr),
-            broken: `its conversation's view of the workspace could not be rebuilt: ${done.failed ?? (done.stderr.trim() || `setup exited ${String(done.code)}`)}`,
-        };
-    }
-    return { exitCode: done.code, output: tailOf(done.stdout.slice(marker + CHECK_READY.length + 1), done.stderr) };
-};
+// What a failed start says, kept to its first line: a refused mount is reported once per mount, and a view has hundreds.
+const REASON_LENGTH = 300;
+const reasonOf = (error: unknown): string => (errorMessage(error).trim().split("\n")[0] ?? "").slice(0, REASON_LENGTH);
 
-// The mounts the check's namespace needs are made ready on disk first, as a turn's are (prepareMountView).
-const mountedCheck = async (command: string, options: CheckOptions, plan: IsolationPlan): Promise<CheckResult> => {
-    let view: MountView;
-    try {
-        view = await prepareMountView(plan);
-    } catch (error) {
-        return { exitCode: undefined, output: "", broken: `its conversation's view of the workspace could not be prepared: ${errorMessage(error)}` };
-    }
-    try {
-        return await namespacedCheck(command, options, (trailer) => isolationScript(view.fstab, trailer), plan.root);
-    } finally {
-        await view.release();
-    }
-};
-
-// A fenced conversation's check runs where its turns do: in a sandbox of its own (turn-sandbox.ts), built for the one
-// check and released after it. Never run open: a check that cannot have its sandbox is broken, not waiting.
-const sandboxedCheck = async (command: string, options: CheckOptions, plan: IsolationPlan, cwd?: string): Promise<CheckResult> => {
+// An isolated conversation's check runs where its turns do: in their mount namespace, or for a fenced one in a sandbox of
+// its own (turn-sandbox.ts), built for the one check and released after it. Never run open: a check that cannot have its
+// environment is broken, not waiting.
+const anchoredCheck = async (command: string, options: CheckOptions, plan: IsolationPlan, cwd?: string): Promise<CheckResult> => {
     let anchor: Awaited<ReturnType<typeof startAnchor>>;
     try {
-        anchor = await startAnchor(plan);
+        anchor = await startAnchor(plan, { look: true });
     } catch (error) {
-        return { exitCode: undefined, output: "", broken: `its conversation's sandbox could not be built: ${errorMessage(error)}` };
+        return { exitCode: undefined, output: "", broken: `its conversation's environment could not be built: ${reasonOf(error)}`, mayPass: true };
     }
     try {
         const entry = nsenterArgv(namespaceTargetOf(anchor), cwd ?? anchor.cwd, "bash", [...checkArgs(command)]);
@@ -139,10 +116,7 @@ const sandboxedCheck = async (command: string, options: CheckOptions, plan: Isol
         if (anchor.sandbox !== undefined) {
             Object.assign(env, sandboxEnv(anchor.sandbox));
         }
-        const done = await run([entry.command, ...entry.args], { cwd: "/", env, owner: options.owner });
-        return done.failed === undefined
-            ? { exitCode: done.code, output: tailOf(done.stdout, done.stderr) }
-            : { exitCode: undefined, output: tailOf(done.stdout, done.stderr), broken: `the check could not start: ${done.failed}` };
+        return ranAs(await run([entry.command, ...entry.args], { cwd: "/", env, owner: options.owner }));
     } finally {
         anchor.dispose();
     }
@@ -171,7 +145,7 @@ const jailedCheck = async (command: string, options: CheckOptions, isolation: Tu
     }
     const sessions = await mkdtemp(join(tmpdir(), "intentic-watch-sessions-"));
     try {
-        return await sandboxedCheck(command, options, jailPlanOf(await isolation.planFor(worktree, undefined), sessions, { gits: jail.gits }), cwd);
+        return await anchoredCheck(command, options, jailPlanOf(await isolation.planFor(worktree, undefined), sessions, { gits: jail.gits }), cwd);
     } finally {
         await rm(sessions, { recursive: true, force: true });
     }
@@ -193,11 +167,11 @@ export const watchCheck =
         const plan = await isolation.planFor(placement.worktree, placement.fenced ? (placement.fence ?? []) : undefined);
         if (placement.fenced) {
             return (await isolation.sandboxAvailable())
-                ? sandboxedCheck(command, options, plan)
+                ? anchoredCheck(command, options, plan)
                 : { exitCode: undefined, output: "", broken: "its conversation is limited to some folders, and this sandbox cannot build the isolated environment that needs" };
         }
         if (await isolation.available()) {
-            return mountedCheck(command, options, plan);
+            return anchoredCheck(command, options, plan);
         }
         // Without a namespace the turn's Bash had its paths rewritten, so the check's are too.
         return plainCheck(redirectCommand(command, plan), { ...options, cwd: placement.worktree });

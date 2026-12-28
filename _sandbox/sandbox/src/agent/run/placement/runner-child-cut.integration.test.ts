@@ -28,6 +28,8 @@ import { workspacePaths } from "../../../workspace/workspace.js";
 import { streamAgent } from "../stream-agent.js";
 import { type OrpcLink, orpcLink } from "../../../peers/orpc-link.testing.js";
 import { createRemoteTurns } from "../../../runners/held-turns/remote-turns.js";
+import { CHILDREN } from "../../subagents/child-records.js";
+import { childRecordOf } from "../../subagents/child-spec.js";
 import { RUNNER_PREP_FAILED } from "../../../runners/runner-dispatch.js";
 import { createRunnerGitRefsRoute, createRunnerGitRpcRoute } from "../../../runners/runner-git.routes.js";
 import type { RunnerIdentity } from "../../../runners/runner-identity.js";
@@ -335,6 +337,24 @@ test("a child cut from its parent is refused by a runner that would rebase it, b
     expect(refused[0]).toStartWith(`${RUNNER_PREP_FAILED}: the runner "r-1" runs an older build (test)`);
     expect(remote.pulls).toEqual([CHILD]);
     expect(remote.seen).toHaveLength(1);
+});
+
+// The runner holds no record of the child, so before 2026-12-28 its turn ran there as one nobody spawned.
+test("a turn on a runner is sent how deep its conversation sits under the spawns above it, and nothing where nobody spawned it", async () => {
+    const made = await sandbox();
+    const remote = await runner(made.identity);
+    const s = parentServices(made, remote.client);
+    await parentWithCheckout(s, made.worktrees);
+    remote.next(["app.ts"]);
+    expect(errors(await childTurn(s, "before anyone recorded it as spawned"))).toEqual([]);
+    s.conversations.holdings(CHILDREN).hold(PARENT, CHILD, childRecordOf({ prompt: "go", provider: "claude", model: "claude-sonnet-4-6" }, 2), CHILD);
+    expect(errors(await childTurn(s, "as a child of a child"))).toEqual([]);
+    expect(remote.seen.map(({ turn }) => turn.spawnDepth)).toEqual([undefined, 2]);
+});
+
+test("the runner reads how deep a child sits off the dispatch, not as a field of its turn", () => {
+    const sent: RunnerTurn = { conversationId: CHILD, principalChain: { kind: "open" }, branch: `agent/${CHILD}`, prompt: "go", provider: "claude", harness: "native", spawnDepth: 1 };
+    expect(turnOf(sent).turn).not.toHaveProperty("spawnDepth");
 });
 
 test("the runner pins a turn sent with a base, so its own main line never rebases it", () => {

@@ -1,6 +1,8 @@
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { CHILDREN } from "../subagents/child-records.js";
 import { childRecordOf } from "../subagents/child-spec.js";
+import { spawnDepthOf } from "../subagents/children.js";
+import { fileDispatchedChild } from "../../runners/held-turns/dispatched-child-notes.js";
 import { maySpawn } from "./stream-agent.js";
 
 // Whether a turn is handed the doors that start agents (its children and workflow runs). A child as deep as the
@@ -34,4 +36,16 @@ test("a turn may spawn while a spawn of its own would still be within the delega
 test("a turn an outside wake started spawns nothing", () => {
     const conversations = fleetWith({});
     expect(maySpawn(conversations, { conversationId: LEAD, outsideWake: "webchat" }, 3)).toBe(false);
+});
+
+// 2026-12-28: a runner holds no record of a child placed on it, so its turn ran there as one nobody spawned, and was
+// offered a fan-out, a watch and the page tools. The parent sends the depth with every turn of it.
+test("on a runner, a child sits as deep as its parent's sandbox said with the turn, and a turn sent without one sits at the top", () => {
+    const conversations = fleetWith({});
+    fileDispatchedChild(conversations, { conversationId: "sub-away", spawnDepth: 2 });
+    expect(spawnDepthOf(conversations, "sub-away")).toBe(2);
+    expect(maySpawn(conversations, { conversationId: "sub-away" }, 3)).toBe(true);
+    expect(maySpawn(conversations, { conversationId: "sub-away" }, 2)).toBe(false);
+    fileDispatchedChild(conversations, { conversationId: "sub-away" });
+    expect(spawnDepthOf(conversations, "sub-away")).toBe(0);
 });

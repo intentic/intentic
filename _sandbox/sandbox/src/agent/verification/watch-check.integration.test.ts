@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HISTORY_ROOT } from "@intentic/constants";
@@ -8,7 +8,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Logger } from "pino";
 import { makeOwnedDir } from "@intentic/testing/owned-dir";
 import { requires } from "@intentic/testing/requires";
-import { createTurnIsolation } from "../../conversations/worktrees/isolation.js";
+import { createTurnIsolation, startAnchor, type TurnIsolation } from "../../conversations/worktrees/isolation.js";
 import { watchCheck } from "./watch-check.js";
 
 const logger = unstubbed<Logger>("logger", { warn: () => {} });
@@ -59,8 +59,10 @@ const namespace = requires(
 
 interface World {
     readonly root: string;
+    readonly history: string;
     readonly worktree: string;
     readonly neighbour: string;
+    readonly isolation: TurnIsolation;
     readonly check: ReturnType<typeof watchCheck>;
     readonly dispose: () => Promise<void>;
 }
@@ -78,7 +80,7 @@ const world = async (): Promise<World> => {
     await writeFile(join(worktree, "marker"), "mine");
     await writeFile(join(neighbour, "secret"), "theirs");
     const isolation = createTurnIsolation({ root, historyRoot: history, logger });
-    return { root, worktree, neighbour, check: watchCheck(isolation), dispose: () => rm(base, { recursive: true, force: true }) };
+    return { root, history, worktree, neighbour, isolation, check: watchCheck(isolation), dispose: () => rm(base, { recursive: true, force: true }) };
 };
 
 test.skipIf(!namespace.runs)(namespace.title("an isolated conversation's check sees the conversation's own tree at the workspace path"), async () => {
@@ -98,6 +100,50 @@ test.skipIf(!namespace.runs)(namespace.title("starts in the workspace root as th
     try {
         const result = await w.check("cat marker", { cwd: w.worktree, env: {}, placement: { worktree: w.worktree, fenced: false } });
         expect(result).toEqual({ exitCode: 0, output: "mine" });
+    } finally {
+        await w.dispose();
+    }
+});
+
+// 2026-12-28: a watch disarmed itself because a check and another start of the same conversation readied its layers at once,
+// and the kernel refused every overlay of the one that mounted second.
+test.skipIf(!namespace.runs)(namespace.title("checks and a turn of one conversation that start together all come up, and none loses its installs"), async () => {
+    const w = await world();
+    try {
+        for (const dir of ["node_modules", "app/node_modules", "lib/node_modules"]) {
+            await mkdir(join(w.root, dir), { recursive: true });
+            await mkdir(join(w.worktree, dir, ".."), { recursive: true });
+        }
+        const placement = { worktree: w.worktree, fenced: false };
+        const check = (command: string) => w.check(command, { cwd: w.worktree, env: {}, placement });
+        expect(await check("touch node_modules/installed")).toEqual({ exitCode: 0, output: "" });
+        const turn = w.isolation.planFor(w.worktree, undefined).then((plan) => startAnchor(plan));
+        const checks = await Promise.all(["1", "2", "3", "4"].map((name) => check(`test -f node_modules/installed && echo ${name}`)));
+        (await turn).dispose();
+        expect(checks).toEqual(["1", "2", "3", "4"].map((output) => ({ exitCode: 0, output })));
+        expect(await check("test -f node_modules/installed")).toEqual({ exitCode: 0, output: "" });
+    } finally {
+        await w.dispose();
+    }
+});
+
+test.skipIf(!namespace.runs)(namespace.title("a view that cannot be mounted may pass, is said in one line, and costs the conversation no installs"), async () => {
+    const w = await world();
+    try {
+        await mkdir(join(w.root, "node_modules"), { recursive: true });
+        const placement = { worktree: w.worktree, fenced: false };
+        const check = (command: string) => w.check(command, { cwd: w.worktree, env: {}, placement });
+        expect((await check("touch node_modules/installed")).exitCode).toBe(0);
+        const layer = join(w.history, "overlays", "conv-1", "node_modules");
+        await rename(join(layer, "work"), join(layer, "work-aside"));
+        // A work directory on another filesystem is refused as a mount in use is.
+        await symlink("/dev/shm", join(layer, "work"));
+        const refused = await check("true");
+        expect(refused).toEqual({ exitCode: undefined, output: "", broken: expect.stringContaining("could not be built"), mayPass: true });
+        expect(refused.broken?.split("\n")).toHaveLength(1);
+        await rm(join(layer, "work"));
+        await rename(join(layer, "work-aside"), join(layer, "work"));
+        expect(await check("ls node_modules")).toEqual({ exitCode: 0, output: "installed" });
     } finally {
         await w.dispose();
     }

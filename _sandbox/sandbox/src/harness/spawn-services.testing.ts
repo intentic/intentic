@@ -43,6 +43,8 @@ export interface FakeRunner {
     readonly inFlight?: number;
     // Runs a build from before runners were lent their sandbox's sign-ins (runners/sign-ins/reach.ts).
     readonly older?: boolean;
+    // Runs a build from before a turn's policy travelled with it, which takes no subagent's turn (runner-dispatch.ts tooOldForChild).
+    readonly beforePolicy?: boolean;
 }
 
 // `conversations` are the actors the spawn's records, cards and runs are held by; a fresh fleet's unless the suite reads
@@ -118,7 +120,9 @@ export const spawnServices = (
                               version: "0.0.0",
                               image: "ghcr.io/intentic/sandbox:2",
                               channel: "stable",
-                              capabilities: RUNNER_CAPABILITIES.filter((capability) => found.older !== true || !capability.startsWith("lent-")),
+                              capabilities: RUNNER_CAPABILITIES.filter(
+                                  (capability) => (found.older !== true || !capability.startsWith("lent-")) && (found.beforePolicy !== true || capability !== "turn-policy"),
+                              ),
                           },
                           facts: { cpus: found.cpus ?? 8, memoryMb: 32_768, freeDiskMb: 100_000, load: 0.1 },
                       };

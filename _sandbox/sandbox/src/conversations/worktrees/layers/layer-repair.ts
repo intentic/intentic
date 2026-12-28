@@ -17,7 +17,7 @@ const LAYER_REFUSED = new RegExp(`overlay|${OVERLAY_FS_NAME}`, "iu");
 
 // The layers of the conversation's own a plan mounts: a fenced or jailed sandbox's (turn-sandbox.ts), else its mirrors.
 // None for the main tree, whose plan may name the workspace itself as where layers live (turn-sandbox.ts jailPlanOf).
-const ownLayers = (plan: IsolationPlan): readonly string[] => {
+export const ownLayers = (plan: IsolationPlan): readonly string[] => {
     if (plan.worktree === plan.root) {
         return [];
     }

@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { keyedLock } from "@intentic/base/async";
 import { isMissing } from "@intentic/base/errors";
 
 // The overlay layers an isolated turn's mirrors are mounted from (isolation.ts, and the fenced sandbox's bwrap overlays in
@@ -84,6 +85,15 @@ export const prepareLayer = async (layer: string, boot: string | undefined, moun
     }
     return stale ? "discarded" : "kept";
 };
+
+/**
+ * One start at a time per conversation, keyed by where its layers live: from readying them (prepareLayer) until they are
+ * mounted. Two at once each clear the marker, then the first mount writes it again and the kernel refuses every overlay
+ * of the second. 2026-12-28: that disarmed a watch whose check met another start; a turn that meets one would have
+ * its installs set aside as broken (layer-repair.ts). A checkout joining a running turn (isolation.ts uncoverIn) mounts
+ * outside it: it can run within a start of its own, and touches that checkout's layers alone.
+ */
+export const oneMountAtATime = keyedLock<string>();
 
 // Where a layer's upper and work go when they are set aside: inside the layer, so they go with the conversation's
 // overlays when its checkout is removed, and named by when, so a second repair never meets the first.

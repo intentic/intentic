@@ -79,6 +79,19 @@ test("a path filter chooses among the same files: one that names only stale outp
     expect(output).toContain(`suites: no test file's path contains "stale"`);
 });
 
+test("a name picks tests by name and is no path filter, and a name no test has fails the run", () => {
+    writeFileSync(join(root, "src/more.test.ts"), `${KEPT("a longer name")}test("another", () => { throw new Error("on purpose"); });\n`);
+    writeFileSync(join(root, "src/more.integration.test.ts"), STALE("not asked for"));
+    // Only the unit file holds the name; the integration run, which finds none, does not fail the whole.
+    expect(suites("src/more.test.ts", "src/kept", "-t", "a longer name")).toMatchObject({ status: 0, ran: ["a longer name"] });
+    writeFileSync(trace, "");
+    expect(suites("--test-name-pattern=^kept$", "src/kept")).toMatchObject({ status: 0, ran: ["kept"] });
+    writeFileSync(trace, "");
+    const none = suites("src/kept", "-t", "no such test");
+    expect(none).toMatchObject({ status: 1, ran: [] });
+    expect(none.output).toContain("suites: no test has a name like that");
+});
+
 test("the parts of a sharded run hold every file of both kinds once between them, and a filter is never cut down", () => {
     const names = ["one", "two", "three"];
     for (const name of names) {

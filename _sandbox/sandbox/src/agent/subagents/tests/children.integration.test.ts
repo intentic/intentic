@@ -307,6 +307,8 @@ describe("placing a child on the fleet", () => {
         ["a runner on its provider's own loop", [rig], { provider: "codex" }, "rig"],
         ["this sandbox when the only runner's build cannot use its sign-in", [{ ...rig, older: true }], { provider: "codex" }, undefined],
         ["the runner whose build can, over a roomier one whose cannot", [rig, { ...roomier, older: true }], { provider: "codex" }, "rig"],
+        ["this sandbox when the only runner's build takes no subagent", [{ ...rig, beforePolicy: true }], {}, undefined],
+        ["the runner whose build takes one, over a roomier one whose does not", [rig, { ...roomier, beforePolicy: true }], {}, "rig"],
         ["a runner on any build under the claude-code harness", [{ ...rig, older: true }], { provider: "codex", harness: "claude-code" }, "rig"],
     ])("sends it to %s", async (_where, fleet, spec, runner) => {
         const turns: TurnInput[] = [];
@@ -328,6 +330,15 @@ describe("placing a child on the fleet", () => {
         const child = await on([rig]);
         expect(child).toMatchObject({ ok: true });
         await settled(child.ok ? child.id : "");
+    });
+
+    // 2026-12-28: it started on omen, was refused there as its turn was sent, and went on here, which ended its parent's wait.
+    it("refuses a machine named whose build takes no subagent and cannot be updated first, before the child takes a seat", async () => {
+        const turns: TurnInput[] = [];
+        const refused = await spawnChild(daemon(runtime(turns), {}, spawnServices({}, [{ ...rig, beforePolicy: true }], actors)), parent, { prompt: "go", ...SONNET, on: "rig" });
+        // Nothing here says which computer this runner is on, so nothing can update it.
+        expect(refused).toEqual({ ok: false, message: expect.stringMatching(/takes no subagent\. This sandbox does not know which computer it runs on/) });
+        expect(turns).toEqual([]);
     });
 });
 

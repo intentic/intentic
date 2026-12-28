@@ -61,10 +61,15 @@ describe("a child its parent placed", () => {
         ["the runner is offline", refusal({ on: "laptop" }, [omen, asleep]), "offline"],
         ["no runner answers to the name", refusal({ on: "omne" }, [omen, asleep]), `"omen", "laptop" (offline)`],
         ["its host wants the disk back", refusal({}, [{ ...omen, facts: WANTS_DISK }]), "omen's C: drive is under the 95 GB"],
+        ["its build takes no subagent and it cannot be updated now", refusal({ outdated: new Map([["omen", { version: "1.485.0", heldUp: "Other turns are running there." }]]) }), "older build (1.485.0) that takes no subagent. Other turns are running there."],
         ["it lacks this sandbox's Nix packages", refusal({}, [{ ...omen, facts: BARE }], LACKING), "intentic.rust and fd"],
     ])("is refused a named runner where %s", (_why, message, said) => {
         expect(message).toContain(said);
         expect(message).not.toContain(`"here"`);
+    });
+
+    it("goes to a named runner too old for it where its turn can have that runner updated first", () => {
+        expect(placeChild(ask({ outdated: new Map([["omen", { version: "1.485.0" }]]) }), [omen], undefined)).toMatchObject({ kind: "runner", runner: "omen" });
     });
 
     it("is not offered the Claude Code harness for a provider that has none there", () => {
@@ -114,6 +119,16 @@ describe("a child nobody placed", () => {
         expect(place(fleet(BUSY_HERE, ["omen", BARE], ["rig", rig, 2]))).toMatchObject({ kind: "runner", runner: "rig" });
         // Its contested room is not what keeps a light child here: it is no candidate at all.
         expect(roomContested(ask({ on: undefined }), fleet(BUSY_HERE, ["omen", BARE, 4]), LACKING)).toBe(false);
+    });
+
+    // 2026-12-28: placed on a runner without `turn-policy`, refused there as its turn was sent, and gone on here, which ended
+    // its parent's wait.
+    it("passes over a runner too old for a child's turn, updatable or not, and says what kept it here", () => {
+        const outdated = new Map([["omen", { version: "1.485.0" }]]);
+        const place = (at: ChildFleet) => unplaced(at, { outdated });
+        expect(place(fleet(BUSY_HERE, ["omen", quiet()]))).toEqual({ kind: "here", note: expect.stringContaining("omen had more room, but it runs an older build (1.485.0)") });
+        expect(place(fleet(BUSY_HERE, ["omen", quiet()], ["rig", quiet(), 2]))).toMatchObject({ kind: "runner", runner: "rig" });
+        expect(roomContested(ask({ on: undefined, outdated }), fleet(BUSY_HERE, ["omen", quiet(), 4]))).toBe(false);
     });
 
     it("holds a runner back only on what is known to be missing there", () => {

@@ -361,6 +361,27 @@ export interface UpdatingTurn {
 // What a turn does at one look: ends with what it got, looks again in a while, or follows an update to its end.
 type TurnLook = { readonly ended: RunnerUpdatedForTurn } | "again" | { readonly following: Promise<UpdateAnswer> };
 
+// Why a runner no update is under way on is left as it is for a turn that needs a newer build; undefined when it is asked.
+const leftForTurn = async (state: RunnerUpdateState, deps: RunnerUpdateDeps, runner: RunnerUpdateView): Promise<string | undefined> => {
+    const { askedAt } = rememberedOf(state, runner);
+    const hostConnected = runner.host !== undefined && deps.hostConnected(runner.host);
+    const busy = busyWith(state, deps, runner.id) || (await deps.holdsTurn?.(runner.id)) === true;
+    // Refused by this sandbox whatever the builds, idle or not at the last look, and due sooner than a look's own.
+    const asTurn: RunnerUpdateWatch = { idleAtLastLook: true, tries: 0, retryAt: askedAt === undefined ? 0 : askedAt + TURN_RETRY_MS };
+    const verdict = judgeRunnerUpdate(deps.own, { ...runner, refused: true }, hostConnected, busy, asTurn, deps.now());
+    return verdict.kind === "leave" ? (LEFT_BECAUSE[verdict.why] ?? "It could not be updated from here.") : undefined;
+};
+
+/**
+ * Why a turn sent to this runner now would not have it updated (updateForTurn), for work placed there before it has a
+ * turn; undefined where it would, an update already under way included.
+ */
+export const updateHeldUp = async (state: RunnerUpdateState, deps: RunnerUpdateDeps, runnerId: string): Promise<string | undefined> => {
+    const runner = (await deps.runners()).find(({ id }) => id === runnerId);
+    const coming = state.underWay.has(runnerId) || deps.draining?.(runnerId) === true;
+    return runner === undefined || coming ? undefined : leftForTurn(state, deps, runner);
+};
+
 // One look of a turn at its runner, `found` being the version it ran as the turn began to wait.
 const lookForTurn = async (state: RunnerUpdateState, deps: RunnerUpdateDeps, runner: RunnerUpdateView, found: string | undefined): Promise<TurnLook> => {
     if (runner.version !== found) {
@@ -374,17 +395,12 @@ const lookForTurn = async (state: RunnerUpdateState, deps: RunnerUpdateDeps, run
     if (deps.draining?.(runner.id) === true) {
         return "again";
     }
-    const before = rememberedOf(state, runner);
-    const hostConnected = runner.host !== undefined && deps.hostConnected(runner.host);
-    const busy = busyWith(state, deps, runner.id) || (await deps.holdsTurn?.(runner.id)) === true;
-    // Refused by this sandbox whatever the builds, idle or not at the last look, and due sooner than a look's own.
-    const asTurn: RunnerUpdateWatch = { idleAtLastLook: true, tries: 0, retryAt: before.askedAt === undefined ? 0 : before.askedAt + TURN_RETRY_MS };
-    const verdict = judgeRunnerUpdate(deps.own, { ...runner, refused: true }, hostConnected, busy, asTurn, deps.now());
-    if (verdict.kind === "leave") {
-        return { ended: notUpdated(LEFT_BECAUSE[verdict.why] ?? "It could not be updated from here.") };
+    const why = await leftForTurn(state, deps, runner);
+    if (why !== undefined) {
+        return { ended: notUpdated(why) };
     }
     // Another turn may have asked while the runner was.
-    return { following: state.underWay.get(runner.id) ?? askUpdate(state, deps, runner, before) };
+    return { following: state.underWay.get(runner.id) ?? askUpdate(state, deps, runner, rememberedOf(state, runner)) };
 };
 
 /**

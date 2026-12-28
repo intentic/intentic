@@ -10,6 +10,7 @@ import {
     runnerUpdateRetryMs,
     runRunnerUpdates,
     updateForTurn,
+    updateHeldUp,
 } from "./runner-updates.js";
 
 // A runner brought up to its parent's release, and every reason it is left alone instead: the omen case first (the
@@ -361,6 +362,24 @@ describe("a turn its runner's build cannot take", () => {
         h.runner = { ...OMEN, version: "1.486.0" };
         expect((await turn("cider")).ended).toEqual({ updated: true });
         expect(h.asked).toHaveLength(2);
+    });
+
+    // Asked before a subagent is placed there (child-placement-live.ts): the answer its turn would get, with nothing asked of the machine.
+    test("is told beforehand whether it would have its runner updated, an update under way included", async () => {
+        const h = harness();
+        const { turn, all, state } = asking(h);
+        const heldUp = () => updateHeldUp(state, all, "omen-runner");
+        expect(await heldUp()).toBeUndefined();
+        h.busy = true;
+        expect(await heldUp()).toContain("Other turns are running there");
+        state.underWay.set("omen-runner", Promise.resolve({ kind: "back" }));
+        expect(await heldUp()).toBeUndefined();
+        state.underWay.clear();
+        h.busy = false;
+        expect(h.asked).toEqual([]);
+        h.answer = [{ kind: "error", message: "low disk." }];
+        await turn("breeze");
+        expect(await heldUp()).toContain("a few minutes ago");
     });
 
     test("says why where its machine is out of reach", async () => {

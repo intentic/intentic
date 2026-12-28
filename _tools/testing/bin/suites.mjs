@@ -7,6 +7,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
 import { join } from "node:path";
+import { matchedNoName, namesTests, splitArgs } from "../src/suites/args.ts";
 import { discoverTests } from "../src/suites/discover.ts";
 import { makeRunTmp, removeRunTmp, tmpEnv } from "../src/suites/run-tmp.ts";
 import { inShard, shardOf } from "../src/suites/shard.ts";
@@ -120,6 +121,7 @@ if (args.includes("--help") || args.includes("-h")) {
             "Runs this package's tests with bun: unit files under a hang detector, *.integration.test.* and *.e2e.test.*",
             "in a second run with the machine's time. Run it from the package's own directory (it reads that bunfig.toml).",
             "A filter is any part of a test file's path: `suites src/agent/foo.test.ts` or `suites foo`.",
+            "Any bun test flag goes through with its value: `suites foo -t \"a test's name\"` runs the tests of that name in those files.",
             "--unit runs the unit files alone, as a lane on a host the integration suites were not written for does.",
             "SUITES_SHARD=2/3 runs the second of three parts of a whole run (no filter), as CI's test lanes do; each file is in one part.",
             "",
@@ -127,14 +129,15 @@ if (args.includes("--help") || args.includes("-h")) {
     );
     process.exit(0);
 }
+const given = splitArgs(args);
 const watch = args.includes("--watch");
 // The unit run alone: CI's Windows lane, whose host carries none of what the integration suites stand up.
 const unitOnly = args.includes("--unit");
 const manual = args.includes("--manual");
 const workerGib = Number(args.map((arg) => WORKER_GIB.exec(arg)?.[1]).find((gib) => gib !== undefined) ?? 1);
-const flags = args.filter((arg) => !["--watch", "--unit", "--manual", "--"].includes(arg) && arg.startsWith("-") && !WORKER_GIB.test(arg));
+const flags = given.flags.filter((arg) => !["--watch", "--unit", "--manual"].includes(arg) && !WORKER_GIB.test(arg));
 // bun matches a positional filter as a substring of the file's path, which it spells without a leading "./".
-const filters = args.filter((arg) => !arg.startsWith("-")).map((arg) => arg.replace(/^\.\//u, ""));
+const filters = given.filters.map((arg) => arg.replace(/^\.\//u, ""));
 // A filter in forward slashes on Windows, as the discovered paths are spelled everywhere; elsewhere a backslash is an
 // ordinary character of a name.
 const slashed = (path) => (process.platform === "win32" ? path.replaceAll("\\", "/") : path);
@@ -432,4 +435,9 @@ if (failed.length > 0 && process.env.CI !== "true" && process.env.SUITES_BASE !=
         process.stderr.write(`suites: could not look at the base commit (${error instanceof Error ? error.message : String(error)})\n`);
     }
 }
-process.exit(unit.status === 0 && integration.status === 0 ? 0 : 1);
+// One kind may hold no test of the name asked for; when neither does, nothing ran, and bun exits 0 on it.
+const ranNone = namesTests(flags) && [unit, integration].every((ran) => ran === NOT_RUN || matchedNoName(ran.lines ?? []));
+if (ranNone) {
+    process.stderr.write("suites: no test has a name like that, so nothing was tested\n");
+}
+process.exit(unit.status === 0 && integration.status === 0 && !ranNone ? 0 : 1);

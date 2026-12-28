@@ -275,6 +275,46 @@ describe("watchers", () => {
         expect(armedWatcherCount()).toBe(0);
     });
 
+    describe("a check that could not run for a reason that may pass", () => {
+        const UNRUN: CheckResult = { exitCode: undefined, output: "", broken: "its conversation's environment could not be built: mount refused", mayPass: true };
+
+        it("keeps the watch armed, tries again within a minute, and still fires", async () => {
+            await armWatcher(specOf({ intervalSeconds: 1_800, timeoutSeconds: 7_200 }));
+            harness.check = UNRUN;
+            await advanceTimersByTimeAsync(1_800_000);
+            expect(harness.doors.started).toHaveLength(0);
+            expect(armedWatcherCount()).toBe(1);
+            harness.check = { exitCode: 0, output: "released" };
+            await advanceTimersByTimeAsync(60_000);
+            expect(harness.doors.started[0]?.prompt).toMatch(/^Watch fired/);
+        });
+
+        it("gives up as broken after five in a row, and a check that ran in between starts the count over", async () => {
+            await armWatcher(specOf({ timeoutSeconds: 3_600 }));
+            harness.check = UNRUN;
+            await advanceTimersByTimeAsync(40_000);
+            harness.check = { exitCode: 1, output: "still waiting" };
+            await advanceTimersByTimeAsync(10_000);
+            harness.check = UNRUN;
+            await advanceTimersByTimeAsync(40_000);
+            expect(harness.doors.started).toHaveLength(0);
+            await advanceTimersByTimeAsync(10_000);
+            expect(harness.doors.started).toHaveLength(1);
+            expect(harness.doors.started[0]?.prompt).toMatch(/can no longer run/);
+            expect(harness.doors.started[0]?.prompt).toContain("mount refused");
+            expect(armedWatcherCount()).toBe(0);
+        });
+
+        it("does not outlast its deadline, and is no reason to arm one", async () => {
+            await armWatcher(specOf({ timeoutSeconds: 60, intervalSeconds: 30 }));
+            harness.check = UNRUN;
+            await advanceTimersByTimeAsync(60_000);
+            expect(harness.doors.started).toHaveLength(1);
+            expect(harness.doors.started[0]?.prompt).toContain("mount refused");
+            expect(await armWatcher(specOf())).toEqual({ kind: "refused", reason: expect.stringContaining("It may on another try.") });
+        });
+    });
+
     it("delivers the wake at once when asked to report a condition that already holds", async () => {
         harness.check = { exitCode: 0, output: "exit 0" };
         const outcome = await armWatcher(specOf(), { reportIfMet: true });
@@ -478,6 +518,15 @@ describe("watchers", () => {
             expect(harness.doors.started[0]?.prompt).toMatch(/can no longer run/);
             expect(harness.doors.started[0]?.prompt).toContain("/worktrees/conv-1, is gone");
             expect(await harness.journal.list()).toHaveLength(0);
+        });
+
+        it("stays armed when its first check after the restart could not run for a reason that may pass", async () => {
+            await armWatcher(specOf({ timeoutSeconds: 600 }));
+            await restart({ check: { exitCode: undefined, output: "", broken: "its conversation's environment could not be built: busy", mayPass: true } });
+            expect(armedWatcherCount()).toBe(1);
+            harness.check = { exitCode: 0, output: "done" };
+            await advanceTimersByTimeAsync(10_000);
+            expect(harness.doors.started[0]?.prompt).toMatch(/^Watch fired/);
         });
 
         // A shared id would make `watch stop` ambiguous.

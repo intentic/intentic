@@ -12,7 +12,7 @@ import { WORDS_SAID, wordsSaid } from "../waiting/work-wait.js";
 import { wakeParent } from "../../../conversations/land/child-lands.js";
 import { opt } from "../../../opt.js";
 import type { ResultValue } from "../child-result.js";
-import type { ChildParent } from "../children.js";
+import { type ChildParent, spawnDepthOf } from "../children.js";
 import { agentCall, cancelWorker, forgetWorker, placesFor, resetCallsForTest, type RunContext } from "./script-run-calls.js";
 import { type Cache, cacheOf, keepRun, type LiveRun, runFiles, runOnFile, type ScriptCall, type ScriptDefaults, type ScriptRun } from "./script-run-store.js";
 import { ScriptMetaSchema, splitScript } from "./script-source.js";
@@ -207,8 +207,16 @@ const resumedCache = async (services: Services, parent: string, run: string | un
 /** The parent of a run, and its live turn's folder, which a script's path is read against. */
 type ScriptParent = ChildParent & { readonly cwd: string };
 
+// A spawned child is offered no fan-out (harness-servers.ts spawnedTurn), but a runner from before 2026-12-28 offers it
+// one, not knowing its conversation was spawned, and hands the call here.
+const SPAWNED_FAN_OUT =
+    "This conversation may not start a fan-out: another conversation spawned it, and a fan-out stays with the conversation nobody spawned. Use `spawn` for the helpers you need, or report what is left to your parent.";
+
 /** Starts a fan-out for a parent: its script read and checked, its first call made, its id answered at once. */
 export const startScriptRun = async (services: Services, parent: ScriptParent, request: ScriptRunRequest): Promise<ScriptRunStart> => {
+    if (spawnDepthOf(services.conversations, parent.conversationId) > 0) {
+        return { ok: false, message: SPAWNED_FAN_OUT };
+    }
     const script = await scriptOf(request, parent.cwd);
     if ("fault" in script) {
         return { ok: false, message: script.fault };

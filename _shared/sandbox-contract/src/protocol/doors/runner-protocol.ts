@@ -702,6 +702,11 @@ export const RunnerTurnSchema = z.object({
     // children placed on a runner with one before this field went without the tool (2026-12-08). The runner hands the
     // tool's calls back to the parent, where the record is. A runner older than this field ignores it, as before.
     resultSchema: z.record(z.string(), z.json()).optional(),
+    // How deep the conversation sits under the spawns above it, written by the parent for a spawned child on every turn of
+    // it. The runner holds no record of the child, so before this field its turn ran there as one nobody spawned: offered
+    // a fan-out, a watch and the page tools, told a person reads along, and named by a model call of its own (2026-12-28).
+    // Absent for a conversation nobody spawned. A runner older than this field ignores it, as before.
+    spawnDepth: z.number().int().positive().optional(),
     // Where the turn opens, per repo, pinned: the commit of the parent's checkout a spawned child's branch sits on,
     // written by the parent, which keeps that branch on its parent's newest work before each turn. The runner opens the
     // turn on the branch as it came and rebases nothing (`pinned-turns`). A runner older than this field ignores it and

@@ -14,8 +14,8 @@ import { promisify } from "node:util";
 import { detachedStamp } from "../../seams/workload-stamp.js";
 import { PACKAGE_STORE } from "../../workload/worktree-paths.js";
 import { gitPointersIn, type SandboxLayout, sandboxAvailable, startSandboxAnchor, type WholeJail } from "./turn-sandbox.js";
-import { withLayerRepair } from "./layers/layer-repair.js";
-import { currentBoot, OVERLAY_FS_NAME, overlayOptions, prepareLayer, probeOverlay } from "./layers/overlay-layers.js";
+import { ownLayers, withLayerRepair } from "./layers/layer-repair.js";
+import { currentBoot, oneMountAtATime, OVERLAY_FS_NAME, overlayOptions, prepareLayer, probeOverlay } from "./layers/overlay-layers.js";
 import { fstabOf, type MountEntry } from "../../system/fstab.js";
 import { layerDirOf, mirrorEntry, mountPointsOf, mountTable, SHELF, siblingTargets } from "./mount-table.js";
 import { holdView, type Uncover } from "./siblings/live-views.js";
@@ -303,16 +303,21 @@ export interface AnchorOptions {
     // Told when the holder refused a mount and `layers` of the conversation's own were set aside for one more attempt.
     readonly onRepair?: (layers: number, error: NamespaceSetupError) => void;
     readonly retryDelayMs?: number;
+    // For a look at the conversation's world rather than a turn of it (a watch's check): a refused overlay fails the start
+    // instead of costing the conversation its installs, and its view is not filed as the running turn's (live-views.ts),
+    // which a turn opening meanwhile would take for its own.
+    readonly look?: boolean;
 }
 
 export const startAnchor = async (plan: IsolationPlan, options: AnchorOptions = {}): Promise<IsolationAnchor> => {
     const fence = plan.fence;
     const start = (): Promise<IsolationAnchor> =>
-        withSetupRetry(() => (fence === undefined ? startMountAnchor(plan) : startSandboxAnchor({ ...plan, fence })), {
+        withSetupRetry(() => (fence === undefined ? startMountAnchor(plan, { ...opt("look", options.look) }) : startSandboxAnchor({ ...plan, fence })), {
             ...opt("onRetry", options.onRetry),
             ...opt("delayMs", options.retryDelayMs),
         });
-    return withLayerRepair(plan, start, options.onRepair);
+    const settled = options.look === true ? start : () => withLayerRepair(plan, start, options.onRepair);
+    return ownLayers(plan).length === 0 ? settled() : oneMountAtATime(plan.overlays, settled);
 };
 
 type MountAnchorProcess = NamespaceHolder & {
@@ -338,12 +343,14 @@ const spawnMountAnchor = (_plan: IsolationPlan, view: Pick<MountView, "fstab">):
 };
 
 // The seams of the mount-only factory: the holder process, the disk it needs first, its cleanup warnings and its
-// readiness clock, each replaced by a fake-data lifecycle test.
+// readiness clock, each replaced by a fake-data lifecycle test; and what the start is for.
 export interface MountAnchorSeams {
     readonly start?: (plan: IsolationPlan, view: Pick<MountView, "fstab">) => MountAnchorProcess;
     readonly prepare?: (plan: IsolationPlan) => Promise<Pick<MountView, "fstab" | "release">>;
     readonly warn?: (error: Error) => void;
     readonly readiness?: ReadinessOptions;
+    // Not a turn's (AnchorOptions.look).
+    readonly look?: boolean;
 }
 
 // The real mount-only factory. A fenced plan cannot take this door.
@@ -352,7 +359,7 @@ export const startMountAnchor = async (plan: IsolationPlan, seams: MountAnchorSe
     const warn = seams.warn ?? ((error: Error) => { process.emitWarning(`turn isolation cleanup failed: ${error.message}`); });
     const view = await (seams.prepare ?? prepareMountView)(plan);
     try {
-        return await holdMountAnchor(plan, (seams.start ?? spawnMountAnchor)(plan, view), warn, seams.readiness);
+        return await holdMountAnchor(plan, (seams.start ?? spawnMountAnchor)(plan, view), warn, seams.readiness, seams.look === true);
     } finally {
         // Read by `mount -a` before the holder said anything; the namespace never reads it again.
         await view.release();
@@ -418,6 +425,7 @@ const holdMountAnchor = async (
     child: MountAnchorProcess,
     warn: (error: Error) => void,
     readiness: ReadinessOptions | undefined,
+    look: boolean,
 ): Promise<IsolationAnchor> => {
     let admitted = false;
     let releaseView: (() => void) | undefined;
@@ -442,10 +450,12 @@ const holdMountAnchor = async (
         child.stdout.destroy();
         child.stderr.destroy();
         admitted = true;
-        const uncover = uncoverIn(plan, namespace);
-        releaseView = holdView(plan.worktree, uncover);
-        // One checked out between the plan and now, which nobody could show this view.
-        await uncover(await checkedOut(plan.worktree, [...(plan.siblings?.keys() ?? [])]));
+        if (!look) {
+            const uncover = uncoverIn(plan, namespace);
+            releaseView = holdView(plan.worktree, uncover);
+            // One checked out between the plan and now, which nobody could show this view.
+            await uncover(await checkedOut(plan.worktree, [...(plan.siblings?.keys() ?? [])]));
+        }
         return { pid, namespace, cwd: plan.root, plan, dispose: lifetime.end };
     } catch (error) {
         lifetime.end();

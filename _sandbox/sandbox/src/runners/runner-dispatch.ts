@@ -238,6 +238,19 @@ const turnNeedsPolicy = (turn: RoutedTurn): boolean =>
     POLICY_FIELDS.some((field) => turn[field] !== undefined && !(field === "permissionMode" && turn[field] === MODE_UNASKED)) ||
     (turn.speaker !== undefined && turn.speaker.kind !== "person");
 
+const takesPolicy = (services: { readonly runnerHub: Pick<RunnerHub, "state"> }, runnerId: string): boolean =>
+    services.runnerHub.state(runnerId).announced?.capabilities?.includes("turn-policy") === true;
+
+/**
+ * The version of a runner whose build takes no turn of a spawned child, which nobody attends and so always names a
+ * policy; undefined where it takes one, or has not said hello. Asked before a child is placed there
+ * (agent/subagents/child-placement-live.ts), so it is not started on a turn that is then refused below.
+ */
+export const tooOldForChild = (services: { readonly runnerHub: Pick<RunnerHub, "state"> }, runnerId: string): string | undefined => {
+    const { announced } = services.runnerHub.state(runnerId);
+    return announced === undefined || (takesPolicy(services, runnerId) && outdatedRunner(services, runnerId) === undefined) ? undefined : announced.version;
+};
+
 /** Why a runner cannot preserve this turn's behavioral contract. Prefixed like a failed preparation, so a spawned child
  *  goes on here instead of silently gaining different permissions or losing its role. */
 const unpolicyRunner = (
@@ -245,7 +258,7 @@ const unpolicyRunner = (
     runnerId: string,
     turn: RoutedTurn,
 ): string | undefined => {
-    if (!turnNeedsPolicy(turn) || services.runnerHub.state(runnerId).announced?.capabilities?.includes("turn-policy") === true) {
+    if (!turnNeedsPolicy(turn) || takesPolicy(services, runnerId)) {
         return undefined;
     }
     const version = services.runnerHub.state(runnerId).announced?.version ?? "unknown";
@@ -480,6 +493,8 @@ export const pushHome = async (
 export interface DispatchedChild {
     readonly note?: TurnNote;
     readonly resultSchema?: RunnerTurn["resultSchema"];
+    // How deep it sits under the spawns above it, on every turn: the runner offers and tells it what a child here is.
+    readonly spawnDepth?: RunnerTurn["spawnDepth"];
     // Where a child cut from its parent's checkout sits on it, per repo, once `FollowedLine.follow` moved it: the runner
     // pins the turn there instead of rebasing it onto its main line.
     readonly worktreeBase?: RunnerTurn["worktreeBase"];
@@ -536,6 +551,7 @@ const runnerTurnOf = async (
         ...opt("attachments", attachments),
         ...opt("childNote", told?.note),
         ...opt("resultSchema", told?.resultSchema),
+        ...opt("spawnDepth", told?.spawnDepth),
         ...opt("worktreeBase", told?.worktreeBase),
         // The runner's running token totals come as `spend` frames, which book a turn its runner's restart cut short
         // (agent/run/settle/runner-spend.ts); a runner older than the field sends none, as before.

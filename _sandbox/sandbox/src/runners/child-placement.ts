@@ -15,7 +15,11 @@ import { suggestionFor } from "./fleet-advice.js";
 
    A runner known to lack what this sandbox's environment provides (`lacking`, environment/nix/nix-runner-gap.ts: its Nix profile
    without this sandbox's packages) is no machine for either: the fleet passes over it, and a child named onto it is
-   refused with what it lacks, rather than started there to meet `command not found` (shinobi-society, 2026-12-14). */
+   refused with what it lacks, rather than started there to meet `command not found` (shinobi-society, 2026-12-14).
+
+   So is a runner too old for a child's turn (`outdated`), until 2026-12-28 found out only as the turn was sent: the child
+   started there, was refused, and went on here, which its parent heard as news that ended its wait. The fleet passes over
+   it. A child named onto it goes there where its turn can have it updated first, and is refused where it cannot. */
 
 export interface ChildPlacementAsk {
     // `on` as the parent gave it: a runner's id, "here", or undefined for the fleet's pick.
@@ -26,12 +30,21 @@ export interface ChildPlacementAsk {
     readonly travels: boolean;
     // The runners whose build cannot use that sign-in yet, by id; an update ends it.
     readonly older?: ReadonlySet<string>;
+    // The runners whose build takes no turn of a spawned child, by id (runner-dispatch.ts tooOldForChild).
+    readonly outdated?: ReadonlyMap<string, OutdatedRunner>;
     // Whether the provider also runs in the Claude Code harness, whose sign-in reaches every runner.
     readonly claudeCodeLoop: boolean;
     // Whether the privacy shield keeps this provider in this sandbox.
     readonly shieldHolds: boolean;
     // How heavy the child's task reads (subagent-sizing.ts), asked only when runner room is contested; absent reads heavy.
     readonly weight?: ChildWeight | undefined;
+}
+
+/** A runner too old for a child's turn: the build it runs and, for a child named onto it, why it cannot be updated first. */
+export interface OutdatedRunner {
+    readonly version: string;
+    // Absent where the child's turn has it updated and waits for that, so the child is placed there as asked.
+    readonly heldUp?: string;
 }
 
 // Heavy work builds, tests or type-checks; light work reads, searches and writes prose.
@@ -111,10 +124,21 @@ const unmet = (ask: ChildPlacementAsk, runner: string, runners: readonly RunnerS
     if (ask.older?.has(summary.id) === true) {
         return `The runner "${runner}" runs an older build that cannot use this sandbox's ${ask.providerLabel} sign-in. ${capitalised(LEAVE_IT_OUT)}, or spawn it there again once that runner is updated (Devices).`;
     }
+    const outdated = ask.outdated?.get(summary.id);
+    if (outdated?.heldUp !== undefined) {
+        return `The runner "${runner}" runs an older build (${outdated.version}) that takes no subagent. ${outdated.heldUp} ${capitalised(LEAVE_IT_OUT)}, or spawn it there again once that runner is updated.`;
+    }
     return undefined;
 };
 
 const capitalised = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+// The runners a child nobody placed passes over, each with why: those that lack something of this sandbox's, and those
+// too old for its turn, which would only refuse it there. One of these is updated once it is idle (system/updates/runner-updates.ts).
+const passedOver = (ask: ChildPlacementAsk, lacking: LackingRunners): LackingRunners =>
+    ask.outdated === undefined || ask.outdated.size === 0
+        ? lacking
+        : new Map([...[...ask.outdated].map(([id, { version }]) => [id, `runs an older build (${version}) that takes no subagent until it is updated`] as const), ...lacking]);
 
 // The runner a child nobody placed would go to, with its verdict, or undefined when it stays here. A runner `lacking`
 // names is passed over.
@@ -145,7 +169,7 @@ export const roomContested = (ask: ChildPlacementAsk, fleet: ChildFleet | undefi
     if (ask.on !== undefined || ask.shieldHolds || !ask.travels || fleet === undefined || fleet.here.standing !== "busy") {
         return false;
     }
-    const pick = fleetPick(fleet, lacking);
+    const pick = fleetPick(fleet, passedOver(ask, lacking));
     return pick !== undefined && pick.load.slots - pick.load.agents <= CONTESTED_SLOTS;
 };
 
@@ -168,9 +192,10 @@ const placeUnplaced = (ask: ChildPlacementAsk, runners: readonly RunnerSummary[]
     if (ask.shieldHolds || !ask.travels || fleet === undefined) {
         return anyOnline ? { kind: "here", note: "Running here, in this sandbox." } : { kind: "here" };
     }
-    const pick = fleetPick(fleet, lacking);
+    const passed = passedOver(ask, lacking);
+    const pick = fleetPick(fleet, passed);
     if (pick === undefined) {
-        const note = stayingNote(fleet, lacking, anyOnline);
+        const note = stayingNote(fleet, passed, anyOnline);
         return note === undefined ? { kind: "here" } : { kind: "here", note };
     }
     if (ask.weight === "light" && roomContested(ask, fleet, lacking)) {

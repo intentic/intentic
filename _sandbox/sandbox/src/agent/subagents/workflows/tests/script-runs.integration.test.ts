@@ -15,7 +15,8 @@ import { childActor } from "../../../../auth/principal.js";
 import { resetChildrenForTest, spawnChild } from "../../children.js";
 import { cancelChild } from "../../family/child-cancel.js";
 import { stopFamily } from "../../family/family-stop.js";
-import { childResultDoor, isWorker } from "../../child-records.js";
+import { childResultDoor, CHILDREN, isWorker } from "../../child-records.js";
+import { childRecordOf } from "../../child-spec.js";
 import { resetSubagents, waitForSubagent } from "../../subagents.js";
 import { awaitScriptRun, resetScriptRunsForTest, type ScriptRunStatus, scriptRunsInFlight, startScriptRun, stopScriptRun, parentsAwaitingRuns } from "../script-runs.js";
 import { recoverKinds } from "../../../../seams/restart/in-flight.testing.js";
@@ -176,6 +177,16 @@ describe("a fan-out", () => {
 
         expect(await finished(services, run)).toMatchObject({ state: "failed", error: expect.stringContaining("the one: Provider refused."), calls: { failed: 1 } });
         expect(told).toHaveLength(1);
+    });
+
+    // A runner from before 2026-12-28 offers a spawned child the tool and hands the call here.
+    it("is refused to a conversation another one spawned", async () => {
+        const turns: TurnInput[] = [];
+        const { services } = await daemon(echoing(turns));
+        services.conversations.holdings(CHILDREN).hold(parent.conversationId, "sub-away", childRecordOf({ prompt: "Port it", provider: "claude", model: "claude-sonnet-4-6" }, 1), "sub-away");
+        const script = `export const meta = { name: "x" };\nreturn await agent("go");`;
+        expect(await startScriptRun(services, { ...parent, conversationId: "sub-away" }, { script })).toEqual({ ok: false, message: expect.stringContaining("another conversation spawned it") });
+        expect(turns).toEqual([]);
     });
 
     it("starts nothing for a script with no meta, and fails a call that names no provider when the run has no defaults", async () => {

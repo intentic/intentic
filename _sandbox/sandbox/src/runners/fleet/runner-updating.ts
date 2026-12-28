@@ -3,7 +3,7 @@ import { missingRunnerCapabilities } from "@intentic/sandbox-contract/protocol/d
 import type { Services } from "../../composition.js";
 import { manageDeviceSandbox } from "../../hosts/device-reports.js";
 import type { Chore } from "../../system/chore-clock.js";
-import { newRunnerUpdateState, type RunnerUpdateDeps, type RunnerUpdatedForTurn, runnerUpdatesChore, updateForTurn, type UpdatingTurn } from "../../system/updates/runner-updates.js";
+import { newRunnerUpdateState, type RunnerUpdateDeps, type RunnerUpdatedForTurn, runnerUpdatesChore, updateForTurn, updateHeldUp, type UpdatingTurn } from "../../system/updates/runner-updates.js";
 import { version } from "../../version.js";
 import { runnerOf } from "../live/runner-stops.js";
 import { runnerDraining, runnerHoldOf } from "./runner-drain.js";
@@ -65,3 +65,6 @@ export const runnersFollowRelease = (services: Services): Chore => runnerUpdates
 /** The runner updated for one turn that needs a newer build than it has (updateForTurn). */
 export const updateRunnerForTurn = (services: Services, turn: UpdatingTurn): AsyncGenerator<"updating", RunnerUpdatedForTurn | undefined> =>
     updateForTurn(STATE, updateDepsOf(services), turn);
+
+/** Why a turn sent to this runner now would not have it updated first, or undefined where it would (updateHeldUp). */
+export const runnerUpdateHeldUp = (services: Services, runnerId: string): Promise<string | undefined> => updateHeldUp(STATE, updateDepsOf(services), runnerId);

@@ -10,6 +10,7 @@ import type { RoutedTurn } from "../../../seams/turn-starter.js";
 import { opt } from "../../../opt.js";
 import { workspaceMemoryFiles } from "../../prompt/workspace-memory.js";
 import { CHILDREN } from "../../subagents/child-records.js";
+import { spawnDepthOf } from "../../subagents/children.js";
 import { childNoteFor } from "../../subagents/starting/child-preamble.js";
 import { worktreeFrame } from "./turn-placement.js";
 import { followParentCheckout } from "./worktree-placement.js";
@@ -62,11 +63,12 @@ const followedBase = (services: Services, conversationId: string): DispatchedChi
         : entry.placement.repos.map(({ repo, base }) => ({ repo, base }));
 };
 
-// What a spawned child's turn is sent with: its note, its parent's result schema, and where it is pinned, each where it
-// has one. Read after the pull, so the pin is where following the parent left the branch.
+// What a spawned child's turn is sent with: its note, its parent's result schema, how deep it sits, and where it is
+// pinned, each where it has one. Read after the pull, so the pin is where following the parent left the branch.
 const dispatchedChild = async (services: Services, input: RoutedTurn, worktree: ConversationWorktree): Promise<DispatchedChild> => ({
     ...opt("note", await runnerChildNote(services, input, input.conversationId, worktree)),
     ...opt("resultSchema", services.conversations.holdings(CHILDREN).get(input.conversationId)?.spec.result?.schema),
+    ...opt("spawnDepth", spawnDepthOf(services.conversations, input.conversationId) || undefined),
     ...opt("worktreeBase", followedBase(services, input.conversationId)),
 });
 
@@ -83,7 +85,7 @@ const followedLine = (services: Services, conversationId: string, runner: string
 
 /**
  * `dispatchRemoteTurn`, carrying a spawned child's opening note when this turn is one that opens with its brief, its
- * result schema on every turn of a child spawned with one, and for a child cut from its parent's checkout, that
+ * depth on every turn, its result schema on every turn of a child spawned with one, and for a child cut from its parent's checkout, that
  * checkout's newest work and the pin that keeps the runner on it.
  */
 export const dispatchToRunner = (

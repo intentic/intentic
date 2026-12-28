@@ -599,6 +599,7 @@ describe("a runner that restarted under a turn", () => {
     const CHILD: DispatchedChild = {
         note: { title: "You are a subagent", text: "brief" },
         resultSchema: { type: "object", properties: { verdict: { type: "string" } }, required: ["verdict"] },
+        spawnDepth: 1,
     };
     const child = async () => CHILD;
 
@@ -610,12 +611,12 @@ describe("a runner that restarted under a turn", () => {
         expect(errors(frames)).toEqual([]);
         expect(noticesOf(frames).some((text) => text.includes("restarted while this turn ran there"))).toBe(true);
         expect(frames.filter((frame) => frame.kind === "done")).toHaveLength(1);
-        // The runner holds no record of the child, so its opening note and result schema travel with the turn.
-        expect(first?.received()[0]).toMatchObject({ childNote: CHILD.note, resultSchema: CHILD.resultSchema });
+        // The runner holds no record of the child, so its opening note, result schema and depth travel with the turn.
+        expect(first?.received()[0]).toMatchObject({ childNote: CHILD.note, resultSchema: CHILD.resultSchema, spawnDepth: 1 });
         const [carried] = second?.received() ?? [];
         expect(carried?.prompt).toStartWith(RESUME_NOTES.restart);
         expect(carried?.prompt).toEndWith("\n\ndo the thing");
-        expect(carried).toMatchObject({ sessionId: "s-1", resultSchema: CHILD.resultSchema });
+        expect(carried).toMatchObject({ sessionId: "s-1", resultSchema: CHILD.resultSchema, spawnDepth: 1 });
         // The session read its brief already.
         expect(carried?.childNote).toBeUndefined();
         // What the cut turn committed came home before the runner's copy was pulled level and the turn sent.

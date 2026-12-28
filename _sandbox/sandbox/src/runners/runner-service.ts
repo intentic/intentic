@@ -96,6 +96,7 @@ export const turnOf = (input: RunnerTurn): { turn?: ConversationTurn; refusal?: 
         attachments: _inline,
         childNote: _childNote,
         resultSchema: _resultSchema,
+        spawnDepth: _spawnDepth,
         relaySpend: _relaySpend,
         postures: _postures,
         ...behavior

@@ -1,7 +1,7 @@
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { RunnerTurn } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { ConversationActors } from "../../conversations/actor/conversation-actors.js";
-import type { Holding } from "../../conversations/actor/conversation-holdings.js";
+import type { Holding, Holdings } from "../../conversations/actor/conversation-holdings.js";
 import type { ChildResultDoor } from "../../agent/subagents/child-records.js";
 import type { ResultSchema } from "../../agent/subagents/child-result.js";
 
@@ -21,21 +21,36 @@ export const DISPATCHED_CHILD_NOTES: Holding<TurnNote> = { name: "dispatched chi
  */
 const DISPATCHED_RESULT_SCHEMAS: Holding<ResultSchema> = { name: "dispatched result schemas" };
 
+/**
+ * How deep a conversation whose turns run on this runner sits under the spawns above it, as its parent's sandbox counts it
+ * (children.ts spawnDepthOf reads it where this sandbox holds no record of the child). Replaced by each dispatch.
+ */
+const DISPATCHED_DEPTHS: Holding<number> = { name: "dispatched spawn depths" };
+
+/** The depth a dispatched turn of this conversation came with; 0 for one nobody spawned, or never dispatched here. */
+export const dispatchedDepthOf = (conversations: Pick<ConversationActors, "holdings">, conversationId: string): number =>
+    conversations.holdings(DISPATCHED_DEPTHS).get(conversationId) ?? 0;
+
+// Replaced by each dispatch: what this one came without, the last one's no longer stands for.
+const replace = <T>(holdings: Holdings<T>, conversationId: string, value: T | undefined): void => {
+    if (value === undefined) {
+        holdings.drop(conversationId);
+    } else {
+        holdings.hold(conversationId, conversationId, value);
+    }
+};
+
 /** Files what a dispatched turn tells this runner about its child, before the turn is planned. */
 export const fileDispatchedChild = (
     conversations: Pick<ConversationActors, "holdings">,
-    turn: Pick<RunnerTurn, "conversationId" | "childNote" | "resultSchema">,
+    turn: Pick<RunnerTurn, "conversationId" | "childNote" | "resultSchema" | "spawnDepth">,
 ): void => {
     const { conversationId } = turn;
     if (turn.childNote !== undefined) {
         conversations.holdings(DISPATCHED_CHILD_NOTES).hold(conversationId, conversationId, turn.childNote);
     }
-    const schemas = conversations.holdings(DISPATCHED_RESULT_SCHEMAS);
-    if (turn.resultSchema === undefined) {
-        schemas.drop(conversationId);
-        return;
-    }
-    schemas.hold(conversationId, conversationId, turn.resultSchema);
+    replace(conversations.holdings(DISPATCHED_RESULT_SCHEMAS), conversationId, turn.resultSchema);
+    replace(conversations.holdings(DISPATCHED_DEPTHS), conversationId, turn.spawnDepth);
 };
 
 const NOT_TAKEN =

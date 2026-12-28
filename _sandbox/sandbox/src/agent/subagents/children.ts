@@ -57,6 +57,7 @@ import type { DomainEventMap } from "../../seams/domain-events.js";
 import { opt } from "../../opt.js";
 import { dispatchOf, placementOf } from "../../runners/child-placement.js";
 import { RUNNER_PREP_FAILED } from "../../runners/runner-dispatch.js";
+import { dispatchedDepthOf } from "../../runners/held-turns/dispatched-child-notes.js";
 import { replyOnRunner } from "../../runners/runner-requests.js";
 import { childPlacementRefusal, placeStartingChild } from "./child-placement-live.js";
 import type { DelegateAsk } from "../../links/linked-children.js";
@@ -254,8 +255,10 @@ export const supervisorFor = (actors: Actors, conversationId: string): ChildSupe
 // authoritative). Used to stop anything starting a turn on a child whose report already reached its parent.
 export const isSpawnedChild = (actors: Actors, conversationId: string): boolean => actors.holdings(CHILDREN).has(conversationId);
 
-// How deep a conversation sits under the spawns above it; 0 for one nobody spawned.
-export const spawnDepthOf = (actors: Actors, conversationId: string): number => actors.holdings(CHILDREN).get(conversationId)?.depth ?? 0;
+// How deep a conversation sits under the spawns above it; 0 for one nobody spawned. On a runner, as the sandbox that holds
+// the child's record sent it with the turn.
+export const spawnDepthOf = (actors: Actors, conversationId: string): number =>
+    actors.holdings(CHILDREN).get(conversationId)?.depth ?? dispatchedDepthOf(actors, conversationId);
 
 // A spawned child may still spawn helpers of its own, but a hand-off to another sandbox stays with the conversation
 // nobody spawned (2026-11-30). Said by every door a hand-off goes through, since each ends in the supervisor's `delegate`.

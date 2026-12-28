@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import { ANCHOR_READY, type IsolationPlan, type MountAnchorSeams, startMountAnchor } from "./isolation.js";
+import { viewIsLive } from "./siblings/live-views.js";
 import { forgetNamespaceEntry, namespaceTargetOf, nsenterArgv, registerSandboxEntry } from "../../workload/namespace-entry.js";
 
 const FSTAB = `${HISTORY_ROOT}/overlays/abc/.mounts/test.fstab`;
@@ -46,6 +47,18 @@ test("the real root factory returns its issued reference and disposal retires it
     anchor.dispose();
     expect(f.calls).toEqual(["unref", "kill:SIGKILL"]);
     expect(() => nsenterArgv(namespaceTargetOf(anchor), "/work", "true", [])).toThrow("reference is not registered");
+});
+
+// A turn opening while a watch's check runs links its whole checkout only where no turn of it holds a view (worktrees.ts).
+test("a turn's view is filed as the conversation's until it is disposed, and a look at its world never is", async () => {
+    const looking = await startMountAnchor(plan, seams(fixture().start, { look: true }));
+    expect(viewIsLive(plan.worktree)).toBe(false);
+    const turn = await startMountAnchor(plan, seams(fixture().start));
+    expect(viewIsLive(plan.worktree)).toBe(true);
+    looking.dispose();
+    expect(viewIsLive(plan.worktree)).toBe(true);
+    turn.dispose();
+    expect(viewIsLive(plan.worktree)).toBe(false);
 });
 
 test("actual root holder exit retires the reference even when its turn never called dispose", async () => {

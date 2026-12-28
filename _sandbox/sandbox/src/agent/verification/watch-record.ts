@@ -46,6 +46,8 @@ export interface WatcherRecord {
     readonly deadlineAt: number;
     checks: number;
     last: CheckResult;
+    // Checks in a row that could not run for a reason that may pass (CheckResult.mayPass), the last one included.
+    unrun: number;
     timer: NodeJS.Timeout | undefined;
     // A record leaves the map the moment it stops checking; this flag only guards the in-flight check.
     cancelled: boolean;
@@ -108,10 +110,17 @@ export const checkOptions = (spec: HeldSpec): CheckOptions => ({
     ...(spec.placement === undefined ? {} : { placement: spec.placement }),
 });
 
-// Undefined keeps waiting.
-export const verdictOf = (check: CheckResult, deadlineAt: number): Exclude<WatchOutcome, "due"> | undefined => {
+// How many checks in a row may fail to run before the watch counts as one that never will.
+const MAX_UNRUN = 5;
+
+// How many in a row have not run, once `check` is counted.
+export const unrunAfter = (before: number, check: CheckResult): number => (check.mayPass === true ? before + 1 : 0);
+
+// Undefined keeps waiting. A check that could not run for a reason that may pass is waited out for a few more tries, but
+// not past the deadline: a watch disarmed by one failed mount never sees what it was armed for.
+export const verdictOf = ({ last: check, unrun }: Pick<WatcherRecord, "last" | "unrun">, deadlineAt: number): Exclude<WatchOutcome, "due"> | undefined => {
     if (check.broken !== undefined) {
-        return "broken";
+        return check.mayPass === true && unrun < MAX_UNRUN && Date.now() < deadlineAt ? undefined : "broken";
     }
     if (check.exitCode === 0) {
         return "met";

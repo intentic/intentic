@@ -12,7 +12,7 @@ import { deliverWake, type WakeDoors } from "../../seams/wake-delivery.js";
 import { defineInFlight } from "../../seams/restart/in-flight.js";
 import { isCiWatchCommand, onCiDeliveries } from "./ci-rechecks.js";
 import { type CheckResult, type RunCheck, watchCheck } from "./watch-check.js";
-import { checkOf, checkOptions, entryOf, NOTHING_CHECKED, report, specOf, verdictOf, wakeIdOf, type WatcherRecord, type WatcherSpec } from "./watch-record.js";
+import { checkOf, checkOptions, entryOf, NOTHING_CHECKED, report, specOf, unrunAfter, verdictOf, wakeIdOf, type WatcherRecord, type WatcherSpec } from "./watch-record.js";
 import { jailReasonOf } from "../run/placement/jail-placement.js";
 import { gitsRoot } from "../../workspace/layout/git-dir-owners.js";
 import type { JournalledWatch, WatchJournal } from "../../store/journals/watch-journal.js";
@@ -25,6 +25,8 @@ export type { CheckResult, RunCheck, WatchPlacement } from "./watch-check.js";
 // Pacing bounds: the floor keeps a watch from being the busy-loop it replaces; the ceiling keeps it noticing.
 const MIN_INTERVAL_S = 10;
 const MAX_INTERVAL_S = 1_800;
+// The longest a check that could not run waits for its next try, whatever the watch's own pace.
+const RETRY_UNRUN_MS = 60_000;
 export const DEFAULT_INTERVAL_S = 60;
 // The deadline bounds. Every watch has one, because "forever" is the silence this module exists to remove.
 const MIN_TIMEOUT_S = 60;
@@ -185,7 +187,7 @@ const discard = async (live: WatcherRuntime, record: WatcherRecord): Promise<voi
 };
 
 // A record no timer, signal or check is on yet.
-const AT_REST = { timer: undefined, cancelled: false, recheck: false, unsignal: undefined } satisfies Partial<WatcherRecord>;
+const AT_REST = { unrun: 0, timer: undefined, cancelled: false, recheck: false, unsignal: undefined } satisfies Partial<WatcherRecord>;
 
 // Tells the fleet card what the conversation is parked on, on every transition, nowhere else; a tick publishes nothing.
 // The empty array publishes like any value, letting the registry turn it back into absence.
@@ -252,6 +254,12 @@ const fire = (live: WatcherRuntime, record: WatcherRecord, outcome: WatchOutcome
         .catch((error: unknown) => live.logger.error({ err: error, watch: record.id }, "watch: delivery crashed"));
 };
 
+const noteUnrun = (live: WatcherRuntime, { id, spec, last, unrun }: WatcherRecord): void => {
+    if (unrun > 0) {
+        live.logger.warn({ watch: id, conversationId: spec.conversationId, reason: last.broken, inARow: unrun }, "watch: a check could not run, trying again");
+    }
+};
+
 // The next check is scheduled only once this one finishes. With nothing to check, the timer that brought it here was the
 // whole wait.
 const tick = async (live: WatcherRuntime, record: WatcherRecord): Promise<void> => {
@@ -264,8 +272,10 @@ const tick = async (live: WatcherRuntime, record: WatcherRecord): Promise<void> 
     if (record.cancelled) {
         return;
     }
-    const outcome = verdictOf(record.last, record.deadlineAt);
+    record.unrun = unrunAfter(record.unrun, record.last);
+    const outcome = verdictOf(record, record.deadlineAt);
     if (outcome === undefined) {
+        noteUnrun(live, record);
         schedule(live, record);
         return;
     }
@@ -282,7 +292,8 @@ const runTick = (live: WatcherRuntime, record: WatcherRecord): void => {
 
 const schedule = (live: WatcherRuntime, record: WatcherRecord): void => {
     // Never past the deadline: a long interval with little time left checks once more, not sleeping through it.
-    const wait = record.recheck ? 0 : Math.min(record.intervalMs, Math.max(0, record.deadlineAt - Date.now()));
+    const pace = record.unrun > 0 ? Math.min(record.intervalMs, RETRY_UNRUN_MS) : record.intervalMs;
+    const wait = record.recheck ? 0 : Math.min(pace, Math.max(0, record.deadlineAt - Date.now()));
     record.recheck = false;
     // allow(product-polling): the condition is a shell command the agent named, which nothing announces; checked on its interval (10 s at least) up to its deadline, and at once on its signal file or a CI delivery (follow, recheckOnCi).
     record.timer = setTimeout(() => {
@@ -386,7 +397,7 @@ export const armWatcher = async (spec: WatcherSpec, options: ArmOptions = {}): P
     }
     const firstCheck = await live.runCheck(spec.command, checkOptions(spec));
     if (firstCheck.broken !== undefined) {
-        return { kind: "refused", reason: `The check cannot run: ${firstCheck.broken}.` };
+        return { kind: "refused", reason: `The check cannot run: ${firstCheck.broken}.${firstCheck.mayPass === true ? " It may on another try." : ""}` };
     }
     if (firstCheck.exitCode === 0 && options.reportIfMet !== true) {
         return { kind: "already-met", firstCheck };
@@ -508,15 +519,17 @@ const restoreOne = async (live: WatcherRuntime, entry: JournalledWatch, env: Rec
         fire(live, record, firing.outcome);
         return;
     }
+    record.unrun = unrunAfter(0, record.last);
     live.conversations.holdings(WATCHES).hold(entry.conversationId, record.id, record);
     // A time that came while the daemon was down is schedule()'s: it has nothing left to wait, so it goes at once.
-    const outcome = entry.command === undefined ? undefined : verdictOf(record.last, entry.deadlineAt);
+    const outcome = entry.command === undefined ? undefined : verdictOf(record, entry.deadlineAt);
     if (outcome !== undefined) {
         live.logger.info({ ...context, outcome }, "watch: it ended while the daemon was down, waking now");
         // A deadline that passed unchecked is the restart's ending, not a timeout.
         fire(live, record, outcome === "timeout" ? "restart-expired" : outcome);
         return;
     }
+    noteUnrun(live, record);
     schedule(live, record);
     follow(live, record);
     // The card gets its readout back: a conversation waiting before the restart must not read as finished after it.

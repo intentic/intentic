@@ -8,16 +8,20 @@ import {
     type ChildPlacementVerdict,
     type ChildWeight,
     type LackingRunners,
+    type OutdatedRunner,
     placeChild,
     roomContested,
 } from "../../runners/child-placement.js";
 import { ANY_SESSION, fleetMachine, type PendingWork, readHere, readRunners } from "../../runners/fleet-advice.js";
 import { lackingRunners, parentNixPackages } from "../../environment/nix/nix-runner-gap.js";
+import { runnerUpdateHeldUp } from "../../runners/fleet/runner-updating.js";
+import { tooOldForChild } from "../../runners/runner-dispatch.js";
 import { freshRunnerSummaries } from "../../runners/runner-peer.js";
 import { signInLends, unreachedOn } from "../../runners/sign-ins/reach.js";
 import type { ChildSpawnSpec } from "./children.js";
 import { childRouting } from "./child-spec.js";
 import { sizeChild } from "../models/subagent-sizing.js";
+import { opt } from "../../opt.js";
 
 /* The live half of a child's placement: the facts runners/child-placement.ts judges, read off this sandbox (its runners,
    the privacy shield, which harness the child runs in, how full each machine is), and the book of children placed a
@@ -66,6 +70,15 @@ export const resetChildPlacementForTest = (): void => {
 const shieldHoldsHere = async (services: Pick<Services, "privacyShield">, provider: AgentProvider): Promise<boolean> =>
     (await services.privacyShield.refusal({ provider, route: "runner" })) !== undefined;
 
+// The runners among these too old for a child's turn, each with why it cannot be updated first where a child names one.
+const outdatedOf = async (services: Services, ids: readonly string[], named: boolean): Promise<ReadonlyMap<string, OutdatedRunner>> => {
+    const old = ids.flatMap((id) => {
+        const version = tooOldForChild(services, id);
+        return version === undefined ? [] : [{ id, version }];
+    });
+    return new Map(await Promise.all(old.map(async ({ id, version }) => [id, { version, ...opt("heldUp", named ? await runnerUpdateHeldUp(services, id) : undefined) }] as const)));
+};
+
 const askOf = async (services: Services, spec: ChildSpawnSpec): Promise<ChildPlacementAsk> => {
     const { provider, harness } = childRouting(spec);
     const enrolled = await services.runners.list();
@@ -74,6 +87,7 @@ const askOf = async (services: Services, spec: ChildSpawnSpec): Promise<ChildPla
         providerLabel: providerLabel(provider),
         travels: signInLends(provider, harness),
         older: new Set(enrolled.flatMap(({ id }) => (unreachedOn(services, id, { agent: provider, harness }) === "older" ? [id] : []))),
+        outdated: await outdatedOf(services, enrolled.map(({ id }) => id), spec.on !== undefined && spec.on !== "here"),
         claudeCodeLoop: loopsOf(provider).includes("claude-code"),
         shieldHolds: await shieldHoldsHere(services, provider),
     };
