@@ -571,6 +571,32 @@ test("work admitted for a turn is not judged a second time at the door, and only
     expect((await budget.admit(background("child"))).verdict).toBe("wait");
 });
 
+// Asked before a turn's workspace is set up and again as it is planned, a minute later on a loaded machine: a child's
+// admission reaches the second door too, and what it holds is whole and lasts from the door that took it.
+test("a kept admission a door keeps for the next is still kept there, and is held whole from the last that took it", async () => {
+    let reading = box(16, 8);
+    let now = 0;
+    const budget = budgetOf(
+        () => reading,
+        () => now,
+    );
+    const held = async (): Promise<number> => (await budget.snapshot(0)).reservedBytes;
+    expect((await budget.admit({ ...background("child"), forTurn: true, wait: {} })).verdict).toBe("run");
+    // Something else grew by all it holds while the child was being set up.
+    reading = box(16, 15.5);
+    now = 60_000;
+    expect(await held()).toBe(0);
+    expect((await budget.admit({ ...background("child"), forTurn: true })).verdict).toBe("run");
+    expect(await held()).toBe(WORKLOAD_COST_BYTES.agentRuntime);
+
+    now = 120_000;
+    expect((await budget.admit(background("child"))).verdict).toBe("run");
+    now = 200_000;
+    expect(await held()).toBe(WORKLOAD_COST_BYTES.agentRuntime);
+    now = 211_000;
+    expect(await held()).toBe(0);
+});
+
 test("two children waiting on one reading: the first takes the room and the second keeps waiting", async () => {
     const budget = budgetOf(() => box(16, 13.75));
     const [first, second] = await Promise.all([budget.admit({ ...background("a"), wait: {} }), budget.admit({ ...background("b"), wait: {} })]);

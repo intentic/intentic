@@ -154,10 +154,10 @@ export interface AdmitRequest {
     readonly owner?: string | undefined;
     // Who is asking, for the once-a-spell warning; "" when the daemon cannot name them.
     readonly actor?: string | undefined;
-    // An attended request its person was already told is short of memory, and pressed to start all the same: admitted
-    // whatever is short, its price held. The warning alone cannot say so, since it is forgotten at the first reading with
-    // room: memory that comes and goes had one between a refusal and its press, and the press was refused as a first ask
-    // (2026-12-27).
+    // An attended request its person was already told is short of memory, and pressed to start all the same, or one let in
+    // before its workspace was set up: admitted whatever is short, its price held. The warning alone cannot say so, since it
+    // is forgotten at the first reading with room: memory that comes and goes had one between a refusal and its press, and
+    // the press was refused as a first ask (2026-12-27).
     readonly goAhead?: boolean;
     readonly where?: WorkPlace;
     // A toolchain command priced by its named shape (SIZE_BYTES in @intentic/constants/memory-room) instead of its class.
@@ -194,8 +194,8 @@ export interface AdmitRequest {
         // sandbox: commands started "anyway" held nothing, and the ones after them were admitted on top).
         readonly startsShort?: (ending: ShortEnding) => boolean;
     };
-    // The door will be asked again for this owner (a child admitted before its turn is started): the admission is kept
-    // for it, and the door's own admission takes it instead of judging a second time.
+    // The door will be asked again for this owner (a child admitted before its turn is started, a turn before its workspace
+    // is set up): the admission is kept for it, and the door's own admission takes it instead of judging a second time.
     readonly forTurn?: boolean;
     // Whose fan-out it is part of (a child's parent): held work of different groups takes turns for room, so one parent's
     // wide fan-out cannot keep another's first child waiting behind all of its own (room-wait-queue.ts fairOrder).
@@ -547,13 +547,19 @@ export const createResourceBudget = ({
         };
     };
 
-    // A kept admission for this owner, taken once: the door's answer for a child admitted before its turn began.
-    const redeem = (owner: string | undefined, at: number): boolean => {
+    // A kept admission for this owner, taken once: the door's answer for work admitted before its turn began, or before its
+    // workspace was set up. A door that keeps it for the next (`forTurn`) leaves it kept. Held whole from here either way:
+    // none of what the reading has grown by meanwhile is work that had not started.
+    const redeem = ({ owner, forTurn }: AdmitRequest, at: number): boolean => {
         const kept = owner === undefined ? undefined : live(at).find((held) => held.owner === owner && held.ticket);
         if (kept === undefined) {
             return false;
         }
-        kept.ticket = false;
+        const latest = recent.at(-1);
+        kept.ticket = forTurn === true;
+        kept.at = at;
+        kept.countedAt = latest === undefined ? kept.countedAt : countedBytesOf(latest.reading);
+        ledger?.changed();
         return true;
     };
 
@@ -729,7 +735,7 @@ export const createResourceBudget = ({
             claim(request, { at: startedAt });
             return { verdict: "run", waitedMs: 0 };
         }
-        if (redeem(request.owner, startedAt)) {
+        if (redeem(request, startedAt)) {
             return { verdict: "run", waitedMs: 0 };
         }
         // Work willing to wait lets work already waiting judge this reading first, rather than going past it (2026-10-20).

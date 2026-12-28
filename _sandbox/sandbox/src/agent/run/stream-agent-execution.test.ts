@@ -7,6 +7,7 @@ import type { Services } from "../../composition.js";
 import * as turnEnvironment from "./harness/turn-env.js";
 import * as repoSync from "../../workspace/layout/sync-repos.js";
 import * as turnPlanning from "./turn/turn-plan.js";
+import { budgetOn } from "./turn/turn-plan.testing.js";
 import { AGENT_DOMAIN_NOT_READY } from "../../workload/domain/agent-domain-rollout.js";
 import {
     AgentDomainRefusedError,
@@ -155,6 +156,8 @@ const fixture = (options: FixtureOptions = {}) => {
     const { agents, conversations } = memoryFleet();
     conversations.holdings(CHILDREN).hold("lead", input.conversationId, childRecordOf({ prompt: input.prompt, provider: "claude", model: "claude-opus-5-5" }, 1), input.conversationId);
     const services = unstubbed<Services>("services", {
+        // Room for the turn: it is judged for memory before its workspace is set up.
+        resources: budgetOn(),
         agentDomainPolicy: policy,
         agentExecution: executionService,
         // planFor stays unstubbed: a domain is never built here, so reaching it is a failure that names itself.

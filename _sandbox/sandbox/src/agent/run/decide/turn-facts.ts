@@ -36,7 +36,6 @@ import { pinnedAccount } from "../../../conversations/registry/agents-store.js";
 import type { ConversationTurn, RoutedTurn } from "../../../seams/turn-starter.js";
 import type { TurnContext } from "../../providers/adapter.js";
 import type { PrivacyRefusal } from "@intentic/sandbox-contract/schemas/privacy-egress";
-import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { opt } from "../../../opt.js";
 import { armKeyOf, type ConversationEntry, notesDue, type TurnPremise, type TurnRuntime, premiseOf, turnRuntime } from "./turn-premise.js";
 import type { HarnessProfileFacts } from "@intentic/sandbox-contract/models/harness/harness-profile";
@@ -49,12 +48,13 @@ import type { GuardrailPosture, GuardrailRule } from "@intentic/sandbox-contract
 import { childNoteFor } from "../../subagents/starting/child-preamble.js";
 import { speakerNoteIfDue } from "../../context/speaker-note.js";
 import { awayEditorPresence, type AwayEditorPresence } from "../../../runners/parent-editor-presence.js";
+import { admitTurn } from "../turn/holds/turn-room.js";
 
 // Every read a turn is planned on, each timed under the `turn.plan.*` span diagnostics read and run beside the others
 // wherever nothing orders them, so the decision after it is pure. A read that hinges on a decision waits for the premise.
 
-// The resource budget held the turn (a person once per spell, background work once it waited out its deadline):
-// nothing else is read.
+// The resource budget held the turn (background work alone, once it waited out its deadline: a person's is refused before
+// its workspace is set up, holds/turn-room.ts): nothing else is read.
 export interface HeldTurnFacts {
     readonly held: { readonly message: string; readonly memory?: ShortMemory };
 }
@@ -429,45 +429,10 @@ const guardrailsOf = async (services: Pick<TurnFactsDeps, "guardrails">): Promis
           };
 };
 
-// The status line a turn waiting at the door for memory shows, up to ten minutes that read as a turn doing nothing before.
-const ROOM_WAIT_STATUS = "memory-wait";
-
-// Work nobody is waiting on is held here until there is room, its chat saying so; a child the budget already admitted is
-// not judged again. A turn due at a moment (an automation's fire) waits until its own latest moment rather than the
-// door's ten minutes. One a person pressed to send goes now, with what room there is, whoever started it: they read what it
-// risks on the press, and a press that is refused for the same reason again reads as broken.
-const admitTurn = async (
-    services: Pick<TurnFactsDeps, "conversations" | "resources">,
-    input: RoutedTurn,
-    context: TurnContext,
-): ReturnType<TurnFactsDeps["resources"]["admit"]> => {
-    const asked = { workload: "agentRuntime", owner: input.conversationId, actor: input.actor, ...opt("dueAt", input.due?.at) } as const;
-    // A press is a person waiting on it, on a turn nobody watched until then too.
-    if (input.pressed === true) {
-        return services.resources.admit({ ...asked, attended: true, goAhead: true });
-    }
-    if (input.unattended !== true) {
-        return services.resources.admit({ ...asked, attended: true });
-    }
-    const deadlineMs = input.due === undefined ? undefined : Math.max(0, input.due.latestAt - Date.now());
-    const say = (text: string | null): void => liveRunOf(services.conversations, input.conversationId)?.push({ kind: "agent_status", key: ROOM_WAIT_STATUS, text });
-    let waited = false;
-    const onShort = (diagnosis: string): void => {
-        waited = true;
-        say(`Waiting for memory: ${diagnosis}. It starts by itself as soon as there is room.`);
-    };
-    try {
-        return await services.resources.admit({ ...asked, attended: false, wait: { signal: context.base.signal, onShort, ...opt("deadlineMs", deadlineMs) } });
-    } finally {
-        if (waited) {
-            say(null);
-        }
-    }
-};
-
 export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn, context: TurnContext): Promise<TurnFacts> => {
-    // First, so a held turn costs no settings read, capability list, dependency probe or role load.
-    const admission = await admitTurn(services, input, context);
+    // First, so a held turn costs no settings read, capability list, dependency probe or role load. Let in before its
+    // workspace was set up (holds/turn-room.ts), a turn takes here the room kept for it since.
+    const admission = await admitTurn(services, input, context.base.signal, "plan");
     if (admission.verdict !== "run") {
         return { held: { message: admission.message, ...(admission.verdict === "refuse" && admission.memory !== undefined ? { memory: admission.memory } : {}) } };
     }

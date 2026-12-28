@@ -50,9 +50,9 @@ export interface Placement {
 }
 
 /**
- * A local placement whose turn may be held before anything is set up for it (holds/spent-reading.ts): `first` answers what
- * it is held on, and `held` is its body then. Nothing was opened for a held one, so nothing of it lands; its close and
- * its ending are the placement's own, which read as those of a workspace that never came up.
+ * A local placement whose turn may be held before anything is set up for it (holds/spent-reading.ts, holds/turn-room.ts):
+ * `first` answers what it is held on, and `held` is its body then. Nothing was opened for a held one, so nothing of it
+ * lands; its close and its ending are the placement's own, which read as those of a workspace that never came up.
  */
 export const heldBeforeOpening = <Refusal>(
     inner: Placement,

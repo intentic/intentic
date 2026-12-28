@@ -67,6 +67,7 @@ import { trimDelivery, type ColdTrimBasis } from "./turn/cold-trim.js";
 import { carriedOffOf, handoffWayOf, keptHandoffOf, type Replaced, replaceHeld, withUnsentWords } from "./turn/holds/handoff-way.js";
 import { heldAtTheDoor } from "./turn/holds/spent-door.js";
 import { spentBeforeSetup } from "./turn/holds/spent-reading.js";
+import { roomBeforeSetup } from "./turn/holds/turn-room.js";
 import { withProfileLoop } from "./decide/turn-loop.js";
 import { type Continuation, continuationInput, continuationOf, continuationTrim, type FreshContinuation, freshContinuationOf } from "./turn/holds/turn-continuation.js";
 import { planTurn, type TurnPlan, type TurnExperimentStamps } from "./turn/turn-plan.js";
@@ -238,11 +239,12 @@ const placementOf = (
     );
 };
 
-// The placement of a turn that may be held before its workspace is set up: a spent allowance answers in seconds where the
-// setup takes a minute on a busy machine (holds/spent-reading.ts). As it came for a runner, which is this sandbox's only to
-// dispatch to; for an unprivileged domain, whose turn is placed in one or refused; and for a turn going on from a trimmed
-// copy of its session, which is cut from the hold it replaces as it is prepared, so one held before that would resume the
-// whole session instead.
+// The placement of a turn that may be held before its workspace is set up, which takes a minute on a busy machine: for
+// memory (holds/turn-room.ts), and before that for a spent allowance, which answers in seconds (holds/spent-reading.ts) and
+// which no wait for room would help. As it came for a runner, which is this sandbox's only to dispatch to and judges its
+// own memory. Held for memory alone in an unprivileged domain, whose turn is placed in one or refused, and going on from a
+// trimmed copy of its session, which is cut from the hold it replaces as it is prepared, so one held on its allowance
+// before that would resume the whole session instead.
 const heldFirst = (
     services: Services,
     input: RoutedTurn,
@@ -252,11 +254,15 @@ const heldFirst = (
     placement: Placement,
 ): Placement => {
     const trims = (): boolean => handoffWayOf(input, services.conversations.state(input.conversationId)?.resume.held) === "trim";
-    if (runner !== undefined || admission.mode !== "root" || trims()) {
+    if (runner !== undefined) {
         return placement;
     }
+    const roomFirst = roomBeforeSetup(services, input, signal, placement);
+    if (admission.mode !== "root" || trims()) {
+        return roomFirst;
+    }
     return heldBeforeOpening(
-        placement,
+        roomFirst,
         () => spentBeforeSetup(services, input, signal),
         (refusal) => runHeldTurn(services, input, admission, signal, refusal),
     );
