@@ -36,6 +36,7 @@ import { connectionIcons } from "./icons/site-icons.js";
 import { createStatusCache, type StatusCache } from "./status/status-cache.js";
 import type { RuntimeDomain } from "@intentic/sandbox-contract/state/runtime-state";
 import { publishRuntimeChange, runtimeGeneration } from "../seams/runtime-feed.js";
+import { opt } from "../opt.js";
 import { applyAndStore, convergeAfterConnectionChange, uninstallConnection } from "../hub/connection-install.js";
 import { storeRefreshToken } from "./refresh-token.js";
 import { mintPlatformAccess, platformDoor } from "./oauth-access.js";
@@ -106,6 +107,17 @@ const withKeptSecrets = async (services: Services, stash: SecretStash, input: Ca
     }
     const keptValues = Object.fromEntries(kept.map((key) => [key, storedConfig[key]]));
     return CapabilitySchema.parse({ ...input, config: { ...config, ...keptValues, ...generated } });
+};
+
+// (2026-12-28) Why an account was opened, and when, as open_account wrote it: no form shows either, so an edit came without
+// them and dropped what a later session decides by whether to use the account again.
+const withKeptRecord = async (services: Services, input: Capability): Promise<Capability> => {
+    const stored = input.kind === "browser" ? await services.capabilities.get(input.id) : undefined;
+    if (input.kind !== "browser" || stored?.kind !== "browser") {
+        return input;
+    }
+    const { purpose, openedAt } = stored.config;
+    return CapabilitySchema.parse({ ...input, config: { ...opt("purpose", purpose), ...opt("openedAt", openedAt), ...input.config } });
 };
 
 // The stashed half of withKeptSecrets: a marker it cannot resolve is the form's to fix, so it answers 400 in its words.
@@ -272,7 +284,7 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
                 }
             }
             // Resolved before the id is claimed, so a bad "keep" request refuses plainly instead of erroring mid-stream.
-            const entry = await withKeptSecrets(services, stash, input);
+            const entry = await withKeptRecord(services, await withKeptSecrets(services, stash, input));
             await refuseUnusableGpu(entry, () => probeDockerGpu(services));
             // Asked and claimed with nothing awaited between, or two adds sent together both pass.
             if (adding.has(input.id)) {

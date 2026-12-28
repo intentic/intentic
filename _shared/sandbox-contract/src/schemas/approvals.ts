@@ -1,5 +1,6 @@
 // approvals: things the agent prepared and may not do until the owner says yes (.intentic/config/approvals/<id>.json)
 import { z } from "zod";
+import { type MessageCount, postLength } from "../policy/post-length.js";
 import { PasskeyCosignSchema } from "../protocol/s2s/passkey-cosign.js";
 import { entryId } from "./internal.js";
 import { AuthenticationResponseSchema } from "./system.js";
@@ -216,6 +217,25 @@ export type ApprovalPasskeyOptions = z.infer<typeof ApprovalPasskeyOptionsSchema
 // (2026-11-28) The co-signature a yes was given with, as the sandbox keeps it and hands it on.
 export { PasskeyCosignSchema };
 
+/* POST LIMITS (2026-12-28). A post past its platform's limit was shown as too long and could be approved all the same, so the
+ * yes was spent on something the site then refused. Where the card declares how its platform counts (`channel.messageCount`),
+ * the daemon refuses that yes, and says here what it holds each post to, so a board can say so before the press. */
+export const PostLimitSchema = z.object({
+    limit: z.number().int().describe("The longest this post may be, from the account it goes out as."),
+    count: z.enum(["weighted"]).describe("How the platform counts it: a link as 23, an emoji or an East Asian letter as 2."),
+    account: entryId
+        .optional()
+        .describe(
+            "The connected account holding it to that limit, where the platform lets some accounts post longer and this one's card does not say it is one of them. Absent when nothing on an account's card would raise it.",
+        ),
+});
+export type PostLimit = z.infer<typeof PostLimitSchema>;
+
+export { type MessageCount, postLength };
+
+/** Whether these words are past the limit, which is a yes the daemon refuses. */
+export const pastLimit = (content: string, held: PostLimit): boolean => postLength(content, held.count) > held.limit;
+
 // Filenames that failed to parse; agent-written files are a trust boundary, so these are surfaced, not silently
 // dropped.
 export const ApprovalsListSchema = z.object({
@@ -224,6 +244,12 @@ export const ApprovalsListSchema = z.object({
         .array(z.string())
         .describe(
             "Files that could not be read at all, or name a kind this daemon does not know. Listed rather than skipped, because an agent writes these files directly and a malformed one would otherwise never run and never say why.",
+        ),
+    postLimits: z
+        .record(z.string(), PostLimitSchema)
+        .optional()
+        .describe(
+            "What each post still to go out is held to, by its id, where the platform's own count is known: approving one past it is refused. A post not named here has no limit that refuses it.",
         ),
 });
 export type ApprovalsList = z.infer<typeof ApprovalsListSchema>;

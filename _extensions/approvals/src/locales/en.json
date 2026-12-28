@@ -26,6 +26,7 @@
         "waitingCount": "{count} waiting | {count} waiting"
     },
     "approvalsView": {
+        "allowLonger": "Allow longer posts",
         "approvals": "Posts & actions",
         "approve": "Approve",
         "approve2": "Approve {count}",

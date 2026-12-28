@@ -29,7 +29,27 @@ export const ChannelFactsSchema = z.object({
         .max(10_000_000)
         .optional()
         .describe(
-            "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units). The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
+            "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units) unless `messageCount` says otherwise. The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
+        ),
+    // (2026-12-28) Until then the approvals inbox only warned of a post past its limit: string length calls a post with one
+    // long link too long where X takes it, so no refusal could rest on it.
+    messageCount: z
+        .enum(["weighted"])
+        .optional()
+        .describe(
+            "How this platform itself counts a message, where that is not string length. `weighted` is X's count: a link is 23 whatever its length, an emoji 2, a letter outside the Latin, Greek and Cyrillic ranges (Chinese, Japanese, Korean) 2. Declaring it says the count is the platform's own, so the approvals queue refuses a yes to a post past the limit instead of only warning of it.",
+        ),
+    longerMessages: z
+        .object({
+            limit: z.number().int().min(1).max(10_000_000).describe("The longest one message may be from such an account, counted as `messageLimit` is."),
+            when: z
+                .string()
+                .refine(isWhenExpression, { message: "not a valid `when` condition" })
+                .describe("Which accounts: a condition over the connected card's answers, in the field `when`'s grammar (`longPosts == 'on'`)."),
+        })
+        .optional()
+        .describe(
+            "A higher limit some accounts have (a paid plan's), for the ones whose card says so. The approvals queue holds a post to the limit of the account it goes out as.",
         ),
     publish: z
         .object({

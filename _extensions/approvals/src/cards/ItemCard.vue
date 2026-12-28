@@ -1,11 +1,13 @@
 <!-- A post or an action owing a yes, or one that was tried and broke: the same card, a broken one leading with its reason. -->
 <script setup lang="ts">
 import type { ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
-import { Button, Icon } from "@intentic/extension-ui";
+import { appLink, Button, Icon, ui } from "@intentic/extension-ui";
 import { computed } from "vue";
 import ActionBody from "../ActionBody.vue";
 import ApproveControl from "../ApproveControl.vue";
 import ItemFacts from "../ItemFacts.vue";
+import { host } from "../host";
+import type { PostSize } from "../postText";
 import RunLink from "../RunLink.vue";
 import ScheduleControl from "../ScheduleControl.vue";
 import ApprovalMark from "../rows/ApprovalMark.vue";
@@ -24,12 +26,21 @@ const { item, title, canShip, length } = defineProps<{
     canShip: boolean;
     disabled: boolean;
     /** A post's length against its platform's limit, once there is something to say about it. */
-    length?: { readonly words: string; readonly over: boolean } | undefined;
+    length?: PostSize | undefined;
     /** The agent's own remark about a post, where the platform publishes no title (postText.ts). */
     note?: string | undefined;
 }>();
 const emit = defineEmits<{ approve: []; passkey: []; reject: []; reschedule: [at: number | undefined] }>();
 
+// Where the account says it may post longer: its own row, open on its settings.
+const longer = computed(() => {
+    const account = length?.refused === true ? length.account : undefined;
+    if (account === undefined || item.kind !== `post`) {
+        return undefined;
+    }
+    const settings = host().links.capabilities(item.platform.toLowerCase(), { query: { edit: account } });
+    return appLink(host().href(settings), () => host().navigate(settings));
+});
 const timed = computed(() => canShip || item.scheduledAt !== undefined);
 // No foot at all where it would hold nothing, or the card ends on an empty line.
 const footed = computed(() => length !== undefined || (item.status === `failed` ? item.conversationId !== undefined : timed.value));
@@ -52,6 +63,7 @@ const footed = computed(() => length !== undefined || (item.status === `failed` 
             <RunLink v-if="item.status === `failed`" :item="item" />
             <ScheduleControl v-else-if="timed" :at="item.scheduledAt" :label="headline(item)" :fixed="!canShip" @change="(at) => emit(`reschedule`, at)" />
             <span v-if="length" class="tabular-nums" :class="length.over ? `text-danger` : ``">{{ length.words }}</span>
+            <a v-if="canShip && longer" v-bind="longer" :class="ui.textButton()">{{ t(`approvalsView.allowLonger`) }}</a>
         </template>
         <template v-if="canShip" #actions>
             <RejectButton class="flex-auto" :item="item" @reject="emit(`reject`)" />
@@ -63,12 +75,12 @@ const footed = computed(() => length !== undefined || (item.status === `failed` 
                 size="small"
                 thumb
                 tier="accent"
-                :disabled="disabled"
+                :disabled="disabled || length?.refused"
                 @click="emit(`approve`)"
             >
                 <template #icon><Icon name="refresh" /></template>
             </Button>
-            <ApproveControl v-else :item="item" :label="headline(item)" :disabled="disabled" @approve="emit(`approve`)" @passkey="emit(`passkey`)" />
+            <ApproveControl v-else :item="item" :label="headline(item)" :disabled="disabled || length?.refused === true" @approve="emit(`approve`)" @passkey="emit(`passkey`)" />
         </template>
     </AskCard>
 </template>

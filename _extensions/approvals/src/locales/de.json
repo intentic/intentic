@@ -26,6 +26,7 @@
         "waitingCount": "{count} wartet | {count} warten"
     },
     "approvalsView": {
+        "allowLonger": "Längere Beiträge erlauben",
         "approvals": "Beiträge & Aktionen",
         "approve": "Genehmigen",
         "approve2": "{count} genehmigen",

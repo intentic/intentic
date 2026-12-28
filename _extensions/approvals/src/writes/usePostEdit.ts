@@ -129,8 +129,8 @@ export interface PostEditState {
     readonly title: WritableComputedRef<string>;
     /** Restart the debounce, bound to the fields' input. */
     readonly touch: () => void;
-    /** The post's length as it stands, counting unsaved keystrokes. */
-    readonly liveLength: (post: PostApprovalSummary) => number;
+    /** The post's words as they stand, unsaved keystrokes included. */
+    readonly liveContent: (post: PostApprovalSummary) => string;
     /** Why the open post's words are not on disk, kept until they are. */
     readonly refusal: ComputedRef<NoticeModel | undefined>;
 }
@@ -174,7 +174,7 @@ export const usePostEdit = (reread: Reread = nothing): PostEditState => {
         title: field(`title`),
         touch: () => hand(reread, SAVE_AFTER_MS),
         // Reads the live field, not the row, so the footer's count moves with each keystroke, not the last save.
-        liveLength: (post) => (opened.value?.base.id === post.id ? opened.value.content.length : post.content.length),
+        liveContent: (post) => (opened.value?.base.id === post.id ? opened.value.content : post.content),
         refusal: computed(() => {
             const post = opened.value;
             const record = post === undefined ? undefined : host().autosave.of(keyOf(post.base.id));

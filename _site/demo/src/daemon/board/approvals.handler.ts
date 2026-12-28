@@ -1,10 +1,44 @@
+import { refuse } from "@intentic/contract-serve";
+import { type ApprovalSummary, pastLimit, type PostLimit } from "@intentic/sandbox-contract/schemas/approvals";
 import { demoApprovals, removeDemoApproval, upsertDemoApproval } from "../../fixture/approvals";
+import { capabilityList } from "../account/capabilities";
 import { approveHooks, dismissHooks, hookRequests } from "./hooks";
 import { type Doors, okAfter } from "../doors";
 
+// What an X post is held to, as the daemon works it out (approvals/post-limits.ts): the social role posts from the brand's
+// account, whose card says whether it may post longer. A post naming nobody has no account to raise.
+const X_ACCOUNT = `x-brand`;
+const limitOf = (item: ApprovalSummary): PostLimit | undefined => {
+    if (item.kind !== `post` || item.platform !== `x` || item.status === `done` || item.status === `running`) {
+        return undefined;
+    }
+    const held = { limit: 280, count: `weighted` } as const;
+    if (item.actsAs === undefined) {
+        return held;
+    }
+    const longer = capabilityList().capabilities.find((row) => row.id === X_ACCOUNT)?.config[`longPosts`] === `on`;
+    return longer ? { ...held, limit: 25_000 } : { ...held, account: X_ACCOUNT };
+};
+
+const limits = (): Record<string, PostLimit> =>
+    Object.fromEntries(
+        demoApprovals().flatMap((item) => {
+            const limit = limitOf(item);
+            return limit === undefined ? [] : [[item.id, limit]];
+        }),
+    );
+
+const save = (item: ApprovalSummary): void => {
+    const held = limitOf(item);
+    if (item.status === `approved` && item.kind === `post` && held !== undefined && pastLimit(item.content, held)) {
+        refuse(`this post is past the ${held.limit} characters X takes: shorten it`, 412);
+    }
+    upsertDemoApproval(item);
+};
+
 export const approvalsDoors = {
-    list: () => ({ approvals: [...demoApprovals()], invalid: [] }),
-    upsert: (item) => okAfter(() => upsertDemoApproval(item)),
+    list: () => ({ approvals: [...demoApprovals()], invalid: [], postLimits: limits() }),
+    upsert: (item) => okAfter(() => save(item)),
     remove: ({ id }) => okAfter(() => removeDemoApproval(id)),
     // The workspace's own Claude settings declare a formatter hook nobody has approved yet (daemon/hooks.ts).
     hookRequests,

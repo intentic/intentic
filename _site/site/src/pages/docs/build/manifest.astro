@@ -108,7 +108,7 @@ const processes = `"processes": [
             <tr>
                 <td><code>engines.<wbr />intentic</code></td>
                 <td>yes</td>
-                <td>Semver range over the host's extension API version, checked before activation. Current API: <strong>2.101.0</strong>. Its floor must be the version that added the newest field or API you use.</td>
+                <td>Semver range over the host's extension API version, checked before activation. Current API: <strong>2.102.0</strong>. Its floor must be the version that added the newest field or API you use.</td>
             </tr>
             <tr><td><code>title</code></td><td>no</td><td>What people read as its name, at most 60 characters: <code>"Incidents"</code>. Left out, <code>name</code> is read in words, so set it when that is not how you spell it.</td></tr>
             <tr><td><code>description</code></td><td>no</td><td>One plain sentence on what it does for whoever installs it, at most 200 characters. Its tile shows it on Installed and on Browse, and search reads it.</td></tr>
@@ -351,7 +351,7 @@ const processes = `"processes": [
             <tr><td><code>catalog.guide</code></td><td>The walkthrough for getting the credential: <code>url</code> (or <code>urlFromField</code>), <code>path</code>, <code>linkLabel</code>, <code>scopes</code>, <code>steps</code>.</td></tr>
             <tr><td><code>catalog.links</code></td><td>Links a connected card offers (<code>label</code>, <code>url</code>), for a step on the service's own site. Templated over non-secret fields only.</td></tr>
             <tr><td><code>fields</code></td><td>The config form: <a href="#card-fields">below</a>.</td></tr>
-            <tr><td><code>channel</code></td><td>Facts about the service the card reaches: <code>messageLimit</code> (one message's longest length), <code>publish.target</code> (your backend publishes approved posts to targets matching this pattern), <code>posting</code> (what a publishing turn should know). Since 2.54.0.</td></tr>
+            <tr><td><code>channel</code></td><td>Facts about the service the card reaches: <code>messageLimit</code> (one message's longest length), <code>publish.target</code> (your backend publishes approved posts to targets matching this pattern), <code>posting</code> (what a publishing turn should know), since 2.54.0. <code>messageCount</code> (<code>weighted</code>: links and emoji count as X counts them) makes the limit one the approvals queue refuses a post at, and <code>longerMessages</code> (<code>limit</code>, <code>when</code>) raises it for the accounts whose card says so, since 2.102.0.</td></tr>
             <tr>
                 <td><code>processors</code></td>
                 <td>Where the card sends people's data, for the Data protection page: <code>flow</code> (<code>team-chat</code>, <code>email-imap</code>, <code>email-smtp</code>, <code>connector</code>), <code>operator</code>, <code>region</code>, <code>thirdCountry</code>, <code>hosts</code>, <code>hostField</code>, <code>when</code>. Since 2.54.0.</td>

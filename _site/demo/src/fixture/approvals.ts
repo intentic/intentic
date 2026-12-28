@@ -145,6 +145,7 @@ const EVERY = (now: number): ApprovalSummary[] => [
         kind: `post`,
         platform: `x`,
         content: `Checkout, refunds and invoices now live on one page. Pick a plan, pay with Stripe, get the receipt, and if anything was charged twice the second charge is refunded before you see it. No sales call, no waiting list, no form that ends in "we will get back to you", and no surprise on the invoice at the end of the month either.`,
+        actsAs: `social`,
         status: `proposed`,
         createdAt: now - hours(2),
     },

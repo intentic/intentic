@@ -19,7 +19,8 @@ flowchart LR
 - X's messages are end-to-end encrypted: a browser new to them asks for the account's 4-digit chat passcode before any
   message opens. Its skill says so, and that a stored passcode is the secret `X_CHAT_PASSCODE`.
 - Automating an account may break the site's terms; each card's hint says so.
-- A card with a message limit states it (`channel.messageLimit`), and the approvals inbox counts drafts against it.
+- A card with a message limit states it (`channel.messageLimit`), and the approvals inbox counts drafts against it. X's also
+  says how X counts, so a post past 280 cannot be approved unless the account's Longer posts switch is on (X Premium).
   Approved posts are published by an agent driving the browser.
 
 ## Key files

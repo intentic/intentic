@@ -13,6 +13,7 @@ Three sections answer a reader's three questions. **Waiting on you** is a card p
 - An item goes proposed, approved, running, then done, failed or blocked. Approving starts a 10-second hold with Hold back and Start now. Rejecting deletes the file.
 - Blocked means only a person can clear it (login, passcode, captcha). Nothing went out. Items sharing that login wait behind it, so one wall is one ask.
 - A yes covers the item as shown. The daemon refuses one that changed afterwards, since agents can write the queue.
+- A post past its platform's limit cannot be approved where the card says how the platform counts (X). The daemon refuses it, by the account it goes out as; elsewhere the count only warns.
 - Below the maintainer role the queue is read-only and asks nothing of the reader.
 - Held wakes are listed here but not sent as asks, because the editor already lists them.
 - Hook sets live outside `/work`, so a background poll keeps asks current while the view is closed.

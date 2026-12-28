@@ -26,6 +26,7 @@
         "waitingCount": "{count} en attente | {count} en attente"
     },
     "approvalsView": {
+        "allowLonger": "Autoriser des publications plus longues",
         "approvals": "Publications et actions",
         "approve": "Approuver",
         "approve2": "Approuver {count}",

@@ -13,6 +13,8 @@ ${accounts}
 - Read the timeline or a thread: navigate, then `browser_snapshot`.
 - Reply: open the post → Reply → `browser_type` → Post.
 - New post: go to compose → type → Post.
+- A post or reply takes 280 characters, a link counting 23 and an emoji 2; 25,000 only from an account with X Premium,
+  whose card has Longer posts on. The approvals queue refuses the owner's yes to one past that.
 - Like / repost: click the like or repost control on the post.
 - Follow: open the profile and click Follow.
 - Join a Community: open Communities, open the one you want, click Join.

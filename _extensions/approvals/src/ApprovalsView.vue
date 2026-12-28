@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type ActionApprovalSummary, type ApprovalSummary, blockedGroups, type HookRequest, type PostApprovalSummary, waitsBehind } from "@intentic/sandbox-contract/schemas/approvals";
+import { type ActionApprovalSummary, type ApprovalSummary, blockedGroups, type HookRequest, type PostApprovalSummary, postLength, waitsBehind } from "@intentic/sandbox-contract/schemas/approvals";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import {
@@ -40,7 +40,7 @@ import { approvalsAttention } from "./extension";
 import HookSetBody from "./HookSetBody.vue";
 import { hookSetSize } from "./hookSet.js";
 import { host } from "./host";
-import { countdownWords, limitOf, postAct, postsATitle } from "./postText";
+import { countdownWords, limitOf, outOf, postAct, type PostSize, postsATitle } from "./postText";
 import PostText from "./PostText.vue";
 import RejectDialog from "./RejectDialog.vue";
 import { approveWithPasskey, passkeyCosignOf } from "./passkeyApprove";
@@ -61,7 +61,7 @@ const elsewhereLink = appLink(host().href(elsewhere), () => host().navigate(else
 // things a reader comes to ask (board/queue.ts): what waits on them, a card each with its answer at the foot; what is on its
 // way, and what was done, a line each that opens to the whole of it.
 
-const { approvals, invalid, loaded, save, remove, reread } = useApprovals();
+const { approvals, invalid, limits, loaded, save, remove, reread } = useApprovals();
 const { held, unreadable: unreadableWakes, error: heldError, approve: approveWake, reject: rejectWake } = useHeldWakes();
 const { hookSets, ledgerUnreadable, error: hooksError, approve: approveHooks, dismiss: dismissHooks } = useHookRequests();
 // The list queries know they failed and nothing else; this page knows what the user came for. A queue that never
@@ -291,8 +291,8 @@ const approveByPasskey = (item: ApprovalSummary): Promise<void> =>
 const approve = (item: ApprovalSummary): Promise<void> =>
     passkeyCosignOf(item) === `required` ? approveByPasskey(item) : settled(() => save.mutateAsync({ ...item, status: `approved` }));
 
-// Approve-all skips an item that requires a passkey: it waits for its own press.
-const approvableAll = computed(() => board.value.proposed.filter((item) => passkeyCosignOf(item) !== `required`));
+// Approve-all skips an item that requires a passkey, which waits for its own press, and a post too long to be approved.
+const approvableAll = computed(() => board.value.proposed.filter((item) => passkeyCosignOf(item) !== `required` && lengthOf(item)?.refused !== true));
 
 // The two bulk presses are one run of the window's ledger (writes/bulkRun.ts), not a loop in this page: they go on, and say how
 // they ended, after the reader has gone. Each takes a snapshot, since every write moves a row out of the list it came from.
@@ -351,18 +351,20 @@ const goingAheadNotice = computed<NoticeModel | undefined>(() => {
 // being written and once they come near the limit; a short post's count answers nothing anyone asked. Read off the live
 // field while editing (writes/usePostEdit.ts), so the number tracks each keystroke.
 const NEAR_LIMIT = 0.9;
-const lengthOf = (item: ApprovalSummary): { readonly words: string; readonly over: boolean } | undefined => {
+const lengthOf = (item: ApprovalSummary): PostSize | undefined => {
     if (!isPost(item)) {
         return undefined;
     }
-    const limit = limitOf(item.platform, platformCatalog.value);
-    const count = edit.liveLength(item);
+    // Held to by the daemon, which refuses a yes past it, or only the card's word, which the board warns of.
+    const bound = limits.value[item.id];
+    const limit = bound?.limit ?? limitOf(item.platform, platformCatalog.value);
+    const count = postLength(edit.liveContent(item), bound?.count);
     if (limit === undefined) {
         return edit.isEditing(item) ? { words: t(`approvalsView.characters`, { count: formatCount(count) }, count), over: false } : undefined;
     }
-    const length = `${formatCount(count)} / ${formatCount(limit)}`;
+    const length = outOf(count, limit);
     if (count > limit) {
-        return { words: t(`approvalsView.tooLong`, { length }), over: true };
+        return { words: t(`approvalsView.tooLong`, { length }), over: true, refused: bound !== undefined, account: bound?.account };
     }
     return edit.isEditing(item) || count >= limit * NEAR_LIMIT ? { words: length, over: false } : undefined;
 };

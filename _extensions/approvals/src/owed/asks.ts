@@ -3,7 +3,7 @@ import { type ApprovalSummary, type ApprovalUpsert, blockedGroups, type HookRequ
 import type { QueueSnapshot } from "./owed";
 import { hookSetSize, moduleSentence } from "../hookSet.js";
 import { passkeyCosignOf } from "../passkeyApprove";
-import { destinationOf, postOpening } from "../postText";
+import { destinationOf, postOpening, refusedLength } from "../postText";
 import { waitingHooksOf } from "../useHookRequests";
 import { t } from "../i18n.js";
 
@@ -73,7 +73,8 @@ const yesOf = (item: ApprovalSummary, presses: AskPresses, verb: string): readon
     return cosign === `offered` ? [plain, passkey] : [plain];
 };
 
-const proposalAsk = (item: ApprovalSummary, presses: AskPresses): Ask => ({
+// A post past its limit has no yes to offer here: why is said in its place, and it is shortened on the board it opens.
+const proposalAsk = (item: ApprovalSummary, presses: AskPresses, tooLong: string | undefined): Ask => ({
     id: item.id,
     facet: `actions`,
     kind: item.kind === `post` ? t(`asks.post`) : t(`asks.action`),
@@ -85,16 +86,16 @@ const proposalAsk = (item: ApprovalSummary, presses: AskPresses): Ask => ({
     bodyFormat: item.kind === `post` ? `text` : `markdown`,
     icon: item.kind === `post` ? `send` : `bolt`,
     since: item.createdAt,
-    note: t(`asks.holdNote`),
-    actions: yesOf(item, presses, t(`approvalsView.approve`)),
+    note: tooLong ?? t(`asks.holdNote`),
+    actions: tooLong === undefined ? yesOf(item, presses, t(`approvalsView.approve`)) : undefined,
 });
 
 // Tried and stopped: its reason leads, and a retry is the same yes again.
-const failedAsk = (item: ApprovalSummary, presses: AskPresses): Ask => ({
-    ...proposalAsk(item, presses),
+const failedAsk = (item: ApprovalSummary, presses: AskPresses, tooLong: string | undefined): Ask => ({
+    ...proposalAsk(item, presses, tooLong),
     broken: true,
-    note: item.error ?? t(`asks.failedNoReason`),
-    actions: yesOf(item, presses, t(`approvalsView.retry`)),
+    note: tooLong ?? item.error ?? t(`asks.failedNoReason`),
+    actions: tooLong === undefined ? yesOf(item, presses, t(`approvalsView.retry`)) : undefined,
 });
 
 // Stopped on something only a person can clear, said first. One ask for everything it stopped, since clearing it once
@@ -165,10 +166,11 @@ export const scopeOfAsk = (snapshot: QueueSnapshot | undefined, id: string): str
 export const asksOf = (snapshot: QueueSnapshot | undefined, presses: AskPresses): readonly Ask[] => {
     const approvals = snapshot?.list?.approvals ?? [];
     const invalid = snapshot?.list?.invalid ?? [];
+    const limits = snapshot?.list?.postLimits;
     return [
         ...blockedGroups(approvals).map((group) => blockedAsk(group, presses)),
-        ...approvals.filter((item) => item.status === `failed`).map((item) => failedAsk(item, presses)),
-        ...approvals.filter((item) => item.status === `proposed`).map((item) => proposalAsk(item, presses)),
+        ...approvals.filter((item) => item.status === `failed`).map((item) => failedAsk(item, presses, refusedLength(item, limits))),
+        ...approvals.filter((item) => item.status === `proposed`).map((item) => proposalAsk(item, presses, refusedLength(item, limits))),
         // Unparsed files have no row of their own on the board either; one ask names them all.
         ...(invalid.length === 0
             ? []

@@ -137,7 +137,9 @@ const write = (row: CapabilitySummary, replacing: boolean): void => {
  *  (hub/connection-install.ts): between the two, the list holds a connection whose add has not ended. */
 export const addCapability = (capability: Capability): Frames<IntenticLine> => {
     const before = connections().find((row) => row.id === capability.id);
-    const { summary, credential } = summarize(capability, statusAfterApply(capability));
+    // An edited account stays signed in: no setting touches its browser profile.
+    const signedIn = before !== undefined && CAPABILITY_KIND_TRAITS[capability.kind].sandboxBrowser;
+    const { summary, credential } = summarize(capability, signedIn ? before.status : statusAfterApply(capability));
     // An edit leaving a credential alone keeps the names it already held.
     summary.secrets = [...new Set([...(before?.secrets ?? []), ...summary.secrets])];
     const lines = applyLines(capability, before !== undefined);

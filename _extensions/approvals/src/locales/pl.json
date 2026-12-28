@@ -26,6 +26,7 @@
         "waitingCount": "{count} czeka | {count} czekają | {count} czeka"
     },
     "approvalsView": {
+        "allowLonger": "Zezwól na dłuższe posty",
         "approvals": "Posty i działania",
         "approve": "Zatwierdź",
         "approve2": "Zatwierdź {count}",

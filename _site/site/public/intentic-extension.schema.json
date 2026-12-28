@@ -945,10 +945,38 @@
                                         "type": "object",
                                         "properties": {
                                             "messageLimit": {
-                                                "description": "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units). The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
+                                                "description": "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units) unless `messageCount` says otherwise. The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
                                                 "type": "integer",
                                                 "minimum": 1,
                                                 "maximum": 10000000
+                                            },
+                                            "messageCount": {
+                                                "description": "How this platform itself counts a message, where that is not string length. `weighted` is X's count: a link is 23 whatever its length, an emoji 2, a letter outside the Latin, Greek and Cyrillic ranges (Chinese, Japanese, Korean) 2. Declaring it says the count is the platform's own, so the approvals queue refuses a yes to a post past the limit instead of only warning of it.",
+                                                "type": "string",
+                                                "enum": [
+                                                    "weighted"
+                                                ]
+                                            },
+                                            "longerMessages": {
+                                                "description": "A higher limit some accounts have (a paid plan's), for the ones whose card says so. The approvals queue holds a post to the limit of the account it goes out as.",
+                                                "type": "object",
+                                                "properties": {
+                                                    "limit": {
+                                                        "type": "integer",
+                                                        "minimum": 1,
+                                                        "maximum": 10000000,
+                                                        "description": "The longest one message may be from such an account, counted as `messageLimit` is."
+                                                    },
+                                                    "when": {
+                                                        "type": "string",
+                                                        "description": "Which accounts: a condition over the connected card's answers, in the field `when`'s grammar (`longPosts == 'on'`)."
+                                                    }
+                                                },
+                                                "required": [
+                                                    "limit",
+                                                    "when"
+                                                ],
+                                                "additionalProperties": false
                                             },
                                             "publish": {
                                                 "description": "Your backend publishes this platform's approved posts itself (`api.approvals.publish`), handed over by the approvals queue only after the person's yes was matched and spent, instead of an agent turn driving the logged-in browser. Needs `server`.",
@@ -1899,10 +1927,38 @@
                                         "type": "object",
                                         "properties": {
                                             "messageLimit": {
-                                                "description": "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units). The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
+                                                "description": "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units) unless `messageCount` says otherwise. The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
                                                 "type": "integer",
                                                 "minimum": 1,
                                                 "maximum": 10000000
+                                            },
+                                            "messageCount": {
+                                                "description": "How this platform itself counts a message, where that is not string length. `weighted` is X's count: a link is 23 whatever its length, an emoji 2, a letter outside the Latin, Greek and Cyrillic ranges (Chinese, Japanese, Korean) 2. Declaring it says the count is the platform's own, so the approvals queue refuses a yes to a post past the limit instead of only warning of it.",
+                                                "type": "string",
+                                                "enum": [
+                                                    "weighted"
+                                                ]
+                                            },
+                                            "longerMessages": {
+                                                "description": "A higher limit some accounts have (a paid plan's), for the ones whose card says so. The approvals queue holds a post to the limit of the account it goes out as.",
+                                                "type": "object",
+                                                "properties": {
+                                                    "limit": {
+                                                        "type": "integer",
+                                                        "minimum": 1,
+                                                        "maximum": 10000000,
+                                                        "description": "The longest one message may be from such an account, counted as `messageLimit` is."
+                                                    },
+                                                    "when": {
+                                                        "type": "string",
+                                                        "description": "Which accounts: a condition over the connected card's answers, in the field `when`'s grammar (`longPosts == 'on'`)."
+                                                    }
+                                                },
+                                                "required": [
+                                                    "limit",
+                                                    "when"
+                                                ],
+                                                "additionalProperties": false
                                             },
                                             "publish": {
                                                 "description": "Your backend publishes this platform's approved posts itself (`api.approvals.publish`), handed over by the approvals queue only after the person's yes was matched and spent, instead of an agent turn driving the logged-in browser. Needs `server`.",
@@ -2272,10 +2328,38 @@
                                         "type": "object",
                                         "properties": {
                                             "messageLimit": {
-                                                "description": "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units). The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
+                                                "description": "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units) unless `messageCount` says otherwise. The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
                                                 "type": "integer",
                                                 "minimum": 1,
                                                 "maximum": 10000000
+                                            },
+                                            "messageCount": {
+                                                "description": "How this platform itself counts a message, where that is not string length. `weighted` is X's count: a link is 23 whatever its length, an emoji 2, a letter outside the Latin, Greek and Cyrillic ranges (Chinese, Japanese, Korean) 2. Declaring it says the count is the platform's own, so the approvals queue refuses a yes to a post past the limit instead of only warning of it.",
+                                                "type": "string",
+                                                "enum": [
+                                                    "weighted"
+                                                ]
+                                            },
+                                            "longerMessages": {
+                                                "description": "A higher limit some accounts have (a paid plan's), for the ones whose card says so. The approvals queue holds a post to the limit of the account it goes out as.",
+                                                "type": "object",
+                                                "properties": {
+                                                    "limit": {
+                                                        "type": "integer",
+                                                        "minimum": 1,
+                                                        "maximum": 10000000,
+                                                        "description": "The longest one message may be from such an account, counted as `messageLimit` is."
+                                                    },
+                                                    "when": {
+                                                        "type": "string",
+                                                        "description": "Which accounts: a condition over the connected card's answers, in the field `when`'s grammar (`longPosts == 'on'`)."
+                                                    }
+                                                },
+                                                "required": [
+                                                    "limit",
+                                                    "when"
+                                                ],
+                                                "additionalProperties": false
                                             },
                                             "publish": {
                                                 "description": "Your backend publishes this platform's approved posts itself (`api.approvals.publish`), handed over by the approvals queue only after the person's yes was matched and spent, instead of an agent turn driving the logged-in browser. Needs `server`.",
@@ -2636,10 +2720,38 @@
                                         "type": "object",
                                         "properties": {
                                             "messageLimit": {
-                                                "description": "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units). The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
+                                                "description": "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units) unless `messageCount` says otherwise. The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
                                                 "type": "integer",
                                                 "minimum": 1,
                                                 "maximum": 10000000
+                                            },
+                                            "messageCount": {
+                                                "description": "How this platform itself counts a message, where that is not string length. `weighted` is X's count: a link is 23 whatever its length, an emoji 2, a letter outside the Latin, Greek and Cyrillic ranges (Chinese, Japanese, Korean) 2. Declaring it says the count is the platform's own, so the approvals queue refuses a yes to a post past the limit instead of only warning of it.",
+                                                "type": "string",
+                                                "enum": [
+                                                    "weighted"
+                                                ]
+                                            },
+                                            "longerMessages": {
+                                                "description": "A higher limit some accounts have (a paid plan's), for the ones whose card says so. The approvals queue holds a post to the limit of the account it goes out as.",
+                                                "type": "object",
+                                                "properties": {
+                                                    "limit": {
+                                                        "type": "integer",
+                                                        "minimum": 1,
+                                                        "maximum": 10000000,
+                                                        "description": "The longest one message may be from such an account, counted as `messageLimit` is."
+                                                    },
+                                                    "when": {
+                                                        "type": "string",
+                                                        "description": "Which accounts: a condition over the connected card's answers, in the field `when`'s grammar (`longPosts == 'on'`)."
+                                                    }
+                                                },
+                                                "required": [
+                                                    "limit",
+                                                    "when"
+                                                ],
+                                                "additionalProperties": false
                                             },
                                             "publish": {
                                                 "description": "Your backend publishes this platform's approved posts itself (`api.approvals.publish`), handed over by the approvals queue only after the person's yes was matched and spent, instead of an agent turn driving the logged-in browser. Needs `server`.",
@@ -3005,10 +3117,38 @@
                                         "type": "object",
                                         "properties": {
                                             "messageLimit": {
-                                                "description": "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units). The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
+                                                "description": "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units) unless `messageCount` says otherwise. The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
                                                 "type": "integer",
                                                 "minimum": 1,
                                                 "maximum": 10000000
+                                            },
+                                            "messageCount": {
+                                                "description": "How this platform itself counts a message, where that is not string length. `weighted` is X's count: a link is 23 whatever its length, an emoji 2, a letter outside the Latin, Greek and Cyrillic ranges (Chinese, Japanese, Korean) 2. Declaring it says the count is the platform's own, so the approvals queue refuses a yes to a post past the limit instead of only warning of it.",
+                                                "type": "string",
+                                                "enum": [
+                                                    "weighted"
+                                                ]
+                                            },
+                                            "longerMessages": {
+                                                "description": "A higher limit some accounts have (a paid plan's), for the ones whose card says so. The approvals queue holds a post to the limit of the account it goes out as.",
+                                                "type": "object",
+                                                "properties": {
+                                                    "limit": {
+                                                        "type": "integer",
+                                                        "minimum": 1,
+                                                        "maximum": 10000000,
+                                                        "description": "The longest one message may be from such an account, counted as `messageLimit` is."
+                                                    },
+                                                    "when": {
+                                                        "type": "string",
+                                                        "description": "Which accounts: a condition over the connected card's answers, in the field `when`'s grammar (`longPosts == 'on'`)."
+                                                    }
+                                                },
+                                                "required": [
+                                                    "limit",
+                                                    "when"
+                                                ],
+                                                "additionalProperties": false
                                             },
                                             "publish": {
                                                 "description": "Your backend publishes this platform's approved posts itself (`api.approvals.publish`), handed over by the approvals queue only after the person's yes was matched and spent, instead of an agent turn driving the logged-in browser. Needs `server`.",
@@ -3374,10 +3514,38 @@
                                         "type": "object",
                                         "properties": {
                                             "messageLimit": {
-                                                "description": "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units). The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
+                                                "description": "The longest one message may be on this platform, in JavaScript string length (UTF-16 code units) unless `messageCount` says otherwise. The approvals inbox counts a post against it, and your own gateway splits a reply there. Absent: no known cap.",
                                                 "type": "integer",
                                                 "minimum": 1,
                                                 "maximum": 10000000
+                                            },
+                                            "messageCount": {
+                                                "description": "How this platform itself counts a message, where that is not string length. `weighted` is X's count: a link is 23 whatever its length, an emoji 2, a letter outside the Latin, Greek and Cyrillic ranges (Chinese, Japanese, Korean) 2. Declaring it says the count is the platform's own, so the approvals queue refuses a yes to a post past the limit instead of only warning of it.",
+                                                "type": "string",
+                                                "enum": [
+                                                    "weighted"
+                                                ]
+                                            },
+                                            "longerMessages": {
+                                                "description": "A higher limit some accounts have (a paid plan's), for the ones whose card says so. The approvals queue holds a post to the limit of the account it goes out as.",
+                                                "type": "object",
+                                                "properties": {
+                                                    "limit": {
+                                                        "type": "integer",
+                                                        "minimum": 1,
+                                                        "maximum": 10000000,
+                                                        "description": "The longest one message may be from such an account, counted as `messageLimit` is."
+                                                    },
+                                                    "when": {
+                                                        "type": "string",
+                                                        "description": "Which accounts: a condition over the connected card's answers, in the field `when`'s grammar (`longPosts == 'on'`)."
+                                                    }
+                                                },
+                                                "required": [
+                                                    "limit",
+                                                    "when"
+                                                ],
+                                                "additionalProperties": false
                                             },
                                             "publish": {
                                                 "description": "Your backend publishes this platform's approved posts itself (`api.approvals.publish`), handed over by the approvals queue only after the person's yes was matched and spent, instead of an agent turn driving the logged-in browser. Needs `server`.",

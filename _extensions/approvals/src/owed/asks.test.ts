@@ -2,7 +2,7 @@ import type { ActionApprovalSummary, ApprovalUpsert, HookRequest, PostApprovalSu
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { asksOf, type AskPresses } from "./asks";
-import { messages } from "../i18n";
+import { messages, t } from "../i18n";
 import { manifest } from "../manifest";
 import { owedBadge } from "./owed";
 
@@ -114,6 +114,29 @@ describe(`the queue's asks`, () => {
                 [`Approve with passkey`, `secondary`],
             ],
             [[`Approve with passkey`, `primary`]],
+        ]);
+    });
+
+    it(`offers no yes to a post past the limit it is held to, and says why in its place`, () => {
+        const held = { limit: 280, count: `weighted` } as const;
+        const long = `a`.repeat(281);
+        const asks = asksOf(
+            {
+                list: {
+                    approvals: [post(`f`, { content: long, status: `failed`, error: `Refused.` }), post(`p`, { content: long }), post(`fits`), post(`unheld`, { content: long })],
+                    invalid: [],
+                    postLimits: { f: held, p: held, fits: held },
+                },
+            },
+            recording().presses,
+        );
+        const tooLong = `281 / 280, too long to post`;
+        const hold = t(`asks.holdNote`);
+        expect(asks.map((ask) => [ask.id, ask.note, ask.actions?.map((press) => press.label)])).toEqual([
+            [`f`, tooLong, undefined],
+            [`p`, tooLong, undefined],
+            [`fits`, hold, [`Approve`]],
+            [`unheld`, hold, [`Approve`]],
         ]);
     });
 

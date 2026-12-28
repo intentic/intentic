@@ -1,6 +1,6 @@
 {
-    "version": "2.101.0",
-    "manifestSchema": "3a91150f7c65d5f58858cd86324f9c658aec72b3b1f74f700f55923a488602d8",
+    "version": "2.102.0",
+    "manifestSchema": "7a553aa5f343a290a196ad0fab878e58680964f34bf2612764276740c447ac27",
     "since": {
         "manifest": {
             "$schema": "2.4.0",

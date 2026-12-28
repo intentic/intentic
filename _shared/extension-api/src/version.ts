@@ -422,4 +422,9 @@
 // the view's own. The editor looks both up in the reader's own list, which no extension is handed: a sandbox without a logo
 // is its initial, one the reader does not know a plain glyph and undefined. Additive: an extension that imports either
 // raises its `engines.intentic` floor to here.
-export const extensionApiVersion = "2.101.0";
+// 2.102.0 (2026-12-28) lets a card say how its platform counts a message and which accounts may write a longer one:
+// `messageCount` and `longerMessages` in its `channel` facts. A card declaring its count has its limit held, so the
+// approvals queue refuses a yes to a post past it, where a card with `messageLimit` alone still only warns. Additive: an
+// older host ignores both and warns, so it needs no higher `engines.intentic` floor. The recorded surface grows the
+// manifest schema.
+export const extensionApiVersion = "2.102.0";

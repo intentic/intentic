@@ -1,4 +1,4 @@
-import type { ApprovalsList, ApprovalSummary, ApprovalUpsert } from "@intentic/sandbox-contract/schemas/approvals";
+import type { ApprovalsList, ApprovalSummary, ApprovalUpsert, PostLimit } from "@intentic/sandbox-contract/schemas/approvals";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { host } from "./host";
@@ -32,10 +32,13 @@ export function useApprovals() {
 
     const approvals = computed<ApprovalSummary[]>(() => query.data.value?.approvals ?? []);
     const invalid = computed<string[]>(() => query.data.value?.invalid ?? []);
+    // What the daemon holds each post to; none from one before 2026-12-28, which refused no post for its length.
+    const limits = computed<Readonly<Record<string, PostLimit>>>(() => query.data.value?.postLimits ?? {});
 
     return {
         approvals,
         invalid,
+        limits,
         error,
         loaded,
         save,

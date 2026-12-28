@@ -38,11 +38,23 @@
                     "category": "communication",
                     "hint": "Sign in once with `Log in`: the agent then acts as you. Automating an account may be against X's terms."
                 },
-                "fields": [],
+                "fields": [
+                    {
+                        "key": "longPosts",
+                        "label": "Longer posts",
+                        "boolean": true,
+                        "default": "off",
+                        "hint": "On for an account with X Premium, which posts up to 25,000 characters. Off, a post past 280 cannot be approved."
+                    }
+                ],
                 "loginUrl": "https://x.com/i/flow/login",
                 "homeUrl": "https://x.com/home",
                 "skill": "skills/x/SKILL.md",
-                "channel": { "messageLimit": 280 }
+                "channel": {
+                    "messageLimit": 280,
+                    "messageCount": "weighted",
+                    "longerMessages": { "limit": 25000, "when": "longPosts == 'on'" }
+                }
             },
             {
                 "id": "youtube",

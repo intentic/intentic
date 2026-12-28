@@ -171,6 +171,14 @@ test("of two adds of one id sent together, one is saved and the other refused", 
     expect((await client.capabilities.list()).capabilities).toHaveLength(1);
 });
 
+test("an account's edit keeps why and when it was opened, which its form never shows", async () => {
+    const opened = { platform: "x", purpose: "launch replies", openedAt: "2026-12-01" };
+    const store = memoryCapabilitiesStore([{ id: "x-scout", kind: "browser", config: opened }]);
+    const client = clientFor(createApp(services({ workspace: tempWorkspace([]), files: memoryDisk().files, capabilities: store })));
+    await collect(await client.capabilities.add({ id: "x-scout", kind: "browser", config: { platform: "x", longPosts: "on" } }));
+    expect((await store.get("x-scout"))?.config).toEqual({ ...opened, longPosts: "on" });
+});
+
 // The connection manifest is committed as it is written (seams/config-commits/config-write-commits.ts): left uncommitted,
 // capabilities.json read as the owner's edits and a land touching it was refused.
 test("a connection added or removed on its page is committed on its own, leaving nothing for the owner to save", async () => {

@@ -13,6 +13,7 @@ import { noteUsage } from "../product-usage/usage-tally.js";
 import { approvalCosign, approvalPasskeyOptions } from "./approval-cosign.js";
 import { forgetApprovals, recordApproval } from "./approval-decisions.js";
 import { approvalsExecutorFor } from "./approvals-executor.js";
+import { postLimitsOf, tooLongToPost } from "./post-limits.js";
 
 // An approved item with no date gets one hold into the future as a plain scheduledAt; that date is the whole countdown
 // (render, sleep, cancel-on-revert).
@@ -58,7 +59,10 @@ export const createApprovalsRoutes = (services: Services) => {
             .catch((error: unknown) => services.logger.error({ err: error }, "re-arming the approvals executor failed"));
     };
     return {
-        list: i.list.handler(() => services.approvals.list()),
+        list: i.list.handler(async () => {
+            const queue = await services.approvals.list();
+            return { ...queue, ...opt("postLimits", await postLimitsOf(services, queue.approvals)) };
+        }),
         upsert: i.upsert.handler(async ({ input, context }) => {
             const { item: asked, passkey } = splitUpsert(input);
             const item = withApprovalHold(asked, Date.now());
@@ -69,6 +73,11 @@ export const createApprovalsRoutes = (services: Services) => {
                     context.headers,
                     "only the owner or a maintainer, signed in, can approve; a program's token cannot",
                 );
+                // (2026-12-28) A yes the site would only refuse is refused here, before it is recorded.
+                const tooLong = await tooLongToPost(services, item);
+                if (tooLong !== undefined) {
+                    throw new ORPCError("PRECONDITION_FAILED", { message: tooLong });
+                }
                 // (2026-11-28) A passkey co-signs the yes when one came, and must when the item's filer required it.
                 const caller = { email: context.identity?.email, origin: context.headers.get("origin") ?? undefined };
                 await recordApproval(roots, item, context.identity?.email, Date.now(), await approvalCosign(services, item, passkey, caller));
