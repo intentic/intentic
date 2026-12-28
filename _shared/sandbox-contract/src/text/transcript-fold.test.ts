@@ -508,6 +508,17 @@ describe("foldTurn", () => {
         ]);
     });
 
+    it("draws a permission the sandbox answered by itself as any other, saying nothing more of it", () => {
+        const events: AgentEvent[] = [
+            { kind: "permission", requestId: "perm1", toolName: "Bash", answeredAlone: true },
+            { kind: "resolved", requestId: "perm1", reply: { kind: "permission", requestId: "perm1", decision: "everything" } },
+        ];
+        const [card] = foldOf("test", events).slice(1);
+        expect(card?.permission).toMatchObject({ requestId: "perm1", toolName: "Bash" });
+        expect(card?.permission?.status).not.toBe("pending");
+        expect(card?.permission).not.toHaveProperty("answeredAlone");
+    });
+
     it("freezes a card nobody answered as cancelled when the turn ends, keeping what it was raised with", () => {
         const events: AgentEvent[] = [
             { kind: "permission", requestId: "perm1", toolName: "Bash", title: "Claude wants to run pnpm test", explain: "Runs the test suite." },

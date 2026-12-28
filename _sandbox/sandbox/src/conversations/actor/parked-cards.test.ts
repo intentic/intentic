@@ -1,4 +1,6 @@
+import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { memoryFleet } from "../registry/agents-registry.testing.js";
+import { framedCard } from "../../guard/card-offers.js";
 import { type AwayAnswers, type AwayCard, parkedCards, standingOn } from "./parked-cards.js";
 
 // The registry decides what every client is told about a card's fate: a real answer versus the abort's stand-in is the
@@ -218,6 +220,21 @@ describe("a conversation's standing yes", () => {
         expect(await registry.waitsOnPerson(elsewhere.id)).toBe(true);
         expect(await registry.waitsOnPerson("raised-elsewhere")).toBeUndefined();
         expect((await answered.wait(live())).reply).toMatchObject({ decision: "everything" });
+    });
+
+    // Drawn all the same, for the record; what it must not do is call anybody to the conversation (onPark).
+    test("a card it answers says so on its frame, and one that waits on a person, or raised elsewhere, goes out as it is", async () => {
+        const { registry, allowed } = standingCards();
+        allowed.add("c-1");
+        const frame = (requestId: string): Extract<AgentEvent, { kind: "permission" }> => ({ kind: "permission", requestId, toolName: "Bash" });
+        const answered = registry.create("permission", denied, "c-1");
+        const hard = registry.create("permission", denied, "c-1", { alwaysAsks: true });
+
+        expect(await framedCard(registry, frame(answered.id))).toEqual({ ...frame(answered.id), answeredAlone: true } satisfies AgentEvent);
+        const others: readonly AgentEvent[] = [frame(hard.id), frame("raised-elsewhere"), { kind: "delta", text: "hi" }];
+        for (const waiting of others) {
+            expect(await framedCard(registry, waiting)).toBe(waiting);
+        }
     });
 
     test("a grant that cannot be read answers nothing, and the card waits on a person", async () => {

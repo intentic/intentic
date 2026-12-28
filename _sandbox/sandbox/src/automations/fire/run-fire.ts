@@ -24,7 +24,7 @@ import { checkFireCondition, clearJournalled, journalledFire } from "../durable/
 import { type TurnProgressReader, turnProgressReader } from "../../extensions/listener/listener-progress.js";
 import { conversationLink } from "../../system/boot/open-in-app.js";
 import type { TurnInput } from "../../seams/turn-starter.js";
-import { refusalOf, type WakeRefusal, wakeEnding, wakePostures } from "../wake/wake-fallback.js";
+import { movesMarked, refusalOf, type WakeRefusal, wakeEnding, wakePostures } from "../wake/wake-fallback.js";
 import { turnBreaksOf } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { mintConversationId, ownOrigin, sessionsGate } from "./fire-sessions.js";
 import { fireExtension } from "../../extensions/backend/extension-fires.js";
@@ -321,6 +321,8 @@ export const runFire = async (
     // from the start, since the boot pass spent its entry before firing it: one that ends before journalling anew
     // (skipped, refused, expired) still takes that entry off, rather than leaving it to read as interrupted next boot.
     let journalled = admissionEntry?.id ?? resumedConversationId;
+    // Gives back the mark of a turn its ladder's next rung is about to carry (wake-fallback.ts movesMarked).
+    let moved: (() => void) | undefined;
     try {
         // Past its end date it does nothing but end: switched off, and whoever it was for told. A held wake already
         // released by a person is theirs to have, so a replay goes ahead.
@@ -507,6 +509,7 @@ export const runFire = async (
         // On the record before the turn starts, since its tools are put together from it: what it was given is what its
         // agent may flag.
         await services.blocks.taken(inputs ?? [], conversationId);
+        moved = movesMarked(services.conversations, { conversationId, ladder: chosen.ladder, ran: pin });
         const run = services.turns.run(turn);
         if (run === "busy" || run === "archived") {
             failure = run === "busy" ? "A turn was already running on this conversation." : "The conversation is archived, and only a person reopens it.";
@@ -532,6 +535,7 @@ export const runFire = async (
         }
         // A spent allowance its ladder answers moves on now; one a near reset answers goes again then (its postures).
         const ending = await wakeEnding(services, { conversationId, ladder: chosen.ladder, ran: pin }, failure, refusal);
+        moved();
         // Conversation id rides on the run record so a wake that reached a turn is openable with no runtime session.
         await services.automations.recordRun(automation.id, { at: Date.now(), ...ending.run, conversationId });
         // Read after recording so this fire's own outcome is part of the streak the guard weighs. A wake the sandbox
@@ -554,6 +558,7 @@ export const runFire = async (
         // Handed back so a dispatcher on a continuing thread can resume this session; everyone else ignores it.
         return opt("sessionId", runtimeSessionId);
     } finally {
+        moved?.();
         // Flush the final buffered text (the deltas after the last rate-limited edit). No-op if nothing streamed.
         stream?.end();
         // Clears the journal entry regardless of outcome; only a fire with no end state leaves one, for the boot pass.

@@ -78,6 +78,28 @@ test("a loop still waiting for the turn that asked for it can be stopped, and ne
     expect(handed).toHaveLength(1);
 }, TURNS_TIMEOUT_MS);
 
+// The asking turn ends before the loop has read the tree and opened round one: its card read finished for that moment.
+test("the turn that asked for a loop hands its card to the first round without resting in between", async () => {
+    const { promise: until, resolve: end } = Promise.withResolvers<void>();
+    const { app, built, handed } = recordingApp(until);
+    const turn = runAgentTurn(clientFor(app), { prompt: "start the port", conversationId: "rhino-pvf5", isolated: true });
+    await waitFor(() => expect(handed).toHaveLength(1), { timeout: TURNS_TIMEOUT_MS / 2 });
+    const beforeRoundOne: (string | undefined)[] = [];
+    const unsubscribe = built.agents.subscribe((all) => {
+        if (handed.length === 1) {
+            beforeRoundOne.push(all.find((agent) => agent.id === "rhino-pvf5")?.status);
+        }
+    });
+    expect(await post(app, "/fleet/loop", { prompt: "next", on: "rhino-pvf5", max: 1 })).toMatchObject({ status: 200, answer: { waits: true } });
+    end();
+    await turn;
+    await waitFor(async () => expect((await built.loops.get("rhino-pvf5"))?.state).toBe("exhausted"), { timeout: TURNS_TIMEOUT_MS / 2 });
+    unsubscribe();
+    expect(beforeRoundOne).toContain("resuming");
+    expect(beforeRoundOne).not.toContain("idle");
+    await waitFor(() => expect(built.agents.get("rhino-pvf5")?.status).toBe("idle"));
+}, TURNS_TIMEOUT_MS);
+
 test("`agents continue` carries a conversation on in a fresh session, opened with what its last turn said", async () => {
     const { app, handed } = recordingApp();
     await runAgentTurn(clientFor(app), { prompt: "start the port", conversationId: "rhino-pvf5", isolated: true });

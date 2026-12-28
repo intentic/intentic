@@ -13,7 +13,7 @@ import { isIsolated, type PersistedAgent, worktreeOf } from "../conversations/re
 import { defineRawRoutes } from "../http/raw-route-server.js";
 import { contextContinueDeps, continueFresh } from "./context-continue.js";
 import { LoopAskSchema, loopOfAsk } from "./fleet-loop.js";
-import { endLoop, loopRunning, runLoop } from "./loop-runner.js";
+import { endLoop, loopRunning, roundsMarked, runLoop } from "./loop-runner.js";
 
 // The shell doors `agents loop` and `agents continue` reach (bin/agents), on the agent token like the fleet's other
 // writes: what a person does with a conversation's card, never more. `loop` starts repeating a prompt on a conversation
@@ -86,6 +86,8 @@ const startLoop =
         }
         const record = await services.loops.start(loopOfAsk(ask, target), Date.now());
         const waits = services.conversations.running(target.conversationId);
+        // The turn that asked for it ends into its first round.
+        const unmarked = roundsMarked(services.conversations, target.conversationId);
         // Detached, as the loops route runs it: a loop outlives the request by hours; its rounds are on the card. One
         // stopped or replaced while it waited for its conversation's turn never starts.
         void once(services, target.conversationId)
@@ -95,7 +97,8 @@ const startLoop =
                     await runLoop(services, record);
                 }
             })
-            .catch((err: unknown) => services.logger.warn({ err, conversationId: target.conversationId }, "loop: it could not be started"));
+            .catch((err: unknown) => services.logger.warn({ err, conversationId: target.conversationId }, "loop: it could not be started"))
+            .finally(unmarked);
         return c.json({ ok: true, conversationId: target.conversationId, waits, loop: record });
     };
 

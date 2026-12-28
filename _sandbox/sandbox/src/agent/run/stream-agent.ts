@@ -82,6 +82,7 @@ import { withOwedSpend } from "./settle/owed-spend.js";
 import { performSettlement } from "./settle/settle-turn.js";
 import { plannedOf, settleProvenTurn } from "./settle/turn-settlement.js";
 import {
+    cardsFramed,
     conversationIdentity,
     heldBeforeOpening,
     mainTreePlacement,
@@ -344,7 +345,7 @@ async function* runConversationTurn(
     const placed = placedTurn(
         services.conversations,
         conversationId,
-        heldFirst(services, input, admission, signal, runner, placement),
+        cardsFramed(heldFirst(services, input, admission, signal, runner, placement), services.cards),
         turnCloser(services, conversationId, steering, signal),
         input.unattended === true,
     );

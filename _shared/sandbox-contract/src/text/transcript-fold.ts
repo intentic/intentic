@@ -270,7 +270,7 @@ export class TranscriptFold {
                     },
                 });
             case "permission": {
-                const { kind: _kind, ...ask } = event;
+                const { kind: _kind, answeredAlone: _alone, ...ask } = event;
                 return this.park(event.requestId, { permission: { ...ask, status: "pending" } });
             }
             case "browser_help": {

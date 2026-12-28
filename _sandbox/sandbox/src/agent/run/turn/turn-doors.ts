@@ -1,10 +1,10 @@
 import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
 import type { RerouteTurn, StopResult, StopTurn } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { expectTurn, type LiveRun, liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
-import { holdOf, queueView, waitingOf } from "../../../conversations/actor/conversation-queue.js";
+import { expectTurn, expectWords, type LiveRun, liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
+import { holdOf, type QueuedItem, queueView, waitingOf } from "../../../conversations/actor/conversation-queue.js";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
-import type { TurnStarter } from "../../../seams/turn-starter.js";
+import type { Said, TurnStarter } from "../../../seams/turn-starter.js";
 import { cutTurnOnPick } from "../../../conversations/registry/pick/standing-pick.js";
 import { createAdmission } from "./turn-admission.js";
 import { type Admitted, CarriedWords, wordsSaid } from "./unsent/carried-words.js";
@@ -112,6 +112,15 @@ const rerouteTurn = async (daemon: Services, admission: ReturnType<typeof create
     }
 };
 
+// Words said to a conversation are a turn on its way from the call: handed to a live turn on another machine they take a
+// round trip, and a turn that ended meanwhile, taking none of them, showed its ending until they opened the next. An
+// auto-land's clash went back to its agent that way, its card in Attention offering Resolve for the two seconds. None for
+// a send booked for later, nor for words that open a conversation, which has no card yet.
+const wordsComing = ({ conversations, agents }: Pick<Services, "conversations" | "agents">, { turn, voice }: Said): (() => void) | undefined =>
+    turn.sendAt !== undefined || turn.sendAfter !== undefined || agents.entry(turn.conversationId) === undefined
+        ? undefined
+        : expectWords(conversations, turn.conversationId, "words", voice);
+
 // `services` is read per call, since the port is composed into the very object it reads. Every turn is routed as it comes
 // in, by the one preamble (routeTurn): its role or run role has the chance to name provider, model and knobs, then
 // provider and loop are named once, never defaulted again downstream. A turn that names its model or provider keeps it, so
@@ -163,24 +172,40 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
         // A person's message, one at a time per conversation.
         ...admission,
         // A runner's own wake goes to the parent that owns the conversation, which dispatches its turn (runners/ownership/wake.ts).
-        say: async (said, where) => (where === "here" ? undefined : await services().runnerParent.current?.wake?.(said)) ?? (await admission.say(said)),
+        say: async (said, where) => {
+            const waited = wordsComing(services(), said);
+            try {
+                return (where === "here" ? undefined : await services().runnerParent.current?.wake?.(said)) ?? (await admission.say(said));
+            } finally {
+                waited?.();
+            }
+        },
     };
 };
+
+// Whose words of these let the turn go soonest: a person's pass every hold the sandbox's wait behind, an agent's a cancel.
+const speaksFirst = (items: readonly QueuedItem[]): QueuedItem["voice"] | undefined =>
+    (["person", "agent", "sandbox"] as const).find((voice) => items.some((item) => item.voice === voice));
 
 /**
  * A turn ending is when what waited behind it goes, whoever queued it: drained on `run.settled`, which the settle's own
  * broadcast goes out well ahead of, so words waiting in a queue nothing holds were drawn behind the ending they were
  * about to answer (Finished, or Attention after a failure) until their turn began. They are a turn on its way from the
- * settle (conversation-holdings.ts) until the drain has let them go or found them held.
+ * settle (conversation-holdings.ts) until the drain has let them go or found them held, and so are words that join while
+ * the ended turn still unwinds, which the same drain lets go.
  */
 export const drainBehindTurns = (
     services: Pick<Services, "conversations" | "events"> & { readonly turns: Pick<Services["turns"], "drain"> },
 ): void => {
     const behind = new Map<string, () => void>();
     services.conversations.observe((conversationId, event, before, after) => {
-        if (event.kind === "settle" && before.phase.kind === "running" && holdOf(after.queue) === undefined && waitingOf(after.queue).length > 0) {
-            behind.get(conversationId)?.();
-            behind.set(conversationId, expectTurn(services.conversations, conversationId, "queued"));
+        const ended = (event.kind === "settle" && before.phase.kind === "running") || (event.kind === "queue-joined" && after.phase.kind === "closing");
+        const voice = ended && holdOf(after.queue) === undefined ? speaksFirst(waitingOf(after.queue)) : undefined;
+        if (voice !== undefined) {
+            // The earlier mark goes only once this one stands, or giving it back would tell the card its ending between them.
+            const earlier = behind.get(conversationId);
+            behind.set(conversationId, expectWords(services.conversations, conversationId, "queued", voice));
+            earlier?.();
         }
         // A rewind holds the conversation with no run whose end would let go what was said meanwhile.
         if (event.kind === "rewind-released") {

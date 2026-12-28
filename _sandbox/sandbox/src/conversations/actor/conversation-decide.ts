@@ -7,7 +7,7 @@ import type { HandoffMode } from "@intentic/sandbox-contract/schemas/providers/h
 import type { KeepWarmEnd } from "@intentic/sandbox-contract/schemas/keep-warm";
 import type { LimitPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { PARK_KINDS, type ParkKind, type ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import type { TodoItem } from "@intentic/sandbox-contract/events/requests";
+import { isAnsweredAlone, type TodoItem } from "@intentic/sandbox-contract/events/requests";
 import { failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { TurnCheckpoint } from "../../store/journals/turn-checkpoints.js";
 import type { JournalledTurn } from "../../store/journals/turn-journal.js";
@@ -360,12 +360,13 @@ const askOf = (event: ParkFrame): string | undefined => {
     return oneLine(event.title ?? event.displayName ?? event.toolName, ASK_MAX_CHARS);
 };
 
-// A card raised on a live turn parks it; one raised on a turn being torn down, or on no turn, has nowhere to go. A
-// plan's heading is offered as the title first, so a plan raised behind a stop still names the job.
+// A card raised on a live turn parks it; one raised on a turn being torn down, or on no turn, has nowhere to go. Nor does
+// one the sandbox answered as it raised it: parked for the instant its answer takes to arrive, it flew the conversation's
+// card into Attention and back at every permission of an agent allowed everything. A plan's heading is offered as the title first, so a plan raised behind a stop still names the job.
 const onPark = (state: ConversationState, turn: TurnRuntime, event: ParkFrame): Decision<undefined> => {
     const lead: readonly ConversationEffect[] = event.kind === "plan" ? [{ kind: "title-planned", text: event.text }] : [];
     const running = runningPhase(state);
-    if (running === undefined || running.stopping !== undefined) {
+    if (running === undefined || running.stopping !== undefined || isAnsweredAlone(event)) {
         return { state: { ...state, turn }, effects: lead, reply: undefined };
     }
     const card = {

@@ -7,6 +7,7 @@ import { opt } from "../../opt.js";
 import { failingStreak } from "../../agent/models/role-model-health.js";
 import { spentRung } from "../../agent/models/role-model-quota.js";
 import type { HeldReason } from "../../agent/run/turn/holds/held-turn.js";
+import { expectTurn } from "../../conversations/actor/conversation-holdings.js";
 import type { TurnInput } from "../../seams/turn-starter.js";
 import { providerWaiting } from "../../usage/serviceability/provider-health.js";
 
@@ -109,6 +110,29 @@ const samePin = (a: ModelPin, b: ModelPin): boolean =>
 export const laterRungs = (ladder: readonly ModelPin[], ran: ModelPin): readonly ModelPin[] => {
     const at = ladder.findIndex((rung) => samePin(rung, ran));
     return at === -1 ? [] : ladder.slice(at + 1).filter((rung) => !samePin(rung, ran));
+};
+
+/**
+ * Marks the turn a refusal's next rung is about to carry, from the refusal itself: a wake refused on one rung read as failed,
+ * its card in Attention, for the second its ladder took to find the next. Answers what ends the watch and gives the mark
+ * back, once wakeEnding has moved the wake or found no rung open.
+ */
+export const movesMarked = (
+    conversations: Pick<Services["conversations"], "observe" | "holdings" | "state" | "queued" | "archived" | "send">,
+    { conversationId, ladder, ran }: { readonly conversationId: string; readonly ladder: readonly ModelPin[] | undefined; readonly ran: ModelPin },
+): (() => void) => {
+    let marked: (() => void) | undefined;
+    const behind = laterRungs(ladder ?? [], ran).length > 0;
+    const unobserve = conversations.observe((id, event) => {
+        const refused = id === conversationId && event.kind === "frame" && event.frame.kind === "error" ? refusalOf(event.frame) : undefined;
+        if (behind && marked === undefined && movesOnward(refused, Date.now()) !== undefined) {
+            marked = expectTurn(conversations, conversationId, "fallback");
+        }
+    });
+    return () => {
+        unobserve();
+        marked?.();
+    };
 };
 
 // The first of them this sandbox can start now: its provider connected, its pool not recorded spent, and not dying turn

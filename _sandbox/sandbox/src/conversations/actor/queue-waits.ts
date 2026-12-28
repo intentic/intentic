@@ -1,8 +1,9 @@
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
-import type { ConversationActors } from "./actor/conversation-actors.js";
-import { continueBooked, holdOf, type QueuedItem, waitingOf } from "./actor/conversation-queue.js";
-import { type ConversationState, windowShut } from "./actor/conversation-state.js";
-import { heldReopen, sendableAt } from "./actor/limit-booking.js";
+import type { ConversationActors } from "./conversation-actors.js";
+import { haltOf } from "./conversation-halt.js";
+import { continueBooked, holdOf, type QueuedItem, waitingOf } from "./conversation-queue.js";
+import { type ConversationState, windowShut } from "./conversation-state.js";
+import { heldReopen, sendableAt } from "./limit-booking.js";
 
 // Why words wait in a conversation's queue rather than go, read off the conversation's own facts: what its admission
 // (agent/run/turn/turn-admission.ts) holds them by, and what a release or a peer's queued message
@@ -33,6 +34,21 @@ export const heldBehindLimit = (conversations: Pick<ConversationActors, "state">
     const state = conversations.state(conversationId);
     return voices.every((voice) => voice !== "person") && (windowShut(state?.resume.held, Date.now()) || heldForBooking(state));
 };
+
+/**
+ * Whether words in this voice, said to the conversation now, would open no turn once it is free: a Stop or a refusal holds
+ * its queue, a cancel stopped it, or its allowance is spent. A person's own words let go of each.
+ */
+export const keepsWaiting = (
+    conversations: Pick<ConversationActors, "state" | "queued" | "holdings" | "archived">,
+    conversationId: string,
+    voice: QueuedItem["voice"],
+): boolean =>
+    voice !== "person" &&
+    (conversations.archived(conversationId) ||
+        (voice === "sandbox" && haltOf(conversations, conversationId) !== undefined) ||
+        holdOf(conversations.queued(conversationId)) !== undefined ||
+        heldBehindLimit(conversations, conversationId, [voice]));
 
 /** The one reason that is not a hold: the words go out after the running turn, which a release's missing `run` says. */
 export const AFTER_RUNNING_TURN = "a turn is running and takes no words now: they go after it";

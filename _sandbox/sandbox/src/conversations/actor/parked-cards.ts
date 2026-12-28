@@ -177,10 +177,11 @@ export interface ParkedCards {
     // The conversation whose non-credential standing yes this exact card would accept for an `everything` reply.
     // Undefined for a hard rule, a card addressed to a named person, and every other kind of card.
     readonly standingFor: (requestId: string) => string | undefined;
-    // Whether anybody needs telling that this card waits (push/awaiting-detail.ts), answered once every answer the sandbox
-    // gives on its own (the owner away, the conversation's standing yes) has had its say: true while it still waits on a
-    // person, false once it settled or one of those answered it. Undefined for a card this registry did not raise, or
-    // raised so long ago it no longer remembers it, which nobody announces that late.
+    // Whether anybody needs telling that this card waits (push/awaiting-detail.ts, and its own frame, guard/card-offers.ts
+    // framedCard), answered once every answer the sandbox gives on its own (the owner away, the conversation's standing
+    // yes) has had its say: true while it still waits on a person, false once it settled or one of those answered it.
+    // Undefined for a card this registry did not raise, or raised so long ago it no longer remembers it, which nobody
+    // announces that late.
     readonly waitsOnPerson: (requestId: string) => Promise<boolean | undefined>;
     // Asks again, for every card still waiting where a standing answer may reach, whether one answers it now (a
     // conversation just marked to auto-approve), and settles each one that does; `by` is who put the mark on, for the

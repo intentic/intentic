@@ -5,7 +5,7 @@ import type { RepoSync } from "../../../conversations/land/sync.js";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
 import type { Wake } from "../../../conversations/actor/conversation-state.js";
 import type { TurnCloser } from "./turn-close.js";
-import { conversationIdentity, type Placement, placedTurn, worktreeFrame } from "./turn-placement.js";
+import { cardsFramed, conversationIdentity, type Placement, placedTurn, worktreeFrame } from "./turn-placement.js";
 import { opt } from "../../../opt.js";
 
 // The two events a placed turn sends its conversation, and every step of the placement, in one running order.
@@ -71,6 +71,18 @@ const DONE: AgentEvent = { kind: "done" };
 const ADVISORY: AgentEvent = { kind: "error", code: "codex-advisory", message: "Codex couldn't save diagnostic logs to its local database." };
 
 describe("a placed turn", () => {
+    test("tells its conversation which of its cards the sandbox answered by itself, and changes nothing else it said", async () => {
+        const { steps, conversations } = recorded();
+        const card = (requestId: string) => ({ kind: "permission", requestId, toolName: "Bash" }) as const;
+        const place = cardsFramed(placement(steps, stream([{ kind: "delta", text: "hi" }, card("alone"), card("waits"), DONE])), {
+            waitsOnPerson: async (requestId) => requestId === "waits",
+        });
+        const said = [{ kind: "delta", text: "hi" }, { ...card("alone"), answeredAlone: true }, card("waits"), DONE] as const;
+        const turn = await placed(steps, conversations, place, closer(steps));
+        expect(turn.told).toStrictEqual([...said]);
+        expect(turn.answer).toStrictEqual([{ kind: "worktree", branch: "agent/c", base: "abc1234" }, ...said, { kind: "landed", landed: true }]);
+    });
+
     test("observes only its body's frames, lands after a clean body, and always closes, settles and announces", async () => {
         const { steps, conversations } = recorded();
         const turn = await placed(steps, conversations, placement(steps, stream([{ kind: "delta", text: "hi" }, DONE])), closer(steps));

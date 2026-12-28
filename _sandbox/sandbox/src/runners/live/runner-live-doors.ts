@@ -65,8 +65,14 @@ export async function* runnerFeed(
             return;
         }
         const seen = new Set<string>();
-        for (const card of cards) {
+        for (const [index, card] of cards.entries()) {
             seen.add(card.conversationId);
+            // A watch that fired is off the card while the wake it sends still crosses to the parent: told of it at once,
+            // the parent drew the conversation finished until that wake reached it. Said with the turn it opens, or once
+            // none is coming.
+            if (agents[index]?.status === "resuming") {
+                continue;
+            }
             const said = JSON.stringify(card);
             if (said !== (told.get(card.conversationId) ?? JSON.stringify({ ...card, jobs: [], watches: [] }))) {
                 told.set(card.conversationId, said);

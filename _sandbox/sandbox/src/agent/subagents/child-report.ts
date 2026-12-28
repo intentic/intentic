@@ -11,7 +11,7 @@ import { noteQueuedReport, queuedChildReportId } from "./waiting/queued-reports.
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import type { ConversationActors, ConversationObserver } from "../../conversations/actor/conversation-actors.js";
 import type { ConversationState } from "../../conversations/actor/conversation-state.js";
-import { expectTurn, liveRunOf } from "../../conversations/actor/conversation-holdings.js";
+import { expectWords, liveRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { haltOf } from "../../conversations/actor/conversation-halt.js";
 import { signInRerunOf } from "./paused-children.js";
 import { opt } from "../../opt.js";
@@ -24,7 +24,7 @@ export interface ChildReportDeps {
     readonly logger: Logger;
     // Where the child's roster record, its verification ledger and a report still queued for its parent are held, and
     // where a report on its way marks its parent (owedReports).
-    readonly conversations: Pick<ConversationActors, "holdings" | "send" | "state">;
+    readonly conversations: Pick<ConversationActors, "holdings" | "send" | "state" | "queued" | "archived">;
     // A child's entry names its parent in `startedBy`; `fresh` marks a session a person opened on another conversation's
     // work (`of`), which a review or test pass reports to and a person's own ask does not.
     readonly entryOf: (conversationId: string) =>
@@ -155,7 +155,7 @@ export const owedReports = (deps: ChildReportDeps): OwedReports => {
         const run = before.journal?.run;
         const parent = run === undefined ? undefined : reportsTo(deps, conversationId, actor)?.parent;
         if (run !== undefined && parent !== undefined && !familyEnded(deps.conversations, parent, Date.now())) {
-            owed.set(owedKey(conversationId, run), expectTurn(deps.conversations, parent, "child-report", conversationId));
+            owed.set(owedKey(conversationId, run), expectWords(deps.conversations, parent, "child-report", "sandbox", conversationId));
         }
     };
     return {

@@ -4,11 +4,13 @@ import type { Loop, LoopIteration } from "@intentic/sandbox-contract/schemas/loo
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { restartResume } from "../agent/run/turn/recovery/restart-resume-policy.js";
 import type { Services } from "../composition.js";
+import { beginTurn } from "../conversations/actor/conversation-actors.testing.js";
 import { turnRunOf } from "../conversations/actor/conversation-holdings.js";
+import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
 import type { TurnStarter } from "../seams/turn-starter.js";
 import { drivenBy } from "../seams/turn-starter.testing.js";
 import { loopDaemon, saying, tempRoot, writing } from "./loop-daemon.testing.js";
-import { loopRunning, resumeLoops, runLoop, stopLoop } from "./loop-runner.js";
+import { loopRunning, resumeLoops, roundsMarked, runLoop, stopLoop } from "./loop-runner.js";
 
 // Every way the loop ends. The tree holds no git, so each round counts as one that changed nothing.
 
@@ -187,6 +189,57 @@ test("a loop whose conversation is disposed stops after the iteration in flight,
     expect(services.conversations.state("c4")?.loop).toBeUndefined();
     // Nor a bare actor from the turn's transcript tail filing its steer anchors after the dispose (turn-transcript.ts).
     expect(services.conversations.traces("c4")).toEqual([]);
+});
+
+// Between two rounds the loop reads the tree and runs its checks: the card read finished, or failed, until the next began.
+describe("a loop's card between two rounds", () => {
+    const loopingCard = async () => {
+        const { agents, conversations } = memoryFleet();
+        await agents.init();
+        const unmarked = roundsMarked(conversations, "c1");
+        const round = async (at: number, end?: () => void): Promise<string | undefined> => {
+            await beginTurn(conversations, { conversationId: "c1", isolated: true, prompt: "fix the top failure", profile: { agent: "claude", harness: "native" } }, at);
+            end?.();
+            await conversations.send("c1", { kind: "settle" }, at + 100).settled;
+            return agents.get("c1")?.status;
+        };
+        return { agents, conversations, unmarked, round };
+    };
+
+    test("never rests from its first round to its last, and rests once the loop is over", async () => {
+        const services = loopDaemon(tempRoot());
+        const statuses: (string | undefined)[] = [];
+        services.agents.subscribe((all) => void statuses.push(all.find((agent) => agent.id === "c1")?.status));
+        const placed: TurnStarter["stream"] = async function* placed() {
+            await beginTurn(services.conversations, { conversationId: "c1", isolated: false, prompt: "fix the top failure", profile: { agent: "claude", harness: "native" } }, Date.now());
+            yield { kind: "done" };
+            await services.conversations.send("c1", { kind: "settle" }).settled;
+        };
+        expect(await runLoop(drivenBy(services, placed), await services.loops.start(loopOn("c1"), 1))).toMatchObject({ state: "exhausted", iterations: 3 });
+
+        expect(statuses.filter((status) => status === "running").length).toBeGreaterThanOrEqual(3);
+        const looping = statuses.slice(statuses.indexOf("running"), statuses.lastIndexOf("resuming") + 1);
+        expect(new Set(looping)).toEqual(new Set(["running", "resuming"]));
+        expect(statuses.at(-1)).toBe("idle");
+    });
+
+    test("reads as going on after each round, a failed one too, and at rest once nothing runs another", async () => {
+        const { agents, conversations, unmarked, round } = await loopingCard();
+        expect(await round(1_000)).toBe("resuming");
+        expect(await round(2_000, () => conversations.send("c1", { kind: "frame", frame: { kind: "error", message: "Provider refused." } }))).toBe("resuming");
+        unmarked();
+        expect(agents.get("c1")?.status).toBe("error");
+        expect(await round(3_000)).toBe("idle");
+    });
+
+    test("says what a held round waits for, not that the next is on its way", async () => {
+        const { conversations, round } = await loopingCard();
+        const held = (): void => {
+            conversations.send("c1", { kind: "turn-held", held: { input: { conversationId: "c1", prompt: "fix the top failure" }, reason: "limit", ran: true } });
+            conversations.send("c1", { kind: "frame", frame: { kind: "error", message: "out of usage", code: "rate_limit" } });
+        };
+        expect(await round(1_000, held)).toBe("error");
+    });
 });
 
 const idle = (n: number, costUsd = 0.25): LoopIteration => ({ n, at: n, outcome: "continue", changed: false, costUsd });

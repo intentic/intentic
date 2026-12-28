@@ -567,3 +567,12 @@ describe("the journal", () => {
         expect(writes).toEqual([]);
     });
 });
+
+test("a card the turn waits on is announced; one the sandbox answered as it raised it is drawn and announced to nobody", async () => {
+    const awaiting: string[] = [];
+    const card = (requestId: string) => ({ kind: "question", requestId, questions: QUESTIONS }) as const;
+    const { run, ends } = start("c-alone", { observer: { awaiting: (_kind, requestId) => void awaiting.push(requestId), settled: () => undefined } });
+    await ends({ ...card("q-alone"), answeredAlone: true }, { kind: "resolved", requestId: "q-alone" }, card("q-waits"));
+    expect(awaiting).toEqual(["q-waits"]);
+    expect(run.rows.flatMap((row) => row.question?.requestId ?? [])).toEqual(["q-alone", "q-waits"]);
+});

@@ -33,7 +33,7 @@ export interface LiveCard {
 export interface CardDeps {
     readonly liveRun: (conversationId: string | undefined) => LiveCard | undefined;
     readonly observe: (conversationId: string, event: AgentEvent) => void;
-    readonly cards: Pick<ParkedCards, "create">;
+    readonly cards: Pick<ParkedCards, "create" | "waitsOnPerson">;
     readonly awaiting: (conversationId: string, kind: ParkKind, requestId: string) => void;
 }
 
@@ -66,6 +66,15 @@ const settledCard = ({ reply, resolved, caller }: Settled<"permission">, drawn: 
     caller,
 });
 
+/**
+ * A card's frame as it goes out, saying so where the sandbox answered the card by itself as it was raised; any other frame
+ * as it is. Held back only for that answer to be read, a file at most, which no waiter needs this frame for.
+ */
+export const framedCard = async <E extends AgentEvent>(cards: Pick<ParkedCards, "waitsOnPerson">, event: E): Promise<E> =>
+    (event.kind === "plan" || event.kind === "question" || event.kind === "permission") && (await cards.waitsOnPerson(event.requestId)) === false
+        ? { ...event, answeredAlone: true }
+        : event;
+
 // Raises one card and holds until it settles or `signal` ends; the resolution frame is pushed unconditionally before the
 // caller sees the answer, since it is what stops a client rendering the card as live.
 export const raiseRequest = async (
@@ -79,7 +88,7 @@ export const raiseRequest = async (
         deps.observe(run.conversationId, event);
     };
     const { id, wait } = deps.cards.create("permission", UNANSWERED, run.conversationId);
-    say(raised(id));
+    say(await framedCard(deps.cards, raised(id)));
     deps.awaiting(run.conversationId, "permission", id);
     const settled = await wait(signal);
     say(settled.resolved);

@@ -7,7 +7,7 @@ import { editorContextPointer } from "@intentic/sandbox-contract/events/prompt-o
 import type { BeginRefusal, BeginTurn } from "../../../conversations/actor/conversation-decide.js";
 import { type LiveRun, liveRunOf, turnRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { type Booking, holdOf, type QueuedItem, together, waitingOf } from "../../../conversations/actor/conversation-queue.js";
-import { AFTER_RUNNING_TURN, goesFirst, heldBehindLimit, releaseHeldBy } from "../../../conversations/queue-waits.js";
+import { AFTER_RUNNING_TURN, goesFirst, heldBehindLimit, releaseHeldBy } from "../../../conversations/actor/queue-waits.js";
 import { memoryRefused } from "../../../conversations/actor/next/conversation-next.js";
 import { cardsParkedOn } from "../../../conversations/actor/parked-cards.js";
 import { conversationProfile } from "../../../conversations/registry/agents-store.js";

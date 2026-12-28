@@ -5,7 +5,7 @@ import type { Loop, LoopDocument, LoopIteration, LoopRecord, LoopState } from "@
 import { notResumedDetail, type RestartResume } from "../agent/run/turn/recovery/restart-resume-policy.js";
 import type { UsageFrame } from "../agent/run/turn/turn-usage.js";
 import type { ConversationActors } from "../conversations/actor/conversation-actors.js";
-import type { Holding, Holdings } from "../conversations/actor/conversation-holdings.js";
+import { expectTurn, type Holding, type Holdings } from "../conversations/actor/conversation-holdings.js";
 import type { Services } from "../composition.js";
 import { briefForIteration, loopDirIn } from "./loop-brief.js";
 import { treeDigest } from "./loop-progress.js";
@@ -55,6 +55,32 @@ const release = (loops: Holdings<{ readonly abort: AbortController }>, conversat
     if (loops.get(conversationId)?.abort === abort) {
         loops.drop(conversationId);
     }
+};
+
+/**
+ * Marks each next round of a conversation's loop on its way from the round before it ending: between the two the loop reads
+ * the tree and runs its checks, minutes of them on some, and the card read finished, or failed, for the length of it at
+ * every round. Not once the loop's Stop was pressed, nor for a round its wall holds, whose card says what it waits for.
+ * Answers what ends the watch, once nothing runs another round.
+ */
+export const roundsMarked = (
+    conversations: Pick<ConversationActors, "observe" | "holdings" | "state" | "queued" | "archived" | "send">,
+    conversationId: string,
+): (() => void) => {
+    let marked: (() => void) | undefined;
+    const unobserve = conversations.observe((id, event, before, after) => {
+        const ended = id === conversationId && event.kind === "settle" && before.phase.kind === "running";
+        if (!ended || after.resume.held?.fired === false || conversations.holdings(LOOPS).get(id)?.abort.signal.aborted === true) {
+            return;
+        }
+        const earlier = marked;
+        marked = expectTurn(conversations, id, "loop");
+        earlier?.();
+    });
+    return () => {
+        unobserve();
+        marked?.();
+    };
 };
 
 // Tree an iteration works in: an isolated loop's own checkout, or the workspace itself. Also what the stall detector
@@ -136,6 +162,7 @@ export const runLoop = async (services: Services, record: LoopRecord): Promise<L
     }
     const abort = new AbortController();
     loops.hold(conversationId, conversationId, { abort });
+    const unmarked = roundsMarked(services.conversations, conversationId);
     const tree = treeOf(services, record);
     // Creates the loop directory upfront so a `fresh` iteration isn't wasting its first move on mkdir.
     await mkdir(loopDirIn(services.workspace.root, conversationId), { recursive: true }).catch((error: unknown) =>
@@ -248,6 +275,8 @@ export const runLoop = async (services: Services, record: LoopRecord): Promise<L
         .settle(conversationId, settled.state, Date.now(), settled.detail)
         .catch((error: unknown) => services.logger.warn({ err: error, conversationId }, "loop: settle failed"));
     publish(services, record, settled.state, iteration, abort.signal);
+    // After the loop's own last word, so its card comes to rest with the two together.
+    unmarked();
     return {
         state: settled.state,
         iterations: iteration,

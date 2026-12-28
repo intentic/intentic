@@ -14,7 +14,7 @@ import { claimChildResume } from "../../subagents/fan-out-budget.js";
 import { delegationLimits } from "../../subagents/starting/limits.js";
 import { dropClaim, resetBudgetPlanner } from "../spend/budget-planner.js";
 import { reopenedBy, sendableAt } from "../../../conversations/actor/limit-booking.js";
-import { heldBehindLimit } from "../../../conversations/queue-waits.js";
+import { heldBehindLimit } from "../../../conversations/actor/queue-waits.js";
 import { nextBookedSendAt } from "./booked-release.js";
 import type { HeldOf, HeldTurn } from "./holds/held-turn.js";
 import { heldFleet, PROMPT } from "./holds/held-fleet.testing.js";

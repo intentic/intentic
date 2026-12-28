@@ -5,6 +5,7 @@ import type { Departure } from "../departure/departure.js";
 import type { ConversationActors, ConversationObserver } from "./conversation-actors.js";
 import type { ClaimOutcome } from "./conversation-decide.js";
 import type { QueuedItem } from "./conversation-queue.js";
+import { keepsWaiting } from "./queue-waits.js";
 
 // What conversations hold beside their state, by kind: each conversation's share sits on its actor, every item's id is
 // indexed to its holder, and what no conversation holds waits in a bucket of its own. The actors registry lends each
@@ -364,10 +365,16 @@ export const turnRunMetrics = (actors: Pick<HoldingsIndex, "holdings">): Readonl
    card flew into Attention for the ~100ms until the child's report woke it, then back (reproduced 2026-10-29). Each
    mover now takes a mark here before it clears its reason and gives it back once the turn is under way or will not
    come, and the card reads `resuming` while one is held (conversation-status.ts), which every surface files in Active.
-   A begin takes every mark its conversation holds: a turn under way is the answer to all of them. */
+   A begin takes every mark its conversation holds: a turn under way is the answer to all of them.
+   A turn that opens on words said to the conversation (expectWords) is on its way only while those words would go out:
+   behind a Stop, a cancel or a spent allowance they wait in the queue, so a mark for them counts for nothing there, or
+   each child ending under a parent out of allowance flew its card out of Attention and straight back. A mover that lets
+   such a hold go itself marks the turn outright (expectTurn). */
 
 interface TurnComing {
     readonly why: string;
+    // Whose words the turn opens on, where it opens on words a hold would keep waiting.
+    readonly voice?: QueuedItem["voice"];
 }
 
 // Held by the conversation the turn is for; `about` is a second conversation the mark concerns (the child whose report
@@ -377,18 +384,14 @@ const TURNS_COMING: Holding<TurnComing> = { name: "turns on their way" };
 // Each mark its own id, so giving one back never takes another's, however alike their reasons.
 let marks = 0;
 
-type Actors = Pick<ConversationActors, "holdings" | "send">;
+type Coming = Pick<ConversationActors, "holdings" | "state" | "queued" | "archived">;
+type Actors = Coming & Pick<ConversationActors, "send">;
 
-/**
- * Marks a turn on its way to `conversationId`, `why` naming the mover for whoever lists what a conversation holds;
- * answers what gives the mark back, which is nothing once a begin or an earlier call took it. Given back with no turn
- * begun and no other mark left, the card at rest is told again, since a window may have drawn it `resuming` meanwhile.
- */
-export const expectTurn = (actors: Actors, conversationId: string, why: string, about?: string): (() => void) => {
+const mark = (actors: Actors, conversationId: string, coming: TurnComing, about?: string): (() => void) => {
     marks += 1;
-    const id = `${why}#${marks}`;
+    const id = `${coming.why}#${marks}`;
     const held = actors.holdings(TURNS_COMING);
-    held.hold(conversationId, id, { why }, about);
+    held.hold(conversationId, id, coming, about);
     return () => {
         if (held.drop(id) && !turnComing(actors, conversationId)) {
             actors.send(conversationId, { kind: "turn-not-coming" });
@@ -396,9 +399,21 @@ export const expectTurn = (actors: Actors, conversationId: string, why: string, 
     };
 };
 
+/**
+ * Marks a turn on its way to `conversationId`, `why` naming the mover for whoever lists what a conversation holds;
+ * answers what gives the mark back, which is nothing once a begin or an earlier call took it. Given back with no turn
+ * begun and no other mark left, the card at rest is told again, since a window may have drawn it `resuming` meanwhile.
+ */
+export const expectTurn = (actors: Actors, conversationId: string, why: string, about?: string): (() => void) =>
+    mark(actors, conversationId, { why }, about);
+
+/** The same for a turn that opens on words in this voice, which counts only while nothing would keep them waiting. */
+export const expectWords = (actors: Actors, conversationId: string, why: string, voice: QueuedItem["voice"], about?: string): (() => void) =>
+    mark(actors, conversationId, { why, voice }, about);
+
 /** Whether the sandbox has a turn on its way to this conversation that has not begun yet. */
-export const turnComing = (actors: Pick<ConversationActors, "holdings">, conversationId: string): boolean =>
-    actors.holdings(TURNS_COMING).of(conversationId).length > 0;
+export const turnComing = (actors: Coming, conversationId: string): boolean =>
+    actors.holdings(TURNS_COMING).of(conversationId).some(({ voice }) => voice === undefined || !keepsWaiting(actors, conversationId, voice));
 
 /** Runs `carry` under a mark of a turn on its way to `conversationId`, given back however it ends. */
 export const carryingOn = async <T>(actors: Actors, conversationId: string, why: string, carry: () => Promise<T>): Promise<T> => {

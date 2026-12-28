@@ -2,7 +2,8 @@ import { memoryFleet } from "../registry/agents-registry.testing.js";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { BeginTurn } from "./conversation-decide.js";
 import { beginTurn } from "./conversation-actors.testing.js";
-import { carryingOn, claimRun, expectTurn, freeRun, type Holding, type LiveRun, turnBegun, turnComing, turnRunOf } from "./conversation-holdings.js";
+import { haltConversation } from "./conversation-halt.js";
+import { carryingOn, claimRun, expectTurn, expectWords, freeRun, type Holding, type LiveRun, turnBegun, turnComing, turnRunOf } from "./conversation-holdings.js";
 
 // What a conversation holds beside its state, through the registry every door files into: each item is found by its
 // id alone, sits with its holder, and leaves with the holder's dispose, or with the dispose of the conversation it is
@@ -114,6 +115,40 @@ describe("a turn on its way", () => {
 
         expect(frames.slice(1).map((frame) => frame.find((agent) => agent.id === "c1")?.status)).toEqual(["error"]);
         expect(status()).toBe("error");
+    });
+
+    // A child ending under a parent out of allowance, or stopped, once flew its card out of Attention and back for a report
+    // that only joined its queue.
+    it("counts for the sandbox's words only while nothing would keep them waiting, and always for a person's", async () => {
+        const { fleet, status } = await atRest();
+        const waiting = { id: "m1", voice: "person", queuedAt: 1_050, turn: { conversationId: "c1", prompt: "and the logout one" } } as const;
+        await beginTurn(fleet.conversations, turn(), 2_000);
+        await fleet.conversations.send("c1", { kind: "queue-joined", item: waiting }).settled;
+        await fleet.conversations.send("c1", { kind: "stop", ending: "stopped" }).settled;
+        await fleet.conversations.send("c1", { kind: "settle" }, 2_100).settled;
+        expect(status()).toBe("stopped");
+
+        const report = expectWords(fleet.conversations, "c1", "child-report", "sandbox", "sub-1");
+        expect(status()).toBe("stopped");
+        const said = expectWords(fleet.conversations, "c1", "words", "person");
+        expect(status()).toBe("resuming");
+        said();
+        expect(status()).toBe("stopped");
+
+        // Its hold let go, the report is a turn on its way again.
+        await fleet.conversations.send("c1", { kind: "queue-released" }).settled;
+        expect(status()).toBe("resuming");
+        report();
+        expect(status()).toBe("stopped");
+    });
+
+    it("counts for nothing on a conversation a cancel stopped, until somebody writes to it", async () => {
+        const { fleet, status } = await atRest();
+        haltConversation(fleet.conversations, "c1", "agent");
+        expectWords(fleet.conversations, "c1", "watch", "sandbox");
+        expect(status()).toBe("error");
+        expectWords(fleet.conversations, "c1", "words", "agent");
+        expect(status()).toBe("resuming");
     });
 
     it("gives its mark back however the work under it ends", async () => {

@@ -2,9 +2,10 @@ import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
+import { beginTurn } from "../../conversations/actor/conversation-actors.testing.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { recordProviderFailure, recordProviderSuccess } from "../../usage/serviceability/provider-health.js";
-import { WAIT_FOR_RESEND_MS, laterRungs, moveWakeOnward, movesOnward, wakeEnding, wakePostures } from "./wake-fallback.js";
+import { WAIT_FOR_RESEND_MS, laterRungs, movesMarked, moveWakeOnward, movesOnward, wakeEnding, wakePostures } from "./wake-fallback.js";
 
 // A wake nobody watches answers its own spent allowance: it goes again at a near reset, and moves onto the next open
 // rung of its automation's ladder when no near reset answers.
@@ -91,6 +92,24 @@ test("a refusal with no reset moves the held turn onto the next open rung, with 
     const { services: open, pressed: toSol } = await heldWake({ claude: true, cursor: true, codex: true });
     await moveWakeOnward(open, { conversationId: "wake", ladder: LADDER, ran: OPUS_48 }, { code: "rate_limit" }, NOW);
     expect(toSol).toEqual([{ agent: "codex", harness: "native", model: "gpt-6.1-sol", effort: "medium" }]);
+});
+
+// Sampled 2026-12-28: a wake refused on one rung stood as failed in Attention for the 0.7 s its ladder took to start the next.
+test.each<[string, { readonly ran: ModelPin; readonly code: "rate_limit" | "claude-not-entitled" }, "resuming" | "error"]>([
+    ["a refusal its ladder answers reads as going on", { ran: OPUS_48, code: "rate_limit" }, "resuming"],
+    ["one on the ladder's last rung is the failure it is", { ran: CURSOR_OPUS, code: "rate_limit" }, "error"],
+    ["a failure the ladder does not answer is the failure it is", { ran: OPUS_48, code: "claude-not-entitled" }, "error"],
+])("%s from the turn's end, until the wake's ending is settled", async (_, { ran, code }, reads) => {
+    const { agents, conversations } = memoryFleet();
+    await agents.init();
+    const given = movesMarked(conversations, { conversationId: "wake", ladder: LADDER, ran });
+    await beginTurn(conversations, { conversationId: "wake", isolated: true, prompt: "run the x-engage job", profile: { agent: "cursor", harness: "native" } }, 1_000);
+    await conversations.send("wake", { kind: "frame", frame: { kind: "error", code, message: "Provider refused." } }).settled;
+    await conversations.send("wake", { kind: "settle" }, 1_100).settled;
+    expect(agents.get("wake")?.status).toBe(reads);
+    // No rung was open after all: the card says so.
+    given();
+    expect(agents.get("wake")?.status).toBe("error");
 });
 
 // 2026-12-25: an X reply wake went back to a Gemini model with no capacity for an hour, refused twelve times.

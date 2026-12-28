@@ -73,7 +73,7 @@ export interface LinkTaskDeps {
     readonly turns: Pick<TurnStarter, "say" | "reply">;
     // Stops a task's conversation and everything it started, and keeps it stopped until somebody writes to it.
     readonly stop: (conversationId: string) => Promise<void>;
-    readonly conversations: Pick<ConversationActors, "holdings">;
+    readonly conversations: Pick<ConversationActors, "holdings" | "state" | "queued" | "archived">;
     // Where each contact's started turns are booked against its hourly allowance: on disk, so a restart hands out no fresh hour.
     readonly starts: StartWindow;
     readonly notify: (notification: PushNotification) => void;

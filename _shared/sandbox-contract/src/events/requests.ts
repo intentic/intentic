@@ -504,20 +504,34 @@ export const CredentialReceiptSchema = z.object({
 });
 export type CredentialReceipt = z.infer<typeof CredentialReceiptSchema>;
 
+// A card the sandbox answered by itself as it was raised: its owner away, or everything allowed in its conversation. It is
+// drawn and frozen as any other, and waits on nobody.
+const answeredAlone = {
+    answeredAlone: z
+        .literal(true)
+        .optional()
+        .describe("The sandbox has already answered this one by itself, so nobody is waited for: it is shown for the record, its answer right behind it."),
+};
+/** Whether a frame is such a card, which calls nobody to its conversation. */
+export const isAnsweredAlone = (event: { readonly kind: string; readonly answeredAlone?: true | undefined }): boolean => event.answeredAlone === true;
+
 // The requests a turn journal can restore verbatim after a daemon restart, which a runtime itself waits on.
 // `browser_help`/`terminal_help` are excluded: their Chromium/waiting command dies with the container, so those can only be
 // reported, not restored. A gate's ask is a need, which a restart leaves standing (schemas/queued-need.ts).
 export const PlanRequestSchema = z.object({
     kind: z.literal("plan").describe("The agent has written a plan and is waiting for a yes."),
     ...planRequest,
+    ...answeredAlone,
 });
 export const QuestionRequestSchema = z.object({
     kind: z.literal("question").describe("The agent has asked you something and is waiting."),
     ...questionRequest,
+    ...answeredAlone,
 });
 export const PermissionRequestSchema = PermissionAskSchema.extend({
     kind: z.literal("permission").describe("The agent wants to use a tool it needs permission for."),
     ...permissionRequest,
+    ...answeredAlone,
 });
 export const PageAskRequestSchema = z.object({
     kind: z.literal("page_ask").describe("The agent has shown a page to be answered on and is waiting."),

@@ -55,6 +55,9 @@ export interface NeedsDeps {
     readonly steer: (conversationId: string, prompt: string) => Promise<boolean>;
     // Words into the live turn, a turn of their own, or queued behind what runs; undefined when they went nowhere.
     readonly wake: (conversationId: string, prompt: string) => Promise<NeedTold | undefined>;
+    // Marks that wake's turn on its way to the conversation until it is given back, so its card does not rest between the
+    // need coming off it and the turn that hears of it. Absent: nothing is marked.
+    readonly waking?: (conversationId: string) => () => void;
     // Whether a met need continues its conversation by itself (Sandbox ▸ Agent ▸ needs).
     readonly continueWhenMet: () => Promise<boolean>;
     // (2026-12-02) Whether the owner's guardrails say yes to this need without a card: it is raised and drawn as any need is, then carried out as a person's yes would be and
@@ -241,8 +244,9 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
     // Needs a person's answer is being carried out for: a second answer meanwhile finds the need answered.
     const answering = new Set<string>();
 
-    // Met needs that reach the agent only on a next turn, by conversation, delivered when its current turn ends.
-    const afterTurn = new Map<string, Set<string>>();
+    // Met needs that reach the agent only on a next turn, by conversation, delivered when its current turn ends; `given`
+    // gives back the mark of the turn they open.
+    const afterTurn = new Map<string, { readonly ids: Set<string>; readonly given: (() => void) | undefined }>();
 
     const publish = async (conversationId: string): Promise<void> => {
         const open = (await deps.store.all())
@@ -267,6 +271,21 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             use: met?.use ?? [],
         });
 
+    // Whether how a need ended opens a turn of its conversation's own, where none runs to hear it.
+    const wakesFor = async (need: Need, by: Answerer | undefined): Promise<boolean> => {
+        const { wakeWith, wakesOn } = deps.kinds[need.subject.kind];
+        if (!agentHears(deps.kinds, need)) {
+            return false;
+        }
+        if (wakeWith !== undefined) {
+            return wakeWith(need) !== undefined;
+        }
+        if (need.status === "declined") {
+            return by?.fromOrg === true || wakesOn === "declined";
+        }
+        return need.status === "met" && wakesOn !== "declined" && (await deps.continueWhenMet());
+    };
+
     // Tells the conversation how a need ended, when no call is holding for it. A decline only reaches a live turn: a
     // finished conversation is not woken to hear a no somebody gave on its card (`tellDecline`). A need its agent never
     // hears of (`tellsAgent`) stops here, untold.
@@ -282,15 +301,12 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             await told(need, await tellDecline(deps, need, promptOf(need, "declined", undefined), by));
             return;
         }
-        if (need.status !== "met" || deps.kinds[need.subject.kind].wakesOn === "declined") {
-            return;
-        }
-        if (!(await deps.continueWhenMet())) {
+        if (!(await wakesFor(need, by))) {
             return;
         }
         if (deps.kinds[need.subject.kind].nextTurn(need) && deps.isLive(need.conversationId)) {
-            const waiting = afterTurn.get(need.conversationId) ?? new Set<string>();
-            waiting.add(need.id);
+            const waiting = afterTurn.get(need.conversationId) ?? { ids: new Set<string>(), given: deps.waking?.(need.conversationId) };
+            waiting.ids.add(need.id);
             afterTurn.set(need.conversationId, waiting);
             return;
         }
@@ -334,11 +350,18 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         }
         // Settled wherever it was answered, so the devices still showing the ask are told it is over.
         deps.settled(need);
-        await publish(need.conversationId);
-        if (holds.settled(need, met)) {
-            await told(need, "call");
-        } else if (status !== "cancelled" && by?.agent !== true && by?.guardrails !== true) {
-            await deliver(need, met, by).catch((error: unknown) => deps.logger.warn({ err: error, need: id }, "needs: could not tell the conversation"));
+        const tells = status !== "cancelled" && by?.agent !== true && by?.guardrails !== true;
+        // A read that fails here fails again as it is told, where it is logged.
+        const given = tells && (await wakesFor(need, by).catch(() => false)) ? deps.waking?.(need.conversationId) : undefined;
+        try {
+            await publish(need.conversationId);
+            if (holds.settled(need, met)) {
+                await told(need, "call");
+            } else if (tells) {
+                await deliver(need, met, by).catch((error: unknown) => deps.logger.warn({ err: error, need: id }, "needs: could not tell the conversation"));
+            }
+        } finally {
+            given?.();
         }
         return need;
     };
@@ -588,19 +611,21 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         },
         start: () => {
             const unsubscribe = deps.onTurnEnded((conversationId) => {
-                const waiting = afterTurn.get(conversationId);
-                if (waiting === undefined) {
+                const owed = afterTurn.get(conversationId);
+                if (owed === undefined) {
                     return;
                 }
                 afterTurn.delete(conversationId);
                 void (async () => {
-                    for (const id of waiting) {
+                    for (const id of owed.ids) {
                         const need = await deps.store.get(id);
                         if (need?.status === "met" && need.told === undefined) {
                             await told(need, await deps.wake(conversationId, promptOf(need, "met", await metOf(need))));
                         }
                     }
-                })().catch((error: unknown) => deps.logger.warn({ err: error, conversationId }, "needs: could not continue the conversation"));
+                })()
+                    .catch((error: unknown) => deps.logger.warn({ err: error, conversationId }, "needs: could not continue the conversation"))
+                    .finally(owed.given);
             });
             void (async () => {
                 await deps.adopt?.();

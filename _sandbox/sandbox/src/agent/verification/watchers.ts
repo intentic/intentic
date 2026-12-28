@@ -3,7 +3,7 @@ import { clamp } from "@intentic/base/format";
 import type { WatchOutcome } from "@intentic/sandbox-contract/events/transcript";
 import type { Logger } from "pino";
 import type { ConversationActors } from "../../conversations/actor/conversation-actors.js";
-import { expectTurn, type Holding } from "../../conversations/actor/conversation-holdings.js";
+import { expectWords, type Holding } from "../../conversations/actor/conversation-holdings.js";
 import { shellEnvOf } from "../../capabilities/cli-env.js";
 import { turnCliEnv } from "../run/harness/turn-env.js";
 import type { Services } from "../../composition.js";
@@ -57,7 +57,7 @@ export interface WatcherRuntime extends WakeDoors {
     // Whether a journalled watch's conversation still exists, archived or not.
     readonly conversationLive: (conversationId: string) => boolean;
     // Where each conversation's watches are held, and its card told of them.
-    readonly conversations: Pick<ConversationActors, "holdings" | "send">;
+    readonly conversations: Pick<ConversationActors, "holdings" | "send" | "state" | "queued" | "archived">;
     // Told once a stop (the agent's, a person's, a job's) disarmed a conversation's watches without any firing: the land
     // its last close skipped for that wake may be due now (wake-held-land.ts). Never a firing, whose wake's turn lands.
     readonly disarmed?: (conversationId: string) => void;
@@ -239,7 +239,7 @@ const deliver = async (live: WatcherRuntime, record: WatcherRecord, outcome: Wat
 // At least once: the entry stays journalled, marked firing, until its wake has landed. The wake is on its way from the
 // moment the watch comes off the card (conversation-holdings.ts), or the card reads at rest with nothing armed until it lands.
 const fire = (live: WatcherRuntime, record: WatcherRecord, outcome: WatchOutcome): void => {
-    const delivered = expectTurn(live.conversations, record.spec.conversationId, "watch");
+    const delivered = expectWords(live.conversations, record.spec.conversationId, "watch", "sandbox");
     forget(live, record);
     void live.journal
         .record({ ...entryOf(record), firing: { outcome, check: record.last } })

@@ -102,6 +102,32 @@ describe("the runner's feed", () => {
         expect(runtime).toBeUndefined();
     });
 
+    // Told of the fired watch at once, the parent drew the conversation finished for the round trip its wake took to arrive.
+    test("says a watch that fired is gone only with the turn it wakes, or once none is coming", async () => {
+        let roster: ((agents: AgentSummary[], rev: number, whole: boolean) => void) | undefined;
+        const abort = new AbortController();
+        const feed = runnerFeed(
+            {
+                subscribeRoster: (listener) => {
+                    roster = listener;
+                    listener([summary("c1", ["j1"]), summary("c2", ["j2"])], 1, true);
+                    return () => undefined;
+                },
+                onRuntimeChange: () => () => undefined,
+            },
+            abort.signal,
+        );
+        await feed.next();
+        roster?.([{ ...summary("c1"), status: "resuming" }, { ...summary("c2"), status: "resuming" }], 2, false);
+        roster?.([{ ...summary("c2"), status: "idle" }], 3, false);
+        roster?.([{ ...summary("c1"), status: "running" }], 4, false);
+        expect([(await feed.next()).value, (await feed.next()).value]).toEqual([
+            { kind: "card", card: { conversationId: "c2", jobs: [], watches: [] } },
+            { kind: "card", card: { conversationId: "c1", jobs: [], watches: [] } },
+        ]);
+        abort.abort();
+    });
+
     test("is filed by the parent on the cards of the conversations placed on that runner alone, and cleared when it ends", async () => {
         const os = implement(runnerContract);
         const router = {

@@ -11,7 +11,7 @@ import { opt } from "../../opt.js";
 import { conversationProfile, type PersistedAgent } from "../registry/agents-store.js";
 import { fileStartWindow, type StartWindow, turnStartsDocument } from "../../store/start-window.js";
 import { liveRunOf } from "../actor/conversation-holdings.js";
-import { AFTER_RUNNING_TURN, releaseHeldBy } from "../queue-waits.js";
+import { AFTER_RUNNING_TURN, releaseHeldBy } from "../actor/queue-waits.js";
 import { targetOf } from "./fleet-recall.js";
 import { trackPeerMessage } from "./fleet-message-outcome.js";
 import { followTurns, type MessageWaited, type WaitAsk } from "./fleet-message-wait.js";

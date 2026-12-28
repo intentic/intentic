@@ -94,6 +94,14 @@ const failedTurn = async (frames: readonly AgentEvent[], input: ConversationTurn
     return { error: heard.find((frame) => frame.kind === "error"), held, writes };
 };
 
+test("a card the sandbox answered by itself says so in the turn's own frames, and one that waits for a person does not", async () => {
+    const card = (requestId: string) => ({ kind: "permission", requestId, toolName: "Bash" }) as const;
+    const { services: s } = turnServices(scripted([card("alone"), card("waits"), { kind: "done" }]));
+    Object.assign(s, { cards: { ...s.cards, waitsOnPerson: async (requestId: string) => requestId === "waits" } });
+    const heard = await collect(streamAgent(s, { prompt: "go", conversationId: "frames-cards" }, undefined));
+    expect(heard.filter((frame) => frame.kind === "permission")).toEqual([{ ...card("alone"), answeredAlone: true }, card("waits")]);
+});
+
 test("a clean turn streams every frame once, stamps the ones that name an account, and settles into every store", async () => {
     const input: ConversationTurn = { prompt: "ship the parser", conversationId: "frames-clean", actor: "ada@example.com" };
     const unstamped: readonly AgentEvent[] = [

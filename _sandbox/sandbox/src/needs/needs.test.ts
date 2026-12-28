@@ -223,6 +223,48 @@ describe("needs", () => {
         expect(shown.at(-1)).toEqual({ conversationId: "conv-1", needs: [] });
     });
 
+    // The need came off the card first and the turn it wakes began after: the card flew out of Attention to Finished, then
+    // to Active.
+    it("marks the turn an answer wakes from before the need leaves the card until it is told, and none where nothing wakes", async () => {
+        const { deps, settings, endTurn, kind } = harness();
+        const steps: string[] = [];
+        const needs = createNeeds({
+            ...deps,
+            show: (_, open) => void steps.push(open.length === 0 ? "off the card" : "on the card"),
+            wake: async () => {
+                steps.push("woken");
+                return "turn";
+            },
+            waking: () => {
+                steps.push("marked");
+                return () => void steps.push("given back");
+            },
+        });
+        needs.start();
+        const answered = async (answer: "approve" | "decline"): Promise<string[]> => {
+            const { need } = await needs.ask({ raise: raise(0), conversationId: "conv-1", signal: signal() });
+            steps.length = 0;
+            await needs.answer(need?.id ?? "", { kind: answer }, { email: undefined });
+            await settleSoon();
+            return [...steps];
+        };
+        settings.live = false;
+        expect(await answered("approve")).toEqual(["marked", "off the card", "woken", "given back"]);
+        settings.continueWhenMet = false;
+        expect(await answered("approve")).toEqual(["off the card"]);
+
+        // One its next turn hears of holds its own mark from here to that turn, past the end of the one that runs.
+        settings.continueWhenMet = true;
+        settings.live = true;
+        kind.nextTurn = true;
+        expect(await answered("approve")).toEqual(["marked", "off the card", "marked", "given back"]);
+        steps.length = 0;
+        endTurn("conv-1");
+        await settleSoon();
+        expect(steps).toEqual(["woken", "given back"]);
+        expect(await answered("decline")).toEqual(["off the card"]);
+    });
+
     it("leaves a met need on the card, not in a new turn, when the owner turned continuing off", async () => {
         const { deps, woken, settings } = harness();
         settings.continueWhenMet = false;

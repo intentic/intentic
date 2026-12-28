@@ -10,6 +10,8 @@ import { afterLand } from "../../../conversations/land/rederive.js";
 import { intoOf, landTargetOf, type Upstream, underLeases } from "../../../conversations/land/land-target.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import type { Wake } from "../../../conversations/actor/conversation-state.js";
+import type { ParkedCards } from "../../../conversations/actor/parked-cards.js";
+import { framedCard } from "../../../guard/card-offers.js";
 import type { BeginRefusal, BeginTurn } from "../../../conversations/actor/conversation-decide.js";
 import { isIsolated } from "../../../conversations/registry/agents-store.js";
 import { type RepoSync, syncBeforeLand } from "../../../conversations/land/sync.js";
@@ -75,6 +77,19 @@ export const heldBeforeOpening = <Refusal>(
         },
     };
 };
+
+/** The same placement, its body's cards each saying whether the sandbox answered them itself (guard/card-offers.ts framedCard). */
+export const cardsFramed = (inner: Placement, cards: Pick<ParkedCards, "waitsOnPerson">): Placement => ({
+    ...inner,
+    async *open() {
+        const body = yield* inner.open();
+        return (async function* () {
+            for await (const event of body) {
+                yield await framedCard(cards, event);
+            }
+        })();
+    },
+});
 
 // A stop or a closed stream, which ends a turn without failing it.
 const isAbort = (error: unknown): boolean => typeof error === "object" && error !== null && (error as { name?: string }).name === "AbortError";

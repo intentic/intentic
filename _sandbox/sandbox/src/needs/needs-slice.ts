@@ -23,7 +23,7 @@ import { connectableEntries } from "../capabilities/offers/connectable.js";
 import { registry } from "../capabilities/registry.js";
 import type { CompositionCore, Services } from "../composition.js";
 import { liveRequestRun } from "../conversations/actor/card-deps.js";
-import { liveRunOf } from "../conversations/actor/conversation-holdings.js";
+import { expectWords, liveRunOf } from "../conversations/actor/conversation-holdings.js";
 import { turnStandingOf } from "../conversations/actor/turn-standing.js";
 import { conversationProfile } from "../conversations/registry/agents-store.js";
 import { appDeclaration, declareApp, removeApp } from "../environment/apps/apps.js";
@@ -503,6 +503,7 @@ const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSl
             }
             return receipt.delivered === "queued" ? "queued" : "turn";
         },
+        waking: (conversationId) => expectWords(whole().conversations, conversationId, "needs", "sandbox"),
         continueWhenMet: async () => (await whole().sandboxSettings.get()).continueWhenNeedMet,
         ...guardrailsNeedSeams(
             () => whole().guardrails,

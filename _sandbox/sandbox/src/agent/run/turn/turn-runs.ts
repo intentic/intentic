@@ -1,7 +1,7 @@
 import { type AgentEvent, isTurnFact, type TurnFact } from "@intentic/sandbox-contract/events/agent-events";
 import { endsTurn } from "@intentic/sandbox-contract/policy/failure-codes";
 import { isParkKind, type ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { isRestorableRequest, type ParkedRequest } from "@intentic/sandbox-contract/events/requests";
+import { isAnsweredAlone, isRestorableRequest, type ParkedRequest } from "@intentic/sandbox-contract/events/requests";
 import type { TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { withClippedTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
@@ -43,9 +43,10 @@ export interface TurnObserver {
     readonly settled: (outcome: { readonly ok: boolean; readonly error?: string }, closing: string) => void;
 }
 
-// The card a frame parks the turn on: every frame of a parking kind names the request it waits on.
+// The card a frame parks the turn on: every frame of a parking kind names the request it waits on, but for one the sandbox
+// has answered already, which waits on nobody.
 const parkingCard = (event: AgentEvent): { readonly kind: ParkKind; readonly requestId: string } | undefined =>
-    isParkKind(event.kind) && "requestId" in event ? { kind: event.kind, requestId: event.requestId } : undefined;
+    isParkKind(event.kind) && "requestId" in event && !isAnsweredAlone(event) ? { kind: event.kind, requestId: event.requestId } : undefined;
 
 export class TurnRun implements LiveRun {
     // Whether the turn journal holds it; the unjournalled door (a loop's iteration) says otherwise as it starts it.

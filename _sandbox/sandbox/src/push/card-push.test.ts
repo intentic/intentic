@@ -139,6 +139,8 @@ test("a card nothing answers on its own is pushed once with its words, and repla
     const { reached, cards, run, deps, settle, raisedId } = wired(new Set());
 
     const answering = raiseRequest(deps, run, deleteCard);
+    // Drawn once the standing yes has had its say, which its frame carries.
+    await waitFor(() => expect(raisedId()).not.toBe(""));
     await settle();
     expect(reached).toEqual([{ title: "Clean the build caches: permission needed", tag: `awaiting-${raisedId()}`, silent: false }]);
 

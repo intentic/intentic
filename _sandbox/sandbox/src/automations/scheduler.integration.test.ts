@@ -22,7 +22,8 @@ import { createAutomationsScheduler, nextOneTimeWakeAt } from "./scheduler.js";
 import type { FireOptions, TurnStream } from "./fire/fire-options.js";
 import type { TurnStarter } from "../seams/turn-starter.js";
 import { conversationEntry, isolatedAgent } from "../conversations/registry/agents-store.testing.js";
-import { liveRunOf } from "../conversations/actor/conversation-holdings.js";
+import { liveRunOf, turnComing } from "../conversations/actor/conversation-holdings.js";
+import { beginTurn } from "../conversations/actor/conversation-actors.testing.js";
 import { drivenBy } from "../seams/turn-starter.testing.js";
 import { opt } from "../opt.js";
 import { answering, automationDaemon, heldTurns, recordingPushes } from "./automation-daemon.testing.js";
@@ -475,6 +476,38 @@ test("an automation that keeps its work separate opens its conversations held, a
     const [supervised, free] = daemon.turns;
     expect(supervised).toMatchObject({ postures: { autoLand: false } });
     expect(free).not.toHaveProperty("postures.autoLand");
+});
+
+// Its card read failed, in Attention, for as long as the ladder took to find the next rung (wake-fallback.ts movesMarked).
+test("a wake refused on one rung has a turn on its way while the next is looked for, and none once no rung is open", async () => {
+    const looked: boolean[] = [];
+    let conversationId = "";
+    const daemon = automationDaemon({
+        over: {
+            usage: unstubbed<Services["usage"]>("usage", { turns: async () => [] }),
+            providerModules: [],
+            providerReadiness: async () => {
+                if (conversationId !== "") {
+                    looked.push(turnComing(daemon.services.conversations, conversationId));
+                }
+                const ready = conversationId === "";
+                return { claude: ready, codex: false, cursor: ready, devin: false, gemini: false, grok: false, kimi: false, meta: false, zai: false };
+            },
+        },
+    });
+    await daemon.save("engage", { models: [{ provider: "cursor", model: "claude-opus-4-8" }, { provider: "claude", model: "claude-sonnet-5-5" }] });
+    await daemon.fire("engage", {}, async function* (input) {
+        const refused = { kind: "error", code: "rate_limit", message: "out of usage" } as const;
+        conversationId = input.conversationId ?? "";
+        const { conversations } = daemon.services;
+        await beginTurn(conversations, { conversationId, isolated: true, prompt: input.prompt, profile: { agent: "cursor", harness: "native" } }, Date.now());
+        await conversations.send(conversationId, { kind: "frame", frame: refused }).settled;
+        yield refused;
+        yield { kind: "done" };
+    });
+    expect(looked).toEqual([true]);
+    expect(turnComing(daemon.services.conversations, conversationId)).toBe(false);
+    expect(await daemon.lastRun("engage")).toMatchObject({ outcome: "error", detail: "out of usage" });
 });
 
 // Holds: an approval, a countdown, and what the owner's guardrails say of a wake.

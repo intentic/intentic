@@ -188,6 +188,14 @@ const rows: readonly Row[] = [
         effects: BROADCAST,
     },
     {
+        // Parked for the instant its answer takes, it flew the conversation's card into Attention and back.
+        name: "a card the sandbox answered as it raised it parks nothing and tells no window",
+        from: running(),
+        event: frame({ ...QUESTION, answeredAlone: true }),
+        to: running({}, { lastAt: NOW, answeredAt: NOW }),
+        effects: [],
+    },
+    {
         name: "a permission parks with its one line, the runtime's sentence on one line",
         from: running(),
         event: frame({ kind: "permission", requestId: "p-1", toolName: "Bash", displayName: "Run command", title: "Run\n  `rm -rf dist`?" }),
