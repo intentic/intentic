@@ -18,6 +18,7 @@ const {
     treeFilters = [],
     treeFiltered = false,
     filterTip,
+    carried = false,
 } = defineProps<{
     search: ExplorerSearchBox;
     // Rows the host adds to the funnel while the tree shows (the workspace's role lens), and whether one is on.
@@ -25,6 +26,8 @@ const {
     treeFiltered?: boolean;
     // What the lit funnel says instead of its name: what the host's own rows have narrowed.
     filterTip?: Tip | undefined;
+    // The field is on the browser's bar over the page (explorerBar.ts), and what is about the list alone is here.
+    carried?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -99,6 +102,7 @@ defineExpose({
     <!-- One `filter` across both scopes; the Aa/ab/.* switches apply only to the text scope, which has a pattern. -->
     <div class="flex shrink-0 flex-col gap-1.5 p-1.5">
         <SearchBar
+            v-if="!carried"
             ref="bar"
             v-model="filter"
             variant="field"

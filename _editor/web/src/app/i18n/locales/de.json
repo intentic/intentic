@@ -7388,6 +7388,7 @@
                 "none": "Kein Tab gefunden"
             },
             "pageBar": "Bedienelemente von {name}",
+            "pageBarMore": "Mehr von {name}",
             "newTab": {
                 "placeholder": "Suchen, URL eingeben oder Sandbox nennen",
                 "sites": "Meistbesuchte Websites",

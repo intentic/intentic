@@ -74,7 +74,8 @@ impl PageIn {
 /// inBrowser is true only for a page in Intentic Browser's windows (browser/editor.rs), where a new tab lists the sandboxes
 /// and each is a tab: the page draws no list of its own and says which one it is on (`intentic://window?do=at`).
 /// pageBar says the browser's bar is over that page and has what it asks for on it (`intentic://window?do=bar`,
-/// browser/bar.rs); a build from before 2026-12-25 drops the link. The strip is that window's
+/// browser/bar.rs); a build from before 2026-12-25 drops the link. pageControls says that bar also has a page's fields,
+/// readings and choices, in its middle too, so the page draws none of them (2026-12-28). The strip is that window's
 /// bar as well, so the page draws no title bar there; and the app hears a page's word on its
 /// processes from the workspace alone, so this one is told it has none.
 pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: PageIn) -> String {
@@ -86,7 +87,7 @@ pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: 
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osSettings: true, presence: true, pinnedApps: true, ownSandboxAgain: true, sendPasses: true, signInEnds: {in_browser}, inBrowser: {in_browser}, pageBar: {in_browser}, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osSettings: true, presence: true, pinnedApps: true, ownSandboxAgain: true, sendPasses: true, signInEnds: {in_browser}, inBrowser: {in_browser}, pageBar: {in_browser}, pageControls: {in_browser}, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         !in_browser,
@@ -152,6 +153,7 @@ mod tests {
         for told in [
             "inBrowser: true",
             "pageBar: true",
+            "pageControls: true",
             "signInEnds: true",
             "frameless: false",
             "osShell: false",

@@ -5,13 +5,18 @@
      How many matches the board holds is said inside the field, as a find bar says it (2026-12-24: it was "49 of 84" at the
      header's far end, past the metrics), and Enter or the arrows walk them from it (foundCard.ts). -->
 <script setup lang="ts">
-import { SearchBar, ui, useLoadingReveal } from "@intentic/ui";
+import { SearchBar, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, useTemplateRef } from "vue";
 import { formatChord, isApplePlatform } from "../../../workbench/commands/keybindings";
 import type { useAgentFilter } from "./useAgentFilter";
+import { useLateAnswer } from "./view/lateAnswer";
 
-const { filter, folds, tally = `` } = defineProps<{
+const {
+    filter,
+    folds,
+    tally = ``,
+} = defineProps<{
     // Its words, its case rule, and whether an answer is still on its way. Handed over whole and read here alone: a word
     // bound in the board's own template had the board drawn again on every letter, ahead of the letter itself.
     filter: Pick<ReturnType<typeof useAgentFilter>, "query" | "matchCase" | "partial">;
@@ -26,15 +31,7 @@ const { filter, folds, tally = `` } = defineProps<{
 // A key that walks the matches: on to the next, or back to the one before.
 const emit = defineEmits<{ step: [event: KeyboardEvent, by: 1 | -1] }>();
 const { query, matchCase, partial } = filter;
-// The magnifier turns only once an answer is late, counted from the last letter: asked again on every pause of the typing
-// and answered in a blink, it spun and stopped on every word, which read as a board struggling with it.
-const LATE_MS = 450;
-const slow = useLoadingReveal(
-    partial,
-    query,
-    () => 0,
-    () => LATE_MS,
-);
+const slow = useLateAnswer({ query, partial });
 const open = defineModel<boolean>("open", { default: false });
 
 const t = useT();
@@ -88,7 +85,9 @@ const tallyTip = computed(() => ({
         @focusout="leave"
     >
         <template v-if="tally !== ``" #controls>
-            <span role="status" v-tooltip.bottom="tallyTip" class="mr-1 whitespace-nowrap text-2xs tabular-nums text-subtle" data-tally>{{ tally }}</span>
+            <span role="status" v-tooltip.bottom="tallyTip" class="mr-1 whitespace-nowrap text-2xs tabular-nums text-subtle" data-tally>{{
+                tally
+            }}</span>
         </template>
     </SearchBar>
 </template>

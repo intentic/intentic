@@ -18183,6 +18183,7 @@
                 "none": "Nie znaleziono karty"
             },
             "pageBar": "Przyciski: {name}",
+            "pageBarMore": "Więcej: {name}",
             "newTab": {
                 "placeholder": "Szukaj, wpisz adres URL lub nazwę sandboxa",
                 "sites": "Najczęściej odwiedzane strony",

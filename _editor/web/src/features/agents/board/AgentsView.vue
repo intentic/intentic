@@ -34,6 +34,7 @@ import { stackTitleOf, useJobLabel } from "../../../models/agent-status/extensio
 import { pendingOn } from "../../../models/fleet/useAgents-provisional";
 import { useWorkflowRuns } from "../../../models/fleet/useWorkflowRuns";
 import { useSubagentRoster } from "../../../models/fleet/subagentRoster";
+import { barHasControls } from "../../../workbench/bar/barControls";
 import { chatOnScreen, chatWide, showChat } from "../../../models/conversations/panel/chatPanelLayout";
 import { subagentOnScreen } from "../../../models/conversations/panel/subagentView";
 import { openRunInChat, pointAtChat } from "../../../models/fleet/openRun";
@@ -90,6 +91,7 @@ import { scrollersIn, useLaneBoxes, usePageFade } from "./view/laneBox";
 import { useCardMenu } from "./view/cardMenu";
 import { useFamilyArchive } from "./view/familyArchive";
 import { useCardFocus, useCardRing } from "./view/cardSelection";
+import { useBoardBar } from "./view/boardBar";
 import { useBoardSearch } from "./view/boardSearch";
 import { useFlickerReport, useLaneMotion } from "./view/laneMotion";
 import { useT } from "@intentic/ui/i18n";
@@ -278,7 +280,6 @@ const { stoppingRuns, stopRun, archiveRun, restoreRun, openRun, openRunGraph, re
         point: pointAtChat,
     },
 });
-useBoardCommands({ agents, filterField });
 // A filtered board is a result set wearing the lanes' shape, so it doesn't drag: half the lanes may read "no matches"
 // and a drop would act on a lane the user isn't really seeing.
 const grabCard = (event: PointerEvent, agent: FleetAgent, card: HTMLElement): void => {
@@ -400,7 +401,24 @@ const laneBoxes = useLaneBoxes({ narrow, room }, { attach, look, bleed });
 // Not under the selection's strip, which stands on that edge and would dissolve with the cards it covers.
 usePageFade(scrollerEl, computed(() => narrow.value && papered.value && !mobile.value && !docksAt(`above`)));
 // What the field says and its keys do, what the rows that are no agent's card mark, and the scroll around a query (boardSearch.ts).
-const { tally, announcement: foundAnnouncement, marked, stepOf, onFieldStep } = useBoardSearch({ filter, lanes, move, unfolded: computed(() => view.value.beyond || beyondOnly.value), selected: highlightId, reveal, open: focusAgent, scrollers: () => scrollersIn(boardEl.value), mobile });
+const { tally, announcement: foundAnnouncement, marked, stepOf, walk, onFieldStep } = useBoardSearch({ filter, lanes, move, unfolded: computed(() => view.value.beyond || beyondOnly.value), selected: highlightId, reveal, open: focusAgent, scrollers: () => scrollersIn(boardEl.value), mobile });
+// In a tab of Intentic Browser the header is on the bar over the page (boardBar.ts), and the lanes begin at its foot. Not in one as
+// narrow as a phone, whose bar has no room for it.
+const carried = computed(() => barHasControls() && !mobile.value);
+const scoped = computed(() => user.value !== null && sharedAccess.value && !first.value);
+const boardBar = useBoardBar({
+    carried,
+    filter,
+    tally,
+    walk,
+    owner: ownerScope,
+    bare: () => first.value && !filtering.value,
+    owners: () => (scoped.value ? ownerOptions.value : []),
+    project: () => (projectScope.value === undefined ? undefined : { name: projectScope.value, hidden: projectHidden.value, clear: () => setProjectScope(undefined) }),
+    synthesis: () => ({ of: chatStrip.value.panes.length, busy: synthesizing.value, start: synthesize }),
+    start: () => (starts.value && !chatOnScreen.value ? { label: words.value.newAgent, press: () => void startAgent() } : undefined),
+});
+useBoardCommands({ agents, filterField: computed(() => (carried.value ? boardBar : filterField.value)) });
 useFlickerReport(() => ({ layout: `${laneGrid.value} fit=${fit.value} corner=${cornerShown.value}/${cornered.value}`, lanes: boardLanes.value, ring: highlightId.value, trays: lanes.trayFor }));
 
 // Being here is what the getting-started board moment asks for: once the reader has seen the board, it stops pointing.
@@ -424,8 +442,14 @@ onMounted(() => markHinted(`board`, `visited`));
              metrics hold to one line that does not grow with what goes wrong (SandboxMetricsSummary), so their half keeps
              room; on 2026-11-24 the search went left for a day to give them more, and the header lost its centre. Narrow, the
              groups keep their controls' width and the search takes what is left. A phone has no such bar: there the search
-             takes a row of its own, at a finger's height. -->
+             takes a row of its own, at a finger's height. In a tab of Intentic Browser there is no such row: all of it is on the bar
+             over the page (boardBar.ts), and only what night and the metrics open is here, hung from its top edge. -->
+        <template v-if="carried">
+            <BoardAway carried />
+            <BoardMetrics v-if="liveMetrics !== undefined" :metrics="liveMetrics" carried />
+        </template>
         <div
+            v-else
             class="view-header view-header-blend relative items-center gap-2"
             :class="[
                 HEADER_PAD[fit],
@@ -436,7 +460,7 @@ onMounted(() => markHinted(`board`, `visited`));
         >
             <div v-show="!searchRow" class="col-start-1 flex min-w-0 items-center gap-2" :class="mobile ? `flex-auto flex-wrap` : slim ? `min-w-0 flex-1` : narrow ? `shrink-0` : ``">
                 <!-- Whose sessions the board shows; hidden when access names only one person, since Everyone and Mine say the same thing, on a first run, with no sessions to split, and on a tile board, whose header holds the filter alone. -->
-                <BoardOwnerScope v-if="user !== null && sharedAccess && !first && fit !== `tile`" v-model="ownerScope" :options="ownerOptions" :folded="slim" :mobile="mobile" />
+                <BoardOwnerScope v-if="scoped && fit !== `tile`" v-model="ownerScope" :options="ownerOptions" :folded="slim" :mobile="mobile" />
                 <!-- The open project, and the way out of it: the same scope the workspace chip clears, so both say the same thing. -->
                 <ProjectChip :project="projectScope" :hidden="projectHidden" noun="agents" @clear="setProjectScope(undefined)" />
             </div>

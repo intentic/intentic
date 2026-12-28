@@ -676,6 +676,9 @@ pub enum WindowVerb {
     /// That page saying what it has on the browser's bar (`window?do=bar&items=<JSON>`): what is to be pressed there for it,
     /// drawn by the browser (browser/bar.rs).
     Bar(Vec<bar::Item>),
+    /// That page asking for the keyboard in the field it has there as this (`window?do=bar-keys&item=<id>`): a key of its own
+    /// was pressed for it (browser/bar.rs `wants_keys`).
+    BarKeys(String),
     /// A page saying the preferences that follow the account (`window?do=prefs&values=<JSON>`): the workspace's whole
     /// set, or a choice made on a local page, which the app carries to its other pages (windows/prefs.rs).
     Prefs(crate::windows::prefs::Values),
@@ -1410,6 +1413,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             "shown" => WindowVerb::Shown(get("sandbox").filter(|id| is_sandbox_id(id))?),
             "at" => WindowVerb::At(get("sandbox").filter(|id| is_sandbox_id(id))),
             "bar" => WindowVerb::Bar(bar::items_of(&get("items")?)?),
+            "bar-keys" => WindowVerb::BarKeys(get("item").filter(|item| bar::is_word(item))?),
             "prefs" => WindowVerb::Prefs(crate::windows::prefs::values_of(&get("values")?)?),
             "stay" => WindowVerb::Stay,
             "own-again" => WindowVerb::OwnAgain,
@@ -2565,6 +2569,10 @@ L"}"#,
                     )
                     .unwrap(),
                 ),
+            ),
+            (
+                "intentic://window?do=bar-keys&item=find",
+                WindowVerb::BarKeys("find".to_string()),
             ),
             (
                 "intentic://window?do=prefs&values=%7B%22ui-icon-rail-size%22%3A%22comfortable%22%2C%22ui-text-size%22%3Anull%7D",

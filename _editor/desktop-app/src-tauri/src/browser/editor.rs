@@ -301,16 +301,19 @@ pub(super) fn gone(app: &AppHandle, id: u32) {
 
 /* WHAT ITS PAGE SAYS. */
 
-/// What page `label` says of its tab, and whether that is news to its window.
-fn hear_of(app: &AppHandle, label: &str, said: impl FnOnce(&mut Tab) -> bool) {
-    let Some(id) = id_of(label) else {
-        return;
-    };
+/// What page `label` says of its tab, and the window that is news to.
+fn news_of(app: &AppHandle, label: &str, said: impl FnOnce(&mut Tab) -> bool) -> Option<String> {
+    let id = id_of(label)?;
     let host = app.state::<Browser>().with_host_of(id, |label, host| {
         let is_news = host.tabs.get_mut(id).is_some_and(said);
         is_news.then(|| label.to_string())
     });
-    if let Some(host) = host.flatten() {
+    host.flatten()
+}
+
+/// The same, kept with the tab.
+fn hear_of(app: &AppHandle, label: &str, said: impl FnOnce(&mut Tab) -> bool) {
+    if let Some(host) = news_of(app, label, said) {
         tell(app, &host);
         super::save_soon(app);
     }
@@ -329,7 +332,10 @@ pub fn at(app: &AppHandle, label: &str, sandbox: Option<String>) {
 
 /// The page `label` has these on the bar from now on (bar.rs).
 pub fn has_on_bar(app: &AppHandle, label: &str, items: Vec<bar::Item>) {
-    hear_of(app, label, |tab| bar::put(tab, items));
+    // None of it is kept past the page (session.rs), which says it at every letter typed there.
+    if let Some(host) = news_of(app, label, |tab| bar::put(tab, items)) {
+        tell(app, &host);
+    }
 }
 
 /// A link out of page `label` opens as a tab beside it, and so does another of the editor's own pages. Whether it did: a

@@ -2,7 +2,7 @@
 //! which finds there what it finds in a webview of Tauri's: its commands ([`calls`]), what it is told, and the links by
 //! which it works the window it is in.
 
-use super::super::{editor, keys, moving, opening_title, screen, stage, Browser};
+use super::super::{bar, editor, keys, moving, opening_title, screen, stage, Browser};
 use super::{answer, answer_with, calls, send, sheet, Sheet};
 use crate::browser::view::{Sight, Stood, View};
 use crate::setup_link::{Source, WindowVerb};
@@ -340,6 +340,7 @@ pub fn work(app: &AppHandle, page: &Sheet, verb: WindowVerb) {
         WindowVerb::Drawn => return chrome::page_drew(app, label),
         WindowVerb::At(sandbox) => return editor::at(app, label, sandbox),
         WindowVerb::Bar(items) => return editor::has_on_bar(app, label, items),
+        WindowVerb::BarKeys(item) => return bar::wants_keys(app, label, &item),
         WindowVerb::SignedIn => return editor::sign_in_ends(app, label),
         WindowVerb::Awaits(on) => return editor::awaits(app, label, on),
         // sway does neither, and Intentic OS's screen stays (browser/screen.rs).

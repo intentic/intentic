@@ -7388,6 +7388,7 @@
                 "none": "No tab found"
             },
             "pageBar": "{name}'s controls",
+            "pageBarMore": "More from {name}",
             "newTab": {
                 "placeholder": "Search, type a URL or name a sandbox",
                 "sites": "Sites you visit most",

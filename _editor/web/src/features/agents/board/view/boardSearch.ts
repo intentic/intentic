@@ -28,9 +28,16 @@ export const useBoardSearch = (host: BoardSearchHost) => {
     const { filter, lanes, mobile } = host;
     const { found, step, tally, announcement } = useFoundCard(host);
     useResultsScroll(host.scrollers, filter.needle, filter.active);
+    // On to the next match, or back to the one before; whether there was one.
+    const walk = (by: 1 | -1): boolean => {
+        // An Enter right behind the last letter means the word it ended, not the one the board was still reading.
+        filter.catchUp();
+        return (!mobile.value || found.value !== undefined) && step(by);
+    };
     return {
         tally,
         announcement,
+        walk,
         // The filter as a row that marks its own words takes it (WorkflowRunCard, HeldWakeCard): nothing while there is no query.
         marked: computed(() => ({ query: filter.active.value ? filter.needle.value : ``, matchCase: filter.matchCase.value })),
         // The step of a run the query was found in, as its card quotes it.
@@ -41,15 +48,7 @@ export const useBoardSearch = (host: BoardSearchHost) => {
         // A key that confirms an IME composition is the composition's, not a request to open anything. A phone opens a match over
         // the board, so there is no walking them: only a card the query names by its id opens, else its Enter puts the keyboard away.
         onFieldStep: (event: KeyboardEvent, by: 1 | -1): void => {
-            if (composingKey(event)) {
-                return;
-            }
-            // An Enter right behind the last letter means the word it ended, not the one the board was still reading.
-            filter.catchUp();
-            if (mobile.value && found.value === undefined) {
-                return;
-            }
-            if (step(by)) {
+            if (!composingKey(event) && walk(by)) {
                 event.preventDefault();
             }
         },

@@ -22,6 +22,7 @@ import type {
     LocalBrowserTab,
     LocalBrowserTrouble,
 } from "@intentic/web/local-host";
+import { answerBar, barOf } from "./devBar";
 import { articleHtml, articlePicture } from "./devArticle";
 import { downloadVerbs } from "./devDownloads";
 import { looked } from "./devFind";
@@ -329,6 +330,7 @@ const arrive = (id: number, url: string, step = false): void => {
         put(id, {
             url,
             title: EDITOR_PAGES[new URL(url).pathname.split(`/`)[3] ?? ``] ?? `Agents`,
+            bar: barOf(url),
             back: own.at > 0,
             forward: own.at < own.urls.length - 1,
         });
@@ -512,7 +514,7 @@ const goInto = (path: string, beside?: LocalBrowserBeside): void => {
         return;
     }
     if (there === undefined) {
-        put(id, { drawn: `editor`, ...(sandbox === undefined ? {} : { sandbox }), bar: sandbox === undefined ? [] : SANDBOX_BAR });
+        put(id, { drawn: `editor`, ...(sandbox === undefined ? {} : { sandbox }), bar: sandbox === undefined ? [] : barOf(url.href) });
         if (query.has(`slow`)) {
             slow.add(id);
             setTimeout(
@@ -528,16 +530,23 @@ const goInto = (path: string, beside?: LocalBrowserBeside): void => {
         arrive(id, `${EDITOR}${sandbox === undefined ? path : url.pathname === `/` ? `/s/${sandbox}/agents` : url.pathname}`);
     }
 };
-const SANDBOX_BAR = [
-    { id: `find`, icon: `search`, label: `Anything…` },
-    { id: `settings`, icon: `sliders-h`, label: `Settings` },
-];
-const pressBar = (id: number, item: string): void => {
-    const tab = state.tabs.find((candidate) => candidate.id === id);
+const pressBar = ({ id, item, said: done }: Extract<LocalBrowserAct, { readonly do: `bar` }>): void => {
+    const tabNow = (): LocalBrowserTab | undefined => state.tabs.find((candidate) => candidate.id === id);
+    const tab = tabNow();
     if (tab?.drawn === undefined) {
         arrive(id, new URL(`/${item}`, tab?.url).href);
     } else if (item === `settings`) {
         arrive(id, `${EDITOR}/s/${tab.sandbox}/settings`);
+    } else {
+        answerBar(
+            item,
+            done,
+            () => tabNow()?.bar ?? [],
+            (bar) => {
+                put(id, { bar });
+                tell();
+            },
+        );
     }
 };
 
@@ -559,7 +568,7 @@ const pinSandbox = (sandbox: string, pinned: boolean): void => {
             ...state,
             tabs: [
                 ...state.tabs,
-                { id, url, title: `Agents`, drawn: `editor`, sandbox, bar: SANDBOX_BAR, loading: false, back: false, forward: false },
+                { id, url, title: `Agents`, drawn: `editor`, sandbox, bar: barOf(url), loading: false, back: false, forward: false },
             ],
         };
     }
@@ -573,7 +582,7 @@ const act = (asked: LocalBrowserAct): void => {
             goInto(asked.path, asked.beside);
             break;
         case `bar`:
-            pressBar(asked.id, asked.item);
+            pressBar(asked);
             break;
         case `open`:
             open(asked.url, asked.beside);

@@ -4,11 +4,14 @@
      or three of them side by side. One page of it is a
      tile of This computer's, another is all there is in the browser's own window (BrowserWindow.vue).
      Over it stands the strip (strip/BrowserStrip.vue), and under that THE BAR, THE SAME FOR WHATEVER IS IN FRONT (2026-12-25):
-     back, forward and reload, the address, then the page's own part (PageBar.vue), then the browser's. A sandbox has all of it,
+     back, forward and reload, the address, then the page's own part (bar/PageBar.vue), then the browser's. A sandbox has all of it,
      as a website does: it has pages to go back through, one that hangs is loaded again, and where it is can be read and
      copied. Nothing in the window moves as one tab gives way to another. What is only of the web's (its adverts, its
      colours, a bookmark, the extensions) is drawn for a website alone. Until then a sandbox had the whole stage, up to the
-     strip. Of tabs side by side it is about the one the keyboard is in. -->
+     strip. Of tabs side by side it is about the one the keyboard is in.
+     THE MIDDLE IS A SANDBOX'S WHERE IT HAS SOMETHING FOR IT (2026-12-28, bar/PageCentre.vue): its address is its name, which
+     needs little of a bar that has nothing else in it, and its search was a row of its own over every page. Written in, the
+     address has the room back. -->
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
 import { AnchoredOverlay, Icon, ui } from "@intentic/ui";
@@ -16,6 +19,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type {
     LocalBrowserAct,
+    LocalBrowserBarSaid,
     LocalBrowserExtension,
     LocalBrowserHost,
     LocalBrowserRoster,
@@ -51,7 +55,11 @@ import PageAsking from "./PageAsking.vue";
 import PageLogin from "./PageLogin.vue";
 import PageRestart from "./PageRestart.vue";
 import PageSharing from "./PageSharing.vue";
-import PageBar from "./PageBar.vue";
+import { isWritingHere, underOf } from "./bar/barKeys";
+import { roomAfter } from "./bar/barLayout";
+import { useHeldBar } from "./bar/heldBar";
+import PageBar from "./bar/PageBar.vue";
+import PageCentre from "./bar/PageCentre.vue";
 import BrowserStage from "./split/BrowserStage.vue";
 import { useTabCarry } from "./split/useTabCarry";
 import { useOpening } from "./opener/useOpening";
@@ -169,7 +177,41 @@ const stands = computed(() => page.value !== undefined && active.value?.crashed 
 const isRead = computed(() => stands.value && active.value?.reading !== undefined);
 const site = computed(() => (isRead.value ? undefined : webPage.value?.url));
 // Whose the page's own part of the bar is.
+const root = useTemplateRef<HTMLElement>(`root`);
 const barOf = computed(() => place.value?.name ?? (URL.canParse(page.value?.url ?? ``) ? new URL(page.value?.url ?? ``).host : ``));
+
+/* THE PAGE'S OWN PART OF THE BAR. */
+const pageBar = useHeldBar(active);
+const centre = computed(() => (isDrawn.value ? pageBar.value.items.find((item) => item.centre === true) : undefined));
+const after = computed(() => pageBar.value.items.filter((item) => item !== centre.value));
+const middle = useTemplateRef<InstanceType<typeof PageCentre>>(`middle`);
+// The address is being written, and has the middle's room.
+const isAddressing = ref(false);
+const isAddress = ({ target }: FocusEvent): boolean => target instanceof HTMLInputElement;
+const row = useTemplateRef<HTMLElement>(`row`);
+const barWidth = ref(0);
+const rowSizes = new ResizeObserver(() => {
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    barWidth.value = (row.value?.clientWidth ?? 0) / rem;
+});
+onMounted(() => row.value !== null && rowSizes.observe(row.value));
+onBeforeUnmount(() => rowSizes.disconnect());
+const room = computed(() => roomAfter(barWidth.value, { hasCentre: centre.value !== undefined, isSite: !isDrawn.value }));
+const inBar = (item: string, said?: LocalBrowserBarSaid, from?: Element): void => {
+    const id = active.value?.id;
+    if (id === undefined) {
+        return;
+    }
+    const under = from === undefined ? undefined : underOf(from, root.value?.querySelector(`[data-pane="${id}"]`));
+    act({ do: `bar`, id, item, ...(said === undefined ? {} : { said }), ...(under === undefined ? {} : { under }) });
+};
+// Asked for by the page, a key of its own pressed: the app brings the keyboard here once this page has said yes.
+const intoField = (): void => {
+    if (centre.value?.field !== undefined && !isWritingHere()) {
+        inBar(centre.value.id, { is: `keys` });
+        middle.value?.focus();
+    }
+};
 
 // Come to, the browser has the keyboard: the page in front once it is laid, or a new tab's address bar (the watch below).
 // Never later, when it may be somebody's who is writing in the chat beside it.
@@ -258,10 +300,10 @@ const SHOWS = {
     find: () => void nextTick(() => front.value !== undefined && stage.value?.focusFind(front.value)),
     dark: () => void host.darkSite().catch((error: unknown) => console.warn(`browser: this page has nothing to turn dark`, error)),
     downloads: () => downloads.value?.open(),
+    field: intoField,
     window: () => void host.newWindow(),
     privateWindow: () => void host.newWindow({ private: true }),
 } as const;
-const root = useTemplateRef<HTMLElement>(`root`);
 const goInto = (id: string): void => act({ do: `sandbox`, path: sandboxPath(id) });
 const onKey = (event: KeyboardEvent): void => {
     // Its own parts, and what it stands in: a press on empty space leaves the keyboard with the shell around it. What the +
@@ -351,206 +393,243 @@ onBeforeUnmount(() => {
             @aim="opening.aim"
         />
 
-        <div class="view-header @container/bar flex h-10 shrink-0 items-center gap-0.5 px-2">
-            <button
-                type="button"
-                :class="ui.iconButton({ size: `md`, round: true })"
-                :disabled="active?.back !== true"
-                :aria-label="t(`browsers.browsers.back`)"
-                v-tooltip.bottom="t(`browsers.browsers.back`)"
-                @click="step(`back`)"
-            >
-                <Icon name="arrow-left" class="text-xs" />
-            </button>
-            <button
-                type="button"
-                :class="ui.iconButton({ size: `md`, round: true })"
-                :disabled="active?.forward !== true"
-                :aria-label="t(`browsers.browsers.forward`)"
-                v-tooltip.bottom="t(`browsers.browsers.forward`)"
-                @click="step(`forward`)"
-            >
-                <Icon name="arrow-right" class="text-xs" />
-            </button>
-            <button
-                type="button"
-                :class="ui.iconButton({ size: `md`, round: true })"
-                :disabled="page === undefined"
-                :aria-label="active?.loading === true ? t(`ui.action.stop`) : t(`ui.action.reload`)"
-                v-tooltip.bottom="active?.loading === true ? t(`ui.action.stop`) : t(`ui.action.reload`)"
-                @click="step(active?.loading === true ? `stop` : `reload`)"
-            >
-                <Icon :name="active?.loading === true ? `times` : `refresh`" class="text-xs" />
-            </button>
+        <!-- With a middle, the address and what stands after it have half of the rest each, and either gives way to the other's
+             controls before the middle leaves the centre. -->
+        <div
+            ref="row"
+            class="view-header @container/bar h-10 shrink-0 items-center gap-0.5 px-2"
+            :class="centre === undefined || isAddressing ? `flex` : `grid grid-cols-[minmax(15rem,1fr)_minmax(8rem,24rem)_minmax(max-content,1fr)]`"
+        >
+            <div class="flex min-w-0 flex-1 items-center gap-0.5">
+                <button
+                    type="button"
+                    :class="ui.iconButton({ size: `md`, round: true })"
+                    :disabled="active?.back !== true"
+                    :aria-label="t(`browsers.browsers.back`)"
+                    v-tooltip.bottom="t(`browsers.browsers.back`)"
+                    @click="step(`back`)"
+                >
+                    <Icon name="arrow-left" class="text-xs" />
+                </button>
+                <button
+                    type="button"
+                    :class="ui.iconButton({ size: `md`, round: true })"
+                    :disabled="active?.forward !== true"
+                    :aria-label="t(`browsers.browsers.forward`)"
+                    v-tooltip.bottom="t(`browsers.browsers.forward`)"
+                    @click="step(`forward`)"
+                >
+                    <Icon name="arrow-right" class="text-xs" />
+                </button>
+                <button
+                    type="button"
+                    :class="ui.iconButton({ size: `md`, round: true })"
+                    :disabled="page === undefined"
+                    :aria-label="active?.loading === true ? t(`ui.action.stop`) : t(`ui.action.reload`)"
+                    v-tooltip.bottom="active?.loading === true ? t(`ui.action.stop`) : t(`ui.action.reload`)"
+                    @click="step(active?.loading === true ? `stop` : `reload`)"
+                >
+                    <Icon :name="active?.loading === true ? `times` : `refresh`" class="text-xs" />
+                </button>
 
-            <Omnibox
-                ref="omnibox"
-                editable
-                :value="held.shown.value ?? (active?.program === undefined ? addressShown(active?.url ?? ``) : ``)"
-                :page="page"
-                :unproven="active?.unproven"
-                :dangerous="active?.dangerous"
-                :kind="ownIcon"
-                :place="place"
-                :placeholder="
-                    roster?.signedIn && (state?.screen !== true || roster.sandboxes.length > 1)
-                        ? t(`local.browser.newTab.placeholder`)
-                        : t(`browsers.browsers.addressPlaceholder`)
-                "
-                :engine="engine.engine.value"
-                :tabs="switchable"
-                :places="roster?.sandboxes"
-                :marks="marks"
-                :offering="false"
-                :site-label="t(`browsers.tools.siteInfo`)"
-                :copy-label="t(`browsers.browsers.copyAddress`)"
-                class="mx-1.5 flex-1"
-                @submit="(url) => go(url, false)"
-                @focusin="lookElsewhere"
-                @switch-tab="(tab) => act({ do: `select`, id: Number(tab.pageId) })"
-                @place="(found) => goInto(found.id)"
-                @cancel="host.focusPage()"
-                @site="pageSite.show"
-            >
-                <template #end>
-                    <button
-                        v-if="active?.readable || isRead"
-                        type="button"
-                        :class="ui.iconButton({ round: true }, `shrink-0`)"
-                        :aria-pressed="isRead"
-                        :aria-label="t(`local.browser.readingView`)"
-                        v-tooltip.bottom="t(`local.browser.readingView`)"
-                        @click="active && act({ do: `read`, id: active.id, on: !isRead })"
-                    >
-                        <Icon name="book" class="text-2xs" :class="isRead ? 'text-link' : ''" />
-                    </button>
-                    <BrowserAgents v-if="!isPrivate" ref="agents" :host="host" :url="webPage?.url" :menu="menuTrigger ?? undefined" />
-                    <BrowserBlocker
-                        v-if="state?.blocker"
-                        ref="blocker"
-                        :host="host"
-                        :url="site"
-                        :state="state.blocker"
-                        :stopped="active?.blocked ?? 0"
-                        :refused="active?.refused === true"
-                        :menu="menuTrigger ?? undefined"
-                    />
-                    <BrowserDark
-                        ref="dark"
-                        :host="host"
-                        :url="site"
-                        :look="active?.look"
-                        :when="state?.dark ?? `never`"
-                        :menu="menuTrigger ?? undefined"
-                    />
-                    <BookmarkStar ref="star" :page="webPage" />
-                </template>
-            </Omnibox>
-            <SiteInfo
-                :tools="pageSite"
-                :secure="webPage?.url.startsWith(`https:`) === true && active?.unproven !== true"
-                :dangerous="active?.dangerous"
-                :decided="sitePermissions"
-            />
+                <Omnibox
+                    ref="omnibox"
+                    editable
+                    :value="held.shown.value ?? (active?.program === undefined ? addressShown(active?.url ?? ``) : ``)"
+                    :page="page"
+                    :unproven="active?.unproven"
+                    :dangerous="active?.dangerous"
+                    :kind="ownIcon"
+                    :place="place"
+                    :placeholder="
+                        roster?.signedIn && (state?.screen !== true || roster.sandboxes.length > 1)
+                            ? t(`local.browser.newTab.placeholder`)
+                            : t(`browsers.browsers.addressPlaceholder`)
+                    "
+                    :engine="engine.engine.value"
+                    :tabs="switchable"
+                    :places="roster?.sandboxes"
+                    :marks="marks"
+                    :offering="false"
+                    :site-label="t(`browsers.tools.siteInfo`)"
+                    :copy-label="t(`browsers.browsers.copyAddress`)"
+                    class="mx-1.5 flex-1"
+                    @submit="(url) => go(url, false)"
+                    @focusin="
+                        (event: FocusEvent) => {
+                            isAddressing = isAddress(event);
+                            lookElsewhere();
+                        }
+                    "
+                    @focusout="isAddressing = false"
+                    @switch-tab="(tab) => act({ do: `select`, id: Number(tab.pageId) })"
+                    @place="(found) => goInto(found.id)"
+                    @cancel="host.focusPage()"
+                    @site="pageSite.show"
+                >
+                    <template #end>
+                        <button
+                            v-if="active?.readable || isRead"
+                            type="button"
+                            :class="ui.iconButton({ round: true }, `shrink-0`)"
+                            :aria-pressed="isRead"
+                            :aria-label="t(`local.browser.readingView`)"
+                            v-tooltip.bottom="t(`local.browser.readingView`)"
+                            @click="active && act({ do: `read`, id: active.id, on: !isRead })"
+                        >
+                            <Icon name="book" class="text-2xs" :class="isRead ? 'text-link' : ''" />
+                        </button>
+                        <BrowserAgents v-if="!isPrivate" ref="agents" :host="host" :url="webPage?.url" :menu="menuTrigger ?? undefined" />
+                        <BrowserBlocker
+                            v-if="state?.blocker"
+                            ref="blocker"
+                            :host="host"
+                            :url="site"
+                            :state="state.blocker"
+                            :stopped="active?.blocked ?? 0"
+                            :refused="active?.refused === true"
+                            :menu="menuTrigger ?? undefined"
+                        />
+                        <BrowserDark
+                            ref="dark"
+                            :host="host"
+                            :url="site"
+                            :look="active?.look"
+                            :when="state?.dark ?? `never`"
+                            :menu="menuTrigger ?? undefined"
+                        />
+                        <BookmarkStar ref="star" :page="webPage" />
+                    </template>
+                </Omnibox>
+                <SiteInfo
+                    :tools="pageSite"
+                    :secure="webPage?.url.startsWith(`https:`) === true && active?.unproven !== true"
+                    :dangerous="active?.dangerous"
+                    :decided="sitePermissions"
+                />
+            </div>
+            <!-- Kept while the address is written, with what is in it. -->
+            <div v-if="centre && active" v-show="!isAddressing" class="mx-1.5 min-w-0">
+                <PageCentre
+                    ref="middle"
+                    :key="`${active.id} ${centre.id}`"
+                    :item="centre"
+                    :gone="pageBar.gone"
+                    @press="(from) => centre && inBar(centre.id, undefined, from)"
+                    @say="(said) => centre && inBar(centre.id, said)"
+                    @leave="host.focusPage()"
+                />
+            </div>
 
-            <PageBar v-if="active" :items="active.bar ?? []" :of="barOf" @press="(item) => active && act({ do: `bar`, id: active.id, item })" />
-            <BrowserExtensions
-                v-if="!isPrivate"
-                :here="!isDrawn"
-                ref="extensionList"
-                :host="host"
-                :list="extensions"
-                :own="agents?.isOn ?? true"
-                :menu="menuTrigger ?? undefined"
-                @go="(url) => go(url, page !== undefined)"
-                @review="(extension) => (reviewing = extension)"
-                @own="agents?.open()"
-                @turn-own="(on) => agents?.turn(on)"
-            />
-            <BrowserDownloads
-                ref="downloads"
-                :host="host"
-                :closed="isPrivate"
-                :places="sendPlaces(roster?.sandboxes ?? [], agents?.sandboxes ?? [])"
-                :menu="menuTrigger ?? undefined"
-            />
-            <!-- On a screen the strip says it, by what goes back from them. -->
-            <span
-                v-if="isPrivate && state?.screen !== true"
-                class="mr-1 flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-overlay px-2.5 text-2xs text-content"
-            >
-                <Icon name="eye-slash" class="text-2xs" />
-                {{ t(`local.browser.private`) }}
-            </span>
-            <button
-                ref="menuTrigger"
-                type="button"
-                :class="ui.iconButton({ on: menuOpen, size: `md`, round: true })"
-                aria-haspopup="menu"
-                :aria-expanded="menuOpen"
-                :aria-label="t(`browsers.browsers.more`)"
-                v-tooltip.bottom="menuOpen ? undefined : t(`browsers.browsers.more`)"
-                @click="menuOpen = !menuOpen"
-            >
-                <Icon name="ellipsis" class="rotate-90 text-xs" />
-            </button>
-            <AnchoredOverlay v-model="menuOpen" :anchor="menuTrigger ?? undefined" side="bottom" cross="end">
-                <div class="flex w-60 flex-col gap-0.5 p-1">
-                    <button type="button" :class="MENU_ROW" @click="fromMenu(SHOWS.newTab)">
-                        <Icon name="plus" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`browsers.browsers.newTab`) }}</span>
-                    </button>
-                    <!-- A screen has one strip, which is a window's: there is no other to open on it. -->
-                    <button v-if="state?.screen !== true" type="button" :class="MENU_ROW" @click="fromMenu(() => host.newWindow())">
-                        <Icon name="browsers" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.newWindow`) }}</span>
-                    </button>
-                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => host.newWindow({ private: true }))">
-                        <Icon name="eye-slash" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{
-                            state?.screen === true ? t(`local.browser.newPrivateTab`) : t(`local.browser.newPrivateWindow`)
-                        }}</span>
-                    </button>
-                    <LibraryMenuItems :library="library" @done="menuOpen = false" />
-                    <button
-                        v-if="active && hasWords(active)"
-                        type="button"
-                        :class="MENU_ROW"
-                        @click="fromMenu(() => active && act({ do: `find`, id: active.id }))"
-                    >
-                        <Icon name="search" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.findInPage`) }}</span>
-                    </button>
-                    <button v-if="downloads?.isListed" type="button" :class="MENU_ROW" @click="fromMenu(() => downloads?.open())">
-                        <Icon name="download" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`browsers.tools.downloads`) }}</span>
-                    </button>
-                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => host.openPasswords(`kept`))">
-                        <Icon name="key" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.passwords`) }}</span>
-                    </button>
-                    <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => host.openPasswords(`import`))">
-                        <Icon name="arrow-down-left" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.importPasswords`) }}</span>
-                    </button>
-                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => blocker?.open())">
-                        <Icon name="shield" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.blocker.title`) }}</span>
-                    </button>
-                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => dark?.open())">
-                        <Icon name="moon" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.dark.title`) }}</span>
-                    </button>
-                    <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => agents?.open())">
-                        <Icon name="robot" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.agents`) }}</span>
-                    </button>
-                    <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => extensionList?.open())">
-                        <Icon name="extensions" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.extensions`) }}</span>
-                    </button>
-                </div>
-            </AnchoredOverlay>
+            <div class="flex min-w-0 shrink-0 items-center justify-end gap-0.5">
+                <PageBar
+                    v-if="active"
+                    :items="after"
+                    :of="barOf"
+                    :room="room"
+                    :site="!isDrawn"
+                    :gone="pageBar.gone"
+                    @press="(item, from) => inBar(item, undefined, from)"
+                    @choose="(item, choice) => inBar(item, { is: `choice`, choice })"
+                />
+                <BrowserExtensions
+                    v-if="!isPrivate"
+                    :here="!isDrawn"
+                    ref="extensionList"
+                    :host="host"
+                    :list="extensions"
+                    :own="agents?.isOn ?? true"
+                    :menu="menuTrigger ?? undefined"
+                    @go="(url) => go(url, page !== undefined)"
+                    @review="(extension) => (reviewing = extension)"
+                    @own="agents?.open()"
+                    @turn-own="(on) => agents?.turn(on)"
+                />
+                <BrowserDownloads
+                    ref="downloads"
+                    :host="host"
+                    :closed="isPrivate"
+                    :places="sendPlaces(roster?.sandboxes ?? [], agents?.sandboxes ?? [])"
+                    :menu="menuTrigger ?? undefined"
+                />
+                <!-- On a screen the strip says it, by what goes back from them. -->
+                <span
+                    v-if="isPrivate && state?.screen !== true"
+                    class="mr-1 flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-overlay px-2.5 text-2xs text-content"
+                >
+                    <Icon name="eye-slash" class="text-2xs" />
+                    {{ t(`local.browser.private`) }}
+                </span>
+                <button
+                    ref="menuTrigger"
+                    type="button"
+                    :class="ui.iconButton({ on: menuOpen, size: `md`, round: true })"
+                    aria-haspopup="menu"
+                    :aria-expanded="menuOpen"
+                    :aria-label="t(`browsers.browsers.more`)"
+                    v-tooltip.bottom="menuOpen ? undefined : t(`browsers.browsers.more`)"
+                    @click="menuOpen = !menuOpen"
+                >
+                    <Icon name="ellipsis" class="rotate-90 text-xs" />
+                </button>
+                <AnchoredOverlay v-model="menuOpen" :anchor="menuTrigger ?? undefined" side="bottom" cross="end">
+                    <div class="flex w-60 flex-col gap-0.5 p-1">
+                        <button type="button" :class="MENU_ROW" @click="fromMenu(SHOWS.newTab)">
+                            <Icon name="plus" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`browsers.browsers.newTab`) }}</span>
+                        </button>
+                        <!-- A screen has one strip, which is a window's: there is no other to open on it. -->
+                        <button v-if="state?.screen !== true" type="button" :class="MENU_ROW" @click="fromMenu(() => host.newWindow())">
+                            <Icon name="browsers" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.newWindow`) }}</span>
+                        </button>
+                        <button type="button" :class="MENU_ROW" @click="fromMenu(() => host.newWindow({ private: true }))">
+                            <Icon name="eye-slash" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{
+                                state?.screen === true ? t(`local.browser.newPrivateTab`) : t(`local.browser.newPrivateWindow`)
+                            }}</span>
+                        </button>
+                        <LibraryMenuItems :library="library" @done="menuOpen = false" />
+                        <button
+                            v-if="active && hasWords(active)"
+                            type="button"
+                            :class="MENU_ROW"
+                            @click="fromMenu(() => active && act({ do: `find`, id: active.id }))"
+                        >
+                            <Icon name="search" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.findInPage`) }}</span>
+                        </button>
+                        <button v-if="downloads?.isListed" type="button" :class="MENU_ROW" @click="fromMenu(() => downloads?.open())">
+                            <Icon name="download" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`browsers.tools.downloads`) }}</span>
+                        </button>
+                        <button type="button" :class="MENU_ROW" @click="fromMenu(() => host.openPasswords(`kept`))">
+                            <Icon name="key" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.passwords`) }}</span>
+                        </button>
+                        <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => host.openPasswords(`import`))">
+                            <Icon name="arrow-down-left" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.importPasswords`) }}</span>
+                        </button>
+                        <button type="button" :class="MENU_ROW" @click="fromMenu(() => blocker?.open())">
+                            <Icon name="shield" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.blocker.title`) }}</span>
+                        </button>
+                        <button type="button" :class="MENU_ROW" @click="fromMenu(() => dark?.open())">
+                            <Icon name="moon" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.dark.title`) }}</span>
+                        </button>
+                        <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => agents?.open())">
+                            <Icon name="robot" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.agents`) }}</span>
+                        </button>
+                        <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => extensionList?.open())">
+                            <Icon name="extensions" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.extensions`) }}</span>
+                        </button>
+                    </div>
+                </AnchoredOverlay>
+            </div>
         </div>
         <BookmarksBar v-if="bookmarksBarShown" @open="go" />
         <PageAsking v-if="state?.asking" :host="host" :asking="state.asking" />

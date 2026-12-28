@@ -32,17 +32,75 @@ export interface LocalBrowserBlocker {
     readonly counts: boolean;
 }
 
-/** One thing the page in a tab has on the bar, after its address (its browser/bar.rs): a sandbox's own, or a shortcut the
+/** One thing the page in a tab has on the bar, beside its address (its browser/bar.rs): a sandbox's own, or a shortcut the
  *  site's manifest names. What it is, never how it looks. */
 export interface LocalBrowserBarItem {
     readonly id: string;
     /** A glyph of the editor's by its name; with none, or one this page does not know, its label is drawn. */
     readonly icon?: string;
     readonly label: string;
+    /** What it does, on a hover, where its label does not say. */
+    readonly title?: string;
+    /** Its label stands beside its glyph, where there is room. */
+    readonly named?: boolean;
     /** How many of it wait for the reader. */
     readonly count?: number;
     /** It is what the page shows now. */
     readonly on?: boolean;
+    /** In the middle of the bar, which the address makes room for; the rest stands after the address. */
+    readonly centre?: boolean;
+    /** It cannot be pressed now. */
+    readonly off?: boolean;
+    /** How it stands, where that is worth a colour. */
+    readonly tone?: `good` | `warn` | `bad`;
+    /** It is written in, or read, or chosen from; pressed, with none of them. */
+    readonly field?: LocalBrowserBarField;
+    readonly gauges?: readonly LocalBrowserBarGauge[];
+    readonly choices?: readonly LocalBrowserBarChoice[];
+}
+
+/** What is written in: the words in it are the reader's while they write (local/browser/bar/heldText.ts). */
+export interface LocalBrowserBarField {
+    readonly text: string;
+    /** The last of what was written that the page has read. */
+    readonly heard: number;
+    readonly hint?: string;
+    /** How many were found, or which of them this is. */
+    readonly tally?: string;
+    readonly busy?: boolean;
+    /** What it finds is a list in the page, which the arrow down goes into with the keyboard. */
+    readonly into?: boolean;
+    readonly toggles?: readonly LocalBrowserBarChoice[];
+}
+
+export interface LocalBrowserBarGauge {
+    readonly icon?: string;
+    readonly label: string;
+    readonly value: string;
+    /** How full, of a hundred. */
+    readonly full: number;
+}
+
+export interface LocalBrowserBarChoice {
+    readonly id: string;
+    readonly icon?: string;
+    readonly label: string;
+    readonly title?: string;
+    readonly on?: boolean;
+}
+
+/** What was done with one of them, where it is more than a press. */
+export type LocalBrowserBarSaid =
+    | { readonly is: `text`; readonly text: string; readonly nth: number }
+    | { readonly is: `key`; readonly key: `enter` | `up` | `down`; readonly back?: boolean }
+    | { readonly is: `choice`; readonly choice: string }
+    /** Its field has the keyboard, which the page asked for. */
+    | { readonly is: `keys` };
+
+/** Where what was pressed stands over the page, as parts of the page's width: what it opens is drawn there, by the page. */
+export interface LocalBrowserBarUnder {
+    readonly from: number;
+    readonly to: number;
 }
 
 /** Why a tab on a file, a folder or an archive of this computer shows nothing (its browser/documents.rs). */
@@ -344,8 +402,14 @@ export type LocalBrowserAct =
     /** The tab on `path` of the editor's: a sandbox, which has one tab and is come back to as it was left, or a page of the
      *  person's own. At a side of another tab where it says so, that one tab brought there if it is open. */
     | { readonly do: `sandbox`; readonly path: string; readonly beside?: LocalBrowserBeside }
-    /** What tab `id`'s page has on the bar was pressed. */
-    | { readonly do: `bar`; readonly id: number; readonly item: string }
+    /** What tab `id`'s page has on the bar was pressed, or something else was `said` with it. */
+    | {
+          readonly do: `bar`;
+          readonly id: number;
+          readonly item: string;
+          readonly said?: LocalBrowserBarSaid;
+          readonly under?: LocalBrowserBarUnder;
+      }
     /** Tab `id` to that side of tab `by`, or of the one in front; within one split, to another place in it. */
     | { readonly do: `beside`; readonly id: number; readonly by?: number; readonly side: LocalBrowserSide }
     /** Out of its split: after `to` of the strip's other tabs, or right beside the ones it leaves. It comes to the front, or stays
@@ -473,7 +537,7 @@ export interface LocalBrowserDownload {
 }
 
 /** Something this page draws, asked for by a key pressed while a web page had the keyboard. */
-export type LocalBrowserWanted = `newTab` | `address` | `history` | `star` | `bookmarksBar` | `find` | `downloads`;
+export type LocalBrowserWanted = `newTab` | `address` | `history` | `star` | `bookmarksBar` | `find` | `downloads` | `field`;
 
 export interface LocalBrowserMenuWords {
     readonly openTab: string;

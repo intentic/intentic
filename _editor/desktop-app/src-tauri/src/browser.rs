@@ -425,6 +425,8 @@ enum Ask {
     /// Put the keyboard in the field over the page that looks for words in it (find.rs).
     Find,
     Downloads,
+    /// Put the keyboard in the field the page in front has on the bar (bar.rs `wants_keys`).
+    Field,
 }
 
 fn now() -> u64 {
@@ -843,10 +845,15 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
                 tab.going = None;
                 tab.loading = loading;
                 tab.crashed &= !loading;
+                // A page anew says what it has there anew: until it does, a press would go to a page that is gone.
+                if is_own && loading {
+                    tab.bar.clear();
+                }
             }
             Word::Crashed => {
                 (tab.crashed, tab.loading, tab.going) = (true, false, None);
                 tab.find = None;
+                tab.bar.clear();
             }
             Word::Steps { back, forward } => {
                 let beyond = browser.stands().beyond(id);
@@ -1348,10 +1355,14 @@ pub enum Act {
         #[serde(default)]
         beside: Option<Beside>,
     },
-    /// What tab `id`'s page has on the bar was pressed (bar.rs).
+    /// What tab `id`'s page has on the bar was pressed, or something else was `said` with it (bar.rs).
     Bar {
         id: u32,
         item: String,
+        #[serde(default)]
+        said: Option<bar::Said>,
+        #[serde(default)]
+        under: Option<bar::Under>,
     },
     /// Tab `id` at this side of tab `by`, or of the one in front, side by side with it from now on.
     Beside {
@@ -1401,8 +1412,14 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
             screen::private(app, label);
             return None;
         }
-        Act::Bar { id, item } if is_own(app, label, id) => {
-            bar::press(app, label, id, &item);
+        Act::Bar {
+            id,
+            item,
+            said,
+            under,
+        } if is_own(app, label, id) => {
+            bar::press(app, label, id, &item, said.as_ref(), under);
+            return None;
         }
         Act::PinSandbox { sandbox, pinned } => {
             pinned::press(app, label, &sandbox, pinned);

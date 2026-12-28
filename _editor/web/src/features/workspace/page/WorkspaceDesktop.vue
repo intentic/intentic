@@ -62,6 +62,7 @@ import ReviewPanel from "../changes/ReviewPanel.vue";
 import WorkspaceDirChip from "../explorer/WorkspaceDirChip.vue";
 import WorkspaceScopeNote from "../explorer/WorkspaceScopeNote.vue";
 import WorkspaceScopeChip from "../explorer/WorkspaceScopeChip.vue";
+import { useExplorerBar } from "../search/explorerBar";
 import ExplorerSearchBar from "../search/ExplorerSearchBar.vue";
 import BringProjectModal from "../explorer/BringProjectModal.vue";
 import WorkspaceSearchResults from "../search/WorkspaceSearchResults.vue";
@@ -541,14 +542,23 @@ const closeAllTabs = (): void => {
 const searchBar = ref<InstanceType<typeof ExplorerSearchBar>>();
 // Reveals the Files sidebar with focus in the search input, selecting any previous query. Plain find keeps
 // the last scope; Search in Files forces text scope.
-const focusSearch = (scope?: "name" | "text"): void => {
+const revealFiles = (): void => {
     layout.setSidebarCollapsed(false);
     autoHidden.value = false; // asked for the explorer by name: a split must not swallow the answer
     layout.setSidebarPanel(`files`);
+};
+// Written on the browser's bar, it is answered in the home's own tiles while they are on screen, and in the list else.
+const explorerBar = useExplorerBar({
+    search: explorerSearch,
+    reveal: () => (homeCovered.value || cover.value !== undefined) && revealFiles(),
+    enterTree: () => void treeView.value?.focusTree(),
+});
+const focusSearch = (scope?: "name" | "text"): void => {
+    revealFiles();
     if (scope !== undefined) {
         searchScope.value = scope;
     }
-    void nextTick(() => searchBar.value?.focus());
+    void nextTick(() => (explorerBar.carried ? explorerBar : searchBar.value)?.focus());
 };
 // Alt+PageDown/PageUp cycle the strip with wrap-around.
 const cycleTab = (delta: number): void => {
@@ -709,6 +719,7 @@ const homeTooltip = computed((): Tip => ({
                     v-if="layout.sidebarPanel.value === 'files'"
                     ref="searchBar"
                     class="pt-2"
+                    :carried="explorerBar.carried"
                     :search="explorerSearch"
                     :tree-filters="roleLensItems"
                     :tree-filtered="lensRoleId !== undefined"

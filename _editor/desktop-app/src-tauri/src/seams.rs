@@ -92,6 +92,8 @@ pub trait Browser: Sync {
     fn is_at(&self, _app: &AppHandle, _label: &str, _sandbox: Option<String>) {}
     /// Page `label` has these on the browser's bar.
     fn has_on_bar(&self, _app: &AppHandle, _label: &str, _items: Vec<Item>) {}
+    /// Page `label` wants the keyboard in the field it has there as `item`.
+    fn wants_bar_keys(&self, _app: &AppHandle, _label: &str, _item: &str) {}
     /// Works the window page `label` is in; the verb again where that is a window of the app's to work.
     fn works(&self, _app: &AppHandle, _label: &str, verb: WindowVerb) -> Option<WindowVerb> {
         Some(verb)

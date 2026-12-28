@@ -1,7 +1,8 @@
 //! What the browser answers the layers under it (seams.rs), which know nothing of it.
 
 use super::{
-    agent_access, asking, downloads, editor, looks, pinned, sandboxes, screen, view, view::View,
+    agent_access, asking, bar, downloads, editor, looks, pinned, sandboxes, screen, view,
+    view::View,
 };
 use crate::seams::Page;
 use crate::setup_link::bar::Item;
@@ -70,6 +71,10 @@ impl crate::seams::Browser for Answers {
 
     fn has_on_bar(&self, app: &AppHandle, label: &str, items: Vec<Item>) {
         editor::has_on_bar(app, label, items);
+    }
+
+    fn wants_bar_keys(&self, app: &AppHandle, label: &str, item: &str) {
+        bar::wants_keys(app, label, item);
     }
 
     fn works(&self, app: &AppHandle, label: &str, verb: WindowVerb) -> Option<WindowVerb> {

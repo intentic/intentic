@@ -8,6 +8,7 @@ import { Await, ContextMenu, formatCount, SearchBar, SegmentedControl, useHoverI
 import { basename, parentDir } from "@intentic/ui/path";
 import { computed, inject, nextTick, ref, shallowRef, watch } from "vue";
 import { localFace } from "../../../app/environments/local";
+import { barHasControls } from "../../../workbench/bar/barControls";
 import { useLayout } from "../../../workbench/window/useLayout";
 import { explorerShows, technicalHidden } from "../explorer/explorerFilter";
 import { consumeSuppressedClick, useEntryDrag } from "../explorer/transfer/useEntryDrag";
@@ -376,8 +377,16 @@ const moveSelection = async (key: GridKey): Promise<void> => {
         onTileEnter(next, el);
     }
 };
+// The query's field is on the browser's bar over the page (workspace/search/explorerBar.ts), a page away: what is typed here is
+// typed here, and shown there.
+const isQueryOnBar = barHasControls();
 // Keys that leave the folder, drop the selection or open the tile; false for any other key.
 const onNavigationKey = (event: KeyboardEvent): boolean => {
+    if (isQueryOnBar && event.key === `Backspace` && query.value !== ``) {
+        event.preventDefault();
+        query.value = query.value.slice(0, -1);
+        return true;
+    }
     if (event.key === `Backspace` || (event.altKey && event.key === `ArrowLeft`)) {
         event.preventDefault();
         up();
@@ -517,7 +526,7 @@ const onBackgroundMenu = (event: MouseEvent): void => {
                 <HomeGallerySwitch v-if="galleryOffered" class="shrink-0" :on="galleryOn" @toggle="toggleGallery" @resize="resizeGallery" />
                 <!-- The sidebar's query, here too; the placeholder names the scope the sidebar set, since it may be closed. The
                      wrapper keeps a press on the field's box from reaching the tiles' own click and context menu. -->
-                <span v-if="search !== undefined" class="contents" @click.stop @contextmenu.stop>
+                <span v-if="search !== undefined && !isQueryOnBar" class="contents" @click.stop @contextmenu.stop>
                     <SearchBar
                         ref="queryField"
                         v-model="query"

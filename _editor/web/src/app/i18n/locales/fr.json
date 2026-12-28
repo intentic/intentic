@@ -7388,6 +7388,7 @@
                 "none": "Aucun onglet trouvé"
             },
             "pageBar": "Commandes de {name}",
+            "pageBarMore": "Plus de {name}",
             "newTab": {
                 "placeholder": "Rechercher, saisir une URL ou nommer un sandbox",
                 "sites": "Sites les plus visités",

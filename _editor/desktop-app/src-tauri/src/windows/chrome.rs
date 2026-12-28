@@ -306,6 +306,7 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         WindowVerb::Shown(_) => {}
         WindowVerb::At(sandbox) => crate::seams::browser().is_at(app, label, sandbox),
         WindowVerb::Bar(items) => crate::seams::browser().has_on_bar(app, label, items),
+        WindowVerb::BarKeys(item) => crate::seams::browser().wants_bar_keys(app, label, &item),
         WindowVerb::Awaits(on) => crate::seams::browser().awaits(app, label, on),
         // sway does neither on Intentic OS's screen.
         WindowVerb::Minimize | WindowVerb::Maximize if crate::machine::kiosk() => {}

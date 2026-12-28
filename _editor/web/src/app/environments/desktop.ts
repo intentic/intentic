@@ -71,6 +71,9 @@ interface DesktopWebview {
     /* THE BROWSER'S BAR IS OVER THIS PAGE AND HAS WHAT IT ASKS FOR ON IT (`intentic://window?do=bar`, the app's
      * browser/bar.rs; shell/browserBar.ts). An older one gives a sandbox the whole window and drops the link. */
     pageBar?: boolean;
+    /* THAT BAR ALSO HAS WHAT THIS PAGE IS WRITTEN IN, READ AND CHOSEN FROM BY, in its middle too (2026-12-28,
+     * workbench/bar/barControls.ts): the page then draws none of it itself. An older app knows presses alone. */
+    pageControls?: boolean;
     /* THIS BUILD GOES ON MAKING THIS PC'S OWN SANDBOX WHEN A PAGE ASKS (`intentic://window?do=own-again`, the app's
      * own_sandbox.rs; presence/ownSandbox.ts), after that stopped. An older one drops the link. */
     ownSandboxAgain?: boolean;
@@ -519,22 +522,29 @@ const pageLoaded = (): boolean => document.readyState === `complete`;
 // title bar, or a window with unsaved edits for a clean one. Each link now leaves only after the one before it has been
 // started, which the app's navigation handler sees one by one.
 const LINK_GAP_MS = 50;
-const waitingLinks: string[] = [];
+const waitingLinks: { readonly link: string; readonly about?: string | undefined }[] = [];
 let handingOver = false;
 
 const handNextLink = (): void => {
-    const link = waitingLinks.shift();
-    if (link === undefined) {
+    const next = waitingLinks.shift();
+    if (next === undefined) {
         handingOver = false;
         return;
     }
-    globalThis.location.href = link;
+    globalThis.location.href = next.link;
     // allow(product-polling): a gap between links the desktop app's navigation handler must see one at a time; ends with the queue
     setTimeout(handNextLink, LINK_GAP_MS);
 };
 
-export const openDesktopLink = (link: string): void => {
-    waitingLinks.push(link);
+/** `about`: what the link says how things are of. One still waiting to say the same is not news any more, and this goes in
+ *  its place: a page that says it at every letter typed would otherwise be heard a gap a letter behind. */
+export const openDesktopLink = (link: string, about?: string): void => {
+    const stale = about === undefined ? -1 : waitingLinks.findIndex((waiting) => waiting.about === about);
+    if (stale >= 0) {
+        waitingLinks.splice(stale, 1, { link, about });
+        return;
+    }
+    waitingLinks.push({ link, about });
     if (handingOver) {
         return;
     }
