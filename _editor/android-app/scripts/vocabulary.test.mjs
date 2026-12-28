@@ -13,7 +13,7 @@ const web = readFileSync(join(root, `_editor/web/src/workbench/views/vocabulary.
 const app = readFileSync(join(root, `_editor/android-app/app/src/main/kotlin/dev/intentic/app/state/Vocabulary.kt`), `utf8`);
 
 // Rows only the app keeps in its table; the web words these beside the views that say them.
-const APPS_OWN = [`askAgain`, `mode`, `modeNote`, `retryLand`, `steer`];
+const APPS_OWN = [`askAgain`, `mode`, `modeNote`, `moreSettings`, `steer`, `stop`];
 
 const rowsIn = (text, from, to, row) => {
     const start = text.indexOf(from);

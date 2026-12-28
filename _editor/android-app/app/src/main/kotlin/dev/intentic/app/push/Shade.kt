@@ -72,17 +72,19 @@ class Shade(private val context: Context) {
                 Settle.gone(notice.key)
                 return mark
             }
-            is Settled.Failed -> {
-                val why = say(settled.why)
-                val body = listOfNotNull(why, settled.detail).joinToString("\n")
-                val builder = base(notice, notice.title, why)
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                    .setSilent(true)
-                    .addAction(action(notice, Act(Move.OPEN, Words(R.string.ui_action_open)), 0))
-                show(notice, builder.build())
-            }
+            is Settled.Refused -> undone(notice, CardWords.refused(context, settled.land), null)
+            is Settled.Failed -> undone(notice, say(settled.why), settled.detail)
         }
         return null
+    }
+
+    // A press that did not go through: why, with what else is known under it, and the way in to see to it.
+    private fun undone(notice: Notice, why: String, detail: String?) {
+        val builder = base(notice, notice.title, why)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(why, detail).joinToString("\n")))
+            .setSilent(true)
+            .addAction(action(notice, Act(Move.OPEN, Words(R.string.ui_action_open)), 0))
+        show(notice, builder.build())
     }
 
     /** Takes the answered [notice] [settled] marked away, unless something newer was drawn under its tag since. */
@@ -282,7 +284,7 @@ class Shade(private val context: Context) {
         offer.ready?.let { card -> return notice.copy(title = readyTitle(card, offer.words) ?: notice.title, body = readyBody(card, offer.words)) }
         val card = offer.turn ?: return notice
         val title = card.title ?: return notice
-        return notice.copy(title = title, body = CardWords.failure(context, card, offer.words)?.text ?: context.getString(R.string.shell_desktop_signal_finished))
+        return notice.copy(title = title, body = CardWords.failure(context, card)?.text ?: context.getString(R.string.shell_desktop_signal_finished))
     }
 
     private fun readyTitle(card: BoardCard, words: Vocabulary): String? =

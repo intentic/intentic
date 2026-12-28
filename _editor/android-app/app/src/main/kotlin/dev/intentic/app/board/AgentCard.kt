@@ -339,7 +339,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
             ui.tone(chip, chipped.ink, chipped.wash)
             chip.setCompoundDrawablesRelative(if (chipped.family) small(R.drawable.ic_board_subagents, chipped.ink, 12) else null, null, null, null)
         }
-        val line = if (row.settled) null else CardWords.failure(context, card, words)
+        val line = if (row.settled) null else CardWords.failure(context, card)
         // What its last reply asks of the reader, answered in the chat a press opens.
         val asked = card.asked?.takeIf { line == null && !row.settled }?.replace("`", "")
         failed.visibility = if (line == null && asked == null) GONE else VISIBLE

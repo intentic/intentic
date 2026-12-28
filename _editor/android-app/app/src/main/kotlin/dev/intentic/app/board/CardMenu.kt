@@ -116,7 +116,7 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
             .setNegativeButton(R.string.ui_action_cancel, null)
             .setPositiveButton(words.land) { _, _ ->
                 Calls.send(Request.Land(RequestLandInner(agent = card.id))) { outcome ->
-                    if (outcome is Outcome.Failed) host.say(words.refused(activity, outcome.content.message))
+                    CardWords.unlanded(activity, outcome)?.let { host.say(it) }
                 }
             }
             .create().showOverSandbox(activity)

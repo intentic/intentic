@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat
 import dev.intentic.app.BuildConfig
 import dev.intentic.app.R
 import dev.intentic.app.board.AgeText
+import dev.intentic.app.board.CardWords
 import dev.intentic.app.board.LinkBanner
 import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.board.bannerOf
@@ -593,11 +594,7 @@ class ConversationScreen(
 
     override fun land() {
         Calls.send(Request.Land(RequestLandInner(agent))) { outcome ->
-            if (outcome is Outcome.Failed && outcome.content.code == "LAND_REFUSED") {
-                toast("${activity.getString(R.string.agents_agent_status_land_conflict)}: ${outcome.content.message}")
-            } else {
-                failedSay(outcome)
-            }
+            CardWords.unlanded(activity, outcome)?.let(::toast)
         }
     }
 

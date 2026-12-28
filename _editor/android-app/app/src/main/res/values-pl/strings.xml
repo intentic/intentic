@@ -135,6 +135,15 @@
     <string name="agents_agent_status_waiting_on">Czeka na Ciebie</string>
     <string name="agents_agent_status_couldnt_land_chip">Nie scalono</string>
     <string name="agents_agent_status_couldnt_land">Nie udało się scalić: %1$s</string>
+    <string name="agents_agent_actions_land_couldnt_reach">Scalanie nie dotarło do kopii %1$s w Twoim obszarze roboczym, więc agent nie ma tu czego rebase\'ować.</string>
+    <string name="agents_land_press_clashes_on">Konflikt: %1$s. Nic nie zostało naniesione. Otwórz agenta, żeby go rozwiązać.</string>
+    <plurals name="agents_land_press_more_files">
+        <item quantity="one">jeszcze %1$s plik</item>
+        <item quantity="few">jeszcze %1$s pliki</item>
+        <item quantity="many">jeszcze %1$s plików</item>
+        <item quantity="other">jeszcze %1$s plików</item>
+    </plurals>
+    <string name="agents_land_press_yours_in_the_way">Przeszkadzają Twoje własne niezacommitowane zmiany: %1$s. Nic nie zostało naniesione. Zrób ich commit i spróbuj ponownie.</string>
     <string name="agents_agent_status_lost_link">kopia tego agenta straciła połączenie z historią Twojej przestrzeni roboczej</string>
     <string name="agents_agent_status_git_refused">git nie przeniósł jego pracy do Twoich plików</string>
     <string name="agents_agent_status_land_process_stopped">Proces Git obszaru roboczego zatrzymał się. Spróbuj ponownie zastosować pracę agenta.</string>
@@ -483,6 +492,7 @@
     <string name="chat_composer_intent_hint_plan">Wyślij uwagi</string>
     <string name="chat_chat_pane_attach_files">Dołącz pliki</string>
     <string name="chat_chat_pane_more_composer_settings">Więcej ustawień kompozytora</string>
+    <string name="chat_chat_pane_plain_more_settings">Więcej opcji</string>
     <string name="chat_chat_pane_message">Ta wiadomość</string>
     <string name="chat_chat_pane_provider_model">Dostawca i model: %1$s · %2$s</string>
     <string name="chat_chat_pane_lands_when_done">Scali po zakończeniu</string>
@@ -808,7 +818,6 @@
     <string name="views_plain_untitled_conversation">Rozmowa bez tytułu</string>
     <string name="views_plain_lane_active_empty">Żaden asystent teraz nie pracuje. Zacznij rozmowę i powierz mu zadanie.</string>
     <string name="views_vocabulary_accepting">Przyjmowanie…</string>
-    <string name="views_vocabulary_accept_again">Przyjmij ponownie</string>
     <string name="views_vocabulary_accepted">Przyjęte</string>
     <string name="views_vocabulary_ready_to_accept">Gotowe do przyjęcia</string>
     <string name="views_vocabulary_couldnt_accept">Nie przyjęto</string>

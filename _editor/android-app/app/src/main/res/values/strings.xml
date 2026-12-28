@@ -131,6 +131,13 @@
     <string name="agents_agent_status_waiting_on">Waiting on you</string>
     <string name="agents_agent_status_couldnt_land_chip">Couldn\'t land</string>
     <string name="agents_agent_status_couldnt_land">Couldn\'t land: %1$s</string>
+    <string name="agents_agent_actions_land_couldnt_reach">The land couldn\'t reach your workspace\'s copy of %1$s, so there\'s nothing here for the agent to rebase.</string>
+    <string name="agents_land_press_clashes_on">It conflicts on %1$s, so nothing was applied. Open the agent to resolve it.</string>
+    <plurals name="agents_land_press_more_files">
+        <item quantity="one">%1$s more file</item>
+        <item quantity="other">%1$s more files</item>
+    </plurals>
+    <string name="agents_land_press_yours_in_the_way">Your own uncommitted edits to %1$s are in the way, so nothing was applied. Commit them, then try again.</string>
     <string name="agents_agent_status_lost_link">this agent\'s copy lost its link to your workspace\'s history</string>
     <string name="agents_agent_status_git_refused">git refused to carry its work into your files</string>
     <string name="agents_agent_status_land_process_stopped">The workspace\'s Git process stopped. Retry to land this agent\'s work.</string>
@@ -449,6 +456,7 @@
     <string name="chat_composer_intent_hint_plan">Send notes</string>
     <string name="chat_chat_pane_attach_files">Attach files</string>
     <string name="chat_chat_pane_more_composer_settings">More composer settings</string>
+    <string name="chat_chat_pane_plain_more_settings">More options</string>
     <string name="chat_chat_pane_message">This message</string>
     <string name="chat_chat_pane_provider_model">Provider and model: %1$s · %2$s</string>
     <string name="chat_chat_pane_lands_when_done">Lands when done</string>
@@ -754,7 +762,6 @@
     <string name="views_plain_untitled_conversation">Untitled conversation</string>
     <string name="views_plain_lane_active_empty">No assistant is working right now. Start a conversation and hand it a task.</string>
     <string name="views_vocabulary_accepting">Accepting…</string>
-    <string name="views_vocabulary_accept_again">Accept again</string>
     <string name="views_vocabulary_accepted">Accepted</string>
     <string name="views_vocabulary_ready_to_accept">Ready to accept</string>
     <string name="views_vocabulary_couldnt_accept">Couldn\'t accept</string>

@@ -1,12 +1,15 @@
 package dev.intentic.app.board
 
 import android.content.Context
+import android.icu.text.ListFormatter
 import androidx.annotation.ColorRes
 import androidx.annotation.StringRes
 import dev.intentic.app.R
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.FailureKind
 import dev.intentic.app.core.LandFailed
+import dev.intentic.app.core.Outcome
+import dev.intentic.app.core.OutcomeLandRefusedInner
 import dev.intentic.app.core.Standing
 import dev.intentic.app.state.Vocabulary
 
@@ -147,16 +150,36 @@ object CardWords {
      * The one line a card spends on how its last turn ended (`cardFailure`): a land that broke in the reader's words,
      * else the sandbox's own sentence where it worded it, else this build's line for the failure's kind.
      */
-    fun failure(context: Context, card: BoardCard, words: Vocabulary): FailureLine? {
+    fun failure(context: Context, card: BoardCard): FailureLine? {
         card.landFailure?.let { why ->
             val land = landLine(why)?.let(context::getString) ?: card.landSaid.orEmpty()
             val said = land.replaceFirstChar { it.titlecase() }
-            return FailureLine(if (card.standing == Standing.CouldntLand) said else words.refused(context, land), danger = true)
+            return FailureLine(if (card.standing == Standing.CouldntLand) said else context.getString(R.string.agents_agent_status_couldnt_land, land), danger = true)
         }
         val said = card.failure?.takeIf { it.isNotBlank() } ?: return null
         val kind = card.failureKind
         val line = if (card.failureOwn || kind == null) said else kindLine(kind)?.let(context::getString)?.removeSuffix(".") ?: said
         return FailureLine(line, danger = kind == null || kind == FailureKind.CutShort)
+    }
+
+    /** What a pressed land says when it did not go in (`landPress.ts` landByHand), or null when it did. */
+    fun unlanded(context: Context, outcome: Outcome): String? =
+        when (outcome) {
+            is Outcome.LandRefused -> refused(context, outcome.content)
+            is Outcome.Failed -> outcome.content.message
+            else -> null
+        }
+
+    /** What a refused land says of itself (`refusalWords`): the files that stopped it, and whose they are to clear. */
+    fun refused(context: Context, land: OutcomeLandRefusedInner): String {
+        val list = ListFormatter.getInstance(context.resources.configuration.locales[0])
+        if (land.files.isEmpty()) return context.getString(R.string.agents_agent_actions_land_couldnt_reach, list.format(land.repos))
+        val rest = land.more.toInt()
+        val more = if (rest > 0) listOf(context.resources.getQuantityString(R.plurals.agents_land_press_more_files, rest, rest)) else emptyList()
+        return context.getString(
+            if (land.yours) R.string.agents_land_press_yours_in_the_way else R.string.agents_land_press_clashes_on,
+            list.format(land.files + more),
+        )
     }
 
     /** The resting glyph's word for TalkBack, read off the daemon's status and what was asked of it (`agentStandingMeta`). */

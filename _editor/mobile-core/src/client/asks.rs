@@ -15,7 +15,7 @@ use crate::bridge::{
 use crate::net::sse::Frame;
 use crate::net::{Auth, HttpError};
 use crate::session::SessionError;
-use crate::wire::act::{Accepted, AgentLand, LAND, LandResult, REPLY};
+use crate::wire::act::{Accepted, AgentLand, LAND, LandConflict, LandResult, REPLY};
 use crate::wire::agents::AgentSummary;
 use crate::wire::attach::{
     ATTACH, AgentTranscript, AttachFrame, AttachTurn, TRANSCRIPT, transcript_query,
@@ -31,6 +31,8 @@ const ON_CARD: usize = 3;
 const SHORT_CHOICE: usize = 24;
 /// ...and the card's choices together at most this many, so they sit on one row of a phone's card.
 const SHORT_CHOICES: usize = 48;
+/// Files a refused land names before counting the rest, as the web does (`landPress.ts`).
+const NAMED: usize = 2;
 
 fn asks_key(sandbox: &str) -> String {
     format!("asks:{sandbox}")
@@ -279,6 +281,43 @@ fn compact(
         Some(_) => None,
         // A sandbox older than `permissionAsk`: the card read, if one was.
         None => read(CardRowKind::Permission),
+    }
+}
+
+/// Why a land applied nothing: the reader's own uncommitted edits, which no agent can move out of the way, before
+/// anything else.
+fn land_refused(conflicts: &[LandConflict]) -> Outcome {
+    let blockers = |own: bool| {
+        conflicts.iter().flat_map(move |conflict| {
+            conflict
+                .paths
+                .iter()
+                .filter(move |blocked| !own || blocked.reason == "workspace")
+                .map(|blocked| (conflict.repo.as_str(), blocked.path.as_str()))
+        })
+    };
+    let yours = blockers(true).next().is_some();
+    let count = blockers(yours).count();
+    // The root repository's files read as themselves, a nested one's carry its name.
+    let files: Vec<String> = blockers(yours)
+        .take(NAMED)
+        .map(|(repo, path)| match repo {
+            "root" => path.to_owned(),
+            _ => format!("{repo}/{path}"),
+        })
+        .collect();
+    Outcome::LandRefused {
+        yours,
+        more: (count - files.len()) as u32,
+        repos: if files.is_empty() {
+            conflicts
+                .iter()
+                .map(|conflict| conflict.repo.clone())
+                .collect()
+        } else {
+            Vec::new()
+        },
+        files,
     }
 }
 
@@ -757,17 +796,9 @@ impl Client {
         if result.landed {
             return Ok(Outcome::Done);
         }
-        // The files that would not merge, by name: what the reader can act on.
-        let paths: Vec<String> = result
-            .conflicts
-            .iter()
-            .flatten()
-            .flat_map(|repo| repo.paths.iter().map(|path| path.path.clone()))
-            .collect();
-        Ok(Outcome::Failed {
-            message: paths.join(", "),
-            code: Some("LAND_REFUSED".into()),
-        })
+        Ok(land_refused(
+            result.conflicts.as_deref().unwrap_or_default(),
+        ))
     }
 
     /// A first message is starting `agent`'s conversation: its card stands on the board at once, titled from `text`.
@@ -980,5 +1011,35 @@ mod tests {
         assert_eq!(mark(&asking).as_ref(), Some(&first));
         asking.run = Some("r2".into());
         assert_ne!(mark(&asking).unwrap(), first);
+    }
+
+    /// (2026-12-28) The app said "Couldn't land:" and every path; the web names two files, and whose edits hold them.
+    #[test]
+    fn a_refused_land_names_the_readers_own_edits_first_and_counts_past_two_files() {
+        let refused = |conflicts: serde_json::Value| {
+            land_refused(&serde_json::from_value::<Vec<LandConflict>>(conflicts).unwrap())
+        };
+        let said = |yours: bool, files: &[&str], more: u32, repos: &[&str]| Outcome::LandRefused {
+            yours,
+            files: files.iter().map(ToString::to_string).collect(),
+            more,
+            repos: repos.iter().map(ToString::to_string).collect(),
+        };
+        let moved = serde_json::json!([
+            {"repo": "root", "clean": 3, "paths": [{"path": "src/a.ts", "reason": "diverged"}, {"path": "logo.png", "reason": "binary"}]},
+            {"repo": "api", "clean": 0, "paths": [{"path": "src/a.ts", "reason": "diverged"}]},
+        ]);
+        assert_eq!(
+            refused(moved),
+            said(false, &["src/a.ts", "logo.png"], 1, &[])
+        );
+        let held = serde_json::json!([
+            {"repo": "root", "clean": 3, "paths": [{"path": "src/a.ts", "reason": "diverged"}]},
+            {"repo": "api", "clean": 0, "paths": [{"path": "src/b.ts", "reason": "workspace"}]},
+        ]);
+        assert_eq!(refused(held), said(true, &["api/src/b.ts"], 0, &[]));
+        let unreached = serde_json::json!([{"repo": "api", "clean": 0, "paths": []}]);
+        assert_eq!(refused(unreached), said(false, &[], 0, &["api"]));
+        assert_eq!(refused(serde_json::json!([])), said(false, &[], 0, &[]));
     }
 }

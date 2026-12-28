@@ -197,7 +197,7 @@ class Composer(
     // Nothing stands before it but a conversation's choices.
     private val attachReach = reach(left = if (form == Form.CONVERSATION) gap else short)
     private val attach = tool(ui.icon(R.drawable.ic_attach, R.color.muted), words(R.string.chat_chat_pane_attach_files), attachReach) { attachments.open() }
-    private val more = tool(ui.icon(R.drawable.ic_tune, R.color.muted), words(R.string.chat_chat_pane_more_composer_settings), reach()) {
+    private val more = tool(ui.icon(R.drawable.ic_tune, R.color.muted), words(vocabulary.moreSettings), reach()) {
         // The sheet shows where the agent runs and how its work lands itself: More holds the rest.
         menus.more(
             opening,
@@ -902,6 +902,7 @@ class Composer(
         if (snapshot.words != vocabulary) {
             vocabulary = snapshot.words
             chipsShown = null
+            more.contentDescription = words(vocabulary.moreSettings)
             refreshSend()
             redraw()
         }
@@ -1036,6 +1037,7 @@ class Composer(
             RowEnd.Press.SEND -> (if (turn == true) steerFaces.getValue(vocabulary) else sendFace).let { go.show(it, answering ?: it.said) }
             else -> go.show(mic)
         }
+        beside.show(stopFace, words(vocabulary.stop))
         beside.visibility = if (end.stops) View.VISIBLE else View.GONE
         toolbar.drafts = end.drafts
         val held = staged && (waiting || owed != null)

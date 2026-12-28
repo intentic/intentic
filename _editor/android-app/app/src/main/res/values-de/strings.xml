@@ -131,6 +131,13 @@
     <string name="agents_agent_status_waiting_on">Wartet auf Sie</string>
     <string name="agents_agent_status_couldnt_land_chip">Landen fehlgeschlagen</string>
     <string name="agents_agent_status_couldnt_land">Landen fehlgeschlagen: %1$s</string>
+    <string name="agents_agent_actions_land_couldnt_reach">Das Landen hat die Kopie von %1$s in Ihrem Workspace nicht erreicht, daher gibt es hier nichts, worauf der Agent rebasen könnte.</string>
+    <string name="agents_land_press_clashes_on">Es gibt Konflikte bei %1$s, daher wurde nichts übernommen. Öffnen Sie den Agenten, um sie zu lösen.</string>
+    <plurals name="agents_land_press_more_files">
+        <item quantity="one">%1$s weitere Datei</item>
+        <item quantity="other">%1$s weitere Dateien</item>
+    </plurals>
+    <string name="agents_land_press_yours_in_the_way">Ihre eigenen nicht committeten Änderungen an %1$s sind im Weg, daher wurde nichts übernommen. Committen Sie sie und versuchen Sie es erneut.</string>
     <string name="agents_agent_status_lost_link">die Kopie dieses Agenten hat ihre Verbindung zur Historie Ihres Workspace verloren</string>
     <string name="agents_agent_status_git_refused">git hat sich geweigert, seine Arbeit in Ihre Dateien zu übernehmen</string>
     <string name="agents_agent_status_land_process_stopped">Der Git-Prozess des Arbeitsbereichs wurde beendet. Versuche erneut, die Arbeit dieses Agenten zu übernehmen.</string>
@@ -449,6 +456,7 @@
     <string name="chat_composer_intent_hint_plan">Feedback senden</string>
     <string name="chat_chat_pane_attach_files">Dateien anhängen</string>
     <string name="chat_chat_pane_more_composer_settings">Weitere Composer-Einstellungen</string>
+    <string name="chat_chat_pane_plain_more_settings">Weitere Optionen</string>
     <string name="chat_chat_pane_message">Diese Nachricht</string>
     <string name="chat_chat_pane_provider_model">Anbieter und Modell: %1$s · %2$s</string>
     <string name="chat_chat_pane_lands_when_done">Landet, wenn fertig</string>
@@ -754,7 +762,6 @@
     <string name="views_plain_untitled_conversation">Gespräch ohne Titel</string>
     <string name="views_plain_lane_active_empty">Gerade arbeitet kein Assistent. Beginne ein Gespräch und gib ihm eine Aufgabe.</string>
     <string name="views_vocabulary_accepting">Wird angenommen…</string>
-    <string name="views_vocabulary_accept_again">Erneut annehmen</string>
     <string name="views_vocabulary_accepted">Übernommen</string>
     <string name="views_vocabulary_ready_to_accept">Bereit zur Übernahme</string>
     <string name="views_vocabulary_couldnt_accept">Ließ sich nicht übernehmen</string>

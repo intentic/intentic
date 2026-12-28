@@ -140,6 +140,10 @@ agents.agentStatus.stopped
 agents.agentStatus.waitingOn
 agents.agentStatus.couldntLandChip
 agents.agentStatus.couldntLand
+agents.agentActions.landCouldntReach
+agents.landPress.clashesOn
+agents.landPress.moreFiles
+agents.landPress.yoursInTheWay
 agents.agentStatus.lostLink
 agents.agentStatus.gitRefused
 agents.agentStatus.landProcessStopped
@@ -418,6 +422,7 @@ chat.composerIntent.hintAnswer
 chat.composerIntent.hintPlan
 chat.chatPane.attachFiles
 chat.chatPane.moreComposerSettings
+chat.chatPane.plain.moreSettings
 chat.chatPane.message
 chat.chatPane.providerModel
 chat.chatPane.landsWhenDone
@@ -734,7 +739,6 @@ views.plain.newConversation
 views.plain.untitledConversation
 views.plain.laneActiveEmpty
 views.vocabulary.accepting
-views.vocabulary.acceptAgain
 views.vocabulary.accepted
 views.vocabulary.readyToAccept
 views.vocabulary.couldntAccept

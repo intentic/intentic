@@ -133,6 +133,14 @@
     <string name="agents_agent_status_waiting_on">Vous attend</string>
     <string name="agents_agent_status_couldnt_land_chip">Intégration impossible</string>
     <string name="agents_agent_status_couldnt_land">Intégration impossible : %1$s</string>
+    <string name="agents_agent_actions_land_couldnt_reach">L\'intégration n\'a pas pu atteindre la copie de %1$s dans votre espace de travail : il n\'y a donc rien ici sur quoi l\'agent puisse rebaser.</string>
+    <string name="agents_land_press_clashes_on">Conflit sur %1$s : rien n\'a été appliqué. Ouvrez l\'agent pour le résoudre.</string>
+    <plurals name="agents_land_press_more_files">
+        <item quantity="one">%1$s autre fichier</item>
+        <item quantity="many">%1$s autres fichiers</item>
+        <item quantity="other">%1$s autres fichiers</item>
+    </plurals>
+    <string name="agents_land_press_yours_in_the_way">Vos propres modifications non committées sur %1$s bloquent l\'opération : rien n\'a été appliqué. Committez-les, puis réessayez.</string>
     <string name="agents_agent_status_lost_link">la copie de cet agent a perdu son lien avec l\'historique de votre espace de travail</string>
     <string name="agents_agent_status_git_refused">git a refusé de reporter son travail dans vos fichiers</string>
     <string name="agents_agent_status_land_process_stopped">Le processus Git de l’espace de travail s’est arrêté. Réessayez d’intégrer le travail de cet agent.</string>
@@ -466,6 +474,7 @@
     <string name="chat_composer_intent_hint_plan">Envoyer un retour</string>
     <string name="chat_chat_pane_attach_files">Joindre des fichiers</string>
     <string name="chat_chat_pane_more_composer_settings">Plus de réglages du compositeur</string>
+    <string name="chat_chat_pane_plain_more_settings">Plus d\'options</string>
     <string name="chat_chat_pane_message">Ce message</string>
     <string name="chat_chat_pane_provider_model">Fournisseur et modèle : %1$s · %2$s</string>
     <string name="chat_chat_pane_lands_when_done">S\'intègre une fois fini</string>
@@ -781,7 +790,6 @@
     <string name="views_plain_untitled_conversation">Conversation sans titre</string>
     <string name="views_plain_lane_active_empty">Aucun assistant ne travaille en ce moment. Commencez une conversation et confiez-lui une tâche.</string>
     <string name="views_vocabulary_accepting">Acceptation…</string>
-    <string name="views_vocabulary_accept_again">Accepter à nouveau</string>
     <string name="views_vocabulary_accepted">Accepté</string>
     <string name="views_vocabulary_ready_to_accept">Prêt à accepter</string>
     <string name="views_vocabulary_couldnt_accept">Acceptation impossible</string>

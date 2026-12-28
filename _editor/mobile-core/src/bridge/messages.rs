@@ -136,9 +136,8 @@ pub enum Request {
         agent: String,
         title: String,
     },
-    /// Merges a conversation's work into the workspace. Failed with code `LAND_REFUSED` when the daemon applied
-    /// nothing; the message then names the files that would not merge. `sandbox` absent means the open one; named, it
-    /// lands there with nothing open (redesign area 2: a notification's Land).
+    /// Merges a conversation's work into the workspace; answered with [`Outcome::LandRefused`] when the daemon applied nothing.
+    /// `sandbox` absent means the open one; named, it lands there with nothing open (redesign area 2: a notification's Land).
     Land {
         agent: String,
         #[serde(default)]
@@ -1069,6 +1068,15 @@ pub enum Outcome {
     /// How many deleted sandboxes can still come back.
     Deleted {
         count: u32,
+    },
+    /// The daemon applied nothing of a conversation's work, said as the web says it (`landPress.ts`, `refusalWords`): the
+    /// first `files` that stopped it and how many `more` did, `yours` where the reader's own uncommitted edits hold them,
+    /// which are named before any other. No file where the land could not reach the workspace's copy of `repos`.
+    LandRefused {
+        yours: bool,
+        files: Vec<String>,
+        more: u32,
+        repos: Vec<String>,
     },
     /// `code` is the server's own name for what went wrong when it gave one (Better Auth's `INVALID_OTP`,
     /// `OTP_EXPIRED`, `TOO_MANY_ATTEMPTS`; oRPC's `NOT_FOUND`, `FORBIDDEN`), for the app to say in its own words.

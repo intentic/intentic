@@ -428,7 +428,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                 }
             }
             val copies = cards().filter { query.isEmpty() || cardTitle(it.id).lowercase().contains(query) }
-            if (copies.isNotEmpty()) sheet.section(words(R.string.shared_agents))
+            if (copies.isNotEmpty()) sheet.section(words(vocabulary.agents))
             copies.forEach { card ->
                 sheet.row(cardTitle(card.id), card.model, checked = picks.fromCopy == card.id) {
                     picks.fromCopy = card.id

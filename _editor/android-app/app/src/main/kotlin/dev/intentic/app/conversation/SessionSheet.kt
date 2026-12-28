@@ -83,21 +83,21 @@ class SessionSheet(
                 tint = R.color.link, ink = R.color.link, onClick = press { send(Request.Restore(RequestRestoreInner(listOf(agent)))) })
         } else if (drives) {
             sheet.row(R.drawable.ic_session_archive, activity.getString(R.string.agents_agent_session_menu_archive),
-                hint(live, R.string.agents_agent_session_menu_branch_diff_conversation_kept),
+                when {
+                    live -> activity.getString(R.string.agents_words_wait_agent_turn_to)
+                    // The web says nothing under it; what is kept is git's to name, for those it means something to.
+                    words.plain -> null
+                    else -> activity.getString(R.string.agents_agent_session_menu_branch_diff_conversation_kept)
+                },
                 enabled = !live, onClick = press { send(Request.Archive(RequestArchiveInner(listOf(agent)))) })
         }
         if (ships) {
-            sheet.row(R.drawable.ic_session_discard, activity.getString(words.discard),
-                hint(live, R.string.agents_agent_session_menu_drops_agents_branch_worktree),
+            sheet.row(R.drawable.ic_session_discard, activity.getString(R.string.ui_action_discard),
+                activity.getString(if (live) R.string.agents_words_wait_agent_turn_to else R.string.agents_agent_session_menu_drops_agents_branch_worktree),
                 tint = R.color.danger, ink = R.color.danger, enabled = !live, onClick = press { confirmDiscard(facts.diffFiles?.toInt() ?: 0) })
         }
         sheet.show()
     }
-
-    // What a press that ends the conversation does to its branch, which a hands-off sandbox does not speak of; or that a turn
-    // running now is waited for, in either.
-    private fun hint(live: Boolean, branch: Int): String? =
-        if (live) activity.getString(R.string.agents_words_wait_agent_turn_to) else activity.getString(branch).takeUnless { words.plain }
 
     // What there is to do now: land what it has written, and stop what goes on by itself.
     private fun now(sheet: Sheet, facts: SessionFacts, card: BoardCard?, live: Boolean, press: (() -> Unit) -> (Sheet.Row) -> Unit) {
@@ -106,11 +106,10 @@ class SessionSheet(
             val again = facts.status == "conflict"
             sheet.row(
                 R.drawable.ic_check,
-                activity.getString(if (again) words.retryLand else words.land),
+                activity.getString(if (again) R.string.agents_agent_session_menu_try_land_again else words.land),
                 when {
                     facts.writing -> activity.getString(R.string.agents_agent_session_menu_agent_still_writing_youll)
-                    // Said in git's words alone: Accept again says as much by itself.
-                    again -> activity.getString(R.string.agents_agent_session_menu_lands_if_conflicts_gone).takeUnless { words.plain }
+                    again -> activity.getString(R.string.agents_agent_session_menu_lands_if_conflicts_gone)
                     live -> activity.getString(R.string.agents_agent_session_menu_applies_what_agent_written)
                     else -> activity.getString(R.string.agents_agent_session_menu_applies_change_s_to, pending.toString())
                 },
@@ -251,10 +250,7 @@ class SessionSheet(
 
     private fun land() {
         Calls.send(Request.Land(RequestLandInner(agent))) { outcome ->
-            if (outcome is Outcome.Failed) {
-                val refused = outcome.content.code == "LAND_REFUSED"
-                toast(if (refused) "${activity.getString(R.string.agents_agent_status_land_conflict)}: ${outcome.content.message}" else outcome.content.message)
-            }
+            CardWords.unlanded(activity, outcome)?.let(::toast)
         }
     }
 

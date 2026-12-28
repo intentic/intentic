@@ -13,7 +13,6 @@ import dev.intentic.app.core.CardAnswer
 import dev.intentic.app.core.CoreStart
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
-import dev.intentic.app.state.Vocabulary
 import kotlinx.serialization.json.Json
 
 /**
@@ -38,6 +37,7 @@ class AnswerReceiver : BroadcastReceiver() {
             val mark = shade.settled(press.notice, said)
             val outcome = when (settled) {
                 is Settled.Answered -> "answered"
+                is Settled.Refused -> "refused"
                 is Settled.Failed -> "failed"
                 Settled.Gone -> "gone"
             }
@@ -76,7 +76,6 @@ class AnswerReceiver : BroadcastReceiver() {
         private const val QUESTION = "question"
         private const val REQUEST = "request"
         private const val SETTLED = "settled"
-        private const val WORDS = "words"
 
         private val json = Json { classDiscriminator = "type" }
 
@@ -103,7 +102,6 @@ class AnswerReceiver : BroadcastReceiver() {
                 putExtra(QUESTION, press.act.question)
                 putExtra(REQUEST, press.act.requestId)
                 putExtra(SETTLED, settled)
-                putExtra(WORDS, press.act.words.name)
             }
 
         private fun read(intent: Intent, typed: String?): Press? {
@@ -121,8 +119,7 @@ class AnswerReceiver : BroadcastReceiver() {
                 silent = true,
             )
             val answer = intent.getStringExtra(ANSWER)?.let { runCatching { json.decodeFromString(CardAnswer.serializer(), it) }.getOrNull() }
-            val words = Vocabulary.of(handsOff = intent.getStringExtra(WORDS) == Vocabulary.MAKER.name)
-            val act = Act(move, Words(), answer = answer, question = intent.getStringExtra(QUESTION), requestId = intent.getStringExtra(REQUEST), words = words)
+            val act = Act(move, Words(), answer = answer, question = intent.getStringExtra(QUESTION), requestId = intent.getStringExtra(REQUEST))
             return Press(notice, act, typed)
         }
     }

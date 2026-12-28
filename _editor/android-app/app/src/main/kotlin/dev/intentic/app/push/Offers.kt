@@ -122,8 +122,6 @@ data class Act(
     val requestId: String? = null,
     /** What the notification says once the press went through; a Reply's says its words. */
     val settled: Words? = null,
-    /** What the sandbox calls landing, for a [Move.LAND] that is refused to say. */
-    val words: Vocabulary = Vocabulary.DEVELOPER,
 ) {
     /**
      * Android asks for the phone's lock first (12 and up): whatever tells an agent to go on, in the person's name, is not
@@ -196,12 +194,12 @@ object Offers {
         // The summary opens on one of the chats it counts, if on any: a reply or a landing there would be to that one alone.
         if (notice.tag.startsWith(Notice.NEED) || notice.summary) return OPEN_ONLY
         if (card != null && canLand && !notice.assistant && !card.archived && card.status == READY && card.keptSeparate != true) {
-            val land = Act(Move.LAND, Words(words.land), settled = Words(words.landed), words = words)
+            val land = Act(Move.LAND, Words(words.land), settled = Words(words.landed))
             return Offer(listOf(land, Act(Move.REVIEW, Words(words.review))), ready = card, words = words)
         }
         if (notice.agent != null && !notice.waiting) {
             val turn = card?.takeIf { notice.tag.startsWith(Notice.TURN) && !notice.assistant }
-            return Offer(listOf(open(), Act(Move.REPLY, Words(R.string.shell_phone_notifications_reply))), turn = turn, words = words)
+            return Offer(listOf(open(), Act(Move.REPLY, Words(R.string.shell_phone_notifications_reply))), turn = turn)
         }
         return OPEN_ONLY
     }

@@ -4,6 +4,7 @@ import dev.intentic.app.R
 import dev.intentic.app.core.CardAnswer
 import dev.intentic.app.core.CardAnswerQuestionInner
 import dev.intentic.app.core.Outcome
+import dev.intentic.app.core.OutcomeLandRefusedInner
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestAnswerInner
 import dev.intentic.app.core.RequestLandInner
@@ -19,6 +20,9 @@ sealed interface Settled {
 
     /** It did not: the notification says [why], with the core's [detail], and keeps Open. */
     data class Failed(val why: Words, val detail: String?) : Settled
+
+    /** The land it pressed went nowhere: the notification says which files stopped it, and keeps Open. */
+    data class Refused(val land: OutcomeLandRefusedInner) : Settled
 
     /** Someone answered it first (the board, the web): the notification goes at once. */
     data object Gone : Settled
@@ -57,7 +61,6 @@ class Answering(
 
         /** The daemon's word for an ask it no longer holds: answered elsewhere, or its turn ended. */
         const val NOT_FOUND = "NOT_FOUND"
-        const val LAND_REFUSED = "LAND_REFUSED"
 
         /** The core request a press makes, or none when it makes none (Open and Review are the activity's). */
         fun request(press: Press): Request? {
@@ -84,12 +87,9 @@ class Answering(
         fun settle(press: Press, outcome: Outcome): Settled =
             when (outcome) {
                 is Outcome.Done, is Outcome.Sent -> Settled.Answered(settledWords(press))
+                is Outcome.LandRefused -> Settled.Refused(outcome.content)
                 is Outcome.Failed -> when {
                     outcome.content.code == NOT_FOUND && press.act.move != Move.LAND && !isMessage(press) -> Settled.Gone
-                    // The files that would not merge, by name: what the reader can act on.
-                    outcome.content.code == LAND_REFUSED ->
-                        if (press.act.words.plain) Settled.Failed(Words(press.act.words.couldntLand), outcome.content.message)
-                        else Settled.Failed(Words(R.string.agents_agent_status_couldnt_land, arg = outcome.content.message), null)
                     else -> Settled.Failed(failedWords(press), firstLine(outcome.content.message))
                 }
                 else -> Settled.Answered(settledWords(press))

@@ -68,3 +68,18 @@ test "answers and lands from the board in any sandbox" {
         s.close()
     }
 }
+
+// (2026-12-28) The app said "Couldn't land:" and every path; the web names two files, and whose edits hold them.
+test "a refused land names the reader's own edits first and counts past two files" {
+    let moved = jsonx.decode<Vec<mobile.wire.LandConflict>>(r#"[
+        {"repo":"root","clean":3,"paths":[{"path":"src/a.ts","reason":"diverged"},{"path":"logo.png","reason":"binary"}]},
+        {"repo":"api","clean":0,"paths":[{"path":"src/a.ts","reason":"diverged"}]}]"#)?
+    assert land_refused(moved) == .LandRefused { yours: false, files: ["src/a.ts", "logo.png"], more: 1, repos: [] }
+    let held = jsonx.decode<Vec<mobile.wire.LandConflict>>(r#"[
+        {"repo":"root","clean":3,"paths":[{"path":"src/a.ts","reason":"diverged"}]},
+        {"repo":"api","clean":0,"paths":[{"path":"src/b.ts","reason":"workspace"}]}]"#)?
+    assert land_refused(held) == .LandRefused { yours: true, files: ["api/src/b.ts"], more: 0, repos: [] }
+    let unreached = jsonx.decode<Vec<mobile.wire.LandConflict>>(r#"[{"repo":"api","clean":0,"paths":[]}]"#)?
+    assert land_refused(unreached) == .LandRefused { yours: false, files: [], more: 0, repos: ["api"] }
+    assert land_refused([]) == .LandRefused { yours: false, files: [], more: 0, repos: [] }
+}

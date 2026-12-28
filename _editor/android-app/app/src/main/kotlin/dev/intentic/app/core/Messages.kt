@@ -1650,6 +1650,15 @@ data class OutcomeDeletedInner (
 	val count: UInt
 )
 
+/// Generated type representing the anonymous struct variant `LandRefused` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeLandRefusedInner (
+	val yours: Boolean,
+	val files: List<String>,
+	val more: UInt,
+	val repos: List<String>
+)
+
 /// Generated type representing the anonymous struct variant `Failed` of the `Outcome` Rust enum
 @Serializable
 data class OutcomeFailedInner (
@@ -1750,6 +1759,12 @@ sealed class Outcome {
 	@Serializable
 	@SerialName("Deleted")
 	data class Deleted(val content: OutcomeDeletedInner): Outcome()
+	/// The daemon applied nothing of a conversation's work, said as the web says it (`landPress.ts`, `refusalWords`): the
+	/// first `files` that stopped it and how many `more` did, `yours` where the reader's own uncommitted edits hold them,
+	/// which are named before any other. No file where the land could not reach the workspace's copy of `repos`.
+	@Serializable
+	@SerialName("LandRefused")
+	data class LandRefused(val content: OutcomeLandRefusedInner): Outcome()
 	/// `code` is the server's own name for what went wrong when it gave one (Better Auth's `INVALID_OTP`,
 	/// `OTP_EXPIRED`, `TOO_MANY_ATTEMPTS`; oRPC's `NOT_FOUND`, `FORBIDDEN`), for the app to say in its own words.
 	@Serializable
@@ -2300,9 +2315,8 @@ sealed class Request {
 	@Serializable
 	@SerialName("Rename")
 	data class Rename(val content: RequestRenameInner): Request()
-	/// Merges a conversation's work into the workspace. Failed with code `LAND_REFUSED` when the daemon applied
-	/// nothing; the message then names the files that would not merge. `sandbox` absent means the open one; named, it
-	/// lands there with nothing open (redesign area 2: a notification's Land).
+	/// Merges a conversation's work into the workspace; answered with [`Outcome::LandRefused`] when the daemon applied nothing.
+	/// `sandbox` absent means the open one; named, it lands there with nothing open (redesign area 2: a notification's Land).
 	@Serializable
 	@SerialName("Land")
 	data class Land(val content: RequestLandInner): Request()

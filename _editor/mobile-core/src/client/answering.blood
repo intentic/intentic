@@ -261,10 +261,34 @@ fn land(core: Core, agent: str, sandbox: Option<str>, errand: mobile.net.Errand)
     let route = post(mobile.wire.LAND.path_with([("id", agent.clone())]), "{}")
     let result = asked<mobile.wire.LandResult>(core, sandbox, .Any, route, errand)?
     if result.landed { return .Done }
-    // The files that would not merge, by name: what the reader can act on.
-    let paths: Vec<str> = []
-    if result.conflicts is .Some(conflicts) { for repo in conflicts { for path in repo.paths { paths.push(path.path.clone()) } } }
-    .Failed { message: std.text.join(paths, ", "), code: .Some("LAND_REFUSED") }
+    land_refused(result.conflicts ?? [])
+}
+
+/// Files a refused land names before counting the rest, as the web does (`landPress.ts`).
+priv const NAMED: u64 = 2
+
+/// Why a land applied nothing: the reader's own uncommitted edits, which no agent can move out of the way, before anything else.
+fn land_refused(conflicts: Vec<mobile.wire.LandConflict>) -> mobile.bridge.Outcome {
+    let yours: Vec<str> = []
+    let all: Vec<str> = []
+    for conflict in conflicts {
+        for blocked in conflict.paths {
+            // The root repository's files read as themselves, a nested one's carry its name.
+            let label = if conflict.repo == "root" { blocked.path.clone() } else { "${conflict.repo}/${blocked.path}" }
+            if blocked.reason == "workspace" { yours.push(label.clone()) }
+            all.push(label)
+        }
+    }
+    let own = !yours.is_empty()
+    let blocking = if own { yours } else { all }
+    let files: Vec<str> = []
+    for i in 0..blocking.len() { if i < NAMED { files.push(blocking[i].clone()) } }
+    .LandRefused {
+        yours: own
+        more: (blocking.len() - files.len()).to_u32()
+        repos: if files.is_empty() { conflicts.map({ conflict => conflict.repo.clone() }) } else { [] }
+        files
+    }
 }
 
 /// A first message is starting `agent`'s conversation: its card stands on the board at once, titled from `text`.

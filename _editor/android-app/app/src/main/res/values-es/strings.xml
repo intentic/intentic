@@ -133,6 +133,14 @@
     <string name="agents_agent_status_waiting_on">Esperándote</string>
     <string name="agents_agent_status_couldnt_land_chip">No se pudo integrar</string>
     <string name="agents_agent_status_couldnt_land">No se pudo integrar: %1$s</string>
+    <string name="agents_agent_actions_land_couldnt_reach">La integración no pudo acceder a la copia de %1$s de tu espacio de trabajo, así que aquí no hay nada que el agente pueda rebasar.</string>
+    <string name="agents_land_press_clashes_on">Hay conflictos en %1$s, así que no se aplicó nada. Abre el agente para resolverlos.</string>
+    <plurals name="agents_land_press_more_files">
+        <item quantity="one">%1$s archivo más</item>
+        <item quantity="many">%1$s archivos más</item>
+        <item quantity="other">%1$s archivos más</item>
+    </plurals>
+    <string name="agents_land_press_yours_in_the_way">Tus propios cambios sin commit en %1$s estorban, así que no se aplicó nada. Haz commit e inténtalo de nuevo.</string>
     <string name="agents_agent_status_lost_link">la copia de este agente perdió su vínculo con el historial de tu espacio de trabajo</string>
     <string name="agents_agent_status_git_refused">git se negó a llevar su trabajo a tus archivos</string>
     <string name="agents_agent_status_land_process_stopped">El proceso de Git del espacio de trabajo se detuvo. Vuelve a intentar incorporar el trabajo de este agente.</string>
@@ -466,6 +474,7 @@
     <string name="chat_composer_intent_hint_plan">Enviar comentario</string>
     <string name="chat_chat_pane_attach_files">Adjuntar archivos</string>
     <string name="chat_chat_pane_more_composer_settings">Más ajustes del compositor</string>
+    <string name="chat_chat_pane_plain_more_settings">Más opciones</string>
     <string name="chat_chat_pane_message">Este mensaje</string>
     <string name="chat_chat_pane_provider_model">Proveedor y modelo: %1$s · %2$s</string>
     <string name="chat_chat_pane_lands_when_done">Se integra al terminar</string>
@@ -781,7 +790,6 @@
     <string name="views_plain_untitled_conversation">Conversación sin título</string>
     <string name="views_plain_lane_active_empty">Ningún asistente está trabajando ahora. Empieza una conversación y encárgale una tarea.</string>
     <string name="views_vocabulary_accepting">Aceptando…</string>
-    <string name="views_vocabulary_accept_again">Aceptar de nuevo</string>
     <string name="views_vocabulary_accepted">Aceptado</string>
     <string name="views_vocabulary_ready_to_accept">Listo para aceptar</string>
     <string name="views_vocabulary_couldnt_accept">No se pudo aceptar</string>
