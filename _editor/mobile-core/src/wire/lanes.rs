@@ -201,6 +201,8 @@ pub struct Fold {
     pub host: HashMap<String, String>,
     /// The riding children that call the reader through their host's card.
     pub calls: HashSet<String>,
+    /// The callers under each conversation, however deep, its own chat's to list (the web's `callersUnder`).
+    pub callers: HashMap<String, Vec<String>>,
     /// The lane each host's family asks for, where its children lifted it from its own.
     pub lane: HashMap<String, Lane>,
     /// For a card lifted into Attention: its children's newest call, which orders it there.
@@ -248,6 +250,10 @@ pub fn fold(agents: &[AgentSummary]) -> Fold {
         }
         if asks == Lane::Attention {
             fold.calls.insert(agent.id.clone());
+            for id in path.iter().filter(|id| **id != agent.id) {
+                let under = fold.callers.entry((*id).to_owned()).or_default();
+                under.push(agent.id.clone());
+            }
             let at = fold.called_at.entry(card.id.clone()).or_default();
             *at = (*at).max(agent.updated_at.0);
         }
@@ -363,6 +369,8 @@ mod tests {
             ("p", "p")
         );
         assert_eq!(folded.calls.len(), 2);
+        assert_eq!(folded.callers["p"], ["c", "g"]);
+        assert_eq!(folded.callers["c"], ["g"]);
     }
 
     fn placed(mut card: AgentSummary, board: serde_json::Value) -> AgentSummary {

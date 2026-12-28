@@ -1,5 +1,6 @@
-<!-- Another chat waiting on what only a person can answer, a child this one started or one its reply named: one line of the dock, who and what for, and the answers the board's card offers. -->
+<!-- Another chat waiting on the reader, one calling through this chat's card or one its reply named: one line of the dock, who and what for, and the answers the board's card offers. -->
 <script setup lang="ts">
+import { isOpenNeed } from "@intentic/sandbox-contract/schemas/needs";
 import { Button, type IconName } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -11,7 +12,7 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 import ChatDockLine from "../dock/ChatDockLine.vue";
 import { useAskDock } from "./askDock";
 import NeedsYouList from "../needsYou/NeedsYouList.vue";
-import { kindWord } from "./askWords";
+import { callerWord } from "./askWords";
 import { openChatOf } from "./openChat";
 
 const t = useT();
@@ -25,6 +26,8 @@ const { agentById } = useAgents();
 const agent = computed(() => agentById(props.agentId));
 // A permission answered right here, as on the board: Allow once or Skip. Anything else is answered in the child's own chat.
 const answersHere = computed(() => props.canDrive && agent.value !== undefined && answerableAsk(agent.value) !== undefined);
+// What it asks for, where the answer is a chat away: the oldest of its needs, and how many come after it.
+const asked = computed(() => (answersHere.value ? [] : (agent.value?.needs ?? []).filter(isOpenNeed)));
 const open = (): void => openChatOf(props.agentId);
 </script>
 
@@ -35,12 +38,18 @@ const open = (): void => openChatOf(props.agentId);
         v-bind="seat"
         :icon="icon"
         tone="ask"
-        :kind="kindWord(kind, t)"
+        :kind="callerWord(agent, kind, t)"
         :title="agentDisplayTitle(agent)"
         :opens="answersHere ? t(`chat.askDock.openChat`) : undefined"
         :data-ask-line="askKey"
         @open="open"
     >
+        <template v-if="asked[0]" #detail>
+            <span class="flex min-w-0 items-baseline gap-1.5">
+                <span class="min-w-0 truncate" v-tooltip.top.overflow="asked[0].title">{{ asked[0].title }}</span>
+                <span v-if="asked.length > 1" class="shrink-0 tabular-nums">+{{ asked.length - 1 }}</span>
+            </span>
+        </template>
         <template v-if="!answersHere" #actions>
             <Button size="small" thumb tier="accent" @click="open"><Icon name="external-link" />{{ t(`chat.askDock.openChat`) }}</Button>
         </template>

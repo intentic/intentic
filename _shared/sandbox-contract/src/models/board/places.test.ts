@@ -1,5 +1,5 @@
 import { heardBy, type Reader } from "../../schemas/agent-people.js";
-import { asksReader, attentionCalls, callsFor, cardIn, EVERYONES, needsReader, type PlacedAgent, placeShown, placesOf } from "./places.js";
+import { asksReader, attentionCalls, callersUnder, callsFor, cardIn, EVERYONES, needsReader, type PlacedAgent, placeShown, placesOf } from "./places.js";
 import { NO_ATTENTION } from "../agent-lanes.js";
 
 describe("placesOf", () => {
@@ -35,6 +35,24 @@ describe("placesOf", () => {
         });
         expect(cardIn(places, "deep")).toBe("p");
         expect(cardIn(places, "ready")).toBe("p");
+    });
+
+    it("names who calls from under a conversation, however deep, and none that rides without calling", () => {
+        const needs = { attention: { ...NO_ATTENTION, need: true } };
+        const roster = [
+            agent("p"),
+            child("quiet", "p"),
+            child("needs", "p", needs),
+            child("deep", "quiet", needs),
+            child("away", "p", { ...needs, archivedAt: 5 }),
+            agent("other", needs),
+        ];
+        const places = placesOf(roster);
+        expect(callersUnder(places, "p")).toEqual(["needs", "deep"]);
+        expect(callersUnder(places, "quiet")).toEqual(["deep"]);
+        expect(callersUnder(places, "deep")).toEqual([]);
+        // The same ones that put its card in Attention, whoever is asked.
+        expect(attentionCalls(roster).flatMap(({ id, card }) => (card === "p" ? [id] : []))).toEqual(["needs", "deep"]);
     });
 
     // A spawned child's land goes into its parent's checkout, so no card asks the owner for it (2026-12-22); one the owner

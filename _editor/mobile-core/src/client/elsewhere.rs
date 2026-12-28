@@ -1,10 +1,11 @@
 //! What waits on the person where no card of this conversation's own rows can say it, as the web's dock lists it after its
-//! cards (`models/conversations/panel/pendingAsks.ts`): the needs the agent raised and went on without, its children's
-//! asks that only a person can answer, and the cards of other conversations its last reply pointed at. Read off the
-//! roster, so a card answered anywhere leaves the list with the roster's next word.
+//! cards (`models/conversations/panel/pendingAsks.ts`): the needs the agent raised and went on without, the
+//! conversations calling the person through its card, and the cards of other conversations its last reply pointed at. Read
+//! off the roster, so a card answered anywhere leaves the list with the roster's next word.
 
 use crate::bridge::AskElsewhere;
 use crate::wire::agents::{AgentSummary, LeftOpenCard, NeedSummary};
+use crate::wire::lanes::fold;
 
 /// A gate's ask, kept as a need: its card is drawn by the conversation it was asked in, and by nothing else.
 const GATE: &str = "asked";
@@ -20,13 +21,14 @@ pub(super) fn elsewhere(
         .iter()
         .flatten()
         .filter(|need| maintains && is_open(need) && need.kind != GATE);
-    let children = all.iter().filter(|child| {
-        // What its parent can answer, the parent does.
-        child.archived_at.is_none()
-            && child.awaiting_user()
-            && child.only_owner_can_answer()
-            && child.parent() == Some(summary.id.as_str())
-    });
+    // The very ones that put its card in Attention, by the board's own fold and no rule of this list's.
+    let live: Vec<AgentSummary> = all
+        .iter()
+        .filter(|one| one.archived_at.is_none())
+        .cloned()
+        .collect();
+    let calling = fold(&live).callers.remove(&summary.id).unwrap_or_default();
+    let callers = all.iter().filter(|one| calling.contains(&one.id));
     let left = summary
         .left_open
         .as_ref()
@@ -35,7 +37,7 @@ pub(super) fn elsewhere(
     let mut asks: Vec<AskElsewhere> = Vec::new();
     for ask in raised
         .map(|need| need_of(&summary.id, need))
-        .chain(children.map(chat_of))
+        .chain(callers.map(chat_of))
         .chain(
             cards.filter_map(|item| pointed_at(item.card.as_ref()?, all, &summary.id, maintains)),
         )
@@ -145,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn needs_it_went_on_without_and_childrens_asks_only_a_person_answers() {
+    fn needs_it_went_on_without_and_whoever_calls_through_its_card() {
         let raised = json!({"needs": [need("n1", "secret", "open"), need("n2", "grant", "working"), need("n3", "secret", "met"), need("n4", "asked", "open")]});
         let me = agent("a", raised);
         let child = |id: &str, asks: &str| {
@@ -156,6 +158,12 @@ mod tests {
         };
         let mut gone = child("c3", "permission");
         gone.archived_at = Some(crate::wire::Millis(5));
+        // A subagent's subagent, with a need and no card up: on 2026-12-28 nine of these left "Needs you" over an empty chat.
+        let mut deep = agent(
+            "c4",
+            json!({"startedBy": "agent:c1", "needs": [need("n5", "asked", "open")]}),
+        );
+        deep.attention.need = Some(true);
         let all = [
             me.clone(),
             child("c1", "permission"),
@@ -165,13 +173,19 @@ mod tests {
                 "other",
                 json!({"status": "awaiting", "attention": asking("permission")}),
             ),
+            deep,
         ];
         let asks = elsewhere(&me, &all, true);
-        assert_eq!(named(&asks), ["a/n1", "a/n2", "c1"]);
+        assert_eq!(named(&asks), ["a/n1", "a/n2", "c1", "c2", "c4"]);
+        // What its parent can answer, the parent does, while it is at work.
+        let mut working = me.clone();
+        working.status = crate::wire::agents::AgentStatus::Running;
+        let busy = [working, child("c1", "permission"), child("c2", "question")];
+        assert_eq!(named(&elsewhere(&me, &busy, false)), ["c1"]);
         assert_eq!(asks[0].title.as_deref(), Some("Give n1"));
         assert_eq!(asks[2].title.as_deref(), Some("The c1 one"));
         // A reader who may not answer a need is not asked to.
-        assert_eq!(named(&elsewhere(&me, &all, false)), ["c1"]);
+        assert_eq!(named(&elsewhere(&me, &all, false)), ["c1", "c2", "c4"]);
     }
 
     #[test]

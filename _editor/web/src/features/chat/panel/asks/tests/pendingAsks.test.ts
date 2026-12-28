@@ -19,7 +19,7 @@ const SECRET = needOf(`n1`, { kind: `secret`, name: `NPM_TOKEN`, where: `the pub
 const TOOL = needOf(`n2`, { kind: `environment`, tool: `ffmpeg`, steps: `RUN apt-get install -y ffmpeg` }, { createdAt: 5 });
 
 const asksOf = (messages: readonly ChatMessage[], sources: Partial<AskSources> = {}) =>
-    pendingAsksReader()(messages, { ended: false, needs: [], needById: () => undefined, children: [], elsewhere: { needs: [], chats: [] }, waitsOn: undefined, ...sources });
+    pendingAsksReader()(messages, { ended: false, needs: [], needById: () => undefined, callers: [], elsewhere: { needs: [], chats: [] }, waitsOn: undefined, ...sources });
 const keys = (messages: readonly ChatMessage[], sources?: Partial<AskSources>): string =>
     asksOf(messages, sources)
         .map((ask) => ask.key)
@@ -53,16 +53,18 @@ it.each<[string, readonly ChatMessage[], Partial<AskSources>, string]>([
     expect(keys(messages, sources)).toBe(expected);
 });
 
-// A child's question is its parent agent's to answer; only what the parent cannot answer reaches the reader.
-it(`lists a child only for what only a person can answer`, () => {
-    const child = (id: string, attention: Partial<ChildStanding[`attention`]>): ChildStanding => ({
-        id,
-        title: `Child ${id}`,
-        status: `awaiting`,
-        attention: { ...NO_ATTENTION, ...attention },
-    });
-    expect(asksOf([], { children: [child(`k1`, { permission: true }), child(`k2`, { question: true })] })).toEqual([
-        expect.objectContaining({ key: `child:k1`, kind: `permission`, label: `Child k1` }),
+// Who calls is the board's to say (places.test.ts callersUnder); listed here is every one of them, whatever it stopped on.
+it(`lists whoever calls through this chat, a need or a stop as much as a card`, () => {
+    const caller = (id: string, over: Partial<ChildStanding>): ChildStanding => ({ id, title: `Child ${id}`, status: `idle`, attention: NO_ATTENTION, ...over });
+    const callers = [
+        caller(`k1`, { status: `awaiting`, attention: { ...NO_ATTENTION, permission: true } }),
+        caller(`k2`, { attention: { ...NO_ATTENTION, need: true } }),
+        caller(`k3`, { status: `error`, failureCode: `sandbox-memory-low` }),
+    ];
+    expect(asksOf([], { callers }).map(({ key, label, ...ask }) => [key, label, ask.source === `child` ? ask.kind : undefined])).toEqual([
+        [`child:k1`, `Child k1`, `permission`],
+        [`child:k2`, `Child k2`, `other`],
+        [`child:k3`, `Child k3`, `other`],
     ]);
 });
 

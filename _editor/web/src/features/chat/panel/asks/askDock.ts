@@ -1,7 +1,7 @@
+import { callersUnder, placesOf } from "@intentic/sandbox-contract/models/board/places";
 import { gateAskOn, withGateNeed } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
 import { isOpenNeed } from "@intentic/sandbox-contract/schemas/needs";
 import { type ComputedRef, computed, type InjectionKey, inject, nextTick, provide, ref, type Ref, shallowRef, watch, watchEffect } from "vue";
-import { parentOf } from "../../../../models/agent-status/ownership";
 import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
 import { type ChildStanding, dockedBody, type PendingAsk, pendingAsksReader, waitKindOf } from "../../../../models/conversations/panel/pendingAsks";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
@@ -70,13 +70,16 @@ export interface AskDockHost {
 // The reader's fold, per conversation, for this window's life: switching tabs and back keeps it.
 const folds = new Map<string, boolean>();
 
-const useChildren = (conversationId: () => string): ComputedRef<readonly ChildStanding[]> => {
+// WHO CALLS THE READER THROUGH THIS CHAT, by the board's own word: its card stands in Attention for exactly these, so opening
+// it always finds them. This box's conversations alone, since two boxes may name one alike.
+const useCallers = (view: ConversationView): ComputedRef<readonly ChildStanding[]> => {
     const { fleet } = useAgents();
-    return computed(() =>
-        fleet.value
-            .filter((agent) => agent.archivedAt === undefined && parentOf(agent.startedBy) === conversationId())
-            .map((agent) => ({ ...agent, title: agentDisplayTitle(agent) })),
-    );
+    return computed(() => {
+        const { conversationId, box } = view.conversation.value;
+        const here = fleet.value.filter((agent) => agent.sandboxId === box.value);
+        const calling = new Set(callersUnder(placesOf(here), conversationId));
+        return here.filter(({ id }) => calling.has(id)).map((agent) => ({ ...agent, title: agentDisplayTitle(agent) }));
+    });
 };
 
 // THE CARDS OF OTHER CHATS the last reply asked the reader to answer (LeftOpenItem.card), each as the live one: the need
@@ -186,7 +189,7 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
     const store = useNeeds();
     settleAnsweredElsewhere(view, store.asks);
     const needs = store.openFor(conversationId);
-    const children = useChildren(conversationId);
+    const callers = useCallers(view);
     const elsewhere = useElsewhere(view, store);
     const read = pendingAsksReader();
     const waiting = computed(() =>
@@ -194,7 +197,7 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
             ended: view.ending.value !== undefined,
             needs: needs.value,
             needById: store.byId,
-            children: children.value,
+            callers: callers.value,
             elsewhere: elsewhere.value,
             waitsOn: view.waitsOn.value,
         }),

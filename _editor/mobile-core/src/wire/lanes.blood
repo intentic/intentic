@@ -20,6 +20,8 @@ pub struct Fold {
     pub host: std.BTreeMap<str, str>
     /// The riding children that call the reader through their host's card.
     pub calls: std.BTreeSet<str>
+    /// The callers under each conversation, however deep, its own chat's to list (the web's `callersUnder`).
+    pub callers: std.BTreeMap<str, Vec<str>>
     /// The lane each host's family asks for, where its children lifted it from its own.
     pub lane: std.BTreeMap<str, Lane>
     /// For a card lifted into Attention: its children's newest call, which orders it there.
@@ -156,14 +158,21 @@ pub fn fold(agents: [AgentSummary]) -> Fold {
         let path: std.BTreeSet<str> = std.BTreeSet.new()
         path.insert(a.id.clone())
         path.insert(agents[above].id.clone())
+        let through: Vec<str> = [agents[above].id.clone()]
         let at: u64 = above
         while ride_of(agents, places, agents[at]) is .Some((next, _)) {
             if !path.insert(agents[next].id.clone()) { break }
+            through.push(agents[next].id.clone())
             at = next
         }
         let card: view AgentSummary = agents[at]
         if asks is .Attention {
             all.calls.insert(a.id.clone())
+            for id in through {
+                let under: Vec<str> = all.callers.get_cloned(id) ?? []
+                under.push(a.id.clone())
+                all.callers.insert(id.clone(), under)
+            }
             let called: i64 = all.called_at.get_cloned(card.id) ?? 0
             all.called_at.insert(card.id.clone(), if a.updated_at.at > called { a.updated_at.at } else { called })
         }

@@ -3,14 +3,14 @@ import { REQUEST_FIELDS, type RequestField } from "@intentic/sandbox-contract/ev
 import { formatMoney } from "@intentic/sandbox-contract/protocol/cards/card-purchase";
 import { planParts } from "@intentic/sandbox-contract/text/title";
 import type { IconName } from "@intentic/ui";
-import { type AgentStanding, awaitingUser, onlyOwnerCanAnswer } from "../../agent-status/agentStatus-standing";
+import { type AgentStanding, awaitingUser } from "../../agent-status/agentStatus-standing";
 import { NEED_ICONS } from "../../needs/needStatus";
 import type { ChatMessage } from "../transcript/transcript";
 import { everyOf } from "../transcript/transcriptScan";
 
 // EVERYTHING A CHAT WAITS ON A PERSON FOR, oldest first, as the dock above its composer lists it (ChatAskDock): the cards
-// its turn is parked on, the needs it raised and went on without, the asks of the children it started that only a person
-// can answer, and, before this window has drawn any card, what the agents list says it waits for. One list in the order
+// its turn is parked on, the needs it raised and went on without, the conversations calling the reader through it, and,
+// before this window has drawn any card, what the agents list says it waits for. One list in the order
 // asked, so the first thing the agent asked is the first thing the reader is shown, and the count is every one of them.
 // Last come the cards of other chats its reply asked the reader to answer: until 2026-12-28 those were words beside a Done
 // and a You do it, with the card itself a chat away.
@@ -71,7 +71,7 @@ export interface NeedAsk extends AskLook {
 export interface ChildAsk extends AskLook {
     readonly source: `child`;
     readonly kind: WaitKind;
-    readonly agentId: string;
+    readonly child: ChildStanding;
 }
 /** The agents list says the turn waits, and this window has not drawn the card yet. */
 export interface UndrawnAsk extends AskLook {
@@ -177,7 +177,7 @@ const foundIn = (message: ChatMessage): Found | undefined => {
     return card === undefined ? undefined : { card };
 };
 
-/** A child agent as the dock reads it off the fleet: one only a person can answer is the parent's reader's to see. */
+/** Another conversation as the dock reads it off the fleet. */
 export interface ChildStanding extends AgentStanding {
     readonly id: string;
     readonly title: string;
@@ -190,8 +190,8 @@ export interface AskSources {
     readonly needs: readonly Need[];
     /** A need's live state by id, whatever its standing: what a row's need is read as, its own record when the store has none. */
     readonly needById: (id: string) => Need | undefined;
-    /** This chat's children on the board, each with what it waits on. */
-    readonly children: readonly ChildStanding[];
+    /** The conversations calling the reader through this chat's card (board/places.ts callersUnder), whatever each stopped on. */
+    readonly callers: readonly ChildStanding[];
     /** What its last reply pointed at in other chats (LeftOpenItem.card): the needs there, and the chats whose card only they can draw. */
     readonly elsewhere: { readonly needs: readonly Need[]; readonly chats: readonly ChildStanding[] };
     /** What the agents list says the chat waits on, for before the card is drawn. */
@@ -212,23 +212,19 @@ export const waitKindOf = (agent: AgentStanding): WaitKind | undefined => {
     return agent.attention.permission ? `permission` : `other`;
 };
 
-const childAskOf = (child: ChildStanding): ChildAsk | undefined => {
-    const kind = waitKindOf(child);
-    // A child's question is its parent's to answer (subagents/children.ts); only what the parent cannot answer reaches here.
-    return kind === undefined || !onlyOwnerCanAnswer(child)
-        ? undefined
-        : { source: `child`, key: `child:${child.id}`, kind, agentId: child.id, icon: `subagents`, label: child.title };
-};
+// Whoever calls through this chat's card is listed, with no second opinion on whether the reader owes it anything: the
+// board has said so already, on the card they came from.
+const callerAskOf = (caller: ChildStanding): ChildAsk => ({
+    source: `child`,
+    key: `child:${caller.id}`,
+    kind: waitKindOf(caller) ?? `other`,
+    child: caller,
+    icon: `subagents`,
+    label: caller.title,
+});
 
 // A gate's ask outlives its turn, and then the chat it waits in is on nothing the board can say.
-const chatAskOf = (chat: ChildStanding): ChildAsk => ({
-    source: `child`,
-    key: `child:${chat.id}`,
-    kind: waitKindOf(chat) ?? `permission`,
-    agentId: chat.id,
-    icon: `comments`,
-    label: chat.title,
-});
+const chatAskOf = (chat: ChildStanding): ChildAsk => ({ ...callerAskOf(chat), kind: waitKindOf(chat) ?? `permission`, icon: `comments` });
 
 /**
  * Every pending ask of one chat, oldest first. A reader, like transcriptScan's: it reads only the rows changed since its
@@ -256,7 +252,7 @@ export const pendingAsksReader = (): ((messages: readonly ChatMessage[], sources
         }
         // Needs whose row this window does not hold (raised before the rows it read, or on its way), in the order raised.
         asks.push(...[...open.values()].sort((a, b) => a.createdAt - b.createdAt).map(needAskOf));
-        asks.push(...sources.children.flatMap((child) => childAskOf(child) ?? []));
+        asks.push(...sources.callers.map(callerAskOf));
         const elsewhere = [...sources.elsewhere.needs.filter(isOpenNeed).map(needAskOf), ...sources.elsewhere.chats.map(chatAskOf)];
         asks.push(...elsewhere.filter(({ key }) => !asks.some((ask) => ask.key === key)));
         if (!sources.ended && sources.waitsOn !== undefined && !asks.some((ask) => ask.source === `card`)) {

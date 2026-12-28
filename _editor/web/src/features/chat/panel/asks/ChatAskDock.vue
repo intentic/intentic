@@ -79,7 +79,7 @@ const headline = computed(() => (canDrive.value ? t(`chat.askDock.waitingOnYou`)
         >
             <ChatAskBody :ask="opened" />
         </ChatDockCard>
-        <ChatAskChild v-else-if="selected.source === `child`" :key="selected.key" :agent-id="selected.agentId" :kind="selected.kind" :can-drive="canDrive" :ask-key="selected.key" :icon="selected.icon" />
+        <ChatAskChild v-else-if="selected.source === `child`" :key="selected.key" :agent-id="selected.child.id" :kind="selected.kind" :can-drive="canDrive" :ask-key="selected.key" :icon="selected.icon" />
         <ChatAskRow v-else :key="`line:${selected.key}`" :ask="selected" :can-drive="canDrive" @approve="emit(`approve`)" @keep-planning="emit(`keepPlanning`)" />
     </div>
 </template>

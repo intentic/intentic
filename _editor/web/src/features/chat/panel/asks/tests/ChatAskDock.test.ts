@@ -1,5 +1,6 @@
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
+import { attentionCalls } from "@intentic/sandbox-contract/models/board/places";
 import { type Need, NeedSchema } from "@intentic/sandbox-contract/schemas/needs";
 import { computed, defineComponent, h, nextTick, ref } from "vue";
 import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
@@ -210,16 +211,49 @@ it(`stands on the agents list's word before the card is drawn, and asks for the 
     expect((await dockOver([], { card: { status: `idle`, attention: NO_ATTENTION } })).lines()).toEqual([]);
 });
 
+// SAFETY: the dock reads a card's id, title, standing and starter alone; the rest of it is never touched here.
+const cardOf = (id: string, over: Partial<FleetAgent>): FleetAgent => ({ id, title: `Child ${id}`, status: `idle`, attention: NO_ATTENTION, updatedAt: 1, ...over }) as FleetAgent;
+
 it(`brings up a child's ask after the chat's own, by the child this chat started`, async () => {
-    // SAFETY: the dock reads a child's id, title, standing and starter alone; the rest of a card is never touched here.
-    fleet.value = [
-        { id: `k1`, title: `Child k1`, status: `awaiting`, attention: { ...NO_ATTENTION, permission: true }, startedBy: `agent:c1` } as FleetAgent,
-    ];
+    fleet.value = [cardOf(`c1`, { status: `awaiting` }), cardOf(`k1`, { status: `awaiting`, attention: { ...NO_ATTENTION, permission: true }, startedBy: `agent:c1` })];
     const { dock, lines, settle } = await dockOver([RUN]);
     expect(lines()).toEqual([`Answer r1`]);
     dock.pick(dock.asks.value[1]!.key);
     await settle();
     expect(lines()).toEqual([`Permission Child k1 2/2 Open chat`]);
+});
+
+// THE CARD AND THE CHAT NEVER DISAGREE: whatever puts a family's card in Attention is on the line over its chat. On
+// 2026-12-28 a subagent's guard cards, kept as needs once its turn was over, held its parent on "Needs you" over
+// a chat with nothing to press.
+it.each<[string, readonly FleetAgent[], string[]]>([
+    [
+        `a child's needs, its turn over`,
+        [
+            cardOf(`k1`, {
+                startedBy: `agent:c1`,
+                attention: { ...NO_ATTENTION, need: true },
+                needs: ([`met`, `open`, `open`] as const).map((status, at) => ({ id: `n${at}`, kind: `asked`, title: `Send key ${at}?`, status })),
+            }),
+        ],
+        [`Needs you Child k1 Send key 1? +1 Open chat`],
+    ],
+    [
+        `a child's child's`,
+        [cardOf(`k1`, { startedBy: `agent:c1` }), cardOf(`g1`, { startedBy: `agent:k1`, attention: { ...NO_ATTENTION, credential: true } })],
+        [`Release needed Child g1 Open chat`],
+    ],
+    [`a message to a child held for memory`, [cardOf(`k1`, { startedBy: `agent:c1`, status: `error`, failureCode: `sandbox-memory-low`, updatedAt: 9 })], [`Held Child k1 Open chat`]],
+    [
+        `nothing of a child the sandbox carries on by itself`,
+        [cardOf(`k1`, { startedBy: `agent:c1`, status: `error`, failureCode: `sandbox-memory-low`, updatedAt: 9, next: { kind: `room` } })],
+        [],
+    ],
+])(`says over the chat what calls through its card: %s`, async (_what, family, expected) => {
+    fleet.value = [cardOf(`c1`, {}), ...family];
+    const { lines } = await dockOver([]);
+    expect(lines()).toEqual(expected);
+    expect(attentionCalls(fleet.value).filter(({ card }) => card === `c1`)).toHaveLength(expected.length);
 });
 
 // Answered there, or not this reader's to see, it is on no list.

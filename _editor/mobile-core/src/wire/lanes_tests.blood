@@ -72,6 +72,8 @@ test "a family counts once" {
     let folded: Fold = fold([agent("p", .Error), child, grandchild])
     assert folded.host.get_cloned("c") == .Some("p") && folded.host.get_cloned("g") == .Some("p")
     assert folded.calls.len() == 2
+    assert folded.callers.get_cloned("p") == .Some(["c", "g"])
+    assert folded.callers.get_cloned("c") == .Some(["g"])
 }
 
 test "the daemon's word is drawn over the rules here" {

@@ -1,7 +1,7 @@
 /// What waits on the person where no card of this conversation's own rows can say it, as the web's dock lists it after its cards
-/// (`models/conversations/panel/pendingAsks.ts`): the needs the agent raised and went on without, its children's asks that only a person
-/// can answer, and the cards of other conversations its last reply pointed at. Read off the roster, so a card answered anywhere leaves
-/// the list with the roster's next word.
+/// (`models/conversations/panel/pendingAsks.ts`): the needs the agent raised and went on without, the conversations calling the person
+/// through its card, and the cards of other conversations its last reply pointed at. Read off the roster, so a card answered anywhere
+/// leaves the list with the roster's next word.
 namespace mobile.elsewhere
 
 /// A gate's ask, kept as a need: its card is drawn by the conversation it was asked in, and by nothing else.
@@ -13,11 +13,10 @@ pub fn elsewhere(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSumma
     if maintains {
         for need in summary.r#needs ?? [] { if is_open(need) && need.kind != GATE { put(mut asks, need_of(summary.id, need)) } }
     }
-    for child in all {
-        // What its parent can answer, the parent does.
-        let owed = child.archived_at is .None && mobile.board.awaiting_user(child) && child.only_owner_can_answer()
-        if owed && child.parent() == .Some(summary.id.clone()) { put(mut asks, chat_of(child)) }
-    }
+    // The very ones that put its card in Attention, by the board's own fold and no rule of this list's.
+    let live = [one.clone() for one in all if one.archived_at is .None]
+    let calling: Vec<str> = mobile.wire.fold(live).callers.get_cloned(summary.id) ?? []
+    for one in all { if calling.contains(one.id) { put(mut asks, chat_of(one)) } }
     if summary.left_open is .Some(left) && !mobile.left.is_writing(summary) {
         for item in left.items { if item.card is .Some(card) && pointed_at(card, all, summary.id, maintains) is .Some(ask) { put(mut asks, ask.clone()) } }
     }

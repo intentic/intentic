@@ -43,19 +43,28 @@ priv fn pointing(cards: [(str, Option<str>)]) -> mobile.wire.AgentSummary {
 /// Each as `agent`, or `agent/need`.
 priv fn named(asks: Vec<mobile.bridge.AskElsewhere>) -> Vec<str> { [if ask.need is .Some(need) { "${ask.agent}/$need" } else { ask.agent.clone() } for ask in asks] }
 
-test "needs it went on without, and children's asks only a person answers" {
+test "needs it went on without, and whoever calls through its card" {
     let me = raising("a", [need("n1", "secret", "open"), need("n2", "grant", "working"), need("n3", "secret", "met"), need("n4", "asked", "open")])
     let gone = child("c3", true)
     gone.archived_at = .Some(mobile.wire.Millis { at: 5 })
     let other = agent("other", "awaiting")
     other.attention.permission = true
-    let all: Vec<mobile.wire.AgentSummary> = [me.clone(), child("c1", true), child("c2", false), gone, other]
+    // A subagent's subagent, with a need and no card up: on 2026-12-28 nine of these left "Needs you" over an empty chat.
+    let deep = raising("c4", [need("n5", "asked", "open")])
+    deep.started_by = .Some("agent:c1")
+    deep.attention.need = .Some(true)
+    let all: Vec<mobile.wire.AgentSummary> = [me.clone(), child("c1", true), child("c2", false), gone, other, deep]
     let asks = elsewhere(me, all[..], true)
-    assert named(asks) == ["a/n1", "a/n2", "c1"]
+    assert named(asks) == ["a/n1", "a/n2", "c1", "c2", "c4"]
+    // What its parent can answer, the parent does, while it is at work.
+    let working = me.clone()
+    working.status = .Running
+    let busy: Vec<mobile.wire.AgentSummary> = [working, child("c1", true), child("c2", false)]
+    assert named(elsewhere(me, busy[..], false)) == ["c1"]
     assert asks[0].title == .Some("Give n1")
     assert asks[2].title == .Some("The c1 one")
     // A reader who may not answer a need is not asked to.
-    assert named(elsewhere(me, all[..], false)) == ["c1"]
+    assert named(elsewhere(me, all[..], false)) == ["c1", "c2", "c4"]
 }
 
 test "the cards the last reply pointed at, while they wait" {

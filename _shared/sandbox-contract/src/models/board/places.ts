@@ -172,17 +172,26 @@ export const placesOf = (agents: readonly PlacedAgent[]): ReadonlyMap<string, Bo
     );
 };
 
-/** The card a conversation is drawn on: its own, or the one at the top of what it rides under. */
-export const cardIn = (places: ReadonlyMap<string, BoardPlace>, id: string): string => {
-    const seen = new Set([id]);
-    let top = id;
-    // Stops at an id already met: a press on one of a ring of records can leave the others' said places closing it.
-    for (let under = places.get(id)?.rides?.under; under !== undefined && !seen.has(under); under = places.get(under)?.rides?.under) {
-        seen.add(under);
-        top = under;
+// The conversations one rides under, nearest first. Stops at an id already met: a press on one of a ring of records can
+// leave the others' said places closing it.
+const ridesUp = (places: ReadonlyMap<string, BoardPlace>, id: string): readonly string[] => {
+    const above = new Set([id]);
+    for (let under = places.get(id)?.rides?.under; under !== undefined && !above.has(under); under = places.get(under)?.rides?.under) {
+        above.add(under);
     }
-    return top;
+    return [...above].slice(1);
 };
+
+/** The card a conversation is drawn on: its own, or the one at the top of what it rides under. */
+export const cardIn = (places: ReadonlyMap<string, BoardPlace>, id: string): string => ridesUp(places, id).at(-1) ?? id;
+
+/**
+ * The conversations calling somebody from under `id`, however deep: the very ones that put its card in Attention. Its chat
+ * lists them from here and by no rule of its own: with one, a card said "Needs you" over a chat that had nothing
+ * to answer, since the chat's rule had no word for a need its subagent had raised (2026-12-28).
+ */
+export const callersUnder = (places: ReadonlyMap<string, BoardPlace>, id: string): readonly string[] =>
+    [...places].flatMap(([rider, { rides }]) => (rides?.asks === "attention" && ridesUp(places, rider).includes(id) ? [rider] : []));
 
 /**
  * The place of a card shown with less on it than it has (a conversation kept private from this reader): the lane and the
