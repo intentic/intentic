@@ -641,7 +641,7 @@
             "archive": "Archiv",
             "archiveAll": "Alle archivieren",
             "archiveEmptiedFinishedAgents": "Archiv geleert. Fertige Agenten sammeln sich nach ein paar ruhigen Tagen von selbst wieder hier.",
-            "archiveEveryFinishedAgent": "Jeden fertigen Agenten archivieren",
+            "archiveEveryFinishedAgent": "Jeden fertigen Agenten auf diesem Board archivieren",
             "archivedWillBeDeleted": "{count} archivierter Agent wird endgültig gelöscht — sein Branch, seine Unterhaltung und seine Historie. Das lässt sich nicht rückgängig machen. | {count} archivierte Agenten werden endgültig gelöscht — jeweils Branch, Unterhaltung und Historie. Das lässt sich nicht rückgängig machen.",
             "archivedOthers": "{count} davon gehört jemand anderem: {names}. | {count} davon gehören anderen: {names}.",
             "askAgent": "Den Agenten fragen",

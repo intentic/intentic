@@ -191,6 +191,8 @@ it("lets a chat it is done with leave the rail twelve hours after its finish, it
 // Clear takes a family whole or not at all: filing part of it leaves a child loose, or strips the live card's tray.
 describe("clearableOf", () => {
     const cleared = (...fleet: FleetAgent[]): string[] => idsOf(clearableOf(laneGroups(fleet))).toSorted();
+    const under = (email: string, ...fleet: FleetAgent[]): string[] =>
+        idsOf(clearableOf(laneGroups(fleet), (agent) => agent.owner?.email === email)).toSorted();
     const parent = fleetAgent(`p`, { updatedAt: 9_000 });
     const done = childAgent(`done`, `p`, { updatedAt: 3_000 });
 
@@ -205,6 +207,26 @@ describe("clearableOf", () => {
     it("leaves every generation of a family with something still live in it", () => {
         const family = [parent, childAgent(`busy`, `p`, { status: `running` }), done, childAgent(`leaf`, `done`, { updatedAt: 2_000 })];
         expect(cleared(...family, fleetAgent(`solo`))).toEqual([`solo`]);
+    });
+
+    // Archiving commits and keeps the branch, so a `ready` card that Clear skipped would sit in Finished for good.
+    it("takes what is not landed yet", () => {
+        expect(cleared(fleetAgent(`a`), fleetAgent(`b`, { status: `ready` }), fleetAgent(`c`, { status: `running` }))).toEqual([`a`, `b`]);
+    });
+
+    it("takes only what the board is narrowed to, a family by the conversation at its head", () => {
+        const [mine, adas] = [`me@example.com`, `ada@example.com`].map((email) => ({ owner: { email, since: 1 } }));
+        const fleet = [
+            fleetAgent(`own`, mine),
+            fleetAgent(`theirs`, adas),
+            childAgent(`mine-under-theirs`, `theirs`, mine),
+            fleetAgent(`lead`, mine),
+            childAgent(`nobodys`, `lead`),
+            childAgent(`of-a-filed-one`, `filed`, mine),
+        ];
+        expect(under(`me@example.com`, ...fleet)).toEqual([`lead`, `nobodys`, `of-a-filed-one`, `own`]);
+        expect(under(`ada@example.com`, ...fleet)).toEqual([`mine-under-theirs`, `theirs`]);
+        expect(cleared(...fleet)).toHaveLength(6);
     });
 });
 
@@ -772,7 +794,7 @@ describe("archive", () => {
 
     it("puts the whole lane back, and says so, when nothing moved", async () => {
         daemon.archive.mockResolvedValueOnce(moves());
-        await archive();
+        await archive([`a`, `b`]);
         expect(finished().toSorted()).toEqual([`a`, `b`]);
         expect(receipt.value?.title).toContain(`Nothing to archive`);
         expect(receipt.value?.actions).toBeUndefined();
@@ -811,11 +833,10 @@ describe("archive", () => {
         expect(finished().toSorted()).toEqual([`a`, `b`]);
     });
 
-    // Archiving commits and keeps the branch, so a `ready` card that Clear skipped would sit in Finished for good.
-    it("names every Finished card on Clear, ready ones included, and offers the undo on its receipt", async () => {
-        setAgents([card(`a`), card(`b`, { status: `ready` }), running(`c`)], 2);
+    it("offers the undo of a sweep on its receipt", async () => {
+        setAgents([card(`a`), card(`b`), running(`c`)], 2);
         daemon.archive.mockResolvedValueOnce({ ...(moves(`a`, `b`) as object), rev: 3 } as never);
-        await archive();
+        await archive([`a`, `b`]);
         expect(daemon.archive).toHaveBeenCalledWith({ ids: [`a`, `b`] });
         daemon.unarchive.mockResolvedValueOnce(returns(`a`, `b`));
         await receipt.value?.actions?.[0]?.run();

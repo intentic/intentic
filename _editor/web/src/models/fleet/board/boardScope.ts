@@ -151,6 +151,7 @@ export const useBoardScope = (host: ScopeHost) => {
         },
     });
     return {
+        scopedFleet,
         scopedHeld,
         boardRunRows,
         archivedRunRows,

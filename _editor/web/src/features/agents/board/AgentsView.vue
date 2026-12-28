@@ -235,7 +235,6 @@ const { cardMenu, cardMenuItems, openCardMenu } = useCardMenu({
     agents: {
         // The menu does not read what a stop answered (StopOutcome): the card it moves is the answer there.
         stopWatching: async (id) => void (await agents.stopWatching(id)),
-        // No ids is the lane's Clear, which already names every finished card there is.
         archive: familyArchive.requestIds,
         restore: (ids) => restore(withFamilies(ids)),
     },
@@ -568,13 +567,13 @@ onMounted(() => markHinted(`board`, `visited`));
                                 :earlier="earlier"
                                 :archive-size="archiveSize"
                                 :pulsing="pulsing"
-                                :clearable="clears ? clearable : 0"
+                                :clearable="clears ? clearable.length : 0"
                                 :archived="archived.length"
                                 :purging="purging"
                                 :fit="fit"
                                 @fewer="toggleFinished"
                                 @door="toggleArchive"
-                                @clear="archive()"
+                                @clear="archive(clearable, { receipt: true })"
                                 @purge="pendingPurge = true"
                             />
                         </template>

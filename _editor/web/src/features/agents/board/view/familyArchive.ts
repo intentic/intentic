@@ -13,7 +13,7 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 
 export interface FamilyArchiveHost {
     // The fleet store's archive; a receipt with Undo is drawn for several ids, or for one when `receipt` says so.
-    readonly archive: (ids?: readonly string[], options?: { readonly receipt?: boolean }) => Promise<void>;
+    readonly archive: (ids: readonly string[], options?: { readonly receipt?: boolean }) => Promise<void>;
     // The card's own id and those of every child riding under it (boardTrays.familyIds).
     readonly familyIds: (card: FleetAgent) => string[];
     readonly agentById: (id: string) => FleetAgent | undefined;
@@ -49,11 +49,8 @@ export const useFamilyArchive = (host: FamilyArchiveHost) => {
         }
         return run(ids);
     };
-    // The menu names ids, not cards; with no ids it is the lane's Clear, which already says what it archives.
-    const requestIds = (ids?: readonly string[]): Promise<void> => {
-        if (ids === undefined) {
-            return host.archive(undefined);
-        }
+    // The menu names ids, not cards.
+    const requestIds = (ids: readonly string[]): Promise<void> => {
         const card = ids.length === 1 ? host.agentById(ids[0] ?? ``) : undefined;
         if (card !== undefined) {
             return request(card);

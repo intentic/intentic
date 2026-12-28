@@ -641,7 +641,7 @@
             "archive": "Archive",
             "archiveAll": "Archive all",
             "archiveEmptiedFinishedAgents": "Archive emptied. Finished agents will collect here again on their own after a few quiet days.",
-            "archiveEveryFinishedAgent": "Archive every finished agent",
+            "archiveEveryFinishedAgent": "Archive every finished agent on this board",
             "archivedWillBeDeleted": "{count} archived agent will be deleted for good, its branch, its conversation and its history. This cannot be undone. | {count} archived agents will be deleted for good, each one's branch, its conversation and its history. This cannot be undone.",
             "archivedOthers": "{count} of them is somebody else's: {names}. | {count} of them are other people's: {names}.",
             "askAgent": "Ask the agent",

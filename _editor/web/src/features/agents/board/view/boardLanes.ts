@@ -74,6 +74,8 @@ export interface LanesHost {
     readonly view: Readonly<Ref<BoardView>>;
     // What the scope left on the board (boardScope): the cards, and the children riding under them.
     readonly scope: {
+        // Every conversation it kept, those the lanes draw no card for included.
+        readonly scopedFleet: Readonly<Ref<readonly FleetAgent[]>>;
         readonly boardLanes: Readonly<Ref<Record<FleetLane, FleetAgent[]>>>;
         readonly boardChildren: Readonly<Ref<ReadonlyMap<string, readonly FleetAgent[]>>>;
         readonly boardHosts: Readonly<Ref<ReadonlyMap<string, FleetAgent>>>;
@@ -314,8 +316,11 @@ export const useBoardLanes = (host: LanesHost) => {
     const noMatches = computed(() => noneFor.value !== undefined && !view.value.archive);
     // Whether a lane that kept nothing says 0: once a query's first whole answer is in, and from then on, for the same reason.
     const answered = computed<boolean>((was) => filter.active.value && (was === true || !filter.partial.value));
-    // Counted off the very ids Clear sends, so the button never offers a sweep that would move nothing.
-    const clearable = computed(() => clearableOf(agents.lanes.value).length);
+    // The very ids Clear sends, and the count it says is theirs, so the button never offers a sweep that would move nothing.
+    const clearable = computed(() => {
+        const inScope = new Set(scope.scopedFleet.value.map((agent) => agent.id));
+        return clearableOf(agents.lanes.value, (agent) => inScope.has(agent.id)).map((agent) => agent.id);
+    });
     const laneDropClass = (lane: FleetLane): string =>
         drag.dragging.value ? dropClass(lane, { accepts: drag.accepts(lane), archive: view.value.archive, over: drag.over.value }) : ``;
     return {

@@ -7,7 +7,7 @@ import { summonChat } from "../conversations/run/summon";
 import { commandShortcut } from "../../workbench/commands/useCommands";
 import { useNotifications } from "../../workbench/notifications/notifications";
 import { type ProcedureOutput, sandboxRpc } from "../../client/sandbox/sandboxRpc";
-import { clearableOf, type FleetAgent, lanes } from "./useAgents-fleet";
+import type { FleetAgent } from "./useAgents-fleet";
 import { archived, holdPending, moveAhead } from "./useAgents-registry";
 
 // The board's exit: archiving takes an agent off the lanes and reclaims its worktree checkout, keeping the branch,
@@ -141,28 +141,24 @@ const settleArchive = (
     }
 };
 
-// What Clear on the Finished lane archives: every card there the board may archive (clearableOf).
-const clearableIds = (): string[] => clearableOf(lanes.value).map((agent) => agent.id);
-
-// Archives the named agents, or with no ids every Finished card the board may archive (the lane header's "Clear"). The
-// daemon answers with what actually moved, since "everything finished" can't be re-derived once the lane is empty.
-// `receipt` draws the Undo receipt for a single card too, where the card leaving is not enough to see (a touch screen).
-export const archive = async (ids?: readonly string[], options?: { readonly receipt?: boolean }): Promise<void> => {
-    // Clear names its cards, `ready` included: archiving commits and keeps the branch, so unlanded work is filed, not lost.
-    const aimed = ids ?? clearableIds();
-    if (aimed.length === 0) {
+// Archives the named agents. Clear names its cards too, those of the board it stands on (boardLanes `clearable`), `ready`
+// included: archiving commits and keeps the branch, so unlanded work is filed, not lost. The daemon answers with what
+// actually moved. `receipt` draws the Undo receipt for a single card too, where the card leaving is not enough to see (a
+// touch screen, a sweep of one).
+export const archive = async (ids: readonly string[], options?: { readonly receipt?: boolean }): Promise<void> => {
+    if (ids.length === 0) {
         say(t(`agents.useAgentsArchive.nothingToArchive`));
         return;
     }
-    const release = claimBusy(aimed);
+    const release = claimBusy(ids);
     // A sweep is the archive with no per-card animation to vouch for it, so it's the one that reports.
-    const sweep = ids === undefined || ids.length > 1 || options?.receipt === true;
+    const sweep = ids.length > 1 || options?.receipt === true;
     // The cards leave here, not on the answer; see moveAhead for what `restore` puts back.
-    const restore = moveAhead(aimed.map((id) => ({ id })));
+    const restore = moveAhead(ids.map((id) => ({ id })));
     // An answer landing after a switch is about cards the board no longer holds; the next sandbox's strip is not its.
     const current = sandboxScopeGuard();
     try {
-        const answer = await sandboxRpc.agents.archive({ ids: [...aimed] });
+        const answer = await sandboxRpc.agents.archive({ ids: [...ids] });
         if (current()) {
             settleArchive(answer, restore, sweep);
         }

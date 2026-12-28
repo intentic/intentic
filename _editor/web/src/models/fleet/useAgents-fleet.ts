@@ -437,7 +437,11 @@ export const clearable = (agent: Pick<FleetAgent, "status" | "attention" | "arch
 // child is, though its own standing reads Attention: it holds nothing live, and it goes when the family goes, or it
 // would be left loose in Attention with nobody under it to have heard it. So is one only its refused land holds there,
 // which was its parent's to settle (underParent).
-export const clearableOf = (grouped: Record<FleetLane, readonly FleetAgent[]>): FleetAgent[] => {
+//
+// `keeps` is what the board is narrowed to (boardScope), a person's own or a project's: Clear under "Mine" filed away
+// everybody's (2026-12-28). A family goes by the conversation at its head, since a child may be nobody's or in no project
+// and is its parent's all the same. `grouped` is the whole fleet even then, or a family would not be told whole.
+export const clearableOf = (grouped: Record<FleetLane, readonly FleetAgent[]>, keeps: (agent: FleetAgent) => boolean = () => true): FleetAgent[] => {
     const everyone = [...grouped.attention, ...grouped.active, ...grouped.finished];
     const byId = new Map(everyone.map((agent) => [agent.id, agent] as const));
     const heard = (agent: FleetAgent): boolean => {
@@ -452,18 +456,22 @@ export const clearableOf = (grouped: Record<FleetLane, readonly FleetAgent[]>): 
     // Finished (childFold deals a family to the lane its children need), a child rides its eldest ancestor's card, and
     // filing any of them would leave the live one loose or strip its card's tray. Families are told apart by the eldest
     // ancestor the records name, walked up every generation and stopping at an id already met, so a record naming its own
-    // descendant ends the walk.
-    const eldest = (agent: FleetAgent): string => {
+    // descendant ends the walk. The head is the eldest still here: a parent filed before its child is named, and no more.
+    const lineOf = (agent: FleetAgent): { readonly eldest: string; readonly head: FleetAgent } => {
         const seen = new Set([agent.id]);
-        let top = agent.id;
+        let [eldest, head] = [agent.id, agent];
         for (let id = parentOf(agent.startedBy); id !== undefined && !seen.has(id); id = parentOf(byId.get(id)?.startedBy)) {
             seen.add(id);
-            top = id;
+            eldest = id;
+            head = byId.get(id) ?? head;
         }
-        return top;
+        return { eldest, head };
     };
-    const live = new Set([...grouped.attention.filter((agent) => !heard(agent)), ...grouped.active].map(eldest));
-    return [...grouped.finished, ...grouped.attention.filter(heard)].filter((agent) => clearable(agent) && !live.has(eldest(agent)));
+    const live = new Set([...grouped.attention.filter((agent) => !heard(agent)), ...grouped.active].map((agent) => lineOf(agent).eldest));
+    return [...grouped.finished, ...grouped.attention.filter(heard)].filter((agent) => {
+        const { eldest, head } = lineOf(agent);
+        return clearable(agent) && keeps(head) && !live.has(eldest);
+    });
 };
 
 // Final tiebreaker for Attention's and Finished's sorts (Active's own is board/activePhase.ts): without one, cards with

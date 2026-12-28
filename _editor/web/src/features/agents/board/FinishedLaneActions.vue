@@ -61,7 +61,7 @@ const words = useVocabulary();
         >
             <Icon name="history" class="text-2xs" />
         </button>
-        <!-- Hidden while filtering, like the drag: Clear archives the whole lane, not the filtered subset on screen. -->
+        <!-- Hidden while filtering, like the drag: Clear archives the whole lane as the scope has it, not the filtered subset on screen. -->
         <Button
             v-if="clearable > 0 && !filtering && fit !== `mini`"
             size="small"

@@ -641,7 +641,7 @@
             "archive": "Archiver",
             "archiveAll": "Tout archiver",
             "archiveEmptiedFinishedAgents": "Archive vidée. Les agents terminés s'y accumuleront de nouveau tout seuls après quelques jours calmes.",
-            "archiveEveryFinishedAgent": "Archiver tous les agents terminés",
+            "archiveEveryFinishedAgent": "Archiver tous les agents terminés de ce tableau",
             "archivedWillBeDeleted": "{count} agent archivé sera supprimé définitivement : sa branche, sa conversation et son historique. C'est irréversible. | {count} agents archivés seront supprimés définitivement : pour chacun sa branche, sa conversation et son historique. C'est irréversible.",
             "archivedOthers": "{count} d'entre eux appartient à quelqu'un d'autre : {names}. | {count} d'entre eux appartiennent à d'autres personnes : {names}.",
             "askAgent": "Demander à l'agent",

@@ -641,7 +641,7 @@
             "archive": "Archiwum",
             "archiveAll": "Zarchiwizuj wszystkie",
             "archiveEmptiedFinishedAgents": "Archiwum opróżnione. Skończone agenty zbiorą się tu znowu same po kilku spokojnych dniach.",
-            "archiveEveryFinishedAgent": "Zarchiwizuj każdego skończonego agenta",
+            "archiveEveryFinishedAgent": "Zarchiwizuj każdego skończonego agenta na tej tablicy",
             "archivedWillBeDeleted": "{count} zarchiwizowany agent zostanie usunięty na dobre — jego gałąź, rozmowa i historia. Tego nie można cofnąć. | {count} zarchiwizowane agenty zostaną usunięte na dobre — gałąź, rozmowa i historia każdego z nich. Tego nie można cofnąć. | {count} zarchiwizowanych agentów zostanie usuniętych na dobre — gałąź, rozmowa i historia każdego z nich. Tego nie można cofnąć.",
             "archivedOthers": "{count} z nich należy do kogoś innego: {names}. | {count} z nich należą do innych osób: {names}. | {count} z nich należy do innych osób: {names}.",
             "askAgent": "Zapytaj agenta",

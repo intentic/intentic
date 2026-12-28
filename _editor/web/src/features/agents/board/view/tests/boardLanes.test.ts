@@ -35,13 +35,14 @@ afterEach(() => {
 // filter matching titles and naming a card by its id typed whole, a drag, the store's archive and the ring.
 const boardOf = (
     fleet: FleetAgent[],
-    over: { runs?: WorkflowRun[]; archivedRuns?: WorkflowRun[]; archived?: FleetAgent[]; held?: AutomationApproval[] } = {},
+    over: { runs?: WorkflowRun[]; archivedRuns?: WorkflowRun[]; archived?: FleetAgent[]; held?: AutomationApproval[]; kept?: FleetAgent[] } = {},
 ) => {
     const view = shallowRef<BoardView>(VIEW_START);
     const folded = foldChildren(laneGroups(fleet));
     const boardLanes = shallowRef(folded.lanes);
     const runs = [...(over.runs ?? []), ...(over.archivedRuns ?? [])];
     const scope = {
+        scopedFleet: shallowRef(over.kept ?? fleet),
         boardLanes,
         boardChildren: shallowRef(folded.children),
         boardHosts: shallowRef(folded.hosts),
@@ -367,7 +368,8 @@ describe(`children riding under their parent`, () => {
     });
 
     it(`clears a finished parent with its children, and neither a parent its live family lifted out of Finished nor a working one's`, () => {
-        expect(boardOf([parent, helper(`h1`), card(`done`), card(`d1`, { startedBy: `agent:done` })]).lanes.clearable.value).toBe(2);
+        const finishedFamily = boardOf([parent, helper(`h1`), card(`done`), card(`d1`, { startedBy: `agent:done` })]);
+        expect(finishedFamily.lanes.clearable.value.toSorted()).toEqual([`d1`, `done`]);
         const { lanes } = boardOf([
             card(`done`),
             card(`mid`, { startedBy: `agent:done` }),
@@ -376,7 +378,13 @@ describe(`children riding under their parent`, () => {
             card(`other`),
         ]);
         expect([ids(lanes.cardsFor(`active`)), ids(lanes.cardsFor(`attention`))]).toEqual([[`done`], [`other`]]);
-        expect(lanes.clearable.value).toBe(0);
+        expect(lanes.clearable.value).toEqual([]);
+    });
+
+    it(`clears what the scope keeps on the board, and nobody else's`, () => {
+        const [own, theirs] = [card(`own`), card(`theirs`)];
+        expect(boardOf([own, theirs], { kept: [own] }).lanes.clearable.value).toEqual([`own`]);
+        expect(boardOf([own, theirs]).lanes.clearable.value.toSorted()).toEqual([`own`, `theirs`]);
     });
 
     it(`hangs filed children under their filed parent in the archive, one row for the family`, () => {

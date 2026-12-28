@@ -7,7 +7,7 @@ import { useFamilyArchive } from "../familyArchive";
 const FAMILY = [`lead`, `child-1`, `child-2`];
 const setup = (over: Partial<FleetAgent> = {}) => {
     const cards = new Map([...FAMILY, `alone`].map((id) => [id, fleetAgent(id, over)]));
-    const archive = jest.fn(async (_ids?: readonly string[], _options?: { readonly receipt?: boolean }) => undefined);
+    const archive = jest.fn(async (_ids: readonly string[], _options?: { readonly receipt?: boolean }) => undefined);
     const familyIds = (of: FleetAgent): string[] => (of.id === `lead` ? FAMILY : [of.id]);
     return { family: useFamilyArchive({ archive, familyIds, agentById: (id) => cards.get(id), coarse: ref(true) }), archive };
 };
@@ -32,10 +32,12 @@ it(`names an automation's runs by the automation, only when nothing else rides t
     expect(family.pending.value?.automation).toBe(`x-follow`);
 });
 
-it(`archives a card with no children, several named together and the lane's Clear at once`, async () => {
+it(`archives a card with no children, and several named together, at once`, async () => {
     const { family, archive } = setup();
     await family.requestIds([`alone`]);
     await family.requestIds([`lead`, `alone`]);
-    await family.requestIds(undefined);
-    expect(archive.mock.calls).toEqual([[[`alone`], { receipt: true }], [[...FAMILY, `alone`], { receipt: true }], [undefined]]);
+    expect(archive.mock.calls).toEqual([
+        [[`alone`], { receipt: true }],
+        [[...FAMILY, `alone`], { receipt: true }],
+    ]);
 });
