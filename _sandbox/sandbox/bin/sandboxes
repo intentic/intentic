@@ -2,15 +2,15 @@
 // The in-sandbox FLEET-OF-SANDBOXES command: the owner's other sandboxes, and the one door a new one is
 // created through, from inside a turn, with nobody fetching a setup code out of a browser.
 //
-// The CREATE is most of it. It raises a card in the owner's chat naming the sandbox and the machine it
-// would run on (sandboxes/fleet-gate.ts), and only a yes mints anything: the platform's row and its claim are
-// created against the approval, and the claim is spent immediately by `ic sandbox connect` on that machine.
-// A no leaves the account exactly as it was — no row, no code, nothing to expire. A REMOVE is the same card
+// The CREATE is most of it. The owner's guardrails decide it (sandboxes/fleet-gate.ts): allowed, it goes ahead; asked, a
+// card in their chat names the sandbox and the machine it would run on. Only a yes mints anything: the platform's row and
+// its claim are created against the approval, and the claim is spent immediately by `ic sandbox connect` on that machine.
+// A no leaves the account exactly as it was — no row, no code, nothing to expire. A REMOVE always raises its card
 // first: then `ic sandbox remove` on the machine running it, or the account row alone for one that never came up,
 // either way restorable for the recovery window.
 //
 // It owns NO credential. The provisioning token lives on the `fleet` capability, is held by the daemon, and
-// is never put in the agent's environment: the card is only an approval while nothing here can mint a claim
+// is never put in the agent's environment: the owner's yes is only an approval while nothing here can mint a claim
 // behind it. A sandbox with no such capability is answered with the `capabilities request fleet` sentence.
 //
 // node:http rather than fetch, deliberately: a create holds its connection while the owner decides and then
@@ -45,8 +45,8 @@ const USAGE = `sandboxes — the owner's sandboxes, and how a new one is made
 
   sandboxes create <name> [--on <device>] [--definition <path>] [--why "…"]
                                        make a new sandbox and bring it up on one of the owner's computers.
-                                       ASKS IN CHAT FIRST, every time, naming the sandbox and the machine;
-                                       a no creates nothing at all.
+                                       The owner's guardrails decide it: done at once where they allow
+                                       managing the sandbox, else asked in chat first; a no creates nothing.
                                        --on        which connected computer builds it; left out, the one
                                                    this sandbox runs on
                                        --definition  a sandbox.toml the new box applies to itself on first

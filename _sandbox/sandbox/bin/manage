@@ -1,0 +1,245 @@
+#!/usr/bin/env node
+// The in-sandbox manage command: what a person does with this sandbox in the editor, done from a turn. A runner added, a
+// conversation's work landed, an extension updated: each is the route the editor's own button calls, and the list, the words
+// and the inputs come from the daemon, which reads them off its contract (GET /manage/actions). Nothing about an action is
+// written here, so one the contract gains is here without a change to this file.
+//
+// It decides nothing. The daemon answers each call by the owner's guardrails (`sandbox.manage`), or holds it for a person's
+// yes on a card (manage/manage-gate.ts), and what it says is printed as it said it.
+
+import { call, die, EXIT_OPEN, holdRecord, messageOf, parseArgs, refusalOf } from "./needs-cli.mjs";
+
+const COMMAND = "manage";
+
+const USAGE = `manage — do what a person does with this sandbox in the editor
+
+  manage                               every action, and what each answers now
+  manage list <word>                   the ones whose name or summary holds the word
+  manage show <action>                 what one does and what it takes
+  manage <action> [name=value ...]     do it
+        --json '{"name": ...}'         inputs as JSON, beside or in place of name=value
+        --why "..."                    your case, shown to the person where one is asked
+
+An action's short name works where only one ends in it: \`manage addRunner host=omen name=build\`.
+A list is given as a,b,c or as JSON. A conversation is named by its id, as \`agents\` prints it.
+
+Answers now: allow, it is done. ask, a card, and the call waits for a person. queue, it is not done now and your turn
+goes on; their yes wakes this conversation to run it again. never, it is refused. \`guardrails\` says why.
+
+Exit 0: done. Exit 1: refused, declined, or it failed. Exit 2: a call it could not read. Exit 3: waiting for a person;
+the answer reaches this conversation by itself.`;
+
+const print = (text) => process.stdout.write(`${text}\n`);
+
+const actionsNow = async () => {
+    const { status, text } = await call(COMMAND, "GET", "/manage/actions");
+    if (status !== 200) {
+        return die(COMMAND, refusalOf(text));
+    }
+    const actions = JSON.parse(text)?.actions;
+    return Array.isArray(actions) ? actions : die(COMMAND, "unreadable answer from the daemon: expected its list of actions");
+};
+
+const named = (actions, asked) => {
+    const exact = actions.find(({ name }) => name === asked);
+    const found = exact === undefined ? actions.filter(({ name }) => name.endsWith(`.${asked}`)) : [exact];
+    if (found.length === 1) {
+        return found[0];
+    }
+    return die(COMMAND, found.length === 0 ? `no action called "${asked}": \`manage\` lists them` : `"${asked}" is ${found.map(({ name }) => name).join(" or ")}: name one whole`);
+};
+
+const list = (actions, word) => {
+    const wanted = word?.toLowerCase();
+    const shown = wanted === undefined ? actions : actions.filter(({ name, summary }) => `${name} ${summary}`.toLowerCase().includes(wanted));
+    if (shown.length === 0) {
+        print(`No action's name or summary holds "${word}".`);
+        return;
+    }
+    const width = Math.max(...shown.map(({ name }) => name.length)) + 2;
+    for (const { name, rule, summary } of shown) {
+        print(`${name.padEnd(width)}${rule.padEnd(7)}${summary}`);
+    }
+};
+
+// What an input takes, in as few words as its schema allows.
+const takes = (schema) => {
+    if (Array.isArray(schema.enum)) {
+        return schema.enum.join(" | ");
+    }
+    if (Array.isArray(schema.anyOf)) {
+        return schema.anyOf.map(takes).join(" | ");
+    }
+    if (schema.type === "array") {
+        return `list of ${takes(schema.items ?? {})}`;
+    }
+    return Array.isArray(schema.type) ? schema.type.join(" | ") : (schema.type ?? (schema.const === undefined ? "JSON" : JSON.stringify(schema.const)));
+};
+
+const show = ({ name, summary, description, rule, press, inputs }) => {
+    print(`${name}: ${summary}`);
+    print(description);
+    print(press === "card" ? "\nNow: ask. A person answers each time, whatever the guardrails say." : `\nNow: ${rule}, by the guardrail for managing the sandbox.`);
+    if (inputs.length === 0) {
+        print("\nIt takes nothing.");
+        return;
+    }
+    print("\nIt takes:");
+    for (const input of inputs) {
+        const about = input.schema.description === undefined ? "" : `  ${input.schema.description}`;
+        print(`  ${input.name}${input.required ? "" : "?"}: ${takes(input.schema)}${about}`);
+    }
+};
+
+const kindsOf = (schema) => (Array.isArray(schema.anyOf) ? schema.anyOf.flatMap(kindsOf) : [schema.type].flat());
+
+// A value as its input takes it: the text itself where text is taken, else what it reads as in JSON, and a list from its
+// comma-separated items.
+const valueOf = (name, schema, text) => {
+    const kinds = kindsOf(schema);
+    if (kinds.includes("null") && text === "null") {
+        return null;
+    }
+    if (kinds.includes("string") || Array.isArray(schema.enum)) {
+        return text;
+    }
+    if (kinds.includes("array") && !text.trimStart().startsWith("[")) {
+        return text.split(",").map((item) => item.trim());
+    }
+    try {
+        return JSON.parse(text);
+    } catch {
+        return die(COMMAND, `${name} takes ${takes(schema)}, not "${text}"`);
+    }
+};
+
+const inputsFrom = (action, pairs, json) => {
+    const given = {};
+    if (json !== undefined) {
+        try {
+            Object.assign(given, JSON.parse(json));
+        } catch {
+            die(COMMAND, "--json takes a JSON object of inputs");
+        }
+    }
+    const known = new Map(action.inputs.map((input) => [input.name, input]));
+    for (const pair of pairs) {
+        const cut = pair.indexOf("=");
+        const input = known.get(pair.slice(0, Math.max(0, cut)));
+        if (input === undefined) {
+            die(COMMAND, `${action.name} takes ${[...known.keys()].map((name) => `${name}=`).join(" ") || "nothing"}, not "${pair}"`);
+        }
+        given[input.name] = valueOf(input.name, input.schema, pair.slice(cut + 1));
+    }
+    const strange = Object.keys(given).find((name) => !known.has(name));
+    if (strange !== undefined) {
+        die(COMMAND, `${action.name} takes no "${strange}": \`manage show ${action.name}\` says what it takes`);
+    }
+    const missing = action.inputs.find((input) => input.required && given[input.name] === undefined);
+    if (missing !== undefined) {
+        die(COMMAND, `${action.name} needs ${missing.name}: \`manage show ${action.name}\` says what it takes`);
+    }
+    return given;
+};
+
+const requestOf = (action, given) => {
+    const part = (where) => action.inputs.filter((input) => input.in === where && given[input.name] !== undefined).map(({ name }) => [name, given[name]]);
+    const path = part("path").reduce((filled, [name, value]) => filled.replace(`{${name}}`, encodeURIComponent(value)), action.path);
+    const query = new URLSearchParams(part("query").map(([name, value]) => [name, String(value)])).toString();
+    const body = part("body");
+    return { path: query === "" ? path : `${path}?${query}`, body: body.length === 0 ? undefined : JSON.stringify(Object.fromEntries(body)) };
+};
+
+// A streamed action's frames as they come: `data: {json}` lines, each a line the computer printed or how it ended.
+const follow = () => {
+    let rest = "";
+    let failed = false;
+    const line = (text) => {
+        if (!text.startsWith("data:")) {
+            return;
+        }
+        let frame;
+        try {
+            frame = JSON.parse(text.slice("data:".length));
+        } catch {
+            return;
+        }
+        if (typeof frame?.text === "string") {
+            print(frame.text);
+        } else if (typeof frame?.message === "string") {
+            failed ||= frame.kind !== "result";
+            print(messageOf(frame));
+        } else if (frame !== null && frame !== undefined) {
+            print(JSON.stringify(frame));
+        }
+    };
+    return {
+        heard: (chunk) => {
+            const lines = `${rest}${chunk}`.split("\n");
+            rest = lines.pop() ?? "";
+            lines.forEach(line);
+        },
+        failed: () => failed,
+    };
+};
+
+const WAITING = new Set(["awaiting_owner", "queued_for_owner"]);
+const typeOf = (text) => {
+    try {
+        return JSON.parse(text)?.error?.type;
+    } catch {
+        return undefined;
+    }
+};
+
+const run = async (action, given, why) => {
+    const { path, body } = requestOf(action, given);
+    const stream = follow();
+    let streamed = false;
+    const headers = why === undefined ? {} : { "x-intentic-manage-why": encodeURIComponent(why) };
+    // Only the wait for a person is a hold: a stream has begun once it is answered, and what follows is the action running.
+    const held = holdRecord(COMMAND);
+    const { status, text } = await call(COMMAND, action.method, path, body, {
+        headers,
+        onChunk: (response, chunk) => {
+            if (`${response.headers["content-type"] ?? ""}`.startsWith("text/event-stream")) {
+                if (!streamed) {
+                    held();
+                    streamed = true;
+                }
+                stream.heard(chunk.toString("utf8"));
+            }
+        },
+    }).finally(() => streamed || held());
+    if (streamed) {
+        process.exit(stream.failed() ? 1 : 0);
+    }
+    if (status >= 200 && status < 300) {
+        print(text === "" || text === '{"ok":true}' ? `Done: ${action.summary.charAt(0).toLowerCase()}${action.summary.slice(1)}.` : text);
+        return;
+    }
+    print(refusalOf(text));
+    process.exit(WAITING.has(typeOf(text)) ? EXIT_OPEN : status === 400 ? 2 : 1);
+};
+
+const main = async () => {
+    const args = process.argv.slice(2);
+    if (args.some((arg) => arg === "--help" || arg === "-h") || args[0] === "help") {
+        print(USAGE);
+        return;
+    }
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["json", "why"] });
+    const [verb, ...more] = rest;
+    if (verb === undefined || verb === "list") {
+        list(await actionsNow(), more[0]);
+        return;
+    }
+    if (verb === "show") {
+        show(named(await actionsNow(), more[0] ?? die(COMMAND, "show which action? `manage` lists them")));
+        return;
+    }
+    const action = named(await actionsNow(), verb);
+    await run(action, inputsFrom(action, more, flags.json), flags.why);
+};
+
+main().catch((error) => die(COMMAND, error?.message ?? String(error)));

@@ -255,6 +255,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "The posture is one switch: on Comfort nothing waits for a person, on Secure each use case asks. An answer set for a whole use case wins over the posture, and one set for a single item (a secret, a device, a connection, a provider, an outward action) wins over its use case; clearing either hands the decision back. The payment cap is the largest payment that goes through unasked. The read says what every use case answers now and where that answer came from. Steps only a person can do, the hard rule and an organisation's pins hold whatever it says. The agent may read it, so its commands can say what will wait; every write is the owner's or Full access's alone.",
     },
     {
+        name: "manage",
+        shelf: "kit",
+        label: "Managing the sandbox",
+        summary: "What an agent may do of what you do in the editor",
+        description:
+            "Most of what the editor's buttons do, an agent may ask for: a runner added, a conversation's work landed, an extension updated. This is the list of those actions, each with what it takes and what it waits for. The guardrail for managing the sandbox decides most of them; a few ask a person every time. The actions themselves are the routes the buttons already call, and a call an agent makes to one waits there for its answer.",
+    },
+    {
         name: "privacy",
         shelf: "kit",
         label: "Privacy shield",

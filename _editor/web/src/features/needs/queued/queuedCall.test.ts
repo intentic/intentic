@@ -1,7 +1,7 @@
 // What the queued card says of a call, and draws behind its one hover card: pure, so every source and gate is a row here.
 import "@intentic/testing/dom";
 import type { QueuedCall, QueuedNeed } from "@intentic/sandbox-contract/schemas/needs";
-import { callFacts, queuedLanes, queuedWhy } from "./queuedCall";
+import { callFacts, queuedLanes, queuedText, queuedWhy } from "./queuedCall";
 
 type Why = Pick<QueuedNeed, `source` | `because` | `outsideFrom`>;
 const outside = (outsideFrom?: QueuedNeed[`outsideFrom`]): Why => ({
@@ -107,6 +107,11 @@ it.each<[string, QueuedCall, string[][]]>([
         [[`credit-card`, `Virtual card, up to 5.24 EUR`]],
     ],
     [
+        `one of the editor's own actions, which the quoted command names whole`,
+        { gate: `manage`, action: `peers.addRunner`, text: `manage peers.addRunner host=omen name=build` },
+        [],
+    ],
+    [
         `a secret typed into a window`,
         { gate: `secret-send`, secrets: [`TOKEN`], tool: `type`, hosts: [], place: `a window on ada-pc` },
         [[`key`, `a window on ada-pc`]],
@@ -118,4 +123,8 @@ it.each<[string, QueuedCall, string[][]]>([
     ],
 ])(`puts under %s what its title cannot carry, as a glyph and a few words`, (_case, call, facts) => {
     expect(callFacts(call).map((fact) => [fact.icon, [fact.text, fact.code].filter(Boolean).join(` `)])).toEqual(facts);
+});
+
+it(`quotes an editor action as the command that asks for it`, () => {
+    expect(queuedText({ gate: `manage`, action: `agents.land`, text: `manage agents.land id=c1` })).toEqual({ text: `manage agents.land id=c1`, shell: true });
 });

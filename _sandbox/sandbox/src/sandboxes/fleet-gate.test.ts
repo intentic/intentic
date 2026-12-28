@@ -34,6 +34,7 @@ const fake = (
         ...h.deps,
         token: async () => "itk_test",
         list: async () => ok({ sandboxes: [] }),
+        createRule: async () => ({ rule: "ask", source: "posture" }),
         provision,
         devices: async () => ({ ids: ["radarsu-rog"], self: "radarsu-rog" }),
         async *runFlow(id, flow) {
@@ -83,6 +84,20 @@ it("asks first, then provisions and builds, reporting where it landed", async ()
     expect(flows[0]).toEqual({ op: "create", slug: "sandbox-abc123def456", setupCode: "CODE123" });
     expect(provision).toHaveBeenCalledTimes(1);
     expect(h.frames.map((frame) => frame.kind)).toEqual(["question", "resolved"]);
+});
+
+// (2026-12-28) Every new sandbox asked for was a card, under Comfort too.
+it("creates one without a card where the owner's guardrails allow it, and never removes one that way", async () => {
+    const { deps, h, provision } = fake({
+        createRule: async () => ({ rule: "allow", source: "posture" }),
+        list: async () => ok({ sandboxes: [{ id: "sbx-old", name: "old" }] }),
+    });
+    expect((await createSandboxThroughFleet(deps, ask())).status).toBe(200);
+    expect(provision).toHaveBeenCalledTimes(1);
+    expect(h.frames).toEqual([]);
+    const removing = removeSandboxThroughFleet(deps, { name: "old", why: undefined, conversationId: ASKED_IN, signal: new AbortController().signal });
+    await answerCard(h, "Keep it");
+    expect((await removing).status).toBe(403);
 });
 
 // The question card draws an option's label, description and preview and nothing else, so the agent's case goes where the

@@ -13429,7 +13429,8 @@
                 "activity": "Aktivitätsprotokoll",
                 "compliance": "Datenschutz",
                 "ai_notice": "KI-Hinweis",
-                "retention": "Aufbewahrung"
+                "retention": "Aufbewahrung",
+                "agent": "Agenten"
             },
             "from": "Von",
             "to": "Bis",
@@ -13542,7 +13543,8 @@
                 "ai_notice-confirmations-read": "Bestätigungen des KI-Hinweises geöffnet",
                 "retention-delete": "Abgelaufene Daten gelöscht",
                 "file-read": "Datei geöffnet",
-                "activity-read": "Aktivitätsprotokoll geöffnet"
+                "activity-read": "Aktivitätsprotokoll geöffnet",
+                "agent-press": "Agent hat die Sandbox verwaltet"
             },
             "keepingSettings": "Wie lange es aufbewahrt wird, ob Lesezugriffe aufgezeichnet werden und wohin eine Kopie geht:"
         },
@@ -13730,6 +13732,12 @@
                     "title": "Eine Automatisierung nimmt eine Kontaktanfrage an",
                     "hint": "Nur für Nachrichten angenommen",
                     "counts": "Eine Automatisierung, die nichts von außen las"
+                },
+                "sandboxManage": {
+                    "title": "Ein Agent verwaltet die Sandbox",
+                    "hint": "Was du sonst per Knopf machst, im Chat verlangt",
+                    "counts": "Arbeit landen · Einen Runner hinzufügen · Eine Erweiterung aktualisieren · Eine Sandbox erstellen",
+                    "ask": "Ein Gerät koppeln, endgültig löschen → Immer eine Karte"
                 }
             },
             "cap": {

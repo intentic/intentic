@@ -4,12 +4,15 @@ import type { Context } from "hono";
 import type { Services } from "../composition.js";
 import { ManifestUnreadableError } from "../store/json-file.js";
 import { authorizeMaintainer, bearerFrom, type Caller, ForbiddenError } from "./auth.js";
+import { pressedBy } from "./pressed.js";
 import { type Presented, presentedAgain } from "./proofs/session-proof.js";
 
 /* The answers a privileged route asks for before it does anything, as a plain-Hono refusal and as an oRPC one, plus
  * whether the bearer holds an answer for a route that refuses nobody and only turns on it, and the answer a plain
  * route gives when the credential store it writes cannot be read. Each gate reads the bearer alone, so a request a
- * machine credential admitted (panel, agent, extension or control token) never passes.
+ * machine credential admitted (panel, agent, extension or control token) never passes, but for one: an agent's press on
+ * one of the editor's own actions, once the guardrails or a person allowed exactly that request (pressed.ts), passes the
+ * operating gate and the parts under it. Never ownership.
  *
  * `ownerDenied` is the operating gate, whatever its name says: a maintainer (Full access) is deliberately
  * owner-equivalent here. A part of the sandbox that can also be handed to someone below it (sandbox-contract
@@ -41,11 +44,14 @@ const given = (right: ManageRight): Check => ({
     },
 });
 
+// Whether this very request is an agent's press that was allowed, at a check a press may pass.
+const pressed = (headers: Headers, check: Check): boolean => check !== owner && pressedBy(headers) !== undefined;
+
 const bearerOf = (headers: Headers): string => bearerFrom(headers.get("authorization") ?? undefined);
 
 // A plain route's refusal: 403 with the reason for a known caller below the tier, 401 for anything else.
 const denied = async (services: AuthDeps, c: Context, check: Check): Promise<Response | undefined> => {
-    if (services.auth === undefined) {
+    if (services.auth === undefined || pressed(c.req.raw.headers, check)) {
         return undefined;
     }
     try {
@@ -69,7 +75,7 @@ export const requireMaintainer = async (services: AuthDeps, headers: Headers, re
 
 // The oRPC form of `denied`: FORBIDDEN with the reason for a known caller below the tier, UNAUTHORIZED for anything else.
 const refused = async (services: AuthDeps, headers: Headers, check: Check): Promise<void> => {
-    if (services.auth === undefined) {
+    if (services.auth === undefined || pressed(headers, check)) {
         return;
     }
     try {
@@ -99,9 +105,11 @@ export const callerEmail = async (services: AuthDeps, headers: Headers): Promise
     );
 
 // Whether this bearer passes a check, refusing nobody, for a route where only some changes or answers turn on it. A
-// loopback daemon has one person, who is the owner. A machine credential never passes, whoever's session it rides.
+// loopback daemon has one person, who is the owner. A machine credential never passes, whoever's session it rides, but for
+// an agent's allowed press.
 const passes = async (services: AuthDeps, headers: Headers, check: Check): Promise<boolean> =>
     services.auth === undefined ||
+    pressed(headers, check) ||
     check.run(services.auth, bearerOf(headers), presentedAgain(headers)).then(
         () => true,
         () => false,

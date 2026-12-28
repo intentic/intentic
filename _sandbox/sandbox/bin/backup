@@ -5,7 +5,8 @@
 // safety/shared-sandbox-refusals.ts), so this is how an agent answers "is it backed up?" and "push it now" instead.
 //
 // Over loopback with the per-boot agent token (needs-cli.mjs), which reaches the status and the press and nothing else
-// of the backup: "that is not a secret" (POST /git/{repo}/backup/allow) is a person's call alone, made in the editor.
+// of the backup: "that is not a secret" (POST /git/{repo}/backup/allow) is a person's call each time, made in the editor or
+// on the card `manage git.backupAllow` raises.
 
 import { call, die, parseArgs, refusalOf } from "./needs-cli.mjs";
 
@@ -23,7 +24,8 @@ const USAGE = `backup — whether this sandbox's work is on its remote, and the 
 
 A hands-off sandbox saves and backs up finished work by itself as a turn ends: never push it yourself. A problem the
 sandbox can hand to an agent is handed over once by itself; one only a person can settle (an account to reconnect,
-something the secret check held) is theirs, in the editor's Changes view.
+something the secret check held) is theirs, in the editor's Changes view; \`manage git.backupAllow\` asks them on a card
+whether what the check held is no secret.
 Exit 0: answered (with --wait: everything named is backed up). Exit 1 (--wait): a repository has a problem.
 Exit 2: an error, on stdout. Exit 3 (--wait): still going after 10 minutes.`;
 

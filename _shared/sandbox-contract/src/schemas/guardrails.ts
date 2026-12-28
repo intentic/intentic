@@ -42,6 +42,7 @@ export const GUARDRAIL_USE_CASES = [
     "payments",
     "work.starts",
     "contacts.accept",
+    "sandbox.manage",
 ] as const;
 export const GuardrailUseCaseSchema = z.enum(GUARDRAIL_USE_CASES).describe("Which kind of decision, by id.");
 export type GuardrailUseCase = z.infer<typeof GuardrailUseCaseSchema>;
@@ -73,6 +74,9 @@ export const GUARDRAIL_ALLOWED_RULES = {
     "work.starts": ["allow", "ask", "never"],
     // An automation's agent accepting another sandbox's contact request by itself, for messages only.
     "contacts.accept": ["allow", "ask"],
+    // (2026-12-28) What a person does with this sandbox in the editor, done by an agent: a runner added, a conversation's
+    // work landed, an extension updated (protocol/route-meta.ts `AgentPress`), and the settings it asks for.
+    "sandbox.manage": ["allow", "ask", "never"],
 } as const satisfies { readonly [U in GuardrailUseCase]: readonly GuardrailRule[] };
 
 // An item that takes fewer answers than its use case: a CI runner would time out waiting for a person.
@@ -99,6 +103,7 @@ export const GUARDRAIL_ITEM_KINDS = {
     payments: undefined,
     "work.starts": "what starts it: `schedule`, `event`, `listener`, `workspace` or `workflow`",
     "contacts.accept": undefined,
+    "sandbox.manage": undefined,
 } as const satisfies { readonly [U in GuardrailUseCase]: string | undefined };
 
 export const GUARDRAIL_ITEM_MAX = 200;
@@ -186,7 +191,7 @@ export type Guardrails = z.infer<typeof GuardrailsSchema>;
 
 // Where a resolved answer came from, so a card or a log line can say why. item, useCase, posture: the owner's document,
 // most specific first. cap: a payment above the owner's cap, queued. legacy: a stricter rule from settings.json, which was
-// weighed too until 2026-12-24; only a call queued before then says it. outside: the turn took in outside content and this is one of the risky three.
+// weighed too until 2026-12-24; only a call queued before then says it. outside: the turn took in outside content and this is one of the risky calls (policy/guardrails/resolve.ts).
 export const GuardrailSourceSchema = z
     .enum(["item", "useCase", "posture", "cap", "legacy", "outside"])
     .describe(
@@ -241,4 +246,8 @@ export const GuardrailItemParamSchema = GuardrailUseCaseParamSchema.extend({
 
 export const GuardrailItemSetSchema = GuardrailItemParamSchema.extend({
     rule: GuardrailRuleSchema.describe("The answer for this one item, in place of the use case's. One the use case does not take is refused."),
+});
+
+export const GuardrailItemsSetSchema = z.object({
+    items: z.array(GuardrailItemSetSchema).min(1).max(50).describe("Each item with its answer: `{useCase, item, rule}`."),
 });

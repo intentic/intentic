@@ -201,6 +201,7 @@ export const endpointsContract = {
         .input(CapabilityIdParamSchema)
         .output(EndpointToolCallsSchema),
     testToolCalls: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/endpoints/{id}/tool-calls",
@@ -236,6 +237,7 @@ export const endpointsContract = {
     // model with the window written into it is the way to a larger one that needs no change to how the server is
     // started. It writes to the owner's server, so it is only ever a press.
     largerWindow: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/endpoints/{id}/larger-window",
@@ -248,6 +250,7 @@ export const endpointsContract = {
     // Start or stop fetching the instant model's weights before anyone has asked for them, so the first local turn does
     // not begin with a download. Idempotent: starting twice joins the transfer already running.
     localModelPrefetch: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/endpoints/local-model/prefetch",
@@ -260,6 +263,7 @@ export const endpointsContract = {
     // The way back from a download: a model's weights take gigabytes, and neither removing its card nor stopping a
     // prefetch frees them (both keep the file so the next start costs nothing).
     localModelDelete: procedure
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/endpoints/local-model/delete",

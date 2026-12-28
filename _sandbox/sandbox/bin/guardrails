@@ -5,9 +5,9 @@
 // every gate reads them itself. This prints the posture and what each use case answers now with where that answer came
 // from, so an agent can tell a queued call from a refusal and knows what will wait for a person.
 //
-// Read only, on purpose: the route's writes are the owner's or Full access's alone (guardrails.contract.ts), and the
-// agent token reaches only the read. There is no write subcommand to try, and none should be added: an agent that could
-// loosen what it stops for would make every guardrail its own.
+// Read only, on purpose: the route's writes are the owner's or Full access's alone (guardrails.contract.ts). There is no
+// write subcommand to try, and none should be added: an agent that could loosen what it stops for would make every
+// guardrail its own. The one way an agent has is a card a person answers each time (`manage guardrails.setItems`).
 
 import { call, die, refusalOf } from "./needs-cli.mjs";
 
@@ -25,10 +25,11 @@ the call again. ask: a card, and the call waits for the answer. never: refused.
 
 Outside all of it, always: the hard rule, steps only a person can do (pasting a value, a sign-in, a passkey), a
 credential gated to a named approver, organisation pins. In a turn that took in outside content, a secret sent off its
-host list, an outward action and a delete on an owner's computer answer no looser than outside.risky. A computer the
-owner set to allow by itself covers its own deletes.
+host list, an outward action, a delete on an owner's computer and a managed change that lasts past the turn answer no
+looser than outside.risky. A computer the owner set to allow by itself covers its own deletes.
 
-Only the owner changes any of this, on Sandbox ▸ Guardrails. This command never writes, and no agent can.`;
+Only the owner changes any of this, on Sandbox ▸ Guardrails. This command never writes. Asked to by them, put answers for
+single items to them on one card with \`manage guardrails.setItems\`: it is their yes that sets them.`;
 
 // What each use case governs, in the editor's order (schemas/guardrails.ts GUARDRAIL_USE_CASES); one the daemon names
 // that is not here prints by its id alone.
@@ -42,8 +43,9 @@ const GOVERNS = {
     "agents.spawnAfterOutside": "a subagent started, sent to or answered after outside content",
     "outward.actions": "messages as the owner, posts, extension actions",
     "outside.strangers": "sessions strangers start (web chat, issues, contact)",
-    "outside.risky": "the risky three, in a turn that took in outside content",
+    "outside.risky": "the risky calls below, in a turn that took in outside content",
     "agents.questions": "stopping to propose or to ask for a go-ahead (a conversation's own answer wins)",
+    "sandbox.manage": "what the editor's own buttons do, asked for with `manage` (`manage` lists it), a sandbox created, a connection removed",
     "sandbox.restart": "restarting this sandbox, which stops other conversations' turns",
     "agents.nightQuestions": "a question asked while the owner is away (allow: answered with your recommendation; queue: kept until they are back)",
     "capabilities.proposals": "environment, automation and AGENTS.md proposals (allow: applied without a card)",

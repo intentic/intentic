@@ -104,7 +104,10 @@ action or kind of trigger): `allow`, `queue`, `ask` (the card, and the call wait
 carries on. It waits for the owner as a need, and their yes wakes the conversation to make exactly the same call again,
 which then runs once. Steps only a person can do, a credential gated to a named approver and an organisation's pins stay
 outside it. `guardrails` prints every answer and where it came from, `guardrails --help` what each means. Only the owner
-or Full access changes it. Nothing an agent writes loosens it. Under Comfort, `environment propose`, `automations
+or Full access changes it. Nothing an agent writes loosens it: asked to by them, `manage guardrails.setItems` puts the
+answers to them on one card. `sandbox.manage` answers for what the editor's own buttons do (`manage`), a sandbox created,
+a connection to a service removed, a computer's switch turned off, and a further secret for a stack that has some. The
+agent of someone without Full access gets a card for these whatever it says. Under Comfort, `environment propose`, `automations
 propose` and `instructions propose` apply without a card, recorded as the guardrails' yes. A workspace extension's
 powers and a Claude Code hook set are allowed the same way, listed under Access ▸ Allowed. A proposal from a turn that
 took in outside content still waits, and an extension still waits for **Approve** when it declares daemon routes. The

@@ -10,6 +10,8 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 const LOOSENS: ReadonlyMap<string, string> = new Map([
     ["secrets.hosts", "loosen a secret's host guard"],
     ["secrets.programs", "loosen a secret's program guard"],
+    // An agent's press on an action whose button is the owner's alone (manage/manage-gate.ts).
+    ["manage.system.reclaimMemory", "have this sandbox give memory back"],
 ]);
 
 // What only the owner may do by answering this card; undefined for a card anyone who sees it may answer.

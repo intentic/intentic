@@ -12,6 +12,7 @@ The Node daemon at the center of every sandbox: it runs coding agents in git wor
 - The editor ships ahead of many daemons. New payload fields are optional, and new features check that the daemon has the route.
 - `/work` is what agents edit, `/history` is the daemon's own. An unfenced agent runs as root and can write both. Keep what a turn must not loosen under the auth root, not in `/work`.
 - A route that decides what stops for a person is closed to extension and panel tokens (`extension: false`, `panel: false` in the contract).
+- An agent may use an editor route only where its contract marks `agent` ([src/manage](src/manage/manage-gate.ts)).
 - Extension code never runs in this process.
 - What a person sets up reaches their other sandboxes through a copy kind ([src/copies/kinds](src/copies/kinds/kinds.ts)). A new sort of thing without one stays behind.
 - A slice's test fake sits beside it as `<slice>.testing.ts`, spread into `src/harness/route-services.testing.ts`.

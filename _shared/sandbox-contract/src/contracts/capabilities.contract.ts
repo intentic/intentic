@@ -179,6 +179,7 @@ export const capabilitiesContract = {
         .input(CapabilityIdParamSchema)
         .output(OkSchema),
     rename: capabilityRoute
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/capabilities/{id}/rename",
@@ -293,6 +294,7 @@ export const capabilitiesContract = {
         .input(RemoteRefsRequestSchema)
         .output(RemoteRefsSchema),
     dismiss: capabilityRoute
+        .meta({ agent: "managed" })
         .route({
             method: "DELETE",
             path: "/capabilities/recommendations/{entry}",

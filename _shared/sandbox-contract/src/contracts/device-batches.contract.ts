@@ -11,6 +11,7 @@ const systemRoute = procedure.meta({ control: "never" });
 
 export const deviceBatchesContract = {
     start: systemRoute
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/system/device-batches",

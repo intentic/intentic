@@ -13429,7 +13429,8 @@
                 "activity": "Journal d’activité",
                 "compliance": "Protection des données",
                 "ai_notice": "Avis sur l’IA",
-                "retention": "Conservation"
+                "retention": "Conservation",
+                "agent": "Agents"
             },
             "from": "Du",
             "to": "Au",
@@ -13542,7 +13543,8 @@
                 "ai_notice-confirmations-read": "Confirmations de l’avis sur l’IA ouvertes",
                 "retention-delete": "Données expirées supprimées",
                 "file-read": "Fichier ouvert",
-                "activity-read": "Journal d’activité ouvert"
+                "activity-read": "Journal d’activité ouvert",
+                "agent-press": "Un agent a géré le sandbox"
             },
             "keepingSettings": "Combien de temps il est conservé, s’il enregistre les lectures et où part une copie :"
         },
@@ -13730,6 +13732,12 @@
                     "title": "Une automatisation accepte une demande de contact",
                     "hint": "Acceptée pour les messages seulement",
                     "counts": "Une automatisation qui n'a rien lu de l'extérieur"
+                },
+                "sandboxManage": {
+                    "title": "Un agent qui gère le sandbox",
+                    "hint": "Ce que tu fais d'un bouton, demandé dans une conversation",
+                    "counts": "Intégrer du travail · Ajouter un runner · Mettre à jour une extension · Créer un sandbox",
+                    "ask": "Associer un appareil, supprimer pour de bon → Toujours une carte"
                 }
             },
             "cap": {

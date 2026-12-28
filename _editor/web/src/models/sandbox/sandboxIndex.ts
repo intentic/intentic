@@ -518,6 +518,7 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         terms: () => [
             useCaseTitle(`sandbox.commands`),
             useCaseTitle(`sandbox.installs`),
+            useCaseTitle(`sandbox.manage`),
             useCaseTitle(`sandbox.restart`),
             t(`sandbox.agentSafetyRules.whatGetsStopped`),
             t(`sandbox.search.guardrailsJudge`),

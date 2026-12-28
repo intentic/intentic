@@ -113,7 +113,7 @@ export const systemContract = {
                 "Stops offering the named release as an update, typically one this sandbox already tried and went back from. A newer release is offered as usual. Null offers the newest release again.",
         })
         // Which version the sandbox runs is the operator's decision, like the update itself.
-        .meta({ floor: "maintainer" })
+        .meta({ agent: "managed", floor: "maintainer" })
         .input(SkipUpdateInputSchema)
         .output(OkSchema),
     // The owner's say over taking a downloaded update by itself; /info's `autoUpdate` reads the state back.
@@ -126,7 +126,7 @@ export const systemContract = {
                 "Turns taking a downloaded update by itself on or off, pauses it until a moment, or takes the downloaded update right now. A sandbox taking updates by itself waits for a quiet moment: no agent mid-turn, nobody at the editor, terminals quiet. Answers with where it stands afterwards.",
         })
         // Which version the sandbox runs, and when it restarts onto it, is the operator's decision, like the update itself.
-        .meta({ floor: "maintainer" })
+        .meta({ agent: "card", floor: "maintainer" })
         .input(AutoUpdateInputSchema)
         .output(AutoUpdateSchema),
     // Own route, not a field on /info: it goes stale on a manifest changing on disk, not on identity changing.
@@ -141,6 +141,7 @@ export const systemContract = {
         .output(ManifestProblemsSchema),
     // Removes or renames only a key, never a value; writes queue through the owning store, not racing a live save.
     repairManifest: systemRoute
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/system/manifest-problems/repair",
@@ -238,6 +239,7 @@ export const systemContract = {
         .output(StorageReportSchema),
     // Joins a scan already running instead of starting a second one; a time limit bounds it, so it always answers.
     scanStorage: systemRoute
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/system/storage/scan",
@@ -247,6 +249,7 @@ export const systemContract = {
         })
         .output(StorageReportSchema),
     cancelStorageScan: systemRoute
+        .meta({ agent: "managed" })
         .route({
             method: "DELETE",
             path: "/system/storage/scan",
@@ -278,6 +281,7 @@ export const systemContract = {
         .output(DiskPressureSchema),
     // Re-classifies every path right before removing it; one clean at a time, and it cancels a running scan first.
     cleanStorage: systemRoute
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/system/storage/clean",
@@ -289,6 +293,7 @@ export const systemContract = {
         .output(StorageCleanResultSchema),
     // One conversation's checkout at a time, by the rules the sweeps apply: the Storage card's per-conversation rows.
     pressCheckout: systemRoute
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/system/storage/checkouts/press",
@@ -308,7 +313,7 @@ export const systemContract = {
             description:
                 "Has this sandbox let go of memory it can do without (cached files first) now, and says how much it let go and what the computer it runs on had available just before and a few seconds after. On a Windows PC much of what a sandbox lets go stays inside the WSL VM, so the answer can be that Windows got none of it. Refused, with why, where that computer says nothing of its memory, where the kernel takes no reclaim, or while this sandbox is short of memory itself.",
         })
-        .meta({ floor: "owner", panel: false })
+        .meta({ agent: "managed", floor: "owner", panel: false })
         .output(MemoryReclaimResultSchema),
     // Control plane only; live I/O is /system/terminal WebSocket, exempt from the Bearer auth these routes take.
     terminals: systemRoute

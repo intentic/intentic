@@ -18,8 +18,8 @@ import { DoorTokenSchema, OkSchema } from "../schemas/shared.js";
 // Automations manifest (scheduled agent wake-ups); `pending*` is the owner's approval queue for wakes a
 // `requireApproval` automation holds instead of firing directly.
 export const automationsContract = {
-    // The `automations` CLI reads it on the agent token; a door's credential is attached for an operator only, which the
-    // agent token never is.
+    // The `automations` CLI reads it on the agent token; a door's credential is attached for an operator only, which no
+    // read of an agent's is.
     list: procedure
         .meta({ agent: true })
         .route({
@@ -67,6 +67,7 @@ export const automationsContract = {
         .output(SavedSchema)
         .errors({ CONFLICT: { status: 409, message: "this automation changed since it was read", data: AutomationConflictSchema } }),
     setEnabled: procedure
+        .meta({ agent: "lasting" })
         .route({
             method: "POST",
             path: "/automations/{id}/enabled",
@@ -76,6 +77,7 @@ export const automationsContract = {
         .input(AutomationEnabledInputSchema)
         .output(OkSchema),
     remove: procedure
+        .meta({ agent: "card" })
         .route({
             method: "DELETE",
             path: "/automations/{id}",
@@ -93,11 +95,12 @@ export const automationsContract = {
                 "Mints a new credential for the door this automation opens and retires the old one at once. Every caller has to be handed the new URL; that is the point. Refused for an automation with no door.",
         })
         // Answers the door's new credential: never a panel process's.
-        .meta({ panel: false })
+        .meta({ agent: "card", panel: false })
         .input(AutomationIdParamSchema)
         .output(DoorTokenSchema),
     // Skips only the approval gate, since pressing this button is the owner's approval.
     run: procedure
+        .meta({ agent: "lasting" })
         .route({
             method: "POST",
             path: "/automations/{id}/run",

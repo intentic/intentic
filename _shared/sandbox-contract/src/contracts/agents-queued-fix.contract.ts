@@ -8,6 +8,7 @@ import { OkSchema } from "../schemas/shared.js";
 // own so the agents contract stays readable.
 export const agentsQueuedFixContract = {
     queueFix: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/agents/{id}/queued-fix",
@@ -27,6 +28,7 @@ export const agentsQueuedFixContract = {
         })
         .output(QueuedFixesSchema),
     dropQueuedFix: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/agents/{id}/queued-fix/drop",

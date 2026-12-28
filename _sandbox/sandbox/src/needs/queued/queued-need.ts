@@ -25,7 +25,8 @@ import { opt } from "../../opt.js";
    meets it: only an answer does.
 
    Who may answer: an ask drawn as a card, whoever its card admits (guard/answerers.ts), which is anybody who may answer the
-   conversation's cards, a release's approvers, or the bound owner alone. A call the guardrails queued, a person signed in as
+   conversation's cards, a release's approvers, the bound owner alone, or, for one of the editor's own actions an agent asked
+   for, the owner or someone with Full access. A call the guardrails queued, a person signed in as
    a maintainer or the owner, never a machine credential the answer route admits (an operator panel's token; an agent's or an
    extension's never reach the route), since code an agent wrote must not approve what the owner's guardrails held for them;
    a payment only the bound owner. */
@@ -107,8 +108,12 @@ export const queuedNeed = (deps: QueuedNeedDeps): NeedKindHandler => {
                 return undefined;
             }
             const card = gateCardOf(need);
-            if (by.maintainer !== true && (card === undefined || by.card !== true)) {
-                return "Only the owner, or someone with Full access, signed in, answers a call the guardrails queued.";
+            // An agent's press on one of the editor's own actions is allowed by whoever could press it themselves, on its
+            // card as on its need (manage/manage-gate.ts): the yes stands in for their bearer.
+            if (by.maintainer !== true && (card === undefined || by.card !== true || need.subject.gate === "manage")) {
+                return need.subject.gate === "manage"
+                    ? "Only the owner, or someone with Full access, signed in, lets an agent do this."
+                    : "Only the owner, or someone with Full access, signed in, answers a call the guardrails queued.";
             }
             const owner = await deps.ownerEmail();
             if (card !== undefined) {

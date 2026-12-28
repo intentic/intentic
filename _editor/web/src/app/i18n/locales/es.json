@@ -13429,7 +13429,8 @@
                 "activity": "Registro de actividad",
                 "compliance": "Protección de datos",
                 "ai_notice": "Aviso de IA",
-                "retention": "Conservación"
+                "retention": "Conservación",
+                "agent": "Agentes"
             },
             "from": "Desde",
             "to": "Hasta",
@@ -13542,7 +13543,8 @@
                 "ai_notice-confirmations-read": "Confirmaciones del aviso de IA abiertas",
                 "retention-delete": "Datos caducados eliminados",
                 "file-read": "Archivo abierto",
-                "activity-read": "Registro de actividad abierto"
+                "activity-read": "Registro de actividad abierto",
+                "agent-press": "Un agente gestionó el sandbox"
             },
             "keepingSettings": "Cuánto se guarda, si registra las lecturas y adónde va una copia:"
         },
@@ -13730,6 +13732,12 @@
                     "title": "Una automatización acepta una solicitud de contacto",
                     "hint": "Aceptada solo para mensajes",
                     "counts": "Una automatización que no leyó nada de fuera"
+                },
+                "sandboxManage": {
+                    "title": "Un agente que gestiona el sandbox",
+                    "hint": "Lo que haces con un botón, pedido en un chat",
+                    "counts": "Integrar trabajo · Añadir un runner · Actualizar una extensión · Crear un sandbox",
+                    "ask": "Emparejar un dispositivo, borrar para siempre → Siempre una tarjeta"
                 }
             },
             "cap": {

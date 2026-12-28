@@ -143,7 +143,7 @@ const harness = async (guardrails: Partial<Guardrails>, live = false) => {
             heard: async () => undefined,
         },
         onTurnEnded: () => () => undefined,
-        ...(live ? guardrailsNeedSeams(() => service) : { approvesUnasked: (need: Need) => approvesUnasked(service, need, false) }),
+        ...(live ? guardrailsNeedSeams(() => service, async () => true) : { approvesUnasked: (need: Need) => approvesUnasked(service, need, false) }),
         pollMs: 60_000,
         newId: () => `need-${(next += 1)}`,
     });
@@ -270,6 +270,19 @@ describe("proposals under the guardrails", () => {
         } finally {
             clearTurnTaint("conv-1");
         }
+    });
+
+    it("answers what a kind calls routine under `sandbox.manage`, for a conversation everyone of which runs the sandbox", async () => {
+        const removal = { subject: { kind: "capability", entry: "komodo", name: "Komodo", mode: "remove", instance: "ops" }, conversationId: "conv-1" } as Need;
+        const comfort = await guardrailsFake({ posture: "comfort" });
+        const secure = await guardrailsFake({ posture: "secure" });
+        const answers = (service: typeof comfort, operates: boolean, routine = true, need = removal) =>
+            guardrailsNeedSeams(() => service, async () => operates).approvesUnasked(need, routine);
+        expect(await answers(comfort, true)).toBe(true);
+        expect(await answers(comfort, false)).toBe(false);
+        expect(await answers(comfort, true, false)).toBe(false);
+        expect(await answers(comfort, true, true, { ...removal, outside: "webchat" })).toBe(false);
+        expect(await answers(secure, true)).toBe(false);
     });
 
     it("never answers any other kind of need", async () => {

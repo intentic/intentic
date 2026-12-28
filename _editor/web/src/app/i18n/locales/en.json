@@ -13429,7 +13429,8 @@
                 "activity": "Activity log",
                 "compliance": "Data protection",
                 "ai_notice": "AI notice",
-                "retention": "Retention"
+                "retention": "Retention",
+                "agent": "Agents"
             },
             "from": "From",
             "to": "To",
@@ -13542,7 +13543,8 @@
                 "ai_notice-confirmations-read": "AI notice confirmations opened",
                 "retention-delete": "Expired data deleted",
                 "file-read": "File opened",
-                "activity-read": "Activity log opened"
+                "activity-read": "Activity log opened",
+                "agent-press": "Agent managed the sandbox"
             },
             "keepingSettings": "How long it is kept, whether reads are recorded, and where a copy goes:"
         },
@@ -13730,6 +13732,12 @@
                     "title": "An automation accepting a contact request",
                     "hint": "Accepted for messages only",
                     "counts": "An automation that read nothing from outside"
+                },
+                "sandboxManage": {
+                    "title": "An agent managing the sandbox",
+                    "hint": "What you press a button for, asked for in a chat",
+                    "counts": "Landing work · Adding a runner · Updating an extension · Creating a sandbox",
+                    "ask": "Pairing a device, deleting for good → Always a card"
                 }
             },
             "cap": {

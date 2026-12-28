@@ -3,10 +3,12 @@ import { gateCardOf, settledCardFrames } from "@intentic/sandbox-contract/policy
 import { isOpenNeed, type Need, NeedSchema, type NeedsFile, type NeedTold, type QueuedGate } from "@intentic/sandbox-contract/schemas/needs";
 import { type GateCard, isGateNeed } from "@intentic/sandbox-contract/schemas/queued-need";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { applyReply } from "../agent/run/turn/turn-interactions.js";
 import { gateYeses } from "../approvals/approval-decisions.js";
 import type { Caller } from "../auth/auth.js";
+import type { Services } from "../composition.js";
 import { parkedCards } from "../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
 import type { Answerer, NeedKindHandler, NeedKinds } from "../needs/need-kinds.js";
@@ -30,6 +32,8 @@ import { NO_TAINT, publishTurnTaint } from "./turn-taint.js";
 
 export const ASKED_IN = "conv-asked";
 export const OWNER = "owner@corp.com";
+// People sign in to this daemon, so a reply with nobody behind it is a machine credential's.
+const SIGNED_IN = unstubbed<NonNullable<Services["auth"]>>("auth", {});
 const OWNER_CALLS: Caller = { email: OWNER, tier: "owner" };
 const OWNER_ANSWERS: Answerer = { email: OWNER, maintainer: true };
 
@@ -208,7 +212,7 @@ export const askHarness = ({ conversationId = ASKED_IN, answered = async () => u
         logged: [],
         all: async () => (await built.store.all()).filter(isGateNeed),
         needs: () => built.needs,
-        reply: (reply, caller = OWNER_CALLS) => applyReply({ conversations, cards, needs: built.needs }, reply, caller === "nobody" ? undefined : caller),
+        reply: (reply, caller = OWNER_CALLS) => applyReply({ auth: SIGNED_IN, conversations, cards, needs: built.needs }, reply, caller === "nobody" ? undefined : caller),
         approve: (id, by = OWNER_ANSWERS, approvalId) => built.needs.answer(id, { kind: "approve", ...opt("approvalId", approvalId) }, by),
         decline: (id, note, by = OWNER_ANSWERS) => built.needs.answer(id, { kind: "decline", ...opt("note", note) }, by),
         tamper: async (id, change) => void (await built.store.update(id, change)),

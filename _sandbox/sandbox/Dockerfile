@@ -444,6 +444,7 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/connections \
     _sandbox/sandbox/bin/grants \
     _sandbox/sandbox/bin/guardrails \
+    _sandbox/sandbox/bin/manage \
     _sandbox/sandbox/bin/backup \
     _sandbox/sandbox/bin/environment \
     _sandbox/sandbox/bin/environment-apps.mjs \

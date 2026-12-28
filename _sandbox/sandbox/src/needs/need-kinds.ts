@@ -59,8 +59,8 @@ export interface Answerer {
     // The request's own bearer holds the Secrets right (owner-gates.ts `ensureRight`), asked for the kind that right decides
     // (a stack's secrets, kinds/deploy-need.ts). Absent: not vouched for, as above.
     readonly keepsSecrets?: true;
-    // (2026-12-02) The owner's guardrails, answering yes without a card where `capabilities.proposals` allows it
-    // (needs.ts `approveUnasked`): no person, so no email, and the record says whose yes it was (`byGuardrails`).
+    // (2026-12-02) The owner's guardrails, answering yes without a card where `capabilities.proposals` or `sandbox.manage`
+    // allows it (needs.ts `approveUnasked`): no person, so no email, and the record says whose yes it was (`byGuardrails`).
     readonly guardrails?: true;
     // (2026-12-21) The conversation's standing yes, given on another of its cards or put on from its own: it answers an ask
     // still open that it reaches (queued/queued-need.ts `restand`). `email` is who gave it, where anyone is known.
@@ -101,6 +101,10 @@ export interface NeedKindHandler {
     // ever see it met, so a person's "it is fixed" said in the chat, and a retry that worked, are all there is. Absent:
     // never, since the daemon closes the need itself the moment it is met.
     readonly agentMayClose?: (need: Need) => boolean;
+    // (2026-12-28) Whether a yes gives the agent nothing more and undoes nothing for good, so the owner's guardrails may give
+    // it under `sandbox.manage` (unasked.ts). Where it is true, `answer` carries out an approve from the guardrails itself,
+    // which for some kinds a person's own editor does before it answers. Absent: never.
+    readonly routine?: (need: Need) => Promise<boolean>;
     // Before a need the daemon raises itself is stored or drawn; a rejection raises nothing.
     readonly raised?: (need: Need) => Promise<void>;
     // What a decline undoes, where the kind left something behind (a drafted overlay step).

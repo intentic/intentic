@@ -70,15 +70,22 @@ interface World {
     capabilities: Capability[];
     statuses: Map<string, CapabilityStatus>;
     gates: CredentialGate[];
+    entries?: CapabilityCatalogEntry[];
 }
 
 const kind = (world: World) =>
     capabilityNeed({
-        entries: async () => [WEBSITE, KOMODO, DOCKER],
+        entries: async () => [WEBSITE, KOMODO, DOCKER, ...(world.entries ?? [])],
         capabilities: async () => world.capabilities,
         status: async (capability) => world.statuses.get(capability.id) ?? { state: "active" },
         gates: async () => world.gates,
         usableNow: async (capability) => (capability.kind === "cli" ? [`KOMODO_API_KEY_${capability.id.toUpperCase()}={{secret:${capability.id}/apiKey}}`] : []),
+        change: async (capability, changes) => {
+            world.capabilities = world.capabilities.map((held) => (held.id === capability.id ? CapabilitySchema.parse({ ...held, config: { ...held.config, ...changes } }) : held));
+        },
+        remove: async (capability) => {
+            world.capabilities = world.capabilities.filter((held) => held.id !== capability.id);
+        },
     });
 
 const world = (over: Partial<World> = {}): World => ({ capabilities: [], statuses: new Map(), gates: [], ...over });
@@ -253,6 +260,8 @@ describe("capability need", () => {
                 status: async (capability) => later.statuses.get(capability.id) ?? { state: "active" },
                 gates: async () => [],
                 usableNow: async () => [],
+                change: async () => undefined,
+                remove: async () => undefined,
             });
         const raised = await handler().resolve({ kind: "capability", entry: "chrome", target: "localhost:7880" }, asked());
         expect(raised).toMatchObject({ kind: "raise", title: "Connect Your Chrome for localhost", subject: { mode: "connect", target: "localhost:7880" } });
@@ -270,6 +279,42 @@ describe("capability need", () => {
         const github = { kind: "capability" as const, entry: "website", name: "Browser session", mode: "connect" as const, target: "https://github.com" };
         expect(handler.key(github)).toBe(handler.key({ ...github, target: "github.com" }));
         expect(handler.key(github)).not.toBe(handler.key({ ...github, target: "gitlab.com" }));
+    });
+
+    // (2026-12-28) Under Comfort a connection taken away or a switch turned off waited on a card like a new power would.
+    describe("what the guardrails may answer", () => {
+        const COMPUTER: CapabilityCatalogEntry = { id: "linux", name: "Linux computer", kind: "device", category: "devices", description: "", fields: [] };
+        const rog = CapabilitySchema.parse({ id: "rog", kind: "device", config: { platform: "linux", destructive: "on" } });
+        const komodo = CapabilitySchema.parse({ id: "ops", kind: "cli", config: { provider: "komodo", apiKey: "k" } });
+        const change = (changes: Record<string, string>) => needOf({ kind: "capability", entry: COMPUTER.id, name: COMPUTER.name, mode: "change", instance: "rog", changes });
+        const remove = (instance: string) => needOf({ kind: "capability", entry: "x", name: "x", mode: "remove", instance });
+
+        it("turns a computer's switch off itself, and leaves turning one on or widening its folders to a person", async () => {
+            const held = world({ capabilities: [rog], entries: [COMPUTER] });
+            const handler = kind(held);
+            expect(await handler.routine?.(change({ destructive: "off" }))).toBe(true);
+            expect(await handler.routine?.(change({ destructive: "off", screen: "on" }))).toBe(false);
+            expect(await handler.routine?.(change({ roots: "/" }))).toBe(false);
+            expect(await handler.answer(change({ destructive: "off" }), { kind: "approve" }, { email: undefined, guardrails: true })).toMatchObject({ status: "met" });
+            expect(held.capabilities[0]?.config).toMatchObject({ destructive: "off" });
+            expect(await handler.answer(change({ admin: "on" }), { kind: "approve" }, { email: undefined, guardrails: true })).toHaveProperty("refused");
+            expect(held.capabilities[0]?.config).not.toMatchObject({ admin: "on" });
+        });
+
+        it("removes a service's connection itself, never an account, a computer or one kept for an approver", async () => {
+            const held = world({ capabilities: [rog, komodo, browser("gh", "https://github.com")] });
+            const handler = kind(held);
+            expect([await handler.routine?.(remove("ops")), await handler.routine?.(remove("gh")), await handler.routine?.(remove("rog"))]).toEqual([true, false, false]);
+            expect(await kind(world({ capabilities: [komodo], gates: [{ subject: "ops", approvers: ["ann@example.com"] } as CredentialGate] })).routine?.(remove("ops"))).toBe(false);
+            expect(await handler.answer(remove("ops"), { kind: "approve" }, { email: undefined, guardrails: true })).toMatchObject({ status: "met" });
+            expect(held.capabilities.map(({ id }) => id)).toEqual(["rog", "gh"]);
+        });
+
+        it("never connects anything", async () => {
+            const connect = needOf({ kind: "capability", entry: "komodo", name: "Komodo", mode: "connect" });
+            expect(await kind(world()).routine?.(connect)).toBe(false);
+            expect(await kind(world()).answer(connect, { kind: "approve" }, { email: undefined, guardrails: true })).toHaveProperty("refused");
+        });
     });
 
     // 2026-10-15: cleaning up after a link check, the agent had no way to ask for a card's removal and drove the
@@ -294,6 +339,8 @@ describe("capability need", () => {
                 status: async () => ({ state: "active" }),
                 gates: async () => [],
                 usableNow: async () => [],
+                change: async () => undefined,
+                remove: async () => undefined,
             });
 
         it("asks to remove the one connection it names, by its id or as the entry's only one", async () => {

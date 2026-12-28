@@ -15,26 +15,41 @@ import { conversationTaintSource, conversationTainted } from "../guard/turn-tain
    guardrails gave the yes (`byGuardrails`, the outcome's opening words), and the raising call hears the outcome as its
    answer. */
 
-// The needs the guardrails may answer: what an agent proposes adding to how the sandbox works. Every other kind stays a
-// person's: a connection, a secret, a grant, a release and the rest each hand over reach or a credential, and some are
-// steps only a person can do.
+// The needs `capabilities.proposals` may answer: what an agent proposes adding to how the sandbox works. Of every other kind
+// `sandbox.manage` answers the ones its kind calls routine (need-kinds.ts `routine`), and the rest stay a person's: a new
+// connection, a secret, a grant and a release each hand over reach or a credential, and some are steps only a person can do.
 const PROPOSAL_KINDS: ReadonlySet<NeedKind> = new Set(["environment", "automation", "instruction"]);
 
+// Which use case answers a need, if any does.
+const useCaseOf = (need: Pick<Need, "subject">, routine: boolean): "capabilities.proposals" | "sandbox.manage" | undefined =>
+    PROPOSAL_KINDS.has(need.subject.kind) ? "capabilities.proposals" : routine ? "sandbox.manage" : undefined;
+
 /**
- * Whether the owner's guardrails say yes to this need without a card: a proposal, `capabilities.proposals` allowed, and
- * not from a turn that took in outside content (guard/turn-taint.ts), neither the one asking now nor any that asked for it
- * before (`outside`, stamped as it asked). Each of the three outlives its turn (a build step run as root, work run
+ * Whether the owner's guardrails say yes to this need without a card: a proposal under `capabilities.proposals`, or one its
+ * kind calls routine under `sandbox.manage`, and not from a turn that took in outside content (guard/turn-taint.ts), neither the one asking now nor any that asked for it
+ * before (`outside`, stamped as it asked). Each outlives its turn (a build step run as root, work run
  * unattended later, words every later conversation is told), so one planted by a fetched page or a stranger's message
  * would persist past it; such a turn's proposal waits on its card as under Secure, which holds no turn: the asking call
  * answers at once, open, and the turn carries on. (2026-12-02) Read live alone, the same proposal asked again from a
  * turn that took in nothing was approved without a card.
  */
-export const approvesUnasked = (guardrails: Pick<GuardrailsService, "rule">, need: Pick<Need, "subject" | "outside">, tainted: boolean): boolean =>
-    PROPOSAL_KINDS.has(need.subject.kind) && !tainted && need.outside === undefined && guardrails.rule("capabilities.proposals").rule === "allow";
+export const approvesUnasked = (guardrails: Pick<GuardrailsService, "rule">, need: Pick<Need, "subject" | "outside">, tainted: boolean, routine = false): boolean => {
+    const useCase = useCaseOf(need, routine);
+    return useCase !== undefined && !tainted && need.outside === undefined && guardrails.rule(useCase).rule === "allow";
+};
 
-/** The guardrails' seams of the needs service as the daemon wires them (needs-slice.ts), over the live turn's taint bit. */
-export const guardrailsNeedSeams = (guardrails: () => Pick<GuardrailsService, "rule">): Required<Pick<NeedsDeps, "approvesUnasked" | "outsideOf">> => ({
-    approvesUnasked: (need) => approvesUnasked(guardrails(), need, conversationTainted(need.conversationId)),
+/**
+ * The guardrails' seams of the needs service as the daemon wires them (needs-slice.ts), over the live turn's taint bit.
+ * `operates`: everyone the conversation acts for has Full access. A routine need is one of them managing the sandbox, so
+ * an agent working for anybody below that puts it to someone who has it.
+ */
+export const guardrailsNeedSeams = (
+    guardrails: () => Pick<GuardrailsService, "rule">,
+    operates: (conversationId: string) => Promise<boolean>,
+): Required<Pick<NeedsDeps, "approvesUnasked" | "outsideOf">> => ({
+    approvesUnasked: async (need, routine) =>
+        approvesUnasked(guardrails(), need, conversationTainted(need.conversationId), routine) &&
+        (PROPOSAL_KINDS.has(need.subject.kind) || (await operates(need.conversationId))),
     outsideOf: conversationTaintSource,
 });
 

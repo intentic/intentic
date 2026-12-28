@@ -191,6 +191,8 @@ const shownOf = (call: ShownCall): ShownCall => {
             };
         case "card":
             return { ...call, merchantUrl: clip(call.merchantUrl, 4000), merchantHost: clip(call.merchantHost, 253), amount: clip(call.amount, 40), limit: clip(call.limit, 40) };
+        case "manage":
+            return { ...call, action: clip(call.action, 200), text: text(call.text) };
     }
 };
 

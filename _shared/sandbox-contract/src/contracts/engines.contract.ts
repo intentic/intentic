@@ -21,6 +21,7 @@ export const enginesContract = {
         })
         .output(EnginesViewSchema),
     setChannel: procedure
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/engines/channel",
@@ -31,6 +32,7 @@ export const enginesContract = {
         .input(EngineChannelInputSchema)
         .output(EngineWriteResultSchema),
     update: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/engines/update",
@@ -41,6 +43,7 @@ export const enginesContract = {
         .input(EngineUpdateInputSchema)
         .output(EngineWriteResultSchema),
     updateAll: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/engines/update-all",
@@ -50,6 +53,7 @@ export const enginesContract = {
         })
         .output(EngineUpdateAllResultSchema),
     revert: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/engines/revert",

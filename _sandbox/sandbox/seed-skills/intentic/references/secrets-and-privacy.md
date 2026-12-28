@@ -48,8 +48,9 @@ A stack a repository declares in `.intentic/stacks.json` (deployed with the Depl
 secrets as `{{secret:NAME}}` in its `env` or a registry's `password`, and the daemon writes their values into the
 stack's `.env` on the computer as it deploys, from this sandbox's own store only. The owner grants each stack, from its
 repository, on each computer, exactly the names it may receive. A deploy needing one not granted is refused, naming it,
-and `secrets grant-stack <repo> <stack> <device> NAME... --why "…"` asks on a card (the computer by its card's id on
-Connections ▸ Devices, exit 3 while it waits). A name behind a named approver, or held only by a connection's vault or a
+and `secrets grant-stack <repo> <stack> <device> NAME... --why "…"` asks for it (the computer by its card's id on
+Connections ▸ Devices): a card, exit 3 while it waits, or at once for a stack that already receives some, where the
+owner's guardrails allow managing the sandbox. A name behind a named approver, or held only by a connection's vault or a
 computer's keyring, is refused too: store a copy with `secrets import`, or give the stack its own secret.
 
 ## Host guards

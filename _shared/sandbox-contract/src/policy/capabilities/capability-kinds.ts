@@ -27,6 +27,11 @@ export interface KindTraits {
     readonly mintsServer: boolean;
     // Where its tile comes from: the built-in catalog, or a card an extension contributes.
     readonly tile: "catalog" | "card";
+    // (2026-12-28) Connecting it again with the same credential brings all of it back, so taking it away is housekeeping
+    // (routineRemoval). Not so for an account's sign-in, a wallet's key, a model's download or a paired computer.
+    readonly reconnects: boolean;
+    // Its settings that say how it works and never what it reaches, spends or may do (routineChange).
+    readonly plainSettings: readonly string[];
 }
 
 const off = {
@@ -37,30 +42,32 @@ const off = {
     turnStartMount: false,
     tunnel: false,
     mintsServer: false,
+    reconnects: false,
+    plainSettings: [],
 } as const;
 const account = { ...off, group: "accounts", reachable: true, signedInAccount: true, turnStartMount: true } as const;
-const tunnel = { ...off, group: "network", tunnel: true, tile: "catalog" } as const;
+const tunnel = { ...off, group: "network", tunnel: true, tile: "catalog", reconnects: true } as const;
 const peer = { ...off, group: "machines", reachable: true, turnStartMount: true, tile: "card" } as const;
 
 // In CapabilityKindSchema's own order.
 export const CAPABILITY_KIND_TRAITS = {
-    mcp: { ...off, group: "services", reachable: true, credentialMount: true, turnStartMount: true, mintsServer: true, tile: "catalog" },
-    cli: { ...off, group: "services", reachable: true, tile: "card" },
-    plugin: { ...off, group: "services", reachable: true, turnStartMount: true, tile: "catalog" },
+    mcp: { ...off, group: "services", reachable: true, credentialMount: true, turnStartMount: true, mintsServer: true, tile: "catalog", reconnects: true },
+    cli: { ...off, group: "services", reachable: true, tile: "card", reconnects: true },
+    plugin: { ...off, group: "services", reachable: true, turnStartMount: true, tile: "catalog", reconnects: true },
     extension: { ...off, group: "services", reachable: true, tile: "catalog" },
     ssh: { ...off, group: "machines", reachable: true, tile: "catalog" },
-    vpn: tunnel,
-    exit: tunnel,
-    netdisk: tunnel,
-    docker: { ...off, group: "machines", tile: "catalog" },
+    vpn: { ...tunnel, plainSettings: ["mtu", "autoConnect"] },
+    exit: { ...tunnel, plainSettings: ["country", "autoStart"] },
+    netdisk: { ...tunnel, plainSettings: ["version", "autoMount"] },
+    docker: { ...off, group: "machines", tile: "catalog", plainSettings: ["addressPool"] },
     browser: { ...account, sandboxBrowser: true, credentialMount: true, tile: "card" },
     identity: { ...account, sandboxBrowser: true, credentialMount: true, tile: "catalog" },
     device: { ...peer, peer: "hosts" },
     webext: { ...account, peer: "webext", tile: "card" },
     phone: { ...peer, peer: "phones" },
-    agent: { ...off, group: "services", turnStartMount: true, provider: "agent", tile: "card" },
-    endpoint: { ...off, group: "models", provider: "endpoint", tile: "catalog" },
-    localmodel: { ...off, group: "models", provider: "endpoint", tile: "catalog" },
+    agent: { ...off, group: "services", turnStartMount: true, provider: "agent", tile: "card", reconnects: true },
+    endpoint: { ...off, group: "models", provider: "endpoint", tile: "catalog", reconnects: true, plainSettings: ["harness", "reasoning"] },
+    localmodel: { ...off, group: "models", provider: "endpoint", tile: "catalog", plainSettings: ["context", "contextTokens", "profile"] },
     // (2026-12-21) Reachable: a person's reach may keep their conversations from spending it (secrets/credential-reach.ts).
     wallet: { ...off, group: "services", reachable: true, tile: "catalog" },
     fleet: { ...off, group: "sandboxes", reachable: true, tile: "catalog" },
@@ -107,3 +114,16 @@ export const isKindOf = <C extends { readonly kind: string }, K extends string>(
     capability: C,
     kinds: readonly K[],
 ): capability is Extract<C, { readonly kind: K }> => kinds.some((kind) => kind === capability.kind);
+
+/** Whether taking a connection of this kind away loses nothing that connecting it again does not bring back. */
+export const routineRemoval = (kind: CapabilityKind): boolean => CAPABILITY_KIND_TRAITS[kind].reconnects;
+
+/**
+ * Whether a change to a connection gives it nothing more: a computer's, a browser's or a phone's switch turned off, or
+ * settings that only say how it works. Any other change may open an address, a folder, a spend or a power, so it is not.
+ */
+export const routineChange = (kind: CapabilityKind, changes: Readonly<Record<string, string>>): boolean => {
+    const traits: KindTraits = CAPABILITY_KIND_TRAITS[kind];
+    const entries = Object.entries(changes);
+    return entries.length > 0 && entries.every(([key, value]) => (traits.peer === undefined ? traits.plainSettings.includes(key) : value === "off"));
+};

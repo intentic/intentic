@@ -13,7 +13,7 @@ import { useOutwardActions } from "./useOutwardActions";
 
 // Out in the world: what the agent does as the owner (a message, a post, an office act an extension declares), one row
 // per service under the use case's own row, each with an answer of its own or the use case's; then whether work a
-// stranger starts may run, and what happens to the risky three in a turn that read outside content. A service's answer is
+// stranger starts may run, and what happens to the risky calls in a turn that read outside content. A service's answer is
 // the guardrails item `outward.actions:<service>.*`. Its actions set apart one by one (the public-office preset sets each)
 // are said under it.
 

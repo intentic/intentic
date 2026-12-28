@@ -28,7 +28,7 @@ capabilities request <connection> --set key=value --why "…"
 capabilities request <connection> --reconnect --why "…"
                                            # it is connected, but its credential is being refused
 capabilities request <connection> --remove --why "…"
-                                           # take one away: the owner removes it with one press
+                                           # take one away: at once or on a card (see How consent works)
 ```
 
 Every ask answers the same way:
@@ -68,8 +68,11 @@ What that leaves you:
 3. **"Already connected" is checked against this turn.** A connection your role leaves out, one for a
    different host, or one whose credential is refused is not "use it": the answer says which, and the next
    step (`grants request capability <id>`, a new connection for that host, `--reconnect`).
-4. **Removing is an ask too.** When a task is done with a connection it made (a test link, a throwaway
-   account), `--remove` puts the Remove press in front of the owner instead of describing where it is. A name
+4. **Removing goes through `--remove` too**, when a task is done with a connection it made (a test link, a throwaway
+   account). Where the owner's guardrails allow managing the sandbox, a connection that can simply be connected again
+   (a connector, a CLI, a VPN, a network disk) goes at once, as do a computer's switch turned **off** and settings that
+   give you nothing more. Everything else puts the Remove or Save press in front of the owner on a card: an account, an
+   identity, a wallet, a computer, a switch turned on, a credential, and any of these after outside content. A name
    several connections share is refused: ask for the one you mean by its id.
 5. **One ask per capability.** A decline means continue without it. The daemon refuses a repeat ask for a card
    the owner already declined in this conversation.

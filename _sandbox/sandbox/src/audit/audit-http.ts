@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AuditActor } from "@intentic/sandbox-contract/schemas/audit";
 import { sandboxRouteFor } from "@intentic/sandbox-contract";
+import type { ContractRoute } from "@intentic/sandbox-contract/protocol/routes";
 import type { Context, Next } from "hono";
 import type { AppEnv } from "../app-env.js";
 import { opt } from "../opt.js";
@@ -191,13 +192,21 @@ const outcomeOf = (status: number): "ok" | "refused" | undefined => {
     return status === 401 || status === 403 ? "refused" : undefined;
 };
 
+// An agent's press on one of the editor's own actions (manage/manage-gate.ts), recorded whichever action it was: the gate
+// notes which conversation, which action and who allowed it.
+const pressedByAgent = (c: Context<AppEnv>, { meta }: Pick<ContractRoute, "meta">): boolean =>
+    meta.agent !== undefined && meta.agent !== true && (c.req.header("x-intentic-agent") ?? "") !== "";
+
 // The middleware: placed above authentication so a refused attempt is seen too, reading the caller once the request
 // has been served. It never changes the answer and never waits on the write.
 export const auditRequests =
     (audit: Pick<AuditService, "record" | "recordsReads">) =>
     async (c: Context<AppEnv>, next: Next): Promise<void> => {
         const route = sandboxRouteFor(c.req.method, c.req.path);
-        const action = route === undefined ? undefined : (AUDITED_CHANGES.get(route.name) ?? (audit.recordsReads() ? AUDITED_READS.get(route.name) : undefined));
+        const action =
+            route === undefined
+                ? undefined
+                : (AUDITED_CHANGES.get(route.name) ?? (pressedByAgent(c, route) ? "agent.press" : audit.recordsReads() ? AUDITED_READS.get(route.name) : undefined));
         if (route === undefined || action === undefined) {
             await next();
             return;

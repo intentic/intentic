@@ -28,5 +28,6 @@ The four answers:
 - Some steps ask under any setting, such as wiping a disk or a whole home folder, or a sign-in only you can do.
 - Commands are a case of their own. Comfort does not check them before they run. Secure has a model check risky ones against your safety policy, and asks you only about the doubtful ones.
 - Comfort still queues a payment above your limit.
+- Agents can do most of what your buttons do: land work, add a runner, update an extension, create a sandbox. **An agent managing the sandbox** says whether they ask first. Pairing a device, moving a sandbox and deleting for good always ask.
 - Guardrails hold in every agent mode, **Auto** included.
-- Only people can change guardrails. Agents can read them.
+- Only people change guardrails. An agent can ask you to, on a card.

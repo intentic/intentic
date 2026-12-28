@@ -236,6 +236,7 @@ export const settingsContract = {
         .input(GettingStartedSchema)
         .output(GettingStartedSchema),
     adoptRepoChecks: procedure
+        .meta({ agent: "lasting" })
         .route({
             method: "POST",
             path: "/settings/repo-checks/adopt",

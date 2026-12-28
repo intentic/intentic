@@ -16,6 +16,8 @@ export interface DeployNeedDeps {
     // What the computer calls itself, for the card; throws, in words, when no device card of that id is paired.
     readonly device: (device: string) => Promise<{ readonly hostname: string | undefined }>;
     readonly grantFor: (ref: StackGrantRef) => Promise<StackGrant | undefined>;
+    // The secrets kept for a named approver's release, which no guardrail speaks for.
+    readonly gated: () => Promise<readonly string[]>;
     readonly grant: (ref: StackGrantRef, secrets: readonly string[], grantedBy: string | undefined) => Promise<void>;
 }
 
@@ -69,11 +71,20 @@ export const deployNeed = (deps: DeployNeedDeps): NeedKindHandler => {
             if (subject === undefined || answer.kind !== "approve") {
                 return { refused: "A stack grant is answered by granting it, or declined." };
             }
-            if (by.keepsSecrets !== true) {
+            if (by.keepsSecrets !== true && by.guardrails !== true) {
                 return { refused: "Only someone who manages this sandbox's secrets, signed in, can let a stack receive them." };
             }
             await deps.grant(refOf(subject), subject.secrets, by.email);
             return { status: "met", ...metFor(subject) };
+        },
+        // One more secret for a stack a person already let receive some, on that computer. A stack's first is theirs to give.
+        routine: async (need) => {
+            const subject = subjectOf(need);
+            if (subject === undefined || ((await grantOf(refOf(subject)))?.secrets ?? []).length === 0) {
+                return false;
+            }
+            const gated = await deps.gated();
+            return !subject.secrets.some((name) => gated.includes(name));
         },
         nextTurn: () => false,
         // The names too: an ask for one more name than an open card shows is a card of its own, not that one again.

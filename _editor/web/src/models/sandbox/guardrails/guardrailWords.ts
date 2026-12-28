@@ -61,6 +61,7 @@ const USE_CASE_CARDS = {
     payments: [`allow`],
     "work.starts": [`counts`],
     "contacts.accept": [`counts`],
+    "sandbox.manage": [`counts`, `ask`],
 } as const satisfies Record<GuardrailUseCase, readonly (GuardrailRule | `counts`)[]>;
 
 /** The card on a use case's name: its one line, and its lanes. The catalogs write a lane whole, its boxes apart by " · " or " → ". */
@@ -108,11 +109,12 @@ export const USE_CASE_ICONS = {
     payments: `credit-card`,
     "work.starts": `automations`,
     "contacts.accept": `envelope`,
+    "sandbox.manage": `sliders-h`,
 } as const satisfies Record<GuardrailUseCase, IconName>;
 
 /** The page's groups, by the question a reader brings, each with the use cases that answer it. */
 export const GUARDRAIL_GROUPS = [
-    { key: `sandbox`, useCases: [`sandbox.commands`, `sandbox.installs`, `sandbox.restart`] },
+    { key: `sandbox`, useCases: [`sandbox.commands`, `sandbox.installs`, `sandbox.manage`, `sandbox.restart`] },
     { key: `computers`, useCases: [`devices.commands`, `devices.admin`] },
     { key: `secrets`, useCases: [`secrets.newHost`, `connectors.requests`] },
     { key: `agents`, useCases: [`agents.questions`, `agents.nightQuestions`, `agents.spawnAfterOutside`, `contacts.accept`] },

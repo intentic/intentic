@@ -6,7 +6,7 @@ import { OkSchema } from "../schemas/shared.js";
 // keys (`git.backup`, `git.backupNow`, `git.backupAllow`); a file of their own so the git contract stays readable.
 export const gitBackupContract = {
     // Whether the work is backed up (schemas/git/backup.ts), per repository of the main tree, and a person's two presses,
-    // "back up now" and "that is not a secret"; the agent token (the `backup` CLI) reaches all but the person's last.
+    // "back up now" and "that is not a secret"; the agent (the `backup` CLI) reaches the last only by a person's yes on its card.
     backup: procedure
         .route({
             method: "GET",
@@ -29,6 +29,7 @@ export const gitBackupContract = {
         .input(BackupNowSchema)
         .output(BackupStatusSchema),
     backupAllow: procedure
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/git/{repo}/backup/allow",

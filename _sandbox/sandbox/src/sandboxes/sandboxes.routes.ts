@@ -15,7 +15,9 @@ import { moveCliAnswer, type MoveProgress, runMove } from "./move-run.js";
 import { moveGateDeps } from "./sandbox-moves.routes.js";
 import { soleLiveConversation } from "../conversations/actor/conversation-holdings.js";
 import { type TurnStanding, turnStandingOf } from "../conversations/actor/turn-standing.js";
-import type { AskDeps } from "../guard/ask-person.js";
+import { turnOperates } from "../auth/scope/turn-reader.js";
+import type { AskDeps, OwnersRule } from "../guard/ask-person.js";
+import { conversationTainted } from "../guard/turn-taint.js";
 import { askDepsOf } from "../conversations/asks/ask-calls.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 import { turnClaimOf, unprovenTurnWords } from "../seams/workload-stamp.js";
@@ -130,6 +132,11 @@ const createSandboxesRoutes = (services: Services) => {
     const deps = {
         token: async () => (await fleetEntry(services))?.token,
         list: (token: string) => fleetList(services.config, token),
+        // Asked about for a shell that names no turn, and for an agent whose people do not all run this sandbox.
+        createRule: async (conversationId: string | undefined): Promise<OwnersRule> =>
+            conversationId !== undefined && (await turnOperates(services, conversationId))
+                ? services.guardrails.resolve("sandbox.manage", { tainted: conversationTainted(conversationId), risky: true })
+                : { rule: "ask", source: "posture" },
         provision: (token: string, ask: { name: string; definition?: string }) => fleetProvision(services.config, token, ask),
         devices: () => reachableDevices(services),
         runFlow: (id: string, flow: Parameters<typeof manageDeviceSandbox>[2]) => manageDeviceSandbox(services, id, flow),

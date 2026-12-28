@@ -106,6 +106,15 @@ export const callWords = (call: QueuedCall): AskWords => {
                 declinedSo: "no card was made",
                 another: "pay for it another way",
             };
+        case "manage":
+            return {
+                doing: `\`${call.action}\``,
+                call: call.text,
+                notYet: "It has not been done yet",
+                again: "Run exactly the same `manage` command again now, with the same inputs.",
+                declinedSo: "it was not done",
+                another: "do the same thing another way",
+            };
     }
 };
 

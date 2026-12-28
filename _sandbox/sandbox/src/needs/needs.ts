@@ -59,7 +59,7 @@ export interface NeedsDeps {
     readonly continueWhenMet: () => Promise<boolean>;
     // (2026-12-02) Whether the owner's guardrails say yes to this need without a card: it is raised and drawn as any need is, then carried out as a person's yes would be and
     // recorded as the guardrails' (`approveUnasked`). Absent: never.
-    readonly approvesUnasked?: (need: Need) => boolean;
+    readonly approvesUnasked?: (need: Need, routine: boolean) => boolean | Promise<boolean>;
     // The organisation that holds the section a yes would change, and its admins, who then answer (org-asks.ts). Absent:
     // nothing is held.
     readonly org?: OrgSeams;
@@ -393,8 +393,14 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
 
     // The owner's guardrails answering yes in place of a person (unasked.ts), for a need still on its card.
     const approveUnasked = unaskedApprovals({ ...deps, now, holdOut: passes.holdOut, publish, checkOpen, settle, answered });
-    const unaskedFor = async (need: Need): Promise<NeedRaised | undefined> =>
-        need.status === "open" && need.org === undefined && deps.approvesUnasked?.(need) === true ? approveUnasked(need) : undefined;
+    const unaskedFor = async (need: Need): Promise<NeedRaised | undefined> => {
+        if (need.status !== "open" || need.org !== undefined || deps.approvesUnasked === undefined) {
+            return undefined;
+        }
+        // What cannot be told routine is not: the card stays up for a person.
+        const routine = (await deps.kinds[need.subject.kind].routine?.(need).catch(() => false)) ?? false;
+        return (await deps.approvesUnasked(need, routine)) ? approveUnasked(need) : undefined;
+    };
 
     // A need nothing raised yet: stored, drawn, answered by the guardrails where they say yes, else put before its people
     // and held up to `ms` for their answer.

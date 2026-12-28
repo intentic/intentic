@@ -44,6 +44,7 @@ const SUBJECTS = {
     retention: `trash`,
     file: `file`,
     activity: `wave-pulse`,
+    agent: `robot`,
 } as const satisfies Record<string, IconName>;
 type Subject = keyof typeof SUBJECTS;
 
@@ -106,6 +107,7 @@ const ACTIONS = new Set([
     `environment.approve`,
     `environment.reject`,
     `card.answer`,
+    `agent.press`,
     `conversation.discard`,
     `conversation.purge`,
     `conversation.break_policy`,

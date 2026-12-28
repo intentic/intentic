@@ -1,3 +1,4 @@
+import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
@@ -17,8 +18,8 @@ import { type ConversationReader, conversationReader, registryProvenance } from 
 // Nobody in particular: reads a conversation only where no rule narrows it, so never a home but one's own (none) and never a private one.
 const NOBODY: Caller = { email: "", tier: "collaborator" };
 
-// The people a conversation acts for, as callers the roster makes of them now; someone off the roster is nobody.
-const chainOf = async (services: Pick<Services, "agents" | "members" | "ownerEmail">, conversationId: string): Promise<Caller[]> => {
+/** The people a conversation acts for, as callers the roster makes of them now; someone off the roster is nobody. */
+export const turnPeople = async (services: Pick<Services, "agents" | "members" | "ownerEmail">, conversationId: string): Promise<Caller[]> => {
     const entry = services.agents.entry(conversationId);
     if (entry === undefined) {
         return [NOBODY];
@@ -30,6 +31,10 @@ const chainOf = async (services: Pick<Services, "agents" | "members" | "ownerEma
     const members = await services.members.list();
     return named.map((email) => rosterCaller(owner, members, email) ?? NOBODY);
 };
+
+/** Whether everyone a conversation acts for runs this sandbox: its owner, or someone with Full access. A loopback daemon has one person, the owner. */
+export const turnOperates = async (services: Pick<Services, "auth" | "agents" | "members" | "ownerEmail">, conversationId: string): Promise<boolean> =>
+    services.auth === undefined || (await turnPeople(services, conversationId)).every(({ tier }) => tierAtLeast(tier, "maintainer"));
 
 /** The reader for a fleet read: the person behind a bearer, else the proven turn's people, else nobody. */
 export const turnReader = async (services: Pick<Services, "agents" | "members" | "ownerEmail">, c: Context<AppEnv>): Promise<ConversationReader> => {
@@ -53,6 +58,6 @@ export const conversationTurnReader = async (
     conversationId: string,
 ): Promise<ConversationReader> => {
     const provenance = registryProvenance(services.agents);
-    const readers = (await chainOf(services, conversationId)).map((caller) => conversationReader(caller, provenance));
+    const readers = (await turnPeople(services, conversationId)).map((caller) => conversationReader(caller, provenance));
     return (id) => id === conversationId || readers.every((reads) => reads(id));
 };

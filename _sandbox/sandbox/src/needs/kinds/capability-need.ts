@@ -1,9 +1,9 @@
 import { type CapabilityCatalogEntry, instancesOf } from "@intentic/capability-catalog";
-import { kindsWhere } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
+import { kindsWhere, routineChange, routineRemoval } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { Capability, CapabilityStatus } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { CapabilityNeed, Need, NeedAsk, NeedSubject } from "@intentic/sandbox-contract/schemas/needs";
 import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets";
-import type { AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
+import type { Answered, AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 
 // A connection the agent needs, or one it asks a person to take away: answered for the
 // asking turn, not for the sandbox. The three answers that used to come back as "already connected, use it" are each told apart here: a connection for a
@@ -18,6 +18,9 @@ export interface CapabilityNeedDeps {
     // What this turn can do with a cli connection before its variables and skill load on the next turn: each variable
     // assigned from its credential's reference, which the sandbox substitutes at execution. Empty for any other kind.
     readonly usableNow: (capability: Capability) => Promise<readonly string[]>;
+    // What the person's own form does on a card, done here for the yes the owner's guardrails give.
+    readonly change: (capability: Capability, changes: Readonly<Record<string, string>>) => Promise<void>;
+    readonly remove: (capability: Capability) => Promise<void>;
 }
 
 // The fields a target lands in, most specific first, and the ones that take an address rather than a bare host.
@@ -369,13 +372,42 @@ export const capabilityNeed = (deps: CapabilityNeedDeps): NeedKindHandler => {
         return undefined;
     };
 
+    // The connection a change or a removal names, where doing it gives nothing more and loses nothing for good. One kept
+    // for a named approver is theirs to have touched.
+    const routineTarget = async (need: Need): Promise<Capability | undefined> => {
+        const subject = subjectOf(need);
+        if (subject?.instance === undefined || (subject.mode !== "change" && subject.mode !== "remove")) {
+            return undefined;
+        }
+        const capability = (await deps.capabilities()).find(({ id }) => id === subject.instance);
+        if (capability === undefined || (await deps.gates()).some((gate) => gate.subject === capability.id)) {
+            return undefined;
+        }
+        return (subject.mode === "remove" ? routineRemoval(capability.kind) : routineChange(capability.kind, subject.changes ?? {})) ? capability : undefined;
+    };
+
+    // The guardrails' yes: no editor is there to save the form, so it is saved here and then checked as a person's is.
+    const carriedOut = async (need: Need, subject: CapabilityNeed): Promise<Answered> => {
+        const target = await routineTarget(need);
+        if (target === undefined) {
+            return { refused: "Only a person makes this change." };
+        }
+        await (subject.mode === "remove" ? deps.remove(target) : deps.change(target, subject.changes ?? {}));
+        const met = await check(need);
+        return met === undefined ? { refused: `"${target.id}" did not take it.` } : { status: "met", ...met };
+    };
+
     return {
         resolve,
         check,
-        answer: async (need, answer) => {
+        routine: async (need) => (await routineTarget(need)) !== undefined,
+        answer: async (need, answer, by) => {
             const subject = subjectOf(need);
             if (subject === undefined) {
                 return { refused: "Not a capability need." };
+            }
+            if (by.guardrails === true) {
+                return carriedOut(need, subject);
             }
             if (answer.kind === "accept") {
                 return { status: "working" };

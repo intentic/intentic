@@ -37,6 +37,15 @@ test("sets and clears one item's answer, a name with a slash included", async ()
     expect((await call(routes.clearItem, { useCase: "secrets.newHost", item: "github/token" }, { context })).guardrails.items).toEqual({});
 });
 
+test("sets several items at once, all of them or none", async () => {
+    const { routes, guardrails } = await setup();
+    const computers = ["rog", "marta"].map((item) => ({ useCase: "devices.commands" as const, item, rule: "allow" as const }));
+    expect((await call(routes.setItems, { items: computers }, { context })).guardrails.items).toEqual({ "devices.commands:rog": "allow", "devices.commands:marta": "allow" });
+    const mixed = [{ useCase: "devices.commands" as const, item: "omen", rule: "allow" as const }, { useCase: "payments" as const, item: "card", rule: "allow" as const }];
+    await expect(call(routes.setItems, { items: mixed }, { context })).rejects.toThrow("payments is set only as a whole, not per item");
+    expect(guardrails.rule("devices.commands", { item: "omen" })).toEqual({ rule: "allow", source: "posture" });
+});
+
 test("refuses an answer a use case does not take, and an item of one set only as a whole, writing nothing", async () => {
     const { routes, guardrails } = await setup();
     const queued = call(routes.setUseCase, { useCase: "sandbox.commands", rule: "queue" }, { context });
@@ -59,7 +68,9 @@ test("sets both payment caps, and clears what one conversation may spend in a da
 });
 
 test("keeps every write from agents, panels and anyone given only a part of the sandbox, and lets the agent read", () => {
-    const { get, ...writes } = guardrailsContract;
+    // The one write an agent may ask for is a card a person answers each time, whatever the guardrails say.
+    const { get, setItems, ...writes } = guardrailsContract;
+    expect(routeAccess("PUT", setItems["~orpc"].meta)).toMatchObject({ floor: "maintainer", right: "none", agent: "card", panel: false, control: "never" });
     expect(routeAccess("GET", get["~orpc"].meta)).toMatchObject({ floor: "maintainer", right: "none", agent: true, control: "never" });
     for (const [name, write] of Object.entries(writes)) {
         expect([name, routeAccess(write["~orpc"].route.method ?? "PUT", write["~orpc"].meta)]).toMatchObject([

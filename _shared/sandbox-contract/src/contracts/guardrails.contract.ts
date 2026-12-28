@@ -2,6 +2,7 @@ import { procedure } from "../protocol/route-meta.js";
 import {
     GuardrailItemParamSchema,
     GuardrailItemSetSchema,
+    GuardrailItemsSetSchema,
     GuardrailPaymentCapSetSchema,
     GuardrailPaymentConversationCapSetSchema,
     GuardrailPostureSetSchema,
@@ -14,7 +15,8 @@ import {
 // an answer per use case, and one per item. Kept off the agent-writable workspace under the daemon's auth root. Every
 // write loosens or tightens what the sandbox stops for, so each is the owner's or Full access's alone: no Secrets right,
 // no panel process, no agent token and no extension token reaches one. The agent reads it, so its CLI can say what will
-// wait for a person.
+// wait for a person. The one an agent may ask for is `setItems`, and only a person's own yes on its card, from the owner or
+// Full access, writes it: no guardrail and no standing yes answers that card (the daemon's manage/manage-gate.ts).
 const readRoute = procedure.meta({ floor: "maintainer", control: "never", agent: true });
 const writeRoute = procedure.meta({ floor: "maintainer", control: "never", panel: false, extension: false });
 
@@ -87,6 +89,18 @@ export const guardrailsContract = {
                 "Answers one item of a use case (one secret, device, connection, provider, or outward action) in place of the use case's own answer. Refused for a use case set only as a whole, and for an answer it does not take.",
         })
         .input(GuardrailItemSetSchema)
+        .output(GuardrailsViewSchema),
+    // (2026-12-28) Several items at once, so an owner who asks for their computers to be trusted answers one card.
+    setItems: writeRoute
+        .meta({ agent: "card" })
+        .route({
+            method: "PUT",
+            path: "/guardrails/items/several",
+            summary: "Set several items' answers",
+            description:
+                "Answers several items of the use cases set per item at once, each in place of its use case's own answer. All of them or none: one refused, and nothing changes.",
+        })
+        .input(GuardrailItemsSetSchema)
         .output(GuardrailsViewSchema),
     clearItem: writeRoute
         .route({

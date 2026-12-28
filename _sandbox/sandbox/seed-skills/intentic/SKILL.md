@@ -38,7 +38,7 @@ from it.
   **access** that holds it. A withheld tool is not mounted and a withheld credential never injected
   (`references/roles-and-models.md`).
 - **Guardrails** decide what waits for a person: **Comfort** (nothing waits) or **Secure** (each gate asks), with the
-  owner's exceptions, set by the owner alone. `guardrails` prints each answer and why. A queued call did not run:
+  owner's exceptions, set by the owner's yes alone. `guardrails` prints each answer and why. A queued call did not run:
   carry on or end the turn, never route around it, and when the owner's yes wakes the conversation make exactly the
   same call again.
 - **Asks** are what waits on a person: this conversation's needs (a connection, a secret, a grant, a tool, a queued
@@ -86,6 +86,7 @@ A workspace's `AGENTS.md` or `README.md` is the owner's instruction to you, not 
 | to wait on a background command or subagent you started | `mcp__subagents__wait` (`until: "<regex>"` for an output line), `mcp__subagents__stop`. Never `sleep` or a process you detach |
 | a subagent that starts only after others land | `after: [ids]` on spawn (`agents spawn --after`). Its brief needs only the task (`references/roles-and-models.md`) |
 | ANOTHER sandbox: words or files, work done there, a problem reported, a message passed on | `contacts` skill (`contacts send`, `task`, `report`, `forward`), replies with `messages` |
+| something they would press a button for in the editor: a runner added or removed, a conversation landed, renamed or archived, an extension updated or switched, an automation run, storage freed, a computer paired | `manage list <word>`, `manage show <action>`, then `manage <action> name=value --why "…"`. Never send them to find the button. Pairing, deleting for good and moving a sandbox put a card to them each time |
 | a SEPARATE sandbox (another project, an agent with its own tools) | `fleet` skill (`sandboxes`). Different behaviour is a role, not a machine |
 | a repository's apps to start, run and preview from Apps | `panels` skill (`.intentic/run.json`) |
 | a file, folder, conversation or app shared by link | the Share dialog's **Snapshot**: `share-links create <path>`, an encrypted copy that opens while this sandbox is off (`share-links update\|stop <id>`). **Live** opens only while this sandbox runs: `/work/public/` for a file or folder, a link of its own for a conversation. Both on Sandbox ▸ Shared |

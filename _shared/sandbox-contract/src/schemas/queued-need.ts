@@ -26,11 +26,11 @@ export const QUEUED_WHERE_MAX = 1_000;
 // The longest environment name (run_command's `in`) a device call's card carries, queued or live.
 export const QUEUED_IN_MAX = 200;
 
-export const QUEUED_GATES = ["device-command", "secret-send", "outward", "payment", "card"] as const;
+export const QUEUED_GATES = ["device-command", "secret-send", "outward", "payment", "card", "manage"] as const;
 export const QueuedGateSchema = z
     .enum(QUEUED_GATES)
     .describe(
-        "Which gate queued it: device-command (a delete on one of the owner's computers in a turn that took in outside content), secret-send (a secret going off its host list), outward (an outward action: a message as the owner, a post), payment (a payment above the cap, or every payment where the guardrails queue them), card (a card purchase, where the guardrails queue payments).",
+        "Which gate queued it: device-command (a delete on one of the owner's computers in a turn that took in outside content), secret-send (a secret going off its host list), outward (an outward action: a message as the owner, a post), payment (a payment above the cap, or every payment where the guardrails queue them), card (a card purchase, where the guardrails queue payments), manage (something a person does in the editor, pressed by an agent: a runner added, an extension updated).",
     );
 export type QueuedGate = z.infer<typeof QueuedGateSchema>;
 
@@ -151,8 +151,15 @@ const CardCallSchema = z.object({
     limit: z.string().max(40).describe("The most the card may take, with the platform's buffer."),
 });
 
+// (2026-12-28) Something a person does in the editor, pressed by an agent through its `manage` command.
+const ManageCallSchema = z.object({
+    gate: z.literal("manage"),
+    action: z.string().min(1).max(200).describe("The action, by the name `manage` lists it under: `peers.addRunner`."),
+    text: callText.describe("Exactly what was pressed: the `manage` command with everything it was given."),
+});
+
 export const QueuedCallSchema = z
-    .discriminatedUnion("gate", [DeviceCallSchema, SecretSendCallSchema, OutwardCallSchema, PaymentCallSchema, CardCallSchema])
+    .discriminatedUnion("gate", [DeviceCallSchema, SecretSendCallSchema, OutwardCallSchema, PaymentCallSchema, CardCallSchema, ManageCallSchema])
     .describe("Which gate queued it and exactly what it would do, as the card shows it.");
 export type QueuedCall = z.infer<typeof QueuedCallSchema>;
 

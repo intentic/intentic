@@ -119,6 +119,7 @@ export function useGuardrails(): GuardrailsModel {
         canSet: computed(() => served.value && access.can(`guardrails.setItem`)),
         decide: (useCase, item) => (document.value === undefined ? undefined : documentRule(document.value, useCase, item)),
         follows: (useCase, item) => (document.value === undefined ? undefined : documentRule({ ...document.value, items: {} }, useCase, item).rule),
+        // compat(daemon<1.486.0): such a daemon has no `sandbox.manage`.
         // compat(daemon<1.470.0): such a daemon keeps neither `work.starts` nor `contacts.accept`, and refuses an answer for one.
         knows: (useCase) => view.value === undefined || view.value.effective.some((known) => known.useCase === useCase),
         postureRule: (useCase) => (document.value === undefined ? undefined : postureDefault(document.value.posture, useCase)),

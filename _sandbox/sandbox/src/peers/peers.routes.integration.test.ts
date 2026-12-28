@@ -5,7 +5,7 @@ import { peersContract } from "@intentic/sandbox-contract/contracts/peers.contra
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../composition.js";
 import { testConfig } from "../env.config.testing.js";
-import { errorCode, routesClient } from "../harness/route-client.testing.js";
+import { collect, errorCode, routesClient } from "../harness/route-client.testing.js";
 import { fileStandingKeys } from "../hosts/enrollment/standing-keys.js";
 import { createPeersRoutes } from "./peers.routes.js";
 import { redeemCodes } from "./redeem-codes.js";
@@ -32,12 +32,15 @@ const peers = (publicUrl = "https://one.intentic.dev") => {
         config: { ...testConfig, sandbox: { ...testConfig.sandbox, publicUrl } },
         standingKeys: fileStandingKeys(mkdtempSync(join(tmpdir(), "peers-routes-"))),
         hosts: unstubbed<Services["hosts"]>("hosts", store("laptop")),
-        hostHub: unstubbed<Services["hostHub"]>("hostHub", hub),
+        hostHub: unstubbed<Services["hostHub"]>("hostHub", { ...hub, client: () => undefined, offline: (id) => `${id} is not connected` }),
         webexts: unstubbed<Services["webexts"]>("webexts", store("brave")),
         webextHub: unstubbed<Services["webextHub"]>("webextHub", hub),
         phones: unstubbed<Services["phones"]>("phones", store("pixel")),
         phoneHub: unstubbed<Services["phoneHub"]>("phoneHub", hub),
-        runners: unstubbed<Services["runners"]>("runners", store("omen")),
+        runners: unstubbed<Services["runners"]>("runners", {
+            ...store("omen"),
+            list: async () => [{ id: "omen", host: "laptop" }, { id: "stray" }] as unknown as Awaited<ReturnType<Services["runners"]["list"]>>,
+        }),
         runnerHub: unstubbed<Services["runnerHub"]>("runnerHub", hub),
     });
     return { services, hungUp, client: routesClient(peersContract, createPeersRoutes(services)) };
@@ -87,4 +90,14 @@ test("dropping a peer hangs up on it, and one never enrolled is a 404", async ()
     expect(await client.removeHost({ id: "laptop" })).toEqual({ ok: true });
     expect(hungUp).toEqual(["laptop: this device's access was revoked"]);
     expect(await errorCode(client.removeBrowser({ id: "gone" }))).toBe("NOT_FOUND");
+});
+
+// (2026-12-28) Both were steps of the Devices view alone, so an agent had no one call for either.
+test("a runner is added on a computer that is connected, and taken down where this sandbox knows it runs", async () => {
+    const { client } = peers();
+    const ends = async (stream: Promise<AsyncIterable<unknown>>) => collect(await stream).then(() => undefined, (error: Error) => error.message);
+    expect(await ends(client.addRunner({ host: "laptop", name: "build" }))).toContain("laptop is not connected");
+    expect(await ends(client.takeDownRunner({ id: "omen" }))).toContain("laptop is not connected");
+    expect(await ends(client.takeDownRunner({ id: "gone" }))).toContain("no such runner");
+    expect(await ends(client.takeDownRunner({ id: "stray" }))).toContain("does not know which computer");
 });

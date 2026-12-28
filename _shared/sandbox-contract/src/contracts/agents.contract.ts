@@ -188,10 +188,11 @@ export const agentsContract = {
             description:
                 "Sets the title a person chose, replacing the one that was generated. Allowed while the conversation is working, and it does not count as activity.",
         })
-        .meta({ floor: "collaborator", guest: true })
+        .meta({ agent: "managed", floor: "collaborator", guest: true })
         .input(AgentRenameSchema)
         .output(AgentSummarySchema),
     autoLand: procedure
+        .meta({ agent: "lasting" })
         .route({
             method: "POST",
             path: "/agents/{id}/auto-land",
@@ -224,7 +225,7 @@ export const agentsContract = {
             description:
                 "Takes the named items (every item when none is named) off what the conversation's last turn said it left undone, so the card files as finished once none is left. How each was answered is kept: one turned down comes back only where a later turn asks it anew.",
         })
-        .meta({ floor: "collaborator" })
+        .meta({ agent: "managed", floor: "collaborator" })
         .input(AgentSetAsideLeftOpenSchema)
         .output(AgentSummarySchema),
     // Legal for a workspace conversation too, and mid-turn: it is read as each turn is planned, so it holds from the next.
@@ -250,7 +251,7 @@ export const agentsContract = {
             description:
                 "Puts an account on the list this conversation keeps off, or takes it off. From the next turn, its own turns and those of everything it starts are placed on another account of the provider, and a spent allowance never moves them onto one listed here. Picking a listed account by hand runs on it and takes it off this conversation's list.",
         })
-        .meta({ floor: "collaborator" })
+        .meta({ agent: "managed", floor: "collaborator" })
         .input(AgentAvoidAccountSchema)
         .output(AgentSummarySchema),
     // Never a program's, a panel's or a remote control's: a mark an agent could put on its own conversation would let it
@@ -275,7 +276,7 @@ export const agentsContract = {
             description:
                 "Re-reads the conversation's cached context shortly before the provider would drop it, until the time asked for, so picking it back up costs a cache read instead of re-sending everything. Each refresh is a forked, unsaved request that adds nothing to the conversation. Stops by itself when the time runs out, when a turn starts, when the account nears its limit, or when the prompt the next turn would send has changed. Refused for a conversation whose cache is already cold or that this sandbox cannot replay. Null stops it.",
         })
-        .meta({ floor: "collaborator" })
+        .meta({ agent: "managed", floor: "collaborator" })
         .input(AgentKeepWarmSchema)
         .output(AgentSummarySchema),
     seen: procedure
@@ -349,6 +350,7 @@ export const agentsContract = {
         .output(DraftReactionsSchema),
     // A finer-grained ask (watch this, not that) goes through the chat, not a per-watch id here.
     stopWatching: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/agents/{id}/stop-watching",
@@ -359,6 +361,7 @@ export const agentsContract = {
         .input(AgentStopWatchingSchema)
         .output(AgentStopAnswerSchema),
     stopJob: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/agents/{id}/stop-job",
@@ -369,6 +372,7 @@ export const agentsContract = {
         .input(AgentStopJobSchema)
         .output(AgentStopAnswerSchema),
     stopFamily: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/agents/{id}/stop-family",
@@ -447,6 +451,7 @@ export const agentsContract = {
     // Stages rather than commits: the next capture commits it like the rest of the work, with nothing to unwind if the
     // conversation's next turn moves it.
     includeScratch: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/agents/{id}/scratch/include",
@@ -457,6 +462,7 @@ export const agentsContract = {
         .input(AgentScratchSchema)
         .output(OkSchema),
     deleteScratch: procedure
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/agents/{id}/scratch/delete",
@@ -469,6 +475,7 @@ export const agentsContract = {
     // Copied, never staged: an ignored file is ignored for a reason (a render past GitHub's file limit), so it reaches
     // the owner's tree beside git rather than through it.
     copyIgnored: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/agents/{id}/ignored/copy",
@@ -480,6 +487,7 @@ export const agentsContract = {
         .output(OkSchema),
     // A turn that ran `git init` inside its copy left its work in a repository no land carries (TurnReach.stranded).
     settleClone: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/agents/{id}/clones/settle",
@@ -499,7 +507,7 @@ export const agentsContract = {
         })
         // The irreversible press a program may hold, kept to its own rung apart from the work. A home-only member whose
         // home lands by itself may press it on that home alone (agents.routes.ts).
-        .meta({ control: "land", home: "land" })
+        .meta({ agent: "managed", control: "land", home: "land" })
         .input(AgentLandSchema)
         .output(LandResultSchema),
     // Stamps `AgentSummarySchema.landRequested` with the caller's identity.
@@ -561,11 +569,12 @@ export const agentsContract = {
             description:
                 "Deletes the conversation's working copies, its branches and its entry. Nothing is kept. Refused while a turn is running, and refused for a conversation working in the shared tree.",
         })
-        .meta({ control: "land" })
+        .meta({ agent: "card", control: "land" })
         .input(AgentIdSchema)
         .output(OkSchema),
     // The placement menu's "Move here" on a conversation latched to a runner (sandbox runners/move-here.ts).
     moveHere: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/agents/{id}/move-here",
@@ -584,7 +593,7 @@ export const agentsContract = {
             description:
                 "For work brought in by hand after a land was refused (a patch applied, a merge resolved elsewhere): records it as landed where it was headed and clears the conflict report, so the card files as landed. Nothing is written into any tree, and the branch keeps every commit. Refused while a turn is running or a land is under way, and refused for a conversation working in the shared tree.",
         })
-        .meta({ control: "land" })
+        .meta({ agent: "managed", control: "land" })
         .input(AgentIdSchema)
         .output(AgentSummarySchema),
     archive: procedure
@@ -595,7 +604,7 @@ export const agentsContract = {
             description:
                 "The gentle counterpart to discarding. Commits whatever the conversation still has in progress onto its own branch, releases its working copy, and keeps the entry and the record. Its scratch is not committed and goes with the copy. It leaves the live fleet and joins the archive. Refused for a conversation that is running, except one somebody already stopped: that is archived once the stop has finished, and reported in `failed` if it is still stopping half a minute later.",
         })
-        .meta({ floor: "collaborator", guest: true, guided: false })
+        .meta({ agent: "managed", floor: "collaborator", guest: true, guided: false })
         .input(AgentIdsSchema)
         .output(AgentsArchivedSchema),
     unarchive: procedure
@@ -606,7 +615,7 @@ export const agentsContract = {
             description:
                 "Returns archived conversations to the live fleet. The next turn picks up a fresh working copy from the branch that was kept.",
         })
-        .meta({ floor: "collaborator", guest: true })
+        .meta({ agent: "managed", floor: "collaborator", guest: true })
         .input(AgentIdsSchema)
         .output(AgentsMovedSchema),
     purge: procedure
@@ -617,6 +626,6 @@ export const agentsContract = {
             description:
                 "Discards every conversation already in the archive: working copies, branches and entries. The whole archive rather than a chosen few, because the archive is the pile somebody has already decided is over. A teardown that fails on one conversation leaves that one behind instead of taking the rest down with it.",
         })
-        .meta({ control: "land" })
+        .meta({ agent: "card", control: "land" })
         .output(AgentsRemovedSchema),
 };

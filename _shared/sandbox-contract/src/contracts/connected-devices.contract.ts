@@ -55,6 +55,7 @@ export const connectedDeviceRoutes = {
         .output(DeviceCommandResultSchema),
     // The stream usually ends without a frame; a bare stop means success, the device's version confirms it later.
     runDeviceAgentFlow: systemRoute
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/system/devices/{id}/agent/{op}",

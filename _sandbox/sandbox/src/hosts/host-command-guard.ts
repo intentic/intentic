@@ -171,7 +171,7 @@ const barredAsAdmin = async (services: Services, machine: string, admin: AdminAs
    capability card. The floor is below every answer: wiping a disk or a home folder (`system.destructive`) asks every
    time, and the device's own scopes ("Run destructive commands" off) refused before this was reached. In a turn that took
    in outside content, a delete here (the device's hard-rule classes, what its destructive switch gates) is one of the
-   risky three, answered no looser than `outside.risky`, which Comfort queues, unless the owner set this one computer to
+   risky calls, answered no looser than `outside.risky`, which Comfort queues, unless the owner set this one computer to
    allow (policy/guardrails/resolve.ts itemCoversOutside). 2026-12-02: replaces the device's
    "Run commands without asking" switch (`runUnasked`), removed the same day. */
 const useCaseOf = ({ admin }: Pick<HostCommandInput, "admin">): GuardrailUseCase => (admin === undefined ? "devices.commands" : "devices.admin");

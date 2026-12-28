@@ -2,6 +2,8 @@ import { askedAudience, OPERATORS } from "../push/push-audience.js";
 import { gateYeses, type GateYeses, ledgerOf } from "../approvals/approval-decisions.js";
 import { opt } from "../opt.js";
 import { childActor } from "../auth/principal.js";
+import { turnOperates } from "../auth/scope/turn-reader.js";
+import { changeConnection, uninstallConnection } from "../hub/connection-install.js";
 import { existsSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -398,6 +400,8 @@ const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSl
                 status: (capability) => registry[capability.kind].status(capabilityCtx(whole()), capability.id, capability.config),
                 gates: () => whole().credentialGates.list(),
                 usableNow: (capability) => usableNow(whole(), capability),
+                change: (capability, changes) => changeConnection(whole(), capabilityCtx(whole()), capability, changes),
+                remove: (capability) => uninstallConnection(whole(), capabilityCtx(whole()), capability),
             }),
             secret,
             grant: grantNeed({
@@ -450,6 +454,7 @@ const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSl
             deploy: deployNeed({
                 device: (device) => pairedDevice(whole(), device),
                 grantFor: (ref) => stackGrantFor(whole().grants, ref),
+                gated: async () => (await whole().credentialGates.list()).map(({ subject }) => subject),
                 grant: (ref, secrets, by) => addStackSecrets(whole().grants, ref, secrets, by),
             }),
             ...gateNeedsOf(whole, logger, yeses),
@@ -482,7 +487,10 @@ const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSl
             return receipt.delivered === "queued" ? "queued" : "turn";
         },
         continueWhenMet: async () => (await whole().sandboxSettings.get()).continueWhenNeedMet,
-        ...guardrailsNeedSeams(() => whole().guardrails),
+        ...guardrailsNeedSeams(
+            () => whole().guardrails,
+            (conversationId) => turnOperates(whole(), conversationId),
+        ),
         org: orgSeamsOf(whole),
         provideSecret: (need, value, given) => secret.provide(need, value, given),
         onTurnEnded: (listener) => whole().events.subscribe("run.settled", ({ conversationId }) => listener(conversationId)),

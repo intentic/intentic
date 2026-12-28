@@ -1,8 +1,9 @@
 import { slugOfHostname } from "@intentic/sandbox-run/slug";
 import type { DeviceFlowLine, DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
-import { type AskDeps, askPerson, cliRefusalOf, type PersonAsk } from "../guard/ask-person.js";
+import { type AskDeps, askPerson, cliRefusalOf, type OwnersRule, type PersonAsk } from "../guard/ask-person.js";
 import { whyOf } from "../guard/card-offers.js";
 import { type CliAnswer, jsonAnswer, refusalAnswer } from "../http/cli-answer.js";
+import { opt } from "../opt.js";
 import { SANDBOX_RECOVERY_DAYS } from "@intentic/api-contract";
 import { FleetProvisionedSchema, FleetRemovedSchema, FleetSandboxesSchema } from "@intentic/api-contract/ingress";
 import { answerError, type FleetSandbox, type ProvisionedSandbox } from "./fleet-client.js";
@@ -16,6 +17,9 @@ import { parseJsonWith } from "@intentic/base/json";
 // The order is the point. The card comes BEFORE the claim is minted, so a declined ask costs the account nothing at
 // all: no row, no code, nothing to expire. A claim is minted only against a yes, and it is spent immediately.
 //
+// (2026-12-28) A create is asked about only where the owner's guardrails ask about managing the sandbox: a new sandbox is
+// theirs, empty, and one press from gone, and each came back with the same yes. Taking one away and moving one always ask.
+//
 // The card waits for the owner however long that takes (guard/ask-person.ts): a CLI whose connection goes leaves it up,
 // held for the turn's close, and a yes given after that wakes the conversation to make the same create again.
 
@@ -27,6 +31,8 @@ export interface FleetGateDeps extends AskDeps {
     /** The `fleet` capability's provisioning token, read fresh per call so a re-connected token applies at once. */
     readonly token: () => Promise<string | undefined>;
     readonly list: (token: string) => Promise<CliAnswer>;
+    /** What the owner's guardrails answer for a create the conversation asks for. */
+    readonly createRule: (conversationId: string | undefined) => Promise<OwnersRule>;
     readonly provision: (token: string, ask: { name: string; definition?: string }) => Promise<CliAnswer>;
     /** The machines this sandbox can reach, and which of them runs this sandbox (undefined when unread, not "none"). */
     readonly devices: () => Promise<{ readonly ids: readonly string[]; readonly self: string | undefined }>;
@@ -93,7 +99,7 @@ export const withCase = (means: string, why: string | undefined): string => {
 
 // One question the owner answers before the account is touched: which exact ask, what it asks, its two buttons and what each
 // means. The create, the removal and the move (move-gate.ts) differ only in these.
-export interface OwnerCard extends Pick<PersonAsk, "gate" | "key" | "words"> {
+export interface OwnerCard extends Pick<PersonAsk, "gate" | "key" | "words" | "rule"> {
     readonly question: string;
     readonly header: string;
     readonly approve: { readonly label: string; readonly description: string };
@@ -101,13 +107,14 @@ export interface OwnerCard extends Pick<PersonAsk, "gate" | "key" | "words"> {
 }
 
 /**
- * The owner's decision, as the only thing standing between an agent and a change to their account. Undefined is a yes;
- * anything else is the refusal to answer with. No standing yes answers it: it is a question, not a permission.
+ * The owner's decision, as the only thing standing between an agent and a change to their account: their guardrails' where
+ * the card has a `rule`, else their press. Undefined is a yes; anything else is the refusal to answer with. No standing yes
+ * answers it: it is a question, not a permission.
  */
 export const askOwner = async (
     deps: AskDeps,
     where: { readonly conversationId: string | undefined; readonly signal: AbortSignal },
-    { gate, key, words, question, header, approve, decline }: OwnerCard,
+    { gate, key, words, rule, question, header, approve, decline }: OwnerCard,
 ): Promise<CliAnswer | undefined> => {
     const asked = await askPerson(deps, {
         gate,
@@ -115,6 +122,7 @@ export const askOwner = async (
         key,
         words,
         standing: "none",
+        ...opt("rule", rule),
         wait: { signal: where.signal },
         // The yes is the first option (contract policy/guardrails/gate-card.ts).
         judge: () => ({ card: { kind: "question", questions: [{ question, header, multiSelect: false, options: [approve, decline] }] } }),
@@ -181,7 +189,7 @@ export const createSandboxThroughFleet = async (deps: FleetGateDeps, ask: Create
     if (!("id" in machine)) {
         return machine;
     }
-    const refused = await askOwner(deps, ask, createCard(ask, machine.id));
+    const refused = await askOwner(deps, ask, { ...createCard(ask, machine.id), rule: () => deps.createRule(ask.conversationId) });
     if (refused !== undefined) {
         return refused;
     }

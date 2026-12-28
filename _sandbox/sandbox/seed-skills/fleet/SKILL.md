@@ -7,8 +7,8 @@ description: Create, list, move and remove sandboxes on the owner's account via 
 
 This sandbox can act on the account that owns it: list its sandboxes, create new ones on the owner's own
 computers, and take one away. You reach that with the `sandboxes` command. The provisioning token behind it lives with the
-daemon and is never in your environment, so nothing you can read or run creates or removes a sandbox without the
-owner saying yes to that exact one, in chat, first.
+daemon and is never in your environment, so nothing you can read or run creates or removes a sandbox past the
+owner: their guardrails decide a create, and a removal or a move needs their yes to that exact one, in chat, first.
 
 ## Commands
 
@@ -60,10 +60,11 @@ a container somebody's computer has to run.
 
 ## How consent works: enforced, not promised
 
-Every create raises a card in the owner's chat naming the sandbox and the machine it would run on, and the
-call waits there. The order matters and is the point:
+The owner's guardrails decide a create ("An agent managing the sandbox"). Where they allow it, it goes ahead at once.
+Where they ask, a card in the owner's chat names the sandbox and the machine it would run on, and the call waits there;
+in a turn that read outside content it is held for the owner's yes. The order matters and is the point:
 
-1. **The card comes first.** Nothing is minted until it is answered yes. A no, or a card nobody answers,
+1. **The answer comes first.** Nothing is minted until it is a yes. A no, or a card nobody answers,
    leaves the account exactly as it was — no row, no setup code, nothing to expire.
 2. **Then the claim, spent at once.** A yes mints the sandbox's row and a single-use setup code, and that
    code goes straight to the machine. It is short-lived; nothing holds one.
@@ -77,7 +78,7 @@ the same one in a conversation.
 
 - **It never provisions hosted machines.** A new sandbox runs on a computer the owner has connected as a
   device. Nothing here can spend their hosted plan or their money.
-- **It removes only behind the same card, and never for good.** `sandboxes remove` names the sandbox and what
+- **It removes only behind a card, every time, and never for good.** `sandboxes remove` names the sandbox and what
   goes on the card. On a machine this sandbox reaches it runs `ic sandbox remove` there, which keeps its files
   for a week; a sandbox that never came up, or whose machine is out of reach, leaves only the account, and
   Recently deleted brings it back for a week. It never removes the sandbox it runs in, a hosted one, or one of

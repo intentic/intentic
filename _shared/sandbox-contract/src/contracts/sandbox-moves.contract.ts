@@ -19,6 +19,7 @@ const systemRoute = procedure.meta({ control: "never" });
 
 export const sandboxMovesContract = {
     plan: systemRoute
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/system/sandbox-moves/plan",
@@ -29,6 +30,7 @@ export const sandboxMovesContract = {
         .input(SandboxMoveAskSchema)
         .output(SandboxMovePlanAnswerSchema),
     start: systemRoute
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/system/sandbox-moves",
@@ -40,6 +42,7 @@ export const sandboxMovesContract = {
         .output(streamOf(SandboxMoveLineSchema)),
     // (2026-12-15) Every sandbox off one computer: before an OS reinstall, a disk swap, retiring it.
     evacuatePlan: systemRoute
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/system/sandbox-moves/evacuate/plan",
@@ -50,6 +53,7 @@ export const sandboxMovesContract = {
         .input(SandboxEvacuateAskSchema)
         .output(SandboxEvacuatePlanSchema),
     evacuate: systemRoute
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/system/sandbox-moves/evacuate",

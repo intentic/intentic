@@ -29,7 +29,7 @@ export const desktopSyncContract = {
             description:
                 "A single-use token for one computer, and a short code that stands for it in the sync command, along with the folder chosen for it. Below Full access the pairing mirrors ports only, whatever was asked; the answer says which it is.",
         })
-        .meta({ floor: "collaborator" })
+        .meta({ agent: "card", floor: "collaborator" })
         .input(
             z.object({
                 query: z.object({ mode: z.enum(["sync", "mirror"]).optional().describe("`mirror` asks for the ports alone. Absent means the files too.") }),

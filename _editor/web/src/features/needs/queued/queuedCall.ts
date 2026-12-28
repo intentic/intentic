@@ -23,6 +23,7 @@ export const queuedText = (call: QueuedCall): { readonly text: string; readonly 
         case `secret-send`:
             return call.text === undefined ? undefined : { text: call.text, shell: true };
         case `outward`:
+        case `manage`:
             return { text: call.text, shell: true };
         case `payment`:
             return { text: `${call.method} ${call.url}`, shell: false };
@@ -99,6 +100,7 @@ export const callFacts = (call: QueuedCall): CallFact[] => {
         case `secret-send`:
             return call.text === undefined ? [{ key: `place`, icon: `key`, text: call.place }] : [];
         case `outward`:
+        case `manage`:
             return [];
     }
 };

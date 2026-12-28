@@ -21,7 +21,8 @@ import { MANAGE_RIGHTS } from "@intentic/sandbox-contract/schemas/members";
 // One row per route, keyed `METHOD /template`: door|bearer (does the session middleware let it through untouched),
 // early|waits (does it answer before boot), stream|timed, its member floor, the right that also clears that floor
 // (right:<part>), then guest, embedded, enrolment and every
-// machine credential that reaches it: panel, agent, sync (sync-pipe: no heartbeat), extension (a token whose manifest
+// machine credential that reaches it: panel, agent (admitted; one it reaches as a press is held in front of the handler,
+// manage/manage-gate.test.ts), sync (sync-pipe: no heartbeat), extension (a token whose manifest
 // declares exactly this request, and whose listener is the provider it names), and the control rungs editor, read,
 // drive, land.
 
@@ -62,7 +63,7 @@ const PINNED = {
     "POST /agent": "bearer waits timed collaborator guest panel extension editor drive land",
     "POST /agent/rewind": "bearer waits timed collaborator guest not-guided panel extension drive land",
     "POST /agent/attach": "bearer waits stream viewer guest panel extension editor read drive land",
-    "POST /agents/{id}/land": "bearer waits timed maintainer home-land panel extension land",
+    "POST /agents/{id}/land": "bearer waits timed maintainer home-land panel agent extension land",
     "POST /agents/{id}/place": "bearer waits timed maintainer panel extension",
     "GET /capabilities/{id}/otp": "bearer waits timed maintainer agent extension",
     "GET /listeners/{provider}/state": "bearer waits timed maintainer extension",
@@ -129,7 +130,7 @@ const declaredRowOf = (route: ContractRoute, intoAttachments: boolean): string =
         ...(meta.embedded === true ? ["embedded"] : []),
         ...(meta.enrolment === true ? ["enrolment"] : []),
         ...(meta.panel === false ? [] : ["panel"]),
-        ...(meta.agent === true ? ["agent"] : []),
+        ...(meta.agent === undefined ? [] : ["agent"]),
         ...(meta.sync === undefined ? [] : [meta.sync === "poll" ? "sync" : "sync-pipe"]),
         ...(meta.extension === false ? [] : ["extension"]),
         ...CONTROL_SCOPES.filter((scope) => rungs[scope]),

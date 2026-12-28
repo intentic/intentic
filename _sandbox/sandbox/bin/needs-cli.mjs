@@ -58,12 +58,14 @@ const token = (command) => {
 
 // One loopback call, held open for as long as the daemon holds it (see the header note). `bytes` is the answer as it
 // came, for a route that answers a file; `text` decodes it whole, so a character split across two chunks stays whole.
-export const call = (command, method, path, body) =>
+// `onChunk` hears a streamed answer as it arrives (its status, then each piece), beside the whole of it at the end.
+export const call = (command, method, path, body, { headers = {}, onChunk } = {}) =>
     new Promise((resolve, reject) => {
-        const req = request({ host: "127.0.0.1", port: PORT, path, method }, (response) => {
+        const req = request({ host: "127.0.0.1", port: PORT, path, method, headers }, (response) => {
             const chunks = [];
             response.on("data", (chunk) => {
                 chunks.push(chunk);
+                onChunk?.(response, chunk);
             });
             response.on("end", () => {
                 const bytes = Buffer.concat(chunks);

@@ -19,9 +19,9 @@ import {
 //   1. the owner's answer for the item (`items["<useCase>:<item>"]`),
 //   2. the owner's answer for the use case (`useCases[useCase]`),
 //   3. the posture's default (POSTURE_DEFAULTS),
-// then a payment above the owner's cap is queued, then in a turn that took in outside content the risky three (a secret off its host list, an outward action, a
-// delete on an owner's computer) answer no looser than `outside.risky`, except a delete on a computer the owner set to allow
-// by itself (itemCoversOutside).
+// then a payment above the owner's cap is queued, then in a turn that took in outside content the risky calls (a secret off its host list, an outward action, a
+// delete on an owner's computer, a change to this sandbox that lasts past the turn) answer no looser than `outside.risky`,
+// except a delete on a computer the owner set to allow by itself (itemCoversOutside).
 
 // What each use case answers under each posture when the owner set nothing for it.
 export const POSTURE_DEFAULTS = {
@@ -46,6 +46,7 @@ export const POSTURE_DEFAULTS = {
         "work.starts": "allow",
         // Not waited on either: the request stays a card for the owner while the turn goes on.
         "contacts.accept": "ask",
+        "sandbox.manage": "allow",
     },
     secure: {
         "sandbox.commands": "ask",
@@ -68,6 +69,7 @@ export const POSTURE_DEFAULTS = {
         // The owner wired each of these up themselves, so neither posture holds it.
         "work.starts": "allow",
         "contacts.accept": "ask",
+        "sandbox.manage": "ask",
     },
 } as const satisfies { readonly [P in GuardrailPosture]: { readonly [U in GuardrailUseCase]: GuardrailRule } };
 
@@ -140,8 +142,8 @@ export interface GuardrailQuery {
     readonly exact?: boolean | undefined;
     // The turn has taken in outside content (the daemon's guard/turn-taint.ts).
     readonly tainted?: boolean | undefined;
-    // This call is one of the risky three: a secret off its host list or where its destination cannot be read, an
-    // outward action, a delete on an owner's computer. Weighed only with `tainted`.
+    // This call is one of the risky ones: a secret off its host list or where its destination cannot be read, an outward
+    // action, a delete on an owner's computer, a change to this sandbox that lasts past the turn. Weighed only with `tainted`.
     readonly risky?: boolean | undefined;
     // For `payments`: the amount, as a decimal string. An allowed payment above the owner's cap, or with no amount, is
     // queued.

@@ -57,6 +57,7 @@ import { createAccountRoutes } from "./account-routing/account-send.routes.js";
 import { createEnginesRoutes } from "./engines/engines.routes.js";
 import { createGitRoutes } from "./git/git.routes.js";
 import { createGuardrailsRoutes } from "./guardrails/guardrails.routes.js";
+import { createManageRoutes } from "./manage/manage.routes.js";
 import { createDeviceBatchRoutes } from "./hosts/batches/device-batches.routes.js";
 import { createDeviceSystemRoutes } from "./hosts/devices.routes.js";
 import { createSandboxBackupsRoutes } from "./sandboxes/sandbox-backups.routes.js";
@@ -354,6 +355,7 @@ const proceduresOf = (services: Services, router: () => SandboxRouter): SandboxR
     git: createGitRoutes(services),
     // What the sandbox stops for: the posture, and the owner's answers per use case and per item.
     guardrails: createGuardrailsRoutes(services),
+    manage: createManageRoutes(services),
     history: createHistoryRoutes(services),
     workspace: {
         ...createWorkspaceRoutes(services),

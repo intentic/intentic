@@ -22,6 +22,7 @@ export const definitionContract = {
         })
         .output(WorkspaceRemoteSchema),
     publishWorkspace: procedure
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/definition/workspace/publish",

@@ -9,6 +9,7 @@ import {
     guardrailOverrideRefusal,
     type GuardrailRule,
 } from "@intentic/sandbox-contract/schemas/guardrails";
+import { AUDIT_TARGET_MAX } from "@intentic/sandbox-contract/schemas/audit";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import { noteAudit } from "../audit/audit-http.js";
@@ -16,8 +17,8 @@ import type { Services } from "../composition.js";
 import type { GuardrailsState } from "./guardrails-store.js";
 
 // The owner's guardrails: the read every editor page and the agent's CLI answer from, and the writes. Who may write is
-// the contract's to say (guardrails.contract.ts): the owner or Full access, never a panel process or an agent token, so
-// a handler here only refuses what no caller may write (an answer its use case does not take, an item of a use case set
+// the contract's to say (guardrails.contract.ts): the owner or Full access, never a panel process, and an agent only by
+// their own yes on its card (`setItems`, manage/manage-gate.ts), so a handler here only refuses what no caller may write (an answer its use case does not take, an item of a use case set
 // only as a whole, a change that would undo what the sandbox's organisation pinned) and records what changed for the
 // audit trail (audit/audit-http.ts AUDITED_CHANGES).
 
@@ -92,6 +93,14 @@ export const createGuardrailsRoutes = (services: GuardrailsRoutesDeps) => {
             refuseOverride(input.useCase, input.rule, input.item);
             const key = guardrailItemKey(input.useCase, input.item);
             return write((current) => ({ ...current, items: { ...current.items, [key]: input.rule } }), key, { rule: input.rule });
+        }),
+        setItems: i.setItems.handler(async ({ input }) => {
+            for (const { useCase, rule, item } of input.items) {
+                refuseUnitemised(useCase);
+                refuseOverride(useCase, rule, item);
+            }
+            const set = Object.fromEntries(input.items.map(({ useCase, item, rule }) => [guardrailItemKey(useCase, item), rule]));
+            return write((current) => ({ ...current, items: { ...current.items, ...set } }), Object.keys(set).join(", ").slice(0, AUDIT_TARGET_MAX), set);
         }),
         clearItem: i.clearItem.handler(async ({ input }) => {
             const key = guardrailItemKey(input.useCase, input.item);

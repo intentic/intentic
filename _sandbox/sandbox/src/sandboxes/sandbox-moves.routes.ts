@@ -13,7 +13,7 @@ import { relayThroughTunnels } from "./move-relay.js";
 
 /* `sandboxMoves.plan` and `sandboxMoves.start`, and emptying a computer with `evacuatePlan` / `evacuate` (evacuate.ts): the editor's move between two of the owner's computers (editor-move.ts).
 Floored as `system.manageDeviceSandbox` is, the door they would otherwise drive the two computers through: a sandbox
-maintainer, never an agent's token, which reaches the move only through `sandboxes move` and its card. */
+maintainer, or an agent once one said yes to that very press on its card (manage/manage-gate.ts), as for `sandboxes move`. */
 
 const REFUSAL = "only a sandbox maintainer can move sandboxes between connected devices";
 

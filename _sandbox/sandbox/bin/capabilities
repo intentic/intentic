@@ -23,7 +23,8 @@ const USAGE = `capabilities — what this sandbox can be connected to, and the i
         [--set key=value]...                   settings you can fill in (never a credential), or a change to a
                                                connected one's settings (a device switch, a Docker option)
         [--reconnect]                          it is connected, but its credential is being refused
-        [--remove]                             take a connection away: the owner removes it with one press
+        [--remove]                             take a connection away: one that can simply be connected again goes
+                                               at once where the owner's guardrails allow it, else on a card
         [--why "…"] [--wait <seconds>]         your one-line case for it, shown on the card
 
 ${WAIT_HELP}`;

@@ -1,4 +1,5 @@
-<!-- In the sandbox: a command the safety judge would flag, a package install, and restarting the sandbox. Asking about a
+<!-- In the sandbox: a command the safety judge would flag, a package install, an agent doing what the editor's own
+     buttons do, and restarting the sandbox. Asking about a
      command is the judge itself: it runs, reading the policy below, only while that use case asks, so the judge's model
      is said under that row, with the way to change it on Models. Which commands reach the judge at all is reference,
      behind the (i). Until 2026-12-02 the judge had its own Off / Watch / On switch and installs their own Automatic / Ask
@@ -63,6 +64,7 @@ const installsNote = computed(() => (installs.value === `never` ? t(`sandbox.gua
                 <p class="text-2xs text-muted">{{ installsNote }}</p>
             </template>
         </GuardrailRow>
+        <GuardrailRow use-case="sandbox.manage" />
         <GuardrailRow use-case="sandbox.restart" />
     </RowGroup>
 </template>

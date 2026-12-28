@@ -10,7 +10,7 @@ import { deployNeed } from "./deploy-need.js";
 
 const WEB = { repo: "shop", stack: "web", device: "rog" };
 // `held`: what web on rog may receive already.
-const harness = (held: readonly string[] = []) => {
+const harness = (held: readonly string[] = [], gated: readonly string[] = []) => {
     const grants = memoryGrants(undefined, held.length === 0 ? [] : [{ kind: "stack", ...WEB, secrets: [...held] }]);
     const kind = deployNeed({
         device: async (device) => {
@@ -20,6 +20,7 @@ const harness = (held: readonly string[] = []) => {
             return { hostname: "rog-desktop" };
         },
         grantFor: (ref) => stackGrantFor(grants, ref),
+        gated: async () => gated,
         grant: (ref, secrets, by) => addStackSecrets(grants, ref, secrets, by),
     });
     return { kind, grants };
@@ -28,7 +29,27 @@ const harness = (held: readonly string[] = []) => {
 const context = { conversationId: "conv-1", standing: undefined };
 const ASK = { kind: "deploy" as const, repo: "shop", stack: "web", device: "rog", secrets: ["DB_URL", "API_TOKEN", "DB_URL"] };
 
+const needOf = (secrets: string[]): Need => ({
+    id: "need-1",
+    conversationId: "conv-1",
+    subject: { kind: "deploy", ...WEB, secrets, ungranted: secrets },
+    title: "",
+    status: "open",
+    createdAt: 1,
+    updatedAt: 1,
+});
+
 describe("deployNeed", () => {
+    // (2026-12-28) Each secret more a running stack read came back as a card, and every one was approved.
+    it("is routine for a stack that already receives some, never its first and never a secret kept for an approver", async () => {
+        const { kind, grants } = harness(["API_TOKEN"], ["PAYROLL_KEY"]);
+        expect(await kind.routine?.(needOf(["DB_URL"]))).toBe(true);
+        expect(await kind.routine?.(needOf(["DB_URL", "PAYROLL_KEY"]))).toBe(false);
+        expect(await harness().kind.routine?.(needOf(["DB_URL"]))).toBe(false);
+        expect(await kind.answer(needOf(["DB_URL"]), { kind: "approve" }, { email: undefined, guardrails: true })).toMatchObject({ status: "met" });
+        expect((await stackGrants(grants))[0]).toMatchObject({ secrets: ["API_TOKEN", "DB_URL"] });
+    });
+
     it("raises a card naming the computer and every name asked, the ones not granted yet marked", async () => {
         const { kind } = harness(["API_TOKEN"]);
         expect(await kind.resolve(ASK, context)).toEqual({

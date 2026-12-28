@@ -37,6 +37,18 @@ export const convergeAfterConnectionChange = async (services: Services, kind: Ca
     }
 };
 
+/**
+ * One connection's settings changed and applied, its credentials kept, as the capability form does it: the entry is
+ * validated whole, so a value the kind does not take changes nothing.
+ */
+export const changeConnection = async (services: Services, ctx: CapabilityCtx, capability: Capability, changes: Readonly<Record<string, string>>): Promise<void> => {
+    const entry = CapabilitySchema.parse({ ...capability, config: { ...capability.config, ...changes } });
+    for await (const line of applyAndStore(services, ctx, entry)) {
+        void line;
+    }
+    await convergeAfterConnectionChange(services, entry.kind);
+};
+
 /** Removes one connection: its handler's own teardown, the manifest entry, then what depended on it. */
 export const uninstallConnection = async (services: Services, ctx: CapabilityCtx, capability: Capability): Promise<void> => {
     const handler = registry[capability.kind];

@@ -6,6 +6,7 @@ import type { Services } from "../composition.js";
 import { emitDefinitionToml, settingsDefinition } from "../definition/definition.js";
 import { awayOnRoster } from "../hosts/away/computer-away.js";
 import { ciDiskOnRoster } from "../hosts/ci-disk/ci-disk-watch.js";
+import { manageDeviceSandbox } from "../hosts/device-reports.js";
 import { HOST_PEER, hostSummaries } from "../hosts/host-peer.js";
 import { PHONE_PEER, phoneSummaries } from "../phones/phone-peer.js";
 import { labelRunner } from "../runners/naming/runner-label.js";
@@ -102,6 +103,22 @@ export const createPeersRoutes = (services: Services) => {
             return { ok: true as const };
         }),
         runners: os.runners.handler(async () => ({ runners: await runnerSummaries(services) })),
+        // The two presses of the Devices view on a runner, as calls of their own (peers.contract.ts).
+        addRunner: os.addRunner.handler(async function* ({ input, context }) {
+            await ensureMaintainer(services, context.headers);
+            yield* manageDeviceSandbox(services, input.host, { op: "runner-up", slug: input.name });
+        }),
+        takeDownRunner: os.takeDownRunner.handler(async function* ({ input, context }) {
+            await ensureMaintainer(services, context.headers);
+            const runner = (await services.runners.list()).find(({ id }) => id === input.id);
+            if (runner === undefined) {
+                throw refusedWith(404, "no such runner");
+            }
+            if (runner.host === undefined) {
+                throw refusedWith(409, "this sandbox does not know which computer that runner is on: `removeRunner` forgets it here, and its container is removed on that computer.");
+            }
+            yield* manageDeviceSandbox(services, runner.host, { op: "runner-remove", slug: runner.id });
+        }),
         pairRunner: os.pairRunner.handler(({ input, context }) => runners.mint(context.headers, input.query.id)),
         removeRunner: os.removeRunner.handler(({ input, context }) => runners.revoke(context.headers, input.id)),
         syncRunnerDefinition: os.syncRunnerDefinition.handler(async ({ input: { id }, context }) => {

@@ -35,11 +35,19 @@ describe("resolveGuardrail", () => {
         expect(resolveGuardrail(document, "outward.actions", { item: "slack.channels.list", exact: true }).rule).toBe("allow");
         const set = doc({ items: { "outward.actions:slack.api.call": "queue" } });
         expect(resolveGuardrail(set, "outward.actions", { item: "slack.api.call", exact: true })).toEqual({ rule: "queue", source: "item" });
-        // Outside content holds back no read either: only what the use case covers is one of the risky three.
+        // Outside content holds back no read either: only what the use case covers is one of the risky calls.
         expect(resolveGuardrail(document, "outward.actions", { item: "slack.channels.list", exact: true, tainted: true, risky: true }).rule).toBe("allow");
     });
 
-    it("queues the risky three in a tainted Comfort turn and leaves everything else alone", () => {
+    it("lets an agent manage the sandbox under Comfort, holds what lasts past the turn after outside content, and asks under Secure", () => {
+        const lasting = { tainted: true, risky: true };
+        expect(resolveGuardrail(GUARDRAILS_DEFAULT, "sandbox.manage", { tainted: true, risky: false })).toEqual({ rule: "allow", source: "posture" });
+        expect(resolveGuardrail(GUARDRAILS_DEFAULT, "sandbox.manage", lasting)).toEqual({ rule: "queue", source: "outside" });
+        expect(resolveGuardrail(SECURE, "sandbox.manage")).toEqual({ rule: "ask", source: "posture" });
+        expect(resolveGuardrail(doc({ useCases: { "sandbox.manage": "never" } }), "sandbox.manage", lasting)).toEqual({ rule: "never", source: "useCase" });
+    });
+
+    it("queues the risky calls in a tainted Comfort turn and leaves everything else alone", () => {
         expect(resolveGuardrail(GUARDRAILS_DEFAULT, "outward.actions", { tainted: true, risky: true })).toEqual({ rule: "queue", source: "outside" });
         expect(resolveGuardrail(GUARDRAILS_DEFAULT, "outward.actions", { tainted: false, risky: true })).toEqual({ rule: "allow", source: "posture" });
         expect(resolveGuardrail(GUARDRAILS_DEFAULT, "outward.actions", { tainted: true, risky: false })).toEqual({ rule: "allow", source: "posture" });

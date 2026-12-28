@@ -2,6 +2,7 @@ import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/pl
 import { gateCardOf, needAnswerOf } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
 import type { EditorContext } from "@intentic/sandbox-contract/schemas/agent";
 import { isNeedId, isOpenNeed, type Need } from "@intentic/sandbox-contract/schemas/needs";
+import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import type { Caller } from "../../../auth/auth.js";
 import type { Services } from "../../../composition.js";
 import { turnRunOf } from "../../../conversations/actor/conversation-holdings.js";
@@ -35,16 +36,22 @@ export const askOf = async (services: Pick<Services, "needs">, requestId: string
     return need !== undefined && isOpenNeed(need) ? need : undefined;
 };
 
+// Whether whoever answers could do themselves what an agent asked to do in the editor (needs/queued/queued-need.ts
+// `mayAnswer`): the owner or Full access. A daemon nobody signs in to has one person; on any other, a reply with no person
+// behind it is a machine credential's.
+const operates = ({ auth }: Pick<Services, "auth">, caller: Caller | undefined): boolean =>
+    caller === undefined ? auth === undefined : tierAtLeast(caller.tier, "maintainer");
+
 // A gate's ask answered on the card it is drawn as: how every phone, and an editor older than its need, answers one, and
 // what a card admits (guard/answerers.ts) that the needs door does not.
-const answerAsk = async (services: Pick<Services, "needs">, need: Need, reply: AgentReply, caller: Caller | undefined): Promise<Applied> => {
+const answerAsk = async (services: Pick<Services, "auth" | "needs">, need: Need, reply: AgentReply, caller: Caller | undefined): Promise<Applied> => {
     const card = gateCardOf(need);
     const answer = card === undefined ? undefined : needAnswerOf(card, reply);
     if (answer === undefined) {
         return "missing";
     }
     try {
-        await services.needs.answer(need.id, answer, { email: caller?.email, card: true });
+        await services.needs.answer(need.id, answer, { email: caller?.email, card: true, ...opt("maintainer", operates(services, caller) ? true : undefined) });
         return "settled";
     } catch (error) {
         if (error instanceof NeedRefusal) {
@@ -62,7 +69,7 @@ const askedIn = (services: Pick<Services, "conversations">, ask: Need | undefine
 
 // `caller` is the verified identity, not the body; optional since only a credential release cares who answered.
 export const applyReply = async (
-    services: Pick<Services, "conversations" | "cards" | "needs">,
+    services: Pick<Services, "auth" | "conversations" | "cards" | "needs">,
     reply: AgentReply,
     caller?: Caller,
 ): Promise<Applied> => {

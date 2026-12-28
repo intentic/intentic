@@ -74,6 +74,11 @@ export const guardrailsDoors = {
         allowed(useCase, rule);
         return written({ ...document, items: { ...document.items, [key]: rule } });
     },
+    setItems: ({ items }) => {
+        const set = Object.fromEntries(items.map(({ useCase, item, rule }) => [keyOf(useCase, item), rule]));
+        items.forEach(({ useCase, rule }) => allowed(useCase, rule));
+        return written({ ...document, items: { ...document.items, ...set } });
+    },
     clearItem: ({ useCase, item }) => {
         const items = { ...document.items };
         delete items[keyOf(useCase, item)];

@@ -21,11 +21,12 @@ import { allowedOriginsOf, desktopBundleOnLoopback, originAllowedBy } from "./au
 import { listenerOf } from "./auth/proofs/listener.js";
 import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
 import { orgLocks } from "./org/org-locks.middleware.js";
-import { admitByGrant, grantsOf } from "./auth/grants.js";
+import { admitByGrant, grantsOf, routedPath } from "./auth/grants.js";
 import type { Services } from "./composition.js";
 import { type AppEnv, buildOrpcContext } from "./app-env.js";
 import { auditRequests } from "./audit/audit-http.js";
 import { commitConfigWrites } from "./seams/config-commits/config-write-commits.js";
+import { agentPresses } from "./manage/manage-gate.js";
 import { opt } from "./opt.js";
 import { createRouter } from "./router.js";
 import { verifySyncToken } from "./hosts/enrollment/file-access.js";
@@ -52,10 +53,6 @@ const policyOf = (c: Context<AppEnv>): RouteMeta => sandboxRouteFor(c.req.method
 // The label a request's git runs are counted under: the contract route it matched, never the raw path, whose ids would
 // split one route into thousands of callers.
 const gitCallerOfRequest = (route: ContractRoute | undefined): string => `http ${route?.name ?? "unrouted"}`;
-
-// The path the router will actually match: oRPC normalizes a trailing slash before dispatch, so a grant that matches a
-// path itself must check the same normalized path. A root path stays `/`, repeated slashes collapse.
-const routedPath = (path: string): string => path.replace(/\/+$/u, "") || "/";
 
 // Outermost: times the answer the browser actually waited for, the only number that also covers the boot gate, auth
 // and oRPC validation.
@@ -293,6 +290,10 @@ export const createApp = (services: Services): Hono<AppEnv> => {
 
     // An organisation's locks, for every credential alike, the owner's included (org/org-locks.middleware.ts).
     app.use("*", orgLocks(services.orgPolicy));
+
+    // An agent's press on one of the editor's own actions waits here for the guardrails, or a person, to allow it
+    // (manage/manage-gate.ts): below the locks, which refuse it whatever they say.
+    app.use("*", agentPresses(services));
 
     // What a request writes to the tracked config files is committed before it is answered (seams/config-commits/config-write-commits.ts),
     // below authentication and the locks, so a refused request costs no git call.

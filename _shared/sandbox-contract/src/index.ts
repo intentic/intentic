@@ -44,18 +44,19 @@ import { guardrailsContract } from "./contracts/guardrails.contract.js";
 import { historyContract } from "./contracts/history.contract.js";
 import { hubContract } from "./contracts/hub.contract.js";
 import { identityContract } from "./contracts/identity.contract.js";
+import { liveCallsContract } from "./contracts/live-calls.contract.js";
 import { logsContract } from "./contracts/logs.contract.js";
 import { loopsContract } from "./contracts/loops.contract.js";
+import { manageContract } from "./contracts/manage.contract.js";
 import { membersContract } from "./contracts/members.contract.js";
-import { liveCallsContract } from "./contracts/live-calls.contract.js";
 import { messagesContract } from "./contracts/messages.contract.js";
 import { nativeAppsContract } from "./contracts/native-apps.contract.js";
 import { needsContract } from "./contracts/needs.contract.js";
 import { netdiskContract } from "./contracts/netdisk.contract.js";
+import { notesContract } from "./contracts/notes.contract.js";
 import { offloadContract } from "./contracts/offload.contract.js";
 import { orgContract } from "./contracts/org.contract.js";
 import { pagesContract } from "./contracts/pages.contract.js";
-import { notesContract } from "./contracts/notes.contract.js";
 import { panelsContract } from "./contracts/panels.contract.js";
 import { passkeysContract } from "./contracts/passkeys.contract.js";
 import { peersContract } from "./contracts/peers.contract.js";
@@ -138,18 +139,19 @@ export const sandboxContract: {
     history: typeof historyContract;
     hub: typeof hubContract;
     identity: typeof identityContract;
+    liveCalls: typeof liveCallsContract;
     logs: typeof logsContract;
     loops: typeof loopsContract;
+    manage: typeof manageContract;
     members: typeof membersContract;
-    liveCalls: typeof liveCallsContract;
     messages: typeof messagesContract;
     nativeApps: typeof nativeAppsContract;
     needs: typeof needsContract;
     netdisk: typeof netdiskContract;
+    notes: typeof notesContract;
     offload: typeof offloadContract;
     org: typeof orgContract;
     pages: typeof pagesContract;
-    notes: typeof notesContract;
     panels: typeof panelsContract;
     passkeys: typeof passkeysContract;
     peers: typeof peersContract;
@@ -226,18 +228,19 @@ export const sandboxContract: {
     history: historyContract,
     hub: hubContract,
     identity: identityContract,
+    liveCalls: liveCallsContract,
     logs: logsContract,
     loops: loopsContract,
+    manage: manageContract,
     members: membersContract,
-    liveCalls: liveCallsContract,
     messages: messagesContract,
     nativeApps: nativeAppsContract,
     needs: needsContract,
     netdisk: netdiskContract,
+    notes: notesContract,
     offload: offloadContract,
     org: orgContract,
     pages: pagesContract,
-    notes: notesContract,
     panels: panelsContract,
     passkeys: passkeysContract,
     peers: peersContract,

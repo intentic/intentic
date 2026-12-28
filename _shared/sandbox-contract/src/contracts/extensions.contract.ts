@@ -68,6 +68,7 @@ export const extensionsContract = {
         .input(CapabilityIdParamSchema)
         .output(ExtensionRemovalPlanSchema),
     remove: procedure
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/extensions/{id}/remove",
@@ -87,6 +88,7 @@ export const extensionsContract = {
         .input(CapabilityIdParamSchema)
         .output(ExtensionSettingsSchema),
     setSettings: procedure
+        .meta({ agent: "lasting" })
         .route({
             method: "POST",
             path: "/extensions/{id}/settings",
@@ -111,6 +113,7 @@ export const extensionsContract = {
         .output(OkSchema),
     // The Extensions tab states which of these apply to a given extension.
     setEnabled: procedure
+        .meta({ agent: "lasting" })
         .route({
             method: "POST",
             path: "/extensions/{id}/enabled",
@@ -163,6 +166,7 @@ export const extensionsContract = {
         .input(ExtensionUpdateActionSchema)
         .output(ExtensionUpdatePreviewSchema),
     applyUpdate: procedure
+        .meta({ agent: "lasting" })
         .route({
             method: "POST",
             path: "/extensions/{id}/update",
@@ -173,6 +177,7 @@ export const extensionsContract = {
         .input(ExtensionUpdateActionSchema)
         .output(ExtensionUpdateAppliedSchema),
     revert: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/extensions/{id}/revert",
@@ -182,6 +187,7 @@ export const extensionsContract = {
         .input(CapabilityIdParamSchema)
         .output(ExtensionUpdateAppliedSchema),
     setUpdatePolicy: procedure
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/extensions/{id}/update-policy",
@@ -192,6 +198,7 @@ export const extensionsContract = {
         .input(ExtensionUpdatePolicyInputSchema)
         .output(OkSchema),
     setUpdateDefaults: procedure
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/extensions/update-policy",
@@ -212,6 +219,7 @@ export const extensionsContract = {
         .input(ExtensionProcessParamSchema)
         .output(ExtensionProcessStatusSchema),
     processStart: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/extensions/{id}/processes/{name}/start",
@@ -221,6 +229,7 @@ export const extensionsContract = {
         .input(ExtensionProcessParamSchema)
         .output(OkSchema),
     processStop: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/extensions/{id}/processes/{name}/stop",

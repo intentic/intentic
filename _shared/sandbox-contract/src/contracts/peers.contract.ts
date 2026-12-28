@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { RunnerDefinitionAppliedSchema, RunnerLabelSchema, RunnersListSchema } from "../protocol/doors/runner-protocol.js";
 import { procedure } from "../protocol/route-meta.js";
+import { streamOf } from "../protocol/stream-of.js";
+import { DeviceFlowLineSchema } from "../schemas/devices.js";
 import { HostsListSchema } from "../schemas/hosts.js";
 import { PhonesListSchema, PhoneWakeRegistrationSchema } from "../schemas/phone.js";
 import { OkSchema } from "../schemas/shared.js";
@@ -14,6 +16,8 @@ import { WebExtDownloadPassSchema, WebExtsListSchema } from "../schemas/webext.j
 const peerRoute = procedure.meta({ control: "never" });
 const peerPress = peerRoute.meta({ panel: false });
 const PeerIdSchema = z.object({ id: z.string() });
+// A new runner's name, which is its id and its container's name on that computer.
+const RunnerNameSchema = z.string().max(60).regex(/^[a-z0-9-]+$/, "lowercase letters, digits and dashes");
 const PairingFor = (what: string) => z.object({ query: z.object({ id: z.string().describe(what) }) });
 
 export const peersContract = {
@@ -27,6 +31,7 @@ export const peersContract = {
         })
         .output(HostsListSchema),
     pairHost: peerPress
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/system/hosts/pair",
@@ -38,6 +43,7 @@ export const peersContract = {
         .input(PairingFor("The computer's card, which has to exist already."))
         .output(PeerPairingAnswerSchema),
     keepHost: peerPress
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/system/hosts/standing-key",
@@ -56,6 +62,7 @@ export const peersContract = {
         )
         .output(StandingKeySchema),
     removeHost: peerPress
+        .meta({ agent: "card" })
         .route({
             method: "DELETE",
             path: "/system/hosts/{id}",
@@ -73,6 +80,7 @@ export const peersContract = {
         })
         .output(WebExtsListSchema),
     pairBrowser: peerPress
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/system/webext/pair",
@@ -94,6 +102,7 @@ export const peersContract = {
         .input(z.object({ upload: z.uuid().describe("What the browser calls this sending.") }))
         .output(WebExtDownloadPassSchema),
     removeBrowser: peerPress
+        .meta({ agent: "card" })
         .route({
             method: "DELETE",
             path: "/system/webext/{id}",
@@ -111,6 +120,7 @@ export const peersContract = {
         })
         .output(PhonesListSchema),
     pairPhone: peerPress
+        .meta({ agent: "card" })
         .route({
             method: "POST",
             path: "/system/phones/pair",
@@ -121,6 +131,7 @@ export const peersContract = {
         .input(PairingFor("The phone's card, which has to exist already."))
         .output(PeerPairingAnswerSchema),
     removePhone: peerPress
+        .meta({ agent: "card" })
         .route({
             method: "DELETE",
             path: "/system/phones/{id}",
@@ -148,7 +159,37 @@ export const peersContract = {
                 "One row per runner: the computer it is on, whether it is connected, how full that computer is, and where its build or its settings differ from this sandbox's.",
         })
         .output(RunnersListSchema),
+    // (2026-12-28) The Devices view's "Add runner" and "Remove runner" as calls of their own, which an agent may be allowed
+    // to press: the route behind those buttons (`system.manageDeviceSandbox`) drives every sandbox on the computer.
+    addRunner: peerPress
+        .meta({ agent: "lasting" })
+        .route({
+            method: "POST",
+            path: "/system/runners/add",
+            summary: "Add a runner on a computer",
+            description:
+                "Builds a runner of this sandbox on a connected computer and pairs it, with this sandbox's settings and tools. The answer is a stream of what that computer prints, ending in its result, and takes a few minutes the first time. Refused where this sandbox already has a runner of that name.",
+        })
+        .input(
+            z.object({
+                host: z.string().min(1).describe("The computer to put it on, by its id in the list of connected computers."),
+                name: RunnerNameSchema.describe("What to call it: lowercase letters, digits and dashes. Its label can be changed later, its name cannot."),
+            }),
+        )
+        .output(streamOf(DeviceFlowLineSchema)),
+    takeDownRunner: peerPress
+        .meta({ agent: "managed" })
+        .route({
+            method: "POST",
+            path: "/system/runners/{id}/take-down",
+            summary: "Remove a runner from its computer",
+            description:
+                "Removes the runner's container from the computer it is on, then forgets it here. The answer is a stream of what that computer prints. Refused while that computer is away; `removeRunner` forgets a runner whose computer is gone.",
+        })
+        .input(PeerIdSchema)
+        .output(streamOf(DeviceFlowLineSchema)),
     pairRunner: peerPress
+        .meta({ agent: "lasting" })
         .route({
             method: "POST",
             path: "/system/runners/pair",
@@ -159,6 +200,7 @@ export const peersContract = {
         .input(PairingFor("What the runner will be called here."))
         .output(PeerPairingAnswerSchema),
     removeRunner: peerPress
+        .meta({ agent: "managed" })
         .route({
             method: "DELETE",
             path: "/system/runners/{id}",
@@ -168,6 +210,7 @@ export const peersContract = {
         .input(PeerIdSchema)
         .output(OkSchema),
     syncRunnerDefinition: peerRoute
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/system/runners/{id}/definition/sync",
@@ -177,6 +220,7 @@ export const peersContract = {
         .input(PeerIdSchema)
         .output(RunnerDefinitionAppliedSchema),
     labelRunner: peerRoute
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/system/runners/{id}/label",

@@ -11,6 +11,16 @@ import type { MemberTier } from "../schemas/shared.js";
 // a turn is part of driving one); `land`: the land rung too.
 export type ControlReach = "never" | "editor" | "read" | "land";
 
+// What a press an agent makes for a person waits for (the daemon's manage/manage-gate.ts), where the route is something a
+// person does in the editor rather than something the agent's own CLIs do.
+// `managed`: the owner's guardrail for managing the sandbox (`sandbox.manage`) answers it.
+// `lasting`: the same, and it stays in force after the turn (code that runs from now on, work that starts by itself), so in
+//   a turn that took in outside content it is held as the other risky calls are (`outside.risky`).
+// `card`: a person answers a card each time, whatever the guardrails say: it deletes for good, lets a machine in, sends
+//   something out, or changes what the owner set for themselves.
+export const AGENT_PRESSES = ["managed", "lasting", "card"] as const;
+export type AgentPress = (typeof AGENT_PRESSES)[number];
+
 export interface RouteMeta {
     // `door`: the session middleware lets it through, and the handler checks its own credential or none.
     readonly auth?: "session" | "door";
@@ -37,8 +47,9 @@ export interface RouteMeta {
     readonly attachmentFloor?: MemberTier;
     // A passkey-registration door: a proof with no passkey yet may pass the require-passkey policy.
     readonly enrolment?: true;
-    // The agent token, which the CLIs on the agent's PATH carry, reaches it.
-    readonly agent?: true;
+    // The agent token, which the CLIs on the agent's PATH carry, reaches it: as it is (`true`), or as a press the `manage`
+    // CLI makes for a person once it is allowed (AgentPress).
+    readonly agent?: true | AgentPress;
     // The desktop-sync token reaches it; a `poll` refreshes the machine's heartbeat, the held-open `pipe` does not.
     readonly sync?: "poll" | "pipe";
     // Withheld from the panel token, which reaches every other route: it puts a stored credential in motion, or it
@@ -83,7 +94,7 @@ const ACCESS = {
     guided: (meta) => meta.guided !== false,
     attachmentFloor: (meta) => meta.attachmentFloor ?? "none",
     enrolment: (meta) => meta.enrolment === true,
-    agent: (meta) => meta.agent === true,
+    agent: (meta) => meta.agent ?? false,
     sync: (meta) => meta.sync ?? "none",
     panel: (meta) => meta.panel !== false,
     extension: (meta) => meta.extension !== false,

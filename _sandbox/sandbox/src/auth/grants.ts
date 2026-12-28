@@ -56,9 +56,18 @@ const fixedSecretGrant = (header: string, name: string, reaches: (method: string
 // by the one route matcher, so no allowlist here can drift from the surface it guards.
 const declared = (method: string, path: string) => sandboxRouteFor(method, path)?.meta;
 
+/**
+ * The path the router will actually match: oRPC normalizes a trailing slash before dispatch, so whatever matches a path
+ * itself (a grant here, the gate on an agent's presses) must check the same normalized path. A root path stays `/`,
+ * repeated slashes collapse.
+ */
+export const routedPath = (path: string): string => path.replace(/\/+$/u, "") || "/";
+
 // The vpn/otp/capabilities/wallet/sandboxes/agents/secrets CLIs on the agent's PATH, over loopback with the per-boot
-// agent token: operate what is configured, ask for what is not, never read a credential's value.
-const agentReach = (method: string, path: string): boolean => declared(method, path)?.agent === true;
+// agent token: operate what is configured, ask for what is not, never read a credential's value. A route the token reaches
+// only as a press (`managed`, `lasting`, `card`) is admitted here and held by manage/manage-gate.ts, in front of every
+// handler, until it is allowed.
+const agentReach = (method: string, path: string): boolean => declared(method, path)?.agent !== undefined;
 
 // Broad on purpose (a repo's operator panel is an open-ended app), except the routes that hand back or put in motion a
 // stored credential (`panel: false`); an allowlist here would be fiction. Extension processes hold their own

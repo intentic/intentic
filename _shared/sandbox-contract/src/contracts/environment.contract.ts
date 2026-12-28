@@ -83,6 +83,7 @@ export const environmentContract = {
         .input(EnvironmentRemoveSchema)
         .output(EnvironmentSchema),
     rebuildWhenIdle: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/environment/rebuild-when-idle",
@@ -93,6 +94,7 @@ export const environmentContract = {
         .input(EnvironmentRebuildWhenIdleSchema)
         .output(EnvironmentSchema),
     cancelRebuildWhenIdle: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "DELETE",
             path: "/environment/rebuild-when-idle",
@@ -101,6 +103,7 @@ export const environmentContract = {
         })
         .output(EnvironmentSchema),
     devSwapWhenIdle: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "POST",
             path: "/environment/dev-swap-when-idle",
@@ -111,6 +114,7 @@ export const environmentContract = {
         .input(EnvironmentDevSwapWhenIdleSchema)
         .output(EnvironmentSchema),
     cancelDevSwapWhenIdle: procedure
+        .meta({ agent: "managed" })
         .route({
             method: "DELETE",
             path: "/environment/dev-swap-when-idle",
