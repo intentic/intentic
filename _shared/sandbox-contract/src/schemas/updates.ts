@@ -73,6 +73,8 @@ export type RollbackTarget = z.infer<typeof RollbackTargetSchema>;
 // daemon's reason must not make an older page drop the whole answer. The ones this build names:
 // - agents: an agent is mid-turn, or a subagent, a workflow or a land is still running (`names` says which).
 // - people: somebody has the editor on screen and is using it (`names` says who).
+// - screen-app (2026-12-28): an app this sandbox runs is open on the owner's own screen, and a restart would close it
+//   under them. Lifts when it closes, or once the update has waited a day.
 // - terminal: a terminal printed something in the last few minutes, the trace of a person or a build still at work.
 // - schedule: an automation or a scheduled message is due within minutes, and the restart would land on it (`until`).
 // - paused: the owner asked for no automatic update until `until`.
@@ -86,7 +88,7 @@ export const AutoUpdateHoldSchema = z.object({
     kind: z
         .string()
         .describe(
-            "What it waits on: agents (an agent is mid-turn, or a subagent, workflow or land is running), people (somebody is using the editor), terminal (a terminal was busy in the last few minutes), schedule (an automation or a scheduled message is due shortly), paused (the owner asked it to wait), machine (the machine that runs this sandbox is not connected), retry (the last try did not take), consent (the release changes something developers build on, so a person takes it), or guardrails (the owner's guardrails ask before the sandbox restarts, so a person takes every update). A newer sandbox may name others.",
+            "What it waits on: agents (an agent is mid-turn, or a subagent, workflow or land is running), people (somebody is using the editor), screen-app (an app of this sandbox is open on the owner's screen), terminal (a terminal was busy in the last few minutes), schedule (an automation or a scheduled message is due shortly), paused (the owner asked it to wait), machine (the machine that runs this sandbox is not connected), retry (the last try did not take), consent (the release changes something developers build on, so a person takes it), or guardrails (the owner's guardrails ask before the sandbox restarts, so a person takes every update). A newer sandbox may name others.",
         ),
     names: z.array(z.string()).optional().describe("Who or what, by name: the agents still working, the people at the editor. Absent when there is nobody to name."),
     until: z

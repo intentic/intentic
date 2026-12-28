@@ -3,7 +3,8 @@
 //! screen can put that window where the page would be (seams.rs `Screen::stands`, shell/programs.rs), so each is a tab as
 //! any other: in front it has the place under the strip, or its pane of a split; behind another it is out of sight.
 //!
-//! What opens by itself never takes the screen from something else: it comes to the front only beside what it is of.
+//! What opens by itself never takes the screen from something else: it comes to the front only beside what it is of. So does a
+//! tab behind another whose window opens a dialog ([`asks`]).
 //!
 //! AN APP HAS ONE TAB FROM THE PRESS ON (2026-12-27). Its page asks for it (editor.rs) and says that a window is on its way
 //! ([`Tab::awaits`]); the first one that comes stands in that tab, wherever it is by then, and the page goes. An app that shows
@@ -107,6 +108,15 @@ fn may_front(host: &Host, sandbox: Option<&str>) -> bool {
     front.is_none_or(|front| {
         front.url.is_empty() || (sandbox.is_some() && front.sandbox.as_deref() == sandbox)
     })
+}
+
+/// Whether the tab of `window` may come to the front of `host` for the dialog that opened over it: as a window that opened by
+/// itself may, though never over another program's, which somebody is in the middle of. Pure.
+fn may_ask(host: &Host, window: i64) -> bool {
+    let tab = tab_with(host, window).and_then(|id| host.tabs.get(id));
+    let front = host.tab().and_then(|id| host.tabs.get(id));
+    tab.is_some_and(|tab| !host.shows(tab.id) && may_front(host, tab.sandbox.as_deref()))
+        && front.is_none_or(|front| front.program.is_none())
 }
 
 /// The tab that waits for `window`, and the strip that is on: of several, the one of the app it is of, else one that is in
@@ -281,6 +291,21 @@ pub fn select(app: &AppHandle, window: i64) {
     }
 }
 
+/// A dialog opened over `window`, which is out of sight with it: its tab comes to the front where it may ([`may_ask`]). Steam
+/// asks how to start a game that was opened from its sandbox's own page, and nobody saw it (jurek, 2026-12-28).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn asks(app: &AppHandle, window: i64) {
+    let may = {
+        let browser = app.state::<Browser>();
+        let hosts = browser.hosts();
+        let host = screen::label().and_then(|label| hosts.get(&label));
+        host.is_some_and(|host| may_ask(host, window))
+    };
+    if may {
+        select(app, window);
+    }
+}
+
 /// `window` is called `title` now, or is of `sandbox`, which was not known as it opened.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn called(app: &AppHandle, window: i64, title: &str, sandbox: Option<&str>) {
@@ -449,6 +474,34 @@ mod tests {
         assert!(put(&mut host, 2, &game(Some("box-a")), false));
         assert_eq!((host.tab(), host.tabs.list().len()), (Some(2), 1));
         assert_eq!(tab_with(&host, 41), Some(2));
+    }
+
+    #[test]
+    fn a_dialog_brings_its_tab_to_the_front_from_a_page_of_its_own_sandbox_alone() {
+        let behind = |url: &str, sandbox: Option<&str>| {
+            let mut host = on(url, sandbox);
+            let steam = Tab {
+                sandbox: Some("box-a".into()),
+                ..Tab::standing(2, Program::App, 41, "Steam")
+            };
+            host.tabs.open_from(1, steam, false);
+            host
+        };
+        let mut host = behind("https://app.test/", Some("box-a"));
+        assert!(may_ask(&host, 41));
+        assert!(!may_ask(&host, 42), "no tab has it");
+        assert!(may_ask(&behind("", None), 41), "a new tab");
+        assert!(!may_ask(&behind("https://news.test/", None), 41));
+        // Not over a game that is on, of the same sandbox though it is.
+        let game = Tab {
+            sandbox: Some("box-a".into()),
+            ..Tab::standing(3, Program::App, 43, "SuperTuxKart")
+        };
+        host.tabs.open_from(1, game, true);
+        assert!(!may_ask(&host, 41));
+        // It is in front already.
+        host.tabs.select(2);
+        assert!(!may_ask(&host, 41));
     }
 
     /// The page of app `key` of box-a, which said that a window is on its way.

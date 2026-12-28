@@ -11,6 +11,10 @@ export const TERMINAL_QUIET_MS = 10 * 60_000;
 // ...until the restart has waited this long: a dev server that logs every few minutes must not hold a release forever.
 // Agents and people never stop holding it, since cutting either is exactly what this exists not to do.
 export const TERMINAL_PATIENCE_MS = 24 * 60 * 60_000;
+// An app on the owner's screen gets as long (2026-12-28): a browser or a chat app left open for weeks must not hold a
+// release forever, but a restart closes it under whoever is using it. An app with more to lose says so itself
+// (`api.work.hold`), as a running game does.
+export const SCREEN_APP_PATIENCE_MS = TERMINAL_PATIENCE_MS;
 // An automation or a scheduled message due this soon would land in the restart; it goes first.
 export const SCHEDULE_LEAD_MS = 10 * 60_000;
 
@@ -20,6 +24,9 @@ export interface QuietActivity {
     readonly working: readonly string[];
     // People with the editor on screen and in use, by name.
     readonly people: readonly string[];
+    // Whether an app of this sandbox is open on the owner's screen (desktop/on-screen-apps.ts). Its window is no editor
+    // tab, so somebody using it is not among the people.
+    readonly screenApp: boolean;
     // The latest terminal output, in ms; 0 for none.
     readonly terminalAt: number;
     // The soonest scheduled moment (an automation's run, a scheduled message), in ms; 0 for none.
@@ -27,13 +34,16 @@ export interface QuietActivity {
 }
 
 /** What a restart wanted since `waitingSince` waits for, the one most likely to last first; empty means now is the moment. */
-export const quietHolds = ({ working, people, terminalAt, dueAt }: QuietActivity, waitingSince: number, now: number): AutoUpdateHold[] => {
+export const quietHolds = ({ working, people, screenApp, terminalAt, dueAt }: QuietActivity, waitingSince: number, now: number): AutoUpdateHold[] => {
     const holds: AutoUpdateHold[] = [];
     if (working.length > 0) {
         holds.push({ kind: "agents", names: [...working] });
     }
     if (people.length > 0) {
         holds.push({ kind: "people", names: [...people] });
+    }
+    if (screenApp && now - waitingSince < SCREEN_APP_PATIENCE_MS) {
+        holds.push({ kind: "screen-app" });
     }
     if (dueAt > 0 && dueAt - now <= SCHEDULE_LEAD_MS) {
         holds.push({ kind: "schedule", until: dueAt });

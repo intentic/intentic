@@ -12531,6 +12531,7 @@
             "holdPeopleYouAnd": "You and {count} more are using the editor",
             "holdPeopleOne": "{name} is using the editor",
             "holdPeopleMany": "{name} and {count} more are using the editor",
+            "holdScreenApp": "An app is open on the screen of the machine that runs it",
             "holdTerminal": "A terminal was busy in the last few minutes",
             "holdSchedule": "Something scheduled runs at {when}",
             "holdScheduleSoon": "Something scheduled runs in a few minutes",

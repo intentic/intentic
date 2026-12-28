@@ -2269,9 +2269,10 @@ def test_nvidia():
         # A fault's warning names its CPU; "WARNING: See https://…" is the kernel on a processor's own weaknesses.
         said = vm.run("dmesg | grep -A 5 -E 'CFI failure|UBSAN|Oops|BUG:|Unknown symbol|WARNING: .*CPU#' || true")
         assert not said, said
-        # What a container is to get of it is all in the image, and 32-bit programs' libraries are of it.
+        # What a container is to get of it is all in the image: 32-bit programs' libraries and Windows games' DLSS are of it.
         handed = [m["hostPath"] for m in json.loads(vm.run("cat /usr/lib/nvidia/container.json"))["mounts"]]
-        assert "/usr/lib/nvidia/lib32/libGLX_nvidia.so.0" in handed, handed
+        for one in ("lib32/libGLX_nvidia.so.0", "wine/nvngx.dll"):
+            assert f"/usr/lib/nvidia/{one}" in handed, handed
         said = vm.run(f"ls -d {' '.join(handed)} 2>&1 > /dev/null || true")
         assert not said, said
         # What the base writes for a card, here with files every machine has.

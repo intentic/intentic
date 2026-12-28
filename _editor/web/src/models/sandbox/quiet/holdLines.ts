@@ -49,6 +49,8 @@ export const holdLine = (hold: AutoUpdateHold, me: readonly string[], now: numbe
             return { kind: hold.kind, icon: `robot`, text: agentsLine(hold.names ?? []) };
         case `people`:
             return { kind: hold.kind, icon: `user`, text: peopleLine(hold.names ?? [], me) };
+        case `screen-app`:
+            return { kind: hold.kind, icon: `apps`, text: t(`sandbox.autoUpdate.holdScreenApp`) };
         case `terminal`:
             return { kind: hold.kind, icon: `terminal`, text: t(`sandbox.autoUpdate.holdTerminal`) };
         case `schedule`:

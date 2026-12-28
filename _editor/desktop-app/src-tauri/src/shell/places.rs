@@ -751,10 +751,12 @@ impl Shell {
             if added.is_none() {
                 continue;
             }
-            // What asks something of whoever closed its window's tab is to be seen.
+            // What asks something of whoever closed its window's tab is to be seen, and what asks behind another tab where it may.
             if let Some(Kind::OverWindow(of)) = self.programs.get(id).map(|known| &known.kind) {
                 if self.ending.contains(of) {
                     tabs::select(&self.app, *of);
+                } else {
+                    tabs::asks(&self.app, *of);
                 }
             }
         }

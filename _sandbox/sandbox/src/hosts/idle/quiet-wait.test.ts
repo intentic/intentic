@@ -14,7 +14,7 @@ const logger = { info: () => undefined, warn: () => undefined };
 const START = Date.parse("2026-12-23T10:00:00Z");
 
 let activity: QuietActivity;
-const quiet: QuietActivity = { working: [], people: [], terminalAt: 0, dueAt: 0 };
+const quiet: QuietActivity = { working: [], people: [], screenApp: false, terminalAt: 0, dueAt: 0 };
 let stop = (): void => undefined;
 
 beforeEach(() => {
@@ -74,6 +74,7 @@ const WAITS: Readonly<Record<string, () => Waited>> = {
 describe.each(Object.entries(WAITS))("%s asked to wait", (_name, make) => {
     test.each([
         ["somebody using the editor", { ...quiet, people: ["ada@example.com"] }, { kind: "people", names: ["ada@example.com"] }],
+        ["an app open on the owner's screen", { ...quiet, screenApp: true }, { kind: "screen-app" }],
         ["a terminal busy a minute ago", { ...quiet, terminalAt: START - 60_000 }, { kind: "terminal", until: START - 60_000 + TERMINAL_QUIET_MS }],
         ["an automation due within minutes", { ...quiet, dueAt: START + SCHEDULE_LEAD_MS / 2 }, { kind: "schedule", until: START + SCHEDULE_LEAD_MS / 2 }],
     ] satisfies [string, QuietActivity, AutoUpdateHold][])("waits for %s, says so, and starts once that is over", async (_what, busy, hold) => {

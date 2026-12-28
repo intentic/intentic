@@ -10,6 +10,7 @@ describe(`what it is waiting for, in words that read as consideration`, () => {
         const retry = new Date(2026, 9, 4, 18, 0).getTime();
         expect(holdLine({ kind: `retry`, until: retry }, ME, NOW).text).toBe(`Trying again at 18:00 today`);
         expect(holdLine({ kind: `schedule`, until: retry }, ME, NOW).text).toBe(`Something scheduled runs at 18:00 today`);
+        expect(holdLine({ kind: `screen-app` }, ME, NOW).text).toBe(`An app is open on the screen of the machine that runs it`);
         expect(holdLine({ kind: `a-newer-reason` }, ME, NOW)).toEqual({ kind: `a-newer-reason`, icon: `clock`, text: `Something is still going on` });
     });
 });

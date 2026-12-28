@@ -11482,6 +11482,7 @@
             "holdPeopleYouAnd": "Z edytora korzystasz Ty i jeszcze {count}",
             "holdPeopleOne": "{name} korzysta z edytora",
             "holdPeopleMany": "Z edytora korzysta {name} i jeszcze {count}",
+            "holdScreenApp": "Na ekranie maszyny, na której działa, jest otwarta aplikacja",
             "holdTerminal": "Terminal był zajęty w ciągu ostatnich kilku minut",
             "holdSchedule": "Coś zaplanowanego uruchomi się {when}",
             "holdScheduleSoon": "Coś zaplanowanego uruchomi się za kilka minut",

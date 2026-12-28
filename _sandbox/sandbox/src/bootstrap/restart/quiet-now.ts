@@ -1,5 +1,6 @@
 import type { AutoUpdateHold } from "@intentic/sandbox-contract/schemas/updates";
 import type { Services } from "../../composition.js";
+import { appOnScreen } from "../../desktop/on-screen-apps.js";
 import { peopleAtEditor } from "../../system/presence.js";
 import { type QuietActivity, quietHolds } from "../../seams/restart/quiet-holds.js";
 import { lastTerminalActivity } from "../../system/sleep/idle-stop.js";
@@ -14,9 +15,9 @@ export const quietActivity = async (services: Services, except?: string): Promis
     // The soonest moment the sandbox promised somebody (promised-wakes.ts): an automation's next run, a cron's too, unlike
     // idle-stop (a restart landing on its minute would fire it late for nothing), a scheduled message, a held turn booked
     // for its reset, an approved post and a held wake's countdown.
-    const [terminalAt, dueAt] = await Promise.all([lastTerminalActivity(), nextPromisedWake(services, "restart")]);
+    const [terminalAt, dueAt, screenApp] = await Promise.all([lastTerminalActivity(), nextPromisedWake(services, "restart"), appOnScreen()]);
     // Everything mid-flight that a restart would cut, by the name the board or the run shows it under, once each.
-    return { working: workingNames(services, "restart"), people: peopleAtEditor(except), terminalAt, dueAt: dueAt ?? 0 };
+    return { working: workingNames(services, "restart"), people: peopleAtEditor(except), screenApp, terminalAt, dueAt: dueAt ?? 0 };
 };
 
 /** What a restart asked for at `since` waits for now; empty means it may start. */

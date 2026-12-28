@@ -33,6 +33,10 @@ let
   # For 32-bit programs in containers, which many Windows games still are: OpenGL in an X11 window and Vulkan, which Direct3D
   # is turned into. Without them such a game does not find this card. They are 64 MB of the image.
   libraries32 = [ "GLX_nvidia" "nvidia-glcore" "nvidia-glsi" "nvidia-tls" "nvidia-glvkspirv" "nvidia-gpucomp" ];
+
+  # DLSS of a Windows game in a container: Proton takes these from beside the driver and gives them to the game, which without
+  # them does not offer DLSS and draws with a slower or blurrier way (2026-12-28). They are 11 MB of the image.
+  windows = [ "nvngx.dll" "_nvngx.dll" "nvngx_dlssg.dll" ];
 in
 {
   inherit version;
@@ -52,7 +56,7 @@ in
     sh ${driver} --extract-only --target driver > /dev/null
     cd driver
     to=$out/usr/lib/nvidia
-    mkdir -p $to/{lib,lib32,bin} $out/usr/lib/firmware/nvidia/${version} $out/usr/share/{licenses,egl}/ $out/usr/bin
+    mkdir -p $to/{lib,lib32,wine,bin} $out/usr/lib/firmware/nvidia/${version} $out/usr/share/{licenses,egl}/ $out/usr/bin
     install -D -m 644 -t $out/usr/share/licenses/nvidia LICENSE README.txt
     cp firmware/*.bin $out/usr/lib/firmware/nvidia/${version}/
     for name in ${toString libraries}; do
@@ -65,6 +69,7 @@ in
     for name in ${toString libraries32}; do
       file=$(ls 32/lib$name.so.*); install -m 755 $file $to/lib32/$(patchelf --print-soname $file)
     done
+    install -m 644 -t $to/wine ${toString windows}
     install -m 755 nvidia-smi $to/bin/
     printf '#!/bin/sh\nLD_LIBRARY_PATH=/usr/lib/nvidia/lib exec /usr/lib/nvidia/bin/nvidia-smi "$@"\n' > $out/usr/bin/nvidia-smi; chmod 755 $out/usr/bin/nvidia-smi
     # Where the libraries look for what they load.
@@ -102,6 +107,10 @@ in
     # Debian's place only: elsewhere 32-bit libraries lie in /usr/lib itself.
     for f in sorted((to / "lib32").iterdir()):
         mount(at / "lib32" / f.name, f"/usr/lib/i386-linux-gnu/{f.name}")
+    # Proton looks in this folder beside the libGLX_nvidia it finds.
+    for f in sorted((to / "wine").iterdir()):
+        for folder in ("/usr/lib/x86_64-linux-gnu", "/usr/lib64"):
+            mount(at / "wine" / f.name, f"{folder}/nvidia/wine/{f.name}")
     mount(at / "bin/nvidia-smi", "/usr/bin/nvidia-smi")
     mount(at / "nvidia_icd.json", "/etc/vulkan/icd.d/nvidia_icd.json")
     mount(at / "nvidia.icd", "/etc/OpenCL/vendors/nvidia.icd")

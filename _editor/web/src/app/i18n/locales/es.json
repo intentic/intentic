@@ -12531,6 +12531,7 @@
             "holdPeopleYouAnd": "Tú y {count} más estáis usando el editor",
             "holdPeopleOne": "{name} está usando el editor",
             "holdPeopleMany": "{name} y {count} más están usando el editor",
+            "holdScreenApp": "Hay una aplicación abierta en la pantalla de la máquina donde se ejecuta",
             "holdTerminal": "Un terminal ha tenido actividad en los últimos minutos",
             "holdSchedule": "Hay una ejecución programada a las {when}",
             "holdScheduleSoon": "Hay una ejecución programada en unos minutos",

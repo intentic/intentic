@@ -1,7 +1,7 @@
 import type { DeviceFlowLine, DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
 import type { StagedUpdate } from "@intentic/sandbox-contract/schemas/system";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { TERMINAL_PATIENCE_MS, TERMINAL_QUIET_MS } from "../../seams/restart/quiet-holds.js";
+import { SCREEN_APP_PATIENCE_MS, TERMINAL_PATIENCE_MS, TERMINAL_QUIET_MS } from "../../seams/restart/quiet-holds.js";
 import {
     type AutoUpdateActivity,
     type AutoUpdateOffer,
@@ -27,7 +27,7 @@ const offer = (over: Partial<AutoUpdateOffer> = {}): AutoUpdateOffer => ({
     breaking: false,
     ...over,
 });
-const QUIET: AutoUpdateActivity = { working: [], people: [], connected: 0, terminalAt: 0, dueAt: 0 };
+const QUIET: AutoUpdateActivity = { working: [], people: [], screenApp: false, connected: 0, terminalAt: 0, dueAt: 0 };
 
 describe("takeableVersion", () => {
     test("takes a downloaded release newer than what runs", () => {
@@ -75,9 +75,9 @@ describe("holdsOf", () => {
                 pausedUntil: now + 1_000,
                 host: undefined,
                 retryAt: now + 2_000,
-                activity: { working: ["LEDGERLY"], people: ["Ada"], connected: 2, terminalAt: now - 1_000, dueAt: now + 60_000 },
+                activity: { working: ["LEDGERLY"], people: ["Ada"], screenApp: true, connected: 2, terminalAt: now - 1_000, dueAt: now + 60_000 },
             }).map((hold) => hold.kind),
-        ).toEqual(["consent", "guardrails", "paused", "machine", "retry", "agents", "people", "schedule", "terminal"]);
+        ).toEqual(["consent", "guardrails", "paused", "machine", "retry", "agents", "people", "screen-app", "schedule", "terminal"]);
     });
 
     // (2026-12-19) Secure keeps asking: guardrails that ask before a restart hold every update for the press, quiet or not.
@@ -91,6 +91,14 @@ describe("holdsOf", () => {
         expect(holdsOf({ ...facts, activity: busy })).toEqual([{ kind: "terminal", until: now - 60_000 + TERMINAL_QUIET_MS }]);
         expect(holdsOf({ ...facts, activity: { ...QUIET, terminalAt: now - TERMINAL_QUIET_MS } })).toEqual([]);
         expect(holdsOf({ ...facts, activity: busy, waitingSince: now - TERMINAL_PATIENCE_MS })).toEqual([]);
+    });
+
+    // (2026-12-28) An update restarted the sandbox under a game on the owner's screen: its window is no editor tab, so
+    // nobody counted as here.
+    test("an app on the owner's screen holds it for a day of waiting, never longer", () => {
+        const playing = { ...QUIET, screenApp: true };
+        expect(holdsOf({ ...facts, activity: playing })).toEqual([{ kind: "screen-app" }]);
+        expect(holdsOf({ ...facts, activity: playing, waitingSince: now - SCREEN_APP_PATIENCE_MS })).toEqual([]);
     });
 });
 

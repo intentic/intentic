@@ -12531,6 +12531,7 @@
             "holdPeopleYouAnd": "Vous et {count} autres utilisez l'éditeur",
             "holdPeopleOne": "{name} utilise l'éditeur",
             "holdPeopleMany": "{name} et {count} autres utilisent l'éditeur",
+            "holdScreenApp": "Une application est ouverte sur l'écran de la machine qui l'exécute",
             "holdTerminal": "Un terminal était occupé ces dernières minutes",
             "holdSchedule": "Une tâche planifiée s'exécute à {when}",
             "holdScheduleSoon": "Une tâche planifiée s'exécute dans quelques minutes",

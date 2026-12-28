@@ -30,6 +30,7 @@ Both editions have NVIDIA's own driver for the GTX 16, the RTX 20 and newer; old
 - [base/graphics.blood](base/graphics.blood) makes the device files and the list that `docker run --gpus=all` reads, `/run/cdi/nvidia.json`.
 - A laptop's second card switches itself off while nobody uses it. Whatever opens it wakes it, so the desktop's programs draw on the first. While it stays at work and the charger is in, the firmware's profile is `performance`, which gave a game 9 % more frames, unless somebody chose another ([base/power.blood](base/power.blood)).
 - Containers get the drawing libraries for 32-bit programs too: many Windows games are 32-bit, and do not find the card without them.
+- They get the driver's few Windows libraries as well (`nvidia/wine`): Proton gives them to a game, which offers no DLSS without them.
 
 ## Build and test
 
