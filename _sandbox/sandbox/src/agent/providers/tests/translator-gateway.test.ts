@@ -262,6 +262,10 @@ const kimiUpstream401 = (): Response =>
         { status: 401 },
     );
 
+// The translator's whole answer for a credential whose access token ran out before its renewal landed (2026-12-28).
+const renewingToken = (model: string | undefined): Response =>
+    Response.json({ type: "error", error: { type: "api_error", message: `auth_unavailable: no auth available (providers=kimi, model=${model ?? ""})` } }, { status: 503 });
+
 // Google's own body for an account it stopped serving until its owner verifies it, as the translator hands it on.
 const VERIFY = {
     error: {
@@ -285,6 +289,7 @@ test.each<[string, (model: string | undefined) => Response, { offPlan?: [string,
     ["the provider throttles", throttle, {}],
     // The translator answers for a credential it is resting without asking the provider, and its listing carries that bench.
     ["the translator is resting", () => benchFor(40), {}],
+    ["the translator is renewing", renewingToken, {}],
     ["whose plan lacks the model, in ChatGPT's words", notOnPlan, { offPlan: [[A, MODEL]] }],
     ["whose plan lacks the model, in Kimi's words through the translator", kimiPlanLacks, { offPlan: [[A, MODEL]] }],
     ["whose plan lacks the model, in Kimi's own refusal", kimiUpstream401, { offPlan: [[A, MODEL]] }],
@@ -488,6 +493,17 @@ test("an account held back is never asked once the round met anything but a plan
     expect(response.status).toBe(429);
     expect(await response.json()).toStrictEqual(QUOTA);
     expect(asked()).toStrictEqual([on(A), on(B)]);
+});
+
+// Handed on as it came, the loop retries it on its own backoff, by when the renewal has landed.
+test("the only account's token being renewed goes back to the loop as the 503 it is, with nothing held against it", async () => {
+    const { offPlan, reread, ask, filed, gateway } = harness((model) => renewingToken(model));
+
+    expect((await ask()).status).toBe(503);
+    expect(offPlan).toStrictEqual([]);
+    expect(reread).toStrictEqual([]);
+    expect(await filed()).toStrictEqual([]);
+    expect(gateway.benchedAt("gemini", MODEL)).toBeTypeOf("number");
 });
 
 // The same envelope wraps a failure that never reached the model; that is this minute's, not the plan's.

@@ -30,7 +30,8 @@ const PLAN_LACKS_MODEL = [
 
 // Markers for refusals that won't clear on retry; each names the credential or model, not the moment.
 const TERMINAL_REFUSALS = [
-    // The proxy disabled the only credential that could serve this model; the upstream's words follow.
+    // The proxy disabled the only credential that could serve this model; the upstream's words follow, and where none do
+    // it is no refusal (awaitsRenewal).
     "auth_unavailable",
     "no auth available",
     // The upstream's own refusal, seen on the first call before the proxy files the credential away.
@@ -79,13 +80,24 @@ const sentenceIn = (body: string): string => {
 // A vendor's generic 5xx sentence ("The server had an error while processing your request", a bare overloaded or bad
 // gateway) is the outage it names, never a plan's refusal: read as terminal through the "no auth available" envelope,
 // one hid kimi-k3.1-pro from the picker for a day behind a Moonshot 500 (2026-12-18). Only the bare sentences are here:
-// a 500 with a cause of its own (a template's refusal) keeps its reading.
+// a 500 with a cause of its own (a template's refusal) keeps its reading. A renewal the vendor's sign-in server never
+// answered, or answered with a 5xx, is that server's outage: the proxy tries it again, and a dead sign-in is "rejected".
 const TRANSIENT_CAUSES =
-    /i\/o timeout|context deadline exceeded|connection (?:refused|reset)|no such host|temporary failure in name resolution|dial (?:tcp|upstream)|\bEOF\b|tls handshake|no capacity available|server had an error|internal server error|bad gateway|gateway timeout|\boverloaded\b/i;
+    /i\/o timeout|context deadline exceeded|connection (?:refused|reset)|no such host|temporary failure in name resolution|dial (?:tcp|upstream)|\bEOF\b|tls handshake|no capacity available|refresh request failed|refresh failed with status 5\d\d|server had an error|internal server error|bad gateway|gateway timeout|\boverloaded\b/i;
 
-// True when the failure behind a refusal envelope is transport or capacity, so the credential is worth another call.
-// Reads the cause the proxy names, not the envelope around it.
-export const transientUpstream = (body: string): boolean => TRANSIENT_CAUSES.test(upstreamCause(body) ?? body);
+/**
+ * Whether the proxy turned a request away with no refusal behind it: `auth_unavailable` naming no upstream cause. It says
+ * that of a credential whose access token ran out before its renewal landed, and nothing reached the vendor. A sign-in
+ * that is dead and a plan that lacks the model each carry their cause. Kimi's tokens live fifteen minutes, are renewed
+ * five before the end, and a renewal that fails is tried again only as the token expires (CLIProxyAPI 8.1.39): every
+ * request in that second or two is answered so. Read as terminal, one ended a 45-minute turn as "off the plan" with 66%
+ * of the allowance left, a tenth of a second before the renewal landed (2026-12-28).
+ */
+export const awaitsRenewal = (body: string): boolean => /auth_unavailable: no auth available/i.test(body) && !/last upstream error:/i.test(body);
+
+// True when the failure behind a refusal envelope is transport, capacity or a renewal under way, so the credential is
+// worth another call. Reads the cause the proxy names, not the envelope around it.
+export const transientUpstream = (body: string): boolean => awaitsRenewal(body) || TRANSIENT_CAUSES.test(upstreamCause(body) ?? body);
 
 // Long enough for the vendor's sentence, short enough that a JSON wall never becomes the shown error.
 const REFUSAL_CHARS = 400;

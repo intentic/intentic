@@ -119,11 +119,24 @@ export const verificationUrl = (message: string | undefined): string | undefined
     return undefined;
 };
 
+// How lately the proxy must have worked on an expired credential to be renewing it: it tries again five minutes after a
+// renewal that failed (CLIProxyAPI refreshFailureBackoff) and stamps `updated_at` at each try.
+const RENEWING_MS = 6 * 60_000;
+
+// Whether the proxy lists this credential unavailable only because its access token ran out and a new one is on its way.
+// It gives no retry instant and no reason but "token expired", where a dead sign-in says "unauthorized". Read as a bench
+// no wait lifts, a Kimi sign-in renewing itself told its owner to connect it again (2026-12-28).
+const renewing = (file: TranslatorAuthFile, now: number): boolean => {
+    const said = file.status_message?.trim().toLowerCase() ?? "";
+    const unexplained = (said === "" || said === "token expired") && file.next_retry_after === undefined && (file.cooldowns?.length ?? 0) === 0;
+    return file.disabled !== true && unexplained && now - Date.parse(file.updated_at ?? "") < RENEWING_MS;
+};
+
 // Whether the proxy is currently routing around this file (TranslatorAccount.cooling); a bench with no retry instant is
 // still a bench, and the one a wait will not lift. A bench Google wants a person for carries the page (`verify`) and
 // drops the proxy's retry instant: the proxy retries on its clock, but the retry fails until somebody verifies.
-export const authFileCooling = (file: TranslatorAuthFile): { until?: number; reason?: string; verify?: string } | undefined => {
-    if (file.unavailable !== true && file.disabled !== true) {
+export const authFileCooling = (file: TranslatorAuthFile, now: number = Date.now()): { until?: number; reason?: string; verify?: string } | undefined => {
+    if ((file.unavailable !== true && file.disabled !== true) || renewing(file, now)) {
         return undefined;
     }
     const verify = file.disabled === true ? undefined : verificationUrl(file.status_message);

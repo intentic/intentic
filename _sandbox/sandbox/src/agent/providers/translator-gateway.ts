@@ -24,7 +24,7 @@ import { opt } from "../../opt.js";
 import { saysSpent } from "../run/frames/limits/limit-cause.js";
 import { ownerWaitsOnAll, pinGroups } from "./accounts/placement.js";
 import { withoutGoogleBlockedPhrases } from "./google-blocked-phrases.js";
-import { planLacksModel } from "./routed-refusal.js";
+import { awaitsRenewal, planLacksModel } from "./routed-refusal.js";
 import { usageKey } from "./translator.js";
 import { logPins, PINNED_MODEL_ID } from "./translator-prefixes.js";
 import { VERIFY_REASON } from "./translator-verification.js";
@@ -225,8 +225,9 @@ const handedOn = (refusal: ReadRefusal): Response =>
      with "Verify your account to continue." while thirty accounts had room, each time the translator's bench of it lapsed
      (2026-11-28, radarsuspam14, seven times). The ask is kept (verificationWanted), which takes the account out of every
      placement until Google says it is done.
-   - `benched`: the translator's own answer for a credential it is resting on this model (`model_cooldown`). Nothing
-     reached the provider, and the bench is on the translator's listing of the account already (modelCooldowns).
+   - `benched`: the translator's own answer for a credential it is resting on this model (`model_cooldown`), or one whose
+     access token it is still renewing (routed-refusal.ts awaitsRenewal). Nothing reached the provider, and a bench is on
+     the translator's listing of the account already (modelCooldowns).
    - `spent`: the provider's words say the allowance is spent, or name a reset further out than a retry
      (RETRY_HORIZON_S). Filed under the account that gave it, which is re-read.
    - `throttled`: any other 429, or RESOURCE_EXHAUSTED under another status. A 429 is not a spent allowance until the
@@ -253,7 +254,7 @@ const outcomeOf = (refusal: ReadRefusal, prefix: string, now: number): Outcome =
     if (status === 403 && text.includes("VALIDATION_REQUIRED")) {
         return "unverified";
     }
-    if (status === 429 && TRANSLATOR_BENCH.test(text)) {
+    if ((status === 429 && TRANSLATOR_BENCH.test(text)) || (status === 503 && awaitsRenewal(text))) {
         return "benched";
     }
     // The words every runtime's rate limit is read by (limit-cause.ts): an allowance's, or a reset past a retry's.

@@ -265,6 +265,18 @@ test("reads the translator's bench of a credential, and nothing for one it is ro
     expect(authFileCooling({ name: "a.json" })).toBeUndefined();
 });
 
+// 2026-12-28: a Kimi token ran out a second before its renewal landed, and the row told its owner to connect it again.
+test("a credential whose expired token the translator is renewing is not benched; one nobody renews, or a dead sign-in, is", () => {
+    const now = Date.parse("2026-12-28T13:22:21Z");
+    const expired = { name: "kimi.json", unavailable: true, status: "error", status_message: "", updated_at: "2026-12-28T13:22:20Z" };
+    expect(authFileCooling(expired, now)).toBeUndefined();
+    // A renewal that failed after the token ran out is tried again within five minutes.
+    expect(authFileCooling({ ...expired, status_message: "token expired", updated_at: "2026-12-28T13:17:25Z" }, now)).toBeUndefined();
+    expect(authFileCooling({ ...expired, status_message: "token expired", updated_at: "2026-12-28T12:00:00Z" }, now)).toEqual({ reason: "token expired" });
+    expect(authFileCooling({ ...expired, status_message: "unauthorized (refresh token invalid)" }, now)).toEqual({ reason: "unauthorized (refresh token invalid)" });
+    expect(authFileCooling({ ...expired, disabled: true }, now)).toEqual({ reason: "disabled in the translator" });
+});
+
 // 2026-11-08: the proxy benches a credential per model once the provider refuses it there ("Individual quota reached",
 // with its retry instant), and keeps routing its other models. Read whole, ten Google accounts refused on Opus read
 // benched for Gemini too until the Opus instant six days out.

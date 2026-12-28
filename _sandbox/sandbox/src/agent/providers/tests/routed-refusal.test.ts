@@ -30,9 +30,13 @@ test("a plan that does not cover the model is a refusal in the vendor's own word
         expect(routedRefusal(body)).toBe(LACKS);
         expect(transientUpstream(body)).toBe(false);
     }
-    // Unparseable, it is quoted as it stands; and the envelope alone is never read as an outage.
-    expect(routedRefusal("auth_unavailable: no auth available")).toBe("auth_unavailable: no auth available");
-    expect(transientUpstream("unexpected status 503 Service Unavailable: auth_unavailable: no auth available")).toBe(false);
+});
+
+// A sign-in the vendor turned down keeps its cause in the envelope, so it is never taken for a renewal under way.
+test("a dead sign-in is a refusal, in the words the proxy carries for it", () => {
+    const dead = "auth_unavailable: no auth available (providers=kimi, model=kimi-k3.1-pro; last upstream error: kimi: refresh token rejected (status 401))";
+    expect(routedRefusal(dead)).toBe(dead);
+    expect(transientUpstream(dead)).toBe(false);
 });
 
 test.each([
@@ -78,7 +82,24 @@ const UPSTREAM_500 = JSON.stringify({
     },
 });
 
+// The envelope with no cause in it: the proxy was renewing Kimi's expired token, which landed a tenth of a second later.
+// Read as the plan's, it ended a 45-minute turn with 66% of the allowance left (2026-12-28).
+const RENEWING = JSON.stringify({
+    type: "error",
+    error: { type: "api_error", message: "auth_unavailable: no auth available (providers=kimi, model=kimi-k3.1-pro)" },
+});
+
 test.each([
+    ["a token the proxy is renewing", RENEWING],
+    ["a token the proxy is renewing, as Codex words it", "unexpected status 503 Service Unavailable: auth_unavailable: no auth available (providers=codex, model=gpt-6-astra)"],
+    [
+        "a renewal the vendor's sign-in server never answered",
+        "auth_unavailable: no auth available (providers=kimi, model=kimi-k3.1-pro; last upstream error: kimi: refresh request failed: Post \"[redacted-url]\": unexpected status)",
+    ],
+    [
+        "a renewal the vendor's sign-in server failed",
+        "auth_unavailable: no auth available (providers=kimi, model=kimi-k3.1-pro; last upstream error: kimi: refresh failed with status 503: upstream unavailable)",
+    ],
     ["a stalled name lookup", DNS_STALL],
     ["a refused dial", REFUSED_DIAL],
     ["an upstream with no capacity", NO_CAPACITY],
