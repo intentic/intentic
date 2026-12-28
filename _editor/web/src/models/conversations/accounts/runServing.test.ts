@@ -2,7 +2,7 @@ import "@intentic/testing/dom";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
-import { providerAccounts, providerSwitchOffs, setCapacitySnapshot, setProviderCapacity } from "../../providers/providerAccounts";
+import { providerAccounts, providerSwitchOffs, setCapacitySnapshot, setProviderCapacity, translatorAccounts, usageByAccount } from "../../providers/providerAccounts";
 import { daemonPlacement, placementKey, placementsStale } from "../../providers/capacity/daemonPlacement";
 import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
 import { queryClient } from "../../../lib/queryPersistence";
@@ -32,6 +32,8 @@ afterEach(() => {
     jest.useRealTimers();
     providerAccounts.value = { ...providerAccounts.value, claude: [] };
     providerSwitchOffs.value = {};
+    translatorAccounts.value = { ...translatorAccounts.value, kimi: [] };
+    usageByAccount.value = {};
 });
 
 test(`a run on a model whose only account is spent waits for its reopen, the instant the composer's Send books`, () => {
@@ -66,6 +68,20 @@ test(`a turn naming no account runs where the daemon places it: an account switc
     expect(runServing({ provider: `claude`, harness: `native`, model: MODEL }).account).toEqual({ id: `own`, byAllowance: true });
 });
 
+// A subscription's credentials are the sandbox's to spread turns over, so none is the chat's account; the reading its next
+// turn goes by is still one of theirs, the credential the sandbox places the request on.
+test(`a subscription names no account, and says whose allowance its turn spends`, () => {
+    const serving = (...used: readonly number[]) => {
+        translatorAccounts.value = { ...translatorAccounts.value, kimi: used.map((utilization, index) => ({ name: `k${index}`, label: `k${index}`, usage: reading(utilization) })) };
+        const { account: named, state, payer } = runServing({ provider: `kimi`, harness: `native`, model: `kimi-k3` });
+        return [named, state?.kind, payer];
+    };
+    expect(serving(67)).toEqual([undefined, `ready`, `k0`]);
+    expect(serving(100, 67)).toEqual([undefined, `ready`, `k1`]);
+    expect(serving(100)).toEqual([undefined, `spent`, `k0`]);
+    expect(serving()).toEqual([undefined, undefined, undefined]);
+});
+
 test(`one switch-off, or two a week apart, is not flapping`, () => {
     providerAccounts.value = { ...providerAccounts.value, claude: [account(`org`, 10), account(`own`, 90)] };
     providerSwitchOffs.value = { claude: { org: [NOW - 8 * 86_400_000, NOW - 86_400_000] } };
@@ -97,7 +113,7 @@ describe(`where the daemon places a turn naming no account`, () => {
         const placement = jest.fn<typeof daemonPlacement>(() => ({ kind: `placed`, account: `own` }));
         const chat = { provider: `claude`, harness: `native`, model: MODEL } as const;
 
-        expect(runServing({ ...chat, account: `org` }, placement)).toEqual({ account: { id: `org`, byAllowance: false }, state: { kind: `spent`, reopensAt: REOPENS } });
+        expect(runServing({ ...chat, account: `org` }, placement)).toEqual({ account: { id: `org`, byAllowance: false }, state: { kind: `spent`, reopensAt: REOPENS }, payer: `org` });
         expect(placement).not.toHaveBeenCalled();
         expect(runServing(chat, placement).account).toEqual({ id: `own`, byAllowance: true });
         expect(placement.mock.calls).toEqual([[`claude`, MODEL, `claude-code`]]);

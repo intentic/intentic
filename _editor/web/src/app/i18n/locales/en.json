@@ -5471,7 +5471,16 @@
             "typedSet": "Set time",
             "today": "Today",
             "tomorrow": "Tomorrow",
-            "afterReset": "After reset",
+            "reset": "Reset",
+            "before": "1h before",
+            "after": "After",
+            "resetExplainer": {
+                "label": "When to send around a reset",
+                "title": "Unused allowance is lost at the reset",
+                "staysWarm": "chat stays warm",
+                "before": "Uses what's left",
+                "after": "Starts full"
+            },
             "allowance": "Allowance",
             "caretNote": "Pick an hour, a day, or wait for another agent"
         },

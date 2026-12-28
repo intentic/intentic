@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import { MANAGED_RULE_IDS } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { Icon, SearchBar, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
@@ -13,15 +14,15 @@ import { useRules } from "../../../../models/sandbox/environment/useRules";
 import { useTier } from "../../../../client/sandbox/useTier";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { type LandsHow, waitTargets } from "./waitTargets";
-import { resetChoices, sameMinute } from "../../../../models/conversations/drafts/resetChoices";
+import { resetChoices, resetSendAt } from "../../../../models/conversations/drafts/resetChoices";
 import type { SendLater } from "../../../../models/conversations/drafts/sendLater";
 import { usageStatusFor } from "../../../../models/providers/usage/usageStatus";
 import LaterTimePicker from "./LaterTimePicker.vue";
 import LaterTimes from "./LaterTimes.vue";
 import { addDays, dayOf } from "./laterCalendar";
 
-/* When a message goes, when not now. TIMES FIRST (LaterTimes): the field, each reset of the allowance the message spends,
-   and the hours. A day further off is one row below and a view of its own (LaterTimePicker); waiting for another agent's
+/* When a message goes, when not now. TIMES FIRST (LaterTimes): the field, the times around each reset of the
+   allowance the message spends, and the hours. A day further off is one row below and a view of its own (LaterTimePicker); waiting for another agent's
    work to land is the other row, and a view of its own too, so a long fleet never pushes the times off the panel. The same
    panel is the send's caret in the composer (a pick there is the send), books a held message (ChatHeldMessages), re-times a
    booked one (ChatHeldBooking) and sets when a held turn goes again (HeldTurnTimePanel), so all four read the same
@@ -42,15 +43,26 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ pick: [later: SendLater] }>();
 
+const HOUR = 3_600_000;
+
+const { fleet, agentById } = useAgents();
 const now = useNow(true, 60_000);
 const resets = computed(() => {
-    const { provider, model, servingAccount, servingState } = props.conversation.selection;
+    const { provider, model, payer, servingState } = props.conversation.selection;
     const id = model.value;
     return resetChoices(
-        { usage: usageStatusFor(provider.value, servingAccount.value?.id, id === `` ? undefined : { id }), state: servingState.value, model: id, heldUntil: props.heldUntil },
+        { usage: usageStatusFor(provider.value, payer.value, id === `` ? undefined : { id }), state: servingState.value, model: id, heldUntil: props.heldUntil },
         now.value,
     );
 });
+
+// A chat on a Claude sign-in stays cached for an hour after its last request, unless its card says less (a spawned one's
+// five minutes). No other provider publishes how long it keeps one, so nothing is promised there.
+const staysWarm = computed(
+    () =>
+        providerHas(props.conversation.selection.provider.value, `firstPartyAnthropic`) &&
+        (agentById(props.conversation.conversationId)?.promptCache?.ttlMs ?? HOUR) >= HOUR,
+);
 
 // Which part of the panel shows: the times, the picker for a time of the reader's own, or the agents to wait for.
 type View = `times` | `picker` | `agents`;
@@ -65,7 +77,6 @@ const backToTimes = async (from: Exclude<View, `times`>): Promise<void> => {
     (from === `picker` ? pickerRow : agentsRow).value?.focus({ preventScroll: true });
 };
 
-const { fleet } = useAgents();
 const { byId, upsert, settings } = useRules();
 const { canShip } = useTier();
 const sandboxLands = computed(() => landsByDefault(settings.value?.rules ?? []));
@@ -96,7 +107,7 @@ const pickedAt = computed(() => (props.picked?.kind === `at` ? props.picked.at :
 // A picked day past tomorrow that no reset names: only the picker shows it, so its row says it.
 const pickedDay = computed(() => {
     const at = pickedAt.value;
-    return at !== undefined && dayOf(at) > addDays(dayOf(now.value), 1) && !resets.value.some((reset) => sameMinute(reset.later.at, at)) ? at : undefined;
+    return at !== undefined && dayOf(at) > addDays(dayOf(now.value), 1) && resetSendAt(resets.value, at) === undefined ? at : undefined;
 });
 const pickedAgentTitle = computed(() => {
     const id = pickedAfter.value;
@@ -191,7 +202,7 @@ const uncommitted = computed(() => props.conversation.isolated.value && byId(MAN
         </div>
 
         <template v-else>
-            <LaterTimes :now="now" :picked="pickedAt" :resets="resets" :from="heldUntil" @pick="emit(`pick`, $event)" />
+            <LaterTimes :now="now" :picked="pickedAt" :resets="resets" :stays-warm="staysWarm" :from="heldUntil" @pick="emit(`pick`, $event)" />
 
             <div class="mx-2.5 my-1 border-t border-line" aria-hidden="true" />
             <!-- A day of its own: the picker, in the panel's place. Says the time while one is picked. -->

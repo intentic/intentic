@@ -5471,7 +5471,16 @@
             "typedSet": "Valider l’heure",
             "today": "Aujourd’hui",
             "tomorrow": "Demain",
-            "afterReset": "Après réinitialisation",
+            "reset": "Réinitialisation",
+            "before": "1 h avant",
+            "after": "Après",
+            "resetExplainer": {
+                "label": "Quand envoyer autour d'une réinitialisation",
+                "title": "Le quota inutilisé est perdu à la réinitialisation",
+                "staysWarm": "le chat reste chaud",
+                "before": "Utilise ce qui reste",
+                "after": "Repart à plein"
+            },
             "allowance": "Quota",
             "caretNote": "Choisir une heure, un jour, ou attendre un autre agent"
         },

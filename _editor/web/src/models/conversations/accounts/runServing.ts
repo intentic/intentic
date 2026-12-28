@@ -33,6 +33,10 @@ export interface RunServing {
     readonly account: ServingAccount | undefined;
     // That account's verdict for the model, or, for a subscription, the pool's: what says a press meets a spent allowance.
     readonly state: AccountState | undefined;
+    // Whose allowance `state` was read off, and so whose resets the turn goes by: `account`, or, for a subscription, the
+    // credential its next request is placed on (poolRow). Never named on a turn. A Kimi chat was offered no reset to send
+    // at, its five hours read and all, because only `account` was asked (2026-12-28).
+    readonly payer: string | undefined;
 }
 
 /* ONE ACCOUNT PER CHAT, FOR EVERY SURFACE: the row the picker marks IS the account the composer's Send, the Continue
@@ -70,20 +74,21 @@ const accountRows = (target: RunTarget, subscription: ReturnType<typeof subscrip
         .map((entry) => ({ id: entry.id, state: accountState(target.provider, accountFacts(entry), model), flapping: flapping.has(entry.id) }));
 };
 
-// The translator balances its subscriptions, independently of any account pick: any usable credential keeps the pool
-// runnable, and when none can serve, the earliest reopening is the pool's, never the first row's. A credential whose plan
-// does not include the model is no part of its pool (plan-pools.ts fleetOf).
-const poolState = (all: readonly { readonly state: AccountState }[]): AccountState | undefined => {
+// The credential that speaks for a subscription's pool. The sandbox places each of its requests by the same ranking
+// (translator-gateway.ts), independently of any account pick: any usable credential keeps the pool runnable, and when none
+// can serve, the earliest reopening is the pool's, never the first row's. A credential whose plan does not include the
+// model is no part of its pool (plan-pools.ts fleetOf).
+const poolRow = <T extends { readonly state: AccountState }>(all: readonly T[]): T | undefined => {
     const fleet = all.filter((row) => !offPlanVerdict(row.state));
     const rows = fleet.length > 0 ? fleet : all;
-    const preferred = preferredAccount(rows)?.state;
-    if (preferred?.kind === `ready` || preferred?.kind === `unknown`) {
+    const preferred = preferredAccount(rows);
+    if (preferred?.state.kind === `ready` || preferred?.state.kind === `unknown`) {
         return preferred;
     }
-    return rows.reduce<AccountState | undefined>((best, row) => {
+    return rows.reduce<T | undefined>((best, row) => {
         const at = reopensAtOf(row.state);
-        const bestAt = best === undefined ? undefined : reopensAtOf(best);
-        return at !== undefined && (bestAt === undefined || at < bestAt) ? row.state : best;
+        const bestAt = best === undefined ? undefined : reopensAtOf(best.state);
+        return at !== undefined && (bestAt === undefined || at < bestAt) ? row : best;
     }, preferred);
 };
 
@@ -96,11 +101,12 @@ export const runServing = (target: RunTarget, placement: typeof daemonPlacement 
     const loop = selectedLoop(offeredLoops(target.provider), target.harness);
     const rows = accountRows(target, subscription, loop);
     if (subscription !== undefined) {
-        return { account: undefined, state: poolState(rows) };
+        const pool = poolRow(rows);
+        return { account: undefined, state: pool?.state, payer: pool?.id };
     }
     const placed = target.account === undefined ? placement(target.provider, target.model, loop) : undefined;
     const account = servingAccount(rows, { account: target.account, placed });
-    return { account, state: rows.find((row) => row.id === account?.id)?.state };
+    return { account, state: rows.find((row) => row.id === account?.id)?.state, payer: account?.id };
 };
 
 /**

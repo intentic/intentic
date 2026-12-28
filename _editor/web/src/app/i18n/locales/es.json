@@ -5471,7 +5471,16 @@
             "typedSet": "Fijar hora",
             "today": "Hoy",
             "tomorrow": "Mañana",
-            "afterReset": "Tras restablecerse",
+            "reset": "Restablecimiento",
+            "before": "1 h antes",
+            "after": "Después",
+            "resetExplainer": {
+                "label": "Cuándo enviar en torno a un restablecimiento",
+                "title": "La cuota sin usar se pierde al restablecerse",
+                "staysWarm": "el chat sigue caliente",
+                "before": "Usa lo que queda",
+                "after": "Empieza llena"
+            },
             "allowance": "Cuota",
             "caretNote": "Elige una hora, un día o espera a otro agente"
         },

@@ -229,6 +229,9 @@ export class ComposerSelection {
     // allowance (composerIntent's `scheduled`).
     readonly servingState = computed<AccountState | undefined>(() => this.serving.value.state);
 
+    // The account whose allowance the next turn spends, a subscription's included: what its resets are read off.
+    readonly payer = computed(() => this.serving.value.payer);
+
     // Who the next turn goes on, as the sandbox is told it (pickTeller.ts): the runtime, model and effort the composer
     // holds, and the account only where a send would name one (accountIntent), else the daemon's.
     readonly followRouting = computed((): ResumeRouting => {

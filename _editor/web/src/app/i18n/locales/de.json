@@ -5471,7 +5471,16 @@
             "typedSet": "Uhrzeit setzen",
             "today": "Heute",
             "tomorrow": "Morgen",
-            "afterReset": "Nach dem Zurücksetzen",
+            "reset": "Zurücksetzung",
+            "before": "1 Std. vorher",
+            "after": "Danach",
+            "resetExplainer": {
+                "label": "Wann rund um eine Zurücksetzung senden",
+                "title": "Ungenutztes Kontingent verfällt beim Zurücksetzen",
+                "staysWarm": "Chat bleibt warm",
+                "before": "Nutzt den Rest",
+                "after": "Startet voll"
+            },
             "allowance": "Kontingent",
             "caretNote": "Stunde, Tag wählen oder auf einen anderen Agenten warten"
         },

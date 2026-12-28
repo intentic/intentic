@@ -5471,7 +5471,16 @@
             "typedSet": "Ustaw godzinę",
             "today": "Dzisiaj",
             "tomorrow": "Jutro",
-            "afterReset": "Po odnowieniu",
+            "reset": "Odnowienie",
+            "before": "1 h przed",
+            "after": "Po",
+            "resetExplainer": {
+                "label": "Kiedy wysłać względem odnowienia",
+                "title": "Niewykorzystany limit przepada przy odnowieniu",
+                "staysWarm": "rozmowa wciąż ciepła",
+                "before": "Zużywa resztę limitu",
+                "after": "Zaczyna z pełnym"
+            },
             "allowance": "Limit",
             "caretNote": "Wybierz godzinę, dzień albo poczekaj na innego agenta"
         },
