@@ -28,6 +28,7 @@ import { awayAt } from "../../../../../client/sandbox/wake/sandboxAway";
 import type { SendIntent } from "../../../composer/composerIntent";
 import type { DockWords } from "../../dock/dockSeats";
 import { useComposerSend } from "../composerSend";
+import { useSendCaret } from "../sendCaret";
 
 const CHIP: PendingAttachment = { id: `u1`, name: `shot.png`, path: `${STATE_DIR}/a/shot.png`, status: `done`, progress: 100 };
 const SENT_CHIP = { name: CHIP.name, path: CHIP.path };
@@ -264,6 +265,28 @@ describe(`a time or an agent the reader picked`, () => {
         chat.draft.value = `ship it`;
         send.submit();
         expect(went()).toEqual({ armLimitResend: [[chat]], schedule: [[`ship it`, { sendAt: reopens, sendAtReopen: true }, [], undefined]] });
+    });
+
+    // Taken back from the queue, words keep the time somebody picked, and every press on the row booked them again.
+    it(`goes now from the caret's menu, but on a spent account, whose press would only wait for the reopen`, () => {
+        const caretOf = ({ chat, view, send }: ReturnType<typeof composerOf>) => {
+            chat.sendLater.value = { kind: `at`, at: Date.now() + 3 * HOUR };
+            chat.draft.value = `ship it`;
+            const { result, stop } = inSetup(() =>
+                useSendCaret({ ...send, conversation: () => chat, open: ref(true), shown: ref(true), staged: view.staged }),
+            );
+            stop();
+            return result;
+        };
+        const open = composerOf();
+        const caret = caretOf(open);
+        expect(caret.sendsNow.value).toBe(true);
+        caret.sendNow();
+        expect(open.went()).toEqual({ say: [[`ship it`, [], undefined]] });
+        expect([caret.sendsNow.value, open.chat.sendLater.value]).toEqual([false, undefined]);
+
+        unmount?.();
+        expect(caretOf(composerOf(secondsAhead(3_600))).sendsNow.value).toBe(false);
     });
 
     it(`is an ordinary send where this composer cannot book one`, () => {

@@ -4005,8 +4005,7 @@
             "servedElsewhere": "Wartet darauf, auf {served} zu laufen. Der Eingabebereich steht auf {pick}.",
             "moveToPick": "Dorthin verschieben | Dorthin verschieben",
             "bookedForSpentReopened": "Geplant für den Zeitpunkt, an dem {waited} wieder öffnet, und es hat wieder Kontingent.",
-            "editToSend": "Bearbeiten, um sie jetzt zu senden.",
-            "takeBackToContinue": "Zurücknehmen, um jetzt fortzufahren.",
+            "continueNow": "Jetzt fortfahren",
             "servedOn": "Läuft auf {served}. | Laufen auf {served}."
         },
         "chatLandStrip": {

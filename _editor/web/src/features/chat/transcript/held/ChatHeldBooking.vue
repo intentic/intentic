@@ -19,7 +19,7 @@ import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { QueuedReopen } from "@intentic/sandbox-contract/schemas/agent";
 import { accountsOf } from "../../../../models/conversations/accounts/useChat-accounts";
 
-/* Messages booked for later that go together, drawn where the reader looks for what they sent: their own prompts, over one line with the time they go (or the agent they wait for) and Change, which re-times them in the panel that booked them. It acts on these messages alone: every other booking keeps its own time. No press here sends them ahead of it (2026-12-27, the owner, who never used one): that is the agent's card on the board, or their own door back into the composer. */
+/* Messages booked for later that go together, drawn where the reader looks for what they sent: their own prompts, over one line with the time they go (or the agent they wait for) and Change, which re-times them in the panel that booked them. It acts on these messages alone: every other booking keeps its own time. A press here sends them ahead of it only where they wait for nothing any more (`outgrown`): beside every booking it was never used (2026-12-27, the owner), and with none at all a chat moved to an account with room had no way to let its message go (2026-12-28, the owner). Any other goes sooner from the agent's card on the board, or from the composer it is taken back into. */
 
 const props = defineProps<{
     group: BookedGroup;
@@ -28,7 +28,7 @@ const props = defineProps<{
 }>();
 
 const t = useT();
-const { conversation, unqueue, accounts, servingAccount } = usePaneView();
+const { conversation, resumeQueue, unqueue, accounts, servingAccount } = usePaneView();
 const { agentById } = useAgents();
 const availability = useReopenPress(() => true, useLimitResend(() => conversation.value).arm);
 
@@ -57,8 +57,7 @@ const waitedOut = computed((): QueuedReopen | undefined =>
 // A booking that waits out an allowance nobody needs any more: the account the next turn runs on has room now, because
 // the reader switched (or the sandbox moved the chat) to one that has, or the one it waited for reopened early. Said
 // under the line with the names, since nothing else on screen ties "sends Wed 00:10" to the account that was spent:
-// left alone the message waited out a day for nothing. The way on is the door beside it: taken back, the words come
-// without their time (TakeBack.bookingToKeep), and Send sends them.
+// left alone the message waited out a day for nothing. The line's press then lets it go now.
 const outgrown = computed((): string | undefined => {
     const waited = waitedOut.value;
     const { provider, servingState } = conversation.value.selection;
@@ -68,15 +67,12 @@ const outgrown = computed((): string | undefined => {
     }
     const label = providerLabel(waited.agent);
     const waitedName = waited.account === undefined ? label : (accountsOf(waited.agent).find((account) => account.id === waited.account)?.label ?? waited.account);
-    const way = props.group.continues ? t(`chat.chatHeld.takeBackToContinue`) : t(`chat.chatHeld.editToSend`);
     if (waited.agent === provider.value && (waited.account === undefined || waited.account === serving)) {
-        return `${t(`chat.chatHeld.bookedForSpentReopened`, { waited: waitedName })} ${way}`;
+        return t(`chat.chatHeld.bookedForSpentReopened`, { waited: waitedName });
     }
-    const said =
-        serving === undefined
-            ? t(`chat.chatHeld.bookedForSpentRoomNow`, { waited: waitedName })
-            : t(`chat.chatHeld.bookedForSpentRoomOn`, { waited: waitedName, serving: accounts.value.find((account) => account.id === serving)?.label ?? serving });
-    return `${said} ${way}`;
+    return serving === undefined
+        ? t(`chat.chatHeld.bookedForSpentRoomNow`, { waited: waitedName })
+        : t(`chat.chatHeld.bookedForSpentRoomOn`, { waited: waitedName, serving: accounts.value.find((account) => account.id === serving)?.label ?? serving });
 });
 
 // Re-timing these: the panel that booked them, opened over its own press. Offered by a sandbox that can re-time.
@@ -103,13 +99,18 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
         <ChatHeldBubble v-for="message in group.messages" :key="message.id" :message="message" :compact="compact" />
     </template>
     <ChatHeldStatus reason="scheduled" :until="until" :after="awaited" :spread="compact" :continues="group.continues">
-        <!-- Quiet presses alone: their words, not their unseen padding, keep to the line's gap and to the prompt's edge. -->
-        <span v-if="retimable" ref="changeAnchor" class="-ml-2 inline-flex pointer-coarse:-ml-4" :class="{ '-mr-2.5 pointer-coarse:-mr-5': !group.continues }">
+        <!-- A quiet press's words, not its unseen padding, keep to the line's gap, and the last one's to the prompt's edge. -->
+        <span v-if="retimable" ref="changeAnchor" class="-ml-2 inline-flex pointer-coarse:-ml-4" :class="{ '-mr-2.5 pointer-coarse:-mr-5': !group.continues && outgrown === undefined }">
             <Button size="small" thumb tier="quiet" :aria-expanded="changing" @click="changing = !changing">{{
                 t(`chat.chatHeld.change`)
             }}</Button>
         </span>
-        <Button v-if="group.continues" class="-mr-2.5 pointer-coarse:-mr-5" size="small" thumb tier="quiet" @click="takeBack()">{{ t(`chat.chatHeld.takeBack`) }}</Button>
+        <Button v-if="group.continues" :class="{ '-mr-2.5 pointer-coarse:-mr-5': outgrown === undefined }" size="small" thumb tier="quiet" @click="takeBack()">{{
+            t(`chat.chatHeld.takeBack`)
+        }}</Button>
+        <Button v-if="outgrown" tier="accent" size="small" thumb @click="resumeQueue(group.ids)">{{
+            group.continues ? t(`chat.chatHeld.continueNow`) : t(`chat.chatQueue.sendNow`)
+        }}</Button>
     </ChatHeldStatus>
     <p v-if="availability.blockedLine.value" class="text-2xs text-muted" role="status">{{ availability.blockedLine.value }}</p>
     <p v-if="outgrown" class="text-2xs text-subtle" :class="compact ? `` : `text-right`" role="note">{{ outgrown }}</p>

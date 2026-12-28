@@ -5,7 +5,7 @@
 //! The one rule above the rest, as in the web's `heldDraft.ts`: no words go unseen. An edit made from older words than
 //! the ones held now keeps both. Only words already sent, or cleared by the person, go.
 
-use super::act::uuid;
+use super::act::conversation_id;
 use super::{Client, EMAIL, board_key, link::now};
 use crate::bridge::{DraftCard, DraftWords, Event, Outcome};
 use crate::session::SessionError;
@@ -242,7 +242,7 @@ impl Kept {
         let id = match agent.or_else(|| self.new.clone()) {
             Some(id) => id,
             None if blank => return now,
-            None => match uuid() {
+            None => match conversation_id() {
                 Ok(id) => self.new.insert(id).clone(),
                 // No id to keep them under: they stay in the box.
                 Err(_) => return now,
@@ -322,7 +322,7 @@ impl Kept {
         let Some(mine) = mine.filter(|mine| mine.pending && !mine.unchanged()) else {
             return;
         };
-        let id = match fresh.then(uuid) {
+        let id = match fresh.then(conversation_id) {
             Some(Ok(other)) => self.new.insert(other).clone(),
             _ => id.to_owned(),
         };
@@ -626,7 +626,7 @@ impl Client {
             .unwrap_or_default();
         drafted
             .filter(|id| board.iter().all(|card| &card.id != id))
-            .map_or_else(uuid, Ok)
+            .map_or_else(conversation_id, Ok)
     }
 
     /// The open sandbox's drafts moved, up to `named`; without it, its link said hello.

@@ -1,9 +1,14 @@
 /// Acting on agents: sending through an outbox kept in the store, steering a running turn, stopping it, and what a board card's menu does.
 namespace mobile
 
-/// An id of its own, for a message, a conversation, a file.
+/// An id of its own, for a message, a file.
 fn fresh_id() -> str needs { awslc.Native } fails { mobile.session.SessionError } {
     mobile.outgoing.uuid() catch { _ => fail .Http(.Network("the system has no randomness to give")) }
+}
+
+/// The name of a conversation nobody has started yet.
+fn fresh_conversation() -> str needs { awslc.Native } fails { mobile.session.SessionError } {
+    mobile.outgoing.conversation_id() catch { _ => fail .Http(.Network("the system has no randomness to give")) }
 }
 
 fn outbox_key(sandbox: str) -> str { "outbox:$sandbox" }

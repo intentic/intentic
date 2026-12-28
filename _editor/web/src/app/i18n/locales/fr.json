@@ -4005,8 +4005,7 @@
             "servedElsewhere": "En attente de partir sur {served}. Le compositeur est sur {pick}.",
             "moveToPick": "L'y déplacer | Les y déplacer",
             "bookedForSpentReopened": "Prévu pour la réouverture de {waited}, qui a de nouveau de la marge.",
-            "editToSend": "Modifiez-le pour l'envoyer maintenant.",
-            "takeBackToContinue": "Reprenez-le pour continuer maintenant.",
+            "continueNow": "Continuer maintenant",
             "servedOn": "Part sur {served}. | Partent sur {served}."
         },
         "chatLandStrip": {

@@ -11,13 +11,12 @@
 // logo. With `--check` it writes nothing and fails when any of them is stale.
 //
 //   node _editor/android-app/scripts/glyphs.mjs [--check]
-import { existsSync, readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { repoRoot } from "../../../_tools/constants/src/node.mjs";
 import { spaceArcFlags } from "./lib/arcs.mjs";
 import { banner, emit } from "./lib/generated.mjs";
+import { source as typescript } from "./lib/typescript.mjs";
 
 const root = repoRoot(import.meta.url);
 const app = resolve(import.meta.dirname, `..`);
@@ -33,21 +32,9 @@ const STAND_INS = [`cpu`, `server`, `sparkles`];
 // saved picture on the web (ui SandboxLogo.vue), so the app keeps drawing it too, from the icon pack's line glyph.
 const RETIRED_LOGO_ICONS = [`terminal`, `book`, `folder`, `cloud`, `database`, `star`, `sun`, `moon`, `palette`, `gift`];
 
-// The icon pack is TypeScript importing its siblings by their built names (`./statusGlyphs.js`): read from source.
-registerHooks({
-    resolve(specifier, context, next) {
-        if (specifier.startsWith(`.`) && specifier.endsWith(`.js`) && context.parentURL?.endsWith(`.ts`)) {
-            const source = new URL(specifier.replace(/\.js$/u, `.ts`), context.parentURL);
-            if (existsSync(fileURLToPath(source))) {
-                return next(source.href, context);
-            }
-        }
-        return next(specifier, context);
-    },
-});
-const { ICONS: icons } = await import(pathToFileURL(join(root, ICONS)).href);
-const { PROVIDER_BRAND_PATHS: brands, providerFillRule } = await import(pathToFileURL(join(root, LOGOS)).href);
-const { LOGO_ICONS, LOGO_GLYPHS } = await import(pathToFileURL(join(root, LOGO_SET)).href);
+const { ICONS: icons } = await typescript(join(root, ICONS));
+const { PROVIDER_BRAND_PATHS: brands, providerFillRule } = await typescript(join(root, LOGOS));
+const { LOGO_ICONS, LOGO_GLYPHS } = await typescript(join(root, LOGO_SET));
 
 const source = readFileSync(join(root, TABLE), `utf8`);
 const numbers = new Map([...source.matchAll(/^pub const ([A-Z_]+): i32 = (\d+)$/gmu)].map(([, constant, id]) => [constant, Number(id)]));

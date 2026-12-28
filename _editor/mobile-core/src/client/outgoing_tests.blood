@@ -11,6 +11,22 @@ test "a path takes the agent's id" {
     assert mobile.wire.ARCHIVE.path == "/agents/archive"
 }
 
+test "names a conversation as the web client does, by a word and four characters" {
+    provide { awslc.Native } {
+        let seen: std.BTreeSet<str> = std.BTreeSet.new()
+        for _ in 0..200 {
+            let id = conversation_id()?
+            let word = id[..id.len() - 5]
+            assert WORDS.any({ one => one == word })
+            assert id[id.len() - 5..id.len() - 4] == "-"
+            for at in id.len() - 4..id.len() { assert LETTERS.contains(id[at..at + 1]) }
+            let _ = seen.insert(word.clone())
+        }
+        // Drawn from the whole list: 200 draws of one word in 560 leave far more than this many apart.
+        assert seen.len() > 100
+    }
+}
+
 test "mints version 4 uuids" {
     provide { awslc.Native } {
         let id = uuid()?

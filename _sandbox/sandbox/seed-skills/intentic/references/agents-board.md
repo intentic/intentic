@@ -82,8 +82,9 @@ the composer meanwhile go after the answers as a note. What the agent says it wi
 and while its subagents work only its questions are. A thing asked about is one question, never an offer beside it, and
 one answered or skipped comes back only where a later reply asks it again. While the chat's account is out of allowance
 a press books the message for the reset and says when (**Do at 14:10**), and **Send now** on the agent's card tries it
-anyway; where nothing can send, it reads **Add to message** and goes into the message box. "Land it" and "push it"
-are neither: the card offers both itself.
+anyway. Once the chat is moved to an account with room, or the reset came early, **Send now** stands under the waiting
+message itself. Where nothing can send, the press reads **Add to message** and goes into the message box. "Land it" and
+"push it" are neither: the card offers both itself.
 
 ## Automations that start an agent on every run
 

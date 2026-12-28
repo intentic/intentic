@@ -3,6 +3,7 @@
 
 use super::Client;
 use super::daemon::Way;
+use super::id_words::{LETTERS, WORDS};
 use crate::bridge::{
     AgentHit, AgentMode, CardAnswer, OfferKind, Outcome, PermissionDecision, SendOptions,
 };
@@ -50,7 +51,41 @@ impl Outgoing {
     }
 }
 
-/// A random (version 4) UUID, the id shape the web client gives conversations and messages.
+/// The id of a conversation started here, as the web client draws one (`conversation-ids.ts` newConversationId): a word
+/// and four more characters, `otter-k7mq`. It is the agent's branch and folder, and the name its card wears before it
+/// has a title. Until 2026-12-28 it was a UUID here.
+pub(crate) fn conversation_id() -> Result<String, SessionError> {
+    let mut id = format!("{}-", WORDS[below(WORDS.len())?]);
+    for _ in 0..4 {
+        id.push(char::from(LETTERS[below(LETTERS.len())?]));
+    }
+    Ok(id)
+}
+
+/// One of the numbers from 0 up to `bound`, each as likely as another: a draw past the last whole run of them is drawn
+/// again.
+fn below(bound: usize) -> Result<usize, SessionError> {
+    let bound = bound as u64;
+    let limit = (1 << 32) / bound * bound;
+    loop {
+        let mut bytes = [0u8; 4];
+        SystemRandom::new()
+            .fill(&mut bytes)
+            .map_err(|_| no_randomness())?;
+        let drawn = u64::from(u32::from_be_bytes(bytes));
+        if drawn < limit {
+            return Ok((drawn % bound) as usize);
+        }
+    }
+}
+
+fn no_randomness() -> SessionError {
+    SessionError::Http(HttpError::Network(
+        "the system has no randomness to give".into(),
+    ))
+}
+
+/// A random (version 4) UUID, the id shape the web client gives messages.
 pub(crate) fn uuid() -> Result<String, SessionError> {
     uuid_of(|bytes| SystemRandom::new().fill(bytes).is_ok())
 }
@@ -60,9 +95,7 @@ pub(crate) fn uuid() -> Result<String, SessionError> {
 fn uuid_of(random: impl FnOnce(&mut [u8]) -> bool) -> Result<String, SessionError> {
     let mut bytes = [0u8; 16];
     if !random(&mut bytes) {
-        return Err(SessionError::Http(HttpError::Network(
-            "the system has no randomness to give".into(),
-        )));
+        return Err(no_randomness());
     }
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
@@ -583,6 +616,21 @@ mod tests {
         .unwrap();
         assert_eq!(path, "/agents/archive");
         assert_eq!(body, serde_json::json!({ "ids": ["a"] }));
+    }
+
+    #[test]
+    fn names_a_conversation_as_the_web_client_does_by_a_word_and_four_characters() {
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..200 {
+            let id = conversation_id().unwrap();
+            let (word, tail) = id.split_once('-').unwrap();
+            assert!(WORDS.contains(&word), "{id}");
+            assert_eq!(tail.len(), 4, "{id}");
+            assert!(tail.bytes().all(|one| LETTERS.contains(&one)), "{id}");
+            seen.insert(word.to_owned());
+        }
+        // Drawn from the whole list: 200 draws of one word in 560 leave far more than this many apart.
+        assert!(seen.len() > 100);
     }
 
     #[test]

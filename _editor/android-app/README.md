@@ -25,7 +25,7 @@ node _editor/android-app/scripts/screens.mjs board 'conversation --es state runn
 node _editor/android-app/scripts/screens.mjs board --then 'tap New agent' --then 'type Fix the login' --looks light,dark
 bash _editor/android-app/scripts/gradle.sh :app:testPlayDebugUnitTest :app:testDirectDebugUnitTest
 bash _editor/android-app/scripts/gradle.sh :app:assemblePlayRelease :app:assembleDirectRelease
-node _editor/android-app/scripts/theme.mjs      # also strings.mjs, glyphs.mjs, icons.mjs; --check fails when stale
+node _editor/android-app/scripts/theme.mjs      # also strings, glyphs, icons and conversation-ids.mjs; --check fails when stale
 pnpm --filter @intentic/web wallpaper:art dusk      # Sunset's pictures
 node --test '_editor/android-app/scripts/**/*.test.mjs'
 adb shell am start -n dev.intentic.app.debug/dev.intentic.app.PreviewBoard   # debug build: the board from a fixture

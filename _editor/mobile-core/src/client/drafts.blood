@@ -173,7 +173,7 @@ pub fn Kept.edit(mut k: Kept, agent: Option<str>, was: mobile.bridge.DraftWords,
     if known is .None {
         if !mobile.conversation.has_words(now.text) && now.attachments.is_empty() { return now.clone() }
         // With no id to keep them under they stay in the box.
-        known = (try mobile.outgoing.uuid()).ok()
+        known = (try mobile.outgoing.conversation_id()).ok()
         k.new = known.clone()
     }
     let .Some(id) = known else { return now.clone() }
@@ -220,7 +220,7 @@ priv fn Kept.gone(mut k: Kept, id: str) needs { awslc.Native } {
     let .Some(mine) = mine else { return }
     if !mine.pending || mine.unchanged() { return }
     let to: str = id.clone()
-    if fresh && (try mobile.outgoing.uuid()).ok() is .Some(other) {
+    if fresh && (try mobile.outgoing.conversation_id()).ok() is .Some(other) {
         to = other.clone()
         k.new = .Some(other.clone())
     }

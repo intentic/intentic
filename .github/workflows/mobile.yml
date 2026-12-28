@@ -15,6 +15,8 @@ on:
       - "_shared/fetch/**"
       - "_shared/jsonx/**"
       - "_tools/blood/**"
+      # The words a conversation's id is drawn from (android-app scripts/conversation-ids.mjs).
+      - "_shared/sandbox-contract/src/ids/**"
       # The phone's side of a sandbox, which the Android app carries as its :device module, and :control in `direct`.
       - "_devices/android/device/**"
       - "_devices/android/control/**"
@@ -39,6 +41,8 @@ on:
       - "_shared/fetch/**"
       - "_shared/jsonx/**"
       - "_tools/blood/**"
+      # The words a conversation's id is drawn from (android-app scripts/conversation-ids.mjs).
+      - "_shared/sandbox-contract/src/ids/**"
       # The phone's side of a sandbox, which the Android app carries as its :device module, and :control in `direct`.
       - "_devices/android/device/**"
       - "_devices/android/control/**"
@@ -82,11 +86,12 @@ jobs:
         with:
           node-version-file: package.json
       # Seconds, and no toolchain: ahead of everything that compiles.
-      - name: Colours, strings, glyphs and the lotus icon match the web's
+      - name: Colours, strings, glyphs, conversation names and the lotus icon match the web's
         run: |
           node _editor/android-app/scripts/theme.mjs --check
           node _editor/android-app/scripts/strings.mjs --check
           node _editor/android-app/scripts/glyphs.mjs --check
+          node _editor/android-app/scripts/conversation-ids.mjs --check
           node _editor/android-app/scripts/icons.mjs --check
       - name: Generator tests
         run: node --test '_editor/android-app/scripts/**/*.test.mjs'

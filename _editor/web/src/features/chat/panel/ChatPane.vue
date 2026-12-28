@@ -457,13 +457,13 @@ const { fallbackName, canReset, resetting, note: waysNote, sendOnFallback, reset
 // something: on an empty box they were a greyed control beside a press they could not help, and a stopped turn's own
 // ways on are the strip's above. A reset that opened nothing leaves its reason there.
 const resetOffered = computed(() => canReset.value && reachable.value);
-const hasWays = computed(() => staged.value && (fallbackName.value !== undefined || resetOffered.value || waysNote.value !== undefined));
+const hasWays = computed(() => staged.value && (sendsNow.value || fallbackName.value !== undefined || resetOffered.value || waysNote.value !== undefined));
 
 // THE SEND IS ONE SPLIT BUTTON. The press sends now, as Enter does; the caret beside it is when else: a reset, an hour, a day,
 // another agent's land (ComposerSendLater), and around a spent allowance the ways that make room now. A pick in that menu
 // is the send itself, booked for it, so no pill beside the send repeats the time and no second press confirms it. The
 // press shows a time only when the words came back with one (Edit on a booked message, a typed token), and then its
-// press books it again. The caret stands once there is something to send, as the ways do; on an empty box the press is the strip's (continue now, or at the reopen), and the caret then books that same
+// press books it again, the menu then sending them now. The caret stands once there is something to send, as the ways do; on an empty box the press is the strip's (continue now, or at the reopen), and the caret then books that same
 // Continue for later instead (continueLater), so a paused chat can be picked up at a time of the reader's choosing.
 const sendCaret = ref<HTMLElement>();
 // The caret is a kit Button, so its template ref is the component: the menu anchors to (and hands focus back to) its element.
@@ -479,7 +479,17 @@ const caretShown = computed(() => connected.value && sendShown.value && (staged.
 const heldTurn = useHeldTurnTime(paneView);
 const setsHeldTurn = computed(() => heldTurn.settable.value && laterOffered.value && !staged.value);
 const stripShown = computed(() => continueStrip.value && wayOut.value === undefined && composing.value && !props.strip);
-const { sendAt } = useSendCaret({ conversation: () => props.conversation, open: laterOpen, shown: caretShown, staged, continueLaterOffered, continueLater, submit });
+const { sendAt, sendNow, sendsNow } = useSendCaret({
+    conversation: () => props.conversation,
+    open: laterOpen,
+    shown: caretShown,
+    staged,
+    continueLaterOffered,
+    continueLater,
+    submit,
+    scheduledKind,
+    spentUntil,
+});
 
 // Hands-free voice: the mic, and what the pause does; below the send, since the pause is the send.
 // Words heard while a card waits answer the card, said out loud by the talking half below (useVoiceTalk).
@@ -1015,10 +1025,12 @@ defineExpose({ listen: toggleVoice });
             <ComposerSendSooner
                 v-if="hasWays"
                 :can-send="canSend"
+                :sends-now="sendsNow"
                 :fallback-name="fallbackName"
                 :can-reset="resetOffered"
                 :resetting="resetting"
                 :note="waysNote"
+                @now="sendNow()"
                 @fallback="sendOnFallback()"
                 @reset="resetAndSend()"
             />

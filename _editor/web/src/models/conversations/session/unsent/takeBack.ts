@@ -7,7 +7,7 @@ import { shallowRef } from "vue";
 import { orRefusal, SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import type { SentMessage } from "../../../../client/sandbox/streams/turnStream";
-import { bookingOfMessage, waitOver } from "../../drafts/bookings";
+import { bookingOfMessage } from "../../drafts/bookings";
 import type { LeavingWords } from "../../drafts/leavingWords";
 import { errandOf } from "../../run/errands";
 import type { ChatMessage } from "../../transcript/transcript";
@@ -151,15 +151,12 @@ export class TakeBack {
         return this.remove(message, typed ? this.place([message], this.bookingToKeep(message)) : NOTHING);
     }
 
-    // The booking as this window read it, before the answer replaces the queue it is read off. None for an allowance the
-    // chat waits on no more: put back with the words, it would have Send wait again for nothing, and taking them back is
-    // how the line under them says to send them now (ChatHeldBooking).
+    // The booking as this window read it, before the answer replaces the queue it is read off. None for a wait on a spent
+    // allowance: the composer's own Send waits for that by itself while it lasts (composerIntent.ts waitsForReopen) and goes
+    // now once it is over. Put back as a time it was booked again as one the reader chose, so a chat then moved to an account
+    // with room was never told that its message waited for nothing (2026-12-28).
     private bookingToKeep(message: QueuedMessage): ReturnType<typeof bookingOfMessage> {
-        const { queue, selection } = this.host;
-        const over =
-            message.reopenOf !== undefined &&
-            waitOver(message.reopenOf, { provider: selection.provider.value, account: selection.servingAccount.value?.id, state: selection.servingState.value });
-        return over ? undefined : bookingOfMessage(queue.value, message);
+        return message.reopenOf === undefined ? bookingOfMessage(this.host.queue.value, message) : undefined;
     }
 
     // Words into the composer, in the order they were written, ahead of anything typed since.

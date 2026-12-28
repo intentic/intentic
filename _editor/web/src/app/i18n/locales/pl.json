@@ -4005,8 +4005,7 @@
             "servedElsewhere": "Czeka na wysłanie do {served}. W polu wiadomości wybrano {pick}.",
             "moveToPick": "Przenieś ją tam | Przenieś je tam | Przenieś je tam",
             "bookedForSpentReopened": "Zaplanowano na odnowienie {waited}, a ma już zapas.",
-            "editToSend": "Edytuj ją, by wysłać teraz.",
-            "takeBackToContinue": "Cofnij, by kontynuować teraz.",
+            "continueNow": "Kontynuuj teraz",
             "servedOn": "Pójdzie do {served}. | Pójdą do {served}. | Pójdą do {served}."
         },
         "chatLandStrip": {

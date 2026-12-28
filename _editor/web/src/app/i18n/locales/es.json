@@ -4005,8 +4005,7 @@
             "servedElsewhere": "Esperando para ir a {served}. El editor de mensajes está en {pick}.",
             "moveToPick": "Moverlo allí | Moverlos allí",
             "bookedForSpentReopened": "Programado para cuando se reabra {waited}, y vuelve a tener margen.",
-            "editToSend": "Edítalo para enviarlo ahora.",
-            "takeBackToContinue": "Retíralo para continuar ahora.",
+            "continueNow": "Continuar ahora",
             "servedOn": "Va a {served}. | Van a {served}."
         },
         "chatLandStrip": {

@@ -186,7 +186,7 @@ const MIN = 60_000;
 const ABOUT_40 = /^Scheduled · sends in about 4[01] min$/u;
 
 // Each message carries its own booking (2026-10-06): the queue once held one for all, so booking a second re-timed the first.
-// A booked line sends nothing ahead of its time: the owner never used the Send now it had (2026-12-27).
+// A booked line that still waits for something sends nothing ahead of it: the owner never used that press (2026-12-27).
 it(`reads each booked message's own time, each with its own Change and no Send now`, async () => {
     const items = [held({ until: Date.now() + 40.5 * MIN }), held({ id: `m2`, until: Date.now() + 24 * 60 * MIN })];
     const { lines, presses } = await draw(chatHolding({ items, paused: `scheduled`, until: items[0]!.until }));
@@ -214,6 +214,7 @@ it(`draws a queue an older sandbox booked as a whole under one line`, async () =
 
 // Booked for a spent account's reopen, then the chat moved to an account with room: the message sat out a day for an
 // allowance nobody needed. The reason is the sandbox's record (`reopenOf`), never guessed from the instant (2026-10-20).
+// Said without a press that sends it, the reader was left with a message and no way to start it (2026-12-28).
 describe(`a booking for an allowance the chat may no longer wait on`, () => {
     const reopens = Math.round(Date.now() / 1_000) + 26 * 3_600;
     const kept = providerAccounts.value;
@@ -231,18 +232,34 @@ describe(`a booking for an allowance the chat may no longer wait on`, () => {
     });
     const PRO = { agent: `claude`, account: `pro` } as const;
     it.each([
-        [`names both accounts once the chat runs on one with room`, `max`, { reopenOf: PRO }, 100, `Booked for when Claude Pro reopens, but Claude Max, which this chat runs on now, has room. Edit it to send it now.`],
-        [`says the account it waited for reopened early`, `pro`, { reopenOf: PRO }, 20, `Booked for when Claude Pro reopens, and it has room again. Edit it to send it now.`],
+        [`names both accounts once the chat runs on one with room`, `max`, { reopenOf: PRO }, 100, `Booked for when Claude Pro reopens, but Claude Max, which this chat runs on now, has room.`],
+        [`says it on a key with no allowance to read`, undefined, { reopenOf: PRO }, 100, `Booked for when Claude Pro reopens, but the account this chat runs on now has room.`],
+        [`says the account it waited for reopened early`, `pro`, { reopenOf: PRO }, 20, `Booked for when Claude Pro reopens, and it has room again.`],
         [`says nothing while the chat still runs on the spent account`, `pro`, { reopenOf: PRO }, 100, undefined],
         [`says nothing for a time somebody chose, however close to a reopen`, `max`, {}, 100, undefined],
     ] as const)(`%s`, async (_name, on, chosen, proPercent, said) => {
         providerAccounts.value = { ...kept, claude: [account(`pro`, `Claude Pro`, proPercent), account(`max`, `Claude Max`, 50)] };
         const until = reopens * 1_000;
         const chat = chatHolding({ items: [held({ until, ...chosen })], paused: `scheduled`, until });
-        chat.selection.apply({ kind: `set`, picks: { provider: `claude`, model: `claude-sonnet-5`, account: on } });
-        const { element } = await draw(chat);
+        chat.selection.apply({ kind: `set`, picks: { provider: on === undefined ? `endpoint/anthropic` : `claude`, model: `claude-sonnet-5`, ...(on === undefined ? {} : { account: on }) } });
+        const { element, presses, press, resume } = await draw(chat);
         const note = element.querySelector(`[role="note"]`)?.textContent?.trim();
         expect(note).toBe(said);
+        expect(presses(`Send now`)).toHaveLength(said === undefined ? 0 : 1);
+        if (said !== undefined) {
+            await press(`Send now`);
+            expect(resume.mock.calls).toEqual([[[`m1`]]]);
+        }
+    });
+
+    it(`continues now what was a Continue booked for the reopen`, async () => {
+        providerAccounts.value = { ...kept, claude: [account(`pro`, `Claude Pro`, 20)] };
+        const until = reopens * 1_000;
+        const chat = chatHolding({ items: [held({ text: ``, continues: true, until, reopenOf: PRO })], paused: `scheduled`, until });
+        chat.selection.apply({ kind: `set`, picks: { provider: `claude`, model: `claude-sonnet-5`, account: `pro` } });
+        const { press, resume } = await draw(chat);
+        await press(`Continue now`);
+        expect(resume.mock.calls).toEqual([[[`m1`]]]);
     });
 });
 

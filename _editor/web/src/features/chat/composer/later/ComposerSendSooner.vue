@@ -3,13 +3,16 @@ import { Icon, type IconName } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 
-/* The top of the send's caret menu around a spent allowance, where something makes room now (scheduledSend.ts): another
-   account that has some, and the week's reset of the five-hour window. Each row is the send itself. Trying the spent
-   account all the same was a row here too, first of them; the owner never used it (2026-12-27). */
+/* The top of the send's caret menu: words that came back with their time go now (sendCaret.ts), and around a spent
+   allowance, what makes room now (scheduledSend.ts): another account that has some, and the week's reset of the five-hour
+   window. Each row is the send itself. Trying the spent account all the same was a row here too, first of them; the owner
+   never used it (2026-12-27). */
 
 const props = defineProps<{
     // Whether the box's words may go at all (composerSend's canSend).
     canSend: boolean;
+    // The press is a time the words came back with, so sending them now is a way of its own.
+    sendsNow: boolean;
     // Another connected account with room, by its name; undefined where there is none.
     fallbackName?: string | undefined;
     canReset: boolean;
@@ -17,18 +20,19 @@ const props = defineProps<{
     // Why the last reset didn't open the window.
     note?: string | undefined;
 }>();
-const emit = defineEmits<{ fallback: []; reset: [] }>();
+const emit = defineEmits<{ now: []; fallback: []; reset: [] }>();
 
 const t = useT();
 
 interface Way {
-    readonly key: `fallback` | `reset`;
+    readonly key: `now` | `fallback` | `reset`;
     readonly icon: IconName;
     readonly label: string;
-    readonly note: string;
+    readonly note?: string;
     readonly disabled: boolean;
 }
 const ways = computed((): readonly Way[] => [
+    ...(props.sendsNow ? [{ key: `now` as const, icon: `send` as const, label: t(`chat.chatQueue.sendNow`), disabled: !props.canSend }] : []),
     ...(props.fallbackName === undefined
         ? []
         : [
@@ -53,7 +57,9 @@ const ways = computed((): readonly Way[] => [
         : []),
 ]);
 const press = (key: Way["key"]): void => {
-    if (key === `fallback`) {
+    if (key === `now`) {
+        emit(`now`);
+    } else if (key === `fallback`) {
         emit(`fallback`);
     } else {
         emit(`reset`);
@@ -63,7 +69,7 @@ const press = (key: Way["key"]): void => {
 
 <template>
     <div class="flex flex-col p-1">
-        <p class="px-2.5 pt-1.5 pb-1 text-2xs font-medium text-subtle">{{ t(`chat.composerIntent.otherWays`) }}</p>
+        <p v-if="fallbackName !== undefined || canReset" class="px-2.5 pt-1.5 pb-1 text-2xs font-medium text-subtle">{{ t(`chat.composerIntent.otherWays`) }}</p>
         <button
             v-for="way in ways"
             :key="way.key"
@@ -76,7 +82,7 @@ const press = (key: Way["key"]): void => {
             <Icon :name="way.icon" class="shrink-0 text-xs text-subtle" />
             <span class="flex min-w-0 flex-col">
                 <span class="truncate text-sm text-content md:text-xs">{{ way.label }}</span>
-                <span class="text-2xs text-subtle">{{ way.note }}</span>
+                <span v-if="way.note" class="text-2xs text-subtle">{{ way.note }}</span>
             </span>
         </button>
         <p v-if="note" class="px-2.5 py-1 text-2xs text-warning">{{ note }}</p>

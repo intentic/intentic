@@ -97,9 +97,9 @@ fn new_conversation(core: Core, sandbox: str, errand: mobile.net.Errand) -> str 
             id
         }
     }
-    let .Some(id) = drafted else { return fresh_id()? }
+    let .Some(id) = drafted else { return fresh_conversation()? }
     let board = roster(core, sandbox)
-    if board.any({ card => card.id == id }) { fresh_id()? } else { id }
+    if board.any({ card => card.id == id }) { fresh_conversation()? } else { id }
 }
 
 /// The open sandbox's drafts moved, up to `named`; without it, its link said hello.

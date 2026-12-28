@@ -15,7 +15,30 @@ pub struct Outgoing {
     @jsonx.Json(default: true) pub options: mobile.bridge.SendOptions
 }
 
-/// A random (version 4) UUID, the id shape the web client gives conversations and messages.
+/// The id of a conversation started here, as the web client draws one (`conversation-ids.ts` newConversationId): a word and four more
+/// characters, `otter-k7mq`. It is the agent's branch and folder, and the name its card wears before it has a title. Until 2026-12-28 it
+/// was a UUID here.
+pub fn conversation_id() -> str needs { awslc.Native } fails { awslc.Refused } {
+    let id = "${WORDS[below(WORDS.len())?]}-"
+    for _ in 0..4 {
+        let at = below(LETTERS.len())?
+        id.push(LETTERS[at..at + 1])
+    }
+    id
+}
+
+/// One of the numbers from 0 up to `bound`, each as likely as another: a draw past the last whole run of them is drawn again.
+priv fn below(bound: u64) -> u64 needs { awslc.Native } fails { awslc.Refused } {
+    let limit = 0x1_0000_0000 / bound * bound
+    loop {
+        let bytes: [u8; 4] = [0; 4]
+        awslc.random_into(mut bytes)?
+        let drawn = std.bytes.load_u32_be(bytes, 0).to_u64()
+        if drawn < limit { return drawn % bound }
+    }
+}
+
+/// A random (version 4) UUID, the id shape the web client gives messages.
 pub fn uuid() -> str needs { awslc.Native } fails { awslc.Refused } {
     let bytes: [u8; 16] = [0; 16]
     awslc.random_into(mut bytes)?
