@@ -6,8 +6,10 @@ description: Install the sandbox's own Chromium where Playwright looks for its b
 runs:
   using: composite
   steps:
+    # The one line written is a folder install-chromium.sh names from this checkout's own pins, and it is for the steps after
+    # this one, which an output would reach only if every job repeated it.
     - name: Install the sandbox's Chromium
       shell: bash
-      run: |
+      run: | # zizmor: ignore[github-env] a path of our own script's making, from no outside input
         browsers="$(bash _tools/scripts/ci/install-chromium.sh)"
         echo "PLAYWRIGHT_BROWSERS_PATH=$browsers" >> "$GITHUB_ENV"
