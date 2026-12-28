@@ -85,8 +85,10 @@ const foundOf = (child: TrayChild): { found?: ChildFind } => {
     }
     return { found: inProcess(child) ? {} : { idMatch: board?.idMatchOf(child), snippet: board?.snippetOf?.(child) } };
 };
+// An ending the reader has not opened, as ChildRow's prop; an in-process subagent's is its parent's to hear.
+const newsOf = (child: TrayChild): { news?: boolean } => (inProcess(child) || board?.stateOf(props.agent).news(child) !== true ? {} : { news: true });
 // Everything a row wears for where it stands and why it is here.
-const wornBy = (child: TrayChild) => ({ ...lineOf(child), ...foundOf(child) });
+const wornBy = (child: TrayChild) => ({ ...lineOf(child), ...foundOf(child), ...newsOf(child) });
 // Whom a stop group's children report to, by name: the card, and any rider that started some of them.
 const startersOf = (group: TrayGroup): readonly string[] => reportsTo(group.members, starters.value, props.agent).map((agent) => agentDisplayTitle(agent));
 // Whether one of the rows is on screen: its chat in a pane, or its transcript in this card's column.

@@ -4,7 +4,7 @@ import { holdsTerm } from "./holdsTerm";
 import type { SubagentRoster } from "../subagentRoster";
 import { type FamilyChip, familyChip, familyNews } from "../../agent-status/agentStatus-chips";
 import { boardReader } from "../boardReader";
-import { endingNews } from "../endingNews";
+import { endedSinceOpened, endingNews } from "../endingNews";
 import { clearable, type FleetAgent, withKeptWords } from "../useAgents-fleet";
 import { insideRun } from "../useWorkflowRuns";
 import {
@@ -13,6 +13,7 @@ import {
     FINISHED_FOLD,
     foldChildren,
     steadyFold,
+    steadyMap,
     subagentTitle,
     type Tray,
     trayOf,
@@ -81,13 +82,25 @@ export const useBoardTrays = (host: TraysHost) => {
         }
         return chips;
     });
-    // The endings under a card that are the reader's to hear and not opened yet: a review of theirs, a turn they sent in a
-    // subagent's own chat. What a card's children answer to is on the board, that card if nothing else. Apart from the calls, so that a chip
-    // there stays the same object while only a tray moves.
+    // An ending that is the reader's to hear and not opened yet: a review of theirs, a turn they sent in a subagent's own
+    // chat. What a card's children answer to is on the board, that card if nothing else.
+    const isNews = (child: FleetAgent): boolean => endingNews(child, boardReader.value, () => true);
+    // Those under each card that came since the reader last opened it, the same lists while nothing in them moved. Apart
+    // from the calls, so that a chip there stays the same object while only a tray moves.
+    const news = computed<ReadonlyMap<string, readonly FleetAgent[]>>((previous) => {
+        const ended = new Map<string, readonly FleetAgent[]>();
+        for (const [key, children] of scope.boardChildren.value) {
+            const since = children.filter((child) => isNews(child) && endedSinceOpened(cardOf(child), child));
+            if (since.length > 0) {
+                ended.set(key, since);
+            }
+        }
+        return steadyMap(previous ?? new Map(), ended);
+    });
     const newsChips = computed(() => {
         const chips = new Map<string, FamilyChip>();
-        for (const [key, children] of scope.boardChildren.value) {
-            const chip = familyNews(children.filter((child) => endingNews(child, boardReader.value, () => true)));
+        for (const [key, ended] of news.value) {
+            const chip = familyNews(ended);
             if (chip !== undefined) {
                 chips.set(key, chip);
             }
@@ -138,6 +151,7 @@ export const useBoardTrays = (host: TraysHost) => {
         matches: filter.matches,
         matchesSubagent: subagentMatches,
         selected: host.selected.value,
+        news: (agent) => card.archivedAt === undefined && isNews(agent),
     });
     // What a card's tray draws (childFold.trayOf).
     const trayFor = (card: FleetAgent): Tray | undefined => trayOf(childrenOf(card), trayState(card), subagentsOf(card));

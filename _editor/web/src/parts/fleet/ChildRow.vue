@@ -9,10 +9,11 @@ import { inProcess, type TrayChild } from "../../models/fleet/board/childFold";
 import { childLook } from "../../models/fleet/board/childLook";
 import type { ChildFind } from "../../models/fleet/board/childRows";
 import { childSubject, vPeek } from "../../models/fleet/board/peek";
-import { formatElapsed, StatusBadge } from "@intentic/ui";
+import { formatElapsed, StatusBadge, toneInk } from "@intentic/ui";
 import RunFacts from "./RunFacts.vue";
 import { useT } from "@intentic/ui/i18n";
 import { accountName } from "../../models/providers/accountName";
+import { unreadBadge } from "../../models/agent-status/agentStatus-chips";
 import { agentDisplayTitle } from "../../models/agent-status/agentStatus-meta";
 import { SELF_START_GLYPHS, selfStart, selfStartTicks, selfStartTip } from "../../models/agent-status/agentStatus-clock";
 import { sandboxNow } from "../../models/agent-status/sandboxClock";
@@ -47,6 +48,9 @@ const props = defineProps<{
     // Set while the surface is a query's results: the row then says why it matched, and not what it runs on, as the card
     // above it does (AgentCard's search face).
     found?: ChildFind;
+    // Its ending is news the reader has not opened (childFold.TrayState): the card's corner lets go of it once the card is
+    // opened, so the row says it until it is read itself.
+    news?: boolean;
 }>();
 const emit = defineEmits<{ open: [event: MouseEvent]; review: []; menu: [event: MouseEvent] }>();
 
@@ -86,6 +90,16 @@ const freshWords = computed(() => {
     const fresh = look.value.fresh;
     return fresh === undefined ? `` : [fresh.label, fresh.result].filter((words) => words !== undefined).join(` · `);
 });
+// "New" or "Updated", as a card's corner says it.
+const unread = computed(() => (props.news === true && spawned.value !== undefined ? unreadBadge(spawned.value)?.label : undefined));
+// A settled row's mark: how it stands, whose seat news takes until it is read, as in a card's corner, where the title has no
+// room to give a second one. The dot is what a card with no room for the word wears (CardStanding).
+const mark = computed(() => {
+    const { icon, spin, label, class: ink } = look.value.glyph;
+    return unread.value === undefined
+        ? { icon, spin, label, ink }
+        : { icon: `circle-fill` as const, spin: false, label: `${unread.value}, ${label}`, ink: toneInk(`primary`) };
+});
 // A conversation's own presses; an in-process subagent's row leaves the browser's menu alone, having none of its own.
 const review = (): void => {
     if (!inProcess(props.child)) {
@@ -117,7 +131,7 @@ const menu = (event: MouseEvent): void => {
             <span v-for="step in depth ?? 0" :key="step" aria-hidden="true" class="ml-1 w-px shrink-0 self-stretch bg-content/15" data-nest-guide />
             <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
                 <!-- A result's title takes a second line, as its card's does: the word it was found by may stand past the cut. -->
-                <span class="min-w-0 text-xs" :class="[look.quiet ? 'text-muted' : 'text-content', found === undefined ? 'truncate' : 'line-clamp-2 py-1']" v-tooltip.top="look.titleHint" data-select-title>
+                <span class="min-w-0 text-xs" :class="[look.quiet && unread === undefined ? 'text-muted' : 'text-content', found === undefined ? 'truncate' : 'line-clamp-2 py-1']" v-tooltip.top="look.titleHint" data-select-title>
                     <span v-for="(run, at) in titleRuns" :key="at" :class="run.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{ run.text }}</span>
                 </span>
                 <!-- Who started it, when its card did not: the title gives way first, so the starter stays readable. -->
@@ -181,13 +195,14 @@ const menu = (event: MouseEvent): void => {
             </span>
             <span v-else-if="look.ask === undefined" class="flex min-w-12 shrink-0 items-center justify-end gap-1.5 text-2xs text-subtle" data-peek-at="facts">
                 <Icon
-                    :name="look.glyph.icon"
-                    :spin="look.glyph.spin"
+                    :name="mark.icon"
+                    :spin="mark.spin"
                     role="img"
-                    :aria-label="look.glyph.label"
+                    :aria-label="mark.label"
                     v-tooltip.top="look.hint"
                     class="shrink-0 text-2xs"
-                    :class="look.glyph.class"
+                    :class="mark.ink"
+                    :data-unread="unread === undefined ? undefined : ``"
                 />
                 <AgentCardDate v-if="look.at > 0" :at="look.at" />
             </span>

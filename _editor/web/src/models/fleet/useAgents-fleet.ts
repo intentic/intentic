@@ -26,6 +26,7 @@ import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { asStarted, endedHere, overlaid } from "./useAgents-provisional";
 import { parentOf } from "../agent-status/ownership";
 import { boardReader } from "./boardReader";
+import { newsUnder } from "./endingNews";
 import { readInFront } from "./readInFront";
 import { archived, fingerprintOf, heldWakes, markSeen, registry, sameEntries } from "./useAgents-registry";
 import { sandboxNow } from "../agent-status/sandboxClock";
@@ -338,11 +339,11 @@ export const withKeptWords = (agent: FleetAgent): FleetAgent => {
 // Active or Finished keep their card chip but do not claim the reader is needed.
 export const attention = computed(() => needsReader(fleet.value, heldWakes.value, boardReader.value));
 
-// Marks the focused conversation seen the moment it updates, but only while the reader is at this window (readInFront.ts);
-// otherwise it stays unread for the badge.
+// Marks the focused conversation seen the moment it updates, or something riding under its card ends (endingNews.ts), but
+// only while the reader is at this window (readInFront.ts); otherwise it stays unread for the badge.
 readInFront(() => {
     const watched = fleet.value.find((agent) => agent.id === useChat().active.value.conversationId);
-    return watched?.unread === true ? watched.id : undefined;
+    return watched !== undefined && (watched.unread || newsUnder(watched, fleet.value, boardReader.value)) ? watched.id : undefined;
 }, markSeen);
 
 // For a sandbox older than drafts of its own, which never hears the words: tells it which registered conversations this

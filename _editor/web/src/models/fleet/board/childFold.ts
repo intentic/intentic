@@ -165,7 +165,7 @@ const sameMembers = <T>(left: readonly T[] | undefined, right: readonly T[]): bo
     left !== undefined && left.length === right.length && left.every((entry, at) => entry === right[at]);
 
 // The last answer's list for each key wherever the new answer holds the same members in the same order.
-const steadyMap = (
+export const steadyMap = (
     previous: ReadonlyMap<string, readonly FleetAgent[]>,
     next: ReadonlyMap<string, readonly FleetAgent[]>,
 ): ReadonlyMap<string, readonly FleetAgent[]> => {
@@ -288,7 +288,8 @@ export interface Tray {
     readonly open: boolean;
     // Drawn under the toggle: all of the settled children while it is open, newest first as Finished orders its cards,
     // else only the one wearing the ring, which stays in sight wherever it is, as the Finished window keeps its selection
-    // (windowFinished), and those whose work their parent has not taken in (`waiting`): not over yet, whatever the fold says.
+    // (windowFinished), those whose work their parent has not taken in (`waiting`), and those whose ending the reader has
+    // not read (`TrayState.news`): not over yet, whatever the fold says.
     readonly tail: readonly TrayChild[];
     // Every drawn row another rider started rather than the card, by its id: where it sits under its starter (TrayLine).
     // Each list above is in tree order, a starter's rows a step in right under its own.
@@ -398,6 +399,8 @@ export interface TrayState {
     // The same question of an in-process subagent, which only its title can answer.
     readonly matchesSubagent: (session: SubagentSession) => boolean;
     readonly selected: string | undefined;
+    // Its ending is the reader's to hear and they have not opened it (endingNews.ts): its row wears the mark, out of the fold.
+    readonly news: (agent: FleetAgent) => boolean;
 }
 
 const NO_SUBAGENTS: readonly SubagentSession[] = [];
@@ -472,7 +475,8 @@ export const trayOf = (
         return { ...sections, folded: 0, open: false, tail: tree(dealt.settled), lines: drawnLines() };
     }
     const open = state.opened.has(FINISHED_FOLD);
-    const tail = tree(open ? dealt.settled : dealt.settled.filter((child) => child.id === state.selected || waiting(child)));
+    const inSight = (child: TrayChild): boolean => child.id === state.selected || waiting(child) || (!inProcess(child) && state.news(child));
+    const tail = tree(open ? dealt.settled : dealt.settled.filter(inSight));
     return { ...sections, folded: dealt.settled.length, open, tail, lines: drawnLines() };
 };
 

@@ -102,16 +102,17 @@ describe(`what a tray draws`, () => {
     const [w1, w2, s1, s2] = [working(`w1`), working(`w2`), card(`s1`, { updatedAt: 9_000 }), card(`s2`, { updatedAt: 8_000 })];
     const brood = [w1, w2, s1, s2];
     const at = (over: Partial<TrayState> = {}): TrayState => ({
-        opened: new Set(), asking: true, filtering: false, matches: () => true, matchesSubagent: () => true, selected: undefined, ...over,
+        opened: new Set(), asking: true, filtering: false, matches: () => true, matchesSubagent: () => true, selected: undefined, news: () => false, ...over,
     });
     const rows = (...asked: Parameters<typeof trayOf>) => ids(trayRows(trayOf(...asked)));
 
-    it(`folds settled children behind a count, but never one alone, the ringed one, or work its parent has not taken`, () => {
+    it(`folds settled children behind a count, but never one alone, the ringed one, work its parent has not taken, or an ending not read`, () => {
         expect(trayOf(brood, at())).toMatchObject({ lead: [w1, w2], folded: 2, open: false, tail: [] });
         expect(rows(brood, at({ opened: new Set([FINISHED_FOLD]) }))).toEqual([`w1`, `w2`, `s1`, `s2`]);
         expect(trayOf([w1, s1], at())).toMatchObject({ folded: 0, tail: [s1] });
         expect(rows(brood, at({ selected: `s2` }))).toEqual([`w1`, `w2`, `s2`]);
         expect(rows([s1, child(`held`, `p`, { status: `ready` }), s2], at())).toEqual([`held`]);
+        expect(trayOf(brood, at({ news: (agent) => agent.id === `s2` }))).toMatchObject({ folded: 2, open: false, tail: [s2] });
     });
 
     it(`leads with a child asking what only the reader can give, and never asks from the archive`, () => {

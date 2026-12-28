@@ -318,6 +318,24 @@ describe(`children riding under their parent`, () => {
         expect(wordOver(review, helper(`h2`, { status: `awaiting`, attention: { ...NO_ATTENTION, permission: true } }))?.news).toBeUndefined();
     });
 
+    // 2026-12-28: a review's "Updated" outlived every press on the card wearing it, until the review itself was opened.
+    it(`lets go of a review's word once its card is opened, and keeps the review's own row marked until it is read`, () => {
+        const review = helper(`r1`, { unread: true, answeredAt: 5_000, fresh: { of: `p`, kind: `review`, at: 1 } });
+        const under = (openedAt: number, ...children: FleetAgent[]) => {
+            const card = { ...parent, seenAt: openedAt };
+            const { lanes } = boardOf([card, ...children, helper(`h1`), helper(`h2`)]);
+            return { word: lanes.callOf(card)?.label, unfolded: ids(lanes.trayFor(card)?.tail ?? []) };
+        };
+        expect(under(4_000, review)).toEqual({ word: `New`, unfolded: [`r1`] });
+        expect(under(6_000, review)).toEqual({ word: undefined, unfolded: [`r1`] });
+        expect(under(6_000, { ...review, unread: false })).toEqual({ word: undefined, unfolded: [] });
+        // The next one to end after that is news again, and it alone is what the word stands for.
+        expect(under(6_000, review, { ...review, id: `r2`, answeredAt: 7_000 })).toEqual({ word: `New`, unfolded: [`r1`, `r2`] });
+        // Its turn answered before the card was opened, but it was still putting its work away: told only once that was over.
+        const told = { ...review, hears: { asks: true, finished: true }, news: { id: `finished-5000`, kind: `finished` as const, at: 6_500 } };
+        expect(under(6_000, told).word).toBe(`New`);
+    });
+
     it(`keeps a parent under a query one of its children answered, with that child alone in its tray`, () => {
         const { lanes, filterBy } = boardOf([parent, helper(`h1`, { title: `port the parser` }), helper(`h2`), card(`else`)]);
         filterBy(`parser`);
