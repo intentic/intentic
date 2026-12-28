@@ -7,7 +7,7 @@ import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2s } from "../s2s-service.js";
 import { firstSettle, watchSettles } from "./first-settle.js";
 import type { SendGuard } from "./send-guard.js";
-import { sendMessage } from "./send-message.js";
+import { type Carried, sendMessage } from "./send-message.js";
 
 // A MESSAGE AS ITS ASKER SENDS IT, around send-message.ts: what holds for an agent's send and not a person's. The messages
 // door (messages.routes.ts) and an agent's `send` to a contact (links/contact-words.ts) both send through here.
@@ -42,7 +42,7 @@ const boundTask = async (deps: AskerSendDeps, conversationId: string, row: Conta
 };
 
 /** One message as whoever asks sends it: a person's own at once; an agent's past the owner's guardrail, recorded, with its first try. */
-export const sendAs = async (s2s: S2s, deps: AskerSendDeps, asker: S2sAsker, input: S2sMessageSend): Promise<S2sMessageSendOutcome> => {
+export const sendAs = async (s2s: S2s, deps: AskerSendDeps, asker: S2sAsker, input: S2sMessageSend, carried?: Carried): Promise<S2sMessageSendOutcome> => {
     if (asker.kind === "nobody") {
         throw refusedWith(403, "a message is sent by a person signed in, or by a turn that proves which conversation it is");
     }
@@ -61,7 +61,7 @@ export const sendAs = async (s2s: S2s, deps: AskerSendDeps, asker: S2sAsker, inp
     }
     // Remembers what the outbox's attempts come to from now on, so an agent's send finds its first one (withFirstTry).
     watchSettles(s2s.outbox);
-    const outcome = unlessRefused(await sendMessage({ contacts: s2s.contacts, threads: s2s.threads, outbox: s2s.outbox, now: Date.now }, asker, input, task));
+    const outcome = unlessRefused(await sendMessage({ contacts: s2s.contacts, threads: s2s.threads, outbox: s2s.outbox, now: Date.now }, asker, input, { task, carried }));
     if (outcome.state === "queued") {
         s2s.typing.sent(input.to);
     }

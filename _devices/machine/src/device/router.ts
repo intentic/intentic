@@ -5,6 +5,7 @@ import type { DeviceFlowLine, DeviceSandboxFlow, DeviceSandboxOp } from "@intent
 import type { CiDisk } from "@intentic/sandbox-contract/schemas/ci-disk";
 import type { HostCrashEvent, HostMemory } from "@intentic/sandbox-contract/schemas/hosts";
 import type { ProjectDelivery, ProjectDeliveryResult } from "@intentic/sandbox-contract/schemas/project-delivery";
+import type { FindFiles, FolderListing, FoundFiles, ListFolder } from "@intentic/sandbox-contract/schemas/computer-files";
 import type { CopyFile, CopyFileResult } from "@intentic/sandbox-contract/schemas/device-files";
 import type { StageArtifact, StageArtifactResult } from "@intentic/sandbox-contract/schemas/device-artifacts";
 import { implement, ORPCError } from "@orpc/server";
@@ -20,6 +21,8 @@ import { machineRemote } from "./remote/remote.js";
 import { machineRemotedService } from "./remote/remoted-service.js";
 import { forgetAdminReadiness } from "./tools/admin/admin-ready.js";
 import { stageArtifact } from "./tools/programs/artifacts.js";
+import { findFiles } from "./tools/browse/find-files.js";
+import { listFolder } from "./tools/browse/list-folder.js";
 import { copyFile } from "./tools/copy/file-copy.js";
 import { dialLoopback } from "./tools/programs/device-tunnel.js";
 import { hostFacts } from "./tools/describe.js";
@@ -308,6 +311,31 @@ const copyOverLink = async (runtime: HostRuntime, input: CopyFile): Promise<Copy
     }
 };
 
+// A PERSON LOOKING FOR A FILE HERE, from the editor (tools/browse/): a folder listed, a name searched for. Behind the file
+// tools' own rules and no switch, as reading is; not tools, so no agent can call them. Audited like every call, with what
+// was looked at.
+const browseOverLink = async <T>(tool: "listFolder" | "findFiles", detail: string, browse: () => Promise<T>, came: (answer: T) => string): Promise<T> => {
+    try {
+        const answer = await browse();
+        void audit({ tool, ok: true, detail: `${detail}: ${came(answer)}` });
+        return answer;
+    } catch (error) {
+        void audit({ tool, ok: false, detail: `${detail}: ${error instanceof ScopeError ? "refused" : "failed"}: ${errorMessage(error)}` });
+        throw linkError(error);
+    }
+};
+
+const browseProcedures = (os: DeviceImplementer, runtime: HostRuntime) => ({
+    listFolder: os.listFolder.handler(
+        async ({ input }: { readonly input: ListFolder }): Promise<FolderListing> =>
+            await browseOverLink("listFolder", input.path ?? "the first allowed folder", async () => await listFolder(input, runtime.scopes()), (listing) => `${listing.path}, ${listing.total} in it`),
+    ),
+    findFiles: os.findFiles.handler(
+        async ({ input, signal }: { readonly input: FindFiles; readonly signal?: AbortSignal | undefined }): Promise<FoundFiles> =>
+            await browseOverLink("findFiles", JSON.stringify(input.query), async () => await findFiles(input, runtime.scopes(), { signal }), (found) => `${found.hits.length} found`),
+    ),
+});
+
 type DeviceImplementer = ReturnType<typeof implement<typeof tolerantDeviceContract>>;
 
 // The keyring on this computer, relayed (keyring/relay.ts). Behind no switch of the grant: the keyring answers to its
@@ -473,6 +501,7 @@ export const createHostRouter = (runtime: HostRuntime) => {
         ...keyringProcedures(os, keyring),
         stageArtifact: os.stageArtifact.handler(async ({ input }) => await stageOverLink(runtime, input)),
         copyFile: os.copyFile.handler(async ({ input }) => await copyOverLink(runtime, input)),
+        ...browseProcedures(os, runtime),
         // People's remote desktop and terminals (remoteProcedures above).
         ...remoteProcedures(os, runtime),
         ...reachProcedures(os, runtime),

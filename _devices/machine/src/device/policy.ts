@@ -90,6 +90,24 @@ const openedByThisAgent = (): string[] => [join(agentHome("machine").dir, "runs"
 const optIn = (place: string, inside: boolean): string =>
     `To allow it, the owner adds ${place}${inside ? " (or a folder inside it)" : ""} as a line of "Folders it may touch" on this device's capability card, with ~ beside it if the rest of the home folder should stay allowed.`;
 
+// THE FOLDERS AND THE PROTECTED PLACES AS THEY STAND, for a caller that judges thousands of paths in one go (a listing, a
+// search by name): assertPath's two questions, asked of a path that is already the real one.
+export interface Fence {
+    // The allowed folders as they really are, links resolved, in the card's order.
+    readonly roots: readonly string[];
+    readonly allows: (real: string) => boolean;
+}
+
+export const fenceOf = async (scopes: DeviceScopes): Promise<Fence> => {
+    const written = rootsOf(scopes);
+    const [roots, protectedNow, opened] = await Promise.all([
+        Promise.all(written.map(realPathOf)),
+        placesNow(),
+        rootForms([...written, ...openedByThisAgent()]),
+    ]);
+    return { roots, allows: (real) => withinRoots(real, roots) && protectedAt(real, protectedNow, opened) === undefined };
+};
+
 // Throws unless `path`, links resolved, is inside the roots and outside every protected place none of them opens, and
 // answers with that real path: the one to operate on. `link: "itself"` judges a link where it sits rather than where
 // it leads, for a move, which acts on the link.

@@ -1,13 +1,9 @@
 import type { Geolocation } from "@intentic/sandbox-contract/schemas/browser-tools";
 import type { BrowserPage, BrowserSession } from "@intentic/sandbox-contract/schemas/terminal";
-import { computed, inject, type InjectionKey, type Ref } from "vue";
+import { computed, inject, type InjectionKey, ref, type Ref } from "vue";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { sandboxRawUpload } from "../../client/sandbox/sandboxRawUpload";
-import { writeClipboard } from "@intentic/ui/clipboard";
 import { useEndpoint } from "../../client/endpoint/useEndpoint";
-import { elementAddress } from "../../client/endpoint/elementAddress";
-import { saveAddress } from "../../lib/files/saveBlob";
-import { useDownloadTools } from "./downloads/useDownloadTools";
 import { usePageTools } from "./devtools/usePageTools";
 import { usePermissionAsk } from "./siteInfo/usePermissionAsk";
 import { useSiteInfo } from "./siteInfo/useSiteInfo";
@@ -16,18 +12,14 @@ import { useDropFiles } from "./uploads/useDropFiles";
 import { useFileTools } from "./uploads/useFileTools";
 
 // What a browser window does besides showing its pages, drawn in the browser view's own chrome rather than Chromium's,
-// which the picture never shows (schemas/browser-tools.ts): its downloads, the files a page asks for or has dropped on
+// which the picture never shows (schemas/browser-tools.ts): the files a page asks for or has dropped on
 // it, a site's permission asks and info, printing, a page's source and DevTools. One per view; LiveBrowser.vue mounts
-// the pieces (downloads/, uploads/, siteInfo/, devtools/) and hands them this.
+// the pieces (uploads/, siteInfo/, devtools/) and hands them this. What it downloads is the sandbox's (features/workspace/downloads).
 
 // Everything the tools reach outside the view, so a test hands in fakes through WINDOW_TOOLS_SEAMS.
 export interface WindowToolsSeams {
     readonly browser: Pick<
         typeof sandboxRpc.browser,
-        | `downloadTicket`
-        | `saveDownload`
-        | `cancelDownload`
-        | `removeDownload`
         | `answerFileChooser`
         | `dropFiles`
         | `answerPermission`
@@ -43,9 +35,6 @@ export interface WindowToolsSeams {
     readonly upload: (file: File, id: string, onProgress: (sent: number) => void) => Promise<void>;
     // The sandbox's own address, as the editor reaches it; undefined while it has none yet.
     readonly base: () => string | undefined;
-    // Starts a download in the person's own browser from an address, without leaving the page.
-    readonly hand: (url: string, name: string) => void;
-    readonly copy: (text: string) => Promise<void>;
     // The person's own location, asked of their own browser (which asks them); undefined when it will not say.
     readonly locate: () => Promise<Geolocation | undefined>;
     readonly uploadId: () => string;
@@ -72,12 +61,6 @@ const realWindowToolsSeams = (): WindowToolsSeams => ({
     browser: sandboxRpc.browser,
     upload: (file, id, onProgress) => sandboxRawUpload(`POST /browser/uploads`, file, { query: { id, name: file.name }, onProgress }),
     base: () => useEndpoint().daemonBase.value,
-    hand: (url, name) => saveAddress(elementAddress(url), name),
-    copy: async (text) => {
-        if (!(await writeClipboard(text))) {
-            throw new Error(`The link could not be copied.`);
-        }
-    },
     locate: locateHere,
     uploadId: () => crypto.randomUUID().replaceAll(`-`, ``),
 });
@@ -101,7 +84,8 @@ export const useWindowTools = (input: WindowToolsInput) => {
     const name = computed(() => input.window.value?.name);
     const asked = <T>(read: (window: BrowserSession) => T | undefined) =>
         computed(() => (input.usable.value && input.window.value !== undefined ? read(input.window.value) : undefined));
-    const downloads = useDownloadTools(seams, computed(() => input.window.value?.downloads));
+    // Whether the list of what arrived is open, from its button, the menu or Ctrl+J.
+    const downloads = ref(false);
     const files = useFileTools(seams, name, asked((window) => window.fileChooser));
     const drop = useDropFiles(seams, files, { window: name, page: input.page, usable: input.usable, stage: input.stage, geometry: input.geometry });
     return {
@@ -114,7 +98,7 @@ export const useWindowTools = (input: WindowToolsInput) => {
             page: input.page,
             usable: input.usable,
             recording: computed(() => input.window.value?.recording),
-            showDownloads: () => (downloads.open.value = true),
+            showDownloads: () => (downloads.value = true),
         }),
     };
 };

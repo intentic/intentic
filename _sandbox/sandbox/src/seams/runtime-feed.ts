@@ -15,6 +15,8 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     bookmarks: 250,
     // A window opening or closing is one change, and a program that opens three at once is still one piece of news.
     desktop: 250,
+    // Bytes arriving and leaving; a progress bar is read twice a second.
+    downloads: 500,
     // An install moving reports its bytes as they come; a quarter second keeps a progress bar live without a frame per chunk.
     apps: 250,
     copies: 250,

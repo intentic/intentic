@@ -639,6 +639,10 @@ fn draw(app: &AppHandle, label: &str) {
         rest::begin(&handle);
         for id in &plan.close {
             if let Some(page) = view_of(&handle, *id) {
+                #[cfg(windows)]
+                if downloads::keeps(&page) {
+                    continue;
+                }
                 page.close();
             }
         }
@@ -1983,6 +1987,8 @@ fn follow_window(app: &AppHandle, label: &str, event: &WindowEvent) {
                 focus_page(app, label);
             }
         }
+        WindowEvent::CloseRequested { .. } => downloads::window_closes(app, label),
+        WindowEvent::Destroyed => downloads::window_gone(app, label),
         _ => {}
     }
 }

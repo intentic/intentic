@@ -1,4 +1,3 @@
-import type { DropTaken } from "@intentic/sandbox-contract/schemas/account-routes";
 import type { S2sMessageSendOutcome } from "@intentic/sandbox-contract/schemas/s2s";
 import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -6,35 +5,8 @@ import { operationKey, useOperation } from "../../workbench/operations/operation
 import { useMessagesApi } from "./messagesApi";
 import { identityChanged, threadsChanged } from "./useMessages";
 
-const taking = operationKey<DropTaken>()((message: string) => `messages/take/${message}`);
 const accepting = operationKey<void>()((message: string) => `messages/attestation/${message}`);
 const vouching = operationKey<void>()((contact: string, asking: boolean) => `messages/${asking ? `ask-vouch` : `vouch`}/${contact}`);
-
-export const useTakeFiles = (message: () => string) => {
-    const api = useMessagesApi();
-    const work = useOperation(() => taking(message()));
-    const done = (taken: DropTaken) => t(`sandbox.messages.take.taken`, { folder: taken.dest, files: taken.files.join(`, `) });
-    const take = (dest: string) => {
-        const id = message();
-        return work.run({
-            what: t(`sandbox.messages.take.take`),
-            failed: t(`sandbox.messages.take.failed`),
-            progress: dest,
-            done,
-            task: async () => {
-                const taken = await api.take(id, { dest });
-                void threadsChanged();
-                return taken;
-            },
-        });
-    };
-    return {
-        take,
-        busy: work.busy,
-        destination: work.progress,
-        outcome: computed(() => (work.value.value === undefined ? work.failure.value : { tone: `success` as const, title: done(work.value.value) })),
-    };
-};
 
 export const useAcceptAttestation = (message: () => string) => {
     const api = useMessagesApi();

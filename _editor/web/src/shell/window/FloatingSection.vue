@@ -24,10 +24,12 @@ import { shownSideTabs } from "../../workbench/side/sideViews";
 import SidePanel from "../side/SidePanel.vue";
 import FloatingBoard from "./FloatingBoard.vue";
 import { shareLinkAsk } from "../../models/share-links/shareLinkAsk";
+import { sendToAsk } from "../../models/send-to/sendToAsk";
 
 // The window's one Share dialog, as the shell draws it in the main window: a popped-out chat's pages, file chips and menus
 // ask it too, and this window has no shell around it.
 const ShareLinkHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/share-links/ShareLinkHost.vue`)));
+const SendToHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/send-to/SendToHost.vue`)));
 
 const route = useRoute();
 const layout = useLayout();
@@ -156,4 +158,5 @@ onUnmounted(() => {
         <div ref="slot" class="contents"></div>
     </div>
     <ShareLinkHost v-if="shareLinkAsk" />
+    <SendToHost v-if="sendToAsk" />
 </template>

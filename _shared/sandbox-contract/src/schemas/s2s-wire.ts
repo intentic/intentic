@@ -52,6 +52,11 @@ export const S2S_MESSAGE_FILES_MAX = DROP_FILES_MAX;
 export const S2S_MESSAGE_BYTES_MAX = DROP_BYTES_MAX;
 export const S2S_MESSAGE_TEXT_MAX = 60_000;
 export const S2S_SUBJECT_MAX = 200;
+// (2026-12-28) Files past S2S_MESSAGE_BYTES_MAX go ahead of their message, a part to a call (`message.part`), and the
+// message names them: as many as a message carries, each at most what an upload into a workspace takes. Every part but a
+// file's last is this long, so where one belongs says which it is.
+export const S2S_LARGE_FILE_BYTES_MAX = 10 * 1024 * 1024 * 1024;
+export const S2S_PART_BYTES = 4 * 1024 * 1024;
 // How long an envelope id is remembered, so a retry of one already taken answers 200 and changes nothing.
 export const S2S_SEEN_IDS_MS = 30 * 24 * 60 * 60 * 1000;
 // How far an envelope's `sentAt` may be from the receiver's clock when it arrives: at most a day behind, at most five
@@ -195,6 +200,10 @@ export type S2sEnvelope = S2sEnvelopeV1 | S2sEnvelopeV2;
 export const S2sAttachmentSchema = DropFileSchema;
 export type S2sAttachment = z.infer<typeof S2sAttachmentSchema>;
 
+// A file too big to ride in the message: its own name and how long it is.
+export const S2sLargeFileSchema = DropFileSchema.pick({ name: true }).extend({ size: z.number().int().nonnegative().max(S2S_LARGE_FILE_BYTES_MAX) });
+export type S2sLargeFile = z.infer<typeof S2sLargeFileSchema>;
+
 const wakeSecret = z.string().min(32).max(200).describe("This sandbox's wake secret, handed to a contact it grants `wake`.");
 const taskRef = S2sRefSchema.describe("The task, by the asking side's own request id for it (LinkTask `requestId`).");
 
@@ -232,6 +241,13 @@ export const S2sMessagePayloadSchema = z.object({
     subject: z.string().max(S2S_SUBJECT_MAX).optional(),
     text: z.string().max(S2S_MESSAGE_TEXT_MAX),
     attachments: z.array(S2sAttachmentSchema).max(S2S_MESSAGE_FILES_MAX).default([]),
+    // (2026-12-28) Its files that went ahead of it, by where each stands in `message.part`'s `file`. Never sent to a build from
+    // before them, which refuses the parts and so never sees the message.
+    large: z
+        .array(S2sLargeFileSchema)
+        .max(S2S_MESSAGE_FILES_MAX)
+        .optional()
+        .describe("Files too big for the message, which the receiver already holds from `message.part` calls naming this envelope."),
     // (2026-12-20) A task's files back: what its report's words cannot carry. A build from before reads the message without it.
     task: taskRef
         .optional()
@@ -486,6 +502,7 @@ export const S2S_CALL_METHODS = [
     "files.read",
     "files.search",
     "files.write",
+    "message.part",
     "chat.typing",
     "live.ring",
     "live.join",
@@ -513,6 +530,17 @@ export const S2sTaskWatchInputSchema = z.object({
     waitS: z.number().int().min(0).max(25).optional(),
 });
 
+// One part of a file that goes ahead of its message (S2S_PART_BYTES). A call with no `data` asks how much is held, which is
+// where a sending cut off goes on from; so is one whose `at` is not where the file ends so far.
+export const S2sMessagePartSchema = z.object({
+    message: S2sEnvelopeIdSchema.describe("The envelope the message will come in."),
+    file: z.number().int().min(0).max(S2S_MESSAGE_FILES_MAX - 1).describe("Which of the message's `large` files."),
+    size: S2sLargeFileSchema.shape.size.describe("The whole file's."),
+    at: z.number().int().nonnegative().describe("Where the part goes, in bytes."),
+    data: z.string().max(Math.ceil(S2S_PART_BYTES / 3) * 4).optional().describe("The part, base64."),
+});
+export type S2sMessagePart = z.infer<typeof S2sMessagePartSchema>;
+
 // Each method's input and answer, opened from the sealed call and answer.
 export const S2S_CALLS = {
     "records.fleet": { grant: "records", input: z.object({ q: z.string().max(200).optional(), query: fleetQuery }), output: FleetAnswerSchema },
@@ -526,6 +554,7 @@ export const S2S_CALLS = {
     "operate.write": { grant: "operate", input: LinkWriteSchema, output: LinkWriteAnswerSchema },
     "task.watch": { grant: "task", input: S2sTaskWatchInputSchema, output: LinkTaskStatusSchema },
     ...S2S_FILES_CALLS,
+    "message.part": { grant: "message", input: S2sMessagePartSchema, output: z.object({ held: z.number().int().nonnegative().describe("How much of the file the receiver has, from its start.") }) },
     // (2026-12-22) Somebody there is writing to this sandbox, or stopped. A call and not an envelope: it is worth something for
     // seconds, so it is never stored, retried or a reason to wake a sleeping sandbox.
     "chat.typing": { grant: "message", input: z.object({ on: z.boolean() }), output: z.object({ ok: z.literal(true) }) },

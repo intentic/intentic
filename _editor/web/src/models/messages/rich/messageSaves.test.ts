@@ -7,7 +7,7 @@ import { useSaveFile } from "./messageSaves";
 // Every place that saves a message's file presses the same run: once while it is out, and heard when it fails.
 
 const saves = (file: MessagesApi[`file`]) =>
-    inSetup(() => useSaveFile(() => `m1`), { provides: [provided(MESSAGES_API, unstubbed<MessagesApi>(`messages`, { file }))] });
+    inSetup(() => useSaveFile(() => `m1`), { provides: [provided(MESSAGES_API, unstubbed<MessagesApi>(`messages`, { file, savedFrom: undefined }))] });
 
 afterEach(forgetOperations);
 

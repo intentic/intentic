@@ -166,6 +166,25 @@ test("a file comes off the machine in chunks with its name, and an empty one as 
     expect((await get(join(dir, "empty"))).bytes.byteLength).toBe(0);
 });
 
+test("a file read from the middle serves the rest and its hash; past the end, and in a folder, there is no middle", async () => {
+    const dir = fresh();
+    const path = join(dir, "clip.bin");
+    const bytes = randomBytes(FILE_COPY_CHUNK_BYTES + 5000);
+    writeFileSync(path, bytes);
+    const from = FILE_COPY_CHUNK_BYTES - 1000;
+
+    const copy = id();
+    const opened = await copyFile({ op: "get-open", copy, path, from }, grant);
+    expect(opened.size).toBe(bytes.byteLength);
+    const piece = await copyFile({ op: "get-chunk", copy, offset: from }, grant);
+    expect(Buffer.from(piece.data ?? "", "base64").equals(bytes.subarray(from))).toBe(true);
+    expect(piece.sha256).toBe(sha(bytes.subarray(from)));
+    await copyFile({ op: "close", copy }, grant);
+
+    await expect(copyFile({ op: "get-open", copy: id(), path, from: bytes.byteLength + 1 }, grant)).rejects.toThrow(/nothing at/);
+    await expect(copyFile({ op: "get-open", copy: id(), path: dir, from: 0 }, grant)).rejects.toThrow(/is a folder/);
+});
+
 test("a folder goes off as one tar and back on as a folder, merging into one that exists only with overwrite", async () => {
     const dir = fresh();
     const source = join(dir, "site");

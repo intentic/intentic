@@ -40,7 +40,7 @@ import MobileComputer from "./mobile/MobileComputer.vue";
 import { defaultPart, errandShown, errandsOf, MAP_JUMP, mapLayout, type MapPart, partExists, partOf, partValue } from "./map/machineMap";
 import { mapDoors } from "./map/mapDoors";
 import { useMachinePorts } from "./map/useMachinePorts";
-import { BACKUPS_ANCHOR, boardRoute, cardRoute, PART_QUERY } from "../../../models/sandbox/devices/deviceLinks";
+import { BACKUPS_ANCHOR, boardRoute, cardRoute, deviceRoute, FILES_QUERIES, PART_QUERY } from "../../../models/sandbox/devices/deviceLinks";
 import { canSetShape } from "../../../models/sandbox/devices/shapeFlow";
 import { deviceAgentPanel, machineAgent } from "./deviceAgent";
 import { blockAttention, deviceAttention } from "../../../models/sandbox/devices/deviceAttention";
@@ -86,11 +86,13 @@ import { useMoveTo } from "../placement/useMoveTo";
 //
 // ON A PHONE THERE IS NO PICTURE (2026-12-27). The page opens on what somebody away from the computer asks of it
 // (mobile/MobileComputer.vue: what it wants, its screen and terminals, its sandboxes), each part is a screen of its own
-// under its own name, and what the picture showed of the computer itself is one of those, About.
+// under its own name, and what the picture showed of the computer itself is one of those, About. Files alone is one on a
+// desktop too (`whole`).
 
-// Sound and cameras are opened far less than they are passed: each loads, with the live sessions it names, when pressed.
+// Files, sound and cameras are opened far less than they are passed: each loads, with what it reads, when pressed.
 const DeviceSound = defineAsyncComponent(() => loadChunk(() => import(`./sound/DeviceSound.vue`)));
 const DeviceCamera = defineAsyncComponent(() => loadChunk(() => import(`./camera/DeviceCamera.vue`)));
+const DeviceFiles = defineAsyncComponent(() => loadChunk(() => import(`./files/DeviceFiles.vue`)));
 
 const t = useT();
 const route = useRoute();
@@ -274,15 +276,24 @@ const part = computed<MapPart | undefined>(() => {
     }
     return mobile.value ? undefined : defaultPart(errands.value, layout.value, environments.value);
 });
+// A computer's files are looked through a screenful at a time, so they take the page on a desktop as every part does on a
+// phone, and the way back is the computer's picture.
+const whole = computed(() => part.value?.kind === `files`);
+const pictured = computed(() => !mobile.value && !whole.value);
 // Stacked on a narrow screen, the inspector is under the picture: a press brings it up when it is out of sight.
 const inspector = ref<HTMLElement>();
-const partRoute = (next: MapPart) => ({ ...route, name: route.name ?? undefined, query: { ...route.query, [PART_QUERY]: partValue(next) } });
+// Where the Files part stood is its own to say, so no other part's address carries it.
+const partRoute = (next: MapPart) => ({
+    ...route,
+    name: route.name ?? undefined,
+    query: { ...route.query, ...Object.fromEntries(FILES_QUERIES.map((key) => [key, undefined])), [PART_QUERY]: partValue(next) },
+});
 const open = async (next: MapPart): Promise<void> => {
     if (selecting.value && next.kind !== `sandbox`) {
         stopSelecting();
     }
     const to = partRoute(next);
-    if (mobile.value) {
+    if (mobile.value || next.kind === `files`) {
         // From the picture or from another part (a port's holder, a side's remote access), and back the same way.
         await router.push(to);
         return;
@@ -407,13 +418,13 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
         </PageHeader>
         <div class="flex flex-col gap-3 empty:hidden">
             <!-- The way back out, above the name rather than beside it, so it is not read as part of the title. -->
-            <RouterLink v-if="!mobile" :to="boardRoute()" :class="ui.textButton({ size: `xs` }, `inline-flex w-fit items-center`)">
+            <RouterLink v-if="!mobile" :to="whole ? deviceRoute(machine.key) : boardRoute()" :class="ui.textButton({ size: `xs` }, `inline-flex w-fit items-center`)">
                 <Icon name="chevron-right" class="rotate-180 text-2xs" aria-hidden="true" />
-                {{ t(`ui.devicePage.allDevices`) }}
+                {{ whole ? machine.label : t(`ui.devicePage.allDevices`) }}
             </RouterLink>
 
             <!-- THE COMPUTER IN ONE LINE: its mark, name and what it is, one verdict, and what only the whole of it can do. -->
-            <Row v-if="!mobile" :flush="true" :heading="2">
+            <Row v-if="pictured" :flush="true" :heading="2">
                 <template #lead="{ mark }">
                     <BrandMark :size="mark" :name="machine.label" :icon="pcMark.icon" :tint="pcMark.tint" :idle="state.variant === `neutral`" />
                 </template>
@@ -450,10 +461,10 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
             </Row>
             <ContextMenu v-if="menuItems.length > 0" ref="menu" :model="menuItems" :header="machine.label" :min-width="14" />
 
-            <DeviceAgentNotes v-if="!mobile && machineNotes.length > 0" :notes="machineNotes" />
+            <DeviceAgentNotes v-if="pictured && machineNotes.length > 0" :notes="machineNotes" />
 
             <!-- WHAT WANTS A HAND, each a press that opens the part holding its fix; the open one is said there instead. -->
-            <div v-if="!mobile && shownErrands.length > 0" :class="toneFill(stripTone, `soft`, `flex min-w-0 flex-col gap-1 rounded-lg px-3 py-2`)">
+            <div v-if="pictured && shownErrands.length > 0" :class="toneFill(stripTone, `soft`, `flex min-w-0 flex-col gap-1 rounded-lg px-3 py-2`)">
                 <button
                     v-for="errand in listedErrands"
                     :key="errand.key"
@@ -483,7 +494,7 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
 
             <!-- Why the sandboxes below have no buttons, said once for all of them; on a phone, over the one that is open. -->
             <DeviceConcern
-                v-if="listBlock && (!mobile || part?.kind === `sandbox`)"
+                v-if="listBlock && (pictured || part?.kind === `sandbox`)"
                 :concern="listBlock"
                 :route="listBlock.fix?.kind === `card` ? cardRoute(listBlock.fix) : undefined"
                 @connect="reconnecting = manager === undefined ? undefined : manager.device.key"
@@ -517,7 +528,7 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
                 :read-at="readAt"
             />
             <MachineMap
-                v-if="!mobile"
+                v-if="pictured"
                 class="@4xl:flex-1"
                 :machine="machine"
                 :read-at="readAt"
@@ -555,7 +566,7 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
             </MachineMap>
 
             <!-- THE INSPECTOR: the open part, drawn by the section that always drew it. -->
-            <div v-if="!mobile || part !== undefined" ref="inspector" class="flex min-w-0 scroll-mt-4 flex-col gap-4 @4xl:sticky @4xl:top-4 @4xl:w-96 @4xl:shrink-0 @6xl:w-104">
+            <div v-if="!mobile || part !== undefined" ref="inspector" class="flex min-w-0 scroll-mt-4 flex-col gap-4" :class="whole ? `flex-1` : `@4xl:sticky @4xl:top-4 @4xl:w-96 @4xl:shrink-0 @6xl:w-104`">
                 <SandboxInspector
                     v-if="selecting || part?.kind === `sandbox`"
                     :machine="machine"
@@ -585,6 +596,7 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
                     @connect="reconnecting = openSide.device.key"
                 />
                 <DeviceRemote v-else-if="part?.kind === `remote`" :machine="machine" :ops="ops" :refetch="refetch" />
+                <DeviceFiles v-else-if="part?.kind === `files`" :machine="machine" />
                 <DeviceSound v-else-if="part?.kind === `sound`" :machine="machine" />
                 <DeviceCamera v-else-if="part?.kind === `camera`" :machine="machine" />
                 <DeviceBackups v-else-if="part?.kind === `backups`" :machine="machine" :read-at="readAt" />

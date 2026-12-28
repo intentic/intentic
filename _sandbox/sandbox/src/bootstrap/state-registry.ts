@@ -193,6 +193,7 @@ import { workflowGateTokensStep, workflowRunsDocument, workflowsDocument } from 
 import { agentDomainPolicyDocument } from "../workload/domain/agent-domain-policy.js";
 import { heavyCommandsDocument } from "../workload/heavy-commands.js";
 import { dependencyRequestsDocument } from "../workspace/deps/reconcile-deps.js";
+import { arrivalsDocument } from "../workspace/downloads/landing.js";
 
 const documentsPart1 = (): readonly DocumentSpec[] => [
     accountOutboxDocument,
@@ -388,6 +389,7 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     agentDomainPolicyDocument,
     heavyCommandsDocument,
     dependencyRequestsDocument,
+    arrivalsDocument,
 ];
 
 export const stateDocuments = (): readonly DocumentSpec[] => [

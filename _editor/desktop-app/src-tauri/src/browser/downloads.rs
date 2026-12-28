@@ -1,7 +1,7 @@
 //! WHAT A SITE GAVE THE PERSON TO KEEP: each download as its page's list shows it (the web's local/browser/downloads/), from
 //! the press that began it, and once more as a notification when it is whole. A download is known by the file it goes to,
-//! which no two have at once; the engine says of that file how far it is (engine/page.rs). WebKitGTK says only that it began
-//! and ended (pages.rs `saves`), and WebView2 draws a list of its own, so there is none here.
+//! which no two have at once; the engine says of that file how far it is (engine/page.rs; WebView2, webview2.rs). WebKitGTK
+//! says only that it began and ended (pages.rs `saves`), and WKWebView is asked nothing, so there is no list with it.
 //!
 //! They go to the person's Downloads. On Intentic OS that folder is also in the sandbox the PC came with
 //! (`_hosts/ic/src/os/policy/downloads.blood`), so what a private window keeps goes to one beside it that no sandbox has. Its
@@ -9,6 +9,10 @@
 
 pub mod pass;
 pub mod send;
+#[cfg(any(windows, test))]
+mod told;
+#[cfg(windows)]
+mod webview2;
 
 use super::drops::{self, Onto};
 use super::view::{self, View};
@@ -19,6 +23,8 @@ pub use send::browser_download_send;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
+#[cfg(windows)]
+pub use webview2::{keeps, left, watch, window_closes, window_gone};
 
 const EVENT: &str = "browser://downloads";
 
@@ -114,6 +120,12 @@ fn name_of(file: &Path) -> String {
         .into_owned()
 }
 
+/// Whether both are one place on this computer's disk: to Windows a name is the same in capitals.
+fn is_one(one: &Path, other: &Path) -> bool {
+    let folded = |path: &Path| path.to_string_lossy().to_lowercase();
+    one == other || (cfg!(windows) && folded(one) == folded(other))
+}
+
 /// Newest first.
 pub struct Downloads {
     file: PathBuf,
@@ -145,7 +157,7 @@ impl Downloads {
 
     fn begin(&mut self, file: PathBuf, from: Option<String>, private: Option<String>, at: u64) {
         // One by that name was here, and its file is not any more.
-        self.list.retain(|one| one.file != file);
+        self.list.retain(|one| !is_one(&one.file, &file));
         let id = self.next;
         self.next += 1;
         self.list.insert(
@@ -175,7 +187,7 @@ impl Downloads {
     fn takes(&self, file: &Path) -> bool {
         self.list
             .iter()
-            .any(|one| one.state == State::Going && one.file == file)
+            .any(|one| one.state == State::Going && is_one(&one.file, file))
     }
 
     /// The one to `file` is so far. Whether there is one it is news of.
@@ -255,7 +267,7 @@ impl Downloads {
 
 /// The folder for what a page hands over: the one the person's system names, or the one every other calls it by. A private
 /// window's on Intentic OS is another (above).
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, target_os = "linux"))]
 pub(super) fn folder(app: &AppHandle, is_private: bool) -> Option<PathBuf> {
     let paths = app.path();
     let folder = paths
@@ -272,13 +284,13 @@ pub(super) fn folder(app: &AppHandle, is_private: bool) -> Option<PathBuf> {
 }
 
 /// Pure.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn beside(folder: &Path) -> PathBuf {
     folder.with_file_name(format!("{} (private)", name_of(folder)))
 }
 
 /// `name` in `folder`, or with a number before its extension while that is taken. Pure but for `taken`.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn free_name(folder: &Path, name: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
     // A name a site gave, never a path: `../../.bashrc` lands in Downloads as `.bashrc`.
     let name = Path::new(name.file_name().unwrap_or_else(|| "download".as_ref()));
@@ -300,6 +312,18 @@ fn free_name(folder: &Path, name: &Path, taken: impl Fn(&Path) -> bool) -> PathB
 /// A download begins, of tab `page`, by `name`: where it goes.
 #[cfg(target_os = "linux")]
 pub fn begin(app: &AppHandle, page: Option<u32>, url: &str, name: &Path) -> Option<PathBuf> {
+    begins(app, page, url, name, None)
+}
+
+/// The same by the name `name` has in `picked`, a folder the person said: over what is there by that name, as they were asked.
+#[cfg(any(windows, target_os = "linux"))]
+fn begins(
+    app: &AppHandle,
+    page: Option<u32>,
+    url: &str,
+    name: &Path,
+    picked: Option<&Path>,
+) -> Option<PathBuf> {
     let browser = app.state::<Browser>();
     let (at, private) = page
         .and_then(|page| {
@@ -314,10 +338,16 @@ pub fn begin(app: &AppHandle, page: Option<u32>, url: &str, name: &Path) -> Opti
         .into_iter()
         .flatten()
         .find_map(|at| super::address::web(at)?.host_str().map(str::to_string));
-    let folder = folder(app, private.is_some())?;
+    let folder = match picked {
+        Some(folder) => folder.to_path_buf(),
+        None => folder(app, private.is_some())?,
+    };
+    let is_there = |path: &Path| picked.is_none() && path.exists();
     let file = {
         let mut downloads = browser.downloads();
-        let file = free_name(&folder, name, |path| path.exists() || downloads.takes(path));
+        let file = free_name(&folder, name, |path| {
+            is_there(path) || downloads.takes(path)
+        });
         downloads.begin(file.clone(), from, private, super::now());
         file
     };
@@ -327,7 +357,7 @@ pub fn begin(app: &AppHandle, page: Option<u32>, url: &str, name: &Path) -> Opti
 }
 
 /// The one to `file` is so far.
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn heard(app: &AppHandle, file: &Path, received: u64, total: Option<u64>, state: State) {
     let is_news = app
         .state::<Browser>()
@@ -360,10 +390,10 @@ pub fn forget_all(app: &AppHandle) {
 
 /* WHAT THE PERSON SEES OF THEM. */
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn words(file: &Path) -> Option<NoticeArgs> {
     let at = file.to_str()?;
-    let folder = file.parent()?.file_name()?.to_string_lossy();
+    let folder = name_of(file.parent()?);
     Some(NoticeArgs {
         key: format!("download:{at}"),
         kind: NoticeKind::Finished,
@@ -415,14 +445,14 @@ fn tell(app: &AppHandle) {
     }
 }
 
-/// The downloads of the window that asks; none at all where the system's engine lists them itself.
+/// The downloads of the window that asks; none at all where the engine says nothing of them.
 #[tauri::command]
 pub async fn browser_downloads(webview: View) -> Result<Option<Vec<Shown>>, String> {
     refused(&webview)?;
     let browser = webview.app_handle().state::<Browser>();
     let of = list_of(&browser, webview.label());
     let list = browser.downloads().shown(of.as_deref());
-    Ok(cfg!(target_os = "linux").then_some(list))
+    Ok(cfg!(any(windows, target_os = "linux")).then_some(list))
 }
 
 /// What is done with one. `Folder` shows where it is.
@@ -449,9 +479,11 @@ pub async fn browser_download_act(webview: View, id: u32, does: Does) -> Result<
         .ok_or("That download is not in the list any more.")?;
     let shows = match does {
         Does::Stop => {
-            #[cfg(target_os = "linux")]
             if state == State::Going {
+                #[cfg(target_os = "linux")]
                 super::engine::stop_fetch(app, &file);
+                #[cfg(windows)]
+                webview2::stop(app, &file);
             }
             return Ok(());
         }

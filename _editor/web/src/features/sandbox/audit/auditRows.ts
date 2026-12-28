@@ -148,6 +148,8 @@ const ACTIONS = new Set([
     `ai_notice.confirmations.read`,
     `retention.delete`,
     `file.read`,
+    `file.computer.open`,
+    `file.send`,
     `activity.read`,
 ]);
 

@@ -8,9 +8,10 @@ import { useMessageBytes } from "../../../../models/messages/rich/messageBytes";
 import { messageDecorator } from "../../../../models/messages/rich/messageMarkdown";
 import { figureColumns, type FileLook, leadOf, type MessageFile, readsAsText } from "../../../../models/messages/rich/messageFiles";
 import { useSaveFile } from "../../../../models/messages/rich/messageSaves";
+import { messageSend } from "../../../../models/send-to/messageFiles";
 import { resolveFile } from "../../../../models/workspace/tree/fileType";
 import { renderViewerForExtension, useViewerComponent } from "../../../../workbench/views/viewerRegistry";
-import { sheetOfDelimited } from "../../../workspace/viewers/table/tableDiff";
+import { sheetOfDelimited } from "../../../../models/workspace/viewers/delimitedSheet";
 import { useFileWords } from "./useFileWords";
 
 // A MESSAGE'S FILE, WHOLE, over the page it was sent on: text with its lines numbered and coloured, a table with its
@@ -121,6 +122,7 @@ const height = computed(() => {
 });
 
 const { copied, copy } = useCopied();
+const send = computed(() => (file.value === undefined ? undefined : messageSend(props.message, [file.value])));
 const { save, saving, failure } = useSaveFile(() => props.message);
 // Takes the keyboard once the box is up, so the arrows step through the files from the first press.
 const root = useTemplateRef<HTMLElement>(`root`);
@@ -161,6 +163,9 @@ const onKey = (event: KeyboardEvent): void => {
                     @click="copy(text, $event.currentTarget as HTMLElement)"
                 >
                     <Icon :name="copied ? `check` : `copy`" class="text-sm" :class="copied ? `text-success` : ``" />
+                </button>
+                <button v-if="send" type="button" :class="ui.iconButton({ size: `lg` })" :aria-label="`${t(`sendTo.title`)} ${file.name}`" v-tooltip.bottom="t(`sendTo.title`)" @click="send($event.currentTarget as HTMLElement)">
+                    <Icon name="send" class="text-sm" />
                 </button>
                 <button type="button" :class="ui.iconButton({ size: `lg` })" :aria-label="t(`sandbox.messages.thread.download`, { name: file.name })" v-tooltip.bottom="t(`chat.pictureViewer.download`)" data-viewer-download :disabled="saving(file.name)" @click="save(file.name)">
                     <Icon :name="saving(file.name) ? `spinner` : `download`" :spin="saving(file.name)" class="text-sm" />

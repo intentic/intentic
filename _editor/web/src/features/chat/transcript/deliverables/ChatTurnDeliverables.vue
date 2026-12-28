@@ -10,7 +10,7 @@ import { forgetPageTile } from "../../../../models/workspace/viewers/pageTiles";
 import { saveResult } from "../../../../models/workspace/viewers/resultFiles";
 import { setHtmlPreviewed } from "../../../../models/workspace/viewers/htmlPreviewed";
 import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
-import { askShareLink } from "../../../../models/share-links/shareLinkAsk";
+import { workspaceSend } from "../../../../models/send-to/workspaceFiles";
 import { type ChatDeliverable, headliners, isAside } from "./deliverables";
 import DeliverableRow from "./DeliverableRow.vue";
 import ChatPagePlate from "./page/ChatPagePlate.vue";
@@ -90,8 +90,11 @@ const actionsFor = ({ path, left }: ChatDeliverable): readonly ActionItem[] => {
     }
     const actions: ActionItem[] = [];
     if (withFiles.value) {
-        // A link that opens while the sandbox is off, for whoever the document was made for; its panel hangs off the ⋯.
-        actions.push({ id: `share`, label: t(`workspace.results.share`), icon: `share`, run: (from) => void askShareLink({ source: { kind: `file`, path } }, from) });
+        // To another sandbox or a contact, or as a link that opens while the sandbox is off; its panel hangs off the ⋯.
+        const send = workspaceSend([{ path, type: `file` }], scope.value, true);
+        if (send !== undefined) {
+            actions.push({ id: `send`, label: send.label, icon: `send`, run: send.run });
+        }
     }
     if (conversationId.value !== undefined) {
         actions.push(

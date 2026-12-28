@@ -3,7 +3,8 @@ import { useLoaded } from "@intentic/extension-api";
 import { Await, diffMark, formatCount, toneTint, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef, watch } from "vue";
-import { type CellDiff, foldUnchangedRows, MAX_ROWS, type RowDiff, type Sheet, type SheetDiff } from "./tableDiff";
+import type { Sheet } from "../../../../models/workspace/viewers/delimitedSheet";
+import { type CellDiff, foldUnchangedRows, MAX_ROWS, type RowDiff, type SheetDiff } from "./tableDiff";
 import { diffTables } from "./tableDiffClient";
 
 // Two versions of tabular data drawn as one grid per sheet: a changed cell shows what it was and what it became, a

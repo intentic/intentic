@@ -1651,13 +1651,9 @@
             "receivedOf": "{received} of {total}",
             "stopped": "Stopped",
             "failed": "Failed",
-            "savedTo": "Saved to {path}",
             "saveToComputer": "Save to my computer",
-            "saveToWorkspace": "Save to workspace",
-            "copyLink": "Copy link",
             "stop": "Stop",
             "remove": "Remove",
-            "saveInto": "Saves into",
             "filesAsked": "{site} asks for a file from your computer | {site} asks for files from your computer",
             "thisPage": "This page",
             "filesTake": "It takes {types}",
@@ -9586,6 +9582,55 @@
             "id": "ID",
             "remote": "Remote"
         },
+        "computerFiles": {
+            "title": "Files",
+            "search": "Search files",
+            "select": "Select",
+            "selected": "{count} selected | {count} selected",
+            "send": "Send to…",
+            "save": "Save to my computer",
+            "saving": "Saving {name}",
+            "saveFailed": "{name} was not saved",
+            "showInFolder": "Show in folder",
+            "tick": "Select {name}",
+            "places": "Places",
+            "trail": "Folder",
+            "place": {
+                "home": "Home",
+                "desktop": "Desktop",
+                "documents": "Documents",
+                "downloads": "Downloads",
+                "pictures": "Pictures",
+                "music": "Music",
+                "videos": "Videos"
+            },
+            "empty": "This folder is empty",
+            "noMatch": "No file or folder has that name",
+            "stoppedTime": "Stopped after 10 seconds, so there may be more.",
+            "stoppedMany": "Only the best matches. Another word narrows it down.",
+            "more": "Show {count} more",
+            "cut": "The first {shown} of {total}. Search finds the rest.",
+            "showHidden": "Show {count} hidden | Show {count} hidden",
+            "hideHidden": "Hide them again",
+            "away": "{computer} is not connected",
+            "old": "{computer} runs an agent too old to show its files",
+            "update": "Update the agent",
+            "emptyFile": "This file is empty",
+            "tooLarge": "Too large to preview",
+            "cantShow": "No preview for this kind of file",
+            "textCut": "This is the start of the file.",
+            "previous": "Previous file",
+            "next": "Next file",
+            "choose": "Choose",
+            "untick": "Chosen",
+            "pickTitle": "Choose from a computer",
+            "computer": "Computer",
+            "noComputer": "No computer is connected",
+            "fromDevice": "From this device",
+            "fromComputer": "From {computer}",
+            "fromComputers": "From a connected computer",
+            "attach": "Attach"
+        },
         "mobileComputer": {
             "about": "About this computer",
             "newTerminal": "New in {name}",
@@ -13557,7 +13602,9 @@
                 "ai_notice-confirmations-read": "AI notice confirmations opened",
                 "retention-delete": "Expired data deleted",
                 "file-read": "File opened",
+                "file-computer-open": "File on a computer opened",
                 "activity-read": "Activity log opened",
+                "file-send": "Files sent",
                 "agent-press": "Agent managed the sandbox"
             },
             "keepingSettings": "How long it is kept, whether reads are recorded, and where a copy goes:"
@@ -14726,7 +14773,8 @@
                 "attempts": "tried once | tried {count} times",
                 "sent": "Delivered",
                 "undelivered": "Not delivered",
-                "read": "Read"
+                "read": "Read",
+                "sending": "Sending, {sent} of {total}"
             },
             "edit": {
                 "edited": "Edited",
@@ -14737,12 +14785,6 @@
             },
             "reactions": {
                 "undelivered": "Reaction not delivered"
-            },
-            "take": {
-                "folder": "Folder to take the files into",
-                "take": "Save to folder",
-                "taken": "Copied into {folder}: {files}",
-                "failed": "Couldn't take the files"
             },
             "act": {
                 "label": "Act with agent",
@@ -14765,7 +14807,8 @@
                 "tooLarge": "At most {max} of files in one message",
                 "keys": "Enter to send · Shift+Enter for a new line",
                 "dropHere": "Drop files to send to {name}",
-                "dropAnswer": "Cancel reply"
+                "dropAnswer": "Cancel reply",
+                "fileTooLarge": "At most {max} in one file"
             },
             "grants": {
                 "message": "Send messages",
@@ -15278,7 +15321,8 @@
                 "next": "Next file",
                 "open": "Open {name}",
                 "previous": "Previous file",
-                "rows": "{count} row | {count} rows"
+                "rows": "{count} row | {count} rows",
+                "gone": "sent, not kept here"
             }
         },
         "screenBrowser": {
@@ -16886,6 +16930,7 @@
             "recentlyUsed": "Recently used",
             "showingFirstMatchesOnly": "Showing first matches only.",
             "terminals": "Terminals",
+            "computers": "Computers",
             "typeAtLeastCharacters": "Type at least {floor} characters to search files.",
             "typeToSearch": "Type to search, or pick a kind above."
         },
@@ -17971,7 +18016,8 @@
             "toggleIgnoredFiles": "Toggle Ignored Files",
             "toggleTestFiles": "Toggle Test Files",
             "undoFileChange": "Undo File Change",
-            "viewing": "Viewing as"
+            "viewing": "Viewing as",
+            "upload": "Upload files"
         },
         "bringProject": {
             "connectAccount": "Connect an account first",
@@ -18289,8 +18335,7 @@
             "printFailed": "Could not print this preview.",
             "downloadNamed": "Download {name}",
             "printNamed": "Print {name}",
-            "share": "Share",
-            "shareNamed": "Share {name}"
+            "share": "Share"
         },
         "indexRuns": {
             "commitStopped": "Commit stopped. Nothing was recorded; anything already staged stays staged.",
@@ -19617,5 +19662,29 @@
             "declined": "Declined",
             "unreachable": "Couldn't be reached"
         }
+    },
+    "sendTo": {
+        "title": "Send to…",
+        "downloads": "Downloads",
+        "sandboxes": "Your sandboxes",
+        "contacts": "Contacts",
+        "link": "Make a link",
+        "files": "{count} file | {count} files",
+        "message": "Add a message",
+        "openThere": "Open there",
+        "arrived": "{what} is in {name} | {what} are in {name}",
+        "onItsWay": "{what} is on its way to {name} | {what} are on their way to {name}",
+        "failed": "{what} did not reach {name}",
+        "failedPlain": "It could not be sent.",
+        "restarted": "The sandbox restarted while sending.",
+        "unreachable": "{name} is not answering.",
+        "tooOld": "{name} needs an update before it can take files.",
+        "none": "No other sandbox or contact yet",
+        "noMatch": "Nothing by that name",
+        "addContact": "Add a contact"
+    },
+    "downloads": {
+        "none": "Nothing here yet",
+        "folder": "Open folder"
     }
 }

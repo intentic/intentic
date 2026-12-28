@@ -40,7 +40,7 @@ const finish = async (deps: RecordingRoutesDeps, name: string): Promise<BrowserD
     const title = (await page?.title().catch(() => "")) ?? "";
     const url = page?.url() ?? "about:blank";
     const label = title !== "" ? title : URL.canParse(url) ? new URL(url).hostname : "browser";
-    // Moved from where castd wrote it into the window's downloads, whose own policy ages it out; never read here.
+    // Moved from where castd wrote it into the workspace's downloads, listed with the window's; never read here.
     const download = await addFinishedDownloadFile({
         root: deps.workspace.root,
         profile: record.server,

@@ -123,8 +123,8 @@ export const messagesContract = {
         .route({
             method: "POST",
             path: "/s2s/messages/{id}/media-ticket",
-            summary: "Get a pass for playing a message's video or audio",
-            description: "Mints the short-lived ticket a player hands to the streaming route, since it cannot carry an ordinary header. It buys exactly the one file.",
+            summary: "Get a pass for one file of a message",
+            description: "Mints the short-lived ticket a player, or the browser saving the file, hands to the streaming route, since neither can carry an ordinary header. It buys exactly the one file.",
         })
         .input(z.object({ id: z.string(), name: z.string() }))
         .output(WorkspaceMediaTicketSchema),

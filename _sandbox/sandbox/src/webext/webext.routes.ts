@@ -161,6 +161,9 @@ const decodedName = (header: string | undefined): string => {
     }
 };
 
+// The sandbox a file comes from, as it calls itself; undefined from a browser, which says nothing.
+const senderOf = (header: string | undefined): string | undefined => decodedName(header).slice(0, 120) || undefined;
+
 // A picture, video or file the agent saved from a page in the owner's browser (`save_media`, or a download its click
 // started), as the raw body: stored on the artifacts shelf under `chrome/` (browser/cast/media-shelf.ts), and answered with where it
 // now is, which the extension passes on to the agent. The extension checked the bytes against their type and its own
@@ -190,9 +193,9 @@ export const createWebExtMediaRoute =
         return c.json({ ok: true, path: stored.path, bytes: stored.bytes, mimeType: stored.mimeType } satisfies WebExtMediaAnswer, 200);
     });
 
-// A file the person sends here from their downloads in Intentic Browser (sent-download.ts), a part at a time, by a browser
-// connected here or on a pass for this one sending (download-pass.ts). The log line comes with the last, and names where the
-// file is and never what it is of.
+// A file the person sends here from their downloads in Intentic Browser, or from another sandbox of theirs
+// (sent-download.ts), a part at a time, by a browser connected here or on a pass for this one sending (download-pass.ts).
+// The log line comes with the last, and names where the file is and never what it is of.
 export const createWebExtDownloadRoute =
     (services: Pick<Services, "webexts" | "workspace" | "logger" | "history" | "mediaTickets">) =>
     async (c: Context): Promise<Response> => {
@@ -206,13 +209,14 @@ export const createWebExtDownloadRoute =
         if (part === undefined) {
             return unreadable(c);
         }
-        const taken = await takeSentPart(services.workspace.root, { ...part, name: decodedName(c.req.header(WEBEXT_MEDIA_NAME_HEADER)) }, c.req.raw.body);
+        const named = { name: decodedName(c.req.header(WEBEXT_MEDIA_NAME_HEADER)), sender: senderOf(c.req.header(WEBEXT_MEDIA_SOURCE_HEADER)) };
+        const taken = await takeSentPart(services.workspace.root, { ...part, ...named }, c.req.raw.body);
         if (!taken.ok) {
             return c.json({ ok: false, message: taken.message } satisfies WebExtDownloadAnswer, taken.status);
         }
         if (taken.path !== undefined) {
             services.history.notifyUserWrite();
-            services.logger.info({ ...opt("browser", browser), bytes: part.total, path: taken.path }, "webext: a download sent from the owner's browser");
+            services.logger.info({ ...opt("browser", browser), bytes: part.total, path: taken.path }, "webext: a file sent here");
         }
         return c.json({ ok: true, ...opt("path", taken.path) } satisfies WebExtDownloadAnswer, 200);
     };

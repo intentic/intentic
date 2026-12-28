@@ -15,6 +15,7 @@ import { useDriveRefusal } from "../session/driveRefusal";
 import AccessNote from "../../../components/access/AccessNote.vue";
 import { useAudience } from "../../../app/useAudience";
 import { offerWords } from "../../../models/conversations/drafts/offeredWords";
+import AttachFiles from "../../computer-files/AttachFiles.vue";
 import { useChatAttachments } from "../drafts/useChatAttachments";
 import { useComposerVoice, voiceOffered } from "../composer/voice/useComposerVoice";
 import { useVoiceTalk } from "../voice/useVoiceTalk";
@@ -181,8 +182,6 @@ const composerForm = ref<HTMLElement>();
 const settingsAnchor = computed(() => settings.value?.el ?? composerForm.value);
 const mentionPopover = ref<InstanceType<typeof ChatMentionPopover>>();
 const commandPopover = ref<InstanceType<typeof ChatCommandPopover>>();
-// The picker behind the paperclip (useChatAttachments.onPick).
-const filePicker = ref<HTMLInputElement | null>(null);
 usePaneAttach({ conversation: () => props.conversation, focused: () => props.focused, streaming });
 // A SPAWNED SUBAGENT'S CHAT: its parent directs it, so the subagent bar takes the composer's place, until the parent leaves the fleet (parentCardOf).
 const { agentById, fleet } = useAgents();
@@ -827,25 +826,13 @@ defineExpose({ listen: toggleVoice });
                                             <ComposerLandPill v-if="landing.home.value !== undefined && !inRoom" :home="landing.home.value" :plain="plainWords" />
                                         </div>
 
-                                        <!-- Files from this device; the same chips as a drop or a paste, since one `attach` serves all three. -->
-                                        <button
-                                            type="button"
-                                            class="composer-ghost h-8 w-8 shrink-0 max-md:h-11 max-md:w-10"
+                                        <!-- Files from this device or a connected computer; the same chips as a drop or a paste. -->
+                                        <AttachFiles
+                                            :label="t(`chat.chatPane.attachFiles`)"
                                             :disabled="!connected"
-                                            @click="filePicker?.click()"
-                                            v-tooltip.top="t(`chat.chatPane.attachFiles`)"
-                                            :aria-label="t(`chat.chatPane.attachFiles`)"
-                                        >
-                                            <Icon name="paperclip" class="text-xs max-md:text-base" />
-                                        </button>
-                                        <input
-                                            ref="filePicker"
-                                            type="file"
-                                            multiple
-                                            class="hidden"
-                                            tabindex="-1"
-                                            aria-hidden="true"
-                                            @change="staging.onPick"
+                                            :computers="staging.takesComputerFiles.value"
+                                            @files="staging.attachAll"
+                                            @computer-files="staging.attachComputerFiles"
                                         />
 
                                         <!-- Where it runs, who it acts as, what it goes through: whatever is off its default by name, and the way to

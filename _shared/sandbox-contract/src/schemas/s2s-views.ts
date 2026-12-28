@@ -213,6 +213,7 @@ export const S2sAttachmentMetaSchema = z.object({
     name: z.string().min(1).max(200),
     size: z.number().int().nonnegative(),
     frame: S2sFileFrameSchema.optional().describe("For a picture or a video this sandbox could read. Absent on any other file, and until it has been read."),
+    gone: z.literal(true).optional().describe("Its bytes are no longer here: a large file sent from here, which the contact has."),
 });
 export type S2sAttachmentMeta = z.infer<typeof S2sAttachmentMetaSchema>;
 
@@ -229,6 +230,8 @@ export const S2sDeliverySchema = z.object({
     state: S2sDeliveryStateSchema,
     attempts: z.number().int().nonnegative(),
     reason: z.string().max(500).optional().describe("Why it waits, or why it was not delivered."),
+    // (2026-12-28) Files too big for the message itself go ahead of it, which takes a while.
+    sentBytes: z.number().int().nonnegative().optional().describe("How much of its large files the contact has already, while they go."),
 });
 export type S2sDelivery = z.infer<typeof S2sDeliverySchema>;
 

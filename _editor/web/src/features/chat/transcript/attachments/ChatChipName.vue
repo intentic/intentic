@@ -37,9 +37,9 @@ watch(
     <!-- Softened at the cut, so a half-drawn glyph reads as the name running into its mark. -->
     <span
         ref="box"
-        class="overflow-hidden whitespace-nowrap"
+        class="overflow-hidden whitespace-pre"
         :class="clipped ? `[mask-image:linear-gradient(to_right,#000_calc(100%_-_0.6em),transparent)]` : ``"
         >{{ head }}</span
     >
-    <span v-if="tail" class="shrink-0">{{ clipped ? `…` : `` }}{{ tail }}</span>
+    <span v-if="tail" class="shrink-0 whitespace-pre">{{ clipped ? `…` : `` }}{{ tail }}</span>
 </template>

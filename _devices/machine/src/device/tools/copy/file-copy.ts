@@ -278,6 +278,9 @@ const getOpen = async (op: Extract<CopyFile, { op: "get-open" }>, scopes: Device
     if (info.isFile() && info.size > FILE_COPY_MAX_BYTES) {
         throw tooBig(op.path, info.size);
     }
+    if (info.isDirectory() && op.from !== undefined) {
+        throw new Error(`"${op.path}" is a folder, and only a file is read from the middle.`);
+    }
     // A folder is packed whole, so a protected place inside it would leave with it (../../protected-places.ts).
     if (info.isDirectory()) {
         await assertHoldsNoProtected(target, op.path, scopes, "copy from");
@@ -288,15 +291,19 @@ const getOpen = async (op: Extract<CopyFile, { op: "get-open" }>, scopes: Device
         await rm(packed, { force: true });
         throw tooBig(op.path, size);
     }
+    const from = op.from ?? 0;
+    if (from > size) {
+        throw new Error(`"${op.path}" is ${size} bytes, so there is nothing at ${from}`);
+    }
     const handle = await open(packed ?? target, "r");
-    copies.set(op.copy, { way: "get", path: target, handle, packed, hash: createHash("sha256"), size, served: 0, touched: Date.now() });
+    copies.set(op.copy, { way: "get", path: target, handle, packed, hash: createHash("sha256"), size, served: from, touched: Date.now() });
     closeIdle();
     const kind: CopyKind = packed === undefined ? "file" : "tar";
     const executable = kind === "file" && platform() !== "win32" && (info.mode & 0o111) !== 0;
     return { path: target, kind, size, name: basename(target), executable };
 };
 
-// The next piece, in order; the last one carries the hash of everything served. An empty file is one empty piece.
+// The next piece, in order; the last one carries the hash of everything served. Nothing left to serve is one empty piece.
 const getChunk = async (op: Extract<CopyFile, { op: "get-chunk" }>, scopes: DeviceScopes): Promise<CopyFileResult> => {
     const get = held(op.copy, "get");
     await stillAllowed(op.copy, get, scopes);

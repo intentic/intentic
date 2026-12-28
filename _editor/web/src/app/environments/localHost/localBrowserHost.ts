@@ -647,7 +647,7 @@ export interface LocalBrowserHost {
     removeExtension(id: string): Promise<void>;
     /** Its settings in a tab, or the page its button opens in a panel under `at`. */
     openExtension(id: string, at: LocalBrowserPlace | `settings`): Promise<void>;
-    /** This window's downloads, newest first; none at all where the system's engine draws its own list. */
+    /** This window's downloads, newest first; none at all where the system's engine says nothing of them. */
     downloads(): Promise<readonly LocalBrowserDownload[] | undefined>;
     onDownloads(listener: (list: readonly LocalBrowserDownload[]) => void): () => void;
     /** `open` and `folder` in a tab; `forget` takes it off the list and leaves its file. */

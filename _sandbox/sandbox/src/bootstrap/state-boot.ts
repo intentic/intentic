@@ -10,6 +10,7 @@ import type { StructuralStep } from "../store/evolution/state-steps.js";
 import { version } from "../version.js";
 import type { BootPhase } from "./boot-phase.js";
 import { atRestActive, migrateAtRestStores } from "../store/encryption/at-rest.js";
+import { resealLargeFiles } from "../s2s/messages/large-files.js";
 import { resealS2sDbAt } from "../s2s/store/s2s-db.js";
 
 // The two moments of boot the state engine owns (store/evolution/state-convergence.ts): converging stored files to this build's
@@ -47,6 +48,8 @@ export const convergeStateAtBoot = async ({ config, logger, traits, role, docume
         // The message store's values, under the key now configured (s2s/store/s2s-db.ts). Never fatal: what it could not
         // seal again stays readable under the key it is sealed with, and the next boot tries again.
         await resealS2sDbAt(config.historyRoot).catch((error: Error) => logger.error({ err: error }, "state: the message store could not be sealed again under the current at-rest key"));
+        // Never waited for: they are gigabytes, and read under either key meanwhile.
+        void resealLargeFiles(config.historyRoot).catch((error: Error) => logger.error({ err: error }, "state: a message's large files could not be sealed again under the current at-rest key"));
     }
     try {
         await convergeState({

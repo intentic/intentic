@@ -6,6 +6,7 @@ import type { MenuItem } from "primevue/menuitem";
 import { useDevice } from "@intentic/ui";
 import { isApplePlatform } from "@intentic/ui/keys";
 import { computed, ref } from "vue";
+import type { WorkspaceFile, WorkspaceSend } from "../../../../models/send-to/workspaceFiles";
 import { type EntryMenuInput, type EntryVerbs, entryKeys, entryMenuItems } from "../entryMenu";
 import type { RowAction } from "../rowActions";
 import type { useWorkspaceTree } from "../../../../models/workspace/tree/useWorkspaceTree";
@@ -45,8 +46,10 @@ export interface TreeMenuHost {
     readonly ask?: (path: string) => void;
     // Puts these workspace paths on the clipboard as text.
     readonly copyPaths?: (paths: readonly string[]) => void;
-    // The press sharing this one entry as a link, where one can be made from here.
-    readonly share?: (entry: { readonly path: string; readonly type: "file" | "dir" }) => (() => void) | undefined;
+    // What an entry is, for one of a selection that is not the row pressed.
+    readonly entryAt: (path: string) => WorkspaceTreeEntry | undefined;
+    // What sends these entries elsewhere, as a link too where `linked`.
+    readonly send?: (entries: readonly WorkspaceFile[], linked: boolean) => WorkspaceSend | undefined;
 }
 
 // Where a menu opened on `target` acts. A right-click on empty space acts in the tree's OWN root: `` would aim every verb
@@ -65,19 +68,29 @@ const editsHere = (rules: TreeMenuHost[`rules`], dir: string, named: readonly st
 
 // The verbs that need an entry to act on, each undefined where the surface lacks it or the menu has no target. `selected`
 // is the selection the menu was opened in, when it was opened on one.
-type EntryOnlyVerbs = Pick<EntryVerbs, "extract" | "download" | "ask" | "copyPath" | "share">;
-const entryVerbsFor = (host: TreeMenuHost, target: WorkspaceTreeEntry | undefined, selected: readonly string[] | undefined): EntryOnlyVerbs => {
-    const { extract, download, ask, copyPaths, share } = host;
+type EntryOnlyVerbs = Pick<EntryVerbs, "extract" | "download" | "ask" | "copyPath" | "send">;
+const entryVerbsFor = (
+    host: TreeMenuHost,
+    target: WorkspaceTreeEntry | undefined,
+    selected: readonly string[] | undefined,
+    editable: boolean,
+): EntryOnlyVerbs => {
+    const { extract, download, ask, copyPaths, send } = host;
     if (target === undefined) {
         return {};
     }
+    const fileOf = (path: string): WorkspaceFile => {
+        const entry = path === target.path ? target : host.entryAt(path);
+        return { path, type: entry?.type === `dir` ? `dir` : `file`, size: entry?.size };
+    };
     return {
         extract: extract === undefined ? undefined : () => void extract(target.path),
         // The selection it was opened in, the private entries left out as every bulk verb leaves them; else the one row.
         download: download === undefined ? undefined : () => download(selected === undefined ? [target.path] : host.rules.unlockedOnly([...selected])),
         ask: ask === undefined ? undefined : () => ask(target.path),
         copyPath: copyPaths === undefined ? undefined : () => copyPaths(selected ?? [target.path]),
-        share: share === undefined || selected !== undefined ? undefined : share({ path: target.path, type: target.type === `dir` ? `dir` : `file` }),
+        // A link opens the file to whoever holds it, so it is a writer's to make; sending it is a reader's too.
+        send: send?.((selected === undefined ? [target.path] : host.rules.unlockedOnly([...selected])).map(fileOf), editable),
     };
 };
 
@@ -102,7 +115,7 @@ export const useTreeMenu = (host: TreeMenuHost) => {
             : [];
     // The verbs of a menu opened on `target` (undefined for the background), acting in `dir`. The ones the surface may lack
     // are undefined without it, which drops their rows (EntryVerbs).
-    const verbsFor = (target: WorkspaceTreeEntry | undefined, dir: string, multi: boolean): EntryVerbs => {
+    const verbsFor = (target: WorkspaceTreeEntry | undefined, dir: string, multi: boolean, editable: boolean): EntryVerbs => {
         const { openTerminal } = host;
         return {
             newFile: () => host.beginCreate(dir, `file`),
@@ -129,21 +142,23 @@ export const useTreeMenu = (host: TreeMenuHost) => {
             // Finder's Move Item Here, a Mac's alone: elsewhere Cut is how a file moves.
             moveHere: isMac ? () => void host.paste(dir, `move`) : undefined,
             openTerminal: openTerminal === undefined ? undefined : () => openTerminal(dir),
-            ...entryVerbsFor(host, target, multi ? [...selection.value] : undefined),
+            ...entryVerbsFor(host, target, multi ? [...selection.value] : undefined, editable),
         };
     };
     const menuItems = computed<MenuItem[]>(() => {
         const target = menuEntry.value;
         const multi = target !== undefined && selection.value.size > 1 && selection.value.has(target.path);
         const dir = dirOf(target, host.rootDir);
+        const editable = editsHere(host.rules, dir, multi ? [...selection.value] : target === undefined ? [] : [target.path]);
+        const archived = host.rules.archiveDir(dir);
         return entryMenuItems({
             target,
             locked: target !== undefined && isLockedWorkspacePath(target.path),
             kept: target !== undefined && (multi ? [...selection.value] : [target.path]).some(holdsLockedWorkspacePath),
-            canEdit: editsHere(host.rules, dir, multi ? [...selection.value] : target === undefined ? [] : [target.path]),
+            canEdit: editable,
             plain: inBrowserTab(),
             // The folder the verbs would act in decides it: the archive's own row keeps its verbs, a row inside it does not.
-            archived: host.rules.archiveDir(dir),
+            archived,
             multi,
             count: host.rules.unlockedOnly([...selection.value]).length,
             barren: target?.type === `dir` && host.isBarren(target.path),
@@ -152,7 +167,7 @@ export const useTreeMenu = (host: TreeMenuHost) => {
             keys: coarse.value ? undefined : entryKeys(isMac),
             lead: dirActionItems(target, multi),
             ...host.frame(target, multi),
-            verbs: verbsFor(target, dir, multi),
+            verbs: verbsFor(target, dir, multi, editable && !archived),
             // Read inside the computed, so a hello that arrives later redraws the menu.
             serves: supportsRoute,
         });

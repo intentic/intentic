@@ -12,16 +12,16 @@ import type { Services } from "../../composition.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { callerEditFence } from "../../auth/caller-fence.js";
 import { fenceOpens } from "../../workspace/layout/workspace-fence.js";
+import { freeFileName } from "../../workspace/downloads/landing.js";
 import { resolveWorkspacePath } from "../../workspace/files/workspace-files-paths.js";
 import { browserSessionPage, browserWindowRecord } from "../sessions/browser-sessions.js";
 import { addFinishedDownload, allDownloads, cancelDownload, findDownload, removeDownload } from "./browser-downloads.js";
-import { DEFAULT_SAVE_FOLDER, freeFileName } from "./download-files.js";
 import { wireDownload } from "./download-tracker.js";
 
 // The routes behind a window's download list (browser-downloads.ts) and its print: the list, a finished file fetched
-// onto the person's computer or copied into the workspace, a download stopped or removed, a page printed to PDF.
+// onto the person's computer or copied into another folder, a download stopped or removed, a page printed to PDF.
 
-export type DownloadsRoutesDeps = Pick<Services, "mediaTickets" | "workspace" | "history">;
+export type DownloadsRoutesDeps = Pick<Services, "mediaTickets" | "workspace" | "history" | "files">;
 
 // The ticket a download's file is opened with: minutes, since the person's own browser redeems it at once.
 const TICKET_MS = 5 * 60_000;
@@ -63,7 +63,11 @@ export const createDownloadsRoutes = (services: DownloadsRoutesDeps) => {
         }),
         saveDownload: i.saveDownload.handler(async ({ input, context }) => {
             const { name, file } = finishedFile(input.id);
-            const folder = await saveFolder(services, input.folder ?? DEFAULT_SAVE_FOLDER, context.identity);
+            // With no folder named it is where it should be already: it landed there.
+            if (input.folder === undefined) {
+                return { path: relative(services.workspace.root, file) };
+            }
+            const folder = await saveFolder(services, input.folder, context.identity);
             await mkdir(folder.path, { recursive: true });
             const saved = await freeFileName(folder.path, name);
             if (saved === undefined) {
@@ -78,7 +82,9 @@ export const createDownloadsRoutes = (services: DownloadsRoutesDeps) => {
             return { ok: true };
         }),
         removeDownload: i.removeDownload.handler(async ({ input }) => {
-            await removeDownload(input.id);
+            await removeDownload(input.id, async (file) => {
+                await services.files.trash.put(file, relative(services.workspace.root, file));
+            });
             return { ok: true };
         }),
         // Chromium's own print-to-PDF of the page as it is now, with its backgrounds, listed like any download.

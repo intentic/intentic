@@ -6,8 +6,8 @@ import { useQuickOpen } from "../../workbench/commands/useQuickOpen";
 import { type IconName, Modal, Notice, SearchBar, SectionHeader, ui, useListNavigation } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 
-// The jump palette (Ctrl/Cmd+P, and Ctrl/Cmd+Shift+P opened on `>`): one field over agents, files, terminals and
-// commands at once. Where a row comes from and how the kinds are ordered is useJumpRows and jumpSearch; this file is
+// The jump palette (Ctrl/Cmd+P, and Ctrl/Cmd+Shift+P opened on `>`): one field over agents, files (here and on the connected
+// computers), terminals and commands at once. Where a row comes from and how the kinds are ordered is useJumpRows and jumpSearch; this file is
 // the field, the scope chips and one keyboard running over every visible row, headings ignored.
 
 const t = useT();
@@ -31,6 +31,7 @@ const {
     parsed,
     sections: grouped,
     rows,
+    computers,
     floor,
     searching,
     pending,
@@ -38,7 +39,7 @@ const {
     error,
 } = openFile === undefined ? useJumpRows(query, isOpen) : useFileJumpRows(query, isOpen, openFile);
 
-const scopes = computed<readonly JumpScope[]>(() => (filesOnly ? [] : jumpScopes()));
+const scopes = computed<readonly JumpScope[]>(() => (filesOnly ? [] : jumpScopes(computers.value)));
 
 // Each section's first row's place in the flat list, so a row can name its own index without the list being walked
 // again per row.
@@ -121,7 +122,7 @@ const onShow = async (): Promise<void> => {
                     v-for="scope in scopes"
                     :key="scope.label"
                     type="button"
-                    :class="ui.chip({ on: parsed.kind === scope.kind })"
+                    :class="ui.chip({ on: parsed.kind === scope.kind, size: `sm` })"
                     :aria-pressed="parsed.kind === scope.kind"
                     @click="narrow(scope)"
                 >

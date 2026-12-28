@@ -72,6 +72,8 @@ const MOVES = [`sandbox-move`, `sandbox-move-pq`, `sandbox-move-warm`] as const;
 // the one backup it keeps of one on its own disk: what the computer page's Backups section is offered by
 // (daemon/backups/sandboxBackups.handler.ts).
 const BACKUPS = [`backup-drive`, `restore-create`, `backup-delete`] as const;
+// An agent whose files a person can look through (daemon/machine/files/homes.ts); the servers' is from before that.
+const FILES = [`file-copy`, `file-browse`] as const;
 // The PC's facts the placement board weighs a move by: its graphics card, the disk Docker keeps its data on, and its power
 // plan, which sleeps after half an hour on mains power, so work left on it overnight stops.
 const ADA_PC_ROOM: Pick<NonNullable<Device[`facts`]>, `gpus` | `disk`> = {
@@ -443,7 +445,7 @@ const allDevices = (now: number): Device[] => [
             engine: ENGINE,
             links: demoLinks(now),
             // `live-apply`: an approved change that only adds steps goes into the running sandbox (the Environment card's Apply now).
-            features: [`egress`, `remote`, `remote-service`, `reach`, `live-apply`, ...MOVES, ...BACKUPS],
+            features: [`egress`, `remote`, `remote-service`, `reach`, `live-apply`, ...MOVES, ...BACKUPS, ...FILES],
             sandboxBackups: demoDaily.get(`ada-pc`) ?? false,
             reach: demoDeviceReach(),
             ...ADA_PC_ROOM,
@@ -484,7 +486,7 @@ const allDevices = (now: number): Device[] => [
             roots: [`/home/ada`],
             wsl: { distro: `archlinux` },
             engine: ENGINE,
-            features: [`egress`, `remote`, `live-apply`, ...MOVES, ...BACKUPS],
+            features: [`egress`, `remote`, `live-apply`, ...MOVES, ...BACKUPS, ...FILES],
             sandboxBackups: demoDaily.get(`ada-pc`) ?? false,
             ...ADA_PC_ROOM,
         },
@@ -682,7 +684,7 @@ const allDevices = (now: number): Device[] => [
             home: `/Users/ada`,
             roots: [`/Users/ada`],
             engine: { memoryBytes: 24 * GIB, cpus: 10 },
-            features: [...MOVES],
+            features: [...MOVES, ...FILES],
         },
         // Its card lists its containers ("Run commands") and does not let them be made or moved: the line under the
         // placement board's columns that says so, with the switch.

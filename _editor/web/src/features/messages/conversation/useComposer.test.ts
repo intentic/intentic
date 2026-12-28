@@ -1,5 +1,6 @@
 import type { S2sMessageSendOutcome, S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { S2S_MESSAGE_BYTES_MAX, S2S_MESSAGE_FILES_MAX } from "@intentic/sandbox-contract/schemas/s2s";
+import { SEND_FILE_BYTES_MAX } from "@intentic/sandbox-contract/schemas/sends";
 import { unstubbed } from "@intentic/testing";
 import { inSetup, provided } from "../../../testing/inSetup";
 import type { DraftPlace } from "../../../models/messages/messageDrafts";
@@ -131,8 +132,10 @@ it(`sends nothing that is empty or past the drops' limits`, async () => {
     const { composer, sent } = composerWith();
     expect([composer.ready.value, await composer.send(), sent]).toEqual([false, undefined, []]);
     const full = Array.from({ length: S2S_MESSAGE_FILES_MAX }, () => ({ size: 1 }));
-    expect([full, [{ size: S2S_MESSAGE_BYTES_MAX }]].map(filesProblem)).toEqual([undefined, undefined]);
-    expect([[...full, { size: 1 }], [{ size: S2S_MESSAGE_BYTES_MAX }, { size: 1 }]].map((files) => filesProblem(files) !== undefined)).toEqual([true, true]);
+    expect([full, [{ size: S2S_MESSAGE_BYTES_MAX }]].map((files) => filesProblem(files, false))).toEqual([undefined, undefined]);
+    expect([[...full, { size: 1 }], [{ size: S2S_MESSAGE_BYTES_MAX }, { size: 1 }]].map((files) => filesProblem(files, false) !== undefined)).toEqual([true, true]);
+    // The sandbox carries what a message does not hold itself.
+    expect([[{ size: S2S_MESSAGE_BYTES_MAX }, { size: 1 }], [{ size: SEND_FILE_BYTES_MAX + 1 }]].map((files) => filesProblem(files, true) !== undefined)).toEqual([false, true]);
 });
 
 it(`carries bytes past one slice of the reader whole`, async () => {

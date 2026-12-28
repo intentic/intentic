@@ -4,7 +4,7 @@ import { computed, shallowRef, watch } from "vue";
 import { messageDecorator } from "../../../../models/messages/rich/messageMarkdown";
 import { figureColumns, type FileLook, leadOf } from "../../../../models/messages/rich/messageFiles";
 import { resolveFile } from "../../../../models/workspace/tree/fileType";
-import { sheetOfDelimited } from "../../../workspace/viewers/table/tableDiff";
+import { sheetOfDelimited } from "../../../../models/workspace/viewers/delimitedSheet";
 
 // THE FIRST LINES OF A FILE OF TEXT, as its kind is read: a table's as a table with its figures set to the right,
 // markdown as prose under the rules a contact's words are held to, and anything else as its own lines, coloured by the

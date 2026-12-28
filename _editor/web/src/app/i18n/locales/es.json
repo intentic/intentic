@@ -1651,13 +1651,9 @@
             "receivedOf": "{received} de {total}",
             "stopped": "Detenida",
             "failed": "Falló",
-            "savedTo": "Guardado en {path}",
             "saveToComputer": "Guardar en mi ordenador",
-            "saveToWorkspace": "Guardar en el espacio de trabajo",
-            "copyLink": "Copiar enlace",
             "stop": "Detener",
             "remove": "Quitar",
-            "saveInto": "Guarda en",
             "filesAsked": "{site} pide un archivo de tu ordenador | {site} pide archivos de tu ordenador",
             "thisPage": "Esta página",
             "filesTake": "Acepta {types}",
@@ -9586,6 +9582,55 @@
             "id": "ID",
             "remote": "Remoto"
         },
+        "computerFiles": {
+            "title": "Archivos",
+            "search": "Buscar archivos",
+            "select": "Seleccionar",
+            "selected": "{count} seleccionado | {count} seleccionados",
+            "send": "Enviar a…",
+            "save": "Guardar en mi ordenador",
+            "saving": "Guardando {name}",
+            "saveFailed": "No se guardó {name}",
+            "showInFolder": "Mostrar en la carpeta",
+            "tick": "Seleccionar {name}",
+            "places": "Lugares",
+            "trail": "Carpeta",
+            "place": {
+                "home": "Carpeta personal",
+                "desktop": "Escritorio",
+                "documents": "Documentos",
+                "downloads": "Descargas",
+                "pictures": "Imágenes",
+                "music": "Música",
+                "videos": "Vídeos"
+            },
+            "empty": "Esta carpeta está vacía",
+            "noMatch": "Ningún archivo ni carpeta se llama así",
+            "stoppedTime": "Se detuvo a los 10 segundos, así que puede haber más.",
+            "stoppedMany": "Solo los mejores resultados. Otra palabra los acota.",
+            "more": "Mostrar {count} más",
+            "cut": "Los primeros {shown} de {total}. La búsqueda encuentra el resto.",
+            "showHidden": "Mostrar {count} oculto | Mostrar {count} ocultos",
+            "hideHidden": "Volver a ocultarlos",
+            "away": "{computer} no está conectado",
+            "old": "El agente de {computer} es demasiado antiguo para mostrar sus archivos",
+            "update": "Actualizar el agente",
+            "emptyFile": "Este archivo está vacío",
+            "tooLarge": "Demasiado grande para previsualizarlo",
+            "cantShow": "No hay vista previa para este tipo de archivo",
+            "textCut": "Este es el principio del archivo.",
+            "previous": "Archivo anterior",
+            "next": "Archivo siguiente",
+            "choose": "Elegir",
+            "untick": "Elegido",
+            "pickTitle": "Elegir de un ordenador",
+            "computer": "Ordenador",
+            "noComputer": "No hay ningún ordenador conectado",
+            "fromDevice": "De este dispositivo",
+            "fromComputer": "De {computer}",
+            "fromComputers": "De un ordenador conectado",
+            "attach": "Adjuntar"
+        },
         "mobileComputer": {
             "about": "Acerca de este ordenador",
             "newTerminal": "Nueva en {name}",
@@ -13557,7 +13602,9 @@
                 "ai_notice-confirmations-read": "Confirmaciones del aviso de IA abiertas",
                 "retention-delete": "Datos caducados eliminados",
                 "file-read": "Archivo abierto",
+                "file-computer-open": "Archivo de un ordenador abierto",
                 "activity-read": "Registro de actividad abierto",
+                "file-send": "Archivos enviados",
                 "agent-press": "Un agente gestionó el sandbox"
             },
             "keepingSettings": "Cuánto se guarda, si registra las lecturas y adónde va una copia:"
@@ -14726,7 +14773,8 @@
                 "attempts": "intentado una vez | intentado {count} veces",
                 "sent": "Entregado",
                 "undelivered": "Sin entregar",
-                "read": "Leído"
+                "read": "Leído",
+                "sending": "Enviando, {sent} de {total}"
             },
             "edit": {
                 "edited": "Editado",
@@ -14737,12 +14785,6 @@
             },
             "reactions": {
                 "undelivered": "Reacción sin entregar"
-            },
-            "take": {
-                "folder": "Carpeta donde guardar los archivos",
-                "take": "Guardar en carpeta",
-                "taken": "Copiado en {folder}: {files}",
-                "failed": "No se pudieron guardar los archivos"
             },
             "act": {
                 "label": "Encargar al agente",
@@ -14765,7 +14807,8 @@
                 "tooLarge": "Como máximo {max} de archivos por mensaje",
                 "keys": "Intro para enviar · Mayús+Intro para una línea nueva",
                 "dropHere": "Suelta archivos para enviarlos a {name}",
-                "dropAnswer": "Cancelar respuesta"
+                "dropAnswer": "Cancelar respuesta",
+                "fileTooLarge": "Como máximo {max} por archivo"
             },
             "grants": {
                 "message": "Enviar mensajes",
@@ -15278,7 +15321,8 @@
                 "next": "Archivo siguiente",
                 "open": "Abrir {name}",
                 "previous": "Archivo anterior",
-                "rows": "{count} fila | {count} filas"
+                "rows": "{count} fila | {count} filas",
+                "gone": "enviado, no se guarda aquí"
             }
         },
         "screenBrowser": {
@@ -16886,6 +16930,7 @@
             "recentlyUsed": "Usado hace poco",
             "showingFirstMatchesOnly": "Mostrando solo las primeras coincidencias.",
             "terminals": "Terminales",
+            "computers": "Ordenadores",
             "typeAtLeastCharacters": "Escribe al menos {floor} caracteres para buscar archivos.",
             "typeToSearch": "Escribe para buscar, o elige un tipo arriba."
         },
@@ -17971,7 +18016,8 @@
             "toggleIgnoredFiles": "Alternar los archivos ignorados",
             "toggleTestFiles": "Alternar los archivos de prueba",
             "undoFileChange": "Deshacer cambio de archivos",
-            "viewing": "Viendo como"
+            "viewing": "Viendo como",
+            "upload": "Subir archivos"
         },
         "bringProject": {
             "connectAccount": "Conecta antes una cuenta",
@@ -18289,8 +18335,7 @@
             "printFailed": "No se pudo imprimir la vista previa.",
             "downloadNamed": "Descargar {name}",
             "printNamed": "Imprimir {name}",
-            "share": "Compartir",
-            "shareNamed": "Compartir {name}"
+            "share": "Compartir"
         },
         "indexRuns": {
             "commitStopped": "Commit detenido. No se registró nada; lo que ya estaba preparado sigue preparado.",
@@ -19617,5 +19662,29 @@
             "declined": "Rechazada",
             "unreachable": "No se pudo contactar"
         }
+    },
+    "sendTo": {
+        "title": "Enviar a…",
+        "downloads": "Descargas",
+        "sandboxes": "Tus sandboxes",
+        "contacts": "Contactos",
+        "link": "Crear un enlace",
+        "files": "{count} archivo | {count} archivos",
+        "message": "Añade un mensaje",
+        "openThere": "Abrir allí",
+        "arrived": "{what} está en {name} | {what} están en {name}",
+        "onItsWay": "{what} va de camino a {name} | {what} van de camino a {name}",
+        "failed": "{what} no llegó a {name}",
+        "failedPlain": "No se pudo enviar.",
+        "restarted": "El sandbox se reinició durante el envío.",
+        "unreachable": "{name} no responde.",
+        "tooOld": "{name} necesita una actualización para poder recibir archivos.",
+        "none": "Aún no hay otro sandbox ni contacto",
+        "noMatch": "Nada con ese nombre",
+        "addContact": "Añadir un contacto"
+    },
+    "downloads": {
+        "none": "Aún no hay nada",
+        "folder": "Abrir carpeta"
     }
 }

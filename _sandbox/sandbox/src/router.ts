@@ -65,6 +65,7 @@ import { createSandboxMovesRoutes } from "./sandboxes/sandbox-moves.routes.js";
 import { createRemoteRoutes } from "./hosts/remote/remote.routes.js";
 import { createAudioRoutes } from "./hosts/audio/audio-sessions.routes.js";
 import { createCameraRoutes } from "./hosts/camera/camera-sessions.routes.js";
+import { createComputerFilesRoutes } from "./hosts/files/computer-files.routes.js";
 import { createRunnerViewsRoutes } from "./runners/live/runner-views.routes.js";
 import { createBrowsingSystemRoutes } from "./browser/history/browsing.routes.js";
 import { createBookmarksRoutes } from "./browser/bookmarks/bookmarks.routes.js";
@@ -83,6 +84,8 @@ import { createPagesRoutes } from "./agent/pages/pages.routes.js";
 import { createNetdiskRoutes } from "./netdisk/netdisk.routes.js";
 import { createAppStateRoutes } from "./app-state/app-state.routes.js";
 import { createPushRoutes } from "./push/push.routes.js";
+import { createDownloadsListRoutes } from "./sends/downloads.routes.js";
+import { createSendsRoutes } from "./sends/sends.routes.js";
 import { createSecretsRoutes } from "./secrets/secrets.routes.js";
 import { createStackGrantsRoutes } from "./secrets/stack-grants/stack-grants.routes.js";
 import { createNeedsRoutes } from "./needs/needs.routes.js";
@@ -213,6 +216,7 @@ const computerRoutes = (services: Services) => ({
     remote: createRemoteRoutes(services),
     audio: createAudioRoutes(services),
     camera: createCameraRoutes(services),
+    computerFiles: createComputerFilesRoutes(services),
 });
 
 const systemRoutes = (services: Services) => ({
@@ -382,6 +386,9 @@ const proceduresOf = (services: Services, router: () => SandboxRouter): SandboxR
     blocks: createBlocksRoutes(services),
     secrets: createSecretsRoutes(services, () => providerSecretEntries(services)),
     nativeApps: createNativeAppsRoutes(services),
+    // Files that arrived here, and files the person sends elsewhere (sends/).
+    downloads: createDownloadsListRoutes(services),
+    sends: createSendsRoutes(services),
     needs: needsRoutes(services),
     // Device, browsing and storage procedures live beside what they act on; merged here so no subsystem imports another.
     system: { ...systemRoutes(services), ...createNeedsYouRoutes(services, router) },

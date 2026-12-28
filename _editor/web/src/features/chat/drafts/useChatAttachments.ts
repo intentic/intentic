@@ -1,25 +1,32 @@
 import { sandboxScopeGuard } from "@intentic/extension-api";
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
-import { reactive, type Ref, ref } from "vue";
+import { isAttachmentPath } from "@intentic/sandbox-contract/state/workspace-state";
+import { computed, reactive, type Ref, ref } from "vue";
 import { collectDroppedFiles } from "../../../models/workspace/tree/dropEntries";
 import { forgetMedia, mediaLanded, type MediaKind, rememberMedia } from "./attachmentPreviews";
 import { sandboxRawUpload } from "../../../client/sandbox/sandboxRawUpload";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
+import type { PickedComputerFile } from "../../../models/computer-files/computerFiles";
+import { canSendTo } from "../../../models/send-to/sendFiles";
+import { carrySend, sentPercent } from "../../../models/send-to/sendJobs";
 import { aimedFromHere, awayAt, whenAnswering } from "../../../client/sandbox/wake/sandboxAway";
 import type { ChatAttachment } from "../../../models/conversations/transcript/transcript";
 import { uuid } from "../../../lib/uuid";
 
 // Files staged for the next turn: the composer chips, arriving via paperclip dialog, paste, or drop. Per-tab like the
 // draft, since the upload closure keeps pointing at its own entry rather than the list. Abandoned uploads orphan files
-// under .intentic/records/artifacts/attachments, visible and deletable in the workspace tree.
+// under .intentic/records/artifacts/attachments, visible and deletable in the workspace tree. One on a connected computer
+// (2026-12-28) is fetched by the sandbox itself into its Downloads, where it stays whatever becomes of its chip.
 
 // A file staged in the composer, uploaded to the workspace immediately so send is instant; each gets its own uuid dir.
 // `previewUrl` and `controller` are session-only, absent on a restored entry.
 export interface PendingAttachment {
     readonly id: string;
     readonly name: string;
-    // Workspace-relative destination: .intentic/records/artifacts/attachments/<uuid>/<name>.
+    // Workspace-relative destination: .intentic/records/artifacts/attachments/<uuid>/<name>, or a computer's file's place
+    // in Downloads once it is there.
     readonly path: string;
     // Object URL for staged bytes an element shows or plays (a thumbnail, a waveform), read only until the upload lands:
     // from then on it is the picture cache's, by path.
@@ -76,7 +83,8 @@ export const claimDrop = (event: DragEvent): void => {
 
 /** Staged files as a message carries them: upload metadata only, no thumbnail. A message is re-drawn from the daemon or the
  * run's frame log, neither carrying an object URL; the thumbnail is filed under the path instead. */
-export const stagedFiles = (attachments: readonly PendingAttachment[]): ChatAttachment[] => attachments.map(({ name, path }): ChatAttachment => ({ name, path }));
+export const stagedFiles = (attachments: readonly PendingAttachment[]): ChatAttachment[] =>
+    attachments.map(({ name, path }): ChatAttachment => ({ name, path }));
 
 /** Whether any staged file's bytes are still going up. */
 export const uploading = (attachments: readonly PendingAttachment[]): boolean => attachments.some(({ status }) => status === `uploading`);
@@ -135,9 +143,45 @@ export const useChatAttachments = (composer: {
         );
     };
 
+    // Staged at once, and fetched by the sandbox that has the computer; its place is known once it is there.
+    const attachComputerFile = async ({ computer, path, name }: PickedComputerFile): Promise<void> => {
+        const at = activeSandboxId.value;
+        if (at === undefined) {
+            return;
+        }
+        const id = uuid();
+        const controller = new AbortController();
+        const change = (to: Partial<PendingAttachment>): void => {
+            composer.attachments.value = composer.attachments.value.map((entry) => (entry.id === id ? { ...entry, ...to } : entry));
+        };
+        composer.attachments.value = [
+            ...composer.attachments.value,
+            { id, name, path: `${id}/${name}`, controller, status: `uploading`, progress: 0 },
+        ];
+        try {
+            const ended = await carrySend(
+                at,
+                { sources: [{ kind: `computer`, computer, path }], to: { kind: `here` } },
+                { signal: controller.signal, moved: (now) => change({ progress: (sentPercent(now) ?? 0) / 100 }) },
+            );
+            const landed = ended?.paths?.[0];
+            if (landed === undefined) {
+                change({ status: `failed`, error: ended === undefined ? t(`sendTo.restarted`) : (ended.error ?? t(`sendTo.failedPlain`)) });
+            } else {
+                change({ status: `done`, path: landed });
+            }
+        } catch (error) {
+            change({ status: `failed`, error: messageOr(error, t(`sendTo.failedPlain`)) });
+        }
+    };
+
     return {
         dragDepth,
         attach,
+        attachAll: (files: readonly File[]): void => files.forEach(attach),
+        /** Whether a connected computer's files can be staged here: they are fetched by the sandbox on screen, for its own conversations. */
+        takesComputerFiles: computed(() => canSendTo.value && (composer.at.value === undefined || composer.at.value === activeSandboxId.value)),
+        attachComputerFiles: (files: readonly PickedComputerFile[]): void => files.forEach((file) => void attachComputerFile(file)),
         remove: (attachment: PendingAttachment): void => {
             attachment.controller?.abort();
             if (attachment.previewUrl !== undefined) {
@@ -145,7 +189,7 @@ export const useChatAttachments = (composer: {
                 forgetMedia(attachment.path);
                 URL.revokeObjectURL(attachment.previewUrl);
             }
-            if (attachment.status === `done`) {
+            if (attachment.status === `done` && isAttachmentPath(attachment.path)) {
                 // Fire-and-forget: drop the uploaded dir; a failure leaves the orphan visible and deletable in the
                 // tree.
                 const dir = attachment.path.slice(0, attachment.path.lastIndexOf(`/`));
@@ -153,8 +197,7 @@ export const useChatAttachments = (composer: {
             }
             composer.attachments.value = composer.attachments.value.filter((entry) => entry.id !== attachment.id);
         },
-        // The paperclip's picker, the only road for a photo on a phone, where nothing is dropped or pasted. Cleared after,
-        // so picking the same file twice fires `change` twice.
+        // A card's own picker. Cleared after, so picking the same file twice fires `change` twice.
         onPick: (event: Event): void => {
             const picker = event.target as HTMLInputElement;
             for (const file of picker.files ?? []) {

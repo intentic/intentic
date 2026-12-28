@@ -25,6 +25,7 @@ import { cameraContract } from "./contracts/camera.contract.js";
 import { capabilitiesContract } from "./contracts/capabilities.contract.js";
 import { ciContract } from "./contracts/ci.contract.js";
 import { complianceContract } from "./contracts/compliance.contract.js";
+import { computerFilesContract } from "./contracts/computer-files.contract.js";
 import { contactsContract } from "./contracts/contacts.contract.js";
 import { controlTokensContract } from "./contracts/control-tokens.contract.js";
 import { copiesContract } from "./contracts/copies.contract.js";
@@ -33,6 +34,7 @@ import { desktopSyncContract } from "./contracts/desktop-sync.contract.js";
 import { deviceBatchesContract } from "./contracts/device-batches.contract.js";
 import { diffContract } from "./contracts/diff.contract.js";
 import { directoryContract } from "./contracts/directory.contract.js";
+import { downloadsContract } from "./contracts/downloads.contract.js";
 import { endpointsContract } from "./contracts/endpoints.contract.js";
 import { enginesContract } from "./contracts/engines.contract.js";
 import { environmentContract } from "./contracts/environment.contract.js";
@@ -76,6 +78,7 @@ import { sandboxMovesContract } from "./contracts/sandbox-moves.contract.js";
 import { sealContract } from "./contracts/seal.contract.js";
 import { secretsContract } from "./contracts/secrets.contract.js";
 import { servicesContract } from "./contracts/services.contract.js";
+import { sendsContract } from "./contracts/sends.contract.js";
 import { sessionsContract } from "./contracts/sessions.contract.js";
 import { settingsContract } from "./contracts/settings.contract.js";
 import { shareContract } from "./contracts/share.contract.js";
@@ -120,6 +123,7 @@ export const sandboxContract: {
     capabilities: typeof capabilitiesContract;
     ci: typeof ciContract;
     compliance: typeof complianceContract;
+    computerFiles: typeof computerFilesContract;
     contacts: typeof contactsContract;
     controlTokens: typeof controlTokensContract;
     copies: typeof copiesContract;
@@ -128,6 +132,7 @@ export const sandboxContract: {
     deviceBatches: typeof deviceBatchesContract;
     diff: typeof diffContract;
     directory: typeof directoryContract;
+    downloads: typeof downloadsContract;
     endpoints: typeof endpointsContract;
     engines: typeof enginesContract;
     environment: typeof environmentContract;
@@ -171,6 +176,7 @@ export const sandboxContract: {
     seal: typeof sealContract;
     secrets: typeof secretsContract;
     services: typeof servicesContract;
+    sends: typeof sendsContract;
     sessions: typeof sessionsContract;
     settings: typeof settingsContract;
     share: typeof shareContract;
@@ -209,6 +215,7 @@ export const sandboxContract: {
     capabilities: capabilitiesContract,
     ci: ciContract,
     compliance: complianceContract,
+    computerFiles: computerFilesContract,
     contacts: contactsContract,
     controlTokens: controlTokensContract,
     copies: copiesContract,
@@ -217,6 +224,7 @@ export const sandboxContract: {
     deviceBatches: deviceBatchesContract,
     diff: diffContract,
     directory: directoryContract,
+    downloads: downloadsContract,
     endpoints: endpointsContract,
     engines: enginesContract,
     environment: environmentContract,
@@ -260,6 +268,7 @@ export const sandboxContract: {
     seal: sealContract,
     secrets: secretsContract,
     services: servicesContract,
+    sends: sendsContract,
     sessions: sessionsContract,
     settings: settingsContract,
     share: shareContract,

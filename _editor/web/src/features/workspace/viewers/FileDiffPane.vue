@@ -16,7 +16,7 @@ import DerivedDiffView from "./DerivedDiffView.vue";
 import { patchedSides } from "./diffPatch";
 import DiffView from "./DiffView.vue";
 import ProseDiffView from "./ProseDiffView.vue";
-import { sheetOfDelimited } from "./table/tableDiff";
+import { sheetOfDelimited } from "../../../models/workspace/viewers/delimitedSheet";
 import TableDiffView from "./table/TableDiffView.vue";
 
 const t = useT();

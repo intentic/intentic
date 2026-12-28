@@ -27,7 +27,7 @@ import { dropFiles } from "./uploads/drop.js";
 import { uploadedFiles, writeUploadPart } from "./uploads/upload-store.js";
 
 /* The person's own window's tools through a real Chromium, started the way own-browser.ts starts it (a plain process
-   with a debugging port, attached afterwards) but headless: a download lands in the profile's folder and is listed with
+   with a debugging port, attached afterwards) but headless: a download lands in the workspace's downloads and is listed with
    the window; a file input's ask is held and answered with an upload; files dropped on a page reach its drop zone; a
    site's notification ask waits on the person and the answer is what the page and Chromium both see; a page prints to
    a PDF download; and DevTools' frontend and the page's socket come through the proxy behind their ticket. */
@@ -115,12 +115,12 @@ describe.skipIf(!chromium.runs)(chromium.title("a window's downloads, uploads, p
         rmSync(root, { recursive: true, force: true });
     });
 
-    test("a download lands in the profile's folder and is listed with the window", async () => {
+    test("a download lands in the workspace's downloads and is listed with the window", async () => {
         await page.click("#dl");
         const done = await settle(() => allDownloads().find((one) => one.name === "report.txt" && one.state === "done"));
         expect(done).toMatchObject({ url: `${origin}/report.txt`, receivedBytes: 17, totalBytes: 17 });
         const file = findDownload(done.id)?.file ?? "";
-        expect(file.startsWith(join(root, ".intentic/local/browser/_test.downloads", done.id))).toBe(true);
+        expect(file).toBe(join(root, "downloads/report.txt"));
         expect(readFileSync(file, "utf8")).toBe("quarterly numbers");
         expect(browserSessionState(NAME)?.downloads?.[0]).toMatchObject({ id: done.id, state: "done" });
     });
@@ -197,11 +197,12 @@ describe.skipIf(!chromium.runs)(chromium.title("a window's downloads, uploads, p
         }
     });
 
-    test("a page prints to a PDF listed with the downloads, and a download saves into the workspace and nowhere else", async () => {
+    test("a page prints to a PDF listed with the downloads, and a download is copied into the workspace and nowhere else", async () => {
         const routes = createDownloadsRoutes({
             mediaTickets: createMediaTickets(),
             workspace: unstubbed<Services["workspace"]>("workspace", { root }),
             history: unstubbed<Services["history"]>("history", { notifyUserWrite: () => undefined }),
+            files: unstubbed<Services["files"]>("files", {}),
         });
         const caller: OrpcContext = { headers: new Headers(), method: "POST", url: "/browser", identity: { email: "max@example.com", tier: "maintainer", methods: ["google"] } };
         const pageId = [...(browserWindowRecord(NAME)?.pages.keys() ?? [])][0] ?? "";
@@ -210,8 +211,9 @@ describe.skipIf(!chromium.runs)(chromium.title("a window's downloads, uploads, p
         expect(readFileSync(findDownload(printed.id)?.file ?? "").subarray(0, 5).toString()).toBe("%PDF-");
         expect(browserSessionState(NAME)?.downloads?.[0]?.id).toBe(printed.id);
         expect(await call(routes.saveDownload, { id: printed.id }, { context: caller })).toEqual({ path: "downloads/Tools.pdf" });
-        expect(await call(routes.saveDownload, { id: printed.id }, { context: caller })).toEqual({ path: "downloads/Tools (1).pdf" });
-        expect(readFileSync(join(root, "downloads/Tools (1).pdf")).subarray(0, 5).toString()).toBe("%PDF-");
+        expect(await call(routes.saveDownload, { id: printed.id, folder: "papers" }, { context: caller })).toEqual({ path: "papers/Tools.pdf" });
+        expect(await call(routes.saveDownload, { id: printed.id, folder: "papers" }, { context: caller })).toEqual({ path: "papers/Tools (1).pdf" });
+        expect(readFileSync(join(root, "papers/Tools (1).pdf")).subarray(0, 5).toString()).toBe("%PDF-");
         await expect(call(routes.saveDownload, { id: printed.id, folder: "../outside" }, { context: caller })).rejects.toThrow("inside the workspace");
         await expect(call(routes.saveDownload, { id: printed.id, folder: ".intentic/config" }, { context: caller })).rejects.toThrow("inside the workspace");
         await expect(call(routes.saveDownload, { id: printed.id, folder: "repo/.git/hooks" }, { context: caller })).rejects.toThrow("inside the workspace");

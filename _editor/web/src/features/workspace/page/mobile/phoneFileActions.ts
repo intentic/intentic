@@ -1,6 +1,7 @@
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import type { ActionItem, IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
+import type { WorkspaceSend } from "../../../../models/send-to/workspaceFiles";
 
 // What a phone offers to do with one file or folder: the rows of the sheet behind a row's ⋯ (or a long press on it) and
 // behind the open file's. A thumb-sized selection of the desktop's menu (explorer/entryMenu.ts), not all of it: what sends
@@ -10,7 +11,7 @@ import { t } from "@intentic/ui/i18n";
 export interface PhoneFileVerbs {
     // Each is left out where it cannot be done from here, and its row with it.
     readonly ask?: (() => void) | undefined;
-    readonly share?: (() => void) | undefined;
+    readonly send?: WorkspaceSend | undefined;
     readonly download: () => void;
     // The open file's own: its text on the clipboard, and what the page around it can do with it.
     readonly copyContents?: (() => void) | undefined;
@@ -47,7 +48,7 @@ export const phoneFileActions = ({ entry, locked, changeable, verbs }: PhoneFile
     const { comments } = verbs;
     return [
         ...row(`ask`, t(`local.entryMenu.askAgent`), `robot`, entry.type === `file` ? verbs.ask : undefined),
-        ...row(`share`, t(`workspace.entryMenu.share`), `send`, verbs.share),
+        ...(verbs.send === undefined ? [] : row(`send`, verbs.send.label, `send`, () => verbs.send?.run())),
         ...row(`download`, entry.type === `dir` ? t(`workspace.entryMenu.downloadZip`) : t(`ui.action.download`), `download`, verbs.download),
         ...row(`print`, t(`workspace.results.print`), `print`, verbs.print),
         ...row(`asText`, t(`workspace.fileViewer.readAsText`), `align-left`, verbs.asText),

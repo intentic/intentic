@@ -2,7 +2,7 @@ import { iconForEntry, type IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { nameScore } from "@intentic/ui/name-search";
 import { basename, parentDir } from "@intentic/ui/path";
-import { computed, type Ref } from "vue";
+import { computed, ref, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { rankCommands } from "../../workbench/commands/commandSearch";
 import {
@@ -34,9 +34,11 @@ import { useFuzzyFiles } from "../../models/workspace/search/useFuzzyFiles";
 import { recentFiles } from "../../models/workspace/search/recentFilesStore";
 import { useWorkspaceTabs } from "../../models/workspace/tabs/useWorkspaceTabs";
 import { here, page } from "../../lib/routes/links";
+import { FIND_FLOOR } from "../../models/computer-files/computerFiles";
+import { useComputerDoors, useComputerRows } from "./useComputerRows";
 
-// Every source the palette can answer from, as one list of rows: the fleet, the workspace's files, the sandbox's
-// terminals and the command registry. Each kind ranks its own rows (jumpSearch orders the kinds against each other),
+// Every source the palette can answer from, as one list of rows: the fleet, the workspace's files, the connected
+// computers' (useComputerRows.ts), the sandbox's terminals and the command registry. Each kind ranks its own rows (jumpSearch orders the kinds against each other),
 // and each row carries what it takes to draw and to run it, so QuickOpen.vue holds a list and a keyboard and nothing
 // about where a row came from.
 
@@ -85,6 +87,8 @@ const headingOf = (kind: JumpKind, recent: boolean): string => {
             return t(`shell.quickOpen.agents`);
         case `file`:
             return recent ? t(`shell.quickOpen.recentlyOpened`) : t(`shared.files`);
+        case `computer`:
+            return t(`shell.quickOpen.computers`);
         case `terminal`:
             return t(`shell.quickOpen.terminals`);
         default:
@@ -166,8 +170,11 @@ export function useJumpRows(query: Ref<string>, isOpen: Ref<boolean>) {
     // Resolved once so command rows render their shortcut in native form (⇧⌘P vs Ctrl+Shift+P).
     const isMac = isApplePlatform();
 
-    const parsed = computed(() => parseJumpQuery(query.value));
+    const doors = useComputerDoors(isOpen);
+    const parsed = computed((): JumpQuery => parseJumpQuery(query.value, doors.value.length > 0));
     const text = computed(() => parsed.value.text);
+    const onComputers = computed(() => isOpen.value && parsed.value.kind === `computer`);
+    const computers = useComputerRows(doors, text, onComputers);
     const wants = (kind: JumpKind): boolean => parsed.value.kind === undefined || parsed.value.kind === kind;
 
     const openAgent = (id: string): void => void router.push(here(page.agent(id)));
@@ -336,7 +343,7 @@ export function useJumpRows(query: Ref<string>, isOpen: Ref<boolean>) {
                 },
             ];
         }
-        const rows = [...agentRows.value, ...fileRows.value, ...terminalRows.value, ...commandRows.value];
+        const rows = [...agentRows.value, ...fileRows.value, ...computers.rows.value, ...terminalRows.value, ...commandRows.value];
         return groupJumpRows(rows, parsed.value.kind === undefined ? UNSCOPED_CAP : Number.POSITIVE_INFINITY).flatMap(sectionsOf);
     });
 
@@ -344,12 +351,14 @@ export function useJumpRows(query: Ref<string>, isOpen: Ref<boolean>) {
         parsed,
         sections,
         rows: computed<readonly PaletteRow[]>(() => sections.value.flatMap((section) => section.rows)),
-        floor,
-        // The file half's own state: it is the one source that can be slow, truncated, or refused.
-        searching,
-        pending,
-        truncated,
-        error,
+        /** Whether a connected computer can be searched, so the palette offers to. */
+        computers: computed(() => doors.value.length > 0),
+        // The state of whichever files are asked for, here or on a computer: the sources that can be slow, cut short or refused.
+        floor: computed(() => (onComputers.value ? FIND_FLOOR : floor.value)),
+        searching: computed(() => (onComputers.value ? computers.searching.value : searching.value)),
+        pending: computed(() => (onComputers.value ? computers.pending.value : pending.value)),
+        truncated: computed(() => (onComputers.value ? computers.truncated.value : truncated.value)),
+        error: computed(() => (onComputers.value ? computers.error.value : error.value)),
     };
 }
 
@@ -371,5 +380,5 @@ export function useFileJumpRows(query: Ref<string>, isOpen: Ref<boolean>, open: 
     const sections = computed<readonly JumpSection[]>(() =>
         rows.value.length === 0 ? [] : [{ kind: `file`, heading: headingOf(`file`, listingTabs.value), rows: rows.value }],
     );
-    return { parsed, sections, rows, floor, searching, pending, truncated, error };
+    return { parsed, sections, rows, computers: ref(false), floor, searching, pending, truncated, error };
 }

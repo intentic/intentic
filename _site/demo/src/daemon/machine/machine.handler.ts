@@ -99,6 +99,7 @@ export const peersDoors = {
     pairHost: ({ query }) => pairHost(query.id),
     removeHost: ({ id }) => removeHost(id),
     browsers: () => ({ browsers: [] }),
+    passDownload: ({ upload }) => ({ pass: `demo-pass-${upload}`, expiresAt: Date.now() + 3_600_000 }),
     phones: () => ({ phones: phonesList() }),
     // A pairing for the phone card's QR code; the recording's Pixel scans it a few seconds later.
     pairPhone: ({ query }) => pairPhone(query.id),

@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { keyedLock } from "@intentic/base/async";
 import { type AddressIo, type RandomBytes, resolveAddress } from "@intentic/sandbox-contract/s2s";
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
-import { S2S_WAKE_QUERY, type S2sContact, type S2sEnvelope, type S2sInboxAccepted, type S2sMirrorStatus, type S2sRefusal } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2S_WAKE_QUERY, type S2sContact, type S2sEnvelope, type S2sInboxAccepted, type S2sLargeFile, type S2sMirrorStatus, type S2sRefusal } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
 import type { Caller } from "../auth/auth.js";
 import { opt } from "../opt.js";
@@ -25,13 +25,15 @@ import { createLiveCalls, type LiveCalls, type LiveDeps } from "./live/live-call
 import { createLiveLog } from "./live/live-log.js";
 import { createLiveRelay, type LiveRelay } from "./live/live-relay.js";
 import { changeSettled } from "./messages/change-message.js";
+import { largeFilesIn, type LargeFiles } from "./messages/large-files.js";
 import { createS2sKinds, fromContact, type S2sKinds } from "./messages/kinds.js";
 import { registerMessageKinds } from "./messages/message-kinds.js";
 import type { MessageWake } from "./messages/message-wake.js";
 import { createS2sOutbox, type S2sFetch, type S2sOutbox } from "./messages/outbox.js";
+import { partHandler, sendAhead } from "./messages/send-ahead.js";
 import { deliveryOf } from "./messages/send-message.js";
 import { createMessageLooks, lookedThreads, type MessageLooks, type MessageLooksDeps } from "./messages/message-looks.js";
-import { sqliteThreadsStore, type ThreadsStore } from "./messages/threads-store.js";
+import { sqliteThreadsStore, type ThreadRecord, type ThreadsStore } from "./messages/threads-store.js";
 import { createTyping, type Typing } from "./messages/typing.js";
 import { type SeenIds, sqliteSeenIds } from "./seen-ids.js";
 import { openS2sDb, type S2sDb } from "./store/s2s-db.js";
@@ -99,6 +101,10 @@ export interface S2s {
     readonly contacts: ContactsStore;
     readonly secrets: WakeSecrets;
     readonly threads: ThreadsStore;
+    // The files too large for their message, on their way out, in, or here (messages/large-files.ts).
+    readonly large: LargeFiles;
+    // Removes the large files no message came for.
+    readonly sweepLarge: () => Promise<void>;
     // How the pictures and videos messages carry look (messages/message-looks.ts).
     readonly looks: MessageLooks;
     readonly outbox: S2sOutbox;
@@ -161,10 +167,25 @@ const hearingFor = (logger: S2sDeps["logger"]) => {
 
 // The threads as everything here reads and writes them: what a message's pictures look like is worked out as it is filed, and
 // a change is told of. Beside them, the looks themselves.
-const threadsOver = (store: S2sDb, deps: Omit<MessageLooksDeps, "threads">) => {
-    const stored = sqliteThreadsStore(store);
+const threadsOver = (store: S2sDb, large: LargeFiles, deps: Omit<MessageLooksDeps, "threads">) => {
+    const stored = sqliteThreadsStore(store, large);
     const looks = createMessageLooks({ ...deps, threads: stored });
     return { looks, threads: announcedThreads(lookedThreads(stored, looks), deps.changed) };
+};
+
+// How far a message's large files are, as its thread shows it.
+const aheadSo = async (threads: ThreadsStore, row: ContactRow, message: string, sentBytes: number): Promise<void> => {
+    const placed = await threads.placed(message);
+    if (placed?.thread.contact === row.id) {
+        await threads.changeMessage(placed.thread.id, message, (held) => ({ ...held, delivery: { attempts: 0, ...held.delivery, state: "queued", sentBytes } }));
+    }
+};
+
+// A delivered message's large files are the contact's now: this side's copies were only for the sending, and gigabytes.
+const letGoSent = async (threads: ThreadsStore, large: LargeFiles, thread: ThreadRecord, message: string, files: readonly S2sLargeFile[]): Promise<void> => {
+    const names = new Set(files.map((file) => file.name));
+    await threads.changeMessage(thread.id, message, (held) => ({ ...held, attachments: held.attachments.map((file) => (names.has(file.name) ? { ...file, gone: true as const } : file)) }));
+    await large.remove(thread.contact, message);
 };
 
 // The calls people here are in: rung over the calls client, answered at its door, and each leaving its line in the threads.
@@ -204,13 +225,16 @@ export const createS2s = (deps: S2sDeps): S2s => {
     const contacts = announcedContacts(fileContactsStore(join(deps.historyRoot, s2sContactsDocument.path)), changed);
     const secrets = fileWakeSecrets(join(deps.authRoot, s2sSecretsDocument.path), deps.now);
     const store = openS2sDb(deps.historyRoot, deps.databases);
-    const { threads, looks } = threadsOver(store, { contacts, changed, logger: deps.logger });
+    const large = largeFilesIn(deps.historyRoot, store.sealer);
+    const { threads, looks } = threadsOver(store, large, { contacts, changed, logger: deps.logger });
     const seen = sqliteSeenIds(store, deps.now);
     // The outbox moves a contact pinned under s2s/1 onto the document it serves now, and looks for one that stopped answering,
     // through the contacts core, made below.
     const sealable = async (row: ContactRow): Promise<SealableContact> => sealableContactOf(core)(row);
     const locate: Whereabouts["locate"] = async (row, lost) => whereabouts.locate(row, lost);
-    const outbox = createS2sOutbox({ ...deps, store, contacts, secrets, sealable, locate });
+    // The calls client is made below, once the outbox it is told through is.
+    const ahead = sendAhead({ call: async (...asked) => calls.client.call(...asked), large, now: deps.now, told: async (row, message, sentBytes) => aheadSo(threads, row, message, sentBytes) });
+    const outbox = createS2sOutbox({ ...deps, store, contacts, secrets, sealable, locate, ahead });
     const resolve = (address: string) => resolveAddress(address, deps.addressIo);
     const core: ContactsCore = createContactsCore({
         store: contacts,
@@ -244,7 +268,8 @@ export const createS2s = (deps: S2sDeps): S2s => {
         },
     });
     registerContactKinds(core, kinds, heard);
-    registerMessageKinds({ threads, heard, roster: deps.roster, wake: deps.wake }, kinds);
+    calls.door.serve(partHandler(large));
+    registerMessageKinds({ threads, large, heard, roster: deps.roster, wake: deps.wake }, kinds);
     registerAttestationKinds(threads, kinds, deps.identity);
     const live = liveOver(deps, { contacts, secrets, threads, outbox, calls, kinds });
     // A sent message's delivery, or an attestation's asked for or sent, as its thread shows it.
@@ -252,6 +277,9 @@ export const createS2s = (deps: S2sDeps): S2s => {
         const thread = THREADED_KINDS.has(entry.payload.kind) && entry.thread !== undefined ? await threads.byWire(entry.contact, entry.thread) : undefined;
         if (thread !== undefined) {
             await threads.changeMessage(thread.id, entry.id, (held) => ({ ...held, delivery: deliveryOf(settled) }));
+        }
+        if (thread !== undefined && settled.state === "sent" && entry.payload.kind === "message" && entry.payload.large !== undefined) {
+            await letGoSent(threads, large, thread, entry.id, entry.payload.large);
         }
     });
     outbox.onSettled(async (entry, settled) => changeSettled(threads, entry, settled));
@@ -262,6 +290,11 @@ export const createS2s = (deps: S2sDeps): S2s => {
         contacts,
         secrets,
         threads,
+        large,
+        sweepLarge: async () => {
+            const filed = new Set((await threads.list()).flatMap((thread) => thread.messages.map(({ id }) => id)));
+            await large.sweep((message) => filed.has(message), deps.now());
+        },
         looks,
         outbox,
         kinds,

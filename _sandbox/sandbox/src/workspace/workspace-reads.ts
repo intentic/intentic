@@ -1,10 +1,13 @@
 import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
+import { pathExists } from "@intentic/base/fs";
+import { ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import { callerFence } from "../auth/caller-fence.js";
 import { provenanceOf, refuseUnlessListed } from "../auth/fleet-scope.js";
 import type { Services } from "../composition.js";
 import { refuseFenced } from "./layout/workspace-fence.js";
-import { scopedTarget } from "./layout/workspace-scope.js";
+import { scopedTarget, workspaceRootFor } from "./layout/workspace-scope.js";
+import { type DownloadItem, type DownloadPlan, nameSelection } from "./files/download/workspace-download.js";
 import type { ReadScope } from "./layout/branch-view.js";
 
 // The questions every workspace read asks of its caller before a path reaches the resolver, shared by the workspace's
@@ -34,4 +37,19 @@ export const workspaceReads = (services: Pick<Services, "agents" | "workspaceSco
         return scopedTarget(services.workspaceScope, scope, relPath);
     };
     return { fenceFor, refuseUnseenAgent, scopedRead };
+};
+
+/** A selection of files and folders as this caller may take it out of the workspace, each path resolved now; a 404 names the one that is gone. */
+export const downloadPlan = async (services: Pick<Services, "agents" | "workspaceScope">, context: OrpcContext, scope: ReadScope, paths: readonly string[]): Promise<DownloadPlan> => {
+    const { scopedRead } = workspaceReads(services);
+    const { names, filename } = nameSelection(paths, "workspace");
+    const items: DownloadItem[] = [];
+    for (const [path, name] of names) {
+        const { target, shared } = await scopedRead(context, scope, path);
+        if (!(await pathExists(target))) {
+            throw new ORPCError("NOT_FOUND", { message: `${path} is not there any more` });
+        }
+        items.push({ target, name, root: shared ? services.workspaceScope.main : await workspaceRootFor(services.workspaceScope, scope) });
+    }
+    return { items, filename };
 };

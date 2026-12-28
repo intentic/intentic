@@ -55,6 +55,8 @@ export const RAW_ROUTES = {
     // An attachment is part of the message it rides with; any other target edits the shared tree.
     "POST /workspace/upload": { floor: "writer", attachmentFloor: "collaborator", lane: "bulk" },
     "POST /workspace/upload-diff": {},
+    // A part of a file put here for one send ("Send to…", sends.contract.ts): it lands in no folder, only where that send goes.
+    "POST /sends/upload": { floor: "viewer", control: "never", lane: "bulk" },
     "POST /workspace/upload-archive": { lane: "bulk" },
     // Minting is cheap: each WebSocket upgrade floors its own redemption.
     "POST /system/ws-ticket": { beforeBoot: true, floor: "collaborator", panel: false, control: "never" },
@@ -76,6 +78,9 @@ export const RAW_ROUTES = {
     // A finished browser download, saved by the person's own browser: navigated to, so no header, and its ticket
     // (browser.downloadTicket, minted at maintainer) is checked in the handler.
     "GET /browser/downloads/file": { auth: "door", control: "never", lane: "bulk" },
+    // A file on one of the owner's computers, in byte ranges for a player or whole to save: read by an element or navigated
+    // to, so no header, and its ticket (computerFiles.ticket, minted at maintainer) is checked in the handler.
+    "GET /computer-files/raw": { auth: "door", control: "never", lane: "bulk" },
     // Chromium's own DevTools for one page, framed by the editor: the frontend's files and the page's DevTools socket,
     // proxied from the window's debugging port. A frame and its socket send no header, so the ticket is the path's first
     // segment (browser.devtools, minted at maintainer), checked in the handler. The socket first: it is the narrower.

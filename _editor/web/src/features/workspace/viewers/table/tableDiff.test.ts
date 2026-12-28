@@ -1,4 +1,5 @@
-import { foldUnchangedRows, MAX_ROWS, type RowDiff, type Sheet, sheetOfDelimited, sheetsOfMarkdown, tableDiff } from "./tableDiff";
+import type { Sheet } from "../../../../models/workspace/viewers/delimitedSheet";
+import { foldUnchangedRows, MAX_ROWS, type RowDiff, sheetsOfMarkdown, tableDiff } from "./tableDiff";
 
 const sheet = (name: string, ...rows: string[][]): Sheet => ({ name, rows });
 const kinds = (rows: readonly RowDiff[]): string[] => rows.map((row) => row.kind);
@@ -16,20 +17,6 @@ describe(`parsing fileq's rendering of a workbook`, () => {
                 ],
             },
             { name: `Notes`, rows: [] },
-        ]);
-    });
-});
-
-describe(`parsing delimited text`, () => {
-    it(`sniffs the delimiter and honours quotes, doubled quotes and quoted newlines, and drops blank lines`, () => {
-        expect(sheetOfDelimited(`a;b\n"x;y";"say ""hi"""\n"two\nlines";z\n\n\n`, `data.csv`).rows).toEqual([
-            [`a`, `b`],
-            [`x;y`, `say "hi"`],
-            [`two\nlines`, `z`],
-        ]);
-        expect(sheetOfDelimited(`a\tb\n1\t2`, `t.tsv`).rows).toEqual([
-            [`a`, `b`],
-            [`1`, `2`],
         ]);
     });
 });

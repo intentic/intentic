@@ -1,4 +1,5 @@
-import { type Sheet, tableDiff } from "./tableDiff";
+import type { Sheet } from "../../../../models/workspace/viewers/delimitedSheet";
+import { tableDiff } from "./tableDiff";
 import { diffTables } from "./tableDiffClient";
 
 const oneColumn = (rows: number): Sheet => ({ name: `S`, rows: Array.from({ length: rows }, (_, index) => [String(index)]) });

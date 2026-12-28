@@ -20,7 +20,6 @@ import type {
     SandboxIdentity,
 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { S2sListingConsent, S2sListingPlatforms } from "@intentic/sandbox-contract/schemas/s2s-listing";
-import type { DropTaken } from "@intentic/sandbox-contract/schemas/account-routes";
 import { hasInjectionContext, inject, type InjectionKey } from "vue";
 import { type ProcedureInput, sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { daemonContactPairingApi } from "../../components/contactPairing";
@@ -38,7 +37,6 @@ export type S2sContactAddInput = ProcedureInput<`contacts.add`>;
 export type S2sContactChangeInput = Omit<ProcedureInput<`contacts.change`>, `id`>;
 export type S2sPairedInput = ProcedureInput<`contacts.paired`>;
 export type S2sPairingRequestInput = ProcedureInput<`contacts.pair`>;
-export type S2sTakeInput = Omit<ProcedureInput<`messages.take`>, `id`>;
 export type S2sAttestationAskInput = ProcedureInput<`identity.askAttestation`>;
 export type S2sAttestationIssueInput = ProcedureInput<`identity.issueAttestation`>;
 export type S2sListingWrite = ProcedureInput<`directory.setListing`>;
@@ -51,7 +49,6 @@ export interface MessagesApi extends MessageFilesApi {
     readonly markRead: (id: string) => Promise<void>;
     readonly deleteThread: (id: string) => Promise<void>;
     readonly send: (message: S2sMessageSendInput) => Promise<S2sMessageSendOutcome>;
-    readonly take: (message: string, take: S2sTakeInput) => Promise<DropTaken>;
     /** Leaves a reaction on a message or takes it back, and tells its contact; answers the message as it then stands. */
     readonly react: (message: string, reaction: S2sReact) => Promise<S2sThreadMessage>;
     /** Gives a message the reader sent new words, and tells its contact. */
@@ -118,7 +115,6 @@ export const sandboxMessagesApi: MessagesApi = {
         await sandboxRpc.messages.removeThread({ id });
     },
     send: (message) => sandboxRpc.messages.send(message),
-    take: (message, take) => sandboxRpc.messages.take({ id: message, ...take }),
     ...messageFilesApi(),
     react: (message, reaction) => sandboxRpc.messages.react({ id: message, ...reaction }),
     edit: (message, text) => sandboxRpc.messages.edit({ id: message, text }),

@@ -1651,13 +1651,9 @@
             "receivedOf": "{received} z {total}",
             "stopped": "Zatrzymano",
             "failed": "Nie udało się",
-            "savedTo": "Zapisano w {path}",
             "saveToComputer": "Zapisz na moim komputerze",
-            "saveToWorkspace": "Zapisz w obszarze roboczym",
-            "copyLink": "Kopiuj link",
             "stop": "Zatrzymaj",
             "remove": "Usuń",
-            "saveInto": "Zapisuje w",
             "filesAsked": "{site} prosi o plik z twojego komputera | {site} prosi o pliki z twojego komputera | {site} prosi o pliki z twojego komputera",
             "thisPage": "Ta strona",
             "filesTake": "Przyjmuje {types}",
@@ -8580,6 +8576,55 @@
             "id": "ID",
             "remote": "Zdalnie"
         },
+        "computerFiles": {
+            "title": "Pliki",
+            "search": "Szukaj plików",
+            "select": "Zaznacz",
+            "selected": "{count} zaznaczony | {count} zaznaczone | {count} zaznaczonych",
+            "send": "Wyślij do…",
+            "save": "Zapisz na moim komputerze",
+            "saving": "Zapisywanie {name}",
+            "saveFailed": "Nie zapisano {name}",
+            "showInFolder": "Pokaż w folderze",
+            "tick": "Zaznacz {name}",
+            "places": "Miejsca",
+            "trail": "Folder",
+            "place": {
+                "home": "Folder domowy",
+                "desktop": "Pulpit",
+                "documents": "Dokumenty",
+                "downloads": "Pobrane",
+                "pictures": "Obrazy",
+                "music": "Muzyka",
+                "videos": "Wideo"
+            },
+            "empty": "Ten folder jest pusty",
+            "noMatch": "Żaden plik ani folder tak się nie nazywa",
+            "stoppedTime": "Przerwano po 10 sekundach, więc może być ich więcej.",
+            "stoppedMany": "Tylko najlepsze wyniki. Kolejne słowo je zawęzi.",
+            "more": "Pokaż {count} więcej",
+            "cut": "Pierwsze {shown} z {total}. Resztę znajdzie wyszukiwarka.",
+            "showHidden": "Pokaż {count} ukryty | Pokaż {count} ukryte | Pokaż {count} ukrytych",
+            "hideHidden": "Ukryj ponownie",
+            "away": "{computer} nie jest połączony",
+            "old": "Agent na {computer} jest za stary, żeby pokazać pliki",
+            "update": "Zaktualizuj agenta",
+            "emptyFile": "Ten plik jest pusty",
+            "tooLarge": "Za duży na podgląd",
+            "cantShow": "Brak podglądu dla tego rodzaju pliku",
+            "textCut": "To początek pliku.",
+            "previous": "Poprzedni plik",
+            "next": "Następny plik",
+            "choose": "Wybierz",
+            "untick": "Wybrano",
+            "pickTitle": "Wybierz z komputera",
+            "computer": "Komputer",
+            "noComputer": "Żaden komputer nie jest połączony",
+            "fromDevice": "Z tego urządzenia",
+            "fromComputer": "Z komputera {computer}",
+            "fromComputers": "Z podłączonego komputera",
+            "attach": "Załącz"
+        },
         "mobileComputer": {
             "about": "O tym komputerze",
             "newTerminal": "Nowy w {name}",
@@ -12508,7 +12553,9 @@
                 "ai_notice-confirmations-read": "Otwarto potwierdzenia informacji o AI",
                 "retention-delete": "Usunięto przeterminowane dane",
                 "file-read": "Otwarto plik",
+                "file-computer-open": "Otwarto plik na komputerze",
                 "activity-read": "Otwarto dziennik aktywności",
+                "file-send": "Wysłano pliki",
                 "agent-press": "Agent wykonał akcję w sandboxie"
             },
             "keepingSettings": "Jak długo jest przechowywany, czy zapisuje odczyty i dokąd trafia kopia:"
@@ -13677,7 +13724,8 @@
                 "attempts": "jedna próba | {count} próby | {count} prób",
                 "sent": "Doręczono",
                 "undelivered": "Nie doręczono",
-                "read": "Przeczytano"
+                "read": "Przeczytano",
+                "sending": "Wysyłanie, {sent} z {total}"
             },
             "edit": {
                 "edited": "Edytowano",
@@ -13688,12 +13736,6 @@
             },
             "reactions": {
                 "undelivered": "Nie doręczono reakcji"
-            },
-            "take": {
-                "folder": "Folder na pliki",
-                "take": "Zapisz w folderze",
-                "taken": "Skopiowano do {folder}: {files}",
-                "failed": "Nie udało się zapisać plików"
             },
             "act": {
                 "label": "Zleć agentowi",
@@ -13716,7 +13758,8 @@
                 "tooLarge": "Najwyżej {max} plików w jednej wiadomości",
                 "keys": "Enter, by wysłać · Shift+Enter, by zacząć nową linię",
                 "dropHere": "Upuść pliki, by wysłać je do {name}",
-                "dropAnswer": "Anuluj odpowiedź"
+                "dropAnswer": "Anuluj odpowiedź",
+                "fileTooLarge": "Najwyżej {max} na plik"
             },
             "grants": {
                 "message": "Wysyłanie wiadomości",
@@ -14229,7 +14272,8 @@
                 "next": "Następny plik",
                 "open": "Otwórz {name}",
                 "previous": "Poprzedni plik",
-                "rows": "{count} wiersz | {count} wiersze | {count} wierszy"
+                "rows": "{count} wiersz | {count} wiersze | {count} wierszy",
+                "gone": "wysłany, nieprzechowywany tutaj"
             }
         },
         "screenBrowser": {
@@ -15782,6 +15826,7 @@
             "recentlyUsed": "Ostatnio używane",
             "showingFirstMatchesOnly": "Pokazujemy tylko pierwsze trafienia.",
             "terminals": "Terminale",
+            "computers": "Komputery",
             "typeAtLeastCharacters": "Żeby szukać plików, wpisz więcej znaków (minimum: {floor}).",
             "typeToSearch": "Pisz, żeby szukać, albo wybierz rodzaj powyżej."
         },
@@ -16906,7 +16951,8 @@
             "toggleIgnoredFiles": "Przełącz ignorowane pliki",
             "toggleTestFiles": "Przełącz pliki testowe",
             "undoFileChange": "Cofnij zmianę plików",
-            "viewing": "Widok jako"
+            "viewing": "Widok jako",
+            "upload": "Wgraj pliki"
         },
         "bringProject": {
             "connectAccount": "Najpierw połącz konto",
@@ -17240,8 +17286,7 @@
             "printFailed": "Nie udało się wydrukować podglądu.",
             "downloadNamed": "Pobierz {name}",
             "printNamed": "Drukuj {name}",
-            "share": "Udostępnij",
-            "shareNamed": "Udostępnij {name}"
+            "share": "Udostępnij"
         },
         "indexRuns": {
             "commitStopped": "Commit zatrzymany. Nic nie zapisano; to, co już było w indeksie, w nim zostaje.",
@@ -19617,5 +19662,29 @@
             "declined": "Odrzucone",
             "unreachable": "Nie można się połączyć"
         }
+    },
+    "sendTo": {
+        "title": "Wyślij do…",
+        "downloads": "Pobrane",
+        "sandboxes": "Twoje sandboxy",
+        "contacts": "Kontakty",
+        "link": "Utwórz link",
+        "files": "{count} plik | {count} pliki | {count} plików",
+        "message": "Dodaj wiadomość",
+        "openThere": "Otwórz tam",
+        "arrived": "{what} jest w {name} | {what} są w {name} | {what} jest w {name}",
+        "onItsWay": "{what} jest w drodze do {name} | {what} są w drodze do {name} | {what} jest w drodze do {name}",
+        "failed": "{what}: nie dotarło do {name}",
+        "failedPlain": "Nie udało się wysłać.",
+        "restarted": "Sandbox uruchomił się ponownie w trakcie wysyłania.",
+        "unreachable": "{name} nie odpowiada.",
+        "tooOld": "{name} wymaga aktualizacji, zanim przyjmie pliki.",
+        "none": "Nie ma jeszcze innego sandboxa ani kontaktu",
+        "noMatch": "Nic o tej nazwie",
+        "addContact": "Dodaj kontakt"
+    },
+    "downloads": {
+        "none": "Jeszcze nic tu nie ma",
+        "folder": "Otwórz folder"
     }
 }

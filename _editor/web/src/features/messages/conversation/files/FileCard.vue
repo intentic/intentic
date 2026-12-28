@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { explorerColorClass, iconForEntry } from "@intentic/ui";
+import { explorerColorClass, iconForEntry, ui } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import { type FileLook, LEAD_BYTES, leadOf, type MessageFile } from "../../../../models/messages/rich/messageFiles";
+import { messageSend } from "../../../../models/send-to/messageFiles";
 import { stopWaiting, whenNear } from "../../../../models/workspace/home/nearViewport";
 import ChatChipName from "../../../chat/transcript/attachments/ChatChipName.vue";
 import FileLead from "./FileLead.vue";
@@ -13,7 +14,8 @@ import { useFileWords } from "./useFileWords";
 // ONE FILE A MESSAGE CARRIES that is not drawn in place: one surface, all of it a press. A file of text shows its first
 // lines in it (`leads`), read once it comes near the screen; one of many, or a document, is a line that shows them while
 // the pointer rests on it (FileQuickLook). Pressing opens the file whole over the page; one nothing here can draw is saved
-// instead. Download is there under the pointer, in the place the size stands at rest.
+// instead. Send to… and Download are there under the pointer, in the place the size stands at rest. A large file sent from
+// here is the contact's alone once it has it, and its line says so.
 
 const props = defineProps<{
     message: string;
@@ -52,18 +54,19 @@ const longer = computed(() => words.value.state === `read` && (props.look === `p
 
 const opens = computed(() => props.look !== `bytes`);
 const press = (): void => (opens.value ? emit(`open`) : emit(`save`));
+const send = computed(() => messageSend(props.message, [props.file]));
 const title = computed(() => t(opens.value ? `sandbox.messages.files.open` : `sandbox.messages.thread.download`, { name: props.file.name }));
 </script>
 
 <template>
     <div
         ref="root"
-        class="group/file relative flex min-w-0 max-w-full flex-col rounded-xl border border-line-subtle bg-card text-left transition-colors hover:border-line-strong"
-        :class="reads ? `w-full` : `w-fit`"
+        class="group/file relative flex min-w-0 max-w-full flex-col rounded-xl border border-line-subtle bg-card text-left transition-colors"
+        :class="[reads ? `w-full` : `w-fit`, file.gone ? `` : `hover:border-line-strong`]"
         :data-file="file.name"
         :data-look="look"
     >
-        <FileQuickLook :message="message" :file="file" :look="look" :disabled="reads || !opens" class="absolute inset-0 rounded-[inherit]">
+        <FileQuickLook v-if="!file.gone" :message="message" :file="file" :look="look" :disabled="reads || !opens" class="absolute inset-0 rounded-[inherit]">
             <button type="button" class="size-full cursor-pointer rounded-[inherit]" :aria-label="title" data-attachment @click="press" />
         </FileQuickLook>
         <div class="pointer-events-none relative flex h-9 items-center gap-3 pr-1 pl-3 text-xs">
@@ -71,20 +74,37 @@ const title = computed(() => t(opens.value ? `sandbox.messages.files.open` : `sa
                 <Icon :name="iconForEntry(file.name, `file`)" class="shrink-0" :class="explorerColorClass(file.name, `file`, false)" />
                 <span class="flex min-w-0 font-medium text-content" data-file-name><ChatChipName :name="file.name" /></span>
             </span>
-            <span class="grid shrink-0 items-center justify-items-end">
-                <span class="pr-2 text-2xs text-subtle tabular-nums transition-opacity [grid-area:1/1] group-hover/file:opacity-0 group-has-[[data-save]:focus-visible]/file:opacity-0">{{ formatBytes(file.size) }}</span>
-                <button
-                    type="button"
-                    class="pointer-events-none flex size-7 cursor-pointer items-center justify-center rounded-lg text-muted opacity-0 transition-[opacity,color,background-color] [grid-area:1/1] group-hover/file:pointer-events-auto group-hover/file:opacity-100 hover:bg-content/10 hover:text-content focus-visible:opacity-100"
+            <span v-if="file.gone" class="shrink-0 pr-2 text-2xs text-subtle tabular-nums">{{ formatBytes(file.size) }} · {{ t(`sandbox.messages.files.gone`) }}</span>
+            <span v-else class="grid shrink-0 items-center justify-items-end">
+                <span class="pr-2 text-2xs text-subtle tabular-nums transition-opacity [grid-area:1/1] group-hover/file:opacity-0 group-has-[[data-file-presses]_:focus-visible]/file:opacity-0">{{ formatBytes(file.size) }}</span>
+                <span
+                    class="pointer-events-none flex opacity-0 transition-opacity [grid-area:1/1] group-hover/file:pointer-events-auto group-hover/file:opacity-100 has-[:focus-visible]:opacity-100"
                     :class="saving ? `opacity-100` : ``"
-                    :disabled="saving"
-                    :aria-label="t(`sandbox.messages.thread.download`, { name: file.name })"
-                    v-tooltip.top="t(`chat.pictureViewer.download`)"
-                    data-save
-                    @click="emit(`save`)"
+                    data-file-presses
                 >
-                    <Icon :name="saving ? `spinner` : `download`" :spin="saving" />
-                </button>
+                    <button
+                        v-if="send"
+                        type="button"
+                        :class="ui.iconButton({ size: `md` })"
+                        :aria-label="`${t(`sendTo.title`)} ${file.name}`"
+                        v-tooltip.top="t(`sendTo.title`)"
+                        data-send-to
+                        @click="send($event.currentTarget as HTMLElement)"
+                    >
+                        <Icon name="send" class="text-xs" />
+                    </button>
+                    <button
+                        type="button"
+                        :class="ui.iconButton({ size: `md` })"
+                        :disabled="saving"
+                        :aria-label="t(`sandbox.messages.thread.download`, { name: file.name })"
+                        v-tooltip.top="t(`chat.pictureViewer.download`)"
+                        data-save
+                        @click="emit(`save`)"
+                    >
+                        <Icon :name="saving ? `spinner` : `download`" :spin="saving" class="text-xs" />
+                    </button>
+                </span>
             </span>
         </div>
         <template v-if="reads && words.state !== `none`">

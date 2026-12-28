@@ -140,6 +140,8 @@ const HOLD_S = {
     "files.read": 30,
     "files.search": 0,
     "files.write": 30,
+    // A part is written to the callee's disk before it answers.
+    "message.part": 60,
     "chat.typing": 0,
     "live.ring": 0,
     "live.join": 0,

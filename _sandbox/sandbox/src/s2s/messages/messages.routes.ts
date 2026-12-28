@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { messagesContract } from "@intentic/sandbox-contract/contracts/messages.contract";
 import {
-    type S2sContactScope,
     S2S_ENVELOPE_MAX_BYTES,
     S2sEnvelopeSchema,
     type S2sOutboxEntry,
     type S2sThreadMessage,
     type S2sThreadSummary,
 } from "@intentic/sandbox-contract/schemas/s2s";
+import { webStream } from "@intentic/base/web-stream";
 import { implement } from "@orpc/server";
 import type { Context } from "hono";
 import { type AppEnv, buildOrpcContext, type OrpcContext } from "../../app-env.js";
@@ -18,8 +19,9 @@ import { readBoundedJson } from "../../http/bounded-body.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { opt } from "../../opt.js";
 import { contentTypeForPath, parseByteRange } from "../../workspace/files/workspace-files-download.js";
+import { MAX_UPLOAD_BYTES, writeWorkspaceFileStream } from "../../workspace/files/workspace-files-upload.js";
 import { takeTarget } from "../../workspace/take-target.js";
-import { type AskerDeps, askerOf, mayRead, mayUse, NOBODY_LISTS, refusesNobody, type S2sAsker } from "../askers.js";
+import { type AskerDeps, askerOf, mayUse, NOBODY_LISTS, refusesNobody, type S2sAsker } from "../askers.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import { refusedWith } from "../../http/refusal.js";
 import type { S2s } from "../s2s-service.js";
@@ -27,8 +29,9 @@ import { askerDepsOf } from "../s2s-wiring.js";
 import { taskOfTurnIn } from "../../links/contacts/task-of-turn.js";
 import { type ChangeDeps, type ChangeRefusal, type Changed, editMessage, reactToMessage } from "./change-message.js";
 import { type AskerSendDeps, sendAs } from "./asker-send.js";
+import { contactParty, notShown, type Party, partyOf, placedFor, placedOf, readable, shows } from "./message-readers.js";
 import { sendGuardOf } from "./send-guard.js";
-import type { Placed, StoredMessage, ThreadRecord } from "./threads-store.js";
+import type { OpenedFile, StoredMessage, ThreadRecord } from "./threads-store.js";
 import { undeliveredOf } from "./undelivered.js";
 
 // The inbox (contracts/messages.contract.ts, schemas/s2s.ts): the door every other sandbox posts envelopes to, and what a
@@ -37,18 +40,6 @@ import { undeliveredOf } from "./undelivered.js";
 // Each thread is shown to whoever may read its contact (askers.ts mayRead); one whose contact is gone, to maintainers.
 
 const PREVIEW = 200;
-
-// Who a thread is with, as the inbox shows and cuts it: its contact, or the sender from before contacts the thread itself
-// names (threads-store.ts LegacySender), shown like a person-scoped contact to that person.
-interface Party {
-    readonly name: string;
-    readonly scope: S2sContactScope;
-}
-
-const contactParty = (row: ContactRow | undefined): Party | undefined => (row === undefined ? undefined : { name: row.name ?? row.document.name, scope: row.scope });
-
-const partyOf = (thread: Pick<ThreadRecord, "legacy">, row: ContactRow | undefined): Party | undefined =>
-    contactParty(row) ?? (thread.legacy === undefined ? undefined : { name: thread.legacy.sandboxName, scope: { kind: "person", person: thread.legacy.person } });
 
 const summaryOf = (thread: ThreadRecord, party: Party | undefined, heardAt: number | undefined): S2sThreadSummary => {
     const last = thread.messages.at(-1);
@@ -95,21 +86,12 @@ const messagesOf = (thread: ThreadRecord): S2sThreadMessage[] => {
     return thread.messages.map(({ theyReadAt: _read, ...message }) => ({ ...message, thread: thread.id, contact: thread.contact, ...opt("readAt", read.get(message.id)) }));
 };
 
-const readable = (asker: S2sAsker, party: Party | undefined): boolean => (party === undefined ? asker.kind === "person" && asker.maintainer : mayRead(asker, party.scope));
-
-// Whether a thread is there for whoever asks.
-const shows = async (s2s: S2s, askers: AskerDeps, context: OrpcContext, thread: Pick<ThreadRecord, "contact" | "legacy">): Promise<boolean> =>
-    readable(await askerOf(askers, context), partyOf(thread, await s2s.contacts.get(thread.contact)));
-
 export interface MessagesRouteDeps extends AskerSendDeps {
     readonly askers: AskerDeps;
-    readonly take: Pick<Services, "workspace" | "files">;
+    readonly take: Pick<Services, "workspace">;
     // The passes a player plays a message's file under (auth/tokens/media-tickets.ts).
     readonly mediaTickets: MediaTickets;
 }
-
-// The message or thread an asker reads, else the same 404 as for none at all.
-const notShown = (what: string) => refusedWith(404, `no ${what} here for you: \`messages\` lists them`);
 
 const messageNamed = async (s2s: S2s, askers: AskerDeps, context: OrpcContext, id: string): Promise<{ readonly thread: ThreadRecord; readonly message: StoredMessage }> => {
     const thread = await s2s.threads.ofMessage(id);
@@ -118,15 +100,6 @@ const messageNamed = async (s2s: S2s, askers: AskerDeps, context: OrpcContext, i
         throw notShown(`message ${id}`);
     }
     return { thread, message };
-};
-
-// The same for a reader of that one message, whose thread's others stay unopened.
-const placedFor = async (s2s: S2s, askers: AskerDeps, context: OrpcContext, id: string): Promise<Placed> => {
-    const placed = await s2s.threads.placed(id);
-    if (placed === undefined || !(await shows(s2s, askers, context, placed.thread))) {
-        throw notShown(`message ${id}`);
-    }
-    return placed;
 };
 
 // A person's change to one message of a thread they were shown: theirs to make only over a contact they may use (a
@@ -218,8 +191,8 @@ export const createMessagesRoutes = (services: Pick<Services, "s2s">, deps: Mess
         }),
         mediaTicket: i.mediaTicket.handler(async ({ input, context }) => {
             const { message } = await placedFor(services.s2s, deps.askers, context, input.id);
-            if (!message.attachments.some((file) => file.name === input.name) || !plays(input.name)) {
-                throw refusedWith(404, `that message carries no video or audio ${input.name}`);
+            if (!message.attachments.some((file) => file.name === input.name)) {
+                throw refusedWith(404, NO_FILE(input.name));
             }
             return deps.mediaTickets.mint(mediaBinding(input.id, input.name), undefined, context.identity?.email);
         }),
@@ -228,9 +201,9 @@ export const createMessagesRoutes = (services: Pick<Services, "s2s">, deps: Mess
             const names = message.attachments.map((file) => file.name).filter((name) => input.files?.includes(name) ?? true);
             const target = await takeTarget(deps.take, context.identity, input.dest, names, "a message's files");
             for (const name of names) {
-                const bytes = await services.s2s.threads.fileOf(input.id, name);
-                if (bytes !== undefined) {
-                    await deps.take.files.write(join(target, name), bytes);
+                const opened = await services.s2s.threads.openFile(input.id, name);
+                if (opened !== undefined) {
+                    await writeWorkspaceFileStream(join(target, name), bodyOf(opened), MAX_UPLOAD_BYTES);
                 }
             }
             return { dest: input.dest, files: names };
@@ -247,7 +220,7 @@ export const createMessagesRoutes = (services: Pick<Services, "s2s">, deps: Mess
 export const messagesDepsOf = (
     services: Pick<
         Services,
-        "s2s" | "agents" | "ownerEmail" | "members" | "workspace" | "files" | "outwardGate" | "activity" | "logger" | "contactTasks" | "mediaTickets"
+        "s2s" | "agents" | "ownerEmail" | "members" | "workspace" | "outwardGate" | "activity" | "logger" | "contactTasks" | "mediaTickets"
     >,
 ): MessagesRouteDeps => ({
     askers: askerDepsOf(services),
@@ -283,11 +256,8 @@ const FOREVER = "private, max-age=31536000, immutable";
 const PICTURES = 1;
 const tagOf = (...parts: readonly (string | number)[]): string => `"${createHash("sha256").update(JSON.stringify(parts)).digest("base64url")}"`;
 
-// One message's file as its reader may have it: the 404 a reader is shown for one that is none of theirs, or its place.
-const readerPlaced = async (s2s: S2s, askers: AskerDeps, c: Context<AppEnv>, id: string): Promise<Placed | undefined> => {
-    const placed = await s2s.threads.placed(id);
-    return placed !== undefined && (await shows(s2s, askers, buildOrpcContext(c), placed.thread)) ? placed : undefined;
-};
+// Its bytes as they are read, so a film is never held whole.
+const bodyOf = (opened: OpenedFile, start?: number, end?: number): ReadableStream<Uint8Array<ArrayBuffer>> => webStream(Readable.toWeb(Readable.from(opened.bytes(start, end))));
 const NO_FILE = (name: string): string => `that message carries no file ${name}`;
 const noMessage = (id: string): string => `no message ${id} here for you: \`messages\` lists them`;
 
@@ -313,28 +283,28 @@ export const messageDoorsOf = (s2s: S2s, askers: AskerDeps, tickets: Pick<MediaT
     "GET /s2s/messages/{id}/files/{name}": async (c: Context<AppEnv>) => {
         const id = c.req.param("id") ?? "";
         const name = c.req.param("name") ?? "";
-        if ((await readerPlaced(s2s, askers, c, id)) === undefined) {
+        if ((await placedOf(s2s, askers, buildOrpcContext(c), id)) === undefined) {
             return c.json({ error: noMessage(id) }, 404);
         }
         const kept = { etag: tagOf(id, name), "cache-control": FOREVER };
         if (c.req.header("if-none-match") === kept.etag) {
             return c.body(null, 304, kept);
         }
-        const bytes = await s2s.threads.fileOf(id, name);
-        if (bytes === undefined) {
+        const opened = await s2s.threads.openFile(id, name);
+        if (opened === undefined) {
             return c.json({ error: NO_FILE(name) }, 404);
         }
-        return c.body(new Uint8Array(bytes), 200, {
+        return c.body(bodyOf(opened), 200, {
             ...kept,
             "content-type": "application/octet-stream",
             "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
-            "content-length": String(bytes.byteLength),
+            "content-length": String(opened.size),
         });
     },
     "GET /s2s/messages/{id}/pictures/{name}": async (c: Context<AppEnv>) => {
         const id = c.req.param("id") ?? "";
         const name = c.req.param("name") ?? "";
-        const placed = await readerPlaced(s2s, askers, c, id);
+        const placed = await placedOf(s2s, askers, buildOrpcContext(c), id);
         if (placed?.message.attachments.some((file) => file.name === name) !== true) {
             return c.json({ error: placed === undefined ? noMessage(id) : NO_FILE(name) }, 404);
         }
@@ -352,21 +322,29 @@ export const messageDoorsOf = (s2s: S2s, askers: AskerDeps, tickets: Pick<MediaT
     "GET /s2s/media/{ticket}": async (c: Context<AppEnv>) => {
         const media = boundMedia(tickets.bound(c.req.param("ticket") ?? ""));
         if (media === undefined) {
-            return c.json({ error: "this pass to play a file has expired: open it again" }, 401);
+            return c.json({ error: "this pass to a file has expired: open it again" }, 401);
         }
-        const bytes = await s2s.threads.fileOf(media.message, media.name);
-        if (bytes === undefined) {
+        const opened = await s2s.threads.openFile(media.message, media.name);
+        if (opened === undefined) {
             return c.json({ error: NO_FILE(media.name) }, 404);
         }
-        const size = bytes.byteLength;
+        const { size } = opened;
         const range = parseByteRange(c.req.header("range"), size);
-        const headers = { "content-type": playedAs(media.name), "accept-ranges": "bytes", "cache-control": "private, max-age=28800", "x-content-type-options": "nosniff" };
+        const saved = c.req.query("download") === "1" || !plays(media.name);
+        const headers = {
+            "content-type": saved ? "application/octet-stream" : playedAs(media.name),
+            "accept-ranges": "bytes",
+            "cache-control": "private, max-age=28800",
+            "x-content-type-options": "nosniff",
+            // Saved by the browser itself, whatever its size. What no player plays is only ever saved.
+            ...(saved ? { "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(media.name)}` } : {}),
+        };
         if (range === "unsatisfiable") {
             // Must report the real size, or the element retries the same window forever.
             return c.body(null, 416, { ...headers, "content-range": `bytes */${size}` });
         }
-        const part = new Uint8Array(bytes.subarray(range.start, range.end + 1));
-        const sized = { ...headers, "content-length": String(part.byteLength) };
+        const part = bodyOf(opened, range.start, range.end);
+        const sized = { ...headers, "content-length": String(range.end - range.start + 1) };
         return range.partial ? c.body(part, 206, { ...sized, "content-range": `bytes ${range.start}-${range.end}/${size}` }) : c.body(part, 200, sized);
     },
 });

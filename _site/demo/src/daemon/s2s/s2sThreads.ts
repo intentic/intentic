@@ -411,8 +411,14 @@ export const edit = (id: string, text: string): S2sThreadMessage => {
 };
 
 // Filed in the outbox and answered at once; taken by the far side a few seconds later, as an awake contact would.
-export const send = (input: S2sMessageSend) => {
-    const contact = contactOf(SHOP, input.to);
+export const send = (input: S2sMessageSend) => sendFiles({ ...input, contact: input.to }, input.files.map((file) => ({ name: file.name, bytes: fromBase64(file.data) })));
+
+/** A message with files of any size, as "Send to…" hands them over (sends/sends.handler.ts). */
+export const sendFiles = (
+    input: Pick<S2sMessageSend, `text` | `thread` | `subject` | `replyTo`> & { readonly contact: string },
+    carrying: readonly { readonly name: string; readonly bytes: Uint8Array<ArrayBuffer> }[],
+) => {
+    const contact = contactOf(SHOP, input.contact);
     if (contact.state !== `accepted`) {
         return { state: `refused` as const, reason: `${contact.name} is not an accepted contact.` };
     }
@@ -424,12 +430,12 @@ export const send = (input: S2sMessageSend) => {
     const held = threads.get(thread) ?? fresh;
     const made = message(thread, contact.id, `out`, 0, input.text, {
         ...(input.replyTo === undefined ? {} : { replyTo: input.replyTo }),
-        attachments: input.files.map((file) => ({ name: file.name, size: Math.floor((file.data.length * 3) / 4) })),
+        attachments: carrying.map(({ name, bytes }) => ({ name, size: bytes.length })),
         delivery: { state: `queued`, attempts: 0 },
         by: { kind: `person`, email: DEMO_USER.email },
     });
-    for (const file of input.files) {
-        sentFiles.set(`${made.id}/${file.name}`, fromBase64(file.data));
+    for (const { name, bytes } of carrying) {
+        sentFiles.set(`${made.id}/${name}`, bytes);
     }
     held.messages.push(made);
     threads.set(thread, held);
@@ -492,6 +498,19 @@ export const fileOf = async (id: string, name: string): Promise<Response> => {
     return new Response(file.bytes, { headers: { "content-type": file.type, "content-disposition": `attachment; filename="${name}"` } });
 };
 
+/** A file of a message, as bytes: what forwards it. */
+export const fileBytes = async (id: string, name: string): Promise<Uint8Array<ArrayBuffer>> => (await carried(id, name)).bytes;
+
+/** Every file contacts sent, for the list of what arrived. */
+export const receivedFiles = (): { message: string; name: string; size: number; at: number; contact: { contact: string; name: string } }[] =>
+    [...threads.values()].flatMap(({ summary, messages }) =>
+        messages
+            .filter(({ direction }) => direction === `in`)
+            .flatMap(({ id, sentAt, attachments }) =>
+                attachments.map(({ name, size }) => ({ message: id, name, size, at: sentAt, contact: { contact: summary.contact, name: summary.contactName } })),
+            ),
+    );
+
 /** A picture of it at the size a conversation draws it, or word that its file is what to draw. */
 export const pictureOf = async (id: string, name: string): Promise<Response> => {
     const drawn = await smallerPicture(name, (await carried(id, name)).bytes);
@@ -515,7 +534,9 @@ export const mediaOf = async (ticket: string, request: Request): Promise<Respons
         return Response.json({ error: `this pass to play a file has expired: open it again` }, { status: 401 });
     }
     const { type, bytes } = await carried(file.id, file.name);
-    return rangedAnswer(bytes, request, new Headers({ "content-type": type }));
+    // `?download=1` saves it where a player would play it.
+    const saved = new URL(request.url).searchParams.get(`download`) === `1`;
+    return rangedAnswer(bytes, request, new Headers({ "content-type": type, ...(saved ? { "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}` } : {}) }));
 };
 
 // Copied into the workspace's folder, never over a file already there.

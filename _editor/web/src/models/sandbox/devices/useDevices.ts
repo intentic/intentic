@@ -39,8 +39,8 @@ import { useSyncStatus } from "./useSyncStatus";
 const POLL_MS = 30_000;
 
 // Callers opt into polling, or into polling while something is true; a non-polling reader still gets the shared cache,
-// refreshed once on mount.
-export function useDevices({ poll = true }: { poll?: MaybeRefOrGetter<boolean> } = {}): {
+// refreshed once on mount. One on every page asks only while it is `wanted`, since the list pulls every machine's reading.
+export function useDevices({ poll = true, wanted = true }: { poll?: MaybeRefOrGetter<boolean>; wanted?: MaybeRefOrGetter<boolean> } = {}): {
     devices: ComputedRef<Device[]>;
     /** Device keys no capability card holds, which no row stands for; empty from a daemon older than the field. */
     cardlessHosts: ComputedRef<CardlessHost[]>;
@@ -55,7 +55,7 @@ export function useDevices({ poll = true }: { poll?: MaybeRefOrGetter<boolean> }
     reread: () => Promise<void>;
 } {
     // allow(product-polling): the daemon pulls a machine's reading when the list is read, behind a cache, and the `devices` push only announces a reading that landed; Vue Query pauses it out of sight
-    const { query, loaded } = useSandboxQuery({ ...rpcQuery(`system.devices`), refetchInterval: computed(() => (toValue(poll) ? POLL_MS : false)) });
+    const { query, loaded } = useSandboxQuery({ ...rpcQuery(`system.devices`), refetchInterval: computed(() => (toValue(poll) ? POLL_MS : false)), enabled: computed(() => toValue(wanted)) });
     return {
         devices: computed(() => query.data.value?.devices ?? []),
         cardlessHosts: computed(() => query.data.value?.cardlessHosts ?? []),

@@ -8,7 +8,6 @@ import { basename } from "@intentic/ui/path";
 import { computed, ref, shallowRef, watch, type Component } from "vue";
 import { inBrowserTab, localFace } from "../../../app/environments/local";
 import { embedded } from "../../../app/environments/nativeApp";
-import ShareFileButton from "../../share-links/ShareFileButton.vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { type AccessReason, accessReasonOf } from "../../../client/sandbox/access/accessReason";
 import AccessGate from "../../../components/access/AccessGate.vue";
@@ -52,11 +51,12 @@ import { claimOf, openAnyway, resolveOpenFile, type OpenFile } from "./openFile"
 import HtmlPreview from "../../../parts/workspace/HtmlPreview.vue";
 import SheetGrid from "@intentic/ext-viewers/sheet-grid";
 import { extensionOf } from "@intentic/ui/file-format";
-import { sheetOfDelimited } from "./table/tableDiff";
+import { sheetOfDelimited } from "../../../models/workspace/viewers/delimitedSheet";
 import { printRendered } from "../../../parts/workspace/printRendered";
 import { MAX_FILE_BYTES } from "../../../models/workspace/viewers/htmlDocument";
 import { htmlPreviewed, setHtmlPreviewed } from "../../../models/workspace/viewers/htmlPreviewed";
 import { openWorkspaceRef } from "../../../models/workspace/files/openFileRef";
+import { workspaceSend } from "../../../models/send-to/workspaceFiles";
 import type { RegisteredViewer } from "../../../workbench/views/viewerRegistry";
 import { useT } from "@intentic/ui/i18n";
 
@@ -582,8 +582,8 @@ const printFile = async (): Promise<void> => {
         useNotifications().warn(t(`workspace.results.printFailed`));
     }
 };
-// Shared from the workspace's own copy: not an agent's checkout, an archive's insides, or a folder on this computer.
-const shareOffered = computed(() => viewAgent.value === undefined && !inArchive.value && localFace() === undefined);
+// Nothing here makes a link of an archive's insides, or of a copy that is not the workspace's own.
+const send = computed(() => workspaceSend([{ path, type: `file`, size: entryAt(path)?.size }], viewScope.value, viewAgent.value === undefined && !inArchive.value));
 // The file's own bytes are worth offering beside its text wherever they aren't already on screen as text.
 const derivedDownloadable = computed(() => downloadOffered && open.value.kind !== `code` && open.value.kind !== `markdown` && open.value.kind !== `big-text`);
 
@@ -797,7 +797,18 @@ const onEditorSave = (value: string): void =>
                     <Icon name="download" class="text-2xs" />
                     <span :class="fileWords">{{ t(`workspace.results.download`) }}</span>
                 </Button>
-                <ShareFileButton v-if="shareOffered" :path="path" :words="fileWords" />
+                <Button
+                    v-if="send"
+                    size="small"
+                    tier="quiet"
+                    class="shrink-0"
+                    :aria-label="`${send.label} ${basename(path)}`"
+                    v-tooltip.bottom="send.label"
+                    @click="send.run($event.currentTarget as HTMLElement)"
+                >
+                    <Icon name="send" class="text-2xs" />
+                    <span :class="fileWords">{{ send.label }}</span>
+                </Button>
                 <Button
                     v-if="printOffered"
                     size="small"

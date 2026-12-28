@@ -1,7 +1,8 @@
 import "@intentic/testing/dom";
 import { h, nextTick, ref } from "vue";
 import { mounting } from "../../../../testing/mounting";
-import { type Sheet, type SheetDiff, tableDiff } from "./tableDiff";
+import type { Sheet } from "../../../../models/workspace/viewers/delimitedSheet";
+import { type SheetDiff, tableDiff } from "./tableDiff";
 import type { TableDiffArgs } from "./tableDiffClient";
 
 // Answered at once, as a small pair is; a test standing in for the worker holds one answer back instead.

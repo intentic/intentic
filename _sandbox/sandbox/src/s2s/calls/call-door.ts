@@ -272,8 +272,8 @@ const allowedFor = async (deps: CallDoorDeps, row: ContactRow, method: S2sCallMe
 };
 
 // Said every few seconds while somebody writes, or many a second while two browsers find each other, and they read and
-// change nothing that is kept here: no line of their own.
-const UNLOGGED: ReadonlySet<S2sCallMethod> = new Set(["chat.typing", "live.say", "live.seats"]);
+// change nothing that is kept here; or one of a large file's thousands of parts, whose message has its line: none of their own.
+const UNLOGGED: ReadonlySet<S2sCallMethod> = new Set(["message.part", "chat.typing", "live.say", "live.seats"]);
 
 // A call its contact may make: said in the log, then run.
 const answered = async (deps: CallDoorDeps, handlers: CallHandlers, call: ParsedCall, who: CallCaller, signal: AbortSignal): Promise<S2sCallAnswer> => {

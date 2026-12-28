@@ -105,6 +105,10 @@ const RUNTIME_DOMAINS = [
     // no words or names: each window reads back only the threads, contacts and tasks it may see.
     { domain: "messages", invalidates: [["s2s-threads"], ["s2s-thread"], ["s2s-outbox"], ["s2s-contacts"], ["s2s-tasks"]] },
 
+    // A file on its way into `downloads/`, or one that landed there (workspace/downloads/landing.ts), and how far a person's
+    // sends are (sends/jobs.ts). The folder ignores itself, so the file push may not name it.
+    { domain: "downloads", invalidates: [["downloads"], ["sends"]] },
+
     // A contact began or stopped writing to this sandbox (s2s/messages/typing.ts): a list of contact ids held in memory, apart
     // from the threads, which reading again every few seconds of somebody's typing would be for nothing.
     { domain: "typing", invalidates: [["s2s-typing"]] },

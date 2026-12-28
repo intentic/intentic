@@ -1,22 +1,23 @@
 import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 
-// What the one palette can take you to, and how a typed query picks among all of it at once: agents, files, terminals
-// and commands in a single list, kinds ordered against each other rather than split across shortcuts. The first
+// What the one palette can take you to, and how a typed query picks among all of it at once: agents, files, the files of a
+// connected computer, terminals and commands in a single list, kinds ordered against each other rather than split across shortcuts. The first
 // character of the query is the scope, so narrowing is something typed rather than a second chord to remember, and the
 // chips above the results are that same state made visible.
 
-export type JumpKind = "agent" | "file" | "terminal" | "command";
+export type JumpKind = "agent" | "file" | "computer" | "terminal" | "command";
 
 // Fixed precedence: where the work is, then what is being read, then what is running, then what can be done. It orders
 // the unqueried palette and breaks every tie in the queried one.
-const JUMP_KINDS: readonly JumpKind[] = [`agent`, `file`, `terminal`, `command`];
+const JUMP_KINDS: readonly JumpKind[] = [`agent`, `file`, `computer`, `terminal`, `command`];
 
 // `@` is a file here as it is in the composer, where `@path` attaches one; `#` is a conversation, `$` is a shell
-// prompt, and `>` is the command prefix this palette already had.
-const PREFIX: Readonly<Record<JumpKind, string>> = { agent: `#`, file: `@`, terminal: `$`, command: `>` };
+// prompt, and `>` is the command prefix this palette already had. `%` is a connected computer: `~` would say it better and
+// is a dead key on half the keyboards of Europe.
+const PREFIX: Readonly<Record<JumpKind, string>> = { agent: `#`, file: `@`, computer: `%`, terminal: `$`, command: `>` };
 
-const ICON: Readonly<Record<JumpKind, IconName>> = { agent: `robot`, file: `file-tree`, terminal: `code`, command: `chevron-right` };
+const ICON: Readonly<Record<JumpKind, IconName>> = { agent: `robot`, file: `file-tree`, computer: `desktop`, terminal: `code`, command: `chevron-right` };
 
 export interface JumpScope {
     // undefined is the unscoped palette: every kind at once.
@@ -33,6 +34,8 @@ const scopeLabel = (kind: JumpKind): string => {
             return t(`shell.quickOpen.agents`);
         case `file`:
             return t(`shared.files`);
+        case `computer`:
+            return t(`shell.quickOpen.computers`);
         case `terminal`:
             return t(`shell.quickOpen.terminals`);
         default:
@@ -40,10 +43,13 @@ const scopeLabel = (kind: JumpKind): string => {
     }
 };
 
+// What there is to narrow to: computers only while one of them can answer.
+const kindsWith = (computers: boolean): readonly JumpKind[] => (computers ? JUMP_KINDS : JUMP_KINDS.filter((kind) => kind !== `computer`));
+
 /** The chips, which are the only place the prefixes are taught: recognition rather than a keystroke to recall. */
-export const jumpScopes = (): readonly JumpScope[] => [
+export const jumpScopes = (computers = false): readonly JumpScope[] => [
     { kind: undefined, prefix: ``, label: t(`shell.quickOpen.everything`), icon: `search` },
-    ...JUMP_KINDS.map((kind) => ({ kind, prefix: PREFIX[kind], label: scopeLabel(kind), icon: ICON[kind] })),
+    ...kindsWith(computers).map((kind) => ({ kind, prefix: PREFIX[kind], label: scopeLabel(kind), icon: ICON[kind] })),
 ];
 
 export interface JumpQuery {
@@ -54,9 +60,9 @@ export interface JumpQuery {
 }
 
 /** Reads the scope off the head of the query. The prefix stays in the field, so Backspace is how a scope is left. */
-export const parseJumpQuery = (raw: string): JumpQuery => {
+export const parseJumpQuery = (raw: string, computers = false): JumpQuery => {
     const trimmed = raw.trimStart();
-    const kind = JUMP_KINDS.find((candidate) => PREFIX[candidate] === trimmed.charAt(0));
+    const kind = kindsWith(computers).find((candidate) => PREFIX[candidate] === trimmed.charAt(0));
     return kind === undefined ? { kind: undefined, text: raw.trim() } : { kind, text: trimmed.slice(1).trim() };
 };
 

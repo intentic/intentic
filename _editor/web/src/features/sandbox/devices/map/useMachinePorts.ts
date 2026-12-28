@@ -4,6 +4,7 @@ import { computed, type ComputedRef } from "vue";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { useCapabilities } from "../../../../models/capabilities/useCapabilities";
+import { useFilesOffered } from "../../../../models/computer-files/fileComputers";
 import { hearingsOf } from "../../../../models/sandbox/audio/hearing";
 import { useListening } from "../../../../models/sandbox/audio/listeningWatch";
 import { ownPreviews } from "../../../../models/sandbox/camera/cameraPreview";
@@ -13,14 +14,14 @@ import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
 import { machineNames } from "../machineEnvironments";
 import { reachAttentionRows, reachSide } from "../../../../models/sandbox/devices/hostReach";
 
-// WHAT A COMPUTER LENDS THIS SANDBOX: its screen and terminals, its sound, its cameras. Each is there only where the sandbox
+// WHAT A COMPUTER LENDS THIS SANDBOX: its screen and terminals, its files, its sound, its cameras. Each is there only where the sandbox
 // serves it (the same tests its section makes), lit where the computer's card lets the sandbox use it and dim where every
 // switch for it is off, with a count where something is true now: settings that would stop the screen being reached, or
 // someone hearing or seeing through it this minute. The glyphs are the computer's switches' own (deviceSwitches.ts), so a
 // port reads as the grant it is. The desktop's picture names each beside the computer's backups (mapDoors.ts).
 
 export interface MapPort {
-    readonly kind: `remote` | `sound` | `camera`;
+    readonly kind: `remote` | `files` | `sound` | `camera`;
     readonly icon: IconName;
     readonly label: string;
     /** Whether the card lets the sandbox use it at all. */
@@ -41,6 +42,7 @@ export const cardAllows = (
 export const useMachinePorts = (machine: () => MachineRow): ComputedRef<MapPort[]> => {
     const { isGuest } = useTier();
     const { capabilities } = useCapabilities();
+    const filesOffered = useFilesOffered();
     const listening = useListening();
     const watching = useWatching();
 
@@ -62,6 +64,11 @@ export const useMachinePorts = (machine: () => MachineRow): ComputedRef<MapPort[
             count: risks === 0 ? undefined : { value: risks, tone: `warning`, label: t(`sandbox.machineMap.risks`, { count: risks }, risks) },
         };
     };
+    // Its files for a person with Full access: no switch forbids reading them, only the folders its card names (hosts/files/).
+    const filesPort = (): MapPort | undefined =>
+        filesOffered.value && machine().environments.some((environment) => environment.device.hostId !== undefined)
+            ? { kind: `files`, icon: `folder`, label: t(`sandbox.computerFiles.title`), lit: true }
+            : undefined;
     // Sound and cameras for a member of the sandbox, wherever its daemon serves them.
     const served = (route: string): boolean => !isGuest.value && names.value.size > 0 && supportsRoute(route);
     const soundPort = (): MapPort | undefined => {
@@ -91,5 +98,5 @@ export const useMachinePorts = (machine: () => MachineRow): ComputedRef<MapPort[
         };
     };
 
-    return computed(() => [remotePort(), soundPort(), cameraPort()].filter((port) => port !== undefined));
+    return computed(() => [remotePort(), filesPort(), soundPort(), cameraPort()].filter((port) => port !== undefined));
 };

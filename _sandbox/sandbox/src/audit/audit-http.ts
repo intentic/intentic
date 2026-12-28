@@ -115,6 +115,11 @@ export const AUDITED_CHANGES = new Map<string, string>([
     ["bundles.remove", "export.bundle.delete"],
     ["bundles.ticket", "export.bundle.download"],
     ["workspace.downloadTicket", "export.workspace.download"],
+    // A file on one of the owner's computers, previewed or saved from the editor (hosts/files/); the bytes behind the
+    // ticket are never recorded here, since a player asks for dozens of windows of one take.
+    ["computerFiles.ticket", "file.computer.open"],
+    // "Send to…" (sends/): which files, and where they went.
+    ["sends.start", "file.send"],
     ["definition.publishWorkspace", "definition.publish"],
     ["share.create", "share.create"],
     ["share.update", "share.update"],

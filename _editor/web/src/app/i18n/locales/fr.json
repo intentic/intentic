@@ -1651,13 +1651,9 @@
             "receivedOf": "{received} sur {total}",
             "stopped": "Arrêté",
             "failed": "Échec",
-            "savedTo": "Enregistré dans {path}",
             "saveToComputer": "Enregistrer sur mon ordinateur",
-            "saveToWorkspace": "Enregistrer dans l'espace de travail",
-            "copyLink": "Copier le lien",
             "stop": "Arrêter",
             "remove": "Retirer",
-            "saveInto": "Enregistre dans",
             "filesAsked": "{site} demande un fichier de votre ordinateur | {site} demande des fichiers de votre ordinateur",
             "thisPage": "Cette page",
             "filesTake": "Elle accepte {types}",
@@ -9586,6 +9582,55 @@
             "id": "ID",
             "remote": "À distance"
         },
+        "computerFiles": {
+            "title": "Fichiers",
+            "search": "Chercher des fichiers",
+            "select": "Sélectionner",
+            "selected": "{count} sélectionné | {count} sélectionnés",
+            "send": "Envoyer à…",
+            "save": "Enregistrer sur mon ordinateur",
+            "saving": "Enregistrement de {name}",
+            "saveFailed": "{name} n’a pas été enregistré",
+            "showInFolder": "Afficher dans le dossier",
+            "tick": "Sélectionner {name}",
+            "places": "Emplacements",
+            "trail": "Dossier",
+            "place": {
+                "home": "Dossier personnel",
+                "desktop": "Bureau",
+                "documents": "Documents",
+                "downloads": "Téléchargements",
+                "pictures": "Images",
+                "music": "Musique",
+                "videos": "Vidéos"
+            },
+            "empty": "Ce dossier est vide",
+            "noMatch": "Aucun fichier ni dossier ne porte ce nom",
+            "stoppedTime": "Arrêtée après 10 secondes, il peut donc y en avoir d’autres.",
+            "stoppedMany": "Seulement les meilleurs résultats. Un mot de plus les affine.",
+            "more": "En afficher {count} de plus",
+            "cut": "Les {shown} premiers sur {total}. La recherche trouve les autres.",
+            "showHidden": "Afficher {count} élément masqué | Afficher {count} éléments masqués",
+            "hideHidden": "Les masquer à nouveau",
+            "away": "{computer} n’est pas connecté",
+            "old": "L’agent de {computer} est trop ancien pour montrer ses fichiers",
+            "update": "Mettre l’agent à jour",
+            "emptyFile": "Ce fichier est vide",
+            "tooLarge": "Trop volumineux pour un aperçu",
+            "cantShow": "Pas d’aperçu pour ce type de fichier",
+            "textCut": "Ceci est le début du fichier.",
+            "previous": "Fichier précédent",
+            "next": "Fichier suivant",
+            "choose": "Choisir",
+            "untick": "Choisi",
+            "pickTitle": "Choisir sur un ordinateur",
+            "computer": "Ordinateur",
+            "noComputer": "Aucun ordinateur n’est connecté",
+            "fromDevice": "De cet appareil",
+            "fromComputer": "De {computer}",
+            "fromComputers": "D’un ordinateur connecté",
+            "attach": "Joindre"
+        },
         "mobileComputer": {
             "about": "À propos de cet ordinateur",
             "newTerminal": "Nouveau dans {name}",
@@ -13557,7 +13602,9 @@
                 "ai_notice-confirmations-read": "Confirmations de l’avis sur l’IA ouvertes",
                 "retention-delete": "Données expirées supprimées",
                 "file-read": "Fichier ouvert",
+                "file-computer-open": "Fichier d’un ordinateur ouvert",
                 "activity-read": "Journal d’activité ouvert",
+                "file-send": "Fichiers envoyés",
                 "agent-press": "Un agent a géré le sandbox"
             },
             "keepingSettings": "Combien de temps il est conservé, s’il enregistre les lectures et où part une copie :"
@@ -14726,7 +14773,8 @@
                 "attempts": "essayé une fois | essayé {count} fois",
                 "sent": "Remis",
                 "undelivered": "Non remis",
-                "read": "Lu"
+                "read": "Lu",
+                "sending": "Envoi, {sent} sur {total}"
             },
             "edit": {
                 "edited": "Modifié",
@@ -14737,12 +14785,6 @@
             },
             "reactions": {
                 "undelivered": "Réaction non remise"
-            },
-            "take": {
-                "folder": "Dossier où placer les fichiers",
-                "take": "Enregistrer dans un dossier",
-                "taken": "Copié dans {folder} : {files}",
-                "failed": "Impossible de placer les fichiers"
             },
             "act": {
                 "label": "Confier à l’agent",
@@ -14765,7 +14807,8 @@
                 "tooLarge": "Au plus {max} de fichiers par message",
                 "keys": "Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne",
                 "dropHere": "Déposez des fichiers pour les envoyer à {name}",
-                "dropAnswer": "Annuler la réponse"
+                "dropAnswer": "Annuler la réponse",
+                "fileTooLarge": "Au plus {max} par fichier"
             },
             "grants": {
                 "message": "Envoyer des messages",
@@ -15278,7 +15321,8 @@
                 "next": "Fichier suivant",
                 "open": "Ouvrir {name}",
                 "previous": "Fichier précédent",
-                "rows": "{count} ligne | {count} lignes"
+                "rows": "{count} ligne | {count} lignes",
+                "gone": "envoyé, pas conservé ici"
             }
         },
         "screenBrowser": {
@@ -16886,6 +16930,7 @@
             "recentlyUsed": "Utilisé récemment",
             "showingFirstMatchesOnly": "Seules les premières correspondances sont affichées.",
             "terminals": "Terminaux",
+            "computers": "Ordinateurs",
             "typeAtLeastCharacters": "Tapez au moins {floor} caractères pour chercher des fichiers.",
             "typeToSearch": "Tapez pour rechercher, ou choisissez un type ci-dessus."
         },
@@ -17971,7 +18016,8 @@
             "toggleIgnoredFiles": "Basculer les fichiers ignorés",
             "toggleTestFiles": "Basculer les fichiers de test",
             "undoFileChange": "Annuler la modification de fichiers",
-            "viewing": "Vue en tant que"
+            "viewing": "Vue en tant que",
+            "upload": "Envoyer des fichiers"
         },
         "bringProject": {
             "connectAccount": "Connectez d'abord un compte",
@@ -18289,8 +18335,7 @@
             "printFailed": "Impossible d’imprimer cet aperçu.",
             "downloadNamed": "Télécharger {name}",
             "printNamed": "Imprimer {name}",
-            "share": "Partager",
-            "shareNamed": "Partager {name}"
+            "share": "Partager"
         },
         "indexRuns": {
             "commitStopped": "Commit arrêté. Rien n’a été enregistré ; ce qui était déjà indexé le reste.",
@@ -19617,5 +19662,29 @@
             "declined": "Refusé",
             "unreachable": "Injoignable"
         }
+    },
+    "sendTo": {
+        "title": "Envoyer à…",
+        "downloads": "Téléchargements",
+        "sandboxes": "Vos sandboxes",
+        "contacts": "Contacts",
+        "link": "Créer un lien",
+        "files": "{count} fichier | {count} fichiers",
+        "message": "Ajouter un message",
+        "openThere": "Ouvrir là-bas",
+        "arrived": "{what} est dans {name} | {what} sont dans {name}",
+        "onItsWay": "{what} est en route vers {name} | {what} sont en route vers {name}",
+        "failed": "{what} n'est pas arrivé chez {name}",
+        "failedPlain": "L'envoi a échoué.",
+        "restarted": "Le sandbox a redémarré pendant l'envoi.",
+        "unreachable": "{name} ne répond pas.",
+        "tooOld": "{name} doit être mis à jour pour recevoir des fichiers.",
+        "none": "Pas encore d'autre sandbox ni de contact",
+        "noMatch": "Rien à ce nom",
+        "addContact": "Ajouter un contact"
+    },
+    "downloads": {
+        "none": "Rien pour l’instant",
+        "folder": "Ouvrir le dossier"
     }
 }

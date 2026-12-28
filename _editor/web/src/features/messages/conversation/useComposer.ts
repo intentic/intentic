@@ -1,16 +1,30 @@
 import { S2S_MESSAGE_BYTES_MAX, S2S_MESSAGE_FILES_MAX } from "@intentic/sandbox-contract/schemas/s2s";
+import { SEND_FILE_BYTES_MAX, type SendSource, type SendTarget } from "@intentic/sandbox-contract/schemas/sends";
 import type { S2sAttachment, S2sMessageSendOutcome, S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
+import type { NoticeModel } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { computed, type MaybeRefOrGetter, shallowRef, toValue } from "vue";
-import { type DraftPlace, keepMessageDraft, type MessageDraft, messageDraft } from "../../../models/messages/messageDrafts";
+import {
+    type DraftFile,
+    type DraftPlace,
+    type FileElsewhere,
+    keepMessageDraft,
+    type MessageDraft,
+    messageDraft,
+} from "../../../models/messages/messageDrafts";
 import { type MessagesApi, type S2sMessageSendInput, useMessagesApi } from "../../../models/messages/messagesApi";
 import { threadsChanged } from "../../../models/messages/useMessages";
-import { type Operation, startOperation, useOperation } from "../../../workbench/operations/operations";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
+import { canSendTo } from "../../../models/send-to/sendFiles";
+import { carrySend } from "../../../models/send-to/sendJobs";
+import { uploadToSend } from "../../../models/send-to/uploadFiles";
+import { type Operation, type OperationReport, startOperation, useOperation } from "../../../workbench/operations/operations";
 
 // ONE MESSAGE BEING WRITTEN: its words, an optional subject (a new thread's only; a reply keeps its thread's), and the
-// files picked for it, held to the drops' limits before anything is sent (S2S_MESSAGE_FILES_MAX files, S2S_MESSAGE_BYTES_MAX
-// in all). Sending files it in the outbox and answers at once: queued, refused in words, or held for a person's yes
+// files picked for it, held to the limits before anything is sent (S2S_MESSAGE_FILES_MAX files, S2S_MESSAGE_BYTES_MAX in the
+// message itself). Files past that, or that are on a connected computer, are the sandbox's to carry (`sends` in the
+// contract): the ones picked here are put into it first, in parts. Sending files it in the outbox and answers at once: queued, refused in words, or held for a person's yes
 // (an agent's send under the guard; a person's own never is, but the answer is read as the contract allows).
 //
 // THE SEND IS NOT THE COMPOSER'S. The conversation is drawn per contact (MessagesView keys it by the contact), so looking
@@ -41,16 +55,25 @@ export const base64Of = async (file: Blob): Promise<string> => {
     return btoa(binary);
 };
 
-/** Why these files cannot go together, or undefined when they can. */
-export const filesProblem = (files: readonly Pick<File, `size`>[]): string | undefined => {
+const isElsewhere = (file: DraftFile): file is FileElsewhere => `source` in file;
+const sizeOf = (files: readonly Pick<File, `size`>[]): number => files.reduce((sum, file) => sum + file.size, 0);
+// More than a message holds itself.
+const isCarried = (files: readonly DraftFile[]): boolean => sizeOf(files) > S2S_MESSAGE_BYTES_MAX || files.some(isElsewhere);
+
+/** Why these files cannot go together, or undefined when they can; `carries` is whether the sandbox takes larger ones than a message holds. */
+export const filesProblem = (files: readonly Pick<File, `size`>[], carries: boolean): string | undefined => {
     if (files.length > S2S_MESSAGE_FILES_MAX) {
         return t(`sandbox.messages.composer.tooManyFiles`, { max: S2S_MESSAGE_FILES_MAX });
     }
-    const total = files.reduce((sum, file) => sum + file.size, 0);
-    return total > S2S_MESSAGE_BYTES_MAX ? t(`sandbox.messages.composer.tooLarge`, { max: formatBytes(S2S_MESSAGE_BYTES_MAX) }) : undefined;
+    if (carries) {
+        return files.some(({ size }) => size > SEND_FILE_BYTES_MAX)
+            ? t(`sandbox.messages.composer.fileTooLarge`, { max: formatBytes(SEND_FILE_BYTES_MAX) })
+            : undefined;
+    }
+    return sizeOf(files) > S2S_MESSAGE_BYTES_MAX ? t(`sandbox.messages.composer.tooLarge`, { max: formatBytes(S2S_MESSAGE_BYTES_MAX) }) : undefined;
 };
 
-const NO_FILES: readonly File[] = [];
+const NO_FILES: readonly DraftFile[] = [];
 const EMPTY: MessageDraft = { text: ``, subject: ``, files: NO_FILES };
 
 // Where a composer's words are kept (messageDrafts.ts): a contact's draft, or, for a composer named none, one of its own
@@ -69,7 +92,11 @@ const slotOf = (place: DraftPlace | undefined): DraftSlot => {
 };
 
 const sameDraft = (one: MessageDraft, other: MessageDraft): boolean =>
-    one.text === other.text && one.subject === other.subject && one.answers?.id === other.answers?.id && one.files.length === other.files.length && one.files.every((file, at) => file === other.files[at]);
+    one.text === other.text &&
+    one.subject === other.subject &&
+    one.answers?.id === other.answers?.id &&
+    one.files.length === other.files.length &&
+    one.files.every((file, at) => file === other.files[at]);
 
 /** The ledger key of the send to one contact: one at a time, its end kept for whichever composer opens on it next. */
 const sendKey = (to: string): string => `messages/${to}/send`;
@@ -77,19 +104,47 @@ const sendKey = (to: string): string => `messages/${to}/send`;
 // The outbox's form of what was written: the words, each file as base64 under its own name, and the thread it continues
 // (with the message it answers, when it answers one), or, starting one, its subject.
 const outgoing = async (to: string, thread: string | undefined, written: MessageDraft): Promise<S2sMessageSendInput> => {
-    const attachments: S2sAttachment[] = await Promise.all(written.files.map(async (file) => ({ name: file.name, data: await base64Of(file) })));
-    const message: S2sMessageSendInput = { to, text: written.text, files: attachments };
-    const titled = written.subject.trim();
-    if (written.answers !== undefined) {
-        message.thread = written.answers.thread;
-        message.replyTo = written.answers.id;
-    } else if (thread !== undefined) {
-        message.thread = thread;
-    } else if (titled !== ``) {
-        message.subject = titled;
-    }
-    return message;
+    const held = written.files.filter((file): file is File => !isElsewhere(file));
+    const attachments: S2sAttachment[] = await Promise.all(held.map(async (file) => ({ name: file.name, data: await base64Of(file) })));
+    return { to, text: written.text, files: attachments, ...placeOf(thread, written) };
 };
+// Where in the conversation it goes.
+const placeOf = (thread: string | undefined, { answers, subject }: MessageDraft): Pick<S2sMessageSendInput, `thread` | `replyTo` | `subject`> => {
+    if (answers !== undefined) {
+        return { thread: answers.thread, replyTo: answers.id };
+    }
+    const titled = subject.trim();
+    return thread !== undefined ? { thread } : titled === `` ? {} : { subject: titled };
+};
+
+// The same with files past what a message holds: what is on this computer goes into the sandbox first, which then puts all
+// of it in the outbox. How far that is, is `report`'s in percent of the whole.
+const carry = async (to: string, thread: string | undefined, written: MessageDraft, report: OperationReport<number>): Promise<SendResult> => {
+    const at = activeSandboxId.value ?? ``;
+    const uploads = written.files.filter((file): file is File => !isElsewhere(file));
+    const total = Math.max(1, sizeOf(uploads));
+    const sources: SendSource[] = [];
+    let before = 0;
+    for (const file of written.files) {
+        if (isElsewhere(file)) {
+            sources.push(file.source);
+            continue;
+        }
+        sources.push(
+            await uploadToSend(file, { at, signal: report.signal, onProgress: (loaded) => report.progress(((before + loaded) / total) * 100) }),
+        );
+        before += file.size;
+    }
+    const target: SendTarget = { kind: `contact`, contact: to, text: written.text, ...placeOf(thread, written) };
+    const job = await carrySend(at, { sources, to: target });
+    if (job?.state !== `sent` || job.message === undefined) {
+        throw new Error(job === undefined ? t(`sendTo.restarted`) : (job.error ?? t(`sendTo.failedPlain`)));
+    }
+    return { state: `queued`, thread: job.message.thread };
+};
+
+const endOf = (outcome: S2sMessageSendOutcome): SendResult =>
+    outcome.state === `queued` ? { state: `queued`, thread: outcome.thread } : { state: outcome.state, reason: outcome.reason };
 
 /**
  * Sends what the draft in `slot` holds to `to`, into `thread` or a thread of its own, as the ledger's run under
@@ -103,13 +158,14 @@ const sendDraft = async (api: MessagesApi, to: string, thread: string | undefine
     if (written === undefined) {
         return undefined;
     }
-    const run = await startOperation<SendResult>(sendKey(to), {
+    const run = await startOperation<SendResult, NoticeModel, number>(sendKey(to), {
         what: t(`sandbox.messages.composer.send`),
         quiet: true,
         failed: t(`sandbox.messages.composer.failed`),
-        task: async () => {
-            const outcome = await api.send(await outgoing(to, thread, written));
-            const ended: SendResult = outcome.state === `queued` ? { state: `queued`, thread: outcome.thread } : { state: outcome.state, reason: outcome.reason };
+        task: async (report) => {
+            const ended = isCarried(written.files)
+                ? await carry(to, thread, written, report)
+                : endOf(await api.send(await outgoing(to, thread, written)));
             const now = slot.read();
             if (ended.state === `queued` && now !== undefined && sameDraft(now, written)) {
                 slot.keep(undefined);
@@ -151,20 +207,25 @@ export const useComposer = (target: MaybeRefOrGetter<ComposerTarget>, draft?: Dr
     const api = useMessagesApi();
     const slot = slotOf(draft);
     const field = <Name extends keyof MessageDraft>(name: Name) =>
-        computed({ get: (): MessageDraft[Name] => (slot.read() ?? EMPTY)[name], set: (value) => slot.keep({ ...EMPTY, ...slot.read(), [name]: value }) });
+        computed({
+            get: (): MessageDraft[Name] => (slot.read() ?? EMPTY)[name],
+            set: (value) => slot.keep({ ...EMPTY, ...slot.read(), [name]: value }),
+        });
     const text = field(`text`);
     const subject = field(`subject`);
     const files = field(`files`);
     const answers = field(`answers`);
 
     // The send to this contact, whoever pressed it: going, or how it ended until read and left.
-    const run = useOperation<SendResult>(() => sendKey(toValue(target).to ?? ``));
+    const run = useOperation<SendResult, NoticeModel, number>(() => sendKey(toValue(target).to ?? ``));
 
-    const problem = computed(() => filesProblem(files.value));
-    const ready = computed(() => toValue(target).to !== undefined && (text.value.trim() !== `` || files.value.length > 0) && problem.value === undefined);
+    const problem = computed(() => filesProblem(files.value, canSendTo.value));
+    const ready = computed(
+        () => toValue(target).to !== undefined && (text.value.trim() !== `` || files.value.length > 0) && problem.value === undefined,
+    );
 
     /** Adds picked files, a file of the same name replacing the one already there. */
-    const addFiles = (picked: readonly File[]): void => {
+    const addFiles = (picked: readonly DraftFile[]): void => {
         const names = new Set(picked.map((file) => file.name));
         files.value = [...files.value.filter((file) => !names.has(file.name)), ...picked];
     };
@@ -180,5 +241,19 @@ export const useComposer = (target: MaybeRefOrGetter<ComposerTarget>, draft?: Dr
         return sendDraft(api, to, thread, slot);
     };
 
-    return { text, subject, files, answers, sending: run.busy, result: run.value, failure: run.failure, problem, ready, addFiles, removeFile, send };
+    return {
+        text,
+        subject,
+        files,
+        answers,
+        sending: run.busy,
+        progress: run.progress,
+        result: run.value,
+        failure: run.failure,
+        problem,
+        ready,
+        addFiles,
+        removeFile,
+        send,
+    };
 };

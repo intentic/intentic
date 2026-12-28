@@ -8,12 +8,12 @@ const OFF: ExplorerFilters = { showIgnored: false, hideTests: false, hideTechnic
 const shown = (entries: readonly WorkspaceTreeEntry[], over: Partial<ExplorerFilters> = {}): string[] =>
     entries.filter((entry) => explorerShows(entry, { ...OFF, ...over })).map((entry) => entry.path);
 
-// The browser on Intentic OS's screen saves into Downloads, which ignores itself so git never sees a download.
+// What arrives lands in downloads/, which ignores itself so git never sees a download.
 it(`hides ignored entries until the switch is on, but never the browser's downloads`, () => {
-    const entries = [`main.js`, `Downloads/invoice.pdf`, `Downloads/.gitignore`, `repo/Downloads/a.pdf`].map(
+    const entries = [`main.js`, `downloads/invoice.pdf`, `downloads/.gitignore`, `repo/downloads/a.pdf`].map(
         (path): WorkspaceTreeEntry => ({ name: path.split(`/`).at(-1)!, path, type: `file`, ignored: true }),
     );
-    expect(shown(entries)).toEqual([`Downloads/invoice.pdf`]);
+    expect(shown(entries)).toEqual([`downloads/invoice.pdf`]);
     expect(shown(entries, { showIgnored: true })).toHaveLength(4);
 });
 

@@ -6,8 +6,8 @@ import { useUploadQueue } from "../../files/upload/useUploadQueue";
 import { useDeleteUndo } from "../undo/useDeleteUndo";
 import { askMoveConflict } from "../transfer/moveConflicts";
 import { useWorkspaceTree } from "../../../../models/workspace/tree/useWorkspaceTree";
-import { askShareLink } from "../../../../models/share-links/shareLinkAsk";
-import { isShared, workspaceView } from "../../../../app/workspaceScope";
+import { workspaceSend } from "../../../../models/send-to/workspaceFiles";
+import { isShared, workspaceScope } from "../../../../app/workspaceScope";
 import type { FileVerbSeams } from "./fileVerbs";
 
 // The daemon's store as a surface holds it: all of it, less unpacking where nothing unpacks.
@@ -31,10 +31,6 @@ export const fileVerbSeams = (): FileVerbSeams & { readonly store: SurfaceStore 
         store,
         openTerminal: (dir) => terminalPanel.spawnShell(dir),
         download: downloadEntries,
-        // From the workspace's own copy only: the link is taken from the path there, never an agent's checkout.
-        share: (entry) =>
-            isShared(workspaceView.value)
-                ? () => void askShareLink({ source: { kind: entry.type === `dir` ? `folder` : `file`, path: entry.path } })
-                : undefined,
+        send: (entries, linked) => workspaceSend(entries, workspaceScope(), linked && isShared(workspaceScope())),
     };
 };

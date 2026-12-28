@@ -5,6 +5,7 @@ import { t } from "@intentic/ui/i18n";
 import { formatChord } from "../../../workbench/commands/keybindings";
 import { accessWords } from "../../../client/sandbox/access/accessWords";
 import { terminalRefused } from "../../../components/heldPlace";
+import type { WorkspaceSend } from "../../../models/send-to/workspaceFiles";
 
 // The right-click menu both file surfaces (the tree, the home) build: one list, so a verb never exists in one and not
 // the other, and the wording of a bulk verb ("Delete 3 items") is decided once. Each surface supplies its own rows in
@@ -37,8 +38,9 @@ export interface EntryVerbs {
     readonly moveHere?: () => void;
     // Puts the entry's workspace path, or the selection's one per line, on the clipboard as text.
     readonly copyPath?: () => void;
-    // Shares the one entry as a link that opens while the sandbox is off (the shell's Share dialog).
-    readonly share?: () => void;
+    // Sends the entry, or the whole selection, to another sandbox or a contact, or makes a link of the one (the shell's
+    // "Send to…").
+    readonly send?: WorkspaceSend;
 }
 
 // The key each verb answers to on the surface, drawn at the right of its row: how a reader learns them.
@@ -148,9 +150,11 @@ const downloadRow = (input: EntryMenuInput): MenuItem[] => {
     return [{ label, icon: `download`, command: verbs.download }];
 };
 
-// One entry at a time, since a link is to one file or folder; an outward act, so a writer's menu has it and a reader's not.
-const shareRow = ({ target, multi, verbs }: EntryMenuInput): MenuItem[] =>
-    target === undefined || multi || verbs.share === undefined ? [] : [{ label: t(`workspace.entryMenu.share`), icon: `share`, command: verbs.share }];
+// Beside Download, being where else a file can go. It changes nothing here, so a reader has it too.
+const sendRow = ({ target, verbs }: EntryMenuInput): MenuItem[] => {
+    const { send } = verbs;
+    return target === undefined || send === undefined ? [] : [{ label: send.label, icon: `send`, command: () => send.run() }];
+};
 
 // Changes nothing and is read anywhere, so every menu with a target has it: the read-only one and an archive's too.
 const copyPathRow = ({ target, multi, count, verbs }: EntryMenuInput): MenuItem[] =>
@@ -171,7 +175,7 @@ const askRow = ({ target, multi, verbs }: EntryMenuInput): MenuItem[] =>
 // A download changes nothing, so a reader keeps it.
 const readOnlyMenu = (input: EntryMenuInput): MenuItem[] => {
     const { head = [], lead = [], tail = [] } = input;
-    return joinGroups(head, askRow(input), lead, [...copyPathRow(input), ...downloadRow(input)], tail, input.plain === true ? [] : [readOnlyNote()]);
+    return joinGroups(head, askRow(input), lead, [...copyPathRow(input), ...downloadRow(input), ...sendRow(input)], tail, input.plain === true ? [] : [readOnlyNote()]);
 };
 
 // Joins the groups that have rows, a rule between them, so a menu never opens or closes on a separator.
@@ -185,7 +189,7 @@ const archiveMenu = (input: EntryMenuInput): MenuItem[] => {
     const copyRow: MenuItem[] = offers(input, VERB_ROUTES.copy)
         ? [{ label: multi ? t(`workspace.entryMenu.copyItems`, { count }, count) : t(`ui.action.copy`), icon: `copy`, command: verbs.copy }]
         : [];
-    const reads: MenuItem[] = target === undefined ? [] : [...copyRow, ...copyPathRow(input), ...downloadRow(input)];
+    const reads: MenuItem[] = target === undefined ? [] : [...copyRow, ...copyPathRow(input), ...downloadRow(input), ...sendRow(input)];
     return joinGroups(head, reads, tail, input.plain === true ? [] : [archiveNote()]);
 };
 
@@ -263,7 +267,7 @@ const entryVerbs = (input: EntryMenuInput): MenuItem[] => {
             : []),
         ...copyPathRow(input),
         ...downloadRow(input),
-        ...shareRow(input),
+        ...sendRow(input),
     ];
     return [...withSeparator(changes), ...withSeparator(carries)];
 };

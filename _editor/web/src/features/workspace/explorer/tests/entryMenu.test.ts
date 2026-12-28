@@ -56,13 +56,14 @@ it(`offers a file its verbs, counts a bulk one and drops Rename from it, and onl
 });
 
 // Each row that can only name one kind of entry: where it is offered, and every place it must not be.
-const EXTRAS: Partial<EntryMenuInput> = { verbs: { ...verbs(), share: jest.fn(), ask: jest.fn() } };
+const EXTRAS: Partial<EntryMenuInput> = { verbs: { ...verbs(), send: { label: `Send to…`, run: jest.fn() }, ask: jest.fn() } };
 it.each<[label: string, on: Partial<EntryMenuInput>, never: readonly Partial<EntryMenuInput>[]]>([
     [`Open Terminal`, { target: dir }, [{ target: file }, { target: dir, multi: true }, { target: dir, canEdit: false }]],
     [`Keep folder`, { target: dir, barren: true }, [{ target: dir }, { target: dir, barren: true, multi: true }, { target: file, barren: true }]],
     // A folder can be named like an archive without being one, and the sandbox can't unpack a .7z.
     [`Extract`, { target: zip }, [{ target: zip, multi: true }, { target: { ...zip, name: `site.7z` } }, { target: { ...dir, name: `site.zip` } }]],
-    [`Share…`, { target: dir, ...EXTRAS }, [{}, { ...EXTRAS, multi: true }, { ...EXTRAS, target: undefined }, { ...EXTRAS, canEdit: false }]],
+    [`Send to…`, { target: dir, ...EXTRAS }, [{}, { ...EXTRAS, target: undefined }]],
+    [`Send to…`, { ...EXTRAS, multi: true, canEdit: false }, [{ ...EXTRAS, locked: true }]],
     [`Ask an agent about this`, { ...EXTRAS, canEdit: false }, [{}, { ...EXTRAS, target: dir }, { ...EXTRAS, multi: true }, { ...EXTRAS, archived: true }]],
     // Pasting a cut already moves it.
     [

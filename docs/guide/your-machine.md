@@ -15,6 +15,10 @@ It connects by itself and takes its own hostname as its name. You and the agent 
 
 To set each switch yourself, edit the computer in **Connections** once it is connected. **Folders it may touch** takes one folder per line. Empty means your home folder.
 
+## Use its files
+
+Open the computer in **Devices** and press **Files**: search by name, look at a file, save it or press **Send to…**. The paperclip offers these files too, and `%` before a name in `Ctrl+P` finds them. Only people with **Full access** see them.
+
 ## Sync a folder and ports
 
 Open the computer in **Devices**, and in its **⋯** menu press **Sync files here…**. Choose a folder and press **Start syncing**. The folder stays in step both ways, and the sandbox's ports appear on your `localhost`. An agent gets no other way into the computer, but what it changes or deletes in the folder changes on your side too.

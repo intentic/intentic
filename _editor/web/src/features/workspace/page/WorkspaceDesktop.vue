@@ -62,6 +62,7 @@ import ReviewPanel from "../changes/ReviewPanel.vue";
 import WorkspaceDirChip from "../explorer/WorkspaceDirChip.vue";
 import WorkspaceScopeNote from "../explorer/WorkspaceScopeNote.vue";
 import WorkspaceScopeChip from "../explorer/WorkspaceScopeChip.vue";
+import DownloadsButton from "../downloads/DownloadsButton.vue";
 import { useExplorerBar } from "../search/explorerBar";
 import ExplorerSearchBar from "../search/ExplorerSearchBar.vue";
 import BringProjectModal from "../explorer/BringProjectModal.vue";
@@ -690,11 +691,23 @@ const homeTooltip = computed((): Tip => ({
                 <!-- THE COLUMN'S HEAD, as every index names itself (SplitView's docked rail, 2026-12-03): the view's name at a
                      column heading's size, a page's padding below the top, so "Workspace" stands where "Settings" and "Messages"
                      do and the head no longer jumps up and shrinks between rail views. It sat in the window's top bar as a
-                     13px Files | Changes switch until 2026-12-04, the last column naming itself there. Its one control, in
-                     the corner every view keeps them in, re-reads whatever the open part shows, so it never moves. Text on
-                     the 16px column (the column's `pl-1` and this 12px), with the tabs and the panels' loose lines. -->
+                     13px Files | Changes switch until 2026-12-04, the last column naming itself there. Its controls, in
+                     the corner every view keeps them in: files in, what arrived, and re-reading whatever the open part
+                     shows, which never moves. Text on the 16px column (the column's `pl-1` and this 12px), with the tabs and the panels' loose lines. -->
                 <header class="mt-(--ui-page-padding) flex min-h-8 shrink-0 items-center gap-2 pl-3 pr-2">
                     <h1 class="min-w-0 flex-1 truncate text-lg leading-tight font-semibold tracking-tight">{{ words.workspace }}</h1>
+                    <button
+                        v-if="uploadsHere"
+                        type="button"
+                        :class="ui.iconButton({ size: `md` })"
+                        v-tooltip.bottom="t(`workspace.workspaceDesktop.upload`)"
+                        :aria-label="t(`workspace.workspaceDesktop.upload`)"
+                        data-upload
+                        @click="fileInput?.click()"
+                    >
+                        <Icon name="upload" class="text-sm" />
+                    </button>
+                    <DownloadsButton cross="start" />
                     <button
                         type="button"
                         :class="ui.iconButton({ size: `md` })"

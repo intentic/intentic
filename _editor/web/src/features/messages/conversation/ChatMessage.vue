@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { attestationText, type S2sMessageSendOutcome, type S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
-import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { type ActionItem, ActionSheet, Avatar, Notice, type NoticeModel, ui, useDevice } from "@intentic/ui";
 import { useCopied } from "@intentic/ui/clipboard";
-import { formatClock, formatDateTime } from "@intentic/ui/format";
+import { formatBytes, formatClock, formatDateTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -19,10 +18,10 @@ import { agentOn, giveToAgent } from "../../../models/messages/messageAgent";
 import { deliveryMark, givenToAgent } from "../../../models/messages/messagesView";
 import { picturesNamed, writesMarkdown } from "../../../models/messages/rich/messageMarkdown";
 import { useSaveFile } from "../../../models/messages/rich/messageSaves";
+import { messageSend } from "../../../models/send-to/messageFiles";
 import { operationAt } from "../../../workbench/operations/operations";
 import AttestationMessage from "./AttestationMessage.vue";
 import MessageFiles from "./files/MessageFiles.vue";
-import SaveFiles from "./files/SaveFiles.vue";
 import MessageBar from "./MessageBar.vue";
 import MessageChanges from "./MessageChanges.vue";
 import MessageEditor from "./MessageEditor.vue";
@@ -44,7 +43,7 @@ import { useSwipeToReply } from "./useSwipeToReply";
 // The reactions either side left stand under it all, and new words a sent one was given take the place of the old, marked.
 //
 // What can be done with it floats over its corner under the pointer (MessageBar): react to it, answer it, reword it when it
-// is the reader's own, copy its words, give it to an agent, save its files. The newest one received says two of those in
+// is the reader's own, copy its words, give it to an agent, send its files on. The newest one received says two of those in
 // words under it, to answer it and to give it to an agent, since a received message starts nothing here by itself and that
 // is where the reading ends. One an agent has says how that agent stands, however old it is, and the same press opens its
 // chat rather than starting a second (messageAgent.ts). On a phone a long press opens the same list, and a drag to the
@@ -122,6 +121,10 @@ const deliveryWords = computed((): string => {
     if (mark.value === `undelivered`) {
         return [t(`sandbox.messages.delivery.undelivered`), ...(delivery?.reason === undefined ? [] : [delivery.reason])].join(` · `);
     }
+    if (delivery?.sentBytes !== undefined) {
+        const total = props.message.attachments.reduce((sum, file) => sum + file.size, 0);
+        return t(`sandbox.messages.delivery.sending`, { sent: formatBytes(delivery.sentBytes), total: formatBytes(total) });
+    }
     return [t(`sandbox.messages.delivery.queued`), ...(delivery && delivery.attempts > 0 ? [t(`sandbox.messages.delivery.attempts`, { count: delivery.attempts }, delivery.attempts)] : [])].join(` · `);
 });
 
@@ -169,8 +172,8 @@ const pick = (emoji: string): void => {
 const asAction = (emoji: string): ActionItem => ({ id: `react-${emoji}`, label: emoji, icon: `face-smile`, run: () => void press(emoji) });
 const more = computed((): ActionItem => ({ id: `react-more`, label: t(`agents.agentReactions.addReaction`), icon: `face-smile`, run: openPicker }));
 
-const saveOpen = ref(false);
-const saveFrom = shallowRef<HTMLElement>();
+// Its files, on to somewhere: another sandbox, a contact, or this sandbox's own Downloads.
+const sendFiles = computed(() => messageSend(props.message.id, props.message.attachments));
 
 const written = computed(() => marked.value && (words.value !== `` || props.message.attachments.length > 0));
 const answer = computed(() => (props.canReply && written.value ? (): void => emit(`reply`, props.message) : undefined));
@@ -198,20 +201,7 @@ const actions = computed((): ActionItem[] => [
                   run: (from: HTMLElement) => void copy(words.value, from),
               },
           ]),
-    ...(!out.value && props.message.attachments.length > 0 && tierAtLeast(tier.value, `collaborator`)
-        ? [
-              {
-                  id: `save`,
-                  label: t(`sandbox.messages.take.take`),
-                  icon: `folder` as const,
-                  run: async (from: HTMLElement) => {
-                      saveFrom.value = from;
-                      await nextTick();
-                      saveOpen.value = true;
-                  },
-              },
-          ]
-        : []),
+    ...(sendFiles.value === undefined ? [] : [{ id: `send`, label: t(`sendTo.title`), icon: `send` as const, run: sendFiles.value }]),
 ]);
 // Said under the newest one: the two answers to it, less the agent's once one has it, whose standing takes that place.
 const offered = computed(() =>
@@ -370,7 +360,7 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
             v-if="(actions.length > 0 || reacts) && !editing"
             :actions="actions"
             :reactions="reacts ? { quick: BAR_REACTIONS, worn } : undefined"
-            :held="!mobile && (saveOpen || pickOpen)"
+            :held="!mobile && pickOpen"
             @react="press"
             @pick="openPicker"
         />
@@ -394,6 +384,5 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
             </div>
         </ActionSheet>
         <ReactionPicker v-if="pickFrom" v-model="pickOpen" :anchor="pickFrom" :worn="worn" :emojis="MESSAGE_REACTIONS" cross="end" @pick="pick" />
-        <SaveFiles v-if="saveFrom" v-model:open="saveOpen" :message="message.id" :contact-name="contactName" :anchor="saveFrom" />
     </article>
 </template>

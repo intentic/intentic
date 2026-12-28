@@ -21,7 +21,7 @@ if [ "$#" -eq 0 ] || [ "$1" = "--help" ]; then
     echo "DevTools port on this sandbox's loopback: on-screen --devtools prints it, and the web tools' browser_connect drives"
     echo "that window, the one the owner sees, on the sites the owner allows agents in Intentic (Sandbox > Access > Allowed,"
     echo "\"Sandbox browser on your screen\"): nothing until they add one. Nothing else on the owner's screen can be seen or driven."
-    echo "That browser saves downloads to the workspace's Downloads folder without asking, and its file chooser opens on"
+    echo "That browser saves downloads to the workspace's downloads folder without asking, and its file chooser opens on"
     echo "the workspace. A web link the owner opens on Intentic OS comes to it as a new tab when this sandbox is the one"
     echo "their links open in."
     exit 0
@@ -177,11 +177,13 @@ esac
 
 # DOWNLOADS AND UPLOADS IN THE WORKSPACE (2026-12-08). The browser on the owner's screen is where a web link opened
 # anywhere on Intentic OS goes (desktop/screen-apps.ts), so its files live with the sandbox's: a download lands in the
-# workspace's Downloads folder without asking where, "Save page as" offers the same folder, and an upload's file chooser
-# opens on the workspace, with the workspace and Downloads in the chooser's sidebar (GTK's bookmarks, which GTK 4 reads
-# too). In the sandbox a PC with Intentic OS came with, Downloads is that PC's own folder instead, while it is here
-# (app-state/homes/pc-downloads.ts), as in the person's browser. The workspace's ignores itself (a .gitignore of `*`, written when this makes the folder), so a repository at the
-# workspace root never picks a download up. Chromium keeps the folders in the profile's Default/Preferences and rewrites
+# workspace's `downloads`, where everything that arrives in a sandbox goes (workspace/downloads/landing.ts), without asking
+# where, "Save page as" offers the same folder, and an upload's file chooser opens on the workspace, with the workspace and
+# Downloads in the chooser's sidebar (GTK's bookmarks, which GTK 4 reads too). In the sandbox a PC with Intentic OS came
+# with, Downloads is that PC's own folder instead, while it is here (app-state/homes/pc-downloads.ts), as in the person's
+# browser. The workspace's ignores itself (a .gitignore of `*`, written when this makes the folder), so a repository at the
+# workspace root never picks a download up. Until 2026-12-28 this browser had a folder of its own, `Downloads`: what it
+# holds moves over, but for a file whose name is taken. Chromium keeps the folders in the profile's Default/Preferences and rewrites
 # that whole file as it ends, so they are merged in, every other key kept, and only while no browser holds the profile;
 # a Preferences that is not JSON is left as it is. None of it stops the browser starting.
 browser_files() {
@@ -205,7 +207,7 @@ const pcDownloads = () => {
     return source && [own, join(own, "PC")].find((at) => mounts.some((fields) => fields[4] === at && fields[5].split(",").includes("rw")));
 };
 const pc = pcDownloads();
-const downloads = pc ?? join(workspace, "Downloads");
+const downloads = pc ?? join(workspace, "downloads");
 try {
     if (pc === undefined) {
         fs.mkdirSync(downloads);
@@ -222,6 +224,14 @@ const text = (file) => {
         throw error;
     }
 };
+const former = join(workspace, "Downloads");
+// Only the one this made, by its .gitignore, and never `downloads` itself on a disk that takes the two for one name.
+if (pc === undefined && text(join(former, ".gitignore")) === "*\n" && fs.statSync(former).ino !== fs.statSync(downloads).ino) {
+    for (const name of fs.readdirSync(former)) {
+        if (name !== ".gitignore" && !fs.existsSync(join(downloads, name))) fs.renameSync(join(former, name), join(downloads, name));
+    }
+    if (fs.readdirSync(former).length === 1) fs.rmSync(former, { recursive: true });
+}
 const marks = text(bookmarks) ?? "";
 const marked = new Set(marks.split("\n").map((line) => line.split(" ")[0]));
 const missing = [[workspace, "Workspace"], [downloads, "Downloads"]]

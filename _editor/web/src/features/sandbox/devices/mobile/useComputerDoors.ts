@@ -6,13 +6,13 @@ import { useCapabilities } from "../../../../models/capabilities/useCapabilities
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
 import { cardAllows, type MapPort } from "../map/useMachinePorts";
 
-// WHAT A PHONE OPENS A COMPUTER FOR, one press each: its screen, a terminal on it, what it hears and what it sees. On the
+// WHAT A PHONE OPENS A COMPUTER FOR, one press each: its screen, a terminal on it, its files, what it hears and what it sees. On the
 // desktop's picture the first two share one door, Remote access; from the other side of town they are two different
 // errands, and two presses each was one too many. Only what can be opened now is drawn: a computer that is away offers
 // none, and one whose card forbids it is asked for that under About, where the permission is (AboutComputer.vue).
 
 export interface ComputerDoor {
-    readonly kind: `screen` | `terminal` | `sound` | `camera`;
+    readonly kind: `screen` | `terminal` | `files` | `sound` | `camera`;
     readonly icon: IconName;
     readonly label: string;
     /** Somebody hearing or seeing through it this minute. */

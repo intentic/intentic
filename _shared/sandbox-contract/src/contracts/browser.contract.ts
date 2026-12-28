@@ -51,7 +51,7 @@ export const browserContract = {
             path: "/browser/downloads/{id}/save",
             summary: "Save a download into the workspace",
             description:
-                "Copies one finished download into a folder of the workspace, `downloads/` unless you name another. A name already taken there gets a number added rather than replacing what is there.",
+                "A finished download is in the workspace's `downloads/` already: with no folder named, answers where. With one, copies it there; a name already taken gets a number added rather than replacing what is there.",
         })
         .input(SaveDownloadInputSchema)
         .output(SaveDownloadResultSchema),
@@ -69,7 +69,7 @@ export const browserContract = {
             method: "DELETE",
             path: "/browser/downloads/{id}",
             summary: "Remove a download",
-            description: "Stops it if it is still arriving, deletes its file from the sandbox and drops it from the list. A copy saved into the workspace stays.",
+            description: "Stops it if it is still arriving, moves a finished one's file to the trash and drops it from the list. A copy in another folder stays.",
         })
         .input(DownloadIdParamSchema)
         .output(OkSchema),

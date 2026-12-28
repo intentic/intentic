@@ -19,7 +19,7 @@ const ids = (input: { type?: `file` | `dir`; locked?: boolean; changeable?: bool
 it(`leads with what sends the file somewhere and ends with Delete, the one marked as dangerous`, () => {
     const all = verbs({
         ask: nothing,
-        share: nothing,
+        send: { label: `Send to…`, run: nothing },
         copyContents: nothing,
         print: nothing,
         asText: nothing,
@@ -29,7 +29,7 @@ it(`leads with what sends the file somewhere and ends with Delete, the one marke
     });
     expect(ids({ verbs: all })).toEqual([
         `ask`,
-        `share`,
+        `send`,
         `download`,
         `print`,
         `asText`,
@@ -51,8 +51,8 @@ it(`asks an agent about a file, never about a folder`, () => {
 });
 
 it(`leaves out what would be refused: any change where nothing may be changed, everything but the path where it is kept private`, () => {
-    const reading = verbs({ share: nothing, extract: nothing, showInFolder: nothing });
-    expect(ids({ changeable: false, verbs: reading })).toEqual([`share`, `download`, `copyPath`, `showInFolder`]);
+    const reading = verbs({ send: { label: `Send to…`, run: nothing }, extract: nothing, showInFolder: nothing });
+    expect(ids({ changeable: false, verbs: reading })).toEqual([`send`, `download`, `copyPath`, `showInFolder`]);
     expect(ids({ locked: true, verbs: reading })).toEqual([`showInFolder`, `copyPath`]);
 });
 

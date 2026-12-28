@@ -53,8 +53,9 @@ export const CopyFileSchema = z.discriminatedUnion("op", [
     z.object({ op: z.literal("put-chunk"), copy: CopyIdSchema, offset: z.int().nonnegative(), data: ChunkDataSchema }).strict(),
     // The last word: the machine checks size and hash, then puts it in place. A mismatch throws the copy away.
     z.object({ op: z.literal("put-commit"), copy: CopyIdSchema, sha256: Sha256Schema }).strict(),
-    // Off the computer: a file as it is, a folder packed as one tar first.
-    z.object({ op: z.literal("get-open"), copy: CopyIdSchema, path: DevicePathSchema }).strict(),
+    // Off the computer: a file as it is, a folder packed as one tar first. `from` starts a file's bytes, and the hash over
+    // what is served, at that byte: a player's range. Sent only to an agent advertising `file-browse`.
+    z.object({ op: z.literal("get-open"), copy: CopyIdSchema, path: DevicePathSchema, from: z.int().nonnegative().optional() }).strict(),
     // The piece at `offset`, in order.
     z.object({ op: z.literal("get-chunk"), copy: CopyIdSchema, offset: z.int().nonnegative() }).strict(),
     // A copy finished or given up on: a put's part file is deleted, a get's handle and packed tar let go.

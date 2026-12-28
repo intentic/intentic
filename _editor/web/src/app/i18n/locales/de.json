@@ -1651,13 +1651,9 @@
             "receivedOf": "{received} von {total}",
             "stopped": "Angehalten",
             "failed": "Fehlgeschlagen",
-            "savedTo": "Gespeichert unter {path}",
             "saveToComputer": "Auf meinem Computer speichern",
-            "saveToWorkspace": "Im Arbeitsbereich speichern",
-            "copyLink": "Link kopieren",
             "stop": "Anhalten",
             "remove": "Entfernen",
-            "saveInto": "Speichert in",
             "filesAsked": "{site} möchte eine Datei von deinem Computer | {site} möchte Dateien von deinem Computer",
             "thisPage": "Diese Seite",
             "filesTake": "Sie nimmt {types}",
@@ -9586,6 +9582,55 @@
             "id": "ID",
             "remote": "Fernzugriff"
         },
+        "computerFiles": {
+            "title": "Dateien",
+            "search": "Dateien suchen",
+            "select": "Auswählen",
+            "selected": "{count} ausgewählt | {count} ausgewählt",
+            "send": "Senden an…",
+            "save": "Auf meinem Computer speichern",
+            "saving": "{name} wird gespeichert",
+            "saveFailed": "{name} wurde nicht gespeichert",
+            "showInFolder": "Im Ordner anzeigen",
+            "tick": "{name} auswählen",
+            "places": "Orte",
+            "trail": "Ordner",
+            "place": {
+                "home": "Persönlicher Ordner",
+                "desktop": "Desktop",
+                "documents": "Dokumente",
+                "downloads": "Downloads",
+                "pictures": "Bilder",
+                "music": "Musik",
+                "videos": "Videos"
+            },
+            "empty": "Dieser Ordner ist leer",
+            "noMatch": "Keine Datei und kein Ordner heißt so",
+            "stoppedTime": "Nach 10 Sekunden angehalten, es kann also mehr geben.",
+            "stoppedMany": "Nur die besten Treffer. Ein weiteres Wort grenzt sie ein.",
+            "more": "{count} weitere anzeigen",
+            "cut": "Die ersten {shown} von {total}. Die Suche findet den Rest.",
+            "showHidden": "{count} ausgeblendetes anzeigen | {count} ausgeblendete anzeigen",
+            "hideHidden": "Wieder ausblenden",
+            "away": "{computer} ist nicht verbunden",
+            "old": "Der Agent auf {computer} ist zu alt, um Dateien zu zeigen",
+            "update": "Agent aktualisieren",
+            "emptyFile": "Diese Datei ist leer",
+            "tooLarge": "Zu groß für eine Vorschau",
+            "cantShow": "Für diesen Dateityp gibt es keine Vorschau",
+            "textCut": "Das ist der Anfang der Datei.",
+            "previous": "Vorherige Datei",
+            "next": "Nächste Datei",
+            "choose": "Auswählen",
+            "untick": "Ausgewählt",
+            "pickTitle": "Von einem Computer auswählen",
+            "computer": "Computer",
+            "noComputer": "Kein Computer ist verbunden",
+            "fromDevice": "Von diesem Gerät",
+            "fromComputer": "Von {computer}",
+            "fromComputers": "Von einem verbundenen Computer",
+            "attach": "Anhängen"
+        },
         "mobileComputer": {
             "about": "Über diesen Computer",
             "newTerminal": "Neu in {name}",
@@ -13557,7 +13602,9 @@
                 "ai_notice-confirmations-read": "Bestätigungen des KI-Hinweises geöffnet",
                 "retention-delete": "Abgelaufene Daten gelöscht",
                 "file-read": "Datei geöffnet",
+                "file-computer-open": "Datei auf einem Computer geöffnet",
                 "activity-read": "Aktivitätsprotokoll geöffnet",
+                "file-send": "Dateien gesendet",
                 "agent-press": "Agent hat die Sandbox verwaltet"
             },
             "keepingSettings": "Wie lange es aufbewahrt wird, ob Lesezugriffe aufgezeichnet werden und wohin eine Kopie geht:"
@@ -14726,7 +14773,8 @@
                 "attempts": "einmal versucht | {count}-mal versucht",
                 "sent": "Zugestellt",
                 "undelivered": "Nicht zugestellt",
-                "read": "Gelesen"
+                "read": "Gelesen",
+                "sending": "Wird gesendet, {sent} von {total}"
             },
             "edit": {
                 "edited": "Bearbeitet",
@@ -14737,12 +14785,6 @@
             },
             "reactions": {
                 "undelivered": "Reaktion nicht zugestellt"
-            },
-            "take": {
-                "folder": "Ordner für die Dateien",
-                "take": "In Ordner speichern",
-                "taken": "Kopiert nach {folder}: {files}",
-                "failed": "Dateien konnten nicht übernommen werden"
             },
             "act": {
                 "label": "Mit Agent bearbeiten",
@@ -14765,7 +14807,8 @@
                 "tooLarge": "Höchstens {max} an Dateien pro Nachricht",
                 "keys": "Enter zum Senden · Umschalt+Enter für eine neue Zeile",
                 "dropHere": "Dateien hier ablegen, um sie an {name} zu senden",
-                "dropAnswer": "Antwort verwerfen"
+                "dropAnswer": "Antwort verwerfen",
+                "fileTooLarge": "Höchstens {max} pro Datei"
             },
             "grants": {
                 "message": "Nachrichten senden",
@@ -15278,7 +15321,8 @@
                 "next": "Nächste Datei",
                 "open": "{name} öffnen",
                 "previous": "Vorherige Datei",
-                "rows": "{count} Zeile | {count} Zeilen"
+                "rows": "{count} Zeile | {count} Zeilen",
+                "gone": "gesendet, hier nicht aufbewahrt"
             }
         },
         "screenBrowser": {
@@ -16886,6 +16930,7 @@
             "recentlyUsed": "Zuletzt benutzt",
             "showingFirstMatchesOnly": "Es werden nur die ersten Treffer gezeigt.",
             "terminals": "Terminals",
+            "computers": "Computer",
             "typeAtLeastCharacters": "Tippen Sie mindestens {floor} Zeichen, um Dateien zu suchen.",
             "typeToSearch": "Tippen Sie zum Suchen oder wählen Sie oben eine Art."
         },
@@ -17971,7 +18016,8 @@
             "toggleIgnoredFiles": "Ignorierte Dateien umschalten",
             "toggleTestFiles": "Testdateien umschalten",
             "undoFileChange": "Dateiänderung rückgängig machen",
-            "viewing": "Ansicht als"
+            "viewing": "Ansicht als",
+            "upload": "Dateien hochladen"
         },
         "bringProject": {
             "connectAccount": "Erst ein Konto verbinden",
@@ -18289,8 +18335,7 @@
             "printFailed": "Die Vorschau konnte nicht gedruckt werden.",
             "downloadNamed": "{name} herunterladen",
             "printNamed": "{name} drucken",
-            "share": "Teilen",
-            "shareNamed": "{name} teilen"
+            "share": "Teilen"
         },
         "indexRuns": {
             "commitStopped": "Commit gestoppt. Nichts wurde aufgezeichnet; was schon gestaged war, bleibt gestaged.",
@@ -19617,5 +19662,29 @@
             "declined": "Abgelehnt",
             "unreachable": "Nicht erreichbar"
         }
+    },
+    "sendTo": {
+        "title": "Senden an…",
+        "downloads": "Downloads",
+        "sandboxes": "Deine Sandboxes",
+        "contacts": "Kontakte",
+        "link": "Link erstellen",
+        "files": "{count} Datei | {count} Dateien",
+        "message": "Nachricht dazu",
+        "openThere": "Dort öffnen",
+        "arrived": "{what} ist in {name} | {what} sind in {name}",
+        "onItsWay": "{what} ist unterwegs zu {name} | {what} sind unterwegs zu {name}",
+        "failed": "{what} kam nicht bei {name} an",
+        "failedPlain": "Es konnte nicht gesendet werden.",
+        "restarted": "Die Sandbox wurde während des Sendens neu gestartet.",
+        "unreachable": "{name} antwortet nicht.",
+        "tooOld": "{name} braucht ein Update, bevor es Dateien annehmen kann.",
+        "none": "Noch keine andere Sandbox und kein Kontakt",
+        "noMatch": "Nichts mit diesem Namen",
+        "addContact": "Kontakt hinzufügen"
+    },
+    "downloads": {
+        "none": "Noch nichts hier",
+        "folder": "Ordner öffnen"
     }
 }

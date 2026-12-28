@@ -1,10 +1,12 @@
+import type { S2sPayloadOf } from "@intentic/sandbox-contract/schemas/s2s";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2sHearing } from "../heard.js";
 import type { S2sDeps } from "../s2s-service.js";
 import { fromContact, type S2sKindOutcome, type S2sKinds, type S2sReceived } from "./kinds.js";
 import type { MessageWake } from "./message-wake.js";
 import { filesOf } from "./send-message.js";
-import { attachmentsOf, type StoredMessage, type ThreadsStore } from "./threads-store.js";
+import type { LargeFiles } from "./large-files.js";
+import { attachmentsOf, type StoredLarge, type StoredMessage, type ThreadsStore } from "./threads-store.js";
 import { opt } from "../../opt.js";
 
 // A MESSAGE, ITS RECEIPT AND WHAT CHANGES IT, received: a message is filed into the contact's
@@ -17,6 +19,8 @@ import { opt } from "../../opt.js";
 
 export interface MessageKindDeps {
     readonly threads: ThreadsStore;
+    // The files that came ahead of their message.
+    readonly large: Pick<LargeFiles, "whole">;
     readonly heard: S2sHearing;
     readonly roster: S2sDeps["roster"];
     // Absent (a suite with no conversations), a message asking it is refused.
@@ -34,6 +38,18 @@ const wakeRefusal = async (deps: MessageKindDeps, row: ContactRow, conversationI
         : deps.wake.refusal(person, conversationId);
 };
 
+// The files a message names as sent ahead of it, all of them here; undefined while one is not, which its sender hears as
+// "not yet" and sends the rest of.
+const arrivedAhead = async (deps: MessageKindDeps, row: ContactRow, id: string, named: S2sPayloadOf<"message">["large"]): Promise<readonly StoredLarge[] | undefined> => {
+    const files = (named ?? []).map((file, large): StoredLarge => ({ ...file, large }));
+    for (const { large, size } of files) {
+        if (!(await deps.large.whole({ contact: row.id, message: id, file: large, size }))) {
+            return undefined;
+        }
+    }
+    return files;
+};
+
 const message = async (deps: MessageKindDeps, row: ContactRow, received: S2sReceived<"message">): Promise<S2sKindOutcome> => {
     const { threads, heard } = deps;
     const { header, payload, receivedAt } = received;
@@ -41,9 +57,17 @@ const message = async (deps: MessageKindDeps, row: ContactRow, received: S2sRece
     if (unwakeable !== undefined) {
         return { refused: "floor", error: unwakeable };
     }
-    const files = filesOf(payload.attachments);
-    if ("error" in files) {
-        return { refused: "malformed", error: files.error };
+    const riding = filesOf(payload.attachments);
+    if ("error" in riding) {
+        return { refused: "malformed", error: riding.error };
+    }
+    const ahead = await arrivedAhead(deps, row, header.id, payload.large);
+    if (ahead === undefined) {
+        return { refused: "unready", error: "its large files have not all arrived" };
+    }
+    const files = [...riding, ...ahead];
+    if (new Set(files.map((file) => file.name)).size !== files.length) {
+        return { refused: "malformed", error: "two files share a name" };
     }
     const filed = await threads.file(
         { contact: row.id, wire: header.thread ?? header.id },

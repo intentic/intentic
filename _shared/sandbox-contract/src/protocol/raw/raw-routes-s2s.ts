@@ -26,7 +26,7 @@ export const S2S_RAW_ROUTES = {
     // file is megabytes, so it is no transfer and rides with the calls. 415 for one there is nothing smaller of, which is
     // then drawn from the file itself.
     "GET /s2s/messages/{id}/pictures/{name}": { floor: "viewer", control: "never" },
-    // (2026-12-23) A message's video or audio in byte ranges, for a player, which sends no header: the ticket
+    // (2026-12-23) A message's file in byte ranges, for a player or a browser saving it, which send no header: the ticket
     // (messages.mediaTicket) names the one file, and is checked in the handler.
     "GET /s2s/media/{ticket}": { auth: "door", control: "never", lane: "bulk" },
 } as const satisfies Readonly<Record<`${"GET" | "POST" | "PUT" | "DELETE"} /${string}`, RouteMeta>>;

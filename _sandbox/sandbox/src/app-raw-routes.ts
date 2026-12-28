@@ -43,6 +43,7 @@ import { desktopSyncRawRoutes } from "./hosts/desktop-sync.routes.js";
 import { deviceArtifactRawRoutes } from "./hosts/device-artifacts.routes.js";
 import { deviceDoorRawRoutes } from "./hosts/device-door.routes.js";
 import { deviceFileRawRoutes } from "./hosts/device-files.routes.js";
+import { computerFilesRawRoutes } from "./hosts/files/computer-files.routes.js";
 import { lentRawRoutes } from "./hosts/lent/lent.routes.js";
 import { deviceRunRawRoutes } from "./hosts/runs/device-runs.routes.js";
 import { streamMuxRawRoutes } from "./http/stream-mux/stream-mux.routes.js";
@@ -66,6 +67,7 @@ import { s2sMessagesRawRoutes } from "./s2s/messages/messages.routes.js";
 import { sandboxesRawRoutes } from "./sandboxes/sandboxes.routes.js";
 import { hostKeyringRawRoutes } from "./secrets/device/host-keyring.routes.js";
 import { keyringKeysRawRoutes } from "./secrets/device/keyring-keys.routes.js";
+import { sendsRawRoutes } from "./sends/uploads.js";
 import { speechRawRoutes } from "./speech/speech.routes.js";
 import { voiceRawRoutes } from "./speech/voice/voice.routes.js";
 import { healthRawRoutes } from "./system/boot/health.routes.js";
@@ -116,6 +118,7 @@ export const appRawRoutes = (services: Services) =>
         deviceArtifactRawRoutes(services),
         deviceDoorRawRoutes(services),
         deviceFileRawRoutes(services),
+        computerFilesRawRoutes(services),
         lentRawRoutes(services),
         deviceRunRawRoutes(services),
         streamMuxRawRoutes(services),
@@ -139,6 +142,7 @@ export const appRawRoutes = (services: Services) =>
         sandboxesRawRoutes(services),
         hostKeyringRawRoutes(services),
         keyringKeysRawRoutes(services),
+        sendsRawRoutes(services),
         speechRawRoutes(services),
         voiceRawRoutes(services),
         healthRawRoutes(services),

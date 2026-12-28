@@ -77,6 +77,7 @@ import BringProjectModal from "../explorer/BringProjectModal.vue";
 import { useBringProject } from "../explorer/useBringProject";
 import WorkspaceEmptyState from "../explorer/WorkspaceEmptyState.vue";
 import WorkspaceScopeChip from "../explorer/WorkspaceScopeChip.vue";
+import DownloadsButton from "../downloads/DownloadsButton.vue";
 import { isShared, scopeFields, scopeKey, workspaceAgent, workspaceDir, workspaceView } from "../../../app/workspaceScope";
 import { withinScope } from "../../../app/projectScope";
 import WorkspaceSearchResults from "../search/WorkspaceSearchResults.vue";
@@ -482,7 +483,7 @@ const sheetActions = computed<readonly ActionItem[]>(() => {
         changeable: writable(path) && !archived(path) && !holdsLockedWorkspacePath(path),
         verbs: {
             ask: canDrive.value && canAskAboutFile() ? () => askAboutFile(path) : undefined,
-            share: archived(path) || !canWrite.value ? undefined : seams.share?.({ path, type: target.type === `dir` ? `dir` : `file` }),
+            send: seams.send?.([{ path, type: target.type === `dir` ? `dir` : `file`, size: target.size }], !archived(path) && canWrite.value),
             download: () => download(target),
             copyContents: contents === undefined ? undefined : () => copyText(contents, t(`ui.action.copied`)),
             print: inView?.print,
@@ -653,7 +654,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
                     <Icon name="arrow-left" class="text-lg" />
                 </button>
                 <SegmentedControl v-model="segment" size="sm" :options="segmentOptions" />
-                <div class="ml-auto flex items-center gap-1"><WorkspaceScopeChip /></div>
+                <div class="ml-auto flex items-center gap-1"><DownloadsButton size="xl" /><WorkspaceScopeChip /></div>
             </div>
             <NoticeStack :of="[actionError, treeNotice]" class="shrink-0 px-3 py-1.5" />
         </template>

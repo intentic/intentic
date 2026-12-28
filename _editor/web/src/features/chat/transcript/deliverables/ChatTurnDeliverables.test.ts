@@ -26,6 +26,7 @@ jest.doMock(`../../../../models/workspace/viewers/pageTiles`, () => ({
 jest.doMock(`../../../../models/workspace/home/nearViewport`, () => ({ whenNear: (_el: Element, near: () => void) => near(), stopWaiting: () => undefined }));
 const { default: ChatTurnDeliverables } = await import(`./ChatTurnDeliverables.vue`);
 const { settleShareLink, shareLinkAsk } = await import(`../../../../models/share-links/shareLinkAsk`);
+const { sendToAsk } = await import(`../../../../models/send-to/sendToAsk`);
 
 const opened = jest.fn<(path: string, line?: number) => void>();
 const PUBLISHED: ChatSurface = { imageUrl: () => undefined };
@@ -83,15 +84,17 @@ it(`opens a document in the viewer by its path, a web page rendered rather than 
     expect([htmlPreviewed(PDF.path), htmlPreviewed(`site/index.html`)]).toEqual([false, true]);
 });
 
-it(`downloads it from the conversation and box it is in, and shares it from the shell's panel hung off its own ⋯`, async () => {
+it(`downloads it from the conversation and box it is in, and sends it from the shell's panel hung off its own ⋯, a link among the ways`, async () => {
     const { offers, held, choose } = draw([PDF], OWNER);
     expect(offers()).toEqual([`Open`, `More`]);
-    expect(await held()).toEqual([`Share`, `Download`, `Print`]);
+    expect(await held()).toEqual([`Send to…`, `Download`, `Print`]);
     await choose(`Download`);
     expect(saved.mock.calls).toEqual([[`c1`, PDF.path, `box`]]);
-    const share = await choose(`Share`);
+    const more = await choose(`Send to…`);
+    expect(sendToAsk.value).toMatchObject({ items: [{ source: { kind: `workspace`, paths: [PDF.path] }, name: `minutes.pdf` }] });
+    expect(sendToAsk.value?.anchor).toBe(more);
+    sendToAsk.value?.link?.();
     expect(shareLinkAsk.value).toMatchObject({ target: { source: { kind: `file`, path: PDF.path } } });
-    expect(shareLinkAsk.value?.anchor).toBe(share);
 });
 
 it(`says a download that failed`, async () => {
@@ -103,7 +106,7 @@ it(`says a download that failed`, async () => {
 });
 
 // A guest has the conversation and no workspace to open or share from.
-it(`gives a guest the document over the chat, and no share`, async () => {
+it(`gives a guest the document over the chat, and nowhere to send it`, async () => {
     const { held, press } = draw([PDF], GUEST);
     expect(await held()).toEqual([`Download`, `Print`]);
     await press(`Open`);

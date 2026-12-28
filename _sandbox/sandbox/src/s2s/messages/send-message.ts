@@ -4,7 +4,7 @@ import { opt } from "../../opt.js";
 import { mayUse, type S2sAsker } from "../askers.js";
 import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
 import { personOf, type S2sOutbox, type Settled } from "./outbox.js";
-import { attachmentsOf, type NewMessage, type StoredFile, type ThreadsStore } from "./threads-store.js";
+import { attachmentsOf, type NewMessage, type StoredFile, type StoredLarge, type StoredOne, type ThreadsStore } from "./threads-store.js";
 
 // SENDING A MESSAGE: a person in the editor, or an agent through `contacts send`
 // with its turn proof, over a contact they may use. The message is filed in its thread at once, `queued`, its files
@@ -39,6 +39,22 @@ export const filesOf = (sent: S2sMessageSend["files"]): readonly StoredFile[] | 
 const sentBy = (asker: S2sAsker): S2sSentBy | undefined =>
     asker.kind === "turn" ? { kind: "conversation", id: asker.conversationId } : asker.kind === "person" ? { kind: "person", email: asker.email } : undefined;
 
+const isLarge = (file: StoredOne): file is StoredLarge => "large" in file;
+const rides = (file: StoredOne): file is StoredFile => !isLarge(file);
+
+/** What a send brings that its request did not: the id it was given before it was filed, and its files, the large ones beside the store already (large-files.ts). */
+export interface Carried {
+    readonly id: string;
+    readonly files: readonly StoredOne[];
+}
+
+export interface SendOptions {
+    // The task the contact handed this sandbox (its request id there) that this goes under: a task's own conversation sending
+    // its files back (asker-send.ts boundTask).
+    readonly task?: string | undefined;
+    readonly carried?: Carried | undefined;
+}
+
 /** Files one send in its contact's thread, `queued`, and hands it to the outbox; one the outbox refuses stays there undelivered. */
 export const fileAndQueue = async (
     deps: Pick<SendDeps, "threads" | "outbox">,
@@ -46,14 +62,14 @@ export const fileAndQueue = async (
     thread: string | undefined,
     message: Omit<NewMessage, "direction" | "read" | "delivery">,
     payload: S2sPayload,
-    files: readonly StoredFile[] = [],
+    files: readonly StoredOne[] = [],
 ): Promise<S2sMessageSendOutcome> => {
     const { id, replyTo } = message;
     const filed = await deps.threads.file({ contact: contact.id, thread }, { ...message, direction: "out", read: true, delivery: { state: "queued", attempts: 0 } }, files);
     if (filed.kind !== "filed") {
         return { state: "refused", reason: filed.reason };
     }
-    const queued = await deps.outbox.enqueue({ id, contact, payload, thread: filed.wire, replyTo, files });
+    const queued = await deps.outbox.enqueue({ id, contact, payload, thread: filed.wire, replyTo, files: files.filter(rides) });
     if ("refused" in queued) {
         await deps.threads.changeMessage(filed.thread, id, (held) => ({ ...held, delivery: { state: "undelivered", attempts: 0, reason: queued.refused } }));
         return { state: "refused", reason: queued.refused };
@@ -61,11 +77,8 @@ export const fileAndQueue = async (
     return { state: "queued", id, thread: filed.thread };
 };
 
-/**
- * Files one message in its thread and the outbox, or answers why not. `task` binds it to a task the contact handed this
- * sandbox (its request id there): a task's own conversation sending it files back (asker-send.ts boundTask).
- */
-export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMessageSend, task?: string): Promise<S2sMessageSendOutcome | SendRefusal> => {
+/** Files one message in its thread and the outbox, or answers why not. */
+export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMessageSend, { task, carried }: SendOptions = {}): Promise<S2sMessageSendOutcome | SendRefusal> => {
     const row = await deps.contacts.get(input.to);
     if (row === undefined || !mayUse(asker, row.scope)) {
         return { error: `no contact ${input.to} you may send to here: \`contacts\` lists them`, status: 404 };
@@ -76,7 +89,7 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
     if (input.wake !== undefined && row.scope.kind !== "person") {
         return { state: "refused", reason: `only a person's contact takes a message into a conversation, and ${row.address} is this sandbox's own contact: send it without wake` };
     }
-    const files = filesOf(input.files);
+    const files = carried?.files ?? filesOf(input.files);
     if ("error" in files) {
         return files;
     }
@@ -88,7 +101,7 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
     const words = { ...opt("subject", input.subject), text: input.text, ...opt("task", task) };
     const message = {
         ...words,
-        id: uuidv7(sentAt, deps.random),
+        id: carried?.id ?? uuidv7(sentAt, deps.random),
         kind: "message" as const,
         attachments: attachmentsOf(files),
         ...opt("as", personOf(row)),
@@ -96,7 +109,9 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
         sentAt,
         ...opt("by", sentBy(asker)),
     };
-    return fileAndQueue(deps, row, thread?.id, message, { kind: "message", ...words, attachments: [], ...opt("wake", input.wake) }, files);
+    const large = files.filter(isLarge).toSorted((a, b) => a.large - b.large).map(({ name, size }) => ({ name, size }));
+    const payload = { kind: "message" as const, ...words, attachments: [], ...opt("large", large.length === 0 ? undefined : large), ...opt("wake", input.wake) };
+    return fileAndQueue(deps, row, thread?.id, message, payload, files);
 };
 
 /** A sent message's delivery as its thread shows it, from what the outbox's attempt came to. */

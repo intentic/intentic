@@ -15,6 +15,7 @@ import {
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import { nativeAead } from "../native-cipher.js";
+import { largeBytes, type LargeFiles } from "./large-files.js";
 import type { AtRestSealer } from "../../store/encryption/at-rest.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { type S2sDb, sealedFor } from "../store/s2s-db.js";
@@ -27,7 +28,7 @@ import { type S2sDb, sealedFor } from "../store/s2s-db.js";
 // can write into another's thread by naming its id. Bounded like the drops' inbox: a contact looping on messages fills
 // its thread, never the disk. A message's id is the envelope's, chosen by its sender, so one already filed in another
 // thread or the other way (a contact sending back the id of a message this sandbox sent it) is refused, never written
-// over that message or its files.
+// over that message or its files. A file too large for its message is no row's: the row says where it is (large-files.ts).
 
 // How many threads, and how many messages in one, before the next is refused (429, which the sender retries).
 const S2S_THREADS_MAX = 500;
@@ -85,6 +86,19 @@ export interface StoredFile {
     readonly name: string;
     readonly bytes: Buffer;
 }
+// One that went ahead of its message, already beside the store: which of the message's large files it is.
+export interface StoredLarge {
+    readonly name: string;
+    readonly size: number;
+    readonly large: number;
+}
+export type StoredOne = StoredFile | StoredLarge;
+
+// A message's file as it is read: whole, or from one byte to another.
+export interface OpenedFile {
+    readonly size: number;
+    readonly bytes: (start?: number, end?: number) => AsyncIterable<Uint8Array>;
+}
 
 // A message as it is filed: everything but where it belongs, which the filing names.
 export type NewMessage = Omit<StoredMessage, "theyReadAt">;
@@ -111,7 +125,7 @@ export interface ThreadsStore {
     // Files a message into the contact's thread `wire` names (a new one when it names none, or one not seen yet), its
     // files beside it, or for a received one (`arrived`) its envelope; refused when the inbox or the thread is full.
     // `legacy` names a sender from before contacts.
-    readonly file: (where: Where, message: NewMessage, files: readonly StoredFile[], arrived?: Arrived) => Promise<Filed>;
+    readonly file: (where: Where, message: NewMessage, files: readonly StoredOne[], arrived?: Arrived) => Promise<Filed>;
     // Changes one message of a thread; false when either is gone.
     readonly changeMessage: (thread: string, message: string, change: (held: StoredMessage) => StoredMessage) => Promise<boolean>;
     // Marks every received message read, answering the newest that was not. Never a call's line, which each side files for
@@ -123,8 +137,10 @@ export interface ThreadsStore {
     readonly ofMessage: (message: string) => Promise<ThreadRecord | undefined>;
     // The same for a reader of that message alone: its thread may hold a thousand others, none of which is opened.
     readonly placed: (message: string) => Promise<Placed | undefined>;
-    // A message's file whole, by name.
+    // A message's file whole, by name; a large one only while it is small enough to hold (WHOLE_BYTES_MAX).
     readonly fileOf: (message: string, name: string) => Promise<Buffer | undefined>;
+    // The same to be read as it is asked for, however large.
+    readonly openFile: (message: string, name: string) => Promise<OpenedFile | undefined>;
     // A file's kept picture encoded as `type`, by the file's name; undefined until one was made or found not worth making.
     readonly pictureOf: (message: string, name: string, type: PictureType) => Promise<KeptPicture | undefined>;
     // Keeps a file's picture beside it; none (undefined) for a file there is nothing smaller to draw of.
@@ -234,7 +250,12 @@ const filesInEnvelope = (store: S2sDb, sealer: AtRestSealer, row: MessageRow): S
 // Which of a message's kept files has a name: each of its few files' sealed name opened until one matches, and no file's
 // bytes read for it.
 const SlotRowSchema = z.object({ slot: z.number(), meta: z.string() });
-const FileMetaSchema = z.object({ name: z.string() });
+const FileMetaSchema = z.object({ name: z.string(), size: z.number().optional(), large: z.number().int().optional() });
+type FileMeta = z.infer<typeof FileMetaSchema>;
+const metaAt = (store: S2sDb, sealer: AtRestSealer, message: string, slot: number): FileMeta | undefined => {
+    const row = SlotRowSchema.safeParse(store.db.prepare("SELECT slot, meta FROM file WHERE message = ? AND slot = ?").get(message, slot)).data;
+    return row === undefined ? undefined : FileMetaSchema.safeParse(parseJsonOr(sealer.openText(row.meta, sealedFor.fileMeta(message, slot)), undefined)).data;
+};
 const slotOf = (store: S2sDb, sealer: AtRestSealer, message: string, name: string): number | undefined => {
     const rows = store.db.prepare("SELECT slot, meta FROM file WHERE message = ? ORDER BY slot").all(message);
     const named = rows.find((row) => {
@@ -321,7 +342,7 @@ const threadWrites = (db: S2sDb["db"]) => {
     };
 
     // The message in its thread, in place of any earlier filing of the same id, with its files.
-    const putMessage = (sealer: AtRestSealer, thread: string, message: StoredMessage, files: readonly StoredFile[], arrived: Arrived | undefined): void => {
+    const putMessage = (sealer: AtRestSealer, thread: string, message: StoredMessage, files: readonly StoredOne[], arrived: Arrived | undefined): void => {
         const envelopeKey = arrived === undefined ? undefined : sealer.sealText(toBase64Url(arrived.key), sealedFor.envelopeKey(message.id));
         const columns = columnsOf(message, sealer);
         db.prepare("DELETE FROM message WHERE id = ?").run(message.id);
@@ -335,13 +356,14 @@ const threadWrites = (db: S2sDb["db"]) => {
         putFiles(sealer, message.id, files);
     };
 
-    const putFiles = (sealer: AtRestSealer, message: string, files: readonly StoredFile[]): void => {
+    const putFiles = (sealer: AtRestSealer, message: string, files: readonly StoredOne[]): void => {
         const insert = db.prepare("INSERT INTO file (message, slot, meta, data) VALUES (?, ?, ?, ?)");
         files
             .filter((each) => ownName(each.name))
             .forEach((file, slot) => {
-                const meta = sealer.sealText(JSON.stringify({ name: file.name, size: file.bytes.byteLength }), sealedFor.fileMeta(message, slot));
-                insert.run(message, slot, meta, sealer.sealBytes(file.bytes, sealedFor.file(message, slot)));
+                const meta = "bytes" in file ? { name: file.name, size: file.bytes.byteLength } : { name: file.name, size: file.size, large: file.large };
+                const bytes = "bytes" in file ? file.bytes : new Uint8Array();
+                insert.run(message, slot, sealer.sealText(JSON.stringify(meta), sealedFor.fileMeta(message, slot)), sealer.sealBytes(bytes, sealedFor.file(message, slot)));
             });
     };
 
@@ -361,7 +383,7 @@ const threadWrites = (db: S2sDb["db"]) => {
 };
 
 // Filing, changing and reading-all: every change goes one at a time, since an id is checked across every thread.
-const threadChanges = (store: S2sDb, reads: ReturnType<typeof threadReads>) => {
+const threadChanges = (store: S2sDb, reads: ReturnType<typeof threadReads>, large: LargeFiles | undefined) => {
     const { db } = store;
     const writes = threadWrites(db);
     const serialize = keyedLock<string>();
@@ -406,15 +428,39 @@ const threadChanges = (store: S2sDb, reads: ReturnType<typeof threadReads>) => {
 
     const remove: ThreadsStore["remove"] = async (thread) =>
         one(async () => {
+            const contact = reads.threadRow(thread)?.contact;
+            const messages = db.prepare("SELECT id FROM message WHERE thread = ?").all(thread).map((row) => String(row["id"]));
             // Its messages, their envelopes and files go with it (ON DELETE CASCADE), and secure_delete zeroes what they held.
-            return Number(db.prepare("DELETE FROM thread WHERE id = ?").run(thread).changes) > 0;
+            const removed = Number(db.prepare("DELETE FROM thread WHERE id = ?").run(thread).changes) > 0;
+            if (removed && large !== undefined && contact !== undefined) {
+                for (const message of messages) {
+                    await large.remove(contact, message);
+                }
+            }
+            return removed;
         });
     return { file, changeMessage, markRead, remove };
 };
 
+// The largest file handed out whole: what decoding a picture or a film's first frame may hold in memory.
+const WHOLE_BYTES_MAX = 64 * 1024 * 1024;
+const openedWhole = (bytes: Buffer): OpenedFile => ({
+    size: bytes.byteLength,
+    bytes: async function* (start = 0, end = bytes.byteLength - 1) {
+        yield bytes.subarray(start, end + 1);
+    },
+});
+const collected = async (bytes: AsyncIterable<Uint8Array>): Promise<Buffer> => {
+    const parts: Uint8Array[] = [];
+    for await (const part of bytes) {
+        parts.push(part);
+    }
+    return parts.length === 1 && parts[0] instanceof Buffer ? parts[0] : Buffer.concat(parts);
+};
+
 // A message's files and their pictures. A received message filed before its files had rows of their own gets them the first
 // time one is asked for: its envelope opened once, every file in it kept.
-const threadFiles = (store: S2sDb, reads: ReturnType<typeof threadReads>) => {
+const threadFiles = (store: S2sDb, reads: ReturnType<typeof threadReads>, large: LargeFiles | undefined) => {
     const { db } = store;
     const writes = threadWrites(db);
     const slotFor = (sealer: AtRestSealer, message: string, name: string): number | undefined => {
@@ -429,10 +475,25 @@ const threadFiles = (store: S2sDb, reads: ReturnType<typeof threadReads>) => {
         }
         return slotOf(store, sealer, message, name);
     };
-    const fileOf: ThreadsStore["fileOf"] = async (message, name) => {
+    const openFile: ThreadsStore["openFile"] = async (message, name) => {
         const sealer = await store.sealer();
         const slot = slotFor(sealer, message, name);
-        return slot === undefined ? undefined : keptFile(store, sealer, message, slot);
+        const meta = slot === undefined ? undefined : metaAt(store, sealer, message, slot);
+        if (slot === undefined || meta === undefined) {
+            return undefined;
+        }
+        if (meta.large === undefined) {
+            const bytes = keptFile(store, sealer, message, slot);
+            return bytes === undefined ? undefined : openedWhole(bytes);
+        }
+        const contact = reads.threadRow(reads.messageRow(message)?.thread ?? "")?.contact;
+        const file = contact === undefined ? undefined : { contact, message, file: meta.large, size: meta.size ?? 0 };
+        // One sent long ago, or left behind on another computer, is listed and no longer here.
+        return file === undefined || large === undefined || !(await large.whole(file)) ? undefined : { size: file.size, bytes: (start, end) => largeBytes(large, file, start, end) };
+    };
+    const fileOf: ThreadsStore["fileOf"] = async (message, name) => {
+        const opened = await openFile(message, name);
+        return opened === undefined || opened.size > WHOLE_BYTES_MAX ? undefined : collected(opened.bytes());
     };
     const pictureOf: ThreadsStore["pictureOf"] = async (message, name, type) => {
         const sealer = await store.sealer();
@@ -450,17 +511,18 @@ const threadFiles = (store: S2sDb, reads: ReturnType<typeof threadReads>) => {
         const data = sealer.sealBytes(bytes ?? new Uint8Array(), sealedFor.picture(message, slot, kept));
         db.prepare("INSERT OR REPLACE INTO picture (message, slot, type, data) VALUES (?, ?, ?, ?)").run(message, slot, kept, data);
     };
-    return { fileOf, pictureOf, keepPicture };
+    return { fileOf, openFile, pictureOf, keepPicture };
 };
 
-export const sqliteThreadsStore = (store: S2sDb): ThreadsStore => {
+// `large` holds what does not fit a row; a store opened without it (a suite's, an import's) lists such files and reads none.
+export const sqliteThreadsStore = (store: S2sDb, large?: LargeFiles): ThreadsStore => {
     const reads = threadReads(store.db);
     const read = async (row: ThreadRow | undefined): Promise<ThreadRecord | undefined> =>
         row === undefined ? undefined : recordOf(row, reads.messageRows("SELECT * FROM message WHERE thread = ? ORDER BY sent_at, rowid", row.id), await store.sealer());
     const get = async (id: string): Promise<ThreadRecord | undefined> => (ENTRY_ID.test(id) ? read(reads.threadRow(id)) : undefined);
     return {
-        ...threadChanges(store, reads),
-        ...threadFiles(store, reads),
+        ...threadChanges(store, reads, large),
+        ...threadFiles(store, reads, large),
         list: async () => {
             const sealer = await store.sealer();
             const byThread = Map.groupBy(reads.messageRows("SELECT * FROM message ORDER BY sent_at, rowid"), (row) => row.thread);
@@ -509,4 +571,5 @@ export const putImportedThread = (store: S2sDb, sealer: AtRestSealer, thread: Th
 };
 
 /** A message's files as the thread lists them. */
-export const attachmentsOf = (files: readonly StoredFile[]): S2sAttachmentMeta[] => files.map((file) => ({ name: file.name, size: file.bytes.byteLength }));
+export const attachmentsOf = (files: readonly StoredOne[]): S2sAttachmentMeta[] =>
+    files.map((file) => ({ name: file.name, size: "bytes" in file ? file.bytes.byteLength : file.size }));

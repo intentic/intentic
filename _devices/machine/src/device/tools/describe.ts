@@ -3,6 +3,7 @@ import { execBounded } from "@intentic/base/process";
 import { homeDir } from "@intentic/local-agent";
 import {
     DEVICE_FEATURE_APPS,
+    DEVICE_FEATURE_FILE_BROWSE,
     DEVICE_FEATURE_FILE_COPY,
     DEVICE_FEATURE_KEYRING,
     DEVICE_FEATURE_LOOPBACK_CATCH,
@@ -209,6 +210,7 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
             DEVICE_FEATURE_REACH_NETWORK,
             ...(reachSupported ? [DEVICE_FEATURE_REACH] : []),
             DEVICE_FEATURE_FILE_COPY,
+            DEVICE_FEATURE_FILE_BROWSE,
             DEVICE_FEATURE_STACKS,
             DEVICE_FEATURE_STACKS_MANAGED,
             DEVICE_FEATURE_STACKS_INSPECT,

@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { nodeStream } from "@intentic/base/web-stream";
 import { isUnder } from "../../workspace/files/workspace-files-paths.js";
 import { UploadTooLargeError, writeStreamCounted } from "../../workspace/files/workspace-files-upload.js";
-import { safeFileName } from "../downloads/download-files.js";
+import { safeFileName } from "../../workspace/downloads/landing.js";
 
 // Files the person sent up for a page: picked for its file chooser (file-chooser.ts) or dropped on it (drop.ts). They
 // land in a temp folder of their own, one folder per upload, never the workspace and never the browser's profile, and

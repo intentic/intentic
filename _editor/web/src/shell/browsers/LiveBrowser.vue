@@ -59,6 +59,7 @@ import StageNotice from "./StageNotice.vue";
 import StreamStats from "./StreamStats.vue";
 import StreamStatsItem from "./StreamStatsItem.vue";
 import { streamStatsShown } from "../../models/browsers/media/streamStats";
+import { hasDownloads } from "../../models/downloads/useDownloads";
 import Omnibox from "../../features/browsers/Omnibox.vue";
 import BrowserLibrary from "../../features/browsers/history/BrowserLibrary.vue";
 import BookmarkStar from "../../features/browsers/bookmarks/BookmarkStar.vue";
@@ -90,8 +91,8 @@ import { runViewLink, useRunReachable } from "../../models/runs/runView";
 import { navigation } from "../../workbench/navigation/navigation";
 import { useT } from "@intentic/ui/i18n";
 import { useWindowTools } from "../../features/browsers/windowTools";
-import DownloadsButton from "../../features/browsers/downloads/DownloadsButton.vue";
-import DownloadsList from "../../features/browsers/downloads/DownloadsList.vue";
+import DownloadsButton from "../../features/workspace/downloads/DownloadsButton.vue";
+import DownloadsList from "../../features/workspace/downloads/DownloadsList.vue";
 import PageAsks from "../../features/browsers/siteInfo/PageAsks.vue";
 import PageToolsMenu from "../../features/browsers/devtools/PageToolsMenu.vue";
 import DevToolsPanel from "../../features/browsers/devtools/DevToolsPanel.vue";
@@ -1005,7 +1006,7 @@ const launch = (key: string): void => {
 const shownPicture = shallowRef<HTMLElement | undefined>();
 const pictureEl = computed(() => shownPicture.value);
 const stageEl = ref<HTMLElement | null>(null);
-// What the window does besides its pages: downloads, files and permissions its pages ask for, page tools (windowTools.ts).
+// What the window does besides its pages: files and permissions its pages ask for, page tools (windowTools.ts).
 const tools = useWindowTools({
     window: current,
     page: activePage,
@@ -1014,6 +1015,11 @@ const tools = useWindowTools({
     geometry: () =>
         pictureEl.value && { picture: pictureEl.value, width: view.viewWidth.value, height: view.viewHeight.value, scale: view.viewScale.value },
 });
+// A download sent on from the phone's sheet, which gives way to the panel.
+const sendDownload = (sendTo: () => void): void => {
+    tools.downloads.value = false;
+    sendTo();
+};
 
 // Stepping in while an agent drives, and handing the window back to it. Escape is not an exit, keyIntent forwards it
 // to the page.
@@ -1102,7 +1108,7 @@ const COMMANDS: Record<BrowserCommand, () => void> = {
     print: () => void tools.page.print(),
     reopenTab: verbs.reopenClosedTab,
     history: historyPage.open,
-    downloads: () => (tools.downloads.open.value = !tools.downloads.open.value),
+    downloads: () => (tools.downloads.value = !tools.downloads.value),
     bookmark: () => void star.value?.toggle(),
     bookmarksBar: toggleBookmarksBar,
     devtools: tools.page.toggleDevtools,
@@ -1280,9 +1286,7 @@ const phoneMenuItems = computed<MenuItem[]>(() => {
         { label: t(`browsers.browsers.newTab`), icon: `plus`, command: () => openTab() },
         { label: t(`browsers.history.open`), icon: `history`, command: () => historyPage.open(`history`) },
         { label: t(`browsers.bookmarks.open`), icon: `star`, command: () => historyPage.open(`bookmarks`) },
-        ...(tools.downloads.list.value.length > 0
-            ? [{ label: t(`browsers.tools.downloads`), icon: `download`, command: () => (tools.downloads.open.value = true) }]
-            : []),
+        ...(hasDownloads.value ? [{ label: t(`browsers.tools.downloads`), icon: `download`, command: () => (tools.downloads.value = true) }] : []),
     ];
     const here: MenuItem[] = [
         ...(page
@@ -1524,7 +1528,7 @@ const { floats } = useBrowsersFloating();
                 </button>
             </template>
 
-            <DownloadsButton v-if="webInFront && current?.downloads" :tools="tools.downloads" />
+            <DownloadsButton v-if="webInFront" v-model:open="tools.downloads.value" round />
             <!-- The view's own menu: the rare verbs, kept off the toolbar. -->
             <button
                 ref="menuTrigger"
@@ -1997,8 +2001,8 @@ const { floats } = useBrowsersFloating();
                 @launch="launch"
             />
             <ContextMenu ref="phoneMenu" :model="phoneMenuItems" />
-            <BottomSheet v-model="tools.downloads.open.value" :header="t(`browsers.tools.downloads`)">
-                <DownloadsList :tools="tools.downloads" />
+            <BottomSheet v-model="tools.downloads.value" :header="t(`browsers.tools.downloads`)">
+                <DownloadsList @done="tools.downloads.value = false" @send="sendDownload" />
             </BottomSheet>
         </template>
     </div>

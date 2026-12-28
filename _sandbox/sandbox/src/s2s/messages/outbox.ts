@@ -2,7 +2,7 @@ import { keyedLock, mapPool } from "@intentic/base/async";
 import { parseJsonOr } from "@intentic/base/json";
 import { type RandomBytes, sealEnvelope, uuidv7 } from "@intentic/sandbox-contract/s2s";
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
-import { S2S_WAKE_QUERY, type S2sEnvelope, type S2sPayload, type S2sPublicKeysV2, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2S_WAKE_QUERY, type S2sEnvelope, type S2sPayload, type S2sLargeFile, type S2sPublicKeysV2, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { opt } from "../../opt.js";
@@ -82,6 +82,9 @@ export interface OutboxDeps {
     // Looks for a contact that did not answer where it was (contacts/contact-whereabouts.ts), kicking what waits for it when
     // it is found.
     readonly locate: (row: ContactRow, lost: Lost) => Promise<ContactRow | undefined>;
+    // Hands a contact the large files a message names, ahead of it (messages/send-ahead.ts): undefined once it has them all,
+    // or what stopped it. Absent, no message here names any.
+    readonly ahead?: (row: ContactRow, id: string, files: readonly S2sLargeFile[]) => Promise<Attempted | undefined>;
     // Told after every write to an entry (filed, tried, delivered, let go), for the Messages page's push (announced.ts).
     readonly changed?: () => void;
 }
@@ -187,6 +190,25 @@ const endEntry = async (core: OutboxCore, entry: OutboxEntry, reason: string): P
     await tell(core, entry, { state: "undelivered", attempts: entry.attempts, reason });
 };
 
+// The large files a message names, over there before it is; undefined when they are, and for anything that names none.
+const largeOf = ({ payload }: OutboxEntry): readonly S2sLargeFile[] => (payload.kind === "message" ? (payload.large ?? []) : []);
+const sentAhead = async (deps: OutboxDeps, entry: OutboxEntry, row: ContactRow | undefined): Promise<Attempted | undefined> => {
+    const large = largeOf(entry);
+    if (large.length === 0) {
+        return undefined;
+    }
+    return row === undefined || deps.ahead === undefined ? { status: 409, error: "its large files can no longer be sent" } : deps.ahead(row, entry.id, large);
+};
+
+const postEntry = async (core: OutboxCore, entry: OutboxEntry, sealing: Sealed): Promise<Attempted> => {
+    const { deps } = core;
+    const { recipient, keys, row } = sealing;
+    const envelope = await sealerFor(deps, core.rows)(entry, recipient, keys, row);
+    const secret = await deps.secrets.theirs(entry.contact);
+    const query = secret === undefined ? "" : `?${S2S_WAKE_QUERY}=${encodeURIComponent(secret)}`;
+    return post(deps, `${deps.urlOf(recipient.document.host)}${rawRouteUrl("POST /s2s/inbox")}${query}`, envelope);
+};
+
 // One attempt at one entry: held, let go, or sealed and posted, and what the answer came to written back.
 const attemptOne = async (core: OutboxCore, entry: OutboxEntry): Promise<void> => {
     const { deps } = core;
@@ -210,16 +232,13 @@ const attemptOne = async (core: OutboxCore, entry: OutboxEntry): Promise<void> =
     if ("end" in sealing) {
         return endEntry(core, entry, sealing.end);
     }
-    const { recipient, keys } = sealing;
+    const { recipient } = sealing;
     const unreachable = deps.hostProblem(recipient.document.host);
     if (unreachable !== undefined) {
         return endEntry(core, entry, `${recipient.document.host} is no address this sandbox posts to: ${unreachable}`);
     }
-    const envelope = await sealerFor(deps, core.rows)(entry, recipient, keys, sealing.row);
-    const secret = await deps.secrets.theirs(entry.contact);
-    const query = secret === undefined ? "" : `?${S2S_WAKE_QUERY}=${encodeURIComponent(secret)}`;
     const attempts = entry.attempts + 1;
-    const answer = await post(deps, `${deps.urlOf(recipient.document.host)}${rawRouteUrl("POST /s2s/inbox")}${query}`, envelope);
+    const answer = (await sentAhead(deps, entry, sealing.row)) ?? (await postEntry(core, entry, sealing));
     const verdict = verdictOf(answer, attempts, entry.firstAt, deps.now());
     if (verdict.kind === "delivered") {
         await core.rows.remove(entry.id);
@@ -308,7 +327,9 @@ export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
         const now = deps.now();
         try {
             const due = new Map<string, string[]>();
-            for (const entry of (await core.rows.list()).filter((held) => dueOf(held) <= now)) {
+            // One naming large files goes after everything else to its contact: it can take an hour.
+            const waiting = (await core.rows.list()).filter((held) => dueOf(held) <= now && !attempts.out.has(held.id)).toSorted((a, b) => largeOf(a).length - largeOf(b).length);
+            for (const entry of waiting) {
                 if (entry.state === "waiting") {
                     due.set(entry.contact, [...(due.get(entry.contact) ?? []), entry.id]);
                 } else {
@@ -385,8 +406,13 @@ export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
 
 // Who one attempt seals to, with the s2s/2 keys it seals to: the contact as it stands, moved onto s2s/2 first when it was
 // pinned under s2s/1 (held, in words, while it is still on s2s/1); for a contact already gone, who it was when filed.
+interface Sealed {
+    readonly recipient: OutboxRecipient;
+    readonly keys: S2sPublicKeysV2;
+    readonly row: ContactRow | undefined;
+}
 type Sealing =
-    | { readonly recipient: OutboxRecipient; readonly keys: S2sPublicKeysV2; readonly row: ContactRow | undefined }
+    | Sealed
     | { readonly hold: string }
     | { readonly end: string };
 const sealableRecipient = async (deps: OutboxDeps, entry: OutboxEntry, row: ContactRow | undefined): Promise<Sealing> => {

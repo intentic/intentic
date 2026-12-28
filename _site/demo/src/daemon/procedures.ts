@@ -15,6 +15,7 @@ import { automationsDoors, blocksDoors } from "./board/automations.handler";
 import { capabilitiesDoors } from "./account/capabilities.handler";
 import { ciDoors } from "./board/ci.handler";
 import { complianceDoors } from "./account/compliance.handler";
+import { computerFilesDoors } from "./machine/files/computerFiles.handler";
 import { diffDoors } from "./git/diff.handler";
 import { endpointsDoors } from "./account/endpoints.handler";
 import { extensionsDoors } from "./extensions/extensions.handler";
@@ -51,6 +52,7 @@ import { deviceBatchesDoors } from "./batches/deviceBatches.handler";
 import { undertakingsDoors } from "./undertakings/undertakings.handler";
 import { sessionsDoors } from "./board/sessions.handler";
 import { settingsDoors } from "./account/settings.handler";
+import { downloadsDoors, sendsDoors } from "./sends/sends.handler";
 import { shareDoors } from "./extensions/share.handler";
 import { shareLinksDoors } from "./extensions/share-links.handler";
 import { sealDoors } from "./seal/seal.handler";
@@ -152,6 +154,8 @@ export const procedures = {
     audio: audioDoors,
     // The PC's cameras as the sandbox sees them, and the watching sessions keeping their frames (camera/camera.handler.ts).
     camera: cameraDoors,
+    // What Ada keeps on her computers, listed, searched and opened (machine/files/homes.ts).
+    computerFiles: computerFilesDoors,
     share: shareDoors,
     // Shared as a link to a sealed copy, kept by the platform or by this sandbox itself (share-links.ts).
     shareLinks: shareLinksDoors,
@@ -179,6 +183,9 @@ export const procedures = {
     directory: directoryDoors,
     contacts: contactsDoors,
     messages: messagesDoors,
+    // Files sent elsewhere by "Send to…", and everything that arrived (sends/sends.handler.ts).
+    sends: sendsDoors,
+    downloads: downloadsDoors,
     // Voice and video with a contact, whose end of it is in this page too (calls/liveCalls.handler.ts).
     liveCalls: liveCallsDoors,
     account: accountDoors,

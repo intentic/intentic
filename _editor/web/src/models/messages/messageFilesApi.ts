@@ -18,6 +18,8 @@ export interface MessageFilesApi {
     readonly picture: (message: string, name: string, accept: string) => Promise<Blob | undefined>;
     /** Where a player plays one of a message's recordings from as it goes; undefined where it is played from its bytes. */
     readonly playedFrom: (message: string, name: string) => Promise<string | undefined>;
+    /** Where the browser saves one from by itself, whatever its size; undefined where it is saved from its bytes. */
+    readonly savedFrom?: (message: string, name: string) => Promise<string | undefined>;
 }
 
 /** What the daemon is reached with. */
@@ -39,28 +41,35 @@ const DAEMON: MessageFileDoors = {
 const NOT_DRAWN = new Set([404, 415]);
 const PICTURES = `GET /s2s/messages/{id}/pictures/{name}`;
 
-export const messageFilesApi = ({ blob, supports, mediaTicket, base }: MessageFileDoors = DAEMON): MessageFilesApi => ({
-    file: (message, name) => blob(rawRouteUrl(`GET /s2s/messages/{id}/files/{name}`, { id: message, name })),
-    picture: async (message, name, accept) => {
-        if (!supports(PICTURES)) {
-            return undefined;
-        }
-        try {
-            return await blob(rawRouteUrl(PICTURES, { id: message, name }), { headers: { accept } });
-        } catch (error) {
-            if (error instanceof SandboxHttpError && NOT_DRAWN.has(error.status)) {
-                return undefined;
-            }
-            throw error;
-        }
-    },
+// The first daemon to hand a file over as one to save lists what arrived too.
+const SAVES = `downloads.list`;
+
+export const messageFilesApi = ({ blob, supports, mediaTicket, base }: MessageFileDoors = DAEMON): MessageFilesApi => {
     // A player asks for its own ranges and carries no session, so it goes by a pass for that one file (mediaUrl.ts likewise).
-    playedFrom: async (message, name) => {
+    const passFor = async (message: string, name: string, query = ``): Promise<string | undefined> => {
         const at = base();
         if (at === undefined || at === `` || !supports(`messages.mediaTicket`)) {
             return undefined;
         }
         const { ticket } = await mediaTicket({ id: message, name });
-        return elementAddress(`${at}${rawRouteUrl(`GET /s2s/media/{ticket}`, { ticket })}`);
-    },
-});
+        return elementAddress(`${at}${rawRouteUrl(`GET /s2s/media/{ticket}`, { ticket })}${query}`);
+    };
+    return {
+        file: (message, name) => blob(rawRouteUrl(`GET /s2s/messages/{id}/files/{name}`, { id: message, name })),
+        picture: async (message, name, accept) => {
+            if (!supports(PICTURES)) {
+                return undefined;
+            }
+            try {
+                return await blob(rawRouteUrl(PICTURES, { id: message, name }), { headers: { accept } });
+            } catch (error) {
+                if (error instanceof SandboxHttpError && NOT_DRAWN.has(error.status)) {
+                    return undefined;
+                }
+                throw error;
+            }
+        },
+        playedFrom: (message, name) => passFor(message, name),
+        savedFrom: async (message, name) => (supports(SAVES) ? passFor(message, name, `?download=1`) : undefined),
+    };
+};

@@ -2,9 +2,8 @@ import type { BrowserDownload } from "@intentic/sandbox-contract/schemas/browser
 import { opt } from "../../opt.js";
 
 // What a browser profile has downloaded, as its download list shows it: one record per file, with where it came from,
-// how far it got and where it sits on the sandbox's disk. In memory; the files themselves are the lasting part, laid out
-// so a fresh daemon lists them again (download-files.ts). Kept bounded by DOWNLOAD_POLICY, since every one of them is
-// disk the sandbox pays for and the person's real copy is the one they save to their computer or the workspace.
+// how far it got and where it is in the workspace. In memory; the files themselves are the lasting part, and where each
+// came from is written down as it lands (workspace/downloads/landing.ts), so a fresh daemon lists them again.
 
 export interface DownloadRecord {
     readonly id: string;
@@ -19,46 +18,12 @@ export interface DownloadRecord {
     finishedAt: number | undefined;
     // Where the finished file is; undefined until it is one.
     file: string | undefined;
+    // Why it failed, where there is more to say than that it did.
+    failure: string | undefined;
 }
-
-export interface DownloadPolicy {
-    // A finished download older than this goes, file and all.
-    readonly maxAgeMs: number;
-    // Past this many bytes of finished files in one profile, the oldest go first.
-    readonly maxBytes: number;
-    // Past this many finished downloads in one profile, the oldest go first.
-    readonly maxCount: number;
-}
-
-// A week, 2 GiB and 100 files per profile: about what a person keeps in a browser's own list before clearing it, and a
-// ceiling a sandbox's disk can carry for every profile at once.
-export const DOWNLOAD_POLICY: DownloadPolicy = { maxAgeMs: 7 * 24 * 3_600_000, maxBytes: 2 * 1024 ** 3, maxCount: 100 };
 
 // How many of a profile's downloads a window's state carries: the list's first screen, not the profile's whole history.
 export const LISTED_DOWNLOADS = 20;
-
-const finished = (record: DownloadRecord): boolean => record.state !== "progress";
-
-// The finished downloads the policy no longer keeps, from one profile's records: every one past its age, then the oldest
-// until what is left fits both the count and the bytes. One still arriving is never taken, and its bytes are not counted:
-// it is not on the list's books until it lands.
-export const expiredDownloads = (records: readonly DownloadRecord[], now: number, policy: DownloadPolicy = DOWNLOAD_POLICY): DownloadRecord[] => {
-    const done = records.filter(finished).toSorted((left, right) => (right.finishedAt ?? right.startedAt) - (left.finishedAt ?? left.startedAt));
-    const expired: DownloadRecord[] = [];
-    let count = 0;
-    let bytes = 0;
-    for (const record of done) {
-        const at = record.finishedAt ?? record.startedAt;
-        const size = record.state === "done" ? record.receivedBytes : 0;
-        if (now - at > policy.maxAgeMs || count + 1 > policy.maxCount || bytes + size > policy.maxBytes) {
-            expired.push(record);
-            continue;
-        }
-        count += 1;
-        bytes += size;
-    }
-    return expired;
-};
 
 // The record as the wire has it.
 export const wireDownload = (record: DownloadRecord): BrowserDownload => ({

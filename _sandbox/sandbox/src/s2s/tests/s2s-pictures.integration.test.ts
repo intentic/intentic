@@ -86,7 +86,7 @@ test("a file comes whole as plain bytes, and is kept by the browser that has it"
     expect((await get(`/s2s/messages/${id}/files/page.html`, { "if-none-match": file.headers.get("etag") ?? "" })).status).toBe(304);
 });
 
-test("a recording is played in ranges under a pass for that file alone", async () => {
+test("a recording is played in ranges, and any file saved, under a pass for that file alone", async () => {
     const { daemon, id, get } = await holding();
     const ask = async (name: string, as = OWNER) => daemon.http(as, "POST", `/s2s/messages/${id}/media-ticket`, { name });
     const minted = await ask("clip.mp4");
@@ -104,8 +104,11 @@ test("a recording is played in ranges under a pass for that file alone", async (
     expect([past.status, past.headers.get("content-range")]).toEqual([416, "bytes */4096"]);
 
     expect((await play({}, "not-a-pass")).status).toBe(401);
-    // Only what a player plays gets one: a page served under its own type would run in this sandbox's address.
-    expect((await ask("page.html")).status).toBe(404);
+    const saved = await fetch(`http://${daemon.host}/s2s/media/${ticket}?download=1`);
+    expect([saved.headers.get("content-type"), saved.headers.get("content-disposition")]).toEqual(["application/octet-stream", "attachment; filename*=UTF-8''clip.mp4"]);
+    // What no player plays is only ever saved: a page served under its own type would run in this sandbox's address.
+    const page = await play({}, WorkspaceMediaTicketSchema.parse((await ask("page.html")).body).ticket);
+    expect([page.status, page.headers.get("content-type"), page.headers.get("content-disposition")]).toEqual([200, "application/octet-stream", "attachment; filename*=UTF-8''page.html"]);
     expect((await ask("missing.mp4")).status).toBe(404);
     expect((await get(`/s2s/messages/${id}/files/clip.mp4`)).status).toBe(200);
 });

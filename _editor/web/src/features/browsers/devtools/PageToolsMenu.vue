@@ -3,10 +3,11 @@ import { Icon, type IconName } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { isApplePlatform } from "@intentic/ui/keys";
 import { computed } from "vue";
+import { hasDownloads } from "../../../models/downloads/useDownloads";
 import type { WindowTools } from "../windowTools";
 
 // The browser menu's page tools, between its window verbs and closing: printing the page, its source, DevTools,
-// recording the window, and the window's downloads. Each says its shortcut where one reaches it from the picture.
+// recording the window, and what arrived in the sandbox. Each says its shortcut where one reaches it from the picture.
 
 const { tools } = defineProps<{ tools: WindowTools }>();
 const emit = defineEmits<{ done: [] }>();
@@ -22,8 +23,8 @@ const items = computed<readonly { readonly icon: IconName; readonly label: strin
     tools.page.recording.value === undefined
         ? { icon: `circle-fill` as const, label: t(`browsers.tools.record`), run: () => void tools.page.toggleRecording() }
         : { icon: `stop` as const, label: t(`browsers.tools.stopRecording`), run: () => void tools.page.toggleRecording() },
-    ...(tools.downloads.list.value.length > 0 || tools.downloads.open.value
-        ? [{ icon: `download` as const, label: t(`browsers.tools.downloads`), keys: mac ? undefined : `Ctrl+J`, run: () => (tools.downloads.open.value = true) }]
+    ...(hasDownloads.value
+        ? [{ icon: `download` as const, label: t(`browsers.tools.downloads`), keys: mac ? undefined : `Ctrl+J`, run: () => (tools.downloads.value = true) }]
         : []),
 ]);
 </script>

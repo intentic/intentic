@@ -1,5 +1,5 @@
 import type { LinkQuery } from "@intentic/sandbox-contract/app-routes";
-import type { LocationQueryValue, RouteLocationRaw } from "vue-router";
+import type { LocationQuery, LocationQueryValue, RouteLocationRaw } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
 import type { DeviceCardFix } from "./deviceAttention";
 
@@ -30,6 +30,31 @@ export const boardViewOf = (value: LocationQueryValue | LocationQueryValue[] | u
 export const PART_QUERY = `part`;
 
 export const deviceRoute = (key: string): RouteLocationRaw => ({ path: here(page.devices()), query: { device: key } });
+
+/** One side of a machine, by its own key, where its agent is updated. */
+export const sideRoute = (key: string, side: string): RouteLocationRaw => ({ path: here(page.devices()), query: { device: key, [PART_QUERY]: `side:${side}` } });
+
+/** Where a machine's Files stand: which of its connections, the folder open there, and the file shown over it. */
+export interface FilesPlace {
+    readonly connection?: string | undefined;
+    readonly folder?: string | undefined;
+    readonly file?: string | undefined;
+}
+
+// What the Files part adds to the address, dropped again by every other part (DevicePage.vue `partRoute`).
+export const FILES_QUERIES = [`connection`, `folder`, `file`] as const;
+
+export const filesPlaceOf = (query: LocationQuery): FilesPlace => ({
+    connection: selectedKey(query[`connection`]),
+    folder: selectedKey(query[`folder`]),
+    file: selectedKey(query[`file`]),
+});
+
+/** One machine's Files, at a folder of one of its connections, with a file open over it. */
+export const filesRoute = (key: string, { connection, folder, file }: FilesPlace = {}): RouteLocationRaw => ({
+    path: here(page.devices()),
+    query: { device: key, [PART_QUERY]: `files`, connection, folder, file },
+});
 
 /** The parts of a machine's page that screens of their own are opened from, and that their way back goes to. */
 export type DoorPart = `remote` | `sound` | `camera`;

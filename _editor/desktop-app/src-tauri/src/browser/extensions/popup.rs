@@ -2,7 +2,9 @@
 //! gone at the first press anywhere else. WebView2 draws none for an extension by itself. A page that does not come is
 //! never seen: whoever pressed is told, in place of the engine's own words for it.
 
-use super::super::{act_on, address, focus_page, pages, view::View, Act, Browser, Place};
+use super::super::{
+    act_on, address, downloads, focus_page, pages, view::View, Act, Browser, Place,
+};
 use super::fitted::Fitted;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -59,8 +61,10 @@ fn close(app: &AppHandle, label: Option<&str>) -> Option<String> {
     // Off the engine's own event, which may be the panel's.
     tauri::async_runtime::spawn(async move {
         let _ = handle.clone().run_on_main_thread(move || {
-            if let Some(page) = handle.get_webview(&label) {
-                let _ = page.close();
+            if let Some(page) = handle.get_webview(&label).map(View::from) {
+                if !downloads::keeps(&page) {
+                    page.close();
+                }
             }
         });
     });
@@ -168,6 +172,7 @@ fn build(
     )?;
     let _ = page.hide();
     listen(app, &page);
+    downloads::watch(app, &page, None);
     draw(&page, host, at, came);
     Ok(page)
 }

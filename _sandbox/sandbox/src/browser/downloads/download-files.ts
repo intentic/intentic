@@ -1,105 +1,57 @@
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { readdir, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { statePath } from "../../state-paths.js";
+import { arrivalsIn, DOWNLOADS_FOLDER, landDownload } from "../../workspace/downloads/landing.js";
 import type { DownloadRecord } from "./download-tracker.js";
 
-// Where a profile's downloads sit on the sandbox's disk, and how they are laid out so a fresh daemon can list them again
-// with nothing written down but the files: `<dir>/.incoming/<id>` while Chromium writes one (it names it by its guid),
-// then `<dir>/<id>/<name>` once it lands. The folder is the record's id and the one file in it is named as the site
-// named it, so the name survives a restart without a sidecar to keep in step. Beside the profile, under
-// `.intentic/local/browser/`, which the workspace's file routes never open.
+// Where a profile's downloads are while they arrive: `<dir>/.incoming/<id>`, written by Chromium (it names one by its guid)
+// beside the profile, under `.intentic/local/browser/`, which the workspace's file routes never open. Finished, each moves
+// into the workspace's downloads (workspace/downloads/landing.ts).
 
 export const downloadsDir = (root: string, profile: string): string => statePath(root, ".intentic/local/browser/", `${profile}.downloads`);
 
 export const incomingDir = (dir: string): string => join(dir, ".incoming");
 
-// A name the site suggested, made safe to be one file in one folder: no path separators, no control characters, no
-// leading dots (a hidden file, or `..`), and short enough for any filesystem. Nothing left is a plain "download".
-export const safeFileName = (suggested: string): string => {
-    const cleaned = suggested
-        .replace(/[\u0000-\u001f\u007f/\\]/gu, "_")
-        .replace(/^[.\s]+/u, "")
-        .trim();
-    const short = cleaned.length > 200 ? cleaned.slice(0, 200) : cleaned;
-    return short === "" ? "download" : short;
-};
-
-/** The workspace folder a file off the web is saved into when nobody names one. */
-export const DEFAULT_SAVE_FOLDER = "downloads";
-
-/** The first of `name`, `name (1)`, `name (2)`… that is free in `folder`, so nothing there is replaced; undefined past a thousand. */
-export const freeFileName = async (folder: string, name: string): Promise<string | undefined> => {
-    const ext = extname(name);
-    const stem = name.slice(0, name.length - ext.length);
-    for (let n = 0; n < 1000; n += 1) {
-        const candidate = n === 0 ? name : `${stem} (${String(n)})${ext}`;
-        // a name with nothing at it is the free one.
-        if ((await stat(join(folder, candidate)).catch(() => undefined)) === undefined) {
-            return candidate;
-        }
-    }
-    return undefined;
-};
-
 // The ids Chromium and this daemon mint (a guid, a uuid): nothing else is ever a folder of the downloads dir.
 const ID = /^[A-Za-z0-9-]{8,64}$/u;
 const isDownloadId = (id: string): boolean => ID.test(id);
 
-// Moves a finished file from where Chromium wrote it to where the list keeps it; answers where.
-export const settleDownload = async (dir: string, id: string, name: string): Promise<string> => {
-    const folder = join(dir, id);
-    await mkdir(folder, { recursive: true });
-    const target = join(folder, safeFileName(name));
-    await rename(join(incomingDir(dir), id), target);
-    return target;
-};
-
-// Deletes a download's file and folder, finished or not; one already gone is the outcome asked for.
-export const deleteDownloadFiles = async (dir: string, id: string): Promise<void> => {
-    if (!isDownloadId(id)) {
-        return;
+// Deletes what Chromium had written of a download that will not finish; one already gone is the outcome asked for.
+export const deletePartial = async (dir: string, id: string): Promise<void> => {
+    if (isDownloadId(id)) {
+        await rm(join(incomingDir(dir), id), { force: true });
     }
-    await rm(join(dir, id), { recursive: true, force: true });
-    await rm(join(incomingDir(dir), id), { force: true });
 };
 
-// Every finished download a profile's folder holds, as records: what a fresh daemon starts the list from. The source
-// address was never on disk, so it is empty; when it landed is its file's own time. Whatever Chromium left half-written
-// in `.incoming` is a download that will never finish, and goes.
-export const restoreDownloads = async (dir: string, profile: string): Promise<DownloadRecord[]> => {
-    await rm(incomingDir(dir), { recursive: true, force: true });
-    // a profile that never downloaded anything has no folder yet, which is an empty list.
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-    const records: DownloadRecord[] = [];
-    for (const entry of entries) {
+// Until 2026-12-28 a finished download stayed beside its profile, as `<dir>/<id>/<name>`, and was deleted within the week
+// unless the person had saved it. Each still here goes where they all land now, when it was downloaded kept.
+export const landKept = async (root: string, profile: string): Promise<void> => {
+    const dir = downloadsDir(root, profile);
+    // a profile that never downloaded anything has no folder.
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
         if (!entry.isDirectory() || !isDownloadId(entry.name)) {
             continue;
         }
         const folder = join(dir, entry.name);
-        // a folder removed between the listing and the read has nothing to list.
-        const [file] = await readdir(folder).catch((): string[] => []);
-        if (file === undefined) {
-            await rm(folder, { recursive: true, force: true });
+        for (const name of await readdir(folder)) {
+            const file = join(folder, name);
+            const info = await stat(file);
+            await landDownload(root, { file, name, size: info.size, at: info.mtimeMs, from: { kind: "web" }, download: { id: entry.name, profile, url: "" } });
+        }
+        await rm(folder, { recursive: true, force: true });
+    }
+};
+
+/** What a profile downloaded that is still where it landed, as records: what a fresh daemon starts the list from. */
+export const landedDownloads = async (root: string, profile: string): Promise<DownloadRecord[]> => {
+    const records: DownloadRecord[] = [];
+    for (const { name, size, at, download } of await arrivalsIn(root)) {
+        const file = join(root, DOWNLOADS_FOLDER, name);
+        // moved, renamed or deleted since is the workspace's own business, and no longer this list's.
+        if (download?.profile !== profile || (await stat(file).catch(() => undefined))?.size !== size) {
             continue;
         }
-        const path = join(folder, file);
-        // as above, a file gone between the two reads is not listed.
-        const info = await stat(path).catch(() => undefined);
-        if (info === undefined || !info.isFile()) {
-            continue;
-        }
-        records.push({
-            id: entry.name,
-            profile,
-            name: file,
-            url: "",
-            state: "done",
-            receivedBytes: info.size,
-            totalBytes: info.size,
-            startedAt: info.mtimeMs,
-            finishedAt: info.mtimeMs,
-            file: path,
-        });
+        records.push({ id: download.id, profile, name, url: download.url, state: "done", receivedBytes: size, totalBytes: size, startedAt: at, finishedAt: at, file, failure: undefined });
     }
     return records;
 };

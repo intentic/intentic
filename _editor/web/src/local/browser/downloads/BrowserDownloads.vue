@@ -7,7 +7,7 @@ import { AnchoredOverlay, Button, Icon, ProgressRing, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type { LocalBrowserDownload, LocalBrowserHost } from "../../../app/environments/localHost";
-import { ringPercent, underway } from "../../../features/browsers/downloads/downloadWords";
+import { ringPercent, underway } from "../../../models/downloads/arriving";
 import DownloadRow from "./DownloadRow.vue";
 import { arrivingOf, type SendPlace } from "./localDownloads";
 
@@ -22,7 +22,7 @@ const { host, closed, places, menu } = defineProps<{
 }>();
 
 const t = useT();
-// None where the system's engine draws a list of its own.
+// None where the system's engine says nothing of them.
 const list = shallowRef<readonly LocalBrowserDownload[]>();
 const isListed = computed(() => list.value !== undefined);
 const arriving = computed(() => (list.value ?? []).map(arrivingOf));

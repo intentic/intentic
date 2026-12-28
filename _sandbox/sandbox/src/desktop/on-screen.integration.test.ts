@@ -244,12 +244,12 @@ describe("a Chromium-family browser on the owner's screen", () => {
     });
 });
 
-// The browser on the owner's screen keeps its files in the workspace: downloads in Downloads, which a repository at the
+// The browser on the owner's screen keeps its files in the workspace: downloads in `downloads`, which a repository at the
 // workspace root never sees, the file chooser opening on the workspace with both in its sidebar, set in the profile's
 // Preferences only while no browser holds it, and merged into what Chromium wrote there.
 describe("a browser on the owner's screen keeps its files in the workspace", () => {
     const home = directory("files-workspace");
-    const downloads = join(home, "Downloads");
+    const downloads = join(home, "downloads");
     const profile = join(statePath(home, ".intentic/local/browser/"), "_on-screen-chromium");
     const preferences = join(profile, "Default/Preferences");
     const bookmarks = join(dir, "files-config/gtk-3.0/bookmarks");
@@ -261,7 +261,7 @@ describe("a browser on the owner's screen keeps its files in the workspace", () 
         selectfile: { last_directory: home },
     };
 
-    test("downloads land in the workspace's Downloads, out of a repository's sight, and the file chooser opens on the workspace", () => {
+    test("downloads land in the workspace's downloads, out of a repository's sight, and the file chooser opens on the workspace", () => {
         expect(start()).toMatchObject({ status: 0, stderr: "" });
         expect(JSON.parse(prefs())).toEqual(FOLDERS);
         // Said once however often it starts.
@@ -270,11 +270,27 @@ describe("a browser on the owner's screen keeps its files in the workspace", () 
         expect(spawnSync("git", ["init", "-q", home]).status).toBe(0);
         writeFileSync(join(downloads, "report.pdf"), "%PDF");
         const { stdout } = spawnSync("git", ["-C", home, "status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" });
-        expect(stdout.split("\n").filter((line) => line.includes("Downloads"))).toEqual([]);
-        // A Downloads whose .gitignore the owner took away is not given one back.
+        expect(stdout.split("\n").filter((line) => line.includes("downloads"))).toEqual([]);
+        // One whose .gitignore the owner took away is not given one back.
         rmSync(join(downloads, ".gitignore"));
         start();
         expect(existsSync(join(downloads, ".gitignore"))).toBe(false);
+    });
+
+    test("what the folder of its own held moves over, a file whose name is taken and a folder of the person's own stay", () => {
+        const former = join(home, "Downloads");
+        mkdirSync(former);
+        writeFileSync(join(former, "mine.txt"), "mine");
+        start();
+        expect(readdirSync(former)).toEqual(["mine.txt"]);
+        writeFileSync(join(former, ".gitignore"), "*\n");
+        writeFileSync(join(former, "report.pdf"), "another");
+        start();
+        expect(readFileSync(join(downloads, "mine.txt"), "utf8")).toBe("mine");
+        expect(readdirSync(former).toSorted()).toEqual([".gitignore", "report.pdf"]);
+        rmSync(join(former, "report.pdf"));
+        start();
+        expect(existsSync(former)).toBe(false);
     });
 
     test("in the sandbox a PC came with, downloads land in the PC's own folder while it is there to write to", () => {

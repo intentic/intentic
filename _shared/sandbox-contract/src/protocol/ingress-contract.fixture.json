@@ -72,6 +72,7 @@
         "GET /system/sync/ssh",
         "POST /browser/uploads",
         "GET /browser/downloads/file",
+        "GET /computer-files/raw",
         "GET /bundles/download",
         "GET /extensions/{id}/bundle",
         "POST /system/phones/file",

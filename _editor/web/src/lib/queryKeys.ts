@@ -59,6 +59,8 @@ export const agentReviewPrefixes: readonly (readonly string[])[] = AGENT_REVIEW.
 const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     // The activity extension's status card: the daemon's activity domain, and the config files its manifest names.
     "activity-status": [`activity.status`],
+    // A file arriving, landing or stopped, whoever sent it here, and a send of the person's moving.
+    downloads: [`downloads.list`],
     // A dev server starting or stopping: each monorepo's app list.
     apps: [`workspace.appsList`],
     // The approvals queue, by its directory's write or the daemon's own domain; hook sets and held automation wakes ride it,

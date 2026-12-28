@@ -67,14 +67,14 @@ export interface ExplorerFilters {
     readonly hideTechnical: boolean;
 }
 
-// THE BROWSER'S DOWNLOADS (2026-12-08). The browser a sandbox shows on Intentic OS's screen saves into the workspace's
-// Downloads folder, which ignores itself (a .gitignore of `*`, the sandbox's bin/on-screen) so a repository at the root
-// never picks a download up. Ignored is not hidden there: the files are the owner's, and the explorer is where they find
-// them. Only the folder's own .gitignore stays the ignored switch's.
-const DOWNLOADS = `Downloads/`;
-const DOWNLOADS_IGNORE = `Downloads/.gitignore`;
+// DOWNLOADS (2026-12-08). What arrives in a sandbox lands in the workspace's `downloads/`, which ignores itself (a
+// .gitignore of `*`, the daemon's workspace/downloads/landing.ts) so a repository at the root never picks a download up.
+// Ignored is not hidden there: the files are the owner's, and the explorer is where they find them. Only the folder's own
+// .gitignore stays the ignored switch's.
+const DOWNLOADS = `downloads/`;
+const DOWNLOADS_IGNORE = `downloads/.gitignore`;
 
-/** Whether an ignored entry is one of the browser's downloads, shown whatever the ignored switch says. Pure. */
+/** Whether an ignored entry is one of them, shown whatever the ignored switch says. Pure. */
 const isDownload = (entry: WorkspaceTreeEntry): boolean => entry.path.startsWith(DOWNLOADS) && entry.path !== DOWNLOADS_IGNORE;
 
 export const explorerShows = (entry: WorkspaceTreeEntry, { showIgnored, hideTests, hideTechnical }: ExplorerFilters): boolean => {

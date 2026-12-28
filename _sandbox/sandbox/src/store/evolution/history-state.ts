@@ -53,6 +53,8 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     // out of a bundle: the database's snapshot carries what they hold, and they are plain.
     { path: "s2s-outbox-staged/", portability: "derived" },
     { path: "s2s-files/", portability: "derived" },
+    // A message's files too large for the store's rows (s2s/messages/large-files.ts), sealed under this sandbox's at-rest key.
+    { path: "s2s-large/", portability: "derived", note: "Files of more than 10 MB in messages stay behind: save the ones you want into the workspace first." },
     // What each paired phone reported and how far it was read (phones/rules/phone-signals-store.ts). Left behind with the
     // pairing it belongs to: a phone pairs with the target anew and counts from its start there.
     { path: "phone-signals/", portability: "identity" },

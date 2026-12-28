@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import type { S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
-import { Button, explorerColorClass, iconForEntry, Notice, type NoticeModel, ui, useDevice } from "@intentic/ui";
+import { Button, explorerColorClass, iconForEntry, Notice, type NoticeModel, ProgressRing, ui, useDevice } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { isDrawnPicture } from "../../../models/messages/messagePictures";
+import type { DraftFile } from "../../../models/messages/messageDrafts";
+import type { PickedComputerFile } from "../../../models/computer-files/computerFiles";
+import { canSendTo } from "../../../models/send-to/sendFiles";
+import AttachFiles from "../../computer-files/AttachFiles.vue";
 import { useSayWriting } from "../../../models/messages/live/sayWriting";
 import ChatImageThumb from "../../chat/transcript/attachments/ChatImageThumb.vue";
 import MessageQuote from "./MessageQuote.vue";
@@ -44,24 +48,22 @@ const { mobile } = useDevice();
 const { activeSandboxId } = useSandbox();
 const topical = ref(false);
 const target = computed(() => ({ to: props.to, thread: topical.value ? undefined : props.thread }));
-const { text, subject, files, answers, sending, result, failure, problem, ready, addFiles, removeFile, send } = useComposer(
+const { text, subject, files, answers, sending, progress, result, failure, problem, ready, addFiles, removeFile, send } = useComposer(
     target,
     activeSandboxId.value === undefined ? undefined : { sandbox: activeSandboxId.value, contact: props.to },
 );
 // A kept draft that had a topic opens with its subject line.
 topical.value = subject.value !== ``;
 
-const picker = useTemplateRef<HTMLInputElement>(`picker`);
 const field = useTemplateRef<HTMLTextAreaElement>(`field`);
 const subjectField = useTemplateRef<HTMLInputElement>(`subjectField`);
-const pick = (event: Event): void => {
-    const input = event.target instanceof HTMLInputElement ? event.target : undefined;
-    addFiles([...(input?.files ?? [])]);
-    if (input !== undefined) {
-        input.value = ``;
-    }
+const pick = (picked: readonly DraftFile[]): void => {
+    addFiles(picked);
     field.value?.focus();
 };
+// The sandbox fetches these itself when the message goes.
+const pickElsewhere = (picked: readonly PickedComputerFile[]): void =>
+    pick(picked.map(({ computer, path, name, size }) => ({ name, size, source: { kind: `computer`, computer, path } })));
 // A picture or a file on the clipboard joins the message instead of pasting its name; words paste as words.
 const paste = (event: ClipboardEvent): void => {
     const pasted = [...(event.clipboardData?.files ?? [])];
@@ -74,14 +76,14 @@ const paste = (event: ClipboardEvent): void => {
 
 // Each picked picture's own bytes as a URL its thumbnail draws, minted as it joins and let go as it leaves (or the
 // composer does: a kept draft mints them again when it opens). One that would not decode keeps its glyph.
-const previews = shallowRef<ReadonlyMap<File, string>>(new Map());
-const undrawn = ref<ReadonlySet<File>>(new Set());
+const previews = shallowRef<ReadonlyMap<DraftFile, string>>(new Map());
+const undrawn = ref<ReadonlySet<DraftFile>>(new Set());
 watch(
     files,
     (picked) => {
-        const kept = new Map<File, string>();
+        const kept = new Map<DraftFile, string>();
         for (const file of picked) {
-            const url = previews.value.get(file) ?? (isDrawnPicture(file) ? URL.createObjectURL(file) : undefined);
+            const url = previews.value.get(file) ?? (file instanceof File && isDrawnPicture(file) ? URL.createObjectURL(file) : undefined);
             if (url !== undefined) {
                 kept.set(file, url);
             }
@@ -96,8 +98,8 @@ watch(
     { immediate: true },
 );
 onBeforeUnmount(() => previews.value.forEach((url) => URL.revokeObjectURL(url)));
-const previewOf = (file: File): string | undefined => (undrawn.value.has(file) ? undefined : previews.value.get(file));
-const onUndrawn = (file: File): void => {
+const previewOf = (file: DraftFile): string | undefined => (undrawn.value.has(file) ? undefined : previews.value.get(file));
+const onUndrawn = (file: DraftFile): void => {
     undrawn.value = new Set(undrawn.value).add(file);
 };
 
@@ -277,10 +279,7 @@ defineExpose({ addFiles, answer, focus: () => field.value?.focus({ preventScroll
                 @blur="focused = false"
             />
             <div class="flex items-center gap-1 px-2 pb-2">
-                <input ref="picker" type="file" multiple class="hidden" @change="pick" />
-                <button type="button" class="composer-ghost size-8 shrink-0 max-md:h-11 max-md:w-10" :aria-label="t(`sandbox.messages.composer.attach`)" v-tooltip.top="t(`sandbox.messages.composer.attach`)" @click="picker?.click()">
-                    <Icon name="paperclip" class="text-sm max-md:text-base" />
-                </button>
+                <AttachFiles :label="t(`sandbox.messages.composer.attach`)" :computers="canSendTo" @files="pick" @computer-files="pickElsewhere" />
                 <button
                     v-if="!topical"
                     type="button"
@@ -305,7 +304,8 @@ defineExpose({ addFiles, answer, focus: () => field.value?.focus({ preventScroll
                     v-tooltip.top="t(`sandbox.messages.composer.send`)"
                     data-send
                 >
-                    <Icon :name="sending ? `spinner` : `send`" class="text-sm" :class="sending ? `animate-spin` : ``" />
+                    <ProgressRing v-if="sending && progress !== undefined && progress < 100" :value="progress" :size="16" tint-track />
+                    <Icon v-else :name="sending ? `spinner` : `send`" class="text-sm" :class="sending ? `animate-spin` : ``" />
                 </Button>
             </div>
         </form>

@@ -11,6 +11,7 @@ import {
     PhonePasswordsPairSchema,
 } from "../../schemas/phone-passwords.js";
 import { RelinkAnswerSchema, RelinkRequestSchema } from "../../schemas/platform-link.js";
+import { SendUploadSchema } from "../../schemas/sends.js";
 import { OkSchema } from "../../schemas/shared.js";
 import { SpeechTranscriptSchema } from "../../schemas/speech.js";
 import {
@@ -93,6 +94,8 @@ export const RAW_JSON_ROUTES = {
     // The owner's Reconnect. Also sent by a browser holding only a session it kept (the recovery screen).
     "POST /platform/relink": { input: RelinkRequestSchema, output: RelinkAnswerSchema },
     // Dictation over HTTP, for a daemon without the phrase stream (`?lang=`): one phrase as WAV.
+    // One part of a file put here for a send (`?upload=&offset=&total=`), answered by how much of it is here.
+    "POST /sends/upload": { bytes: true, output: SendUploadSchema },
     "POST /speech/transcribe": { bytes: true, output: SpeechTranscriptSchema },
     // A file written into the tree (`?path=`, the body its bytes, `x-intentic-base-hash` refusing a stale save), and the
     // pre-drop check of which dropped files are already there.

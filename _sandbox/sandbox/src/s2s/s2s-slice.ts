@@ -106,6 +106,8 @@ export const startS2s = (services: Pick<Services, "s2s" | "s2sIdentity" | "event
     };
     sweepLeavers();
     void services.s2s.announceMove().catch((error: Error) => services.logger.warn({ err: error }, "s2s: telling the contacts where this sandbox is now failed"));
+    // A contact's large files come ahead of their message: those whose message never did.
+    void services.s2s.sweepLarge().catch((error: Error) => services.logger.warn({ err: error }, "s2s: large files no message came for could not be removed"));
     const stopping = new AbortController();
     void services.s2s.looks.catchUp(stopping.signal).catch((error: Error) => services.logger.warn({ err: error }, "s2s: working out how earlier messages' pictures look failed"));
     const unsubscribes = [

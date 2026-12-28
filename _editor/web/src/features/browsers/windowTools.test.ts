@@ -1,4 +1,3 @@
-import type { BrowserDownload } from "@intentic/sandbox-contract/schemas/browser-tools";
 import type { BrowserPage, BrowserSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { unstubbed } from "@intentic/testing";
 import { nextTick, ref } from "vue";
@@ -7,24 +6,11 @@ import { forgetOperations } from "../../workbench/operations/operations";
 import { devtoolsFrameSrc } from "./devtools/devtoolsAddress";
 import { WINDOW_TOOLS_SEAMS, type WindowToolsSeams, useWindowTools } from "./windowTools";
 
-/* What a browser window does besides its pages, as the view drives it through its seams: a download is fetched with a
-   ticket at the sandbox's own address or saved where the person picked, a page's file chooser is answered with what
+/* What a browser window does besides its pages, as the view drives it through its seams: a page's file chooser is answered with what
    was uploaded (one file where it takes one, none to cancel), a location goes along with allowing a site to know it,
    and DevTools opens at the frontend's path told to connect to the page's socket on the same address. */
 
 const NOW = 1_800_000_000_000;
-
-const download = (change: Partial<BrowserDownload> = {}): BrowserDownload => ({
-    id: `dl-1`,
-    name: `report.pdf`,
-    url: `https://example.com/report.pdf`,
-    state: `done`,
-    receivedBytes: 2048,
-    totalBytes: 2048,
-    startedAt: NOW - 60_000,
-    finishedAt: NOW - 60_000,
-    ...change,
-});
 
 const fallbackChooser = () => ({ id: `none`, pageId: `p1`, multiple: false });
 
@@ -44,7 +30,6 @@ const windowWith = (change: Partial<BrowserSession> = {}): BrowserSession => ({
 // The seams as one test needs them: every call recorded, anything not stubbed naming itself when reached.
 const stand = (browser: Partial<WindowToolsSeams[`browser`]>, change: Partial<Omit<WindowToolsSeams, `browser`>> = {}) => {
     const calls: { readonly what: string; readonly input: unknown }[] = [];
-    const handed: string[] = [];
     const seams: WindowToolsSeams = {
         browser: unstubbed<WindowToolsSeams[`browser`]>(`browser`, browser),
         upload: async (file, id, onProgress) => {
@@ -52,8 +37,6 @@ const stand = (browser: Partial<WindowToolsSeams[`browser`]>, change: Partial<Om
             calls.push({ what: `upload`, input: { name: file.name, id } });
         },
         base: () => `https://sbx-1.intentic.dev`,
-        hand: (url, name) => handed.push(`${url} ${name}`),
-        copy: async () => undefined,
         locate: async () => ({ latitude: 52.23, longitude: 21.01, accuracy: 40 }),
         uploadId: () => `upload-${String(calls.length + 1)}`,
         ...change,
@@ -66,7 +49,7 @@ const stand = (browser: Partial<WindowToolsSeams[`browser`]>, change: Partial<Om
             provides: [provided(WINDOW_TOOLS_SEAMS, () => seams)],
         });
     const { result, stop } = view();
-    return { tools: result, stop, view, calls, handed, window, usable };
+    return { tools: result, stop, view, calls, window, usable };
 };
 
 // The hand-overs are runs in the operations ledger, which is module state: one left there would follow into the next test.
@@ -85,27 +68,6 @@ const heldUpload = () => {
     };
     return { upload, release };
 };
-
-describe(`downloads`, () => {
-    test(`saving to the computer hands the person's browser the file's ticketed address on the sandbox, and its name`, async () => {
-        const { tools, handed } = stand({ downloadTicket: async () => ({ ticket: `t k`, expiresAt: NOW }) });
-        await tools.downloads.toComputer(download());
-        expect(handed).toEqual([`https://sbx-1.intentic.dev/browser/downloads/file?ticket=t+k report.pdf`]);
-    });
-
-    test(`saving to the workspace goes to the folder picked, and says where it landed`, async () => {
-        const saved: unknown[] = [];
-        const { tools } = stand({
-            saveDownload: async (input) => {
-                saved.push(input);
-                return { path: `inbox/report.pdf` };
-            },
-        });
-        await tools.downloads.toWorkspace(download(), `inbox`);
-        expect(saved).toEqual([{ id: `dl-1`, folder: `inbox` }]);
-        expect(tools.downloads.said.value[`dl-1`]).toEqual({ ok: true, text: `inbox/report.pdf` });
-    });
-});
 
 describe(`a page's file chooser`, () => {
     test(`is answered with every file uploaded, under their ids, where it takes several`, async () => {
@@ -266,7 +228,7 @@ describe(`recording`, () => {
             },
             stopRecording: async (input) => {
                 asked.push(`stop ${input.name}`);
-                return download({ id: `rec-1`, name: `Recording Maps 2027-01-15 08.00.00.mp4` });
+                return { id: `rec-1`, name: `Recording Maps 2027-01-15 08.00.00.mp4`, url: `https://maps.example/where`, state: `done`, receivedBytes: 96_000, startedAt: NOW, finishedAt: NOW };
             },
         });
         expect(tools.page.recording.value).toBeUndefined();
@@ -275,9 +237,9 @@ describe(`recording`, () => {
         window.value = windowWith({ recording: { startedAt: NOW, maxSeconds: 300 } });
         await nextTick();
         expect(tools.page.recording.value).toEqual({ startedAt: NOW, maxSeconds: 300 });
-        expect(tools.downloads.open.value).toBe(false);
+        expect(tools.downloads.value).toBe(false);
         await tools.page.toggleRecording();
         expect(asked).toEqual([`start browser-own`, `stop browser-own`]);
-        expect(tools.downloads.open.value).toBe(true);
+        expect(tools.downloads.value).toBe(true);
     });
 });

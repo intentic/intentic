@@ -148,6 +148,8 @@ impl View {
     pub fn close(&self) {
         match self {
             View::Webview(page) => {
+                #[cfg(windows)]
+                super::downloads::left(page.app_handle(), page.label());
                 let _ = page.close();
             }
             #[cfg(target_os = "linux")]
@@ -386,6 +388,8 @@ pub fn destroy(app: &AppHandle, label: &str) {
         return engine::window::close(app, label);
     }
     if let Some(window) = app.get_window(label) {
+        #[cfg(windows)]
+        super::downloads::window_closes(app, label);
         let _ = window.destroy();
     }
 }

@@ -1,4 +1,4 @@
-import { groupJumpRows, type JumpKind, parseJumpQuery, type ScoredRow, UNSCOPED_CAP } from "./jumpSearch";
+import { groupJumpRows, type JumpKind, jumpScopes, parseJumpQuery, type ScoredRow, UNSCOPED_CAP } from "./jumpSearch";
 
 // Pins the two rules that make one palette work for four kinds of row: the first character is the scope (and nothing
 // else is), and a kind gets to the top by scoring there, never by being listed first.
@@ -12,6 +12,12 @@ it(`reads the scope off the first character and hands the rest on trimmed`, () =
     expect(parseJumpQuery(`#landing`)).toEqual({ kind: `agent`, text: `landing` });
     expect(parseJumpQuery(`$web-3`)).toEqual({ kind: `terminal`, text: `web-3` });
     expect(parseJumpQuery(`  landing page `)).toEqual({ kind: undefined, text: `landing page` });
+});
+
+it(`is pointed at the connected computers only while one of them can be searched`, () => {
+    expect(parseJumpQuery(`%invoice 1042`, true)).toEqual({ kind: `computer`, text: `invoice 1042` });
+    expect(parseJumpQuery(`%invoice 1042`)).toEqual({ kind: undefined, text: `%invoice 1042` });
+    expect([jumpScopes(true), jumpScopes()].map((scopes) => scopes.some((scope) => scope.kind === `computer`))).toEqual([true, false]);
 });
 
 // A session id arrives in four costumes and one of them is an absolute worktree path. No scope prefix may be a

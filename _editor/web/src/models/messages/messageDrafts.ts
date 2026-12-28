@@ -1,4 +1,5 @@
 import { type S2sThreadMessage, S2sThreadMessageSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import type { SendSource } from "@intentic/sandbox-contract/schemas/sends";
 import { shallowReactive } from "vue";
 import { z } from "zod";
 import { messageDraftsKey, removeStoredValue, storedJson, storeJson } from "../../app/storage/browserStorage";
@@ -12,10 +13,18 @@ import { messageDraftsKey, removeStoredValue, storedJson, storeJson } from "../.
 /** The message being answered, as far as its quote and its thread need it. */
 export type AnsweredMessage = Pick<S2sThreadMessage, `id` | `thread` | `direction` | `text` | `attachments`>;
 
+/** A file for a message that is somewhere the sandbox reads it from: a connected computer. Nothing of it passes through here. */
+export interface FileElsewhere {
+    readonly name: string;
+    readonly size: number;
+    readonly source: SendSource;
+}
+export type DraftFile = File | FileElsewhere;
+
 export interface MessageDraft {
     readonly text: string;
     readonly subject: string;
-    readonly files: readonly File[];
+    readonly files: readonly DraftFile[];
     /** The message it answers, whose thread it goes into whatever the conversation's latest is. */
     readonly answers?: AnsweredMessage | undefined;
 }
@@ -39,7 +48,7 @@ const StoredSchema = z.record(
 );
 type Stored = z.infer<typeof StoredSchema>;
 
-const NO_FILES: readonly File[] = [];
+const NO_FILES: readonly DraftFile[] = [];
 // Far past the one line a quote of the message shows.
 const QUOTED_CHARS = 240;
 

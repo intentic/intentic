@@ -127,7 +127,7 @@ export const systemDoors = {
         const mine = ownSession(now);
         return {
             sessions: [
-                ...(mine === undefined ? [] : [withBrowserTools(mine, now)]),
+                ...(mine === undefined ? [] : [withBrowserTools(mine)]),
                 ...recordedBrowsers(now).map((session) =>
                     demoQuiet() && session.running ? { ...session, running: false, finishedAt: session.activityAt } : session,
                 ),

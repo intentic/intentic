@@ -1,7 +1,7 @@
 import { formatBytes, timeAgo } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import type { LocalBrowserDownload, LocalBrowserListed, LocalBrowserSandbox } from "../../../app/environments/localHost";
-import type { Arriving } from "../../../features/browsers/downloads/downloadWords";
+import type { Arriving } from "../../../models/downloads/arriving";
 
 // How this computer's downloads read, in the words the sandbox's browser has for its own.
 

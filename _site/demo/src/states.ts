@@ -141,6 +141,12 @@ export const DEMO_STATES = {
         what: `a phone's live screen (mode full, phones/pixel-9a?screen=live): asleep, waiting for a yes on it, or a few stills a second`,
         at: `phoneScreen.ts`,
     },
+    downloads: {
+        key: `intentic.demo.downloads`,
+        values: [`none`],
+        what: `the files that arrived in the sandbox (Files and the browser, the button with the tray): nothing yet`,
+        at: `daemon/sends/sends.handler.ts`,
+    },
     copies: {
         key: `intentic.demo.copies`,
         values: [

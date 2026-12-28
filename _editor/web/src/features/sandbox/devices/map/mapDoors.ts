@@ -21,18 +21,29 @@ export interface MapDoor {
 
 const onOff = (on: boolean): string => t(on ? `sandbox.deviceRows.onShort` : `sandbox.deviceRows.offShort`);
 
-// Someone hearing or seeing is said as it is; settings to change are counted, their consequence on the hover.
-const portDoor = ({ kind, icon, label, lit, count }: MapPort): MapDoor => ({
-    kind,
-    icon,
-    label,
-    lit: lit || count !== undefined,
-    state:
-        count === undefined
-            ? { text: onOff(lit) }
-            : { text: kind === `remote` ? t(`sandbox.machineMap.toFix`, { count: count.value }, count.value) : count.label, tone: count.tone },
-    hint: kind === `remote` && count !== undefined ? { title: label, note: count.label } : undefined,
-});
+// Someone hearing or seeing is said as it is; settings to change are counted, their consequence on the hover. There is
+// nothing to switch about its files, so nothing to say beside their name.
+const portState = ({ kind, lit, count }: MapPort): MapDoor[`state`] => {
+    if (kind === `files`) {
+        return undefined;
+    }
+    if (count === undefined) {
+        return { text: onOff(lit) };
+    }
+    return { text: kind === `remote` ? t(`sandbox.machineMap.toFix`, { count: count.value }, count.value) : count.label, tone: count.tone };
+};
+
+const portDoor = (port: MapPort): MapDoor => {
+    const { kind, icon, label, lit, count } = port;
+    return {
+        kind,
+        icon,
+        label,
+        lit: lit || count !== undefined,
+        state: portState(port),
+        hint: kind === `remote` && count !== undefined ? { title: label, note: count.label } : undefined,
+    };
+};
 
 /** What the computer has beside its systems and sandboxes, in the picture's order. */
 export const mapDoors = (ports: readonly MapPort[], backups: BackupDoor | undefined): MapDoor[] => {

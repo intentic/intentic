@@ -113,6 +113,10 @@ const pdfOf = (title: string, lines: readonly string[]): string => {
     const table = offsets.map((start) => `${String(start).padStart(10, `0`)} 00000 n \n`).join(``);
     return `${body}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${table}trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF`;
 };
+/** A PDF of the demo's own, for whatever else hands one over. */
+export const INVOICE_PDF = new TextEncoder().encode(
+    pdfOf(`Invoice INV-2041`, [`Acme Shop`, `Card processing, November`, `EUR 41.20`, ``, `Paid 2 Dec by card ending 4242.`]),
+);
 const INVOICES = pdfOf(`Invoices, October`, [
     `INV-2210   Northwind Trading        EUR 4,180.00   paid 14 Oct`,
     `INV-2211   Harbour Coffee           EUR   612.50   paid 16 Oct`,

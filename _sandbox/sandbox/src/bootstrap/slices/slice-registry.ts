@@ -26,6 +26,7 @@ import { s2sDirectorySlice, type S2sDirectorySlice } from "../../s2s/directory/d
 import { s2sIdentitySlice, type S2sIdentitySlice } from "../../s2s/identity/identity-slice.js";
 import { s2sSlice, type S2sSlice } from "../../s2s/s2s-slice.js";
 import { safetySlice, type SafetySlice } from "../../safety/safety-slice.js";
+import { sendsSlice, type SendsSlice } from "../../sends/sends-slice.js";
 import { shareLinksSlice, type ShareLinksSlice } from "../../share-links/share-links-slice.js";
 import { cardSlice, type CardSlice } from "../../wallet/cards/card-slice.js";
 import { walletSlice, type WalletSlice } from "../../wallet/wallet-slice.js";
@@ -54,6 +55,7 @@ export type LeafMembers = TranslatorGatewaySlice &
     S2sIdentitySlice &
     S2sSlice &
     SafetySlice &
+    SendsSlice &
     ShareLinksSlice &
     CardSlice &
     WalletSlice &
@@ -85,6 +87,7 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
         s2sIdentitySlice: s2sIdentitySlice.build(core),
         s2sSlice: s2sSlice.build(core),
         safetySlice: safetySlice.build(core),
+        sendsSlice: sendsSlice.build(core),
         shareLinksSlice: shareLinksSlice.build(core),
         cardSlice: cardSlice.build(core),
         walletSlice: walletSlice.build(core),
@@ -118,6 +121,7 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
         ...built.s2sIdentitySlice,
         ...built.s2sSlice,
         ...built.safetySlice,
+        ...built.sendsSlice,
         ...built.shareLinksSlice,
         ...built.cardSlice,
         ...built.walletSlice,
@@ -150,6 +154,7 @@ export const leafTeardown = (services: Services): readonly (() => SliceStopped)[
     ...stopsOf(s2sIdentitySlice, services),
     ...stopsOf(s2sSlice, services),
     ...stopsOf(safetySlice, services),
+    ...stopsOf(sendsSlice, services),
     ...stopsOf(shareLinksSlice, services),
     ...stopsOf(cardSlice, services),
     ...stopsOf(walletSlice, services),

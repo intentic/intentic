@@ -3,16 +3,10 @@ import { pathExists } from "@intentic/base/fs";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
-import {
-    DOWNLOAD_TICKET_TTL_MS,
-    type DownloadItem,
-    type DownloadPlan,
-    downloadBinding,
-    nameSelection,
-} from "./files/download/workspace-download.js";
+import { DOWNLOAD_TICKET_TTL_MS, downloadBinding } from "./files/download/workspace-download.js";
 import { previewAddress, previewBinding, previewPlan, previewTicketTtl } from "./files/workspace-preview.js";
 import { workspaceRootFor } from "./layout/workspace-scope.js";
-import { workspaceReads } from "./workspace-reads.js";
+import { downloadPlan, workspaceReads } from "./workspace-reads.js";
 
 // The tickets that stand in for a bearer where a browser cannot send one: a <video>'s range reads, a download the
 // browser navigates to, a web page a frame loads with everything beside it. Each is minted guarded like a read, bound
@@ -35,17 +29,8 @@ export const createWorkspaceTicketRoutes = (services: Services) => {
         // Every path resolved now, so the plan the ticket carries names only what this caller could already open, in
         // the copy they asked for.
         downloadTicket: i.downloadTicket.handler(async ({ input, context }) => {
-            const { names, filename } = nameSelection(input.paths, "workspace");
-            const items: DownloadItem[] = [];
-            for (const [path, name] of names) {
-                const { target, shared } = await scopedRead(context, input, path);
-                if (!(await pathExists(target))) {
-                    throw new ORPCError("NOT_FOUND", { message: `${path} is not there any more` });
-                }
-                items.push({ target, name, root: shared ? scope.main : await workspaceRootFor(scope, input) });
-            }
-            const plan: DownloadPlan = { items, filename };
-            return { ...services.mediaTickets.mint(downloadBinding(plan), DOWNLOAD_TICKET_TTL_MS, context.identity?.email), filename };
+            const plan = await downloadPlan(services, context, input, input.paths);
+            return { ...services.mediaTickets.mint(downloadBinding(plan), DOWNLOAD_TICKET_TTL_MS, context.identity?.email), filename: plan.filename };
         }),
         // The page resolved in the copy asked for, and the folder it may read, the caller's fence and the page's unsaved
         // text fixed now (files/workspace-preview.ts).

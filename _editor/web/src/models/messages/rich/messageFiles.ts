@@ -12,6 +12,8 @@ export interface MessageFile {
     readonly size: number;
     /** A picture's or a recording's box, as the daemon found it: absent for any other, and until it has looked. */
     readonly frame?: S2sFileFrame | undefined;
+    /** A large file sent from here, which the contact has and this sandbox no longer keeps. */
+    readonly gone?: true | undefined;
 }
 
 /**
@@ -26,6 +28,9 @@ export type FileLook = `picture` | `video` | `sound` | `page` | `table` | `prose
  * whether a viewer for its kind is installed.
  */
 export const lookOf = (file: MessageFile, { opens, viewed }: { readonly opens: boolean; readonly viewed: boolean }): FileLook => {
+    if (file.gone === true) {
+        return `bytes`;
+    }
     if (pictureType(file.name) !== undefined) {
         return `picture`;
     }

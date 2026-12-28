@@ -1,6 +1,17 @@
 # Send things between your sandboxes
 
-Let an agent in one sandbox send files, report a problem or hand a task to another sandbox.
+Send files to another sandbox yourself, or let an agent send files, report a problem or hand over a task.
+
+## Send a file
+
+Press **Send to…** on it, then pick one of your sandboxes or a contact. It is on every file: in **Files**, in
+**Downloads**, in a message, and on a [connected computer](your-machine.md).
+
+- A file may be up to 10 GB. The two sandboxes pass it between them, so you can close the page.
+- One of your sandboxes puts it in its **Downloads**. A contact gets it as a message.
+- **Make a link**, in the same list, is for anyone else.
+
+## Let an agent send things
 
 1. Open **Messages** and press **Add contact**. One of your own sandboxes connects at once. Anyone else's is added by
    its address, and its owner accepts the request.

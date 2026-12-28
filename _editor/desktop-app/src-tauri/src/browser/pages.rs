@@ -143,8 +143,8 @@ fn builder(
     saves(app, page)
 }
 
-/// `page` with somewhere to keep what is downloaded from it. WebView2 draws its own downloads, which an app that handles
-/// them switches off. WebKitGTK draws none and asks where.
+/// `page` with somewhere to keep what is downloaded from it. WebKitGTK draws no downloads and asks where; WebView2 is heard
+/// once the page is there (`lay_over`), since only its own object for one says how far it is.
 #[cfg(not(target_os = "linux"))]
 pub fn saves(_app: &AppHandle, page: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> {
     page
@@ -275,10 +275,13 @@ pub fn size_at(place: Option<Place>) -> LogicalSize<f64> {
     })
 }
 
-/// Page `id`, just made in `host`'s window, over the host's own, the browser's keys heard in it.
+/// Page `id`, just made in `host`'s window, over the host's own, the browser's keys heard in it, and on WebView2 what it has
+/// the person keep.
 pub fn lay_over(app: &AppHandle, host: &Webview, page: &Webview, id: u32) {
     native::settle(host, page);
     native::hear_keys(app, page, id);
+    #[cfg(windows)]
+    super::downloads::watch(app, page, Some(id));
 }
 
 /// Where tab `id`'s page is and has been is heard from here on, of one that nothing else of a site's is heard of: the
@@ -1206,9 +1209,9 @@ mod native {
     use webview2_com::{
         take_pwstr, AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler,
         CapturePreviewCompletedHandler, DOMContentLoadedEventHandler,
-        DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler,
-        FaviconChangedEventHandler, FindStartCompletedHandler, FocusChangedEventHandler,
-        GetFaviconCompletedHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler,
+        DevToolsProtocolEventReceivedEventHandler, FaviconChangedEventHandler,
+        FindStartCompletedHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
+        HistoryChangedEventHandler, NavigationCompletedEventHandler,
         NavigationStartingEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
         SourceChangedEventHandler,
     };
@@ -1745,19 +1748,6 @@ mod native {
                 })),
                 &mut token,
             );
-            // The engine ends a download with the page it came from.
-            if let Ok(core) = core.cast::<ICoreWebView2_4>() {
-                let on_download = app.clone();
-                let _ = core.add_DownloadStarting(
-                    &DownloadStartingEventHandler::create(Box::new(move |_, _| {
-                        use tauri::Manager;
-                        let browser = on_download.state::<super::super::Browser>();
-                        browser.stands().busy(id);
-                        Ok(())
-                    })),
-                    &mut token,
-                );
-            }
             if let Ok(core) = core.cast::<ICoreWebView2_15>() {
                 let on_icon = app.clone();
                 let _ = core.add_FaviconChanged(

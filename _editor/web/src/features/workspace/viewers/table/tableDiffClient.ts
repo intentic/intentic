@@ -1,5 +1,6 @@
 import { createWorkerCall } from "@intentic/ui/worker-call";
-import { MAX_ROWS, type Sheet, type SheetDiff, tableDiff } from "./tableDiff";
+import type { Sheet } from "../../../../models/workspace/viewers/delimitedSheet";
+import { MAX_ROWS, type SheetDiff, tableDiff } from "./tableDiff";
 
 export interface TableDiffArgs {
     readonly before: readonly Sheet[];

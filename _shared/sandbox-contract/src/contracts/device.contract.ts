@@ -8,6 +8,7 @@ import { LoopbackCatchEventSchema, LoopbackCatchSchema } from "../schemas/loopba
 import { OkSchema } from "../schemas/shared.js";
 import { ProjectDeliveryResultSchema, ProjectDeliverySchema } from "../schemas/project-delivery.js";
 import { DialLoopbackSchema, StageArtifactResultSchema, StageArtifactSchema } from "../schemas/device-artifacts.js";
+import { FindFilesSchema, FolderListingSchema, FoundFilesSchema, ListFolderSchema } from "../schemas/computer-files.js";
 import { CopyFileResultSchema, CopyFileSchema } from "../schemas/device-files.js";
 import { RemoteServiceInputSchema, RemoteServiceResultSchema, RemoteStartInputSchema, RemoteStartResultSchema } from "../schemas/device-remote.js";
 import { ReachFixInputSchema, ReachFixResultSchema, ReachPlanInputSchema, ReachPlanSchema } from "../schemas/host-reach.js";
@@ -74,6 +75,12 @@ export const deviceContract = {
     // calls it, for the agent's `devices copy`, and only on an agent advertising `file-copy`; the machine holds every op
     // to its folders, and a copy onto it to "Create and change files" as well, as its file tools are.
     copyFile: oc.input(CopyFileSchema).output(CopyFileResultSchema),
+    // The folders this computer allows, looked through by a person in the editor (schemas/computer-files.ts): one listed,
+    // and files found by name under all of them. Only the daemon calls them, for a person with Full access, never a tool,
+    // and only on an agent advertising `file-browse`; the machine holds both to the file tools' folders and protected
+    // places. Aborting the call ends the search.
+    listFolder: oc.input(ListFolderSchema).output(FolderListingSchema),
+    findFiles: oc.input(FindFilesSchema).output(FoundFilesSchema),
     // A connection to the sandbox side of a `devices reach` tunnel: the machine dials its own 127.0.0.1:<port> and, once
     // that answered, opens a WebSocket back to /system/hosts/tunnel with the ticket. Answers once the local port took
     // the connection, or throws (nothing listening there, the switch is off). Advertised with `programs`; the machine
