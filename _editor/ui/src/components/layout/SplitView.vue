@@ -3,6 +3,7 @@
 import { computed, nextTick, onBeforeUpdate, ref, useSlots, watch } from "vue";
 import Page from "./Page.vue";
 import PageHeader from "./PageHeader.vue";
+import SideColumn from "./SideColumn.vue";
 import { usePageBack, usePageBarUp } from "./pageBack.js";
 import { ui } from "../../lib/ui.js";
 import { useNarrow } from "../../composables/useNarrow.js";
@@ -10,6 +11,10 @@ import { useScrollReset } from "../../composables/useScrollReset.js";
 import { useScrollportHeight } from "../../composables/useScrollportHeight.js";
 import { provideCompact } from "./splitView.js";
 import { provideSplitArea, useSplitArea } from "./splitArea.js";
+import { INDEX_KEEPS, INDEX_WIDTH, INDEX_WIDTH_CSS, indexWidth, MAX_INDEX_WIDTH, MIN_INDEX_WIDTH, useIndexTucked } from "./indexColumn.js";
+import { useT } from "../../i18n/index.js";
+
+const t = useT();
 
 const {
     mobile: mobileMode = `collapse`,
@@ -19,6 +24,7 @@ const {
     scroll = `panes`,
     scrollKey = undefined,
     width = `content`,
+    title,
     description,
 } = defineProps<{
     title: string;
@@ -55,9 +61,8 @@ const back = usePageBack();
 const area = useSplitArea();
 provideSplitArea(computed(() => undefined));
 
-// One width for all screens, not a per-caller scale: 17rem fits a package path in the index's 13px mono (the
-// documentation's `_sandbox/privacy-detect`) beside its mark; anything longer truncates.
-const RAIL = `w-68`;
+// The reader sizes the column and tucks it into a bar (SideColumn.vue): one width for every index, each tucked on its own.
+const tucked = useIndexTucked(() => area.value?.title ?? title);
 
 // Below this width the body can't fit its rows beside the rail. Measured on the split's own root, which spans the
 // pane in every arrangement (a docked rail and a folded page alike), so folding cannot change the width that called
@@ -148,9 +153,20 @@ watch(
             <!-- THE INDEX IS A COLUMN OF ITS OWN, docked to the shell's rail: the same surface the rail stands on, so
                  rail and index read as one piece of navigation, the area and the page within it, and the body beside them
                  as the page. Full height (the column stretches the row) however short the body is; its contents stick to
-                 the top of the scroll in `page` mode and scroll among themselves in either. `ui-side-pane` is the hook a look
-                 dresses every column docked beside the rail by (sanctum.css). -->
-            <div class="ui-side-pane ui-pane-edge flex shrink-0 flex-col bg-card" :class="[RAIL, scroll === `panes` ? `min-h-0` : ``]">
+                 the top of the scroll in `page` mode and scroll among themselves in either. -->
+            <SideColumn
+                v-slot="{ tuckAway }"
+                v-model:width="indexWidth"
+                v-model:tucked="tucked"
+                class="group/index"
+                :title="area?.title ?? title"
+                :min="MIN_INDEX_WIDTH"
+                :max="MAX_INDEX_WIDTH"
+                :reset="INDEX_WIDTH"
+                :keep="INDEX_KEEPS"
+                :drawn-as="INDEX_WIDTH_CSS"
+                :viewport="viewport"
+            >
                 <div
                     class="flex min-h-0 flex-col"
                     :class="scroll === `page` ? `sticky top-0 max-h-dvh` : `flex-1`"
@@ -177,13 +193,28 @@ watch(
                         <!-- An area's name heads its places; the page's own name is the body's (below), so it is not the page's h1. -->
                         <p v-else class="min-w-0 flex-1 truncate text-lg leading-tight font-semibold tracking-tight">{{ area.title }}</p>
                         <slot v-if="area === undefined" name="info" />
+                        <!-- The press for what drawing the edge in does, there as the reader reaches for the column. -->
+                        <button
+                            type="button"
+                            :class="
+                                ui.iconButton(
+                                    { size: `md` },
+                                    `-mr-1.5 shrink-0 opacity-0 transition-opacity group-hover/index:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100`,
+                                )
+                            "
+                            v-tooltip.bottom="{ title: t(`ui.sideColumn.tuckAway`), note: t(`ui.sideColumn.tuckAwayNote`) }"
+                            :aria-label="t(`ui.sideColumn.tuckAway`)"
+                            @click="tuckAway"
+                        >
+                            <Icon name="chevrons-left" class="text-xs" />
+                        </button>
                     </header>
                     <div class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pb-(--ui-page-padding) pl-4 pr-2 pt-3">
                         <component :is="area.index" v-if="area !== undefined" />
                         <slot v-else name="rail" />
                     </div>
                 </div>
-            </div>
+            </SideColumn>
             <!-- A block when the page scrolls, never a flex column: Chromium cannot reuse a layout it did through columns nested
                  like that, so one row changing laid the whole page out again (150 automations: 3.6ms each time, 0.1 as a
                  block; 2026-12-22). -->
@@ -209,8 +240,10 @@ watch(
                         class="ui-page-header mb-6 flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2"
                     >
                         <!-- A page with no row in the index says where it is and what it is called, at the row's start: its host
-                             says it in the folded index itself (`#compact`), so it stands here beside a docked one alone. -->
-                        <slot name="trail" />
+                             says it in the folded index itself (`#compact`), so it stands here beside a docked one alone.
+                             `tucked`: the index is down to its bar, which names the view and not the row picked in it. -->
+                        <h1 v-if="tucked" class="sr-only">{{ title }}</h1>
+                        <slot name="trail" :tucked="tucked" />
                         <p v-if="hasDescription" class="min-w-0 max-w-read flex-auto text-sm text-muted">{{ description }}</p>
                         <div v-if="$slots[`actions`]" class="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
                             <slot name="actions" />

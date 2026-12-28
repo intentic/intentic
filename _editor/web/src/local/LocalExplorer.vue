@@ -1,8 +1,8 @@
 <!-- THE EXPLORER OF A FOLDER OF THIS COMPUTER: the workspace's own search box and tree, beside whatever is open, in a window on
      the folder (LocalFiles.vue) and in a tab of Intentic Browser's (tab/LocalTab.vue). What a window adds stands above and
-     under it, in the slots. -->
+     under it, in the slots. As wide as the workspace's, and tucked into the same bar. -->
 <script setup lang="ts">
-import { Icon, ui } from "@intentic/ui";
+import { Icon, SideColumn, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, useTemplateRef } from "vue";
 import WorkspaceTree from "../features/workspace/explorer/WorkspaceTree.vue";
@@ -11,8 +11,11 @@ import type { ExplorerSearch } from "../features/workspace/search/useExplorerSea
 import WorkspaceSearchResults from "../features/workspace/search/WorkspaceSearchResults.vue";
 import { useWorkspaceTabs } from "../models/workspace/tabs/useWorkspaceTabs";
 import { useWorkspaceTree } from "../models/workspace/tree/useWorkspaceTree";
+import { defaultSidebarWidth, MAX_SIDEBAR_WIDTH, MIN_PANE_PX, MIN_SIDEBAR_WIDTH, useLayout } from "../workbench/window/useLayout";
 
-const { search, loading, onAsk } = defineProps<{
+const { name, search, loading, onAsk } = defineProps<{
+    // The folder's, which its bar wears.
+    name: string;
     // Kept by the page, which may put this away and bring it back.
     search: ExplorerSearch;
     // The folder's listing is not in yet.
@@ -21,6 +24,8 @@ const { search, loading, onAsk } = defineProps<{
     onAsk?: ((path: string) => void) | undefined;
 }>();
 const selected = defineModel<string | undefined>("selected");
+const tucked = defineModel<boolean>("tucked", { required: true });
+const { sidebarWidth, setSidebarWidth } = useLayout();
 
 const t = useT();
 const { listingOf, hiddenIn, error, expanded, collapseAll } = useWorkspaceTree();
@@ -56,7 +61,8 @@ const focusSearch = async (asked?: `text`): Promise<void> => {
     await nextTick();
     searchBar.value?.focus();
 };
-defineExpose({ focusSearch });
+const column = useTemplateRef<InstanceType<typeof SideColumn>>(`column`);
+defineExpose({ focusSearch, focusBar: () => column.value?.focusBar() });
 // Enter in the field opens the first match, at its line; filtering by name has none to open.
 const openFirstMatch = (): void => {
     if (!contentMode.value) {
@@ -72,7 +78,19 @@ const openFirstMatch = (): void => {
 
 <template>
     <!-- Busy while the folder's listing is out: the outline below says so to the eye, this to a screen reader. -->
-    <aside class="ui-side-pane ui-pane-edge relative flex w-72 shrink-0 flex-col bg-card pl-1" :aria-busy="loading">
+    <SideColumn
+        ref="column"
+        :width="sidebarWidth"
+        @update:width="setSidebarWidth"
+        v-model:tucked="tucked"
+        column-class="min-h-0 pl-1"
+        :title="name"
+        :min="MIN_SIDEBAR_WIDTH"
+        :max="MAX_SIDEBAR_WIDTH"
+        :reset="defaultSidebarWidth()"
+        :keep="MIN_PANE_PX"
+        :aria-busy="loading"
+    >
         <slot name="head" />
         <!-- The workspace's search box (Ctrl/Cmd+Shift+F for Text): matches take the tree's place, and Esc brings it back. -->
         <ExplorerSearchBar ref="searchBar" :search="search" @submit="openFirstMatch">
@@ -131,5 +149,5 @@ const openFirstMatch = (): void => {
             />
         </div>
         <slot name="foot" />
-    </aside>
+    </SideColumn>
 </template>

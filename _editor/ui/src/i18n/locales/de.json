@@ -386,6 +386,11 @@
     "resizeSeam": {
         "doubleClickResets": "Doppelklick setzt zurück"
     },
+    "sideColumn": {
+        "show": "{title} anzeigen",
+        "tuckAway": "Einklappen",
+        "tuckAwayNote": "Oder Rand nach links ziehen"
+    },
     "status": {
         "starting": "Startet…",
         "loading": "Wird geladen…",

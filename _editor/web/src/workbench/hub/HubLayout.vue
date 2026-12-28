@@ -262,8 +262,12 @@ watch(
              the body on a desktop, the title row on a phone. Only while a section is open and registered some. -->
         <template v-if="head !== undefined && !onIndex" #actions><component :is="head" /></template>
 
-        <!-- Beside a docked index, at the other end of the same line; folded, under the control that names the section. -->
-        <template v-if="opened" #trail><HubTrail :from="opened.row.label" :to="opened.to" :page="opened.page.label" /></template>
+        <!-- Beside a docked index, at the other end of the same line; folded, under the control that names the section. With the
+             index drawn down to its bar the section is named here, by the control a narrow pane has for it. -->
+        <template #trail="{ tucked }">
+            <HubTrail v-if="opened" :from="opened.row.label" :to="opened.to" :page="opened.page.label" />
+            <HubSectionSwitcher v-else-if="tucked && rows.length > 1" :groups="drawn" :active="activeRow" :link-to="rowLink" />
+        </template>
 
         <!-- A desktop pane too narrow for the rail beside the page folds the rail to the row it has picked: the section on
              screen named on one control that opens the whole index, with the search beside it. Until 2026-12-08 it drew

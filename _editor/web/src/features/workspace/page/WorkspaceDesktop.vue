@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { Button, ui, ContextMenu, ResizeSeam, SegmentedControl, type Tip, useNarrow } from "@intentic/ui";
+import { Button, ui, ContextMenu, ResizeSeam, SegmentedControl, SideColumn, type Tip, useNarrow } from "@intentic/ui";
 import type { Disposable } from "@intentic/extension-api";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
@@ -31,6 +31,7 @@ import {
     MAX_SIDEBAR_WIDTH,
     MIN_PANE_PX,
     MIN_SIDEBAR_WIDTH,
+    STRIP_PX,
     useLayout,
 } from "../../../workbench/window/useLayout";
 import { toAppPx, toScreenPx, uiLength } from "../../../workbench/window/uiScale";
@@ -204,24 +205,31 @@ const narrowBody = useNarrow(workspaceBody, 40);
 const drawerOpen = ref(false);
 // True while a split has stood the explorer aside, not the persisted `sidebarCollapsed`; clears when it closes.
 const autoHidden = ref(false);
-// One-shot pulse at the moment of hiding; a silent appearance on an unwatched control goes unseen, then clears.
-const justHidden = ref(false);
-let pulseTimer: ReturnType<typeof setTimeout> | undefined;
-const PULSE_MS = 2600;
+// Into its bar (SideColumn.vue), by the reader or by a split. Whichever of them brings it back, it stays for the rest of
+// the split.
+const explorerTucked = computed<boolean>({
+    get: () => layout.sidebarCollapsed.value || autoHidden.value,
+    set: (tucked) => {
+        autoHidden.value = false;
+        layout.setSidebarCollapsed(tucked);
+    },
+});
+const explorerColumn = ref<InstanceType<typeof SideColumn>>();
 
-const sidebarOpen = computed(() => (narrowBody.value ? drawerOpen.value : !layout.sidebarCollapsed.value && !autoHidden.value));
+const sidebarOpen = computed(() => (narrowBody.value ? drawerOpen.value : !explorerTucked.value));
 const toggleSidebar = (): void => {
     if (narrowBody.value) {
         drawerOpen.value = !drawerOpen.value;
         return;
     }
-    // A press first answers the dot, restoring the panel for the rest of the split; the next press collapses it.
-    if (autoHidden.value) {
-        autoHidden.value = false;
-        justHidden.value = false;
-        return;
+    explorerTucked.value = !explorerTucked.value;
+};
+// The button goes with the explorer it hides, so the keyboard goes on to the bar that stands in for both.
+const onExplorerButton = (): void => {
+    toggleSidebar();
+    if (!narrowBody.value) {
+        explorerColumn.value?.focusBar();
     }
-    layout.toggleSidebar();
 };
 // Opening a file is the drawer's whole purpose, so it closes the moment one lands.
 watch(
@@ -229,29 +237,23 @@ watch(
     () => (drawerOpen.value = false),
 );
 
-watch(splitOpen, (open) => {
-    clearTimeout(pulseTimer);
-    if (!open) {
-        autoHidden.value = false;
-        justHidden.value = false;
-        return;
-    }
-    if (narrowBody.value || layout.sidebarCollapsed.value) {
-        return; // nothing to stand aside: a drawer, or a column the reader already closed
-    }
-    autoHidden.value = true;
-    justHidden.value = true;
-    pulseTimer = setTimeout(() => (justHidden.value = false), PULSE_MS);
-});
+// Nothing stands aside for a split where the explorer is a drawer, or one the reader already put away.
+watch(splitOpen, (open) => (autoHidden.value = open && !narrowBody.value && !layout.sidebarCollapsed.value));
 
 // Measured, not inferred from the window: the rail and chat panel have already taken their share of it.
 const bodyWidth = ref(0);
 let bodyObserver: ResizeObserver | undefined;
 // Both panes need room for a diff (two gutters, ~80 characters each); see MIN_PANE_PX.
 const canSplit = computed(() => toAppPx(bodyWidth.value) >= MIN_PANE_PX * 2);
+const explorerRoom = computed(() => {
+    if (narrowBody.value) {
+        return 0;
+    }
+    return sidebarOpen.value ? layout.sidebarWidth.value : STRIP_PX;
+});
 // The companion never squeezes its own pane below that floor; the explorer isn't the editor's to spend.
 const maxSideWidth = computed(() =>
-    Math.max(MIN_PANE_PX, toAppPx(bodyWidth.value) - MIN_PANE_PX - (sidebarOpen.value && !narrowBody.value ? layout.sidebarWidth.value : 0)),
+    Math.max(MIN_PANE_PX, toAppPx(bodyWidth.value) - MIN_PANE_PX - explorerRoom.value),
 );
 const sideWidth = computed(() => Math.min(layout.sidePaneWidth.value, maxSideWidth.value));
 // The seam speaks in pointer coordinates; widths above are app pixels (see uiScale).
@@ -401,12 +403,6 @@ const uploadsHere = computed(() => canWriteAt(workspaceDir.value));
 const { rootDragging, onRootDragEnter, onRootDragOver, onRootDragLeave, onRootDrop } = useRootDrop({
     targetDir: () => workspaceDir.value,
     accepts: () => uploadsHere.value,
-});
-
-// Pointer coordinates here, while the stored width is app pixels; <ResizeSeam> reports a size, not a position.
-const sidebarSeamWidth = computed<number>({
-    get: () => toScreenPx(layout.sidebarWidth.value),
-    set: (px) => layout.setSidebarWidth(toAppPx(px)),
 });
 
 // The workspace's own rows in the search bar's funnel (ExplorerSearchBar.vue): the role lens filters the list to what
@@ -607,7 +603,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
     bodyObserver?.disconnect();
     bodyObserver = undefined;
-    clearTimeout(pulseTimer);
     for (const disposable of workspaceCommandDisposables) {
         disposable.dispose();
     }
@@ -622,11 +617,9 @@ const onPick = (event: Event): void => {
 };
 
 // Tooltips teach their command's key via commandShortcut, so a remap re-renders the key cap.
-// States why as well as what: the reader didn't close this panel and shouldn't have to guess what happened to it.
 const explorerTooltip = computed((): Tip => ({
-    title: sidebarOpen.value && !autoHidden.value ? t(`workspace.workspaceDesktop.hideExplorer`) : t(`workspace.workspaceDesktop.showExplorer`),
+    title: sidebarOpen.value ? t(`workspace.workspaceDesktop.hideExplorer`) : t(`workspace.workspaceDesktop.showExplorer`),
     keys: commandShortcut(`workspace.toggleSidebar`),
-    note: autoHidden.value ? t(`workspace.workspaceDesktop.hiddenForSplit`) : undefined,
 }));
 const homeTooltip = computed((): Tip => ({
     title: t(`workspace.workspaceDesktop.showHome`),
@@ -658,13 +651,26 @@ const homeTooltip = computed((): Tip => ({
             @dragleave="onRootDragLeave"
             @drop="onRootDrop"
         >
-            <!-- A column when there's room for two, a drawer over the viewer otherwise; the drawer ignores the stored column width. -->
+            <!-- A column when there's room for two, dragged by its edge and down to a bar; a drawer over the viewer otherwise,
+                 which ignores the stored column width. -->
             <!-- Slides in from the left edge it opens at, as a column or as the narrow pane's drawer (motion.css). -->
-            <aside
-                v-if="sidebarOpen"
-                class="ui-side-pane ui-pane-edge ui-enter ui-enter-from-start relative flex min-h-0 flex-col bg-card pl-1"
-                :class="narrowBody ? `absolute inset-y-0 left-0 z-20 w-[min(20rem,85%)] shadow-xl` : `shrink-0`"
-                :style="narrowBody ? undefined : { width: uiLength(layout.sidebarWidth.value) }"
+            <SideColumn
+                v-if="!narrowBody || drawerOpen"
+                ref="explorerColumn"
+                :width="layout.sidebarWidth.value"
+                @update:width="layout.setSidebarWidth"
+                v-model:tucked="explorerTucked"
+                class="ui-enter ui-enter-from-start"
+                :class="narrowBody ? `absolute inset-y-0 left-0 z-20 w-[min(20rem,85%)] shadow-xl` : ``"
+                column-class="min-h-0 pl-1"
+                :title="words.workspace"
+                :min="MIN_SIDEBAR_WIDTH"
+                :max="MAX_SIDEBAR_WIDTH"
+                :reset="defaultSidebarWidth()"
+                :keep="MIN_PANE_PX"
+                :resizable="!narrowBody"
+                :keys="commandShortcut(`workspace.toggleSidebar`)"
+                :note="autoHidden ? t(`workspace.workspaceDesktop.hiddenForSplit`) : undefined"
             >
                 <!-- THE COLUMN'S HEAD, as every index names itself (SplitView's docked rail, 2026-12-03): the view's name at a
                      column heading's size, a page's padding below the top, so "Workspace" stands where "Settings" and "Messages"
@@ -784,17 +790,7 @@ const homeTooltip = computed((): Tip => ({
                     v-if="rootDragging && layout.sidebarPanel.value === 'files'"
                     class="pointer-events-none absolute inset-1 z-10 rounded-sm border-2 border-dashed border-primary-500/60 bg-primary-500/6"
                 ></div>
-            </aside>
-
-            <!-- The seam sizes the explorer and sits outside its column; an inside overlay would scroll away with the rows. -->
-            <ResizeSeam
-                v-if="sidebarOpen && !narrowBody"
-                v-model="sidebarSeamWidth"
-                :min="toScreenPx(MIN_SIDEBAR_WIDTH)"
-                :max="toScreenPx(MAX_SIDEBAR_WIDTH)"
-                :reset="toScreenPx(defaultSidebarWidth())"
-                :title="t(`ui.resizeSeam.doubleClickResets`)"
-            />
+            </SideColumn>
 
             <!-- Dismisses the drawer by clicking the file it covers, the only affordance the toggle doesn't already provide. -->
             <div v-if="narrowBody && sidebarOpen" class="ui-enter-fade absolute inset-0 z-10 bg-black/30" @click="drawerOpen = false"></div>
@@ -812,21 +808,16 @@ const homeTooltip = computed((): Tip => ({
                     @pick="fileInput?.click()"
                 >
                     <template #lead>
-                        <!-- The explorer control shows when a split pane is hidden. -->
+                        <!-- Tucked away, the explorer's own bar stands here and is the way back to it. -->
                         <button
+                            v-if="narrowBody || sidebarOpen"
                             type="button"
-                            :class="ui.iconButton({ size: `md` }, `relative mx-1 self-center`)"
-                            @click="toggleSidebar()"
+                            :class="ui.iconButton({ size: `md` }, `mx-1 self-center`)"
+                            @click="onExplorerButton"
                             v-tooltip.bottom="explorerTooltip"
                             :aria-label="t(`workspace.workspaceDesktop.toggleExplorer`)"
                         >
                             <Icon name="bars" class="text-sm" />
-                            <span
-                                v-if="autoHidden"
-                                class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary-500"
-                                :class="{ 'ws-stashed-new': justHidden }"
-                                aria-hidden="true"
-                            ></span>
                         </button>
                         <!-- What is under the tabs, without closing any; only while a tab covers the home. -->
                         <button
@@ -907,29 +898,3 @@ const homeTooltip = computed((): Tip => ({
         <MoveConflictDialog />
     </div>
 </template>
-
-<style scoped>
-/* The dot pulses once via a separate scaling ring, so the dot itself never moves; reduced motion drops the ring. */
-.ws-stashed-new::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: 9999px;
-    border: 1px solid var(--color-primary-500);
-    animation: ws-stashed-ping 1.3s cubic-bezier(0, 0, 0.2, 1) 2;
-}
-@keyframes ws-stashed-ping {
-    0% {
-        transform: scale(1);
-        opacity: 0.8;
-    }
-    80%,
-    100% {
-        transform: scale(2.8);
-        opacity: 0;
-    }
-}
-:root[data-motion="reduced"] .ws-stashed-new::after {
-    animation: none;
-}
-</style>

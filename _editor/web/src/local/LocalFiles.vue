@@ -80,7 +80,9 @@ const leaving = (go: () => void): void => {
 provide(HOISTED_CONTEXT, true);
 
 const selected = ref<string | undefined>(undefined);
-const treeShown = ref(face?.file === undefined);
+// Beside a folder's documents it tucks into its bar; a window on one document has none until it is asked for.
+const isFolder = face?.file === undefined;
+const treeTucked = ref(!isFolder);
 // What the file manager will show, named: the entry picked in the tree, or the folder itself (the app's local.rs `reveal`).
 const revealTip = computed((): Tip => ({
     title: t(`local.localFiles.reveal`),
@@ -199,9 +201,13 @@ const openKept = (path: string): void => openFile(path, `keep`);
 
 const explorerSearch = useExplorerSearch();
 const explorer = ref<InstanceType<typeof LocalExplorer>>();
+const toggleTree = (): void => {
+    treeTucked.value = !treeTucked.value;
+    explorer.value?.focusBar();
+};
 // Into the search box, the folder's text asked for by name (Ctrl/Cmd+Shift+F) switching it to Text.
 const focusSearch = async (asked?: `text`): Promise<void> => {
-    treeShown.value = true;
+    treeTucked.value = false;
     await nextTick();
     await explorer.value?.focusSearch(asked);
 };
@@ -264,7 +270,16 @@ onUnmounted(() => {
         @dragleave="onRootDragLeave"
         @drop="onRootDrop"
     >
-        <LocalExplorer v-if="treeShown" ref="explorer" v-model:selected="selected" :search="explorerSearch" :loading="folderLoading" @ask="(path) => ask(path)">
+        <LocalExplorer
+            v-if="isFolder || !treeTucked"
+            ref="explorer"
+            v-model:selected="selected"
+            v-model:tucked="treeTucked"
+            :name="face?.name ?? ``"
+            :search="explorerSearch"
+            :loading="folderLoading"
+            @ask="(path) => ask(path)"
+        >
             <template #head>
                 <div class="flex h-9 shrink-0 items-center gap-1 border-b border-line pl-1.5 pr-1">
                     <!-- The folder's name, and every other folder and document of this computer behind it (LocalFolderMenu.vue). -->
@@ -315,12 +330,14 @@ onUnmounted(() => {
                     <LocalEmptyFolder v-else />
                 </template>
                 <template #lead>
+                    <!-- Tucked away, a folder's explorer has its bar here instead. -->
                     <button
+                        v-if="!isFolder || !treeTucked"
                         type="button"
                         :class="ui.iconButton({ size: `md` }, `mx-1 self-center`)"
                         v-tooltip.bottom="t(`local.localFiles.toggleFolder`)"
                         :aria-label="t(`local.localFiles.toggleFolder`)"
-                        @click="treeShown = !treeShown"
+                        @click="toggleTree"
                     >
                         <Icon name="bars" class="text-sm" />
                     </button>

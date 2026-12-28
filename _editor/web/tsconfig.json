@@ -39,6 +39,7 @@
             "@intentic/ui/motion": ["../../_editor/ui/src/motion/index.ts"],
             "@intentic/ui/testing": ["../../_editor/ui/src/testing.ts"],
             "@intentic/ui/series": ["../ui/src/components/charts/seriesAccent.ts"],
+            "@intentic/ui/app-pixels": ["../../_editor/ui/src/composables/appPixels.ts"],
             "@intentic/ui/text-size": ["../../_editor/ui/src/composables/useTextSize.ts"],
             "@intentic/ui/theme": ["../../_editor/ui/src/composables/useTheme.ts"],
             "@intentic/ui/time": ["../../_editor/ui/src/lib/timeWindow.ts"],

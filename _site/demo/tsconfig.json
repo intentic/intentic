@@ -27,6 +27,7 @@
             "@intentic/ui/recipes": ["../../_editor/ui/src/lib/ui.ts"],
             "@intentic/ui/path": ["../../_editor/ui/src/lib/path.ts"],
             "@intentic/ui/series": ["../../_editor/ui/src/components/charts/seriesAccent.ts"],
+            "@intentic/ui/app-pixels": ["../../_editor/ui/src/composables/appPixels.ts"],
             "@intentic/ui/text-size": ["../../_editor/ui/src/composables/useTextSize.ts"],
             "@intentic/ui/time": ["../../_editor/ui/src/lib/timeWindow.ts"],
             "@intentic/web/main": ["../../_editor/web/src/main.ts"],

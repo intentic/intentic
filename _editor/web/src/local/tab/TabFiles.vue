@@ -21,26 +21,40 @@ const { loading, empty } = useFolderListing();
 const { selectTab, keepTab, closeTabIds } = useWorkspaceTabs();
 const explorerSearch = useExplorerSearch();
 const selected = ref<string>();
-const explorerShown = ref(isFolder);
+const explorerTucked = ref(false);
+const explorer = ref<InstanceType<typeof LocalExplorer>>();
+const tuckAway = (): void => {
+    explorerTucked.value = true;
+    explorer.value?.focusBar();
+};
 // The open file's controls ride the row its tab is in.
 provide(HOISTED_CONTEXT, true);
 </script>
 
 <template>
-    <LocalExplorer v-if="explorerShown" v-model:selected="selected" :search="explorerSearch" :loading="loading" />
+    <LocalExplorer
+        v-if="isFolder"
+        ref="explorer"
+        v-model:selected="selected"
+        v-model:tucked="explorerTucked"
+        :name="face?.name ?? ``"
+        :search="explorerSearch"
+        :loading="loading"
+    />
     <EditorPane pane="main" :empty="empty || loading" @select="selectTab" @keep="keepTab" @close="(id) => closeTabIds(new Set([id]))">
         <template #empty>
             <FolderOpening v-if="loading" :name="face?.name ?? ``" />
             <EmptyState v-else class="flex-1" icon="folder" :title="t(`workspace.workspaceTree.emptyFolder`)" />
         </template>
-        <template v-if="isFolder" #lead>
+        <!-- Tucked away, the explorer has its bar here instead. -->
+        <template v-if="isFolder && !explorerTucked" #lead>
             <button
                 type="button"
                 :class="ui.iconButton({ size: `md` }, `mx-1 self-center`)"
                 v-tooltip.bottom="t(`local.localFiles.toggleFolder`)"
                 :aria-label="t(`local.localFiles.toggleFolder`)"
-                :aria-expanded="explorerShown"
-                @click="explorerShown = !explorerShown"
+                aria-expanded="true"
+                @click="tuckAway"
             >
                 <Icon name="bars" class="text-sm" />
             </button>

@@ -305,6 +305,9 @@ export { type RepoPickerAll } from "./components/forms/repoPicker.js";
 // still link through @intentic/extension-ui. The shell never draws it.
 export { default as RepoRail } from "./components/layout/RepoRail.vue";
 export { type RepoRailAll, type RepoRailGroup, type RepoRailRow } from "./components/layout/repoRail.js";
+// A column docked beside the page it serves, sized by its edge and folded to a bar by drawing that edge in. <SplitView>
+// docks every view's index in one; a page that draws its own (the workspace's explorer) takes it from here.
+export { default as SideColumn } from "./components/layout/SideColumn.vue";
 // Drag strip between two panes.
 export { default as ResizeSeam } from "./components/layout/ResizeSeam.vue";
 // Anchored panel on desktop, bottom sheet on a phone, behind one open flag.

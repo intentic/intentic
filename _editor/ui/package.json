@@ -170,6 +170,10 @@
             "types": "./src/composables/preference.ts",
             "default": "./src/composables/preference.ts"
         },
+        "./app-pixels": {
+            "types": "./src/composables/appPixels.ts",
+            "default": "./src/composables/appPixels.ts"
+        },
         "./text-size": {
             "types": "./src/composables/useTextSize.ts",
             "default": "./src/composables/useTextSize.ts"

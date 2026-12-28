@@ -386,6 +386,11 @@
     "resizeSeam": {
         "doubleClickResets": "Dwuklik przywraca"
     },
+    "sideColumn": {
+        "show": "Pokaż {title}",
+        "tuckAway": "Zwiń",
+        "tuckAwayNote": "Lub przeciągnij krawędź w lewo"
+    },
     "status": {
         "starting": "Uruchamianie…",
         "loading": "Wczytywanie…",
