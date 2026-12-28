@@ -375,6 +375,8 @@ export const DEVICE_TOOLS = {
     os_pointer_set: { effect: "write", provenance: "control", shows: ["device", "tap", "naturalScroll", "speed", "acceleration"] },
     os_brightness_status: { effect: "read", provenance: "control", shows: [] },
     os_brightness_set: { effect: "write", provenance: "control", shows: ["percent"] },
+    os_games_status: { effect: "read", provenance: "control", shows: [] },
+    os_games_set: { effect: "write", provenance: "control", shows: ["first", "fullPower", "nvidiaBoost", "relaxSplitLocks", "stopHung", "hdmiAwake", "fastBluetooth", "disableErtm", "screen", "adaptiveSync", "tearing"] },
     os_bluetooth_status: { effect: "read", provenance: "outside", shows: [] },
     os_bluetooth_scan: { effect: "read", provenance: "outside", shows: ["seconds"] },
     // ic's sentences name the device as it names itself.

@@ -1,0 +1,299 @@
+namespace ic.os.games.front
+
+const ID: str = "4f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b"
+const OTHER: str = "aaaaaaaaaaaa8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b"
+
+fn here() -> ic.os.Paths { ic.os.Paths { root: "/os" } }
+
+/// A window as sway's tree has it.
+fn window(id: u64, slug: str, container: str, full: u64, focused: bool, visible: bool) -> str {
+    "{'type':'con','id':$id,'pid':7,'sandbox_engine':'dev.intentic.trusted-sandbox','sandbox_app_id':'$slug','sandbox_instance_id':'$container','fullscreen_mode':$full,'focused':$focused,'visible':$visible}"
+}
+
+fn tree(left: str, right: str) -> std.json.Value {
+    ic.fake.quoted(
+        "{'type':'root','nodes':[{'type':'output','name':'DP-1','nodes':[{'type':'workspace','nodes':[$left]}]},{'type':'output','name':'eDP-1','nodes':[{'type':'workspace','nodes':[$right]}]}]}",
+    )
+}
+
+fn filling(slug: str, container: str, screen: str, window: u64) -> Option<Front> {
+    .Some(Front { slug: slug.clone(), container: container.clone(), fills: true, screen: screen.clone(), window })
+}
+
+test "a full screen comes first and the one with the keyboard before another" {
+    let game = window(12, "games", ID, 1, false, true)
+    let other = window(9, "work", OTHER, 1, true, true)
+    let small = window(9, "work", OTHER, 0, true, true)
+    assert front_in(tree(game, small), .Fullscreen) == filling("games", ID, "DP-1", 12)
+    assert front_in(tree(game, small), .Front) == filling("games", ID, "DP-1", 12)
+    assert front_in(tree(game, other), .Fullscreen) == filling("work", OTHER, "eDP-1", 9)
+    assert front_in(tree(game, other), .Off) is .None
+}
+
+test "a window that does not fill the screen comes first only where the owner chose so" {
+    let small = window(9, "work", OTHER, 0, true, true)
+    let behind = window(12, "games", ID, 0, false, true)
+    assert front_in(tree(behind, small), .Fullscreen) is .None
+    assert front_in(tree(behind, small), .Front) == .Some(Front { slug: "work", container: OTHER })
+}
+
+test "nothing of the systems own and nothing unseen comes first" {
+    let hidden = window(12, "games", ID, 1, false, false)
+    let own = "{'type':'con','id':3,'pid':7,'app_id':'dev.intentic.desktop','fullscreen_mode':1,'focused':true,'visible':true}"
+    assert front_in(tree(hidden, own), .Front) is .None
+    // What becomes part of a path is a container's id.
+    assert front_in(tree(window(12, "games", "../../os", 1, true, true), ""), .Front) is .None
+    assert front_in(tree(window(12, "games", "123456789abc", 1, true, true), ""), .Front) is .None
+    let ordinary = window(12, "games", ID, 1, true, true).replace("trusted-sandbox", "sandbox")
+    assert front_in(tree(ordinary, ""), .Front) is .None
+    assert front_in(.Null, .Front) is .None
+}
+
+/// Whether the machine is asked for its fastest.
+fn profile(front: Front, choices: ic.os.games.Choices, on_battery: bool) -> bool {
+    told(here(), front, choices, Machine { on_battery }).any({ one => one.line == "performance" })
+}
+
+test "the game and the group it is in weigh more and its memory is kept" {
+    let front = Front { slug: "games", container: ID, fills: true, screen: "DP-1", window: 12 }
+    let has = Machine { memory: 32_000_001_024, regions: [("drm/0000:03:00.0/vram", 7_516_192_768)] }
+    let at = "/os/sys/fs/cgroup/work"
+    let says = [("${one.path}", "${one.line}") for one in told(here(), front, ic.os.games.Choices { first: .Fullscreen, full_power: true, relax_split_locks: true }, has)]
+    assert says == [
+        ("$at/cpu.weight", "1000"),
+        ("$at/io.weight", "default 1000"),
+        ("$at/memory.low", "16000000000"),
+        ("$at/$ID/cpu.weight", "1000"),
+        ("$at/$ID/io.weight", "default 1000"),
+        ("$at/$ID/memory.low", "16000000000"),
+        ("$at/$ID/dmem.low", "drm/0000:03:00.0/vram 7516192768"),
+        ("/os/proc/sys/kernel/split_lock_mitigate", "0"),
+        ("/os/sys/firmware/acpi/platform_profile", "performance"),
+    ]
+    // The profile: not on battery, not where it is off, not for a window among others.
+    assert profile(front, ic.os.games.Choices { full_power: true }, false)
+    assert !profile(front, ic.os.games.Choices { full_power: true }, true)
+    assert !profile(front, ic.os.games.Choices {}, false)
+    assert !profile(Front { slug: "games", container: ID }, ic.os.games.Choices { full_power: true }, false)
+}
+
+test "an untouched desktop stays idle and screen options never imply priority" {
+    let full = Front { slug: "games", container: ID, fills: true, screen: "DP-1", window: 12 }
+    let has = Machine { memory: 32_000_001_024 }
+    assert watch_for(ic.os.games.Choices {}) is .Off
+    assert watch_for(ic.os.games.Choices { hdmi_awake: true, fast_bluetooth: true, disable_ertm: true }) is .Off
+    assert told(here(), full, ic.os.games.Choices {}, has).is_empty()
+    let power = ic.os.games.Choices { full_power: true }
+    assert watch_for(power) is .Fullscreen
+    assert told(here(), full, power, has) == [Say { path: "/os/sys/firmware/acpi/platform_profile", line: "performance" }]
+    let priority = ic.os.games.Choices { first: .Front }
+    assert !told(here(), full, priority, has).any({ one => one.path.contains("split_lock") })
+    let only = ic.os.games.Choices { relax_split_locks: true }
+    assert told(here(), full, only, has) == [Say { path: "/os/proc/sys/kernel/split_lock_mitigate", line: "0" }]
+    assert told(here(), Front { slug: "work", container: ID }, only, has).is_empty()
+}
+
+test "a files line is put back as it was and a cards region that had none as nothing" {
+    assert was("100\n", "1000") == "100"
+    assert was("default 100\n8:0 200\n", "default 1000") == "default 100"
+    assert was("drm/a/vram 0\ndrm/b/vram 4096\n", "drm/b/vram 9") == "drm/b/vram 4096"
+    assert was("", "drm/b/vram 9") == "drm/b/vram 0"
+    assert says("low\nperformance\n", "performance") && !says("performance-ish\n", "performance")
+}
+
+test "a screen is told once what to do and gets its own beat back" {
+    let both = Shown { screen: "DP-1", window: 12, on: ic.os.games.OnScreen { adaptive_sync: true, tearing: true } }
+    assert both.begins() == "output DP-1 max_render_time off adaptive_sync on allow_tearing yes"
+    assert both.ends() == "output DP-1 max_render_time auto adaptive_sync off allow_tearing no"
+    let one = Shown { screen: "DP-1", window: 12, on: ic.os.games.OnScreen { adaptive_sync: true } }
+    assert one.begins() == "output DP-1 max_render_time off adaptive_sync on"
+    assert one.ends() == "output DP-1 max_render_time auto adaptive_sync off"
+}
+
+const GAME: str = "/os/sys/fs/cgroup/work/4f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b"
+
+/// The files of a machine that a game changes, as they are without one.
+fn at_rest() needs { std.sys.Fs } {
+    for cgroup in ["/os/sys/fs/cgroup/work", GAME] {
+        ic.fake.file("$cgroup/cpu.weight", "100\n")
+        ic.fake.file("$cgroup/memory.low", "0\n")
+    }
+    ic.fake.file("/os/proc/meminfo", "MemTotal:       32000000 kB\n")
+    ic.fake.file("/os/proc/sys/kernel/split_lock_mitigate", "1\n")
+}
+
+test "a game that ends leaves everything as it was" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_rest()
+        ic.fake.file("/os/var/lib/intentic-os/games.json", r#"{"first":"fullscreen","relaxSplitLocks":true,"screens":{"DP-1":{"adaptiveSync":true}}}"#)
+        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
+        let said = ic.os.passes.Told.new()
+        let held = Held {}
+        sway_ipc.Session.on(GET_OUTPUTS, r#"[{"name":"DP-1","active":true,"features":{"adaptive_sync":true}}]"#)
+        let game = Front { slug: "games", container: ID, fills: true, screen: "DP-1", window: 12 }
+        let sway: Option<str> = .Some("/sway.sock")
+        square(here(), sway, mut held, .Some(game.clone()), mut said)
+        let first = [
+            "/os/sys/fs/cgroup/work/cpu.weight 1000",
+            "/os/sys/fs/cgroup/work/memory.low 16384000000",
+            "$GAME/cpu.weight 1000",
+            "$GAME/memory.low 16384000000",
+            "/os/proc/sys/kernel/split_lock_mitigate 0",
+        ]
+        assert ic.os.kernel.Script.wrote() == first
+        let record = ic.os.read_json(record_file(here())) ?? .Null
+        assert ic.json.text(record, "/sandbox") == .Some("games")
+        assert held_in(.Some(record)).puts == held.puts
+        // The same again: nothing to do.
+        square(here(), sway, mut held, .Some(game), mut said)
+        assert ic.os.kernel.Script.wrote() == first
+        // What the kernel then says; the profile of one group was changed by somebody else meanwhile.
+        for put in held.puts { ic.fake.file(put.path, "${put.line}\n") }
+        ic.fake.file("$GAME/cpu.weight", "50\n")
+        square(here(), sway, mut held, .None, mut said)
+        assert ic.os.kernel.Script.wrote()[first.len()..].to_vec() == [
+            "/os/sys/fs/cgroup/work/cpu.weight 100",
+            "/os/sys/fs/cgroup/work/memory.low 0",
+            "$GAME/memory.low 0",
+            "/os/proc/sys/kernel/split_lock_mitigate 1",
+        ]
+        assert held == Held {}
+        assert sway_ipc.Session.asked() == [
+            (GET_OUTPUTS, ""),
+            (sway_ipc.RUN_COMMAND, "output DP-1 max_render_time off adaptive_sync on"),
+            (sway_ipc.RUN_COMMAND, "output DP-1 max_render_time auto adaptive_sync off"),
+        ]
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "a service that ended in the middle of a game puts back what it changed" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_rest()
+        ic.fake.file("/os/proc/sys/kernel/split_lock_mitigate", "0\n")
+        ic.fake.file(
+            record_file(here()),
+            r#"{"sandbox":"games","puts":[{"path":"/os/proc/sys/kernel/split_lock_mitigate","line":"0","was":"1"},{"path":"/os/gone","line":"1","was":"0"}],"screen":{"name":"DP-1","adaptiveSync":false,"tearing":true}}"#,
+        )
+        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
+        let held = held_in(ic.os.read_json(record_file(here())))
+        let said = ic.os.passes.Told.new()
+        square(here(), .Some("/sway.sock"), mut held, .None, mut said)
+        assert ic.os.kernel.Script.wrote() == ["/os/proc/sys/kernel/split_lock_mitigate 1"]
+        assert sway_ipc.Session.asked() == [(sway_ipc.RUN_COMMAND, "output DP-1 max_render_time auto allow_tearing no")]
+        assert ic.json.text(ic.os.read_json(record_file(here())) ?? .Null, "/sandbox") is .None
+    }
+}
+
+test "the boost is asked for only where the base made room to" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.file("/os/var/lib/intentic-os/games.json", r#"{"nvidiaBoost":true}"#)
+        let game = Front { slug: "games", container: ID, fills: true, screen: "DP-1", window: 12 }
+        let said = ic.os.passes.Told.new()
+        let held = Held {}
+        square(here(), .None, mut held, .Some(game.clone()), mut said)
+        assert !ic.files.exists("/os/run/os/boost/on")
+        std.sys.Fs.make_dir_all("/os/run/os/boost")?
+        square(here(), .None, mut held, .Some(game), mut said)
+        assert ic.files.exists("/os/run/os/boost/on")
+        square(here(), .None, mut held, .None, mut said)
+        assert !ic.files.exists("/os/run/os/boost/on")
+    }
+}
+
+test "a title that changes puts nothing else in front" {
+    for (change, moves) in [("title", false), ("mark", false), ("focus", true), ("fullscreen_mode", true), ("close", true)] {
+        let value = ic.fake.quoted("{'change':'$change'}")
+        assert is_a_move(sway_ipc.Frame { kind: sway_ipc.EVENT_WINDOW, value }) == moves
+    }
+    assert is_a_move(sway_ipc.Frame { kind: sway_ipc.EVENT_WORKSPACE, value: .Null })
+}
+
+test "the task follows the screen until it is told to stop" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_rest()
+        ic.fake.file("/os/var/lib/intentic-os/games.json", r#"{"first":"fullscreen","relaxSplitLocks":true}"#)
+        ic.fake.file("/sway.sock", "")
+        std.sys.Env.Test.set("SWAYSOCK", "/sway.sock")
+        let game = window(12, "games", ID, 1, true, true)
+        sway_ipc.Session.on(sway_ipc.GET_TREE, jsonx.encode(tree(game, "")))
+        sway_ipc.Session.happens(sway_ipc.EVENT_WINDOW, r#"{"change":"title"}"#)
+        sway_ipc.Session.rests()
+        sway_ipc.Session.happens(sway_ipc.EVENT_WINDOW, r#"{"change":"focus"}"#)
+        sway_ipc.Session.rests()
+        for news in [ic.os.events.News.Ready { tag: SWAY }, .Ready { tag: SWAY }, .Late] { ic.os.events.Happenings.happens(news.clone()) }
+        let hub = ic.os.events.Events.open()?
+        let stops = std.sync.Channel.unbounded<()>()
+        let sway: Vec<ic.os.sway.Listening> = []
+        kept_first(mut hub, mut sway, here(), stops)
+        for one in move sway { ic.os.sway.Listening.stop(move one, mut hub) }
+        ic.os.events.Events.close(move hub)
+        stops.release()
+        // Looked at when it was found and once more after the focus moved, never for the title.
+        assert sway_ipc.Session.asked().filter({ one => one.0 == sway_ipc.GET_TREE }).len() == 2
+        assert ic.os.kernel.Script.wrote().len() == 5
+        assert ic.json.text(ic.os.read_json(record_file(here())) ?? .Null, "/sandbox") is .None
+    }
+}
+
+test "an exited container cannot give the whole work group priority" {
+    provide { ic.fake.Device } {
+        let game = window(12, "games", ID, 1, true, true)
+        sway_ipc.Session.on(sway_ipc.GET_TREE, jsonx.encode(tree(game, "")))
+        assert in_front(here(), .Some("/sway.sock"), .Fullscreen) is .None
+        at_rest()
+        assert in_front(here(), .Some("/sway.sock"), .Fullscreen) == filling("games", ID, "DP-1", 12)
+    }
+}
+
+test "screen choices follow the game once and preserve settings that were already on" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.file("/os/var/lib/intentic-os/games.json", r#"{"screens":{"DP-1":{"adaptiveSync":true,"tearing":true},"eDP-1":{"adaptiveSync":true}}}"#)
+        sway_ipc.Session.on(GET_OUTPUTS, r#"[{"name":"DP-1","active":true,"features":{"adaptive_sync":true},"adaptive_sync_status":"enabled","allow_tearing":true},{"name":"eDP-1","active":true,"features":{"adaptive_sync":false}}]"#)
+        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
+        let said = ic.os.passes.Told.new()
+        let held = Held {}
+        let socket: Option<str> = .Some("/sway.sock")
+        square(here(), socket, mut held, filling("games", ID, "DP-1", 12), mut said)
+        square(here(), socket, mut held, filling("games", ID, "DP-1", 12), mut said)
+        assert held.sandbox is .None && held.puts.is_empty()
+        let saved = held_in(ic.os.read_json(record_file(here())))
+        assert saved.shown is .Some(one) && one.was.tearing && one.was.adaptive_sync
+        square(here(), socket, mut held, filling("games", ID, "eDP-1", 12), mut said)
+        assert held == Held {}
+        assert sway_ipc.Session.asked() == [
+            (GET_OUTPUTS, ""),
+            (sway_ipc.RUN_COMMAND, "output DP-1 max_render_time off"),
+            (sway_ipc.RUN_COMMAND, "[con_id=12] allow_tearing yes"),
+            (GET_OUTPUTS, ""),
+            (sway_ipc.RUN_COMMAND, "output DP-1 max_render_time auto"),
+        ]
+    }
+}
+
+test "sway reloading or restarting drops the old output settings" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.file("/os/var/lib/intentic-os/games.json", r#"{"screens":{"DP-1":{"tearing":true}}}"#)
+        sway_ipc.Session.on(GET_OUTPUTS, r#"[{"name":"DP-1","active":true,"allow_tearing":false}]"#)
+        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
+        let said = ic.os.passes.Told.new()
+        let held = Held {}
+        let hub = ic.os.events.Events.open()?
+        let sway: Vec<ic.os.sway.Listening> = []
+        let socket: Option<str> = .Some("/sway.sock")
+        if (try ic.os.sway.listen(mut hub, SWAY, "/sway.sock", ["workspace"])) is .Ok(one) { sway.push(move one) }
+        square(here(), socket, mut held, filling("games", ID, "DP-1", 12), mut said)
+        sway_ipc.Session.happens(sway_ipc.EVENT_WORKSPACE, r#"{"change":"reload"}"#)
+        sway_ipc.Session.rests()
+        assert moved(mut hub, mut sway, mut held)
+        square(here(), socket, mut held, filling("games", ID, "DP-1", 12), mut said)
+        // The script ends and the subscription is gone. No previous screen id applies to a new session.
+        assert moved(mut hub, mut sway, mut held)
+        assert sway.is_empty()
+        for one in move sway { ic.os.sway.Listening.stop(move one, mut hub) }
+        ic.os.events.Events.close(move hub)
+        square(here(), socket, mut held, filling("games", ID, "DP-1", 23), mut said)
+        assert sway_ipc.Session.asked().filter({ a => a.1 == "output DP-1 max_render_time off allow_tearing yes" }).len() == 3
+        assert sway_ipc.Session.asked().any({ a => a.1 == "[con_id=23] allow_tearing yes" })
+    }
+}

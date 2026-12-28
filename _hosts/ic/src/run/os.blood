@@ -96,6 +96,25 @@ fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
             .Set { device, tap, natural_scroll, speed, acceleration, json } =>
                 ic.os.pointer.set(device, ic.os.pointer.Choice { tap, natural_scroll, speed, acceleration }, json)?,
         },
+        .Games(games) => match games {
+            .Status { json } => ic.os.games.status(json)?,
+            .Set { first, full_power, nvidia_boost, relax_split_locks, stop_hung, hdmi_awake, fast_bluetooth, disable_ertm, screen, adaptive_sync, tearing, json } => ic.os.games.set(
+                ic.os.games.Change {
+                    first,
+                    full_power,
+                    nvidia_boost,
+                    relax_split_locks,
+                    stop_hung,
+                    hdmi_awake,
+                    fast_bluetooth,
+                    disable_ertm,
+                    screen: screen.clone(),
+                    adaptive_sync,
+                    tearing,
+                },
+                json,
+            )?,
+        },
         .Bluetooth(bluetooth) => match bluetooth {
             .Status { json } => ic.os.bluetooth.status(json)?,
             .On => ic.os.bluetooth.turn(true)?,

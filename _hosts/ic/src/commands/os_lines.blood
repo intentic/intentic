@@ -123,6 +123,7 @@ priv fn os_spec() -> ic.cli.Spec {
         os_display_spec(),
         os_keyboard_spec(),
         os_pointer_spec(),
+        os_games_spec(),
         os_clock_spec(),
         os_bluetooth_spec(),
         os_drives_spec(),
@@ -339,6 +340,57 @@ priv fn os_pointer_spec() -> ic.cli.Spec {
                 """).of(.Signed { lo: -100, hi: 100 }).with_dashes(),
             ic.cli.option("acceleration", """
                 Whether a quick move of the mouse carries the pointer further than a slow one
+                """).one_of(["on", "off"]),
+            ic.cli.flag("json", "Answer with the status after, as one line of JSON"),
+        ]),
+    ])
+}
+
+/// `ic os games`: its commands and arguments, and what the help says of them.
+priv fn os_games_spec() -> ic.cli.Spec {
+    ic.cli.family("games", """
+        What a game in front gets: priority, power, how its screen shows it (desktop edition; exit 4 on the server edition)
+        """, [
+        ic.cli.command("status", """
+            What is chosen, what this machine offers, and which sandbox comes first now: {"first","fullPower":{"available",
+            "on"},"nvidiaBoost":{…},"relaxSplitLocks","stopHung","hdmiAwake","fastBluetooth","disableErtm",
+            "screens":[{"name","adaptiveSync":{"available","on"},"tearing"}],"sandbox"}
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("set", "Save the settings for this and future sessions", [
+            ic.cli.option("first", """
+                Which sandbox gets the processors, the disk and memory before the others: the one whose window fills the
+                screen, the one whose window is in front, or none (the default)
+                """).one_of(["off", "fullscreen", "front"]),
+            ic.cli.option("full_power", """
+                Whether the machine runs at its fastest, louder and warmer, while any game fills the screen. On mains only.
+                A laptop whose second graphics card is busy does so without this
+                """).one_of(["on", "off"]),
+            ic.cli.option("nvidia_boost", """
+                Whether an NVIDIA card in a laptop gets the power the processor leaves over, while a game fills the screen
+                """).one_of(["on", "off"]),
+            ic.cli.option("relax_split_locks", """
+                Suspend the split-lock penalty during full-screen games. This can slow down the whole computer
+                """).one_of(["on", "off"]),
+            ic.cli.option("stop_hung", """
+                Close a full-screen sandbox's process if the graphics driver identifies it as the cause of a hang
+                """).one_of(["on", "off"]),
+            ic.cli.option("hdmi_awake", """
+                Keep HDMI audio outputs awake throughout the next desktop session. This uses more power
+                """).one_of(["on", "off"]),
+            ic.cli.option("fast_bluetooth", """
+                Ask Bluetooth LE devices to respond every 9–11 ms after restart. May drain batteries faster
+                """).one_of(["on", "off"]),
+            ic.cli.option("disable_ertm", """
+                Disable Bluetooth enhanced retransmission after restart for controller compatibility. Affects all devices
+                """).one_of(["on", "off"]),
+            ic.cli.option("screen", "The screen the next two are about, by its connector name"),
+            ic.cli.option("adaptive_sync", """
+                Whether that screen waits for each picture of a game that fills it. Some screens flicker then
+                """).one_of(["on", "off"]),
+            ic.cli.option("tearing", """
+                Whether a picture is shown the moment it is ready, even half over the one before
                 """).one_of(["on", "off"]),
             ic.cli.flag("json", "Answer with the status after, as one line of JSON"),
         ]),

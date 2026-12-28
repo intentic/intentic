@@ -33,3 +33,16 @@ test "a pattern is looked for on the bus its devices are on" {
     assert bus_of("pci:v00008086d*sv*sd*bc02sc00i*") == "pci"
     assert matches("acpi*:MSFT0101:*", "acpi:MSFT0101:")
 }
+
+test "only the selected game may be closed when the driver reports a hang" {
+    let own = "4f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b"
+    let record = std.json.decode<Game>(r#"{"sandbox":"box","stopHungIn":"4f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b","puts":[],"screen":null}"#)?
+    assert record.stopHungIn == own
+    assert hung_game(own, "0::/work/$own/games\n")
+    assert hung_game(own, "0::/work/$own")
+    for group in ["0::/os/session/sway", "0::/workshop/$own", "", "0::/work/${own}1", "0::/work/aaa"] {
+        assert !hung_game(own, group.clone())
+    }
+    assert !hung_game("", "0::/work/")
+    assert !hung_game("123456789abc", "0::/work/123456789abc")
+}

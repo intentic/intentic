@@ -143,6 +143,11 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts pr
   done
   # Its service only: its tools and its file sharing are not wanted here.
   ln -s ${pkgs.bluez}/libexec/bluetooth/bluetoothd $out/bin/bluetoothd
+  # NVIDIA's power service is the image's own file as NVIDIA made it (./nvidia.nix), and opens the bus's library by name. So
+  # it runs with the C library that one is for.
+  printf '#!/bin/sh\nexec %s --library-path %s /usr/lib/nvidia/bin/nvidia-powerd "$@"\n' \
+    ${pkgs.glibc}/lib/ld-linux-x86-64.so.2 ${lib.makeLibraryPath [ pkgs.glibc pkgs.dbus.lib ]} > $out/bin/nvidia-powerd
+  chmod 755 $out/bin/nvidia-powerd
   ln -s ${graphics} $out/gl
   # The same with NVIDIA's own beside them, for a computer that has such a card (../base/session.blood). Its files are the
   # image's, exactly as NVIDIA made them (./nvidia.nix), so they do not say where the libraries are that they need of others:

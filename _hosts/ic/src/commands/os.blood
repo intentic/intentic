@@ -25,6 +25,7 @@ pub enum Os {
     Display(OsDisplay),
     Keyboard(OsKeyboard),
     Pointer(OsPointer),
+    Games(OsGames),
     Clock(OsClock),
     Bluetooth(OsBluetooth),
     Drives(OsDrives),
@@ -66,6 +67,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "display" => .Display(OsDisplay.read(m, at + 1)?),
         "keyboard" => .Keyboard(OsKeyboard.read(m, at + 1)?),
         "pointer" => .Pointer(OsPointer.read(m, at + 1)?),
+        "games" => .Games(OsGames.read(m, at + 1)?),
         "clock" => .Clock(OsClock.read(m, at + 1)?),
         "bluetooth" => .Bluetooth(OsBluetooth.read(m, at + 1)?),
         "drives" => .Drives(OsDrives.read(m, at + 1)?),
@@ -240,6 +242,46 @@ pub fn OsPointer.read(m: ic.cli.Matches, at: u64) -> OsPointer fails { Unread } 
             natural_scroll: m.switch("natural_scroll"),
             speed: m.number("speed").map { move n => n.to_i8() },
             acceleration: m.switch("acceleration"),
+            json: m.on("json"),
+        },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsGames {
+    Status { json: bool },
+    Set {
+        first: Option<ComesFirst>
+        full_power: Option<bool>
+        nvidia_boost: Option<bool>
+        relax_split_locks: Option<bool>
+        stop_hung: Option<bool>
+        hdmi_awake: Option<bool>
+        fast_bluetooth: Option<bool>
+        disable_ertm: Option<bool>
+        screen: Option<str>
+        adaptive_sync: Option<bool>
+        tearing: Option<bool>
+        json: bool
+    },
+}
+
+pub fn OsGames.read(m: ic.cli.Matches, at: u64) -> OsGames fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "set" => .Set {
+            first: m.text("first").map { move word => ComesFirst.read(word) },
+            full_power: m.switch("full_power"),
+            nvidia_boost: m.switch("nvidia_boost"),
+            relax_split_locks: m.switch("relax_split_locks"),
+            stop_hung: m.switch("stop_hung"),
+            hdmi_awake: m.switch("hdmi_awake"),
+            fast_bluetooth: m.switch("fast_bluetooth"),
+            disable_ertm: m.switch("disable_ertm"),
+            screen: m.text("screen"),
+            adaptive_sync: m.switch("adaptive_sync"),
+            tearing: m.switch("tearing"),
             json: m.on("json"),
         },
         word => fail Unread { word: word.clone() }

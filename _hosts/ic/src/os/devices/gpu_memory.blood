@@ -39,7 +39,9 @@
 ///
 /// Which drivers register a region in 7.3: amdgpu (`vram`, an APU's carve-out included), xe (`vram0`, `vram1`: discrete
 /// Arc only, as integrated Xe has no VRAM) and nouveau (`vram`, Tesla and later). NVIDIA's own driver
-/// has one too, `nvidia/<address>/vidmem`, which is not kept yet: only `drm/` names are read ([[regions]]). i915,
+/// has one too, `nvidia/<address>/vidmem`, which is left alone ([[regions]] reads `drm/` names only): as of 620.85.02 it
+/// fails an allocation over `dmem.max`, and asks to have `dmem.low` ignored, so there the screen's reserve would hold
+/// nothing and only a cap would, off the memory of a card that in a laptop drives no screen. i915,
 /// virtio-gpu, vmwgfx and qxl register none; a machine with no region (or a kernel without the controller) does nothing and says why once. What the
 /// service did is in /run/intentic-os/gpu-memory.json, which `ic os screen status` reads beside the live counters.
 namespace ic.os.devices.gpu_memory
@@ -47,8 +49,6 @@ namespace ic.os.devices.gpu_memory
 /// The cgroup the screen's reserve is kept on: the base's services and the screen's session are under it, and nothing a
 /// sandbox runs.
 const SESSION: str = "/os"
-/// The cgroup every container is under: the controller is enabled in it whether or not a sandbox draws now.
-const CONTAINERS: str = "/work"
 /// The controller's name in cgroup.controllers and cgroup.subtree_control.
 const CONTROLLER: str = "dmem"
 
@@ -134,6 +134,9 @@ fn reserve(capacity: u64) -> u64 {
 /// The most of a region a sandbox that draws may hold: all of it but the screen's reserve.
 fn cap(capacity: u64) -> u64 { capacity - reserve(capacity) }
 
+/// Each region of `dmem.capacity`, and the most of it one sandbox may hold.
+pub fn shares(listed: str) -> Vec<(str, u64)> { [(one.name.clone(), cap(one.capacity)) for one in regions(listed)] }
+
 priv fn names_controller(names: Option<str>) -> bool { (names ?? "").split_whitespace().contains(CONTROLLER) }
 
 /// Why the screen keeps no graphics memory on this machine, or `.None` where it can: the root's cgroup.controllers must
@@ -181,9 +184,9 @@ fn plan(regions: [Region], drawing: [str], read: (str) -> Option<str>) -> Vec<Wr
     targets.retain({ one => read(ic.os.cgroups.file_in(one.cgroup, "cgroup.controllers")) is .Some(_) })
     let ways: Vec<str> = []
     // The containers' always, so a container has its dmem files from the moment it starts, before its start is heard.
-    if read(ic.os.cgroups.file_in(CONTAINERS, "cgroup.controllers")) is .Some(_) {
-        ways.append_move(ic.os.cgroups.above(CONTAINERS))
-        ways.push(CONTAINERS.clone())
+    if read(ic.os.cgroups.file_in(ic.os.cgroups.CONTAINERS, "cgroup.controllers")) is .Some(_) {
+        ways.append_move(ic.os.cgroups.above(ic.os.cgroups.CONTAINERS))
+        ways.push(ic.os.cgroups.CONTAINERS.clone())
     }
     for one in targets { ways.append_move(ic.os.cgroups.above(one.cgroup)) }
     let writes: Vec<Write> = []

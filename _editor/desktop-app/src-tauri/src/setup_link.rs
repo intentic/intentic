@@ -753,6 +753,7 @@ pub enum ShellTarget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSection {
     Network,
+    Bluetooth,
     Sound,
     Displays,
     /// The keyboard, the touchpad and the mouse.
@@ -761,6 +762,8 @@ pub enum SettingsSection {
     Power,
     /// The time zone.
     Clock,
+    /// What a game in front gets.
+    Games,
     /// The screen lock and its PIN.
     Lock,
     /// Which sandboxes may open windows on this screen, and how.
@@ -770,13 +773,15 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    const ALL: [SettingsSection; 9] = [
+    const ALL: [SettingsSection; 11] = [
         SettingsSection::Network,
+        SettingsSection::Bluetooth,
         SettingsSection::Sound,
         SettingsSection::Displays,
         SettingsSection::Input,
         SettingsSection::Power,
         SettingsSection::Clock,
+        SettingsSection::Games,
         SettingsSection::Lock,
         SettingsSection::Windows,
         SettingsSection::System,
@@ -797,11 +802,13 @@ impl SettingsSection {
     pub fn word(self) -> &'static str {
         match self {
             SettingsSection::Network => "network",
+            SettingsSection::Bluetooth => "bluetooth",
             SettingsSection::Sound => "sound",
             SettingsSection::Displays => "displays",
             SettingsSection::Input => "input",
             SettingsSection::Power => "power",
             SettingsSection::Clock => "clock",
+            SettingsSection::Games => "games",
             SettingsSection::Lock => "lock",
             SettingsSection::Windows => "windows",
             SettingsSection::System => "system",

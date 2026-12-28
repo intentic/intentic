@@ -443,6 +443,7 @@
                 "clock": "Date and time",
                 "lock": "Screen lock",
                 "windows": "Sandbox windows",
+                "games": "Games",
                 "system": "System"
             },
             "now": {
@@ -460,7 +461,12 @@
                 "noBluetooth": "No adapter",
                 "lock": "On",
                 "darkAfter": "Screen off after {count} minute | Screen off after {count} minutes",
-                "neverDark": "Screen stays on"
+                "neverDark": "Screen stays on",
+                "games": {
+                    "off": "Priority off",
+                    "fullscreen": "Full screen comes first",
+                    "front": "Front window comes first"
+                }
             }
         },
         "edition": {
@@ -761,6 +767,75 @@
             "fast": "Fast",
             "acceleration": "Pointer acceleration",
             "didntChange": "The pointer didn't change"
+        },
+        "games": {
+            "title": "Sandbox priority",
+            "first": {
+                "off": "Off",
+                "fullscreen": "Full-screen windows",
+                "front": "The window in front"
+            },
+            "onMains": "In full screen, while plugged in",
+            "fullPower": "Full power in every game",
+            "boost": "NVIDIA Dynamic Boost",
+            "inFullScreen": "In full screen",
+            "relaxSplitLocks": "Suspend the split-lock penalty",
+            "stopHung": "Close games that hang the GPU",
+            "progressLost": "Unsaved progress is lost",
+            "afterRestart": "System-wide after restart",
+            "hdmiAwake": "Keep HDMI audio awake",
+            "fastBluetooth": "Shorter Bluetooth LE intervals",
+            "disableErtm": "Disable Bluetooth ERTM",
+            "adaptiveSync": "Variable refresh rate in games",
+            "tearing": "Tearing in games",
+            "hint": {
+                "priority": {
+                    "does": "The game goes before other sandboxes",
+                    "brings": "Processor, disk and memory first",
+                    "takes": "Other sandboxes may slow down"
+                },
+                "fullPower": {
+                    "does": "The PC's fastest profile",
+                    "brings": "More power for the game",
+                    "takes": "Louder and warmer"
+                },
+                "boost": {
+                    "does": "The GPU gets the processor's spare power",
+                    "brings": "More power for the GPU",
+                    "takes": "Less for the processor"
+                },
+                "splitLocks": {
+                    "does": "Linux stops slowing games that lock memory badly",
+                    "brings": "Faster in some older games",
+                    "takes": "Other work may slow down"
+                },
+                "hdmi": {
+                    "does": "The HDMI output stays on in silence",
+                    "brings": "The first sound is not cut off",
+                    "takes": "Uses more power"
+                },
+                "bluetooth": {
+                    "does": "Controllers may answer every 9–11 ms",
+                    "brings": "Less controller lag",
+                    "takes": "Batteries may drain faster"
+                },
+                "ertm": {
+                    "does": "Turns off a Bluetooth mode some controllers dislike",
+                    "brings": "May stop controllers disconnecting",
+                    "takes": "Affects every Bluetooth device"
+                },
+                "adaptiveSync": {
+                    "does": "The screen waits for each picture",
+                    "brings": "Smoother motion",
+                    "takes": "Some screens flicker"
+                },
+                "tearing": {
+                    "does": "A picture shows the moment it is ready",
+                    "brings": "Less delay",
+                    "takes": "A torn picture at times"
+                }
+            },
+            "didntChange": "The games settings didn't change"
         },
         "clock": {
             "zone": "Time zone",

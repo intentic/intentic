@@ -19,6 +19,12 @@
 /// pidfd_getfd), after which it reads nothing. A joystick-interface file (`js*`) cannot be revoked; its minors only ever
 /// belong to joysticks, so all one can still read after a withdrawal is that joystick, until the program closes it.
 ///
+/// What a sandbox cannot do is reach a keyboard some other way: the service has the kernel refuse every container each
+/// input device but the controllers handed out now ([[ic.os.kernel.Kernel.guard_inputs]] on `/work`, where Docker puts
+/// them all), from its start, whoever is granted what. Docker's own filter on a container can only refuse more. A
+/// controller is let through just before its file is made, and shut out when it is unplugged; where the kernel does not
+/// take the filter no sandbox gets a file. What came of it is in /run/intentic-os/input-guard.json, for the run policy.
+///
 /// Sweeping asks Docker what runs, so it is a task of its own ([[ic.os.passes]]): a file is taken away at once however
 /// long Docker takes, and a sweep that could not see everything is made again.
 namespace ic.os.devices.mirror
@@ -306,11 +312,40 @@ struct Mirror {
     mounted: bool = true
     /// Whether it left something undone.
     whole: bool = true
+    /// The minors the kernel lets sandboxes open now, once it does.
+    open: Option<Vec<u32>> = .None
+    /// Why it does not, as the last look found.
+    unguarded: Option<str> = .None
+}
+
+/// Has the kernel keep every sandbox to the input devices of the minors `keep`. False when it would not, which is said
+/// once.
+fn Mirror.guard(mut m: Mirror, move keep: Vec<u32>) -> bool needs { ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs } {
+    if m.open is .Some(now) && now == keep { return true }
+    let cgroup = ic.os.cgroups.on_disk(m.paths, ic.os.cgroups.CONTAINERS)
+    let why = ic.os.kernel.Kernel.guard_inputs(cgroup, keep)
+    if why is .Some(said) && m.unguarded != why {
+        ic.ui.Screen.warn("The kernel does not keep the sandboxes from this computer's keyboard, so none is handed a controller: $said.")
+    }
+    if why is .None || m.unguarded != why {
+        let record = ic.json.object([("guarded", ic.json.bool(why is .None)), ("reason", ic.json.maybe(why))])
+        let text = "${jsonx.encode(record)}\n"
+        if (try ic.os.write_atomic(ic.os.devices.guard_file(m.paths), std.bytes.of_str(text))) is .Err(e) {
+            ic.ui.Screen.warn(e.said)
+        }
+    }
+    m.open = if why is .None { .Some(keep) } else { .None }
+    m.unguarded = why.clone()
+    why is .None
 }
 
 /// Squares the folders with what is plugged in and granted now. True when that calls for a sweep: something was taken
 /// away, or other sandboxes are granted controllers.
 fn Mirror.look(mut m: Mirror) -> bool needs { ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs } {
+    let wanted = ic.os.devices.grants(m.paths).controllers.to_vec_cloned()
+    let nodes = plugged_in(m.paths)
+    // Before a file is made, and before a freed minor is another device's.
+    let guarded = m.guard(if wanted.is_empty() { [] } else { [node.minor for node in nodes if node.controller] })
     if !ic.os.devices.input_mounted(m.paths) {
         if m.mounted {
             ic.ui.Screen.warn(
@@ -321,9 +356,9 @@ fn Mirror.look(mut m: Mirror) -> bool needs { ic.os.kernel.Kernel, ic.ui.Screen,
         return false
     }
     m.mounted = true
-    let granted = ic.os.devices.grants(m.paths).controllers.to_vec_cloned()
-    let plan = plan(plugged_in(m.paths), granted, folders(m.root), m.made)
-    m.whole = apply(m.root, plan, mut m.made)
+    let granted: Vec<str> = if guarded { wanted } else { [] }
+    let plan = plan(nodes, granted, folders(m.root), m.made)
+    m.whole = apply(m.root, plan, mut m.made) && guarded
     let changed = granted != m.granted
     m.granted = move granted
     changed || !plan.remove.is_empty()
@@ -352,6 +387,26 @@ pub fn serve() needs { ic.Device } fails { ic.Fail } {
     let shares = std.sync.Channel.unbounded<()>()
     defer { sweeps.release(); shares.release() }
     let screen = ic.os.has_screen(paths)
+    // The game in front has a hub of its own: what sway says of it is nothing a controller waits for.
+    let fronts = ic.os.events.Events.open()?
+    let front_bell = try { ic.os.events.Events.bell(mut fronts)? } catch {
+        e => {
+            ic.os.events.Events.close(move fronts)
+            fail e
+        },
+    }
+    defer front_bell.release()
+    let hubs = std.sync.Channel.unbounded<ic.os.events.Hub>()
+    // Without a screen nothing is in front, and the task ends at once.
+    if !screen { hubs.close() }
+    match hubs.send(move fronts) {
+        .Ok(_) => {},
+        .Err(.Full { item }) => ic.os.events.Events.close(move item),
+        .Err(.Closed { item }) => ic.os.events.Events.close(move item),
+    }
+    defer hubs.close_drain({ move left => ic.os.events.Events.close(move left) })
+    let stops = std.sync.Channel.unbounded<()>()
+    defer stops.release()
     let vars = std.sys.Env.snapshot()
     scope {
         let sweeper = fork { keep_swept(paths, sweeps, vars.clone()) }
@@ -359,6 +414,8 @@ pub fn serve() needs { ic.Device } fails { ic.Fail } {
         // The screen's share of the graphics card's memory, looked at each time Docker starts a container.
         let sharer = fork { ic.os.devices.gpu_memory.keep_shared(paths, shares, vars.clone()) }
         defer { shares.close(); std.tasks.Task.join_ok(move sharer) }
+        let first = fork { ic.os.games.front.keep_first(hubs, paths, stops, vars.clone()) }
+        defer { stops.close(); front_bell.ring(); std.tasks.Task.join_ok(move first) }
         mirrored(mut hub, paths, screen, sweeps, shares)
     }
 }

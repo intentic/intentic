@@ -443,6 +443,7 @@
                 "clock": "Data i godzina",
                 "lock": "Blokada ekranu",
                 "windows": "Okna sandboxów",
+                "games": "Gry",
                 "system": "System"
             },
             "now": {
@@ -460,7 +461,12 @@
                 "noBluetooth": "Brak adaptera",
                 "lock": "Włączona",
                 "darkAfter": "Ekran gaśnie po {count} minucie | Ekran gaśnie po {count} minutach | Ekran gaśnie po {count} minutach",
-                "neverDark": "Ekran nie gaśnie"
+                "neverDark": "Ekran nie gaśnie",
+                "games": {
+                    "off": "Priorytet wyłączony",
+                    "fullscreen": "Pierwszeństwo pełnego ekranu",
+                    "front": "Pierwszeństwo okna na wierzchu"
+                }
             }
         },
         "edition": {
@@ -761,6 +767,75 @@
             "fast": "Szybko",
             "acceleration": "Przyspieszenie wskaźnika",
             "didntChange": "Wskaźnik nie został zmieniony"
+        },
+        "games": {
+            "title": "Priorytet sandboxów",
+            "first": {
+                "off": "Wyłączony",
+                "fullscreen": "Okna pełnoekranowe",
+                "front": "Okno na wierzchu"
+            },
+            "onMains": "Na pełnym ekranie, na zasilaczu",
+            "fullPower": "Pełna moc w każdej grze",
+            "boost": "NVIDIA Dynamic Boost",
+            "inFullScreen": "Na pełnym ekranie",
+            "relaxSplitLocks": "Wyłącz karę za split lock",
+            "stopHung": "Zamykaj gry blokujące GPU",
+            "progressLost": "Niezapisany postęp przepada",
+            "afterRestart": "W całym systemie po ponownym uruchomieniu",
+            "hdmiAwake": "Nie usypiaj wyjścia audio HDMI",
+            "fastBluetooth": "Krótsze odstępy połączeń Bluetooth LE",
+            "disableErtm": "Wyłącz ERTM w Bluetooth",
+            "adaptiveSync": "Zmienna częstotliwość odświeżania w grach",
+            "tearing": "Tearing w grach",
+            "hint": {
+                "priority": {
+                    "does": "Gra ma pierwszeństwo przed innymi sandboxami",
+                    "brings": "Najpierw procesor, dysk i pamięć",
+                    "takes": "Inne sandboxy mogą zwolnić"
+                },
+                "fullPower": {
+                    "does": "Najszybszy profil komputera",
+                    "brings": "Więcej mocy dla gry",
+                    "takes": "Głośniej i cieplej"
+                },
+                "boost": {
+                    "does": "GPU dostaje moc, której nie zużywa procesor",
+                    "brings": "Więcej mocy dla GPU",
+                    "takes": "Mniej dla procesora"
+                },
+                "splitLocks": {
+                    "does": "Linux przestaje spowalniać gry, które źle blokują pamięć",
+                    "brings": "Niektóre starsze gry działają szybciej",
+                    "takes": "Inne zadania mogą zwolnić"
+                },
+                "hdmi": {
+                    "does": "Wyjście HDMI działa także w ciszy",
+                    "brings": "Pierwszy dźwięk nie jest ucięty",
+                    "takes": "Zużywa więcej energii"
+                },
+                "bluetooth": {
+                    "does": "Kontrolery mogą odpowiadać co 9–11 ms",
+                    "brings": "Mniejsze opóźnienie kontrolera",
+                    "takes": "Baterie mogą się szybciej rozładować"
+                },
+                "ertm": {
+                    "does": "Wyłącza tryb Bluetooth, którego nie znoszą niektóre kontrolery",
+                    "brings": "Może zapobiec rozłączaniu",
+                    "takes": "Dotyczy wszystkich urządzeń Bluetooth"
+                },
+                "adaptiveSync": {
+                    "does": "Ekran czeka na każdy obraz",
+                    "brings": "Płynniejszy ruch",
+                    "takes": "Niektóre ekrany migoczą"
+                },
+                "tearing": {
+                    "does": "Obraz pojawia się, gdy tylko jest gotowy",
+                    "brings": "Mniejsze opóźnienie",
+                    "takes": "Obraz czasem się rozrywa"
+                }
+            },
+            "didntChange": "Ustawienia gier nie zostały zmienione"
         },
         "clock": {
             "zone": "Strefa czasowa",

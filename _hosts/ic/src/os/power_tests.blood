@@ -66,3 +66,24 @@ test "the supplies are read from the folders under the root and said to a person
         assert out.ends_with("{\"battery\":true,\"charging\":true,\"percent\":77}\n")
     }
 }
+
+test "a game on a laptop needs evidence of external power before boosting" {
+    provide { ic.fake.Device } {
+        let paths = ic.os.Paths { root: "/os" }
+        let at = paths.power_supplies()
+        assert !on_battery(paths)
+        ic.fake.file("$at/BAT0/type", "Battery")
+        ic.fake.file("$at/BAT0/status", "Unknown")
+        assert on_battery(paths)
+        ic.fake.file("$at/BAT0/status", "Charging")
+        assert !on_battery(paths)
+        ic.fake.file("$at/AC/type", "Mains")
+        ic.fake.file("$at/AC/online", "0")
+        assert on_battery(paths)
+        ic.fake.file("$at/AC/online", "1")
+        ic.fake.file("$at/BAT0/status", "Not charging")
+        assert !on_battery(paths)
+        ic.fake.file("$at/BAT0/status", "Discharging")
+        assert on_battery(paths)
+    }
+}

@@ -444,6 +444,8 @@ pub fn run() {
             os_settings::os_display_set,
             os_settings::brightness::os_brightness_status,
             os_settings::brightness::os_brightness_set,
+            os_settings::games::os_games_status,
+            os_settings::games::os_games_set,
             os_settings::os_keyboard_status,
             os_settings::os_keyboard_layouts,
             os_settings::os_keyboard_set,

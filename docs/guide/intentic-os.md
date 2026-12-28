@@ -12,7 +12,7 @@ Use Intentic OS to turn a spare 64-bit Intel or AMD PC with UEFI into a host for
 
 1. **Get the image** from [intentic.dev/os](https://intentic.dev/os/).
 2. **Write it to the stick** with Rufus or balenaEtcher, erasing the stick.
-3. **Switch Secure Boot off** in the PC's setup, usually opened by F2 or Del.
+3. **Switch Secure Boot off** in the PC's setup, usually F2 or Del.
 4. **Start from the stick**, pick the disk and type `ERASE`.
 5. **Keep the recovery key**, take the stick out and sign in.
 
@@ -38,4 +38,4 @@ Your files, sandboxes and settings live apart from both system slots. [Recovery]
 
 - **PrtSc** takes [screenshots and recordings](screenshots.md); Bluetooth devices pair in **System settings**.
 - A TPM 2.0 chip opens the encrypted disk itself. Without one, choose a passphrase; with neither, the disk is not encrypted. Keep the recovery key elsewhere.
-- NVIDIA cards work from the GTX 16 and RTX 20 on. Give one to a sandbox with `ic os trust <sandbox>` and **GPU access** in its Docker capability.
+- NVIDIA cards work from the GTX 16 and RTX 20 on, also for [games](intentic-os-games.md). Give one to a sandbox with `ic os trust <sandbox>` and **GPU access** in its Docker capability.

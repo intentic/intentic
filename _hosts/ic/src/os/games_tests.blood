@@ -1,0 +1,80 @@
+namespace ic.os.games
+
+fn on(names: [(str, OnScreen)]) -> std.BTreeMap<str, OnScreen> {
+    let all = std.BTreeMap.new<str, OnScreen>()
+    for (name, one) in names { let _ = all.insert(name.clone(), one) }
+    all
+}
+
+test "a machine nobody chose anything on leaves every game setting off" {
+    assert choices_in(.None) == Choices {}
+    assert (Choices {}).first is .Off
+    for broken in ["7", "\"off\"", "{}", r#"{"first":"always","fullPower":"yes","screens":[1]}"#] {
+        assert choices_in(ic.json.parse(broken)) == Choices {}
+    }
+}
+
+test "the file written reads back and names no screen with nothing on" {
+    let chosen = Choices {
+        first: .Front,
+        full_power: true,
+        relax_split_locks: true,
+        hdmi_awake: true,
+        fast_bluetooth: true,
+        screens: on([("DP-1", OnScreen { adaptive_sync: true }), ("eDP-1", OnScreen { tearing: true })]),
+    }
+    let text = choices_text(chosen)
+    assert text == "{\"disableErtm\":false,\"fastBluetooth\":true,\"first\":\"front\",\"fullPower\":true,\"hdmiAwake\":true,\"nvidiaBoost\":false,\"relaxSplitLocks\":true,\"screens\":{\"DP-1\":{\"adaptiveSync\":true,\"tearing\":false},\"eDP-1\":{\"adaptiveSync\":false,\"tearing\":true}},\"stopHung\":false}\n"
+    assert choices_in(ic.json.parse(text)) == chosen
+    // A name that is no screen's never reaches a command of sway's.
+    let odd = r#"{"screens":{"DP-1; exec x":{"tearing":true},"HDMI-A-1":{"tearing":false}}}"#
+    assert choices_in(ic.json.parse(odd)) == Choices {}
+}
+
+test "a change is only what it names" {
+    let before = Choices { first: .Front, full_power: true, screens: on([("DP-1", OnScreen { adaptive_sync: true })]) }
+    assert before.with(Change { first: .Some(.Off) }) == Choices { first: .Off, full_power: true, screens: on([("DP-1", OnScreen { adaptive_sync: true })]) }
+    let both = before.with(Change { screen: .Some("DP-1"), tearing: .Some(true) })
+    assert both.on("DP-1") == OnScreen { adaptive_sync: true, tearing: true }
+    let none = before.with(Change { screen: .Some("DP-1"), adaptive_sync: .Some(false) })
+    assert none == Choices { first: .Front, full_power: true }
+    assert none.on("DP-1") == OnScreen {}
+}
+
+test "the status says what the machine offers and what is on as the contract has it" {
+    provide { std.sys.Host } {
+        let golden = ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json")
+        let examples = [jsonx.encode(one) for one in ic.json.list(golden, "/gamesStatus")]
+        let outputs = ic.fake.quoted(
+            "[{'name':'DP-1','active':true,'features':{'adaptive_sync':true}},{'name':'HDMI-A-1','active':true,'features':{'adaptive_sync':false}},{'name':'DP-2','active':false},{'name':'DP-3','active':true,'non_desktop':true}]",
+        )
+        let chosen = Choices { first: .Fullscreen, full_power: true, screens: on([("DP-1", OnScreen { adaptive_sync: true })]) }
+        assert examples.contains(jsonx.encode(status_value(chosen, true, false, outputs, .Some("games"))))
+        assert examples.contains(jsonx.encode(status_value(Choices { first: .Off }, false, false, ic.fake.json("[]"), .None)))
+    }
+}
+
+test "a change that names nothing or a screen without what to change is refused" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.file(ic.os.Paths.here().release(), r#"{"edition":"desktop"}"#)
+        for (change, says) in [
+            (Change {}, "Say what to change: --first"),
+            (Change { screen: .Some("DP-1") }, "Say what to change on DP-1"),
+            (Change { tearing: .Some(true) }, "Say on which screen"),
+            (Change { screen: .Some("DP 1"), tearing: .Some(true) }, "is not a screen's name"),
+        ] {
+            assert (try set(change, false)).err().get()?.said.contains(says)
+        }
+    }
+}
+
+test "full power is offered only where the firmware has such a profile" {
+    provide { ic.fake.Device } {
+        let paths = ic.os.Paths { root: "/os" }
+        assert !has_full_power(paths)
+        ic.fake.file("/os/sys/firmware/acpi/platform_profile_choices", "low-power balanced\n")
+        assert !has_full_power(paths)
+        ic.fake.file("/os/sys/firmware/acpi/platform_profile_choices", "low-power balanced performance\n")
+        assert has_full_power(paths)
+    }
+}

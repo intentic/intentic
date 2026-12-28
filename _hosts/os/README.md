@@ -116,6 +116,31 @@ A dark or locked screen stops nothing. Asleep, the hardware stops, and every san
 
 `max_render_time 8` halves how far the pointer trails the hand, but on a slow graphics chip it halves the frame rate too. [nix/sway-pace.patch](nix/sway-pace.patch) adds `auto`, which uses it only while pictures are quick to draw. `swaymsg -t get_outputs` shows what holds right now: 8, or 0 for off. Above 111 Hz it is always off.
 
+## Games
+
+All options in **System settings ▸ Games** and the gaming options in **Displays** start off. The desktop uses the sandbox window to decide when to apply them. Any app in a trusted sandbox can go full screen. A window filling a browser tab still counts as windowed.
+
+```sh
+ic os games status
+ic os games set --first fullscreen
+ic os games set --screen DP-1 --adaptive-sync on --tearing off
+ic os games set --first off
+ic os games set --screen DP-1 --adaptive-sync off
+```
+
+Each command changes only the named settings. Use a connector from `status`. Each switch takes `on` or `off`.
+
+- **Priority** (`--first fullscreen`) increases CPU and disk weights and protects the sandbox's memory under contention. `--first front` also covers the focused sandbox when none is full screen. Other sandboxes may slow down. Work in the same sandbox still competes with the game. [The service](../ic/src/os/games/front.blood) restores previous values on exit. Graphics memory protection needs a driver that supports `dmem.low`. NVIDIA's proprietary driver ignores that protection.
+- **Full power** (`--full-power`) asks the firmware for its performance profile as soon as a window fills the screen. A laptop whose second graphics card stays busy gets that profile without the switch ([base/power.blood](base/power.blood)). **NVIDIA Dynamic Boost** (`--nvidia-boost`) starts [NVIDIA's power service](base/boost.blood) on laptops with an NVIDIA card. Both require a full-screen window and external power. Firmware support varies. The service loads the `msr` module for reading processor registers. Kernel lockdown still prevents writes.
+- **Variable refresh** (`--adaptive-sync`) and **tearing** (`--tearing`) apply to the selected screen in full screen. Variable refresh can cause flicker. Tearing trades image continuity for lower latency.
+- **Suspend the split-lock penalty** (`--relax-split-locks`) can help some older Windows games. It changes a system-wide kernel setting during full screen and may slow other work.
+- **Close games that hang the GPU** (`--stop-hung`) can lose unsaved progress. The driver must identify a process in the full-screen sandbox before the service will end it.
+- **HDMI audio** (`--hdmi-awake`) keeps the output awake between sounds. **Bluetooth LE** (`--fast-bluetooth`) requests 8.75–11.25 ms connection intervals. Both can increase power use. `--disable-ertm` disables Bluetooth enhanced retransmission for controllers that disconnect. These settings affect the whole session, including other devices. Restart after turning them on or off.
+
+The owner can grant a sandbox access to gamepads and joysticks with `ic os devices allow box --controllers`. Replace `box` with the sandbox name and recreate the sandbox once. [The controller service](../ic/src/os/devices/mirror.blood) tracks hotplug and removes the nodes on `ic os devices deny box --controllers`. A filter on the parent cgroup restricts input devices to the granted controllers. Privileged containers can access those controllers while a grant is active. MicroVMs cannot. The grant does not include `/dev/uinput` for virtual controllers. Sandboxes with screen access already get `/dev/ntsync` for Wine.
+
+The `controllers` VM test uses a virtual gamepad. Verify physical controllers, VRR, Dynamic Boost and frame times on the target machine before drawing performance conclusions.
+
 ## Key files
 
 - [base/init/init.blood](base/init/init.blood): PID 1, in order.

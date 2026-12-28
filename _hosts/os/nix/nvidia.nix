@@ -70,7 +70,7 @@ in
       file=$(ls 32/lib$name.so.*); install -m 755 $file $to/lib32/$(patchelf --print-soname $file)
     done
     install -m 644 -t $to/wine ${toString windows}
-    install -m 755 nvidia-smi $to/bin/
+    install -m 755 nvidia-smi nvidia-powerd $to/bin/
     printf '#!/bin/sh\nLD_LIBRARY_PATH=/usr/lib/nvidia/lib exec /usr/lib/nvidia/bin/nvidia-smi "$@"\n' > $out/usr/bin/nvidia-smi; chmod 755 $out/usr/bin/nvidia-smi
     # Where the libraries look for what they load.
     mkdir -p $out/usr/share/nvidia $out/usr/share/egl/egl_external_platform.d

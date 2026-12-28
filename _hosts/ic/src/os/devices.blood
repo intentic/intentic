@@ -10,35 +10,34 @@
 ///   and mounts a folder of its own at /dev/input read-only. The controller service (`ic os devices serve`, root, which the
 ///   base runs; [[ic.os.devices.mirror]]) puts into that folder a copy of each controller's device file, made with mknod,
 ///   and nothing else; plugged out, it is gone. The folder has to be on a tmpfs of its own, since /run is mounted nodev
-///   and a device file there opens nothing, whose files carry container_file_t:s0, the label a container may open.
+///   and a device file there opens nothing: the base mounts it (mounts.blood).
 ///
-///   The cgroup rule opens every input device to the container, so what keeps a keyboard out is that no file for it can
-///   reach the sandbox. Every sandbox holds CAP_SYS_ADMIN for its own mounts, and Docker's seccomp lets it mount with it:
-///   without SELinux it could mount the kernel's devtmpfs and open the keyboard's file there. SELinux keeps a container
-///   from that mount and from opening a host device file (event_device_t), so the grant takes effect only while SELinux
-///   enforces, Docker labels its containers, and container-selinux's `container_use_devices` boolean is off
-///   ([[controllers_blocker]]); elsewhere the run line gets none of it and says why. The kernel of `_hosts/os` has no
-///   SELinux yet, so there that is what `ic os devices status` answers.
+///   The cgroup rule opens every input device to the container, and every sandbox holds CAP_SYS_ADMIN for its own mounts,
+///   with which it can mount the kernel's devtmpfs and find the keyboard's file there. What keeps it from opening that one
+///   is a filter of ours on the cgroup above every container, which lets through the controllers handed out now and no
+///   other input device ([[ic.os.kernel.Kernel.guard_inputs]]). The kernel asks every filter on the way from the root, so
+///   the container's own rule cannot allow more. The grant takes effect only once the service has it in place
+///   ([[controllers_blocker]]); until then the run line gets none of this and says why.
 ///
 ///   The same grant hands the sandbox /dev/ntsync (`--device=/dev/ntsync`), the kernel's NT synchronization objects that
 ///   Wine 11 uses whenever it can open them: without them every wait on a Windows event, mutex or semaphore is a round
-///   trip to wineserver, since plain Wine has no esync or fsync. A sandbox that may draw has it already, with the GPU
-///   ([[ic.os.policy.desktop]]); this is for one that may not, or a machine with no screen. It needs none of the
-///   controllers' confinement: an open of it makes sync objects of its own and reaches nothing else, which is why the
-///   kernel makes it 0666. So a sandbox granted controllers gets it even where SELinux keeps the controllers back, and
-///   none where the machine has no /dev/ntsync (the base loads the module at every start).
+///   trip to wineserver, since plain Wine has no esync or fsync. A sandbox that may draw has it already
+///   ([[ic.os.policy.desktop]]), since a Windows program with a window wants it too. It needs none of the controllers'
+///   confinement: an open of it makes sync objects of its own and reaches nothing else, which is why the kernel makes it
+///   0666. None gets it where the machine has no /dev/ntsync (the base loads the module at every start).
 ///
 /// - HARDWARE VIRTUALIZATION: /dev/kvm (`--device=/dev/kvm`), for whole virtual machines at full speed without the Docker
 ///   capability. Not /dev/net/tun: QEMU's user-mode network (slirp or passt) gives a guest the sandbox's own network
 ///   without it, and a tap device would also need CAP_NET_ADMIN, which an image asks for with its own runtime directive
 ///   where it wants one. What it costs is the kernel's KVM code, which a sandbox's programs then reach directly.
 ///
-/// A privileged sandbox (the Docker capability) already sees every host device under runc, so neither grant adds anything
-/// there, and one in a Kata microVM reaches neither; the run line says so rather than pretending. Only the owner grants: no
-/// device tool asks for either, the machine agent refuses the verb, and a command marked as an agent's is refused here
-/// ([[set]]). Withdrawing controllers empties the folder at once and revokes what the sandbox still holds open;
-/// withdrawing KVM, and /dev/ntsync with controllers, waits for the next recreate, since the container keeps its device
-/// node until then.
+/// A privileged sandbox (the Docker capability) has a file for every host device from its creation under runc, so neither
+/// grant adds anything to its line. The filter keeps it from the keyboard too, and lets it open the controllers while some
+/// sandbox is granted them. One in a Kata microVM reaches neither; the run line says so rather than pretending. Only the
+/// owner grants: no device tool asks for either, the machine agent refuses the verb, and a command marked as an agent's is
+/// refused here ([[set]]). Withdrawing controllers empties the folder at once and revokes what the sandbox still holds
+/// open; withdrawing KVM, and /dev/ntsync with controllers, waits for the next recreate, since the container keeps its
+/// device node until then.
 namespace ic.os.devices
 
 /// The cgroup rule the run line gives a sandbox granted controllers, as `docker inspect` reports it back.
@@ -59,6 +58,10 @@ pub fn input_directory(paths: ic.os.Paths, slug: str) -> str fails { ic.Fail } {
     }
     ic.files.join(input_root(paths), slug)
 }
+
+/// Where the controller service says whether the kernel keeps the sandboxes from every other input device:
+/// `{"guarded", "reason"}`. True for as long as the machine runs, whether or not the service still does.
+pub fn guard_file(paths: ic.os.Paths) -> str { paths.at("/run/intentic-os/input-guard.json") }
 
 /// The controller service's lock, held while it runs.
 pub fn serve_lock(paths: ic.os.Paths) -> str { paths.at("/run/intentic-os/devices-serve.lock") }
@@ -147,44 +150,17 @@ pub fn input_mounted(paths: ic.os.Paths) -> bool needs { std.sys.Fs } {
     opens_devices(ic.files.text("/proc/self/mountinfo") ?? "", input_root(paths))
 }
 
-/// Whether `docker info --format '{{json .SecurityOptions}}'` says dockerd labels its containers for SELinux.
-fn labels_containers(security_options: str) -> bool {
-    let .Some(options) = ic.json.parse(security_options) else { return false }
-    ic.json.list(options, "").any({ option => (option.as_str() ?? "").split(",")[0] == "name=selinux" })
-}
-
-/// What the machine says that decides whether a sandbox may be handed game controllers.
-@derive(Eq, Show)
-pub struct Confinement {
-    /// /sys/fs/selinux/enforce, when there is one.
-    enforce: Option<str> = .None
-    /// /sys/fs/selinux/booleans/container_use_devices, when there is one ("0 0": current, then pending).
-    use_devices: Option<str> = .None
-    /// Whether dockerd labels its containers.
-    labels: bool = false
-    /// Whether the controllers' tmpfs is mounted where it lets device files open.
-    mounted: bool = false
-}
-
-/// Why no sandbox may be handed game controllers on this machine, or `.None` when one may. The order is the order to fix
-/// them in.
-fn controllers_blocker(machine: Confinement) -> Option<str> {
-    if (machine.enforce ?? "").trim() != "1" {
-        return .Some(
-            "SELinux is not enforcing on this computer, and it is what keeps a sandbox from opening the keyboard instead",
-        )
+/// Why no sandbox may be handed game controllers on this machine, or `.None` when one may: what the service said of the
+/// kernel's filter, then whether the controllers' tmpfs is mounted where it lets device files open.
+fn controllers_blocker(guard: Option<std.json.Value>, mounted: bool) -> Option<str> {
+    let .Some(said) = guard else {
+        return .Some("the game controller service has not yet had the kernel keep the sandboxes from the keyboard")
     }
-    if !machine.labels {
-        return .Some(
-            "Docker does not label its containers for SELinux here (it runs without --selinux-enabled), so SELinux cannot keep a sandbox from the keyboard",
-        )
+    if ic.json.flag(said, "/guarded") != .Some(true) {
+        let why = ic.json.text(said, "/reason") ?? "it does not say why"
+        return .Some("the kernel does not keep the sandboxes from the keyboard ($why)")
     }
-    if (machine.use_devices ?? "").trim_start().starts_with("1") {
-        return .Some(
-            "SELinux's container_use_devices switch is on, which lets every container open every device on this computer",
-        )
-    }
-    if !machine.mounted {
+    if !mounted {
         return .Some(
             "the controllers' folder (/run/intentic/input) is no tmpfs of its own in which a device file opens",
         )
@@ -192,28 +168,9 @@ fn controllers_blocker(machine: Confinement) -> Option<str> {
     .None
 }
 
-/// How long dockerd may take to describe itself.
-const DOCKER_LIMIT: std.time.Duration = std.time.seconds(10)
-
-/// Whether dockerd labels its containers; false on any failure, and asked once per run.
-fn docker_labels_containers() -> bool needs { ic.docker.Cli, ic.os.Once } {
-    if ic.os.Once.answered("labels") is .Some(known) { return known }
-    let ran = try ic.docker.capture_bounded(["info", "--format", "{{json .SecurityOptions}}"], DOCKER_LIMIT)
-    let labels = ran is .Ok(said) && said.success() && labels_containers(said.stdout)
-    ic.os.Once.keep_answer("labels", labels)
-    labels
-}
-
 /// Why this machine may hand no sandbox its game controllers now; `.None` when it may.
-pub fn controllers_blocker_here(paths: ic.os.Paths) -> Option<str>
-    needs { ic.docker.Cli, ic.os.Once, std.sys.Fs }
-{
-    controllers_blocker(Confinement {
-        enforce: ic.files.text(paths.at("/sys/fs/selinux/enforce")),
-        use_devices: ic.files.text(paths.at("/sys/fs/selinux/booleans/container_use_devices")),
-        labels: docker_labels_containers(),
-        mounted: input_mounted(paths),
-    })
+pub fn controllers_blocker_here(paths: ic.os.Paths) -> Option<str> needs { std.sys.Fs } {
+    controllers_blocker(ic.os.read_json(guard_file(paths)), input_mounted(paths))
 }
 
 /// The lock is the service's liveness, as the screen service's is: a file left behind says nothing.
@@ -237,7 +194,8 @@ fn rows(seen: [ic.sandbox.listing.Seen], grants: Grants) -> Vec<std.json.Value> 
     ]
 }
 
-/// The whole answer of `ic os devices status --json`; `ntsync` is what a sandbox granted controllers gets beside them.
+/// The whole answer of `ic os devices status --json`; `ntsync` is what a sandbox that may draw or is granted controllers
+/// gets beside them.
 fn body(controllers: Option<str>, kvm: Option<str>, ntsync: Option<str>, rows: [std.json.Value]) -> std.json.Value {
     ic.json.object([
         ("controllers", power(controllers)),
@@ -247,10 +205,10 @@ fn body(controllers: Option<str>, kvm: Option<str>, ntsync: Option<str>, rows: [
     ])
 }
 
-/// Why this machine cannot hand out controllers now: the confinement first, then the service.
-fn controllers_reason(paths: ic.os.Paths) -> Option<str> needs { ic.docker.Cli, ic.os.Once, std.sys.Fs } {
-    if controllers_blocker_here(paths) is .Some(why) { return .Some(sentence(why)) }
-    if serving(paths) { .None } else { .Some(NOT_SERVING.clone()) }
+/// Why this machine cannot hand out controllers now: the service first, since it is what puts the filter in place.
+fn controllers_reason(paths: ic.os.Paths) -> Option<str> needs { std.sys.Fs } {
+    if !serving(paths) { return .Some(NOT_SERVING.clone()) }
+    if controllers_blocker_here(paths) is .Some(why) { .Some(sentence(why)) } else { .None }
 }
 
 /// A reason as a sentence of its own.

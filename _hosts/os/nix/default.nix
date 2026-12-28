@@ -229,8 +229,9 @@ rec {
     touch $out
   '';
 
-  # For the tests: a router that gets stuck.
+  # For the tests: a router that gets stuck, and a game controller.
   stuckRouter = static.runCommandCC "intentic-os-stuck-router" { } "$CC -static -Wall -Werror -O2 -o $out ${../test/router.c}";
+  testPad = static.runCommandCC "intentic-os-test-pad" { } "$CC -static -Wall -Werror -O2 -o $out ${../test/pad.c}";
 
   firmware = "${pkgs.linux-firmware}/lib/firmware";
 
@@ -278,7 +279,7 @@ rec {
     export BLOOD_CC=${bloodCC} BLOOD_CPU=generic BLOOD_MUSL_SYSROOT=${muslSysroot}
     export OS_FIRMWARE=${firmware} OS_MICROCODE_FROM=${microcode} PARTS=${parts}
     # For the tests: an access point is made with the first one's help, a firmware that trusts one key with the second's.
-    export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli STUCK_ROUTER=${stuckRouter} VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
+    export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli STUCK_ROUTER=${stuckRouter} TEST_PAD=${testPad} VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
     # How an image made for testing is reached over a network (../test/on-a-pc.sh).
     export DROPBEAR=${static.dropbear}
     export QEMU=${pkgs.qemu_kvm}/bin/qemu-system-x86_64 OVMF=${pkgs.OVMFFull.fd}/FV

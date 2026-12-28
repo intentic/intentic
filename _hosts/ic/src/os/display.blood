@@ -168,7 +168,7 @@ fn config_with(existing: str, name: str, mode: Option<Mode>, scale: Option<f64>)
 priv fn setting(name: str, value: Option<str>) -> str { if value is .Some(v) { " $name $v" } else { "" } }
 
 /// A screen's connector name as ic takes it.
-fn is_output_name(name: str) -> bool {
+pub fn is_output_name(name: str) -> bool {
     if name.is_empty() || name.len() > 64 { return false }
     let bytes = std.bytes.of_str(name)
     for i in 0..bytes.len() {

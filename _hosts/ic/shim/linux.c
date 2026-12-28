@@ -6,6 +6,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/bpf.h>
 #include <linux/netlink.h>
 #include <poll.h>
 #include <pthread.h>
@@ -40,6 +41,9 @@ extern char **environ;
 #endif
 
 #define INPUT_MAJOR 13
+#define MISC_MAJOR 10
+#define UINPUT_MINOR 223
+#define UHID_MINOR 239
 // _IOW('E', 0x91, int)
 #define REVOKE_INPUT 0x40044591
 
@@ -280,6 +284,131 @@ int32_t ico_revoke_input(int32_t pin, int32_t fd, uint32_t minor_number) {
   if (done < 0) return closed(ours);
   close(ours);
   return 1;
+}
+
+// The guard above every sandbox: a program the kernel asks about each device a process of a cgroup opens or makes a file
+// for. All of those on the way from the root are asked, and one refusal is enough, so what Docker puts on a container
+// below cannot allow more than this does.
+//
+// The minors are written into the program, and a change is another program in its place. A map of them could be opened by
+// its number and changed by any sandbox with CAP_SYS_ADMIN, and a link could be let go the same way. Taking this away
+// needs the cgroup's own folder, which is outside what a sandbox's cgroup namespace shows.
+
+#define GUARD_NAME "intentic_input"
+// More controllers than have ever been plugged into one machine.
+#define GUARD_MOST 256
+
+static int bpf(int command, union bpf_attr *how) { return (int)syscall(SYS_bpf, command, how, sizeof *how); }
+
+struct code {
+  struct bpf_insn all[14 + GUARD_MOST];
+  size_t len;
+};
+
+static void add(struct code *c, uint8_t what, uint8_t reg, uint8_t from, int32_t value) {
+  c->all[c->len++] = (struct bpf_insn){.code = what, .dst_reg = reg, .src_reg = from, .imm = value};
+}
+
+// Goes on at `place` when `reg` compares to `value` as `what` says.
+static void go(struct code *c, uint8_t what, uint8_t reg, int32_t value, size_t place) {
+  add(c, BPF_JMP | what | BPF_K, reg, 0, value);
+  c->all[c->len - 1].off = (int16_t)(place - c->len);
+}
+
+static void field(struct code *c, uint8_t reg, size_t at) {
+  add(c, BPF_LDX | BPF_MEM | BPF_W, reg, BPF_REG_1, 0);
+  c->all[c->len - 1].off = (int16_t)at;
+}
+
+static int guard_program(const uint32_t *minors, size_t count) {
+  struct code c = {.len = 0};
+  if (count > GUARD_MOST) {
+    errno = E2BIG;
+    return -1;
+  }
+  // The first ten say what kind of device it is; the minors follow, then the two answers.
+  const size_t input = 10, refuse = input + count, allow = refuse + 2;
+  field(&c, BPF_REG_2, offsetof(struct bpf_cgroup_dev_ctx, access_type));
+  add(&c, BPF_ALU64 | BPF_AND | BPF_K, BPF_REG_2, 0, 0xffff);
+  go(&c, BPF_JNE, BPF_REG_2, BPF_DEVCG_DEV_CHAR, allow);
+  field(&c, BPF_REG_3, offsetof(struct bpf_cgroup_dev_ctx, major));
+  field(&c, BPF_REG_4, offsetof(struct bpf_cgroup_dev_ctx, minor));
+  go(&c, BPF_JEQ, BPF_REG_3, INPUT_MAJOR, input);
+  go(&c, BPF_JNE, BPF_REG_3, MISC_MAJOR, allow);
+  go(&c, BPF_JEQ, BPF_REG_4, UINPUT_MINOR, refuse);
+  go(&c, BPF_JEQ, BPF_REG_4, UHID_MINOR, refuse);
+  go(&c, BPF_JA, 0, 0, allow);
+  for (size_t i = 0; i < count; i++) go(&c, BPF_JEQ, BPF_REG_4, (int32_t)minors[i], allow);
+  add(&c, BPF_ALU64 | BPF_MOV | BPF_K, BPF_REG_0, 0, 0);
+  add(&c, BPF_JMP | BPF_EXIT, 0, 0, 0);
+  add(&c, BPF_ALU64 | BPF_MOV | BPF_K, BPF_REG_0, 0, 1);
+  add(&c, BPF_JMP | BPF_EXIT, 0, 0, 0);
+  union bpf_attr how;
+  memset(&how, 0, sizeof how);
+  how.prog_type = BPF_PROG_TYPE_CGROUP_DEVICE;
+  how.expected_attach_type = BPF_CGROUP_DEVICE;
+  how.insns = (uintptr_t)c.all;
+  how.insn_cnt = (uint32_t)c.len;
+  how.license = (uintptr_t)"";
+  memcpy(how.prog_name, GUARD_NAME, sizeof GUARD_NAME);
+  return bpf(BPF_PROG_LOAD, &how);
+}
+
+// The guard that is on the cgroup now: -1 with errno 0 when there is none.
+static int guard_there(int cgroup) {
+  uint32_t ids[64];
+  union bpf_attr how;
+  memset(&how, 0, sizeof how);
+  how.query.target_fd = (uint32_t)cgroup;
+  how.query.attach_type = BPF_CGROUP_DEVICE;
+  how.query.prog_ids = (uintptr_t)ids;
+  how.query.prog_cnt = sizeof ids / sizeof *ids;
+  if (bpf(BPF_PROG_QUERY, &how) < 0) return -1;
+  const uint32_t count = how.query.prog_cnt;
+  for (uint32_t i = 0; i < count; i++) {
+    memset(&how, 0, sizeof how);
+    how.prog_id = ids[i];
+    const int one = bpf(BPF_PROG_GET_FD_BY_ID, &how);
+    if (one < 0) continue;
+    struct bpf_prog_info said;
+    memset(&said, 0, sizeof said);
+    memset(&how, 0, sizeof how);
+    how.info.bpf_fd = (uint32_t)one;
+    how.info.info_len = sizeof said;
+    how.info.info = (uintptr_t)&said;
+    if (bpf(BPF_OBJ_GET_INFO_BY_FD, &how) == 0 && strncmp(said.name, GUARD_NAME, sizeof said.name) == 0) return one;
+    closed(one);
+  }
+  errno = 0;
+  return -1;
+}
+
+int32_t ico_guard_inputs(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count) {
+  const int at = ico_folder(cgroup, cgroup_len);
+  if (at < 0) return -1;
+  const int guard = guard_program(minors, count);
+  if (guard < 0) return closed(at);
+  const int before = guard_there(at);
+  int done = -1;
+  if (before >= 0 || errno == 0) {
+    union bpf_attr how;
+    memset(&how, 0, sizeof how);
+    how.target_fd = (uint32_t)at;
+    how.attach_bpf_fd = (uint32_t)guard;
+    how.attach_type = BPF_CGROUP_DEVICE;
+    // Without this a container's own filter could not be put below it.
+    how.attach_flags = BPF_F_ALLOW_MULTI;
+    if (before >= 0) {
+      how.attach_flags |= BPF_F_REPLACE;
+      how.replace_bpf_fd = (uint32_t)before;
+    }
+    done = bpf(BPF_PROG_ATTACH, &how);
+  }
+  // It stays for as long as the cgroup does, whoever let go of it.
+  if (before >= 0) closed(before);
+  closed(guard);
+  closed(at);
+  return done < 0 ? -1 : 0;
 }
 
 int32_t ico_pin(int32_t pid) {
@@ -613,6 +742,7 @@ int32_t ico_make_input(int32_t at, const uint8_t *name, size_t name_len, uint32_
 int64_t ico_input_minor(int32_t at, const uint8_t *name, size_t name_len) NOT_HERE
 int64_t ico_held_input(int32_t pid, int32_t fd) NOT_HERE
 int32_t ico_revoke_input(int32_t pin, int32_t fd, uint32_t minor) NOT_HERE
+int32_t ico_guard_inputs(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count) NOT_HERE
 int32_t ico_pin(int32_t pid) NOT_HERE
 int32_t ico_pinned_runs(int32_t pin) NOT_HERE
 int32_t ico_spawn(const uint8_t *args, size_t args_len, const uint8_t *vars, size_t vars_len, int32_t how, int32_t *in, int32_t *out) NOT_HERE

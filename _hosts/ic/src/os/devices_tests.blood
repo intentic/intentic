@@ -67,31 +67,17 @@ test "the owner is told when a grant arrives and when one cannot" {
         == ["lab may not run virtual machines with this computer's hardware virtualization."]
 }
 
-test "controllers need selinux enforcing labelled containers no device switch and the tmpfs" {
-    let ready = Confinement { enforce: .Some("1"), use_devices: .Some("0 0\n"), labels: true, mounted: true }
-    assert controllers_blocker(ready) is .None
-    // A machine without container-selinux's boolean has nothing turned on.
-    let machine = ready.clone()
-    machine.use_devices = .None
-    assert controllers_blocker(machine) is .None
-    let off = ready.clone()
-    off.enforce = .Some("0")
-    let absent = ready.clone()
-    absent.enforce = .None
-    let bare = ready.clone()
-    bare.labels = false
-    let open = ready.clone()
-    open.use_devices = .Some("1 1")
-    let unmounted = ready.clone()
-    unmounted.mounted = false
-    for (machine, says) in [
-        (off, "SELinux is not enforcing"),
-        (absent, "SELinux is not enforcing"),
-        (bare, "--selinux-enabled"),
-        (open, "container_use_devices"),
-        (unmounted, "no tmpfs of its own"),
+test "controllers need the kernels filter in place and the tmpfs" {
+    let guarded = ic.json.parse("{\"guarded\": true, \"reason\": null}")
+    assert controllers_blocker(guarded, true) is .None
+    let refused = ic.json.parse("{\"guarded\": false, \"reason\": \"Operation not permitted (os error 1)\"}")
+    for (guard, mounted, says) in [
+        (Option<std.json.Value>.None, true, "has not yet had the kernel keep the sandboxes from the keyboard"),
+        (refused, true, "does not keep the sandboxes from the keyboard (Operation not permitted (os error 1))"),
+        (ic.json.parse("7"), true, "does not keep the sandboxes from the keyboard"),
+        (guarded, false, "no tmpfs of its own"),
     ] {
-        assert (controllers_blocker(machine) ?? "").contains(says)
+        assert (controllers_blocker(guard, mounted) ?? "").contains(says)
     }
 }
 
@@ -112,13 +98,6 @@ test "the controllers folder must be a tmpfs on top that is not nodev" {
     ] {
         assert !opens_devices(not, "/run/intentic/input")
     }
-}
-
-test "docker labels its containers only when it says selinux" {
-    assert labels_containers(r#"["name=seccomp,profile=builtin","name=selinux","name=cgroupns"]"#)
-    assert !labels_containers(r#"["name=seccomp,profile=builtin","name=cgroupns"]"#)
-    assert !labels_containers(r#"["name=selinuxish"]"#)
-    assert !labels_containers("not json")
 }
 
 fn seen(slug: str) -> ic.sandbox.listing.Seen {

@@ -57,6 +57,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
     os_keyboard_set: { layout: "de" },
     os_pointer_set: { device: "touchpad", tap: true },
     os_brightness_set: { percent: 40 },
+    os_games_set: { first: "front" },
     os_bluetooth_switch: { on: false },
     os_bluetooth_pair: { address: "AC:DE:48:00:11:23" },
     os_bluetooth_connect: { address: "AC:DE:48:00:11:22" },
@@ -102,6 +103,8 @@ test("a value that is no name, level or path here is refused before ic is asked,
         ["os_keyboard_set", { layout: "--help" }],
         ["os_time_zone_set", { zone: "../../etc/shadow" }],
         ["os_brightness_set", { percent: 0 }],
+        ["os_games_set", { first: "always" }],
+        ["os_games_set", { screen: "--json", tearing: true }],
         ["os_bluetooth_pair", { address: "--json" }],
     ] as const) {
         expect(await tools.get(name)?.call(args, scopes()), name).toMatchObject({ isError: true });
@@ -111,6 +114,9 @@ test("a value that is no name, level or path here is refused before ic is asked,
         ["os_sound_input_set", {}],
         ["os_display_set", { output: "DP-2" }],
         ["os_pointer_set", { device: "mouse" }],
+        ["os_games_set", {}],
+        ["os_games_set", { tearing: true }],
+        ["os_games_set", { screen: "DP-1" }],
     ] as const) {
         await expect(tools.get(name)?.call(args, scopes()), name).rejects.toThrow(/^Nothing was changed/);
     }
@@ -148,7 +154,7 @@ test("a password never comes back in the answer, however ic ended and even from 
 
 test("the server edition says it has no screen", async () => {
     const tools = toolsOver(fakeIc({ code: 4, output: "this edition has no screen" }).deps);
-    for (const { name, call } of tools.filter((entry) => /display|keyboard|pointer|brightness|bluetooth_status/.test(entry.name))) {
+    for (const { name, call } of tools.filter((entry) => /display|keyboard|pointer|games|brightness|bluetooth_status/.test(entry.name))) {
         await expect(call(CALLS[name] ?? {}, scopes()), name).rejects.toThrow(/has no screen \(it is the server edition\)/);
     }
 });

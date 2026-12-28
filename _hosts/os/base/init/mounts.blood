@@ -17,9 +17,13 @@ pub fn mount_kernel_views() needs { Kernel } {
         Mount { kind: "cgroup2", at: "/sys/fs/cgroup", flags: quiet, options: "nsdelegate,memory_recursiveprot,memory_hugetlb_accounting" }
         Mount { kind: "securityfs", at: "/sys/kernel/security", flags: quiet, options: "" }
         Mount { kind: "bpf", at: "/sys/fs/bpf", flags: quiet, options: "mode=700" }
+        // Where `ic os devices serve` makes the files of the game controllers a sandbox gets. A device opens here, as it does
+        // nowhere else outside /dev.
+        Mount { kind: "tmpfs", at: "/run/intentic/input", flags: MS_NOSUID | MS_NOEXEC, options: "mode=755,size=1m" }
         Mount { kind: "efivarfs", at: "/sys/firmware/efi/efivars", flags: quiet, options: "" }
     ] {
-        if m.at == "/dev/shm" || m.at == "/dev/pts" { let _ = try mkdir(m.at, 0o755) }
+        if m.at == "/run/intentic/input" { let _ = try mkdir("/run/intentic", 0o755) }
+        if m.at.starts_with("/dev/") || m.at.starts_with("/run/") { let _ = try mkdir(m.at, 0o755) }
         mount(m.kind, m.at, m.kind, m.flags, m.options) catch {
             std.os.Errno { code } => {
                 // A machine with no UEFI variables has no efivarfs, and that is not a fault.

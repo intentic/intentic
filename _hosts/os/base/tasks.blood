@@ -20,6 +20,7 @@ pub fn run_task(t: Task) needs { Kernel, std.sys.Env } {
         .Watchdog => watchdog_service()
         .Brightness => restore_brightness()
         .Bluetooth => bluetooth_service()
+        .Boost => boost_service()
         .Power => power_service()
         .Rest => rest_service()
     }

@@ -57,12 +57,39 @@ pub fn devices_service() needs { Kernel } {
         let e = uevent(buf[0..n])
         if e.action == "add" || e.action == "change" { if e.modalias != "" { load_for(mut m, e.modalias) } }
         if e.action == "add" && e.subsystem == "drm" { ready_nvidia() }
+        if e.subsystem == "drm" { end_what_hung(field(buf[0..n], "WEDGED="), field(buf[0..n], "PID=")) }
         pass_on(events, buf[0..n], e)
         if e.subsystem == "backlight" {
             if e.action == "add" { restore_brightness() }
             if e.action == "change" { brightness_moved(field(buf[0..n], "SOURCE=")) }
         }
     }
+}
+
+/// The game service names the full-screen container only while the owner has opted into closing a hung game.
+@derive(std.Json) pub struct Game { pub stopHungIn: str = "" }
+
+priv fn end_what_hung(wedged: str, pid: str) needs { Kernel } {
+    if wedged == "" { return () }
+    warn("devices", "the graphics card hung ($wedged)")
+    let number = std.num.parse_u64(pid) catch { std.Malformed { .. } => return (), std.Overflow { .. } => return () }
+    if number < 2 || number > 0x7fff_ffff { return () }
+    let .Some(record) = read_text("/run/intentic-os/game.json") else { return () }
+    let game = std.json.decode<Game>(record) catch { std.json.Bad { .. } => return () }
+    if game.stopHungIn == "" { return () }
+    // Hold the process while checking its group. A reused PID must never receive this signal.
+    let fd = Kernel.w6(434, number, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => return () }
+    defer close(fd.to_i32())
+    if hung_game(game.stopHungIn, read_text("/proc/$number/cgroup") ?? "") {
+        warn("devices", "closing process $number after the graphics driver reported it")
+        pidfd_kill(fd.to_i32(), SIGKILL)
+    }
+}
+
+pub fn hung_game(container: str, group: str) -> bool {
+    if container.len() != 64 || !std.bytes.of_str(container).all({ b => std.text.is_ascii_digit(b) || (b >= 'a' && b <= 'f') }) { return false }
+    let own = "0::/work/$container"
+    group.trim() == own || group.starts_with("$own/")
 }
 
 /// What the kernel asks for by name: a module, or an alias such as `fs-ntfs3` or `net-pf-40`.

@@ -17,7 +17,7 @@ CRYPTSETUP = os.environ.get("CRYPTSETUP", "cryptsetup")
 work, images = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
 work.mkdir(parents=True, exist_ok=True)
 numbers = {}
-for tool, given in ("wpa_cli", "WPA_CLI"), ("router", "STUCK_ROUTER"):
+for tool, given in ("wpa_cli", "WPA_CLI"), ("router", "STUCK_ROUTER"), ("pad", "TEST_PAD"):
     if given in os.environ:
         (images / "tools").mkdir(exist_ok=True)
         # make-images.sh left one here already, read-only as the Nix store has it, which only root could write over.
@@ -447,6 +447,54 @@ def test_stuck_wifi():
         vm.os("wifi", "forget", "Kawiarnia Ł")
         vm.os("off")
         vm.ended()
+
+
+def test_controllers():
+    """A gamepad reaches only the sandbox granted controllers and disappears on withdrawal and unplug."""
+    folder = work / "stick"
+    # As `ic` creates one (_shared/sandbox-run, policy/handed.blood), of a program that waits.
+    run = ("docker run -d --name intentic-sandbox-{0} --label dev.intentic.sandbox={0} --label dev.intentic.kind=sandbox "
+           "{1} tiny /bin/busybox sleep 100000")
+    handed = "--device-cgroup-rule='c 13:* rw' --cap-drop=MKNOD -v /run/intentic/input/box:/dev/input:ro"
+    # The kernel numbers what is plugged in, and a keyboard is on the main board.
+    pads = "grep -l 'Test Pad' /sys/class/input/event*/device/name | sed 's|.*/\\(event[0-9]*\\)/.*|\\1|'"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"'", 40)
+        container(vm)
+        vm.run(f"rm -rf /var/tmp/p; mkdir -p /var/tmp/p; cd /var/tmp/p; wget -q {served()}/tools/pad; chmod +x pad; docker rm -f intentic-sandbox-box intentic-sandbox-other 2> /dev/null; true")
+        vm.until("grep -q '\"guarded\":true' /run/intentic-os/input-guard.json", 20)
+        assert vm.run("test -c /dev/input/event0 && ls /run/intentic/input && stat -f -c %T /run/intentic/input").split()[-1] == "tmpfs"
+        # Allowed while it is there, and created anew with what it was allowed, as `ic` does it.
+        vm.run(run.format("box", ""))
+        vm.run(owner("ic os devices allow box --controllers") + " 2>&1")
+        vm.run("docker rm -f intentic-sandbox-box")
+        vm.run("mkfifo /var/tmp/p/hand; (sleep 100000 > /var/tmp/p/hand &); (/var/tmp/p/pad < /var/tmp/p/hand > /dev/null 2>&1 &)")
+        vm.until(f"test -n \"$({pads})\"", 10)
+        pad = vm.run(pads)
+        vm.until(f"test -c /run/intentic/input/box/{pad}", 10)
+        vm.run(run.format("box", handed))
+        vm.run(run.format("other", ""))
+        # Every device exposed to the player belongs to the test pad.
+        inside = "docker exec -u 1000:1000 intentic-sandbox-box /bin/busybox"
+        nodes = vm.run(f"{inside} ls /dev/input").split()
+        assert pad in nodes, nodes
+        for node in nodes:
+            assert vm.run(f"cat /sys/class/input/{node}/device/name") == "Test Pad", node
+        vm.run("docker exec intentic-sandbox-other /bin/busybox test ! -e /dev/input/" + pad)
+        vm.run(f"({inside} timeout 60 /bin/busybox head -c 24 /dev/input/{pad} > /var/tmp/p/read 2>/var/tmp/p/errors &)")
+        vm.until("echo a > /var/tmp/p/hand; test $(stat -c %s /var/tmp/p/read) = 24", 20, 0.5)
+        # input_event ends with type EV_KEY, code BTN_SOUTH, value 1 (little endian).
+        assert vm.run("tail -c 8 /var/tmp/p/read | od -An -tx1").split() == "01 00 30 01 01 00 00 00".split()
+        vm.run(owner("ic os devices deny box --controllers") + " 2>&1")
+        vm.until(f"{inside} test ! -e /dev/input/{pad}", 10)
+        vm.run(owner("ic os devices allow box --controllers") + " 2>&1")
+        vm.until(f"{inside} test -c /dev/input/{pad}", 10)
+        # Unplugging removes the device even while permission remains.
+        vm.run("echo q > /var/tmp/p/hand")
+        vm.until(f"! test -e /run/intentic/input/box/{pad}", 10)
+        vm.run(owner("ic os devices deny box --controllers") + " 2>&1; docker rm -f intentic-sandbox-box intentic-sandbox-other")
+        off(vm)
 
 
 def test_microvm():
@@ -1101,15 +1149,19 @@ def hears(path, what):
         time.sleep(1)
 
 
-def windows(vm):
-    """The windows on the screen: the sandbox each belongs to, or None, and where it is."""
-    found, look = [], [json.loads(vm.run(f"{SWAY} -t get_tree -r"))]
+def window_nodes(vm):
+    """The windows on the screen, including floating ones."""
+    look = [json.loads(vm.run(f"{SWAY} -t get_tree -r"))]
     while look:
         node = look.pop()
         look += node["nodes"] + node["floating_nodes"]
         if node.get("pid"):
-            found.append((node.get("sandbox_app_id"), node["app_id"], node["rect"]))
-    return found
+            yield node
+
+
+def windows(vm):
+    """The windows on the screen: the sandbox each belongs to, or None, and where it is."""
+    return [(node.get("sandbox_app_id"), node["app_id"], node["rect"]) for node in window_nodes(vm)]
 
 
 def test_plugged():
@@ -1399,6 +1451,24 @@ def test_windows():
         page.wait("box", "key", lambda key: key == "z")
         hears(sound, "the sandbox's browser")
         picture(vm, "windows")
+        # In full screen it comes before every other sandbox, and out of it it is one of them again.
+        weights = "echo $(cat /sys/fs/cgroup/work/cpu.weight /sys/fs/cgroup/work/$(docker inspect -f '{{.Id}}' intentic-sandbox-box)/cpu.weight)"
+        assert vm.run(weights) == "100 100"
+        [window] = [node["id"] for node in window_nodes(vm) if node.get("sandbox_app_id") == "box"]
+        split = "cat /proc/sys/kernel/split_lock_mitigate 2>/dev/null || echo absent"
+        original = vm.run(split)
+        said = json.loads(vm.run(session("ic os games status --json 2> /dev/null")))
+        assert said["first"] == "off" and not said["relaxSplitLocks"] and not said["stopHung"], said
+        assert not said["hdmiAwake"], said
+        vm.run(f"{SWAY} '[con_id={window}] fullscreen enable'")
+        vm.run(session("ic os games set --first fullscreen --relax-split-locks on"))
+        during = "absent" if original == "absent" else "0"
+        vm.until(f"test \"$({weights})\" = '1000 1000' && test $({split}) = {during}", 10)
+        said = json.loads(vm.run(session("ic os games status --json 2> /dev/null")))
+        assert said["sandbox"] == "box" and said["first"] == "fullscreen", said
+        vm.run(f"{SWAY} '[con_id={window}] fullscreen disable'")
+        vm.until(f"test \"$({weights})\" = '100 100' && test $({split}) = {original}", 10)
+        vm.run(session("ic os games set --first off --relax-split-locks off"))
         vm.os("off")
         vm.ended(60)
 
@@ -2271,8 +2341,9 @@ def test_nvidia():
         assert not said, said
         # What a container is to get of it is all in the image: 32-bit programs' libraries and Windows games' DLSS are of it.
         handed = [m["hostPath"] for m in json.loads(vm.run("cat /usr/lib/nvidia/container.json"))["mounts"]]
-        for one in ("lib32/libGLX_nvidia.so.0", "wine/nvngx.dll"):
+        for one in ("lib32/libGLX_nvidia.so.0", "wine/nvngx.dll", "wine/_nvngx.dll", "wine/nvngx_dlssg.dll"):
             assert f"/usr/lib/nvidia/{one}" in handed, handed
+        vm.run("test -x /usr/lib/nvidia/bin/nvidia-powerd")
         said = vm.run(f"ls -d {' '.join(handed)} 2>&1 > /dev/null || true")
         assert not said, said
         # What the base writes for a card, here with files every machine has.

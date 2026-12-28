@@ -27,6 +27,7 @@ use tauri::{AppHandle, Emitter};
 
 pub mod bluetooth;
 pub mod brightness;
+pub mod games;
 
 use crate::os::{self, Image};
 use crate::scripts::{self, Heard, Stream};
@@ -2279,6 +2280,7 @@ mod tests {
         reads_as_printed::<SoundInputs>(&golden, "soundInputs");
         reads_as_printed::<PointerStatus>(&golden, "pointerStatus");
         reads_as_printed::<power::PowerState>(&golden, "powerState");
+        reads_as_printed::<games::Games>(&golden, "gamesStatus");
         reads_as_printed::<ClockStatus>(&golden, "clockStatus");
         reads_as_printed::<TimeZones>(&golden, "timeZones");
         reads_as_printed::<Drives>(&golden, "drives");

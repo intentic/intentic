@@ -268,6 +268,8 @@ const COMMANDS: &[&str] = &[
     "os_display_set",
     "os_brightness_status",
     "os_brightness_set",
+    "os_games_status",
+    "os_games_set",
     "os_keyboard_status",
     "os_keyboard_layouts",
     "os_keyboard_set",

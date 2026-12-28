@@ -51,6 +51,25 @@ pub enum LidClosed {
 
 pub fn LidClosed.read(word: str) -> LidClosed { if word == "sleep" { .Sleep } else { .Rest } }
 
+/// Whose window makes its sandbox come first (`ic os games set --first`).
+@derive(Copy, Eq, Show)
+pub enum ComesFirst {
+    Off,
+    /// Only one that fills the screen.
+    Fullscreen,
+    /// One with the keyboard too.
+    Front,
+}
+
+/// Anything else is what a machine starts with.
+pub fn ComesFirst.read(word: str) -> ComesFirst {
+    match word { "fullscreen" => .Fullscreen, "front" => .Front, _ => .Off }
+}
+
+pub fn ComesFirst.word(first: ComesFirst) -> str {
+    match first { .Off => "off", .Fullscreen => "fullscreen", .Front => "front" }
+}
+
 /// The pointing devices of `ic os pointer`.
 @derive(Copy, Eq, Show)
 pub enum PointerDevice {

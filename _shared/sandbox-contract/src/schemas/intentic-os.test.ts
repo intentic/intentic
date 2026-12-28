@@ -47,6 +47,7 @@ import {
     IntenticOsBluetoothSchema,
 } from "./intentic-os-bluetooth.js";
 import { icOsBrightnessArgs, IntenticOsBrightnessSchema } from "./intentic-os-brightness.js";
+import { icOsGamesSetArgs, IntenticOsGamesSchema } from "./intentic-os-games.js";
 import { icOsPointerSetArgs, icOsPointerVisibilityArgs, IntenticOsPointerStatusSchema } from "./intentic-os-pointer.js";
 import { icOsPowerSetArgs, icOsPowerSleepArgs, IntenticOsLockStatusSchema, IntenticOsPowerStateSchema } from "./intentic-os-power.js";
 
@@ -135,6 +136,7 @@ test("every settings answer in the golden reads back field for field", () => {
         driveImport: IntenticOsDriveImportSchema,
         driveFiles: IntenticOsDriveFilesSchema,
         screenStatus: IntenticOsScreenStatusSchema,
+        gamesStatus: IntenticOsGamesSchema,
         devicesStatus: IntenticOsDevicesStatusSchema,
         recovery: IntenticOsRecoverySchema,
     } as const;
@@ -211,6 +213,23 @@ test("a screen that never goes dark is said in a word, and an agent's sleep wait
         "--json",
     ]);
     expect(icOsPowerSleepArgs(true)).toEqual(["os", "power", "sleep", "--when-quiet"]);
+    expect(icOsGamesSetArgs({ relaxSplitLocks: false, stopHung: true, hdmiAwake: false, fastBluetooth: true, disableErtm: false })).toEqual([
+        "os", "games", "set", "--relax-split-locks", "off", "--stop-hung", "on", "--hdmi-awake", "off",
+        "--fast-bluetooth", "on", "--disable-ertm", "off", "--json",
+    ]);
+    expect(icOsGamesSetArgs({ first: "front", fullPower: true })).toEqual(["os", "games", "set", "--first", "front", "--full-power", "on", "--json"]);
+    expect(icOsGamesSetArgs({ screen: "DP-1", adaptiveSync: true, tearing: false })).toEqual([
+        "os",
+        "games",
+        "set",
+        "--screen",
+        "DP-1",
+        "--adaptive-sync",
+        "on",
+        "--tearing",
+        "off",
+        "--json",
+    ]);
 });
 
 test("a value that would reach ic as a flag, a path out, or nothing to change never does", () => {
@@ -255,6 +274,10 @@ test("a value that would reach ic as a flag, a path out, or nothing to change ne
         () => icOsBluetoothPairArgs("--json"),
         () => icOsBluetoothPairArgs("ac:de:48:00:11:22"),
         () => icOsBluetoothScanArgs(0),
+        () => icOsGamesSetArgs({}),
+        () => icOsGamesSetArgs({ tearing: true }),
+        () => icOsGamesSetArgs({ screen: "DP-1", first: "off" }),
+        () => icOsGamesSetArgs({ screen: "--json", tearing: true }),
         () => icOsPowerSetArgs({}),
         () => icOsPowerSetArgs({ darkAfterMinutes: 0 }),
         () => icOsPowerSetArgs({ darkAfterMinutes: 241 }),

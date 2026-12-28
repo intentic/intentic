@@ -49,13 +49,14 @@ priv fn chassis() -> str needs { Kernel } { read_text("/sys/class/dmi/id/chassis
 /// Whether NVIDIA's card is beside the one a laptop's own screen hangs on: it may be switched off whenever nobody uses it.
 /// Switched off in a desktop computer it would not notice a screen being plugged in.
 pub fn second_card_of_a_laptop(cards: Vec<Graphics>, chassis: str) -> bool {
-    // Portable, laptop, notebook, sub-notebook, convertible, detachable.
-    let portable = match chassis { "8" | "9" | "10" | "14" | "31" | "32" => true, _ => false }
     let own = false
     let nvidias = false
     for c in cards { if c.vendor == "0x10de" { nvidias = true } else { if c.firmware_drew_on_it { own = true } } }
-    portable && own && nvidias
+    is_portable(chassis) && own && nvidias
 }
+
+/// Portable, laptop, notebook, sub-notebook, convertible, detachable.
+pub fn is_portable(chassis: str) -> bool { match chassis { "8" | "9" | "10" | "14" | "31" | "32" => true, _ => false } }
 
 /// Whether a laptop's second card is at work. It switches itself off within ten seconds of its last work, but not under a
 /// program that keeps a lot in its memory: Steam's window alone holds it switched on, doing nothing, for as long as it is

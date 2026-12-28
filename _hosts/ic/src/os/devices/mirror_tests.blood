@@ -261,12 +261,17 @@ test "a controller plugged in reaches each granted sandbox and is gone when it g
             "folder /os/var/lib/intentic-os",
             "follow docker events --filter type=container --filter event=start --format {{.ID}}",
         ]
+        // Every container is kept to that one controller, and before there was a file for it.
+        assert ic.os.kernel.Script.guarded() == ["/os/sys/fs/cgroup/work but 81"]
+        assert ic.fake.json(ic.files.text("/os/run/intentic-os/input-guard.json") ?? "")
+            == ic.fake.quoted("{'guarded':true,'reason':null}")
         assert std.sys.Stdio.Capture.stdout_text()?.ends_with("1 sweeps, 0 shares\n")
         // The next run knows nothing of what this one made, and makes it again; docker's starts ask for the shares.
         std.sys.Stdio.Capture.clear_stdout()
         std.sys.Fs.remove("/os/dev/input/event17")?
         served([.Started { tag: STARTS }, .Line { tag: STARTS, text: "abc" }, .Changed { tag: FOLDERS }])?
         assert files_of("games").is_empty()
+        assert ic.os.kernel.Script.guarded()[1..].to_vec() == ["/os/sys/fs/cgroup/work but "]
         assert std.sys.Stdio.Capture.stdout_text()?.ends_with("1 sweeps, 2 shares\n")
         assert std.sys.Stdio.Capture.stderr_text()? == ""
     }
@@ -313,5 +318,41 @@ test "a file that cannot be made is said and tried again" {
         assert m.wait() == .Some(AGAIN)
         assert std.sys.Stdio.Capture.stderr_text()?
             == "intentic: Could not hand games the controller event17: Operation not permitted (os error 1).\n"
+    }
+}
+
+test "no sandbox is handed a controller while the kernel does not keep them from the keyboard" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.file("/proc/self/mountinfo", MOUNTED)
+        plug("event17", 81, "input42")
+        marked("input42", JOYSTICK)
+        let_read("\"games\"")
+        ic.os.kernel.Script.refuse_write("/os/sys/fs/cgroup/work", "Operation not permitted (os error 1)")
+        let m = Mirror { paths: here(), root: ic.os.devices.input_root(here()), watching: true }
+        for _ in 0..3 { let _asks = m.look() }
+        assert files_of("games").is_empty()
+        assert m.wait() == .Some(AGAIN)
+        assert std.sys.Stdio.Capture.stderr_text()?
+            == "intentic: The kernel does not keep the sandboxes from this computer's keyboard, so none is handed a controller: Operation not permitted (os error 1).\n"
+        assert ic.fake.json(ic.files.text("/os/run/intentic-os/input-guard.json") ?? "")
+            == ic.fake.quoted("{'guarded':false,'reason':'Operation not permitted (os error 1)'}")
+    }
+}
+
+test "the kernel lets a controller through only while a sandbox is granted one" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.file("/proc/self/mountinfo", MOUNTED)
+        plug("event17", 81, "input42")
+        plug("event3", 67, "input5")
+        marked("input42", JOYSTICK)
+        marked("input5", KEYBOARD)
+        let m = Mirror { paths: here(), root: ic.os.devices.input_root(here()), watching: true }
+        for granted in ["", "\"games\"", "\"games\"", ""] {
+            let_read(granted)
+            let _asks = m.look()
+        }
+        assert ic.os.kernel.Script.guarded() == [
+            "/os/sys/fs/cgroup/work but ", "/os/sys/fs/cgroup/work but 81", "/os/sys/fs/cgroup/work but ",
+        ]
     }
 }

@@ -443,6 +443,7 @@
                 "clock": "Datum und Uhrzeit",
                 "lock": "Bildschirmsperre",
                 "windows": "Sandbox-Fenster",
+                "games": "Spiele",
                 "system": "System"
             },
             "now": {
@@ -460,7 +461,12 @@
                 "noBluetooth": "Kein Adapter",
                 "lock": "Ein",
                 "darkAfter": "Bildschirm aus nach {count} Minute | Bildschirm aus nach {count} Minuten",
-                "neverDark": "Bildschirm bleibt an"
+                "neverDark": "Bildschirm bleibt an",
+                "games": {
+                    "off": "Priorität aus",
+                    "fullscreen": "Vollbild hat Vorrang",
+                    "front": "Vorderes Fenster hat Vorrang"
+                }
             }
         },
         "edition": {
@@ -761,6 +767,75 @@
             "fast": "Schnell",
             "acceleration": "Zeigerbeschleunigung",
             "didntChange": "Der Zeiger wurde nicht geändert"
+        },
+        "games": {
+            "title": "Sandbox-Priorität",
+            "first": {
+                "off": "Aus",
+                "fullscreen": "Vollbildfenster",
+                "front": "Das Fenster im Vordergrund"
+            },
+            "onMains": "Im Vollbild, am Netzteil",
+            "fullPower": "Volle Leistung in jedem Spiel",
+            "boost": "NVIDIA Dynamic Boost",
+            "inFullScreen": "Im Vollbild",
+            "relaxSplitLocks": "Split-Lock-Verzögerung aussetzen",
+            "stopHung": "Spiele schließen, die die GPU blockieren",
+            "progressLost": "Nicht gespeicherter Fortschritt geht verloren",
+            "afterRestart": "Systemweit nach dem Neustart",
+            "hdmiAwake": "HDMI-Audio aktiv halten",
+            "fastBluetooth": "Kürzere Bluetooth-LE-Intervalle",
+            "disableErtm": "Bluetooth-ERTM deaktivieren",
+            "adaptiveSync": "Variable Bildwiederholrate in Spielen",
+            "tearing": "Tearing in Spielen",
+            "hint": {
+                "priority": {
+                    "does": "Das Spiel kommt vor anderen Sandboxes",
+                    "brings": "Prozessor, Festplatte und Speicher zuerst",
+                    "takes": "Andere Sandboxes können langsamer werden"
+                },
+                "fullPower": {
+                    "does": "Das schnellste Profil des PCs",
+                    "brings": "Mehr Leistung für das Spiel",
+                    "takes": "Lauter und wärmer"
+                },
+                "boost": {
+                    "does": "Die GPU bekommt, was der Prozessor übrig hat",
+                    "brings": "Mehr Leistung für die GPU",
+                    "takes": "Weniger für den Prozessor"
+                },
+                "splitLocks": {
+                    "does": "Linux bremst Spiele mit ungünstigen Speichersperren nicht mehr",
+                    "brings": "Manche ältere Spiele laufen schneller",
+                    "takes": "Andere Aufgaben können langsamer werden"
+                },
+                "hdmi": {
+                    "does": "Der HDMI-Ausgang bleibt auch in der Stille an",
+                    "brings": "Der erste Ton wird nicht abgeschnitten",
+                    "takes": "Braucht mehr Strom"
+                },
+                "bluetooth": {
+                    "does": "Controller dürfen alle 9–11 ms antworten",
+                    "brings": "Weniger Verzögerung beim Controller",
+                    "takes": "Akkus können schneller leer werden"
+                },
+                "ertm": {
+                    "does": "Schaltet einen Bluetooth-Modus ab, der manche Controller stört",
+                    "brings": "Kann Verbindungsabbrüche verhindern",
+                    "takes": "Gilt für alle Bluetooth-Geräte"
+                },
+                "adaptiveSync": {
+                    "does": "Der Bildschirm wartet auf jedes Bild",
+                    "brings": "Flüssigere Bewegung",
+                    "takes": "Manche Bildschirme flackern"
+                },
+                "tearing": {
+                    "does": "Ein Bild erscheint, sobald es fertig ist",
+                    "brings": "Weniger Verzögerung",
+                    "takes": "Das Bild reißt manchmal"
+                }
+            },
+            "didntChange": "Die Spieleeinstellungen wurden nicht geändert"
         },
         "clock": {
             "zone": "Zeitzone",

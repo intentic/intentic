@@ -461,6 +461,8 @@ Its settings have tools of their own too, the same things a person changes in Sy
 | \`mcp__devices__os_pointer_set\` | Change one of the two. |
 | \`mcp__devices__os_brightness_status\` | How bright a laptop's own screen is, 1 to 100. |
 | \`mcp__devices__os_brightness_set\` | Set it. |
+| \`mcp__devices__os_games_status\` | What a game in front gets: whether its sandbox comes first, full power, and each screen's variable refresh and tearing. |
+| \`mcp__devices__os_games_set\` | Change it. |
 | \`mcp__devices__os_bluetooth_status\` | Bluetooth: whether it is on, and what is paired, connected and how full each battery is. |
 | \`mcp__devices__os_bluetooth_scan\` | What is near and waits to be paired. |
 | \`mcp__devices__os_bluetooth_pair\` | Pair with one of those, by its \`address\`. A keyboard answers with a code the person types on it. |

@@ -16,6 +16,7 @@ import { dragWindow } from "../dragWindow";
 import BluetoothPane from "./BluetoothPane.vue";
 import ClockPane from "./ClockPane.vue";
 import DisplaysPane from "./DisplaysPane.vue";
+import GamesPane from "./GamesPane.vue";
 import InputPane from "./InputPane.vue";
 import LockPane from "./LockPane.vue";
 import NetworkPane from "./NetworkPane.vue";
@@ -44,6 +45,7 @@ const PANES: Readonly<Record<SettingsSection, Component>> = {
     clock: ClockPane,
     lock: LockPane,
     windows: WindowsPane,
+    games: GamesPane,
     system: SystemPane,
 };
 

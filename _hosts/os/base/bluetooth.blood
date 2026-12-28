@@ -36,7 +36,36 @@ const TAG_SWITCH: u64 = 2
 const TAG_SIGNAL: u64 = 3
 const TAG_CHILD: u64 = 4
 
+/// These two settings apply to the whole adapter. Read once at boot, without interrupting existing connections.
+@derive(std.Json, std.Eq) pub struct RadioOptions { pub fastBluetooth: bool = false, pub disableErtm: bool = false }
+
+pub fn radio_options(text: str) -> RadioOptions {
+    std.json.decode<RadioOptions>(text) catch { std.json.Bad { .. } => RadioOptions {} }
+}
+
+/// BlueZ counts connection intervals in units of 1.25 ms. Preserve the image's pairing and privacy settings.
+pub fn radio_config(normal: str, fast: bool) -> str {
+    if !fast { return normal.clone() }
+    "$normal\n\n[LE]\nMinConnectionInterval=7\nMaxConnectionInterval=9\nConnectionLatency=0\n"
+}
+
+priv fn radio_file(options: RadioOptions) -> str needs { Kernel } {
+    let normal = "/usr/lib/os/bluetooth/main.conf"
+    if options.disableErtm && !try_put("/sys/module/bluetooth/parameters/disable_ertm", "1") {
+        warn("bluetooth", "Could not disable enhanced retransmission.")
+    }
+    if !options.fastBluetooth { return normal }
+    let .Some(contents) = read_text(normal) else { return normal }
+    let file = "/run/os/bluetooth.conf"
+    save_file(file, radio_config(contents, true), 0o644) catch { std.os.Errno { code } => {
+        warn("bluetooth", "Could not set the connection interval: ${errno_text(code)}")
+        return normal
+    } }
+    file
+}
+
 pub fn bluetooth_service() needs { Kernel } {
+    let options = radio_options(read_text("/var/lib/intentic-os/games.json") ?? "")
     let ep = epoll() catch { std.os.Errno { .. } => return () }
     let events = uevent_socket() catch { std.os.Errno { code } => { warn("bluetooth", errno_text(code)); return () } }
     // The switch is a file; whoever turned it says so by making it or taking it away.
@@ -75,7 +104,7 @@ pub fn bluetooth_service() needs { Kernel } {
         if was_on && !on { let _ = switch_radios(RADIO_BLUETOOTH, false) }
         was_on = on
         if radio_wanted && radio.pid == 0 && bus.pid != 0 {
-            if radio.not_before <= now { start_radio(ep, mut radio) } else {
+            if radio.not_before <= now { start_radio(ep, mut radio, options) } else {
                 let left = (radio.not_before - now).to_i64()
                 if wait < 0 || left < wait { wait = left }
             }
@@ -97,9 +126,7 @@ priv fn save_state(s: BluetoothState) needs { Kernel } fails { std.os.Errno } {
 }
 
 priv fn over(what: str, mut k: Kept, status: u32) needs { Kernel } {
-    close(k.pidfd)
-    k.pid = 0
-    k.pidfd = -1
+    gone(mut k)
     k.crashes = if now_ms() - k.started > 60_000 { 1 } else { k.crashes + 1 }
     k.not_before = now_ms() + 250 + backoff_ms(k.crashes)
     warn("bluetooth", "$what ended with ${exit_code(status)}")
@@ -160,7 +187,8 @@ priv fn processes_of(user: u64, name: str) -> Vec<i32> needs { Kernel } {
     out
 }
 
-priv fn start_radio(ep: i32, mut k: Kept) needs { Kernel } {
+priv fn start_radio(ep: i32, mut k: Kept, options: RadioOptions) needs { Kernel } {
+    let config = radio_file(options)
     k.started = now_ms()
     // Keyboards, mice and controllers come in through the first, the buttons on headphones through the second, and the last
     // tells it when a key on the laptop turned the radio on again.
@@ -177,7 +205,7 @@ priv fn start_radio(ep: i32, mut k: Kept) needs { Kernel } {
         unblock_signals()
         // To bind a low port, to set up the network's Bluetooth part and to speak with the radio itself.
         step_down(BLUETOOTH_USER, 1 << 10 | 1 << 12 | 1 << 13) catch { std.os.Errno { code } => { warn("bluetooth", "BlueZ: ${errno_text(code)}"); exit(1) } }
-        let _ = try exec("$PROGRAMS/bin/bluetoothd", ["bluetoothd", "--nodetach", "--configfile=/usr/lib/os/bluetooth/main.conf"], foreign_environment())
+        let _ = try exec("$PROGRAMS/bin/bluetoothd", ["bluetoothd", "--nodetach", "--configfile=$config"], foreign_environment())
         exit(127)
     }
     k.pid = f.pid
@@ -187,6 +215,13 @@ priv fn start_radio(ep: i32, mut k: Kept) needs { Kernel } {
 
 /// Lets it say goodbye to what is connected, for at most `patience` milliseconds.
 priv fn stop_radio(mut k: Kept, patience: u64) needs { Kernel } {
+    stop_kept(mut k, patience)
+    k.crashes = 0
+    k.not_before = 0
+}
+
+/// Has a program end, and ends it when it takes longer than `patience` milliseconds.
+priv fn stop_kept(mut k: Kept, patience: u64) needs { Kernel } {
     if k.pid == 0 { return () }
     pidfd_kill(k.pidfd, SIGTERM)
     let until = now_ms() + patience
@@ -196,11 +231,13 @@ priv fn stop_radio(mut k: Kept, patience: u64) needs { Kernel } {
         if !done { sleep_ms(5) }
     }
     if !done { pidfd_kill(k.pidfd, SIGKILL); let _ = wait_for(k.pid) }
+    gone(mut k)
+}
+
+priv fn gone(mut k: Kept) needs { Kernel } {
     close(k.pidfd)
     k.pid = 0
     k.pidfd = -1
-    k.crashes = 0
-    k.not_before = 0
 }
 
 /// Says what the owner wants; the service, which hears of it at once, does it. A radio that a key turned off is turned on

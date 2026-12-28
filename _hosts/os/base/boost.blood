@@ -1,0 +1,85 @@
+/// NVIDIA's power service (`nvidia-powerd`), for a laptop whose processor and NVIDIA card share what the machine can cool: it
+/// gives the card the watts the processor leaves over.
+///
+/// It is a closed program of NVIDIA's that has to be root and reads the processor's own registers, so it runs only while
+/// it is asked for: ic makes a file while the owner has it on and a game is in front, and takes it away after
+/// (`ic os games`). The folder that file goes in is only made where there is something to ask for.
+namespace base
+
+const BOOST: str = "/run/os/boost"
+const BOOST_ASKED: str = "/run/os/boost/on"
+const BOOST_BUS: str = "/run/os/boost-bus"
+
+pub fn boost_service() needs { Kernel } {
+    while !exists("/run/os/devices") { sleep_ms(100) }
+    if !can_boost(is_portable(chassis()), has_nvidia(), exists("$NVIDIA/bin/nvidia-powerd")) { return () }
+    let ep = epoll() catch { std.os.Errno { .. } => return () }
+    let watch = Kernel.w6(294, 0x800, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => return () }
+    let signals = signal_fd([SIGTERM]) catch { std.os.Errno { .. } => return () }
+    let ready: Result<(), std.os.Errno> = try {
+        mkdir(BOOST, 0o755)?
+        // A file made in it or taken away.
+        let _ = Kernel.w2p3(254, watch.to_u64(), z(BOOST), 0x3c0)?
+        epoll_add(ep, watch.to_i32(), TAG_SWITCH)?
+        epoll_add(ep, signals, TAG_SIGNAL)?
+    }
+    if ready is .Err(e) { warn("boost", errno_text(e.code)); return () }
+    let bus = Kept {}
+    let boost = Kept {}
+    let buf = zeros(4096)
+    // It ends by itself on a machine it can do nothing for. It is asked again only at the next game.
+    let done = false
+    while true {
+        let on = exists(BOOST_ASKED)
+        if !on { done = false }
+        if on && !done && boost.pid == 0 { done = !start_boost(ep, mut bus, mut boost) }
+        if !on { stop_kept(mut boost, 2000); stop_kept(mut bus, 1000) }
+        for tag in epoll_wait(ep, -1) {
+            if tag == TAG_SWITCH { let _ = read(watch.to_i32(), mut buf) catch { std.os.Errno { .. } => 0 } }
+            if tag == TAG_SIGNAL { stop_kept(mut boost, 900); stop_kept(mut bus, 500); exit(0) }
+        }
+        while reap() is .Some((pid, status)) {
+            if pid == boost.pid {
+                say("boost", "NVIDIA's power service ended with ${exit_code(status)}")
+                gone(mut boost)
+                done = true
+            }
+            if pid == bus.pid { gone(mut bus) }
+        }
+    }
+}
+
+/// Whether this machine is one it was made for.
+pub fn can_boost(portable: bool, nvidia: bool, there: bool) -> bool { portable && nvidia && there }
+
+/// The bus it speaks over is one of its own: the machine's is there for BlueZ, and root may do nothing on it.
+priv fn start_boost(ep: i32, mut bus: Kept, mut k: Kept) -> bool needs { Kernel } {
+    if bus.pid == 0 {
+        let _ = try unlink(BOOST_BUS)
+        if !run_kept(ep, mut bus, "dbus-daemon", ["--config-file=/usr/lib/os/boost-bus.conf", "--nofork", "--nopidfile"]) { return false }
+        let until = now_ms() + 3000
+        while !answers(BOOST_BUS) && now_ms() < until { sleep_ms(5) }
+    }
+    // The file each processor's registers are read through. It cannot be unloaded again, and only root opens it.
+    load_by_name("msr")
+    run_kept(ep, mut k, "nvidia-powerd", [])
+}
+
+priv fn run_kept(ep: i32, mut k: Kept, program: str, args: Vec<str>) -> bool needs { Kernel } {
+    let f = fork_into(-1, 0) catch { std.os.Errno { code } => { warn("boost", "$program: ${errno_text(code)}"); return false } }
+    if f.pid == 0 {
+        unblock_signals()
+        // It ends with whoever keeps it.
+        let _ = try prctl(1, SIGTERM, 0)
+        let words: Vec<str> = [program.clone()]
+        for a in args { words.push(a.clone()) }
+        let env = foreign_environment()
+        env.push("DBUS_SYSTEM_BUS_ADDRESS=unix:path=$BOOST_BUS")
+        let _ = try exec("$PROGRAMS/bin/$program", words, env)
+        exit(127)
+    }
+    k.pid = f.pid
+    k.pidfd = f.pidfd
+    k.started = now_ms()
+    (try epoll_add(ep, f.pidfd, TAG_CHILD)).is_ok()
+}

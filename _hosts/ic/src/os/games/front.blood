@@ -1,0 +1,496 @@
+/// THE GAME IN FRONT COMES FIRST. A task of `ic os devices serve` (root) that listens to sway and, while a sandbox's window
+/// is in front the way the owner chose ([[ic.os.games]]), gives that sandbox what a game wants and puts everything back
+/// after:
+///
+/// - THE PROCESSORS AND THE DISK: its cgroup weighs ten times another sandbox's, and the cgroup of them all as much as the
+///   system's own (`/os`, which the screen is in), which otherwise outweighs it ten to one. Weights only count while
+///   there is not enough for everybody.
+/// - MEMORY: up to half of the machine's is taken from others first (`memory.low`), on the sandbox and on the group it is
+///   in, since the kernel gives a group no more protection than the one above has. What it does not use protects nothing.
+/// - THE GRAPHICS CARD'S MEMORY: what it holds there is taken last when another sandbox asks for some (`dmem.low`, up to its
+///   cap). The group above has none, so the screen's own reserve still comes before it ([[ic.os.devices.gpu_memory]]).
+///   NVIDIA's own driver keeps to no such promise as of 620.85.02 (its open modules ask to have it ignored), so there this
+///   does nothing.
+/// - SPLIT LOCKS: a program that locks memory across two cache lines, which some Windows games do all the time, is otherwise
+///   held up for it on purpose, to protect everybody else (`kernel.split_lock_mitigate`).
+///
+/// And while it fills the screen: the machine's performance profile when on mains, NVIDIA's boost, and that screen's variable
+/// refresh and tearing, each where the owner turned it on.
+///
+/// What a file said before is written down in /run/intentic-os/game.json before it is changed, so a service that ended in
+/// the middle of a game puts it back when it starts again. A file somebody else changed meanwhile is theirs and left alone.
+namespace ic.os.games.front
+
+/// What is changed now and what it was, and which sandbox comes first, for `ic os games status`.
+pub fn record_file(paths: ic.os.Paths) -> str { paths.at("/run/intentic-os/game.json") }
+
+/// The window that comes first.
+@derive(Eq, Show)
+struct Front {
+    slug: str
+    /// Its container's id.
+    container: str
+    /// Whether it fills the screen `screen`, as sway's window `window`.
+    fills: bool = false
+    screen: str = ""
+    window: u64 = 0
+}
+
+/// The sandbox's window in front, from sway's tree: one that fills a screen, the one with the keyboard before another, or
+/// when that is what the owner chose, the one with the keyboard. The sandbox and its container are the ones sway attests.
+fn front_in(tree: std.json.Value, first: ic.commands.ComesFirst) -> Option<Front> {
+    if first is .Off { return .None }
+    let filling: Option<Front> = .None
+    let focused: Option<Front> = .None
+    for output in ic.json.list(tree, "/nodes") {
+        let screen = ic.json.text(output, "/name") ?? ""
+        for window in sway_ipc.windows(output) {
+            let .Some(tier) = sway_ipc.sandbox_tier(window) else { continue }
+            if ic.json.flag(window, "/visible") != .Some(true) { continue }
+            let .Some(slug) = ic.json.text(window, "/sandbox_app_id") else { continue }
+            let .Some(container) = ic.json.text(window, "/sandbox_instance_id") else { continue }
+            // It becomes part of a path.
+            if !is_container(container) { continue }
+            let has_keyboard = ic.json.flag(window, "/focused") == .Some(true)
+            let fills = (ic.json.count(window, "/fullscreen_mode") ?? 0) > 0
+            // The screen service removes ordinary windows from full screen.
+            if fills && tier is .Ordinary { continue }
+            let one = Front {
+                slug,
+                container,
+                fills,
+                screen: if fills { screen.clone() } else { "" },
+                window: if fills { ic.json.count(window, "/id") ?? 0 } else { 0 },
+            }
+            if fills && (filling is .None || has_keyboard) { filling = .Some(one.clone()) }
+            if has_keyboard { focused = .Some(one) }
+        }
+    }
+    if filling is .Some(_) { return filling }
+    if first is .Front { focused } else { .None }
+}
+
+fn is_container(id: str) -> bool {
+    id.len() == 64 && std.bytes.of_str(id).all({ b => std.text.is_ascii_digit(b) || (b >= 'a' && b <= 'f') })
+}
+
+/// What the machine has to give.
+@derive(Eq, Show)
+struct Machine {
+    /// Bytes of memory.
+    memory: u64 = 0
+    /// Each region of a graphics card's memory, and the most of it one sandbox may hold.
+    regions: Vec<(str, u64)> = []
+    on_battery: bool = false
+}
+
+fn machine(paths: ic.os.Paths) -> Machine needs { std.sys.Fs } {
+    Machine {
+        memory: memory_in(ic.files.text(paths.at("/proc/meminfo")) ?? ""),
+        regions: ic.os.devices.gpu_memory.shares(ic.files.text(ic.os.cgroups.on_disk(paths, "/dmem.capacity")) ?? ""),
+        on_battery: ic.os.power.on_battery(paths),
+    }
+}
+
+/// The machine's memory in bytes, from /proc/meminfo.
+fn memory_in(meminfo: str) -> u64 {
+    for line in meminfo.lines() {
+        let words = line.split_whitespace()
+        if words.len() >= 2 && words[0] == "MemTotal:" { return (ic.util.number(words[1]) ?? 0) * 1024 }
+    }
+    0
+}
+
+/// A line one of the kernel's files is to say.
+@derive(Eq, Show)
+struct Say {
+    path: str
+    line: str
+}
+
+/// A weight ten times the one everything starts with.
+const HEAVY: str = "1000"
+const PAGE: u64 = 4096
+
+/// What the kernel is told while `front` is first. A file that is not there is passed over when it comes to it.
+fn told(paths: ic.os.Paths, front: Front, choices: ic.os.games.Choices, has: Machine) -> Vec<Say> {
+    let says: Vec<Say> = []
+    if !(choices.first is .Off) {
+        let all = ic.os.cgroups.CONTAINERS
+        let own = "$all/${front.container}"
+        let half = has.memory / 2 / PAGE * PAGE
+        for cgroup in [all.clone(), own.clone()] {
+            let at = ic.os.cgroups.on_disk(paths, cgroup)
+            says.push(Say { path: "$at/cpu.weight", line: HEAVY.clone() })
+            says.push(Say { path: "$at/io.weight", line: "default $HEAVY" })
+            if half > 0 { says.push(Say { path: "$at/memory.low", line: "$half" }) }
+        }
+        for (part, share) in has.regions {
+            says.push(Say { path: "${ic.os.cgroups.on_disk(paths, own)}/dmem.low", line: "$part $share" })
+        }
+    }
+    if front.fills && choices.relax_split_locks {
+        says.push(Say { path: paths.at("/proc/sys/kernel/split_lock_mitigate"), line: "0" })
+    }
+    if front.fills && choices.full_power && !has.on_battery {
+        says.push(Say { path: ic.os.games.profile_file(paths), line: ic.os.games.FULL.clone() })
+    }
+    says
+}
+
+/// A file that was changed, and the line that puts it back.
+@derive(Eq, Show)
+struct Put {
+    path: str
+    line: str
+    was: str
+}
+
+/// Whether a file's text says `line`.
+fn says(text: str, line: str) -> bool { text.lines().any({ one => one.trim() == line }) }
+
+/// The line that puts back what `text` says now where `line` goes: the same region's in a file with one for each of the
+/// card's, which is 0 when it has none.
+fn was(text: str, line: str) -> str {
+    let words = line.split_whitespace()
+    if words.len() < 2 { return text.trim().clone() }
+    for one in text.lines() { if one.trim().starts_with("${words[0]} ") { return one.trim().clone() } }
+    "${words[0]} 0"
+}
+
+/// What sway was told of the screen a game fills.
+@derive(Eq, Show)
+struct Shown {
+    screen: str
+    window: u64
+    on: ic.os.games.OnScreen
+    /// What was enabled before the game started, including the owner's sway.d settings.
+    was: ic.os.games.OnScreen = ic.os.games.OnScreen {}
+    supports_sync: bool = true
+    /// The compositor reloaded the configuration or restarted since these commands ran.
+    reset: bool = false
+}
+
+/// The commands that turn it on. sway starts to draw for a screen as late as it can (`max_render_time auto` in its config);
+/// a picture that is shown at once has no beat to be late for.
+fn Shown.begins(shown: Shown) -> str {
+    let says = "output ${shown.screen} max_render_time off"
+    if shown.on.adaptive_sync && !shown.was.adaptive_sync { says = "$says adaptive_sync on" }
+    if shown.on.tearing && !shown.was.tearing { says = "$says allow_tearing yes" }
+    says
+}
+
+/// The ones that turn it off. A window may still ask for tearing then; the screen does not allow it.
+fn Shown.ends(shown: Shown) -> str {
+    let says = "output ${shown.screen} max_render_time auto"
+    if shown.on.adaptive_sync && !shown.was.adaptive_sync { says = "$says adaptive_sync off" }
+    if shown.on.tearing && !shown.was.tearing { says = "$says allow_tearing no" }
+    says
+}
+
+/// Everything that is changed now.
+@derive(Eq, Show)
+struct Held {
+    sandbox: Option<str> = .None
+    stop_hung_in: str = ""
+    puts: Vec<Put> = []
+    shown: Option<Shown> = .None
+}
+
+fn Held.value(held: Held) -> std.json.Value {
+    let puts: Vec<std.json.Value> = [
+        ic.json.object([
+            ("path", ic.json.str(put.path)), ("line", ic.json.str(put.line)), ("was", ic.json.str(put.was)),
+        ]) for put in held.puts
+    ]
+    let screen: std.json.Value = if held.shown is .Some(shown) {
+        ic.json.object([
+            ("name", ic.json.str(shown.screen)),
+            ("adaptiveSync", ic.json.bool(shown.on.adaptive_sync)),
+            ("tearing", ic.json.bool(shown.on.tearing)),
+            ("hadAdaptiveSync", ic.json.bool(shown.was.adaptive_sync)),
+            ("hadTearing", ic.json.bool(shown.was.tearing)),
+            ("supportsSync", ic.json.bool(shown.supports_sync)),
+        ])
+    } else {
+        .Null
+    }
+    ic.json.object([
+        ("sandbox", ic.json.maybe(held.sandbox)),
+        ("stopHungIn", ic.json.str(held.stop_hung_in)),
+        ("puts", ic.json.items(puts)),
+        ("screen", screen),
+    ])
+}
+
+/// What an earlier run of the service left changed.
+fn held_in(record: Option<std.json.Value>) -> Held {
+    let held = Held {}
+    let .Some(body) = record else { return held }
+    held.sandbox = ic.json.text(body, "/sandbox")
+    held.stop_hung_in = ic.json.text(body, "/stopHungIn") ?? ""
+    for one in ic.json.list(body, "/puts") {
+        let .Some(path) = ic.json.text(one, "/path") else { continue }
+        let .Some(line) = ic.json.text(one, "/line") else { continue }
+        let .Some(was) = ic.json.text(one, "/was") else { continue }
+        held.puts.push(Put { path, line, was })
+    }
+    if ic.json.text(body, "/screen/name") is .Some(screen) {
+        held.shown = .Some(Shown {
+            screen,
+            window: 0,
+            supports_sync: ic.json.flag(body, "/screen/supportsSync") != .Some(false),
+            was: ic.os.games.OnScreen {
+                adaptive_sync: ic.json.flag(body, "/screen/hadAdaptiveSync") == .Some(true),
+                tearing: ic.json.flag(body, "/screen/hadTearing") == .Some(true),
+            },
+            on: ic.os.games.OnScreen {
+                adaptive_sync: ic.json.flag(body, "/screen/adaptiveSync") == .Some(true),
+                tearing: ic.json.flag(body, "/screen/tearing") == .Some(true),
+            },
+        })
+    }
+    held
+}
+
+/// Has the machine be as it should for `front`, or as it was for none: what no longer holds is put back, what is new is
+/// written down and then changed. `socket` is sway's.
+fn square(paths: ic.os.Paths, socket: Option<str>, mut held: Held, front: Option<Front>, mut said: ic.os.passes.Told)
+    needs { ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs, sway_ipc.Compositor }
+{
+    let before = held.clone()
+    let choices = ic.os.games.choices(paths)
+    let has = if front is .Some(_) { machine(paths) } else { Machine {} }
+    let wanted: Vec<Say> = if front is .Some(one) { told(paths, one, choices, has) } else { [] }
+    let kept: Vec<Put> = []
+    for put in held.puts {
+        if wanted.any({ say => say.path == put.path && say.line == put.line }) { kept.push(put.clone()); continue }
+        // Gone with its container, or somebody else's by now.
+        if !says(ic.files.text(put.path) ?? "", put.line) { continue }
+        if ic.os.kernel.Kernel.write_now(put.path, put.was) is .Some(why) { said.warn("Could not put ${put.path} back: $why.") }
+    }
+    let new: Vec<Put> = []
+    for say in wanted {
+        if kept.any({ put => put.path == say.path && put.line == say.line }) { continue }
+        let .Some(text) = ic.files.text(say.path) else { continue }
+        if !says(text, say.line) { new.push(Put { path: say.path.clone(), line: say.line.clone(), was: was(text, say.line) }) }
+    }
+    held.sandbox = if front is .Some(one) && !(choices.first is .Off) { .Some(one.slug.clone()) } else { .None }
+    held.stop_hung_in = if front is .Some(one) && one.fills && choices.stop_hung { one.container.clone() } else { "" }
+    held.puts = kept.clone()
+    held.puts.append_move(new.clone())
+    let was_shown: Option<Shown> = if held.shown is .Some(old) && !old.reset { .Some(old.clone()) } else { .None }
+    let shown = shown_for(socket, front, choices, was_shown)
+    let boosted = front is .Some(one) && one.fills && choices.nvidia_boost && !has.on_battery
+    held.shown = shown.clone()
+    if held != before {
+        let text = "${jsonx.encode(held.value())}\n"
+        if (try ic.os.write_atomic(record_file(paths), std.bytes.of_str(text))) is .Err(e) {
+            // Never make a change without a recovery record.
+            said.warn(e.said)
+            held = before
+            return
+        }
+    }
+    for put in new {
+        if ic.os.kernel.Kernel.write_now(put.path, put.line) is .Some(why) {
+            said.warn("${put.path} does not take \"${put.line}\" for a game: $why.")
+        }
+    }
+    boost(paths, boosted, mut said)
+    if shown == was_shown { return }
+    let .Some(to) = socket else { return }
+    for commands in [if was_shown is .Some(old) { old.ends() } else { "" }, if shown is .Some(one) { one.begins() } else { "" }] {
+        if commands == "" { continue }
+        if (try sway_ipc.command(to, commands)) is .Err(e) { said.warn("The screen did not take \"$commands\": ${e.why}.") }
+    }
+    // A window can disappear while the output changes. Its own hint cannot be restored by sway.
+    if shown is .Some(one) && one.on.tearing {
+        let _ = try sway_ipc.command(to, "[con_id=${one.window}] allow_tearing yes")
+    }
+}
+
+const GET_OUTPUTS: u32 = 3
+
+/// Read the original screen settings once. A command causes an output event even when it changes nothing.
+fn shown_for(socket: Option<str>, front: Option<Front>, choices: ic.os.games.Choices, previous: Option<Shown>)
+    -> Option<Shown> needs { sway_ipc.Compositor }
+{
+    let .Some(one) = front else { return .None }
+    let on = choices.on(one.screen)
+    if !one.fills || !ic.os.display.is_output_name(one.screen) || on == (ic.os.games.OnScreen {}) { return .None }
+    let shown = Shown { screen: one.screen.clone(), window: one.window, on }
+    if previous is .Some(old) && old.screen == one.screen {
+        shown.was = old.was
+        shown.supports_sync = old.supports_sync
+    } else {
+        let .Ok(outputs) = try sway_ipc.Compositor.request(socket?, GET_OUTPUTS, "") else { return .None }
+        let found = false
+        for output in ic.json.list(outputs, "") {
+            if ic.json.text(output, "/name") != .Some(one.screen.clone()) || ic.json.flag(output, "/active") != .Some(true) { continue }
+            shown.was.adaptive_sync = ic.json.text(output, "/adaptive_sync_status") == .Some("enabled")
+            shown.was.tearing = ic.json.flag(output, "/allow_tearing") == .Some(true)
+            shown.supports_sync = ic.json.flag(output, "/features/adaptive_sync") == .Some(true)
+            found = true
+            break
+        }
+        if !found { return .None }
+    }
+    if !shown.supports_sync { shown.on.adaptive_sync = false }
+    if shown.on == (ic.os.games.OnScreen {}) { .None } else { .Some(shown) }
+}
+
+/// Asks the base for NVIDIA's boost, or lets go of it. Nothing where it made no folder to ask in.
+priv fn boost(paths: ic.os.Paths, on: bool, mut said: ic.os.passes.Told) needs { ic.ui.Screen, std.sys.Fs } {
+    let file = ic.files.join(ic.os.games.boost_folder(paths), "on")
+    if on == ic.files.exists(file) || !ic.files.is_dir(ic.os.games.boost_folder(paths)) { return }
+    let done: Result<(), std.sys.IoError> = if on { try ic.files.write(file, []) } else { try std.sys.Fs.remove(file) }
+    if done is .Err(e) { said.warn("Could not ask for NVIDIA's boost: ${bounded.words(e.kind)}.") }
+}
+
+// The task.
+
+/// The sources in its hub.
+const SWAY: u32 = 1
+const FOLDERS: u32 = 2
+const CHARGER: u32 = 3
+
+/// How long after something moved on the screen it is looked at: a game that starts opens and closes windows.
+const SETTLE: std.time.Duration = std.time.millis(200)
+/// How soon a sway that does not answer yet is tried again.
+const AGAIN: std.time.Duration = std.time.seconds(2)
+
+/// Keeps the game in front first until `stops` is closed and `bell`, its hub's own, is rung. The hub comes through `hubs`.
+pub fn keep_first(hubs: std.sync.Channel<ic.os.events.Hub>, paths: ic.os.Paths, stops: std.sync.Channel<()>, move vars: std.sys.EnvMap)
+    needs {
+        ic.os.events.Events,
+        ic.os.kernel.Kernel,
+        ic.ui.Screen,
+        std.sys.Clock,
+        std.sys.Fs,
+        sway_ipc.Compositor,
+    }
+{
+    let .Ok(hub) = try hubs.recv() else { return }
+    defer ic.os.events.Events.close(move hub)
+    let sway: Vec<ic.os.sway.Listening> = []
+    provide { std.sys.Env.Fixed(vars.clone()) } { kept_first(mut hub, mut sway, paths, stops) }
+    for one in move sway { ic.os.sway.Listening.stop(move one, mut hub) }
+}
+
+/// Display and power choices can apply in full screen even when priority is off.
+fn watch_for(choices: ic.os.games.Choices) -> ic.commands.ComesFirst {
+    if !(choices.first is .Off) { return choices.first }
+    if choices.full_power || choices.nvidia_boost || choices.relax_split_locks || choices.stop_hung || !choices.screens.is_empty() {
+        return .Fullscreen
+    }
+    .Off
+}
+
+/// The task's one loop.
+fn kept_first(
+    mut hub: ic.os.events.Hub,
+    mut sway: Vec<ic.os.sway.Listening>,
+    paths: ic.os.Paths,
+    stops: std.sync.Channel<()>,
+) needs {
+    ic.os.events.Events,
+    ic.os.kernel.Kernel,
+    ic.ui.Screen,
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    sway_ipc.Compositor,
+} {
+    let said = ic.os.passes.Told.new()
+    let held = held_in(ic.os.read_json(record_file(paths)))
+    // The owner's choices, and where sway makes its socket.
+    let session = ic.os.tool.session_runtime_dir(ic.os.tool.uid())
+    for dir in [ic.os.devices.grants_folder(paths), session] { let _ = ic.os.events.Events.folder(mut hub, FOLDERS, dir) }
+    let _ = ic.os.events.Events.devices(mut hub, CHARGER, "power_supply")
+    let first = ic.commands.ComesFirst.Off
+    let due: Option<u64> = .Some(0)
+    while true {
+        let now = std.sys.Clock.now()
+        if due is .Some(at) && at <= now { first = watch_for(ic.os.games.choices(paths)) }
+        if !(first is .Off) && sway.is_empty() && ic.os.sway.socket() is .Some(socket) {
+            match (try ic.os.sway.listen(mut hub, SWAY, socket, ["window", "workspace", "output"])) {
+                .Ok(one) => { sway.push(move one); due = .Some(now) },
+                .Err(_) => {},
+            }
+        }
+        if due is .Some(at) && at <= now {
+            let socket: Option<str> = if sway.is_empty() { .None } else { .Some(sway[0].socket.clone()) }
+            square(paths, socket, mut held, in_front(paths, socket, first), mut said)
+            if first is .Off && (try sway.pop()) is .Ok(one) { ic.os.sway.Listening.stop(move one, mut hub) }
+            said.turn()
+            due = .None
+        }
+        let wait: Option<std.time.Duration> = if due is .Some(at) {
+            .Some(std.time.nanos(at - now))
+        } else if !(first is .Off) && sway.is_empty() {
+            .Some(AGAIN)
+        } else {
+            .None
+        }
+        let look = match ic.os.events.next(mut hub, wait) {
+            .Over => break,
+            .Rung if stops.is_closed() => break,
+            .Ready { tag: SWAY } => moved(mut hub, mut sway, mut held),
+            .Changed { tag: CHARGER } => !(first is .Off),
+            .Changed { .. } => true,
+            _ => false,
+        }
+        if look && due is .None { due = .Some(std.sys.Clock.now() + SETTLE.ns.to_u64()) }
+    }
+    let socket: Option<str> = if sway.is_empty() { .None } else { .Some(sway[0].socket.clone()) }
+    square(paths, socket, mut held, .None, mut said)
+}
+
+priv fn in_front(paths: ic.os.Paths, socket: Option<str>, first: ic.commands.ComesFirst) -> Option<Front> needs { std.sys.Fs, sway_ipc.Compositor } {
+    // Where nobody comes first nothing is asked.
+    if first is .Off { return .None }
+    let .Ok(tree) = try sway_ipc.Compositor.request(socket?, sway_ipc.GET_TREE, "") else { return .None }
+    let front = front_in(tree, first)?
+    let group = "${ic.os.cgroups.CONTAINERS}/${front.container}"
+    if ic.files.is_dir(ic.os.cgroups.on_disk(paths, group)) { .Some(front) } else { .None }
+}
+
+/// Takes in what sway said. True when it may have changed what is in front.
+fn moved(mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.sway.Listening>, mut held: Held) -> bool
+    needs { ic.os.events.Events, sway_ipc.Compositor }
+{
+    let .Ok(one) = try sway.pop() else { return false }
+    let heard = one.heard()
+    let changed = heard.frames.any(is_a_move)
+    let reload = heard.frames.any(is_reload)
+    // Behind a burst that goes on past these the hub says there is more.
+    for _ in 0..8 {
+        if !heard.more { break }
+        heard = one.heard()
+        if heard.frames.any(is_a_move) { changed = true }
+        if heard.frames.any(is_reload) { reload = true }
+    }
+    if (reload || heard.fell) && held.shown is .Some(one) {
+        let old = one.clone()
+        old.reset = true
+        held.shown = .Some(old)
+    }
+    if !heard.fell {
+        sway.push(move one)
+        return changed
+    }
+    ic.os.sway.Listening.stop(move one, mut hub)
+    true
+}
+
+fn is_reload(frame: sway_ipc.Frame) -> bool {
+    frame.kind == sway_ipc.EVENT_WORKSPACE && ic.json.text(frame.value, "/change") == .Some("reload")
+}
+
+/// Whether an event may have put another window in front. A title that counts frames has none do so.
+fn is_a_move(frame: sway_ipc.Frame) -> bool {
+    if frame.kind != sway_ipc.EVENT_WINDOW { return true }
+    let change = ic.json.text(frame.value, "/change") ?? ""
+    !(change == "title" || change == "mark" || change == "urgent")
+}

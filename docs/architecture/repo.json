@@ -988,6 +988,7 @@
             "tasks": [
                 "intentic-os",
                 "intentic-browser",
+                "intentic-os-games",
                 "intentic-os-recovery",
                 "screenshots"
             ],

@@ -23,3 +23,11 @@ test "a message for udev's listeners" {
     assert m.len() == 51
     assert note_name("input", "event3", "13", "67") == "c13:67" && note_name("backlight", "x", "", "") == "+backlight:x"
 }
+
+test "a controller's touchpad does not move the pointer and a laptop's does" {
+    let touchpad: Vec<str> = ["ID_INPUT_TOUCHPAD=1", "ID_INPUT=1"]
+    assert is_a_controllers("Sony Interactive Entertainment DualSense Wireless Controller Touchpad\n", touchpad)
+    assert is_a_controllers("Wireless Controller Touchpad", touchpad)
+    assert !is_a_controllers("SYNA8004:00 06CB:CD8B Touchpad", touchpad)
+    assert !is_a_controllers("Wireless Controller", ["ID_INPUT_JOYSTICK=1", "ID_INPUT=1"])
+}

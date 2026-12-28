@@ -443,6 +443,7 @@
                 "clock": "Fecha y hora",
                 "lock": "Bloqueo de pantalla",
                 "windows": "Ventanas de sandboxes",
+                "games": "Juegos",
                 "system": "Sistema"
             },
             "now": {
@@ -460,7 +461,12 @@
                 "noBluetooth": "Sin adaptador",
                 "lock": "Activado",
                 "darkAfter": "Pantalla apagada tras {count} minuto | Pantalla apagada tras {count} minutos",
-                "neverDark": "La pantalla sigue encendida"
+                "neverDark": "La pantalla sigue encendida",
+                "games": {
+                    "off": "Prioridad desactivada",
+                    "fullscreen": "Prioridad a pantalla completa",
+                    "front": "Prioridad a la ventana activa"
+                }
             }
         },
         "edition": {
@@ -761,6 +767,75 @@
             "fast": "Rápido",
             "acceleration": "Aceleración del puntero",
             "didntChange": "El puntero no ha cambiado"
+        },
+        "games": {
+            "title": "Prioridad de los sandboxes",
+            "first": {
+                "off": "Desactivada",
+                "fullscreen": "Ventanas a pantalla completa",
+                "front": "La ventana en primer plano"
+            },
+            "onMains": "A pantalla completa y con el cargador",
+            "fullPower": "Máxima potencia en todos los juegos",
+            "boost": "NVIDIA Dynamic Boost",
+            "inFullScreen": "A pantalla completa",
+            "relaxSplitLocks": "Suspender la penalización por split lock",
+            "stopHung": "Cerrar juegos que bloqueen la GPU",
+            "progressLost": "Se pierde el progreso sin guardar",
+            "afterRestart": "En todo el sistema tras reiniciar",
+            "hdmiAwake": "Mantener activo el audio HDMI",
+            "fastBluetooth": "Intervalos más cortos en Bluetooth LE",
+            "disableErtm": "Desactivar ERTM de Bluetooth",
+            "adaptiveSync": "Frecuencia de actualización variable en juegos",
+            "tearing": "Tearing en juegos",
+            "hint": {
+                "priority": {
+                    "does": "El juego va antes que los demás sandboxes",
+                    "brings": "Procesador, disco y memoria primero",
+                    "takes": "Los demás sandboxes pueden ir más lentos"
+                },
+                "fullPower": {
+                    "does": "El perfil más rápido del PC",
+                    "brings": "Más potencia para el juego",
+                    "takes": "Más ruido y calor"
+                },
+                "boost": {
+                    "does": "La GPU recibe la potencia que le sobra al procesador",
+                    "brings": "Más potencia para la GPU",
+                    "takes": "Menos para el procesador"
+                },
+                "splitLocks": {
+                    "does": "Linux deja de frenar los juegos que bloquean mal la memoria",
+                    "brings": "Algunos juegos antiguos van más rápido",
+                    "takes": "Otras tareas pueden ir más lentas"
+                },
+                "hdmi": {
+                    "does": "La salida HDMI sigue activa en silencio",
+                    "brings": "No se corta el primer sonido",
+                    "takes": "Consume más energía"
+                },
+                "bluetooth": {
+                    "does": "Los mandos pueden responder cada 9–11 ms",
+                    "brings": "Menos retraso en el mando",
+                    "takes": "Las baterías pueden agotarse antes"
+                },
+                "ertm": {
+                    "does": "Desactiva un modo de Bluetooth que algunos mandos llevan mal",
+                    "brings": "Puede evitar desconexiones",
+                    "takes": "Afecta a todos los dispositivos Bluetooth"
+                },
+                "adaptiveSync": {
+                    "does": "La pantalla espera cada imagen",
+                    "brings": "Movimiento más fluido",
+                    "takes": "Algunas pantallas parpadean"
+                },
+                "tearing": {
+                    "does": "Una imagen se muestra en cuanto está lista",
+                    "brings": "Menos retraso",
+                    "takes": "La imagen se corta a veces"
+                }
+            },
+            "didntChange": "Los ajustes de juegos no han cambiado"
         },
         "clock": {
             "zone": "Zona horaria",

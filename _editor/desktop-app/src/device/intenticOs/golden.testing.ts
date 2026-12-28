@@ -16,6 +16,7 @@ import {
     IntenticOsWifiListSchema,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { IntenticOsTimeZonesSchema } from "@intentic/sandbox-contract/schemas/intentic-os-clock";
+import { IntenticOsGamesSchema } from "@intentic/sandbox-contract/schemas/intentic-os-games";
 import { IntenticOsPowerStateSchema } from "@intentic/sandbox-contract/schemas/intentic-os-power";
 import { IntenticOsPointerStatusSchema } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
 import type { ZodType } from "zod";
@@ -26,7 +27,10 @@ import type { ZodType } from "zod";
 
 // SAFETY: the golden is this repository's own file; each answer is read through its schema below, which fails on any
 // field it lacks.
-const raw = JSON.parse(readFileSync(join(repoRoot(import.meta.url), `_shared/sandbox-contract/golden/intentic-os.json`), `utf8`)) as Record<string, unknown>;
+const raw = JSON.parse(readFileSync(join(repoRoot(import.meta.url), `_shared/sandbox-contract/golden/intentic-os.json`), `utf8`)) as Record<
+    string,
+    unknown
+>;
 const read = <T>(key: string, schema: ZodType<T>): T[] => schema.array().parse(raw[key]);
 
 export const GOLDEN = {
@@ -39,6 +43,7 @@ export const GOLDEN = {
     keyboardStatus: read(`keyboardStatus`, IntenticOsKeyboardStatusSchema),
     keyboardLayouts: read(`keyboardLayouts`, IntenticOsKeyboardLayoutsSchema),
     pointerStatus: read(`pointerStatus`, IntenticOsPointerStatusSchema),
+    gamesStatus: read(`gamesStatus`, IntenticOsGamesSchema),
     powerState: read(`powerState`, IntenticOsPowerStateSchema),
     timeZones: read(`timeZones`, IntenticOsTimeZonesSchema),
     drives: read(`drives`, IntenticOsDrivesSchema),

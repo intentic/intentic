@@ -330,6 +330,61 @@
       }
     }
   ],
+  "gamesStatus": [
+    {
+      "first": "fullscreen",
+      "fullPower": {
+        "available": true,
+        "on": true
+      },
+      "nvidiaBoost": {
+        "available": false,
+        "on": false
+      },
+      "relaxSplitLocks": false,
+      "stopHung": false,
+      "hdmiAwake": false,
+      "fastBluetooth": false,
+      "disableErtm": false,
+      "screens": [
+        {
+          "name": "DP-1",
+          "adaptiveSync": {
+            "available": true,
+            "on": true
+          },
+          "tearing": false
+        },
+        {
+          "name": "HDMI-A-1",
+          "adaptiveSync": {
+            "available": false,
+            "on": false
+          },
+          "tearing": false
+        }
+      ],
+      "sandbox": "games"
+    },
+    {
+      "first": "off",
+      "fullPower": {
+        "available": false,
+        "on": false
+      },
+      "nvidiaBoost": {
+        "available": false,
+        "on": false
+      },
+      "relaxSplitLocks": false,
+      "stopHung": false,
+      "hdmiAwake": false,
+      "fastBluetooth": false,
+      "disableErtm": false,
+      "screens": [],
+      "sandbox": null
+    }
+  ],
   "devicesStatus": [
     {
       "controllers": { "available": true, "reason": null },

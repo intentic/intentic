@@ -56,6 +56,7 @@ priv fn note_device(kind: str, name: str, at: str) -> Vec<str> needs { Kernel } 
             places: read_text("$from/capabilities/abs") ?? ""
             traits: read_text("$from/properties") ?? ""
         })
+        if is_a_controllers(read_text("$from/name") ?? "", facts) { facts.push("LIBINPUT_IGNORE_DEVICE=1") }
     }
     if kind == "sound" { facts.push("SOUND_INITIALIZED=1") }
     let number = (read_text("$at/dev") ?? "").split(":")
@@ -138,6 +139,11 @@ pub fn input_facts(a: Abilities) -> Vec<str> {
     if has_key(a.events, 5) { out.push("ID_INPUT_SWITCH=1") }
     if out.len() > 0 { out.push("ID_INPUT=1") }
     out
+}
+
+/// The touchpad on a PlayStation controller. A thumb that rests on it during a game would move the pointer.
+pub fn is_a_controllers(name: str, facts: Vec<str>) -> bool {
+    name.trim().ends_with("Controller Touchpad") && facts.contains("ID_INPUT_TOUCHPAD=1")
 }
 
 /// A message as udev's listeners expect it: a header the kernel filters by, then the fields.

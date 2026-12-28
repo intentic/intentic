@@ -21,6 +21,8 @@ pub shareable service Script {
     fn wrote() -> Vec<str>;
     /// The input devices processes were asked for, oldest first: `<pid> in <cgroup>, but <minors>`.
     fn looked() -> Vec<str>;
+    /// Every guard put on a cgroup, oldest first: `<cgroup> but <minors>`. [[refuse_write]] of the cgroup refuses it.
+    fn guarded() -> Vec<str>;
 }
 
 priv struct Book {
@@ -33,6 +35,7 @@ priv struct Book {
     inputs: Vec<(str, u32)> = []
     holds: Vec<(u32, Taken)> = []
     looked: Vec<str> = []
+    guarded: Vec<str> = []
 }
 
 priv fn Book.refusal(mut b: Book, step: Step, path: str) -> Option<Unmade> {
@@ -59,6 +62,7 @@ pub layer Kernel.Scripted: Kernel, Script needs { std.sys.Fs } {
         book.with_mutex { mut b => b.holds.push((pid, Taken { minor, kept: kept.clone() })) }
     }
     fn looked() -> Vec<str> { book.with_mutex { b => b.looked.clone() } }
+    fn guarded() -> Vec<str> { book.with_mutex { b => b.guarded.clone() } }
     fn show(time: Option<LocalTime>) { book.with_mutex { mut b => b.time = time } }
     fn handed() -> Vec<str> { book.with_mutex { b => b.handed.clone() } }
     fn wrote() -> Vec<str> { book.with_mutex { b => b.wrote.clone() } }
@@ -117,6 +121,13 @@ pub layer Kernel.Scripted: Kernel, Script needs { std.sys.Fs } {
             b.holds.retain({ one => one.0 != pid || keep.any({ m => m == one.1.minor }) || one.1.kept is .Some(_) })
             .Some(taken)
         }
+    }
+
+    fn guard_inputs(cgroup: str, keep: [u32]) -> Option<str> {
+        if closed(book, cgroup) is .Some(why) { return .Some(why) }
+        let kept: Vec<str> = ["$minor" for minor in keep]
+        book.with_mutex { mut b => b.guarded.push("$cgroup but ${std.text.join(kept, " ")}") }
+        .None
     }
 
     fn local_time(seconds: u64) -> Option<LocalTime> { book.with_mutex { b => b.time } }

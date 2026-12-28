@@ -46,6 +46,10 @@ int64_t ico_held_input(int32_t pid, int32_t fd);
 // Ends what the descriptor `fd` of the process behind `pin` may do on the input device `minor`: 1 when it did, 0 when the
 // device is gone, 2 when the descriptor is something else by now.
 int32_t ico_revoke_input(int32_t pin, int32_t fd, uint32_t minor);
+// Has the kernel refuse every process in the cgroup at `cgroup`, and in those below it, each input device but those of
+// `minors`, and the two devices a program makes input devices with (uinput and uhid). It takes the place of what an
+// earlier call put there, whichever process made that, with no moment between them.
+int32_t ico_guard_inputs(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count);
 
 // Processes.
 

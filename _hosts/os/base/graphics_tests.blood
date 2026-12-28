@@ -38,3 +38,9 @@ test "a card at the slowest link there is has nothing to do" {
     assert !rests("Unknown")
     assert !rests("")
 }
+
+test "NVIDIA's power service is for laptops with its card and an image that has it" {
+    assert is_portable("10") && !is_portable("3") && !is_portable("")
+    assert can_boost(true, true, true)
+    assert !can_boost(false, true, true) && !can_boost(true, false, true) && !can_boost(true, true, false)
+}

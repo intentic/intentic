@@ -4,6 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { bluetooth } from "../device/intenticOs/bluetooth";
 import { cityOf, clock } from "../device/intenticOs/clock";
+import { games } from "../device/intenticOs/games";
 import { keyboardNameOf } from "../device/intenticOs/keyboardCard";
 import { onlineOf } from "../device/intenticOs/networkCard";
 import { power } from "../device/intenticOs/power";
@@ -135,6 +136,7 @@ const standing = computed<Readonly<Record<SettingsSection, Standing>>>(() => ({
         now: lock.value === undefined ? undefined : lock.value.enabled ? t(`desktop.os.settings.now.lock`) : t(`desktop.os.settings.now.noLock`),
     },
     windows: windowsNow.value,
+    games: { icon: `gamepad`, now: games.value === undefined ? undefined : t(`desktop.os.settings.now.games.${games.value.first}`) },
     system: systemNow.value,
 }));
 

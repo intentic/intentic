@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { loadBluetooth } from "../device/intenticOs/bluetooth";
 import { loadBrightness } from "../device/intenticOs/brightness";
 import { loadClock } from "../device/intenticOs/clock";
+import { loadGames } from "../device/intenticOs/games";
 import { loadPointer } from "../device/intenticOs/pointer";
 import { loadPower } from "../device/intenticOs/power";
 import { absent } from "../device/intenticOs/reading";
@@ -56,10 +57,10 @@ export const onSectionAsked = (handler: (section: SettingsSection) => void): Pro
         }
     });
 
-/** The index, in blocks: the machine's hardware and clock, who may use its screen, the system itself. */
+/** The index, in blocks: the machine's hardware and clock, who may use its screen and what a game on it gets, the system itself. */
 export const SECTIONS: readonly (readonly SettingsSection[])[] = [
     [`network`, `bluetooth`, `sound`, `displays`, `input`, `power`, `clock`],
-    [`lock`, `windows`],
+    [`lock`, `windows`, `games`],
     [`system`],
 ];
 
@@ -68,17 +69,18 @@ export const LOAD: Readonly<Record<SettingsSection, () => Promise<unknown>>> = {
     network: loadNetwork,
     bluetooth: loadBluetooth,
     sound: () => Promise.all([loadSound(), loadMicrophone()]),
-    displays: () => Promise.all([loadDisplays(), loadBrightness()]),
+    displays: () => Promise.all([loadDisplays(), loadBrightness(), loadGames()]),
     input: () => Promise.all([loadKeyboard(), loadPointer()]),
     power: loadPower,
     clock: loadClock,
     lock: loadLock,
     windows: loadScreen,
+    games: loadGames,
     system: loadOs,
 };
 
 // The setting whose absence hides a section: ic says there is no screen on the server edition, so there is nothing to
-// lock, to turn off, to pair with, to resize or to hand a sandbox there.
+// lock, to turn off, to pair with, to resize, to play on or to hand a sandbox there.
 const NEEDS: Partial<Record<SettingsSection, string>> = {
     bluetooth: `bluetooth`,
     displays: `screens`,
@@ -86,6 +88,7 @@ const NEEDS: Partial<Record<SettingsSection, string>> = {
     power: `screens`,
     lock: `screen lock`,
     windows: `sandbox windows`,
+    games: `games`,
 };
 
 /** The index as this computer has it: without the sections ic said there is nothing for. */

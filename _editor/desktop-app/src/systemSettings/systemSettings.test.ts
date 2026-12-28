@@ -15,8 +15,8 @@ it(`opens at the section it is asked for, and leaves the reader where they are f
 
 it(`lists every section the contract names once, but for those this computer has nothing for`, () => {
     expect(SECTIONS.flat().toSorted()).toEqual([...IntenticOsSettingsSectionSchema.options].toSorted());
-    // The server edition: no screen, so nothing to lock, resize, type at or hand a sandbox there.
-    expect(sectionsHere(new Set([`bluetooth`, `screens`, `keyboard`, `screen lock`, `sandbox windows`]))).toEqual([
+    // The server edition: no screen, so nothing to lock, resize, type at, play on or hand a sandbox there.
+    expect(sectionsHere(new Set([`bluetooth`, `screens`, `keyboard`, `screen lock`, `sandbox windows`, `games`]))).toEqual([
         [`network`, `sound`, `clock`],
         [`system`],
     ]);

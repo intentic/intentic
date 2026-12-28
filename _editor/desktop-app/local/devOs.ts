@@ -1,5 +1,6 @@
 import { sleep } from "@intentic/base/async";
 import type { InvokeArgs } from "@tauri-apps/api/core";
+import type { IntenticOsGames, IntenticOsGamesChange } from "@intentic/sandbox-contract/schemas/intentic-os-games";
 import type { IntenticOsBluetooth, IntenticOsBluetoothDevice } from "@intentic/sandbox-contract/schemas/intentic-os-bluetooth";
 import type {
     IntenticOsBarStatus,
@@ -65,6 +66,18 @@ let bluetooth: IntenticOsBluetooth = {
 const nearby = [thing(`23`, `Lighthouse Keyboard`, `keyboard`), thing(`26`, `Pier Speaker`, `speaker`)];
 let found = 0;
 let brightness = 59;
+let games: IntenticOsGames = {
+    first: `off`,
+    relaxSplitLocks: false,
+    stopHung: false,
+    hdmiAwake: false,
+    fastBluetooth: false,
+    disableErtm: false,
+    fullPower: { available: true, on: false },
+    nvidiaBoost: { available: !isWired, on: false },
+    screens: [{ name: `eDP-1`, adaptiveSync: { available: true, on: false }, tearing: false }],
+    sandbox: null,
+};
 const change = (address: string | undefined, to: Partial<IntenticOsBluetoothDevice>): null => {
     bluetooth = { ...bluetooth, devices: bluetooth.devices.map((one) => (one.address === address ? { ...one, ...to } : one)) };
     return changed(null);
@@ -108,6 +121,7 @@ interface Given {
     readonly address?: string;
     readonly seen?: number | null;
     readonly percent?: number;
+    readonly change?: IntenticOsGamesChange;
 }
 const join = async ({ ssid, password }: Given): Promise<unknown> => {
     await sleep(900);
@@ -177,6 +191,26 @@ const VERBS: Readonly<Record<string, (given: Given) => unknown>> = {
     os_brightness_set: ({ percent = brightness }) => {
         brightness = percent;
         return changed({ panel: `eDP-1`, percent });
+    },
+    os_games_status: () => games,
+    os_games_set: ({ change: { first, fullPower, nvidiaBoost, relaxSplitLocks, stopHung, hdmiAwake, fastBluetooth, disableErtm, screen, adaptiveSync, tearing } = {} }) => {
+        games = {
+            ...games,
+            first: first ?? games.first,
+            relaxSplitLocks: relaxSplitLocks ?? games.relaxSplitLocks,
+            stopHung: stopHung ?? games.stopHung,
+            hdmiAwake: hdmiAwake ?? games.hdmiAwake,
+            fastBluetooth: fastBluetooth ?? games.fastBluetooth,
+            disableErtm: disableErtm ?? games.disableErtm,
+            fullPower: { ...games.fullPower, on: fullPower ?? games.fullPower.on },
+            nvidiaBoost: { ...games.nvidiaBoost, on: nvidiaBoost ?? games.nvidiaBoost.on },
+            screens: games.screens.map((one) =>
+                one.name === screen
+                    ? { ...one, adaptiveSync: { ...one.adaptiveSync, on: adaptiveSync ?? one.adaptiveSync.on }, tearing: tearing ?? one.tearing }
+                    : one,
+            ),
+        };
+        return games;
     },
     os_sound_status: () => sound,
     os_sound_set: ({ volume, muted }) => {

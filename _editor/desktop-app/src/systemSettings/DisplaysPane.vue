@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { IntenticOsDisplay } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { Button, Notice, Picker, type PickerOption, Row, RowGroup, SegmentedControl, useNow } from "@intentic/ui";
+import { Button, Notice, Picker, type PickerOption, Row, RowGroup, SegmentedControl, ToggleSwitch, useNow } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { brightness, brightnessError } from "../device/intenticOs/brightness";
@@ -18,11 +18,13 @@ import {
     scalesFor,
     screenNameOf,
 } from "../device/intenticOs/displayCard";
+import { games, gamesError, setGames } from "../device/intenticOs/games";
 import { displayChanging, displayError, displays, displayTrial, keepDisplay, setDisplay, undoDisplay } from "../device/intenticOs/settings";
+import GameHint from "./GameHint.vue";
 import SettingFailure from "./SettingFailure.vue";
 
 // THE SCREENS: each by what a person calls it, how big text and apps are drawn on it, its resolution and how often it
-// redraws, and how bright a laptop's own is. A change of the rest is on trial: it goes back by itself unless the reader keeps it, since a screen that went black cannot
+// redraws, how bright a laptop's own is, and what it does in a game (games.ts). A change of the rest is on trial: it goes back by itself unless the reader keeps it, since a screen that went black cannot
 // be read to undo it.
 
 const t = useT();
@@ -75,6 +77,7 @@ const pickScale = (display: IntenticOsDisplay, value: string): void => {
         void setDisplay(display.name, { scale });
     }
 };
+const inGames = (display: IntenticOsDisplay) => games.value?.screens.find((screen) => screen.name === display.name);
 const held = computed(() => displayChanging.value !== undefined);
 </script>
 
@@ -90,6 +93,7 @@ const held = computed(() => displayChanging.value !== undefined);
         </Notice>
         <SettingFailure v-model="displayError" :title="t(`desktop.os.display.didntChange`)" />
         <SettingFailure v-model="brightnessError" :title="t(`desktop.os.brightness.didntChange`)" />
+        <SettingFailure v-model="gamesError" :title="t(`desktop.os.games.didntChange`)" />
 
         <RowGroup v-for="(display, index) in screens" :key="display.name" :label="nameOf(display, index)">
             <Row v-if="!display.enabled || !display.current" :title="t(`desktop.os.display.off`)" />
@@ -136,6 +140,30 @@ const held = computed(() => displayChanging.value !== undefined);
                             :aria-label="t(`desktop.os.display.rate`)"
                             :header="t(`desktop.os.display.rate`)"
                             @update:model-value="(key) => pickRate(display, key)"
+                        />
+                    </template>
+                </Row>
+                <Row
+                    v-if="inGames(display)?.adaptiveSync.available"
+                    as="label"
+                    :title="t(`desktop.os.games.adaptiveSync`)"
+                >
+                    <template #hint><GameHint of="adaptiveSync" /></template>
+                    <template #control>
+                        <ToggleSwitch
+                            class="ui-switch-sm"
+                            :model-value="inGames(display)?.adaptiveSync.on === true"
+                            @update:model-value="(on: boolean) => setGames({ screen: display.name, adaptiveSync: on })"
+                        />
+                    </template>
+                </Row>
+                <Row v-if="inGames(display)" as="label" :title="t(`desktop.os.games.tearing`)">
+                    <template #hint><GameHint of="tearing" /></template>
+                    <template #control>
+                        <ToggleSwitch
+                            class="ui-switch-sm"
+                            :model-value="inGames(display)?.tearing === true"
+                            @update:model-value="(on: boolean) => setGames({ screen: display.name, tearing: on })"
                         />
                     </template>
                 </Row>

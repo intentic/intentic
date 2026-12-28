@@ -443,6 +443,7 @@
                 "clock": "Date et heure",
                 "lock": "Verrouillage de l’écran",
                 "windows": "Fenêtres des sandboxes",
+                "games": "Jeux",
                 "system": "Système"
             },
             "now": {
@@ -460,7 +461,12 @@
                 "noBluetooth": "Aucun adaptateur",
                 "lock": "Activé",
                 "darkAfter": "Écran éteint après {count} minute | Écran éteint après {count} minutes",
-                "neverDark": "L’écran reste allumé"
+                "neverDark": "L’écran reste allumé",
+                "games": {
+                    "off": "Priorité désactivée",
+                    "fullscreen": "Priorité au plein écran",
+                    "front": "Priorité à la fenêtre active"
+                }
             }
         },
         "edition": {
@@ -761,6 +767,75 @@
             "fast": "Rapide",
             "acceleration": "Accélération du pointeur",
             "didntChange": "Le pointeur n’a pas changé"
+        },
+        "games": {
+            "title": "Priorité des sandboxes",
+            "first": {
+                "off": "Désactivée",
+                "fullscreen": "Fenêtres en plein écran",
+                "front": "La fenêtre au premier plan"
+            },
+            "onMains": "En plein écran, sur secteur",
+            "fullPower": "Pleine puissance dans tous les jeux",
+            "boost": "NVIDIA Dynamic Boost",
+            "inFullScreen": "En plein écran",
+            "relaxSplitLocks": "Suspendre la pénalité de split lock",
+            "stopHung": "Fermer les jeux qui bloquent le GPU",
+            "progressLost": "La progression non enregistrée est perdue",
+            "afterRestart": "Pour tout le système après redémarrage",
+            "hdmiAwake": "Garder la sortie audio HDMI active",
+            "fastBluetooth": "Intervalles Bluetooth LE plus courts",
+            "disableErtm": "Désactiver le mode ERTM du Bluetooth",
+            "adaptiveSync": "Fréquence de rafraîchissement variable dans les jeux",
+            "tearing": "Tearing dans les jeux",
+            "hint": {
+                "priority": {
+                    "does": "Le jeu passe avant les autres sandboxes",
+                    "brings": "Processeur, disque et mémoire en premier",
+                    "takes": "Les autres sandboxes peuvent ralentir"
+                },
+                "fullPower": {
+                    "does": "Le profil le plus rapide du PC",
+                    "brings": "Plus de puissance pour le jeu",
+                    "takes": "Plus de bruit et de chaleur"
+                },
+                "boost": {
+                    "does": "Le GPU reçoit la puissance que le processeur n’utilise pas",
+                    "brings": "Plus de puissance pour le GPU",
+                    "takes": "Moins pour le processeur"
+                },
+                "splitLocks": {
+                    "does": "Linux ne ralentit plus les jeux qui verrouillent mal la mémoire",
+                    "brings": "Certains anciens jeux vont plus vite",
+                    "takes": "Les autres tâches peuvent ralentir"
+                },
+                "hdmi": {
+                    "does": "La sortie HDMI reste active en silence",
+                    "brings": "Le premier son n’est pas coupé",
+                    "takes": "Consomme plus d’énergie"
+                },
+                "bluetooth": {
+                    "does": "Les manettes peuvent répondre toutes les 9 à 11 ms",
+                    "brings": "Moins de latence à la manette",
+                    "takes": "Les batteries peuvent se vider plus vite"
+                },
+                "ertm": {
+                    "does": "Désactive un mode Bluetooth que certaines manettes supportent mal",
+                    "brings": "Peut éviter les déconnexions",
+                    "takes": "Concerne tous les appareils Bluetooth"
+                },
+                "adaptiveSync": {
+                    "does": "L’écran attend chaque image",
+                    "brings": "Mouvements plus fluides",
+                    "takes": "Certains écrans scintillent"
+                },
+                "tearing": {
+                    "does": "Une image s’affiche dès qu’elle est prête",
+                    "brings": "Moins de latence",
+                    "takes": "L’image se déchire parfois"
+                }
+            },
+            "didntChange": "Les réglages des jeux n’ont pas changé"
         },
         "clock": {
             "zone": "Fuseau horaire",

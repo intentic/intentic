@@ -4,3 +4,16 @@ test "an adapter is told from the connections listed beside it" {
     assert is_adapter("hci0") && is_adapter("hci12")
     assert !is_adapter("hci0:12") && !is_adapter("rfcomm0")
 }
+
+test "radio tuning is opt-in and keeps the normal pairing policy" {
+    let normal = "[General]\nJustWorksRepairing = never\n[Policy]\nAutoEnable = true"
+    for text in ["", "{}", r#"{"fastBluetooth":1}"#, r#"{"first":"fullscreen","stopHung":true}"#] {
+        assert radio_options(text) == RadioOptions {}
+        assert radio_config(normal, radio_options(text).fastBluetooth) == normal
+    }
+    let fast = radio_options(r#"{"fastBluetooth":true,"disableErtm":false,"screens":{}}"#)
+    assert fast.fastBluetooth && !fast.disableErtm
+    assert radio_config(normal, fast.fastBluetooth) == "$normal\n\n[LE]\nMinConnectionInterval=7\nMaxConnectionInterval=9\nConnectionLatency=0\n"
+    let compatible = radio_options(r#"{"disableErtm":true}"#)
+    assert compatible.disableErtm && !compatible.fastBluetooth
+}

@@ -1,0 +1,255 @@
+/// `ic os games`: WHAT A GAME IN FRONT GETS. All settings start off. [[ic.os.games.front]] applies them while a
+/// sandbox window is in front. HDMI and Bluetooth apply across the desktop after restart.
+///
+/// - WHO COMES FIRST. `fullscreen`: the sandbox whose window fills the screen. `front`: the one
+///   whose window has the keyboard too, whatever its size. `off` (default): nobody.
+/// - FULL POWER, off at first: the machine's own performance profile, which is louder and warmer, for any game that fills
+///   the screen. On mains only. A laptop's second graphics card gets it from the base by itself while it is busy; each puts
+///   back only what it changed, so neither takes it from the other.
+/// - NVIDIA'S BOOST, off at first: watts the processor leaves over go to the card (the base's boost.blood). Laptops only.
+/// - PER SCREEN, both off at first: VARIABLE REFRESH, where the screen waits for each picture, which some screens answer with
+///   flicker, and TEARING, where a picture is shown the moment it is ready, half over the one before.
+///
+/// Desktop edition only ([[ic.os.sway]]). Kept in games.json, which any program of the owner's may write: nothing here
+/// gives a sandbox something it could not have.
+namespace ic.os.games
+
+/// What the owner wants of one screen while a game fills it.
+@derive(Copy, Eq, Show)
+pub struct OnScreen {
+    /// The screen shows a picture when it is ready, not at its own beat.
+    adaptive_sync: bool = false
+    /// A picture is shown at once, even in the middle of the one before.
+    tearing: bool = false
+}
+
+@derive(Eq, Show)
+pub struct Choices {
+    first: ic.commands.ComesFirst = .Off
+    full_power: bool = false
+    nvidia_boost: bool = false
+    relax_split_locks: bool = false
+    stop_hung: bool = false
+    hdmi_awake: bool = false
+    fast_bluetooth: bool = false
+    disable_ertm: bool = false
+    /// By connector name, only those with something on.
+    screens: std.BTreeMap<str, OnScreen> = std.BTreeMap.new<str, OnScreen>()
+}
+
+fn choices_file(paths: ic.os.Paths) -> str { ic.files.join(ic.os.devices.grants_folder(paths), "games.json") }
+
+/// What the file says; one that cannot be read is a machine nobody chose anything on.
+fn choices_in(text: Option<std.json.Value>) -> Choices {
+    let .Some(held) = text else { return Choices {} }
+    let screens = std.BTreeMap.new<str, OnScreen>()
+    for (name, one) in ic.json.members(held, "/screens") {
+        let on = OnScreen {
+            adaptive_sync: ic.json.flag(one, "/adaptiveSync") == .Some(true),
+            tearing: ic.json.flag(one, "/tearing") == .Some(true),
+        }
+        if ic.os.display.is_output_name(name) && on != (OnScreen {}) { let _ = screens.insert(name.clone(), on) }
+    }
+    Choices {
+        first: ic.commands.ComesFirst.read(ic.json.text(held, "/first") ?? ""),
+        full_power: ic.json.flag(held, "/fullPower") == .Some(true),
+        nvidia_boost: ic.json.flag(held, "/nvidiaBoost") == .Some(true),
+        relax_split_locks: ic.json.flag(held, "/relaxSplitLocks") == .Some(true),
+        stop_hung: ic.json.flag(held, "/stopHung") == .Some(true),
+        hdmi_awake: ic.json.flag(held, "/hdmiAwake") == .Some(true),
+        fast_bluetooth: ic.json.flag(held, "/fastBluetooth") == .Some(true),
+        disable_ertm: ic.json.flag(held, "/disableErtm") == .Some(true),
+        screens,
+    }
+}
+
+fn choices_text(choices: Choices) -> str {
+    let screens: Vec<(str, std.json.Value)> = []
+    for (name, on) in choices.screens.entries_cloned() {
+        screens.push((
+            name.clone(),
+            ic.json.object([("adaptiveSync", ic.json.bool(on.adaptive_sync)), ("tearing", ic.json.bool(on.tearing))]),
+        ))
+    }
+    let body = ic.json.object([
+        ("first", ic.json.str(choices.first.word())),
+        ("fullPower", ic.json.bool(choices.full_power)),
+        ("nvidiaBoost", ic.json.bool(choices.nvidia_boost)),
+        ("relaxSplitLocks", ic.json.bool(choices.relax_split_locks)),
+        ("stopHung", ic.json.bool(choices.stop_hung)),
+        ("hdmiAwake", ic.json.bool(choices.hdmi_awake)),
+        ("fastBluetooth", ic.json.bool(choices.fast_bluetooth)),
+        ("disableErtm", ic.json.bool(choices.disable_ertm)),
+        ("screens", ic.json.object(screens)),
+    ])
+    "${jsonx.encode(body)}\n"
+}
+
+pub fn choices(paths: ic.os.Paths) -> Choices needs { std.sys.Fs } { choices_in(ic.os.read_json(choices_file(paths))) }
+
+/// What a person changes: only what they name.
+@derive(Eq, Show)
+pub struct Change {
+    first: Option<ic.commands.ComesFirst> = .None
+    full_power: Option<bool> = .None
+    nvidia_boost: Option<bool> = .None
+    relax_split_locks: Option<bool> = .None
+    stop_hung: Option<bool> = .None
+    hdmi_awake: Option<bool> = .None
+    fast_bluetooth: Option<bool> = .None
+    disable_ertm: Option<bool> = .None
+    /// The screen the last two are about.
+    screen: Option<str> = .None
+    adaptive_sync: Option<bool> = .None
+    tearing: Option<bool> = .None
+}
+
+fn Choices.with(before: Choices, change: Change) -> Choices {
+    let after = before.clone()
+    if change.first is .Some(first) { after.first = first }
+    if change.full_power is .Some(on) { after.full_power = on }
+    if change.nvidia_boost is .Some(on) { after.nvidia_boost = on }
+    if change.relax_split_locks is .Some(on) { after.relax_split_locks = on }
+    if change.stop_hung is .Some(on) { after.stop_hung = on }
+    if change.hdmi_awake is .Some(on) { after.hdmi_awake = on }
+    if change.fast_bluetooth is .Some(on) { after.fast_bluetooth = on }
+    if change.disable_ertm is .Some(on) { after.disable_ertm = on }
+    if change.screen is .Some(name) {
+        let on = before.on(name)
+        if change.adaptive_sync is .Some(yes) { on.adaptive_sync = yes }
+        if change.tearing is .Some(yes) { on.tearing = yes }
+        if on == (OnScreen {}) { let _ = after.screens.remove(name) } else { let _ = after.screens.insert(name.clone(), on) }
+    }
+    after
+}
+
+/// What the owner wants of the screen `name`.
+pub fn Choices.on(choices: Choices, name: str) -> OnScreen {
+    choices.screens.get_cloned(name) ?? OnScreen {}
+}
+
+/// Where the machine's maker lets the system choose between quiet and fast.
+pub fn profile_file(paths: ic.os.Paths) -> str { paths.at("/sys/firmware/acpi/platform_profile") }
+
+/// The profile full power is.
+pub const FULL: str = "performance"
+
+pub fn has_full_power(paths: ic.os.Paths) -> bool needs { std.sys.Fs } {
+    (ic.files.text("${profile_file(paths)}_choices") ?? "").split_whitespace().contains(FULL)
+}
+
+/// The folder the base makes where NVIDIA's power service can do something; it runs while there is a file `on` in it.
+pub fn boost_folder(paths: ic.os.Paths) -> str { paths.at("/run/os/boost") }
+
+/// The sandbox that comes first now, as the service last said.
+fn now_first(paths: ic.os.Paths) -> Option<str> needs { std.sys.Fs } {
+    if !ic.os.devices.serving(paths) { return .None }
+    ic.json.text(ic.os.read_json(ic.os.games.front.record_file(paths))?, "/sandbox")
+}
+
+priv fn switch(available: bool, on: bool) -> std.json.Value {
+    ic.json.object([("available", ic.json.bool(available)), ("on", ic.json.bool(on))])
+}
+
+/// `ic os games status --json`, from sway's `get_outputs`.
+fn status_value(choices: Choices, power: bool, boost: bool, outputs: std.json.Value, first: Option<str>) -> std.json.Value {
+    let screens: Vec<std.json.Value> = []
+    for output in ic.json.list(outputs, "") {
+        if ic.json.flag(output, "/non_desktop") == .Some(true) || ic.json.flag(output, "/active") != .Some(true) { continue }
+        let name = ic.json.text(output, "/name") ?? ""
+        let on = choices.on(name)
+        screens.push(ic.json.object([
+            ("name", ic.json.str(name)),
+            ("adaptiveSync", switch(ic.json.flag(output, "/features/adaptive_sync") == .Some(true), on.adaptive_sync)),
+            ("tearing", ic.json.bool(on.tearing)),
+        ]))
+    }
+    ic.json.object([
+        ("first", ic.json.str(choices.first.word())),
+        ("fullPower", switch(power, choices.full_power)),
+        ("nvidiaBoost", switch(boost, choices.nvidia_boost)),
+        ("relaxSplitLocks", ic.json.bool(choices.relax_split_locks)),
+        ("stopHung", ic.json.bool(choices.stop_hung)),
+        ("hdmiAwake", ic.json.bool(choices.hdmi_awake)),
+        ("fastBluetooth", ic.json.bool(choices.fast_bluetooth)),
+        ("disableErtm", ic.json.bool(choices.disable_ertm)),
+        ("screens", ic.json.items(screens)),
+        ("sandbox", ic.json.maybe(first)),
+    ])
+}
+
+priv fn read_status() -> std.json.Value needs { ic.Device } fails { ic.Fail } {
+    let paths = ic.os.Paths.here()
+    let outputs = ic.os.sway.get(ic.os.sway.require_socket()?, "get_outputs")?
+    status_value(choices(paths), has_full_power(paths), ic.files.is_dir(boost_folder(paths)), outputs, now_first(paths))
+}
+
+priv fn word(on: bool) -> str { if on { "on" } else { "off" } }
+
+priv fn show(status: std.json.Value) needs { ic.ui.Screen } {
+    ic.ui.Screen.done(match ic.commands.ComesFirst.read(ic.json.text(status, "/first") ?? "") {
+        .Off => "No sandbox comes first.",
+        .Fullscreen => "A sandbox comes first while its window fills the screen.",
+        .Front => "A sandbox comes first while its window is in front.",
+    })
+    if ic.json.text(status, "/sandbox") is .Some(slug) { ic.ui.Screen.done("Now it is $slug.") }
+    for (path, name) in [("/fullPower", "Full power while a game fills the screen"), ("/nvidiaBoost", "NVIDIA's boost")] {
+        if ic.json.flag(status, "$path/available") == .Some(true) {
+            ic.ui.Screen.done("$name: ${word(ic.json.flag(status, "$path/on") == .Some(true))}.")
+        }
+    }
+    for (path, name) in [
+        ("/relaxSplitLocks", "Suspend the split-lock penalty"),
+        ("/stopHung", "Close a game that hangs the GPU"),
+        ("/hdmiAwake", "Keep HDMI audio awake from the next session"),
+        ("/fastBluetooth", "Short Bluetooth LE intervals after restart"),
+        ("/disableErtm", "Disable Bluetooth ERTM after restart"),
+    ] {
+        ic.ui.Screen.done("$name: ${word(ic.json.flag(status, path) == .Some(true))}.")
+    }
+    for screen in ic.json.list(status, "/screens") {
+        let name = ic.json.text(screen, "/name") ?? ""
+        let refresh = if ic.json.flag(screen, "/adaptiveSync/available") == .Some(true) {
+            word(ic.json.flag(screen, "/adaptiveSync/on") == .Some(true))
+        } else {
+            "not offered by this screen"
+        }
+        ic.ui.Screen.done("$name: variable refresh $refresh, tearing ${word(ic.json.flag(screen, "/tearing") == .Some(true))}.")
+    }
+}
+
+/// `ic os games status [--json]`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.os.sway.require_screen()?
+    let status = read_status()?
+    if json { ic.os.emit_json(status) } else { show(status) }
+}
+
+/// `ic os games set` saves the changed settings. The service watches the file and applies the changes.
+pub fn set(change: Change, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.os.sway.require_screen()?
+    let of_screen = change.adaptive_sync is .Some(_) || change.tearing is .Some(_)
+    if change.screen is .Some(name) {
+        if !ic.os.display.is_output_name(name) {
+            fail ic.Fail { said: "${std.text.fmt_quoted(name)} is not a screen's name (ic os games status)." }
+        }
+        if !of_screen { fail ic.Fail { said: "Say what to change on $name: --adaptive-sync on|off, --tearing on|off, or both." } }
+    } else if of_screen {
+        fail ic.Fail { said: "Say on which screen: --screen, with its name from ic os games status." }
+    } else if change == (Change {}) {
+        fail ic.Fail {
+            said: "Say what to change: --first off|fullscreen|front, --full-power on|off, --nvidia-boost on|off, --relax-split-locks on|off, --stop-hung on|off, --hdmi-awake on|off, --fast-bluetooth on|off, --disable-ertm on|off, or a --screen."
+        }
+    }
+    let paths = ic.os.Paths.here()
+    let path = choices_file(paths)
+    ic.os.changing(path, { =>
+        let before = choices(paths)
+        let after = before.with(change)
+        if after == before { .None } else { .Some(choices_text(after)) }
+    })?
+    let status = read_status()?
+    if json { ic.os.emit_json(status) } else { show(status) }
+}

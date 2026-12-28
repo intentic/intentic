@@ -17,6 +17,7 @@ import type {
 import type { IntenticOsBluetooth, IntenticOsBluetoothPairing } from "@intentic/sandbox-contract/schemas/intentic-os-bluetooth";
 import type { IntenticOsBrightness } from "@intentic/sandbox-contract/schemas/intentic-os-brightness";
 import type { IntenticOsClockStatus, IntenticOsTimeZones } from "@intentic/sandbox-contract/schemas/intentic-os-clock";
+import type { IntenticOsGames, IntenticOsGamesChange } from "@intentic/sandbox-contract/schemas/intentic-os-games";
 import type { IntenticOsLidClosed, IntenticOsLockStatus, IntenticOsPowerState } from "@intentic/sandbox-contract/schemas/intentic-os-power";
 import type {
     IntenticOsPointerChange,
@@ -27,7 +28,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /* INTENTIC OS'S OWN SETTINGS: the screen lock (src-tauri/src/shell/lock.rs) and the network, Bluetooth, sound, screens, keyboard,
-   pointer, power, clock and drives (src-tauri/src/os_settings.rs), each a Tauri command running `ic os … --json`. The app gives
+   pointer, power, clock, games and drives (src-tauri/src/os_settings.rs), each a Tauri command running `ic os … --json`. The app gives
    them to System settings (systemSettings/) and the few a bar panel changes to that, never to a page; the drives are This
    device's. Beside desktop.ts rather than in it, which holds the app's other commands and is past the size a reader takes
    in at once. */
@@ -131,6 +132,11 @@ export const osBrightnessStatus = async (): Promise<IntenticOsBrightness | null>
     (await invoke<IntenticOsBrightness | null>(`os_brightness_status`)) ?? null;
 export const osBrightnessSet = async (percent: number): Promise<IntenticOsBrightness | null> =>
     (await invoke<IntenticOsBrightness | null>(`os_brightness_set`, { percent })) ?? null;
+/** What a game in front gets. */
+export const osGamesStatus = async (): Promise<IntenticOsGames | null> => (await invoke<IntenticOsGames | null>(`os_games_status`)) ?? null;
+/** All of it after the change, or null where ic printed none the app could read. */
+export const osGamesSet = async (change: IntenticOsGamesChange): Promise<IntenticOsGames | null> =>
+    (await invoke<IntenticOsGames | null>(`os_games_set`, { change })) ?? null;
 export const osKeyboardStatus = async (): Promise<IntenticOsKeyboardStatus | null> =>
     (await invoke<IntenticOsKeyboardStatus | null>(`os_keyboard_status`)) ?? null;
 /** Every layout the system knows, about 40 KB: read when the picker first opens. */

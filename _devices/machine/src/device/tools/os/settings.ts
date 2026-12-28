@@ -45,6 +45,7 @@ import { bluetoothTools } from "./bluetooth.js";
 import { brightnessTools } from "./brightness.js";
 import { clockTools } from "./clock.js";
 import { driveTools } from "./drives.js";
+import { gamesTools } from "./games.js";
 import { pointerTools } from "./pointer.js";
 import { powerTools } from "./power.js";
 import {
@@ -459,6 +460,7 @@ const SETTINGS_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     ...SCREEN_TOOLS(deps),
     ...brightnessTools(deps),
     ...pointerTools(deps),
+    ...gamesTools(deps),
     ...bluetoothTools(deps),
     ...powerTools(deps),
     ...clockTools(deps),

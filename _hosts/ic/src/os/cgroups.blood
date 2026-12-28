@@ -5,6 +5,9 @@ namespace ic.os.cgroups
 /// Where they are mounted.
 pub const MOUNT: str = "/sys/fs/cgroup"
 
+/// The one Docker puts every container in (docker.json of the base).
+pub const CONTAINERS: str = "/work"
+
 /// A process's cgroup from its /proc/<pid>/cgroup, never the root one, which would be every process.
 pub fn unified(text: str) -> Option<str> {
     for line in text.lines() {

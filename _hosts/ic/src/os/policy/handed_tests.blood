@@ -60,8 +60,8 @@ test "never uinput never another device and never a mknod capability with contro
 
 test "a privileged or microvm line gets no devices and says why" {
     for (line, says) in [
-        ("run --privileged img", "already reaches every device"),
-        ("run --privileged=true img", "already reaches every device"),
+        ("run --privileged img", "already has every device"),
+        ("run --privileged=true img", "already has every device"),
         ("run --runtime=kata img", "microVM"),
         ("run --runtime kata-qemu img", "microVM"),
     ] {
@@ -76,20 +76,18 @@ test "controllers are withheld where a keyboard could be reached and kvm where t
     // The machine cannot keep a keyboard out: no controllers, KVM unaffected. /dev/ntsync is no keyboard's way in, so it
     // still comes with the grant.
     let unconfined = Machine {
-        no_controllers: .Some("SELinux is not enforcing on this computer"),
+        no_controllers: .Some("the kernel does not keep the sandboxes from the keyboard (no)"),
         kvm: .Some(36),
         ntsync: .Some(0),
     }
     let (line, said) = handed(argv("run img"), BOTH, unconfined)
     assert line == argv("run --device=/dev/ntsync --device=/dev/kvm --group-add=36 img")
-    assert said == ["This sandbox gets no game controllers: SELinux is not enforcing on this computer."]
-    // The image's own line adds CAP_MKNOD back, however spelled, or turns off SELinux's labels.
+    assert said == ["This sandbox gets no game controllers: the kernel does not keep the sandboxes from the keyboard (no)."]
+    // The image's own line adds CAP_MKNOD back, however spelled.
     for own in [
         "--cap-add=MKNOD",
         "--cap-add mknod",
         "--cap-add=CAP_MKNOD",
-        "--security-opt label=disable",
-        "--security-opt=label:disable",
         // Behind a cluster that ends in a value, where the option is still docker's.
         "-itv /x:/y --cap-add=MKNOD",
     ] {
@@ -109,15 +107,17 @@ test "controllers are withheld where a keyboard could be reached and kvm where t
 }
 
 test "ntsync comes with controllers only where the machine has it and its group once" {
+    // The leave to draw brought it already.
+    let drawn = argv("run --device=/dev/ntsync img")
+    let (once, still) = handed(drawn, CONTROLLERS, ready(.None))
+    assert still.is_empty()
+    assert once.filter({ word => word == "--device=/dev/ntsync" }).len() == 1
+    assert once.contains("--cap-drop=MKNOD")
     // No /dev/ntsync (the module not loaded): the controllers still come, and the line says what is missing.
     let (line, said) = handed(argv("run img"), CONTROLLERS, Machine {})
     assert !line.any({ word => word.contains("ntsync") })
     assert line.contains("--cap-drop=MKNOD")
     assert said == ["This sandbox gets no fast Windows synchronization: ${ic.os.devices.NO_NTSYNC}"]
-    // A sandbox that may draw has it already ([[ic.os.policy.desktop]]), once.
-    let (drawing, still) = handed(argv("run --device=/dev/ntsync img"), CONTROLLERS, ready(.None))
-    assert still.is_empty()
-    assert drawing.filter({ word => word == "--device=/dev/ntsync" }).len() == 1
     // KVM alone never brings it.
     assert handed(argv("run img"), KVM, ready(.Some(0))).0 == argv("run --device=/dev/kvm img")
     // A node some rule gave a group gets that group, once, even when /dev/kvm shares it.
@@ -143,23 +143,19 @@ test "devices follow the grants file for the lines own sandbox only" {
     }
 }
 
-test "a grant of controllers asks dockerd once in a run and says what is in the way" {
+test "a grant of controllers follows what the service said of the kernel" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         let paths = ic.os.Paths { root: "/os" }
         ic.fake.file("/os/var/lib/intentic-os/devices-allowed.json", r#"{"controllers":["games"]}"#)
-        ic.fake.file("/os/sys/fs/selinux/enforce", "1")
-        bounded.Script.on("docker info", bounded.said(r#"["name=seccomp,profile=builtin","name=selinux"]"#))
+        ic.fake.file("/os/run/intentic-os/input-guard.json", r#"{"guarded":true,"reason":null}"#)
         ic.fake.file("/proc/self/mountinfo", "90 30 0:51 / /os/run/intentic/input rw - tmpfs intentic-input rw\n")
         let line = argv("run --label dev.intentic.sandbox=games img")
-        for _ in 0..2 {
-            let given = mount(line.clone(), paths)
-            assert given[4] == "/os/run/intentic/input/games:/dev/input:ro"
-        }
-        assert bounded.Script.lines() == ["docker info --format {{json .SecurityOptions}}"]
-        ic.fake.file("/os/sys/fs/selinux/enforce", "0")
+        assert mount(line.clone(), paths)[4] == "/os/run/intentic/input/games:/dev/input:ro"
+        assert bounded.Script.lines().is_empty()
+        ic.fake.file("/os/run/intentic-os/input-guard.json", r#"{"guarded":false,"reason":"No"}"#)
         assert mount(line.clone(), paths) == line
         assert std.sys.Stdio.Capture.stderr_text()?.contains(
-            "This sandbox gets no game controllers: SELinux is not enforcing on this computer,",
+            "This sandbox gets no game controllers: the kernel does not keep the sandboxes from the keyboard (No).",
         )
     }
 }

@@ -26,6 +26,7 @@ pub shareable extern service Native {
     fn input_minor(at: i32, name: [u8]) -> i64 = "ico_input_minor";
     fn held_input(pid: i32, fd: i32) -> i64 = "ico_held_input";
     fn revoke_input(pin: i32, fd: i32, minor: u32) -> i32 fails { std.os.Errno } = "ico_revoke_input";
+    fn guard_inputs(cgroup: [u8], minors: [u32]) -> i32 fails { std.os.Errno } = "ico_guard_inputs";
     fn pin(pid: i32) -> i32 fails { std.os.Errno } = "ico_pin";
     fn pinned_runs(pin: i32) -> i32 = "ico_pinned_runs";
     fn spawn(args: [u8], vars: [u8], how: i32, mut feed: i32, mut out: i32) -> i32 fails { std.os.Errno } = "ico_spawn";
@@ -127,6 +128,10 @@ pub shareable service Kernel {
     /// them any more. Those whose device has gone read nothing either way, and are not named. A process outside the cgroup
     /// `within` is another one by now, and keeps everything. `.None` when a process could not be looked at.
     fn take_inputs(pid: u32, within: str, keep: [u32]) -> Option<Vec<Taken>>;
+    /// Has the kernel refuse every process in the cgroup at `cgroup`, and in those below it, each input device but those of
+    /// the minors `keep`, whatever file it opens one through, and the two devices a program makes input devices with. It
+    /// stays when this program ends, and takes the place of an earlier one at once. Answers its words when it could not.
+    fn guard_inputs(cgroup: str, keep: [u32]) -> Option<str>;
     /// The local time `seconds` after the epoch, the machine's zone read again each time.
     fn local_time(seconds: u64) -> Option<LocalTime>;
 }
@@ -188,6 +193,12 @@ pub layer Kernel.Live: Kernel needs { Native, std.os.Libc, std.sys.Fs } {
         let .Some(now) = ic.os.cgroups.of_process(pid) else { return .Some([]) }
         if now != within && !now.starts_with("$within/") { return .Some([]) }
         taken_from(pid, pin, keep)
+    }
+
+    fn guard_inputs(cgroup: str, keep: [u32]) -> Option<str> {
+        if !(std.os.target() is .Linux) { return .Some(worded(std.os.ENOSYS)) }
+        let guarded = try Native.guard_inputs(std.bytes.of_str(cgroup), keep)
+        if guarded is .Err(e) { .Some(worded(e.code)) } else { .None }
     }
 
     fn local_time(seconds: u64) -> Option<LocalTime> {
