@@ -216,8 +216,10 @@ export const SandboxMetricsSchema = z.object({
             "What each conversation's processes use, by conversation id: the agent's own process, everything it started, and what the daemon ran for it (its post-edit checks, its repositories' checks, its watches), excluding the daemon. A subagent is a conversation of its own here. These group many of the same process readings as roles, not additional memory. Only conversations with processes running, and only those the caller may see.",
         ),
     roles: z
-        .partialRecord(ProcessRoleSchema, ProcessGroupMetricsSchema)
-        .describe("Every process in the sandbox but the daemon, by what kind of work it is. A kind with nothing running is absent."),
+        .partialRecord(ProcessRoleSchema, SessionMetricsSchema)
+        .describe(
+            "Every process in the sandbox but the daemon, by what kind of work it is, with its CPU over the window. A kind with nothing running is absent. No CPU on a first reading, nor from a daemon that predates it.",
+        ),
     unattributed: UnattributedMetricsSchema.describe(
         "What no conversation in `sessions` accounts for: the daemon, shared services, unstamped processes and conversations hidden from this caller. With `sessions` it adds up to `processTotal`.",
     ),

@@ -79,22 +79,21 @@ it(`says a figure it was not given as unknown, never as zero`, () => {
         [`cpu`, `–`, true],
         [`memory`, `900 MiB / 16 GiB`, false],
     ]);
-    expect(older.memoryRows).toEqual([]);
-    expect(readoutOf({ memoryBreakdown: { anonymousBytes: 0, kernelBytes: GIB / 2 } }).memoryRows.map((row) => [row.key, row.value])).toEqual([
-        [`anonymousBytes`, `0 B`],
-        [`kernelBytes`, `512 MiB`],
-    ]);
+    // A daemon that sends no breakdown has no bar to split and no stretch to name but the room left.
+    const memory = older.gauges.find((gauge) => gauge.key === `memory`);
+    expect([memory?.held, memory?.facts.map((fact) => fact.key)]).toEqual([undefined, [`free`]]);
 });
 
-// The list answers where the memory went; its tail answers least, and a fold hiding a single row saves nothing.
-it(`folds the tail of its lists behind a line that sums it, never a single row`, () => {
-    const sessions = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, at) => [`s${at + 1}`, { processes: 2, rssBytes: (700 - at * 100) * MIB }]));
-    const seven = readoutOf({}, { sessions: sessions(7) });
-    expect([seven.sessions.map((row) => row.key), seven.smallSessionsBytes]).toEqual([[`s1`, `s2`, `s3`, `s4`, `s5`], 300 * MIB]);
-    expect(readoutOf({}, { sessions: sessions(6) }).sessions).toHaveLength(6);
-
-    const kind = (mib: number) => ({ processes: 1, rssBytes: mib * MIB });
-    const kinds = readoutOf({}, { roles: { toolchain: kind(2_000), browser: kind(1_200), other: kind(60), git: kind(30), terminal: kind(10) } });
-    expect([kinds.roles.map((row) => row.key), kinds.smallRolesBytes]).toEqual([[`toolchain`, `browser`, `other`], 40 * MIB]);
-    expect(readoutOf({}, { roles: { toolchain: kind(2_000), browser: kind(1_200), searchEngine: kind(800), git: kind(30) } }).smallRoles).toEqual([]);
+// Memory.stat is sampled apart from the headline, so the bar shares the headline out rather than adding the categories up.
+it(`draws the part of the memory a cache gives back apart from what programs hold`, () => {
+    const memory = readoutOf({
+        memoryBytes: 8 * GIB,
+        memoryBreakdown: { anonymousBytes: 3 * GIB, sharedMemoryBytes: GIB, kernelBytes: 2 * GIB, countedFileCacheBytes: 6 * GIB },
+    }).gauges.find((gauge) => gauge.key === `memory`);
+    expect([memory?.fraction, memory?.held]).toEqual([0.5, 0.25]);
+    expect(memory?.facts.map(({ key, value }) => [key, value])).toEqual([
+        [`held`, `6.0 GiB`],
+        [`cache`, `6.0 GiB`],
+        [`free`, `8.0 GiB`],
+    ]);
 });

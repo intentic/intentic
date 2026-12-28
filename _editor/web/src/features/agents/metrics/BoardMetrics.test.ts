@@ -9,6 +9,7 @@ jest.doMock("@intentic/ui", async () => {
     const vue = await import("vue");
     const Bare = vue.defineComponent({ setup: () => () => null });
     return {
+        Button: Bare,
         Meter: Bare,
         SectionHeader: Bare,
         StatusBadge: Bare,
@@ -16,6 +17,7 @@ jest.doMock("@intentic/ui", async () => {
             props: { modelValue: Boolean },
             setup: (props, { slots }) => () => (props.modelValue ? vue.h(`div`, { "data-overlay": `` }, slots[`default`]?.()) : null),
         }),
+        meterSwatch: () => ``,
         ui: (await import("@intentic/ui/recipes")).ui,
     };
 });
@@ -24,6 +26,11 @@ jest.doMock("../../../models/fleet/useAgents", () => ({
     useAgents: () => ({ agentById: (id: string) => (id === `a1` ? { title: `Wire the checkout`, status: `running` } : undefined) }),
 }));
 jest.doMock("../../../models/fleet/useAgents-actions", () => ({ showById: opened }));
+
+// The disk's own lists read the Disk card's scan, which is that card's to test.
+jest.doMock("./useDiskEaters", () => ({
+    useDiskEaters: () => ({ available: { value: false }, fills: { value: undefined }, freeable: { value: undefined }, freeableBytes: { value: undefined }, measuredAt: { value: undefined }, scanning: { value: false } }),
+}));
 
 const { default: BoardMetrics } = await import("./BoardMetrics.vue");
 const { metricsAsked } = await import("./boardMetricsAsk");
@@ -87,8 +94,8 @@ it(`opens the conversation behind a row: its own, a run's step, or one the board
     metricsAsked.value = true;
     const element = mount();
     await nextTick();
-    const rows = [...element.querySelectorAll<HTMLElement>(`[data-section="sessions"] [data-figure] button`)];
-    expect(rows.map((row) => row.textContent?.trim())).toEqual([`Wire the checkout`, `Nightly review`, `filed`]);
+    const rows = [...element.querySelectorAll<HTMLElement>(`[data-section="sessions"] button[data-figure]`)];
+    expect(rows.map((row) => row.querySelector(`.truncate`)?.textContent)).toEqual([`Wire the checkout`, `Nightly review`, `filed`]);
     for (const row of rows) {
         row.click();
     }

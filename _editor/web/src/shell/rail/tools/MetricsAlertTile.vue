@@ -8,7 +8,7 @@ import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useT } from "@intentic/ui/i18n";
 import { metricsAsked } from "../../../features/agents/metrics/boardMetricsAsk";
-import { useSandboxReadout } from "../../../features/agents/metrics/sandboxFigures";
+import { strainRow, useSandboxReadout } from "../../../features/agents/metrics/sandboxFigures";
 import { here, page, routeShows } from "../../../lib/routes/links";
 import ToolTile from "./ToolTile.vue";
 
@@ -18,10 +18,7 @@ const router = useRouter();
 // Drawn only while the metrics are on (RailTools.vue), so there is always a reading.
 const props = defineProps<{ metrics: SandboxMetrics }>();
 const readout = useSandboxReadout(() => props.metrics);
-const near = computed(() => [
-    ...readout.value.gauges.filter((gauge) => gauge.warn).map((gauge) => ({ label: gauge.label, value: gauge.value })),
-    ...readout.value.alerts.map((alert) => ({ label: alert.label, value: alert.value })),
-]);
+const near = computed(() => readout.value.strains.map(strainRow));
 const onBoard = computed(() => routeShows(route, here(page.agents())));
 const shown = computed(() => near.value.length > 0 && !onBoard.value);
 const title = computed(() => t(`shell.railTools.nearLimit`));

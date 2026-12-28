@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { METER_TONES, type MeterTone } from "./meterTones.js";
 
 // How close a quantity is to its limit, as a bar: the fill says how close, the track a lighter step of the same tone
 // is the room left. One drawing for every meter in the app, so a disk, a CPU and a share of memory read the same way.
 // Width is the caller's (a class on the element); height is the size. Named, it is a `meter` a screen reader speaks;
 // unnamed, it repeats a figure printed beside it and hides.
 
-export type MeterTone = `accent` | `muted` | `warning`;
-
 const {
     value,
+    held,
     tone = `accent`,
     size = `sm`,
     label,
@@ -19,6 +19,9 @@ const {
 } = defineProps<{
     // The filled share, 0 to 1; undefined (not measured) draws an empty track.
     value: number | undefined;
+    // How far the part of the fill that stays reaches, 0 to 1. The fill past it is given back when something needs the
+    // room (a file cache, a disk's leftovers) and is drawn lighter, between the fill and its track. Absent, all of it stays.
+    held?: number | undefined;
     tone?: MeterTone;
     // `sm` is the dense 4px bar of a status line or a figure list, `md` the 8px bar a card stands on its own.
     size?: `sm` | `md`;
@@ -32,22 +35,20 @@ const {
     growStep?: number;
 }>();
 
-const TONES: Record<MeterTone, { readonly track: string; readonly fill: string }> = {
-    accent: { track: `bg-primary-600/15`, fill: `bg-primary-600` },
-    muted: { track: `bg-content/10`, fill: `bg-content/35` },
-    // allow(tones): A METER'S TRACK, not a tint: the room left under a fill, a lighter step of the fill's own colour.
-    // Every tone of meter steps its track down the same way (`bg-primary-600/15` beside it), so the number is the
-    // meter's geometry of light, read against its fill, and a box's tint strength would be the wrong one.
-    warning: { track: `bg-warning/15`, fill: `bg-warning` },
-};
-
-const percent = computed(() => (value === undefined || !Number.isFinite(value) ? undefined : Math.round(Math.min(1, Math.max(0, value)) * 100)));
+const whole = (share: number | undefined): number | undefined =>
+    share === undefined || !Number.isFinite(share) ? undefined : Math.round(Math.min(1, Math.max(0, share)) * 100);
+const percent = computed(() => whole(value));
+// Never past the fill it is part of.
+const heldPercent = computed(() => {
+    const reach = whole(held);
+    return reach === undefined || percent.value === undefined ? undefined : Math.min(reach, percent.value);
+});
 </script>
 
 <template>
     <div
-        class="overflow-hidden rounded-full"
-        :class="[TONES[tone].track, size === `md` ? `h-2` : `h-1`]"
+        class="relative overflow-hidden rounded-full"
+        :class="[METER_TONES[tone].track, size === `md` ? `h-2` : `h-1`]"
         v-bind="
             label === undefined
                 ? { 'aria-hidden': 'true' }
@@ -61,11 +62,17 @@ const percent = computed(() => (value === undefined || !Number.isFinite(value) ?
                   }
         "
     >
+        <div
+            v-if="heldPercent !== undefined"
+            class="absolute inset-0 rounded-full"
+            :class="[METER_TONES[tone].soft, grow ? `ui-grow-slide` : `transition-transform duration-500`]"
+            :style="{ transform: `translateX(${(percent ?? 0) - 100}%)`, ...(grow ? { '--ui-grow-i': growStep } : {}) }"
+        />
         <!-- Full-width fill slid left behind the track's clip so both growth and live updates run on the compositor with zero layout reflow. -->
         <div
-            class="h-full w-full rounded-full"
-            :class="[TONES[tone].fill, grow ? `ui-grow-slide` : `transition-transform duration-500`]"
-            :style="{ transform: `translateX(${(percent ?? 0) - 100}%)`, ...(grow ? { '--ui-grow-i': growStep } : {}) }"
+            class="relative h-full w-full rounded-full"
+            :class="[METER_TONES[tone].fill, grow ? `ui-grow-slide` : `transition-transform duration-500`]"
+            :style="{ transform: `translateX(${(heldPercent ?? percent ?? 0) - 100}%)`, ...(grow ? { '--ui-grow-i': growStep } : {}) }"
         />
     </div>
 </template>

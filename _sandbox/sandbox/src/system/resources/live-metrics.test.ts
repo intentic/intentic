@@ -165,11 +165,11 @@ describe("attributing processes", () => {
         expect(totals.shared).toEqual({ processes: 3, rssBytes: 550, swapBytes: 0, ticks: 7 });
         expect(totals.unstamped).toEqual({ processes: 2, rssBytes: 860, swapBytes: 200, ticks: 3 });
         expect(totals.unstampedPrograms).toEqual([{ program: "tsgo", processes: 2, rssBytes: 860, swapBytes: 200 }]);
-        expect(totals.roles).toEqual({
-            agentRuntime: { processes: 3, rssBytes: 800, swapBytes: 40 },
-            toolchain: { processes: 3, rssBytes: 810, swapBytes: 0 },
-            browser: { processes: 1, rssBytes: 900, swapBytes: 0 },
-            languageServer: { processes: 1, rssBytes: 800, swapBytes: 200 },
+        expect(Object.fromEntries(totals.roles)).toEqual({
+            agentRuntime: { processes: 3, rssBytes: 800, swapBytes: 40, ticks: 56 },
+            toolchain: { processes: 3, rssBytes: 810, swapBytes: 0, ticks: 27 },
+            browser: { processes: 1, rssBytes: 900, swapBytes: 0, ticks: 10 },
+            languageServer: { processes: 1, rssBytes: 800, swapBytes: 200, ticks: 2 },
         });
         expect(totals.ticks).toBe(95);
     });
@@ -363,6 +363,8 @@ describe("a reading", () => {
         const metrics = await live.read();
         expect(metrics.windowMs).toBe(2_000);
         expect(metrics.sessions["conv-a"]).toEqual({ processes: 2, rssBytes: 26_624 * PAGE, swapBytes: 0, cpuPercent: 75 });
+        // The same work by kind: the agent's second, and the half second its shell reaped.
+        expect([metrics.roles.agentRuntime?.cpuPercent, metrics.roles.terminal?.cpuPercent, metrics.roles.languageServer?.cpuPercent]).toEqual([50, 25, 0]);
         // 4 s of cgroup CPU in 2 s on 8 cores.
         expect(metrics.sandbox.cpuPercent).toBe(25);
         expect(metrics.daemon).toEqual({ rssBytes: 300 * 2 ** 20, heapUsedBytes: 120 * 2 ** 20, cpuPercent: 10, eventLoopPercent: 2.5 });

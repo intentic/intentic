@@ -3,19 +3,19 @@
      anything nears a limit, so the line never outgrows its half, with no frame and no line of its own, so they take none
      of the board's height.
      On 2026-11-24 they stood for a day in the board's bottom-left corner instead, where a card filled the empty foot of
-     the Attention lane, the room that says nothing more needs the reader. Pressed, the full readout (load, processes,
-     pressure, memory by kind, each agent's share) hangs off it as a popover, over the board rather than pushing it up,
+     the Attention lane, the room that says nothing more needs the reader. Pressed, the full readout (how full each resource is,
+     then who and what uses it, SandboxMetricsDetails) hangs off it as a popover, over the board rather than pushing it up,
      and goes when the reader clicks away or presses Escape. Drawn only while the reader opted in (Settings ▸ Appearance
      ▸ Geek metrics). -->
 <script setup lang="ts">
 import type { SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
-import { ResponsiveOverlay, SectionHeader } from "@intentic/ui";
+import { ResponsiveOverlay } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onMounted, ref, useId, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { metricsAsked } from "./boardMetricsAsk";
 import SandboxMetricsDetails from "./SandboxMetricsDetails.vue";
 import SandboxMetricsSummary from "./SandboxMetricsSummary.vue";
-import { useSandboxReadout } from "./sandboxFigures";
+import { strainRow, useSandboxReadout } from "./sandboxFigures";
 
 const props = defineProps<{
     metrics: SandboxMetrics;
@@ -26,11 +26,10 @@ const t = useT();
 const readout = useSandboxReadout(() => props.metrics);
 const tip = computed(() => ({
     title: t(`agents.liveMetrics.sandboxLabel`),
-    rows: [...readout.value.gauges, ...readout.value.alerts].map((figure) => ({ label: figure.label, value: figure.value })),
+    rows: [...readout.value.gauges.map(strainRow), ...readout.value.strains.filter((strain) => strain.key === `daemon`).map(strainRow)],
 }));
 const anchor = ref<HTMLElement>();
 const open = ref(false);
-const headingId = `${useId()}-metrics`;
 
 // Asked for from the rail (a figure near its limit): open once the board is here, and the ask is spent.
 const takeAsk = (): void => {
@@ -63,17 +62,10 @@ watch(metricsAsked, takeAsk);
         side="bottom"
         cross="end"
         :header="t(`agents.liveMetrics.sandboxLabel`)"
-        panel-class="w-[40rem] max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto p-3"
+        panel-class="w-[46rem] max-w-[calc(100vw-2rem)] max-h-[80vh] overflow-y-auto p-2"
     >
-        <section data-panel="metrics" :aria-labelledby="headingId">
-            <SandboxMetricsDetails :metrics="metrics">
-                <template #header>
-                    <header class="flex h-6 shrink-0 items-center gap-2">
-                        <Icon name="server" class="shrink-0 text-2xs text-subtle" />
-                        <SectionHeader :label="t(`agents.liveMetrics.sandboxLabel`)" density="dense" :heading="3" :id="headingId" />
-                    </header>
-                </template>
-            </SandboxMetricsDetails>
+        <section data-panel="metrics" :aria-label="t(`agents.liveMetrics.sandboxLabel`)">
+            <SandboxMetricsDetails :metrics="metrics" @leave="open = false" />
         </section>
     </ResponsiveOverlay>
 </template>

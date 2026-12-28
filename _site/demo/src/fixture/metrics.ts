@@ -19,16 +19,21 @@ const tenth = (value: number): number => Math.round(value * 10) / 10;
 const short = demoMode.id === `full`;
 
 // Every process once: the running agents', and what no conversation accounts for (the daemon, the shared language
-// servers and translators, and one unstamped program), which the panel lists under the cards and adds up with them.
+// servers and translators, and the programs nothing claims), which the panel ranks among the cards: a build left running
+// outside any session is the kind of thing it is opened to find.
 const restOf = (now: number, daemonCpu: number): SandboxMetrics[`unattributed`] => ({
     daemon: { processes: 1, rssBytes: 320 * MIB, swapBytes: 0, cpuPercent: daemonCpu },
     shared: { processes: 46, rssBytes: Math.round(1.6 * GIB), swapBytes: Math.round(0.2 * GIB), cpuPercent: tenth(4 + swing(now, 7)) },
     unstamped: {
-        processes: 2,
-        rssBytes: 96 * MIB,
+        processes: 9,
+        rssBytes: 820 * MIB,
         swapBytes: 0,
-        cpuPercent: 0.4,
-        programs: [{ program: `pane-log-clean`, processes: 2, rssBytes: 96 * MIB, swapBytes: 0 }],
+        cpuPercent: tenth(110 + swing(now, 8) * 20),
+        programs: [
+            { program: `node`, processes: 5, rssBytes: 610 * MIB, swapBytes: 0 },
+            { program: `dockerd`, processes: 1, rssBytes: 140 * MIB, swapBytes: 0 },
+            { program: `sshd`, processes: 3, rssBytes: 70 * MIB, swapBytes: 0 },
+        ],
     },
 });
 
@@ -41,6 +46,34 @@ const totalOf = (groups: readonly Group[]): SandboxMetrics[`processTotal`] => ({
     cpuPercent: tenth(groups.reduce((sum, group) => sum + (group.cpuPercent ?? 0), 0)),
 });
 
+// The same processes by what they do, the daemon apart: each kind's share of the memory and of the CPU, so both of the
+// panel's lists add up to one box.
+const KINDS = {
+    toolchain: { processes: 38, memory: 0.36, cpu: 0.52 },
+    agentRuntime: { processes: 16, memory: 0.24, cpu: 0.21 },
+    browser: { processes: 24, memory: 0.17, cpu: 0.14 },
+    languageServer: { processes: 3, memory: 0.1, cpu: 0.08 },
+    other: { processes: 30, memory: 0.06, cpu: 0.03 },
+    container: { processes: 4, memory: 0.05, cpu: 0.015 },
+    terminal: { processes: 14, memory: 0.015, cpu: 0.004 },
+    git: { processes: 2, memory: 0.005, cpu: 0.001 },
+} as const satisfies Partial<Record<keyof SandboxMetrics[`roles`], { readonly processes: number; readonly memory: number; readonly cpu: number }>>;
+
+const rolesOf = (total: Group, daemon: Group): SandboxMetrics[`roles`] =>
+    Object.fromEntries(
+        Object.entries(KINDS).map(([role, { processes, memory, cpu }]) => [
+            role,
+            {
+                processes,
+                rssBytes: Math.round((total.rssBytes - daemon.rssBytes) * memory),
+                swapBytes: Math.round((total.swapBytes ?? 0) * memory),
+                cpuPercent: tenth(((total.cpuPercent ?? 0) - (daemon.cpuPercent ?? 0)) * cpu),
+            },
+        ]),
+    );
+
+const CORES = 8;
+
 export const demoMetrics = (now: number, roster: readonly AgentSummary[]): SandboxMetrics => {
     const running = roster.filter((agent) => agent.status === `running`);
     const daemonCpu = tenth(3.5 + swing(now, 4));
@@ -49,9 +82,10 @@ export const demoMetrics = (now: number, roster: readonly AgentSummary[]): Sandb
             agent.id,
             {
                 processes: 6 + index * 3,
-                rssBytes: Math.round((380 + index * 140 + swing(now, index) * 40) * MIB),
+                // Uneven, as real ones are; on the full board one holds a quarter of the box, which the panel warns of.
+                rssBytes: Math.round((short && index === 2 ? 4_300 : 240 + ((index * 230) % 700) + swing(now, index) * 30) * MIB),
                 swapBytes: index === 1 ? 120 * MIB : 0,
-                cpuPercent: tenth(45 + index * 20 + swing(now, index + 1) * 25),
+                cpuPercent: tenth(12 + ((index * 13) % 45) + swing(now, index + 1) * 8),
             },
         ]),
     );
@@ -61,14 +95,14 @@ export const demoMetrics = (now: number, roster: readonly AgentSummary[]): Sandb
         at: now,
         windowMs: 3_000,
         sandbox: {
-            cpuPercent: tenth(34 + swing(now, 0) * 12),
-            cores: 8,
+            cpuPercent: tenth((processTotal.cpuPercent ?? 0) / CORES),
+            cores: CORES,
             memoryBytes: Math.round(((short ? 15.2 : 9.4) + swing(now, 1) * 0.5) * GIB),
             memoryLimitBytes: 16 * GIB,
             memoryRoom: { freeBytes: Math.round((short ? 0.4 : 6.6) * GIB), reservedBytes: 0, personNeedBytes: GIB, stallPercent: short ? 4 : 0, stallLimitPercent: 20 },
             // Sample cache-heavy cgroup accounting, separate from the process RSS groups below.
             memoryBreakdown: {
-                anonymousBytes: Math.round(4.6 * GIB),
+                anonymousBytes: Math.round((short ? 9.6 : 4.6) * GIB),
                 sharedMemoryBytes: Math.round(0.2 * GIB),
                 countedFileCacheBytes: Math.round((4 + swing(now, 1) * 0.5) * GIB),
                 kernelBytes: Math.round(0.6 * GIB),
@@ -87,14 +121,6 @@ export const demoMetrics = (now: number, roster: readonly AgentSummary[]): Sandb
         sessions,
         unattributed,
         processTotal,
-        roles: {
-            toolchain: { processes: 38, rssBytes: Math.round(2.8 * GIB) },
-            agentRuntime: { processes: running.length + 2, rssBytes: Math.round(1.9 * GIB) },
-            browser: { processes: 24, rssBytes: Math.round(1.3 * GIB) },
-            languageServer: { processes: 3, rssBytes: Math.round(0.9 * GIB) },
-            terminal: { processes: 14, rssBytes: 96 * MIB },
-            git: { processes: 2, rssBytes: 40 * MIB },
-            other: { processes: 30, rssBytes: Math.round(0.6 * GIB) },
-        },
+        roles: rolesOf(processTotal, unattributed.daemon),
     };
 };

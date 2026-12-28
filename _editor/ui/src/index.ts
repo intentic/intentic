@@ -372,7 +372,8 @@ export { useCompact } from "./components/layout/splitView.js";
 // The area a page is one of (the Inbox and its sources' boards): its places docked in every page's column, published by
 // the host around the area's pages.
 export { provideSplitArea, type SplitArea } from "./components/layout/splitArea.js";
-export { default as Meter, type MeterTone } from "./components/charts/Meter.vue";
+export { default as Meter } from "./components/charts/Meter.vue";
+export { type MeterStretch, meterSwatch, type MeterTone } from "./components/charts/meterTones.js";
 export { default as StatStrip } from "./components/charts/StatStrip.vue";
 // The one tag (a state, a verdict, a source): no box, the tone's glyph and quiet words; `loud` is a plate, for what asks
 // the reader to act. It replaced the pill, its hand-written `ui-status-pill` copies and the `toneWash` word boxes.

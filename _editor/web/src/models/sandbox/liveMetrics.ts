@@ -1,4 +1,4 @@
-import { PROCESS_ROLES, type ProcessRole, type SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
+import type { SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
 import { definePreference } from "@intentic/ui/preference";
 import { computed, type ComputedRef, type InjectionKey, type Ref } from "vue";
 import { rpcQuery } from "../../client/sandbox/rpcQuery";
@@ -41,21 +41,6 @@ export function useLiveMetrics(): ComputedRef<SandboxMetrics | undefined> {
 // daemon older than per-process swap sends none, and its figures read as resident alone.
 // compat(daemon<1.453.0): the groups' per-process swapBytes
 export const heldBytes = (group: { readonly rssBytes: number; readonly swapBytes?: number | undefined }): number => group.rssBytes + (group.swapBytes ?? 0);
-
-export interface RoleShare {
-    readonly role: ProcessRole;
-    readonly memoryBytes: number;
-}
-
-// The kinds holding the most memory, heaviest first; what "memory by kind" names before it runs out of room.
-export const heaviestRoles = (roles: SandboxMetrics[`roles`], limit: number): RoleShare[] =>
-    PROCESS_ROLES.flatMap((role) => {
-        const group = roles[role];
-        const memoryBytes = group === undefined ? 0 : heldBytes(group);
-        return memoryBytes === 0 ? [] : [{ role, memoryBytes }];
-    })
-        .toSorted((left, right) => right.memoryBytes - left.memoryBytes)
-        .slice(0, limit);
 
 // WHAT A CARD HOLDS, NOT WHAT ONE CONVERSATION DOES. The daemon measures per conversation (each process is stamped with the
 // conversation it works for), but the board draws a family as one card: the children a conversation spawned and their
@@ -254,14 +239,12 @@ export const allProcessesOf = (reading: SandboxMetrics): Held => heldOf(reading.
 // A conversation holding this share of the sandbox's memory limit is heavy: its figure is tinted on its card and in the
 // panel. Memory, not CPU, since memory is what runs out (the gate that holds a turn and the kernel's OOM killer both
 // read it), while a busy CPU only makes work queue.
-export const HEAVY_SESSION_SHARE = 0.25;
+const HEAVY_SESSION_SHARE = 0.25;
 
 export const sessionHeavy = (memoryBytes: number, sandbox: SandboxMetrics[`sandbox`]): boolean =>
     sandbox.memoryLimitBytes > 0 && memoryBytes >= HEAVY_SESSION_SHARE * sandbox.memoryLimitBytes;
 
 // Past this share of a limit, a figure is worth the reader's attention before the kernel decides for them.
 export const NEAR_LIMIT = 0.9;
-// Pressure, in percent of the last ten seconds, worth a place on the line at all: below it nothing is waiting.
-export const PRESSURE_WORTH_SHOWING = 1;
-// Pressure at which work is stalling rather than merely queuing now and then.
+// Pressure, in percent of the last ten seconds, at which work is stalling rather than merely queuing now and then.
 export const PRESSURE_STALLING = 10;

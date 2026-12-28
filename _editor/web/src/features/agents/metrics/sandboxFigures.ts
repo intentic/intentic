@@ -1,133 +1,83 @@
-import { PROCESS_ROLES, type SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
-import type { IconName, Tip } from "@intentic/ui";
+import type { SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
+import type { IconName, MeterStretch, Tip } from "@intentic/ui";
 import { formatBinaryBytes, formatFixed, formatPercent } from "@intentic/ui/format";
 import { type TypedT, useT } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
-import {
-    allProcessesOf,
-    type CardMetrics,
-    type CardUsage,
-    cardMetricsOf,
-    type Held,
-    heaviestRoles,
-    heaviestSessions,
-    heldBytes,
-    NEAR_LIMIT,
-    PRESSURE_STALLING,
-    PRESSURE_WORTH_SHOWING,
-    type Rest,
-    restOf,
-    sessionHeavy,
-} from "../../../models/sandbox/liveMetrics";
+import { type CardUsage, NEAR_LIMIT, PRESSURE_STALLING } from "../../../models/sandbox/liveMetrics";
 
 // The board's geek metrics as the places that draw them read them: three gauges (CPU, memory, disk: the figures that run
-// out) for the board header's one line, every other figure for the panel it opens, and one conversation's
-// share for its card and the panel's list of them. A figure near its limit is flagged, and what is running short is
-// regrouped by resource (`strains`), so the line can say it without the reader opening anything.
+// out) for the board header's one line and the panel's tiles, each carrying every other figure that is about it, and what
+// is running short regrouped by resource (`strains`), so the line can say it without the reader opening anything. Who and
+// what uses each is resourceEaters.ts.
 
-export interface Gauge {
-    readonly key: `cpu` | `memory` | `disk`;
-    readonly label: string;
-    // Short enough for the bar: "43%", "9.3 / 16 GiB".
-    readonly value: string;
-    // The full reading, for the panel and for a screen reader: "43% of 16 cores", "9.3 GiB / 16 GiB".
-    readonly detail: string;
-    // How full, 0 to 1; undefined on a first reading, which has no CPU yet.
-    readonly fraction: number | undefined;
-    // What the figure measures, on hover: its name and the one caveat that changes how it reads.
-    readonly hint: Tip;
-    readonly warn: boolean;
-}
+export type ResourceKey = `cpu` | `memory` | `disk`;
 
-export interface Figure {
+// One figure under the gauges: a stretch of the picked one's bar with its size (what is held, what is given back when
+// something needs the room, the room left: one language for memory and disk alike), or a reading beside it.
+export interface Fact {
     readonly key: string;
     readonly label: string;
     readonly value: string;
+    readonly stretch?: MeterStretch;
+    readonly hint?: Tip;
+    readonly warn?: boolean;
+}
+
+export interface Gauge {
+    readonly key: ResourceKey;
+    readonly label: string;
+    // Short enough for the bar: "43%", "9.3 / 16 GiB".
+    readonly value: string;
+    // How much of how much, under the meter and for a screen reader: "6.9 of 16 cores", "9.3 / 16 GiB".
+    readonly detail: string;
+    // How full in words, "43%", and 0 to 1; undefined on a first reading, which has no CPU yet.
+    readonly percent: string | undefined;
+    readonly fraction: number | undefined;
+    // How far the part that stays reaches, 0 to 1: the fill past it is given back when needed. Undefined where nothing
+    // tells the two apart.
+    readonly held?: number | undefined;
+    // What the figure measures, on hover: its name and the one caveat that changes how it reads.
     readonly hint: Tip;
     readonly warn: boolean;
+    // What else is wrong with it: "swap full", "31% stalled".
+    readonly notes: readonly string[];
+    readonly facts: readonly Fact[];
 }
 
 // The glyph of each thing that runs out.
-export const GAUGE_GLYPH = { cpu: `cpu`, memory: `memory`, disk: `database` } as const satisfies Record<Gauge[`key`], IconName>;
+export const GAUGE_GLYPH = { cpu: `cpu`, memory: `memory`, disk: `database` } as const satisfies Record<ResourceKey, IconName>;
 
 // ONE RESOURCE RUNNING SHORT, with every warning about it folded in: memory near its limit, a full swap and work stalled
 // on memory are one problem, "Memory 13 / 17 GiB · swap full · 31% stalled", not three figures side by side. Until
 // 2026-11-24 each warning was its own group on the header's line, appended after the gauges, and a line short of room
 // cut them off from the right: the most urgent figures were the first to go.
 export interface Strain {
-    readonly key: Gauge[`key`] | `daemon`;
+    readonly key: ResourceKey | `daemon`;
     readonly label: string;
     // The gauge's own figure ("13 / 17 GiB"), or what the daemon was raised for.
     readonly value: string;
-    // What else is wrong with it: "swap full", "31% stalled".
     readonly notes: readonly string[];
 }
 
 // Worst first: memory is what holds a person's turn, a full disk stops everything, a busy CPU only slows, and the daemon's
 // loop lags the editor.
-const STRAIN_ORDER = [`memory`, `disk`, `cpu`] as const satisfies readonly Gauge[`key`][];
-
-export interface RoleRow {
-    readonly key: string;
-    readonly label: string;
-    readonly value: string;
-    readonly bytes: number;
-    // Share of the heaviest kind, so the longest bar is always full and the rest read against it.
-    readonly share: number;
-}
-
-export interface SessionRow {
-    // The card's key (a conversation's id, or a run's runCardKey), which its title is looked up by where the row is drawn.
-    readonly key: string;
-    // Its memory, "1.3 GiB", and its CPU, "179%", undefined on a first reading.
-    readonly value: string;
-    readonly cpu: string | undefined;
-    readonly bytes: number;
-    // Share of the heaviest conversation, so the longest bar is always full and the rest read against it.
-    readonly share: number;
-    readonly heavy: boolean;
-    // Whether its figure counts subagents besides the card's own work, marked where it is drawn.
-    readonly subagents: boolean;
-    // The whole reading, for a hover: CPU, memory and how many processes, one row each, and its own share apart.
-    readonly tip: Tip;
-}
-
-// A line under the list that is no card's: what no conversation accounts for, or every process.
-export interface SumRow {
-    readonly value: string;
-    readonly cpu: string | undefined;
-    readonly tip: Tip;
-}
-
-export interface MemoryRow {
-    readonly key: string;
-    readonly label: string;
-    readonly value: string;
-    readonly excluded: boolean;
-}
+const STRAIN_ORDER = [`memory`, `disk`, `cpu`] as const satisfies readonly ResourceKey[];
 
 export interface SandboxReadout {
     readonly gauges: readonly Gauge[];
-    // Measured cgroup accounting, not a residual inferred from the process RSS lists below.
-    readonly memoryRows: readonly MemoryRow[];
-    readonly figures: readonly Figure[];
-    // The kinds worth a glance, heaviest first; the small ones fold away (smallRoles) behind one line that sums them.
-    readonly roles: readonly RoleRow[];
-    readonly smallRoles: readonly RoleRow[];
-    readonly smallRolesBytes: number;
-    // The conversations holding the most memory, heaviest first; past the first few they fold away (smallSessions).
-    readonly sessions: readonly SessionRow[];
-    readonly smallSessions: readonly SessionRow[];
-    readonly smallSessionsBytes: number;
-    // What no card counts (the daemon, shared services, unstamped processes, conversations this reader is not shown), and
-    // every process, which the rows and it add up to.
-    readonly rest: SumRow;
-    readonly total: SumRow;
-    // Figures past a limit, besides the gauges: what the bar names on its own so nobody has to open the panel to see it.
-    readonly alerts: readonly Figure[];
     // What is running short, one entry a resource, worst first; empty while all is well.
     readonly strains: readonly Strain[];
 }
+
+// A gauge or a strain as one row of a hover: "Memory", "13 / 17 GiB · swap full".
+export const strainRow = ({
+    label,
+    value,
+    notes,
+}: Pick<Strain, `label` | `value` | `notes`>): { readonly label: string; readonly value: string } => ({
+    label,
+    value: [value, ...notes].filter((part) => part !== ``).join(` · `),
+});
 
 // "9.3 / 16 GiB" when both halves share a unit, which is the common case; both units kept when they differ.
 const usedOf = (used: number, total: number): string => {
@@ -138,12 +88,7 @@ const usedOf = (used: number, total: number): string => {
 
 const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 
-// A kind under this much memory folds away: a long list of 40 MiB kinds buries the two that matter.
-const SMALL_ROLE_BYTES = 100 * 2 ** 20;
-// The heaviest few always show, whatever they hold, so the list never folds down to nothing.
-const ROLES_ALWAYS_SHOWN = 3;
-
-export type LoadTrend = `rising` | `falling` | `steady`;
+type LoadTrend = `rising` | `falling` | `steady`;
 
 // Which way the machine's load is heading: the last minute against the last quarter hour, past a margin a single build
 // starting or ending would not cross.
@@ -151,21 +96,6 @@ const loadTrend = ([one, , fifteen]: readonly [number, number, number]): LoadTre
     const margin = Math.max(0.5, 0.2 * fifteen);
     return one - fifteen > margin ? `rising` : fifteen - one > margin ? `falling` : `steady`;
 };
-
-// Where the kinds split into shown and folded: under SMALL_ROLE_BYTES past the first few, and only when that folds
-// more than one, since a fold that hides a single row saves nothing.
-const splitRoles = <Row extends { readonly bytes: number }>(rows: readonly Row[]): [Row[], Row[]] => {
-    const firstSmall = rows.findIndex((row) => row.bytes < SMALL_ROLE_BYTES);
-    const at = firstSmall === -1 ? rows.length : Math.max(ROLES_ALWAYS_SHOWN, firstSmall);
-    return rows.length - at < 2 ? [[...rows], []] : [rows.slice(0, at), rows.slice(at)];
-};
-
-// The conversations always shown; the rest fold behind one line, since the list answers where the memory went and its
-// tail answers least. Folded only when that hides more than one, as with the kinds.
-const SESSIONS_SHOWN = 5;
-
-const splitSessions = <Row>(rows: readonly Row[]): [Row[], Row[]] =>
-    rows.length - SESSIONS_SHOWN < 2 ? [[...rows], []] : [rows.slice(0, SESSIONS_SHOWN), rows.slice(SESSIONS_SHOWN)];
 
 // One card's reading as a tip, as its card's hover and the panel's row show it: CPU where there is a reading of it (a
 // first reading has none, and its row is dropped), then memory, then how many processes, and, for a card counting
@@ -182,49 +112,14 @@ export const sessionTip = (t: TypedT, card: CardUsage): Tip => ({
                   { label: t(`agents.liveMetrics.ownLabel`), value: formatBinaryBytes(card.own.memoryBytes) },
                   {
                       label: t(`agents.liveMetrics.subagentsLabel`),
-                      value: t(`agents.liveMetrics.subagentsValue`, { count: card.subagents, size: formatBinaryBytes(card.memoryBytes - card.own.memoryBytes) }),
+                      value: t(`agents.liveMetrics.subagentsValue`, {
+                          count: card.subagents,
+                          size: formatBinaryBytes(card.memoryBytes - card.own.memoryBytes),
+                      }),
                   },
               ]),
     ],
     note: t(`agents.liveMetrics.cpuPerCore`),
-});
-
-const sumValue = (held: Held): Pick<SumRow, `value` | `cpu`> => ({
-    value: formatBinaryBytes(held.memoryBytes),
-    cpu: held.cpuPercent === undefined ? undefined : formatPercent(held.cpuPercent),
-});
-
-// What no card counts, each part a row of its hover, and the programs no stamp names by name: the gap a spawner left,
-// said where it shows rather than hidden in the daemon's log.
-const restRow = (t: TypedT, rest: Rest): SumRow => {
-    const programs = rest.unstamped.programs.map((each) => each.program).join(`, `);
-    return {
-        ...sumValue(rest),
-        tip: {
-            title: t(`agents.liveMetrics.restLabel`),
-            rows: [
-                { label: t(`agents.liveMetrics.daemonLabel`), value: formatBinaryBytes(rest.daemon.memoryBytes) },
-                { label: t(`agents.liveMetrics.sharedLabel`), value: formatBinaryBytes(rest.shared.memoryBytes) },
-                {
-                    label: t(`agents.liveMetrics.unstampedLabel`),
-                    value: programs === `` ? formatBinaryBytes(rest.unstamped.memoryBytes) : `${formatBinaryBytes(rest.unstamped.memoryBytes)} · ${programs}`,
-                },
-                ...(rest.hidden === undefined ? [] : [{ label: t(`agents.liveMetrics.hiddenLabel`), value: formatBinaryBytes(rest.hidden.memoryBytes) }]),
-            ],
-        },
-    };
-};
-
-const totalRow = (t: TypedT, total: Held): SumRow => ({
-    ...sumValue(total),
-    tip: {
-        title: t(`agents.liveMetrics.totalLabel`),
-        rows: [
-            { label: t(`agents.liveMetrics.heldLabel`), value: formatBinaryBytes(total.memoryBytes) },
-            { label: t(`agents.liveMetrics.processesLabel`), value: total.processes },
-        ],
-        note: t(`agents.liveMetrics.totalNote`),
-    },
 });
 
 // Warned exactly when the daemon would hold a person's turn: the same figures and the same thresholds, read off one
@@ -240,241 +135,240 @@ const memoryShort = (sandbox: SandboxMetrics[`sandbox`]): boolean => {
     );
 };
 
-// Optional measured categories keep unknown distinct from zero. Neither RSS nor the headline is used to guess a row.
-const memoryRowsOf = (t: TypedT, sandbox: SandboxMetrics[`sandbox`]): MemoryRow[] => {
-    const breakdown = sandbox.memoryBreakdown;
-    const fields = [
-        { key: `anonymousBytes`, label: t(`agents.liveMetrics.anonymousLabel`), excluded: false },
-        { key: `sharedMemoryBytes`, label: t(`agents.liveMetrics.sharedMemoryLabel`), excluded: false },
-        { key: `countedFileCacheBytes`, label: t(`agents.liveMetrics.fileCacheLabel`), excluded: false },
-        { key: `kernelBytes`, label: t(`agents.liveMetrics.kernelLabel`), excluded: false },
-        { key: `inactiveFileCacheBytes`, label: t(`agents.liveMetrics.inactiveCacheLabel`), excluded: true },
-    ] as const;
-    return fields.flatMap(({ key, label, excluded }) => {
-        const bytes = breakdown?.[key];
-        return bytes === undefined ? [] : [{ key, label, excluded, value: formatBinaryBytes(bytes) }];
-    });
+// A gauge's reading of how long work waited on it, in its hover whatever it says; on the gauge itself once it stalls.
+const waited = (t: TypedT, share: number | undefined): NonNullable<Tip[`rows`]> =>
+    share === undefined ? [] : [{ label: t(`agents.liveMetrics.stalledLabel`), value: formatPercent(share) }];
+const stalled = (t: TypedT, share: number | undefined): string[] =>
+    share !== undefined && share >= PRESSURE_STALLING ? [t(`agents.liveMetrics.stalled`, { percent: formatPercent(share) })] : [];
+
+const percentOf = (fraction: number | undefined): string | undefined => (fraction === undefined ? undefined : formatPercent(fraction * 100, 0));
+const fractionOf = (used: number, total: number): number | undefined => (total > 0 ? clamp(used / total) : undefined);
+
+// Load as cores' worth of work against the cores there are, and which way it is heading: three bare averages mean
+// nothing to a reader who does not already know how many cores stand behind them. The averages are the hint's rows.
+const loadFact = (t: TypedT, { loadAverage, machineCores }: SandboxMetrics[`sandbox`]): Fact => {
+    const [one, five, fifteen] = loadAverage;
+    const load = formatFixed(one, 1);
+    const busy =
+        machineCores === undefined
+            ? t(`agents.liveMetrics.loadBusy`, { load })
+            : t(`agents.liveMetrics.loadOf`, { load, cores: formatFixed(machineCores, 0) }, machineCores);
+    return {
+        key: `load`,
+        label: t(`agents.liveMetrics.loadLabel`),
+        value: `${busy} · ${t(`agents.liveMetrics.loadTrend.${loadTrend(loadAverage)}`)}`,
+        hint: {
+            title: t(`agents.liveMetrics.loadLabel`),
+            rows: [
+                { label: t(`agents.liveMetrics.minutes`, { count: 1 }), value: formatFixed(one, 2) },
+                { label: t(`agents.liveMetrics.minutes`, { count: 5 }), value: formatFixed(five, 2) },
+                { label: t(`agents.liveMetrics.minutes`, { count: 15 }), value: formatFixed(fifteen, 2) },
+            ],
+            note: t(`agents.liveMetrics.loadNote`),
+        },
+    };
 };
 
-// How long work waited on each resource, as one figure, or none while nothing waits long enough to name.
-const pressureOf = (t: TypedT, pressure: SandboxMetrics[`sandbox`][`pressure`]): Figure[] => {
-    const worst = pressure === undefined ? 0 : Math.max(pressure.cpu, pressure.memory, pressure.io);
-    if (pressure === undefined || worst < PRESSURE_WORTH_SHOWING) {
+const cpuGauge = (t: TypedT, sandbox: SandboxMetrics[`sandbox`]): Gauge => {
+    const cores = formatFixed(sandbox.cores, Number.isInteger(sandbox.cores) ? 0 : 1);
+    const { cpuPercent } = sandbox;
+    const used = cpuPercent === undefined ? undefined : (cpuPercent / 100) * sandbox.cores;
+    const free = used === undefined ? undefined : Math.max(0, sandbox.cores - used);
+    return {
+        key: `cpu`,
+        label: t(`agents.liveMetrics.cpuLabel`),
+        // The first reading after a quiet spell has no CPU yet; the capacity is still worth saying.
+        value: cpuPercent === undefined ? `–` : formatPercent(cpuPercent),
+        detail:
+            used === undefined
+                ? t(`agents.liveMetrics.coresValue`, { cores }, sandbox.cores)
+                : t(`agents.liveMetrics.coresUsed`, { used: formatFixed(used, 1), cores }, sandbox.cores),
+        percent: cpuPercent === undefined ? undefined : formatPercent(cpuPercent, 0),
+        fraction: cpuPercent === undefined ? undefined : clamp(cpuPercent / 100),
+        hint: { title: t(`agents.liveMetrics.cpuLabel`), rows: waited(t, sandbox.pressure?.cpu), note: t(`agents.liveMetrics.cpuNote`) },
+        warn: (cpuPercent ?? 0) >= NEAR_LIMIT * 100,
+        notes: stalled(t, sandbox.pressure?.cpu),
+        facts: [
+            ...(free === undefined
+                ? []
+                : [
+                      {
+                          key: `free`,
+                          stretch: `free` as const,
+                          label: t(`agents.liveMetrics.freeLabel`),
+                          value: t(`agents.liveMetrics.coresValue`, { cores: formatFixed(free, 1) }, free),
+                      },
+                  ]),
+            loadFact(t, sandbox),
+        ],
+    };
+};
+
+// WHAT THE MEMORY IS, IN THREE STRETCHES. Five measured categories side by side (anonymous, shared, cached, kernel, idle
+// cache) asked the reader to know which of them matter; the question is only how much is really held, since a cache the
+// size of everything else is given back the moment something needs it. The categories are the hover's rows. Measured
+// apart from the headline (memory.stat against the budget's own sample), so the bar shares the headline out by them
+// rather than adding them up; a category a daemon does not send is left out, never guessed.
+const memoryStretches = (t: TypedT, sandbox: SandboxMetrics[`sandbox`]): { readonly share: number | undefined; readonly facts: readonly Fact[] } => {
+    const { anonymousBytes, sharedMemoryBytes, countedFileCacheBytes, kernelBytes, inactiveFileCacheBytes } = sandbox.memoryBreakdown ?? {};
+    const row = (label: string, bytes: number | undefined): NonNullable<Tip[`rows`]> =>
+        bytes === undefined ? [] : [{ label, value: formatBinaryBytes(bytes) }];
+    const held = (anonymousBytes ?? 0) + (sharedMemoryBytes ?? 0) + (kernelBytes ?? 0);
+    const facts: Fact[] = [];
+    if (anonymousBytes !== undefined) {
+        facts.push({
+            key: `held`,
+            stretch: `held`,
+            label: t(`agents.liveMetrics.programsLabel`),
+            value: formatBinaryBytes(held),
+            hint: {
+                title: t(`agents.liveMetrics.programsLabel`),
+                rows: [
+                    ...row(t(`agents.liveMetrics.anonymousLabel`), anonymousBytes),
+                    ...row(t(`agents.liveMetrics.sharedMemoryLabel`), sharedMemoryBytes),
+                    ...row(t(`agents.liveMetrics.kernelLabel`), kernelBytes),
+                ],
+            },
+        });
+    }
+    if (countedFileCacheBytes !== undefined) {
+        facts.push({
+            key: `cache`,
+            stretch: `soft`,
+            label: t(`agents.liveMetrics.cacheLabel`),
+            value: formatBinaryBytes(countedFileCacheBytes),
+            hint: { title: t(`agents.liveMetrics.cacheTitle`), rows: row(t(`agents.liveMetrics.inactiveCacheLabel`), inactiveFileCacheBytes) },
+        });
+    }
+    const both = anonymousBytes === undefined || countedFileCacheBytes === undefined ? 0 : held + countedFileCacheBytes;
+    return { share: both === 0 ? undefined : held / both, facts };
+};
+
+const swapFacts = (t: TypedT, sandbox: SandboxMetrics[`sandbox`]): Fact[] =>
+    sandbox.swapBytes === undefined || sandbox.swapBytes === 0
+        ? []
+        : [
+              {
+                  key: `swap`,
+                  label: t(`agents.liveMetrics.swapLabel`),
+                  // Against what swap can hold where the daemon says, since a full swap is what makes it count.
+                  value:
+                      sandbox.swapLimitBytes === undefined ? formatBinaryBytes(sandbox.swapBytes) : usedOf(sandbox.swapBytes, sandbox.swapLimitBytes),
+                  hint: {
+                      title: t(`agents.liveMetrics.swapLabel`),
+                      note: sandbox.swapFull === true ? t(`agents.liveMetrics.swapFullNote`) : t(`agents.liveMetrics.swapNote`),
+                  },
+                  warn: sandbox.swapFull === true,
+              },
+          ];
+
+const memoryGauge = (t: TypedT, sandbox: SandboxMetrics[`sandbox`]): Gauge => {
+    const fraction = fractionOf(sandbox.memoryBytes, sandbox.memoryLimitBytes);
+    const { share, facts } = memoryStretches(t, sandbox);
+    const value = usedOf(sandbox.memoryBytes, sandbox.memoryLimitBytes);
+    return {
+        key: `memory`,
+        label: t(`agents.liveMetrics.memoryLabel`),
+        value,
+        detail: value,
+        percent: percentOf(fraction),
+        fraction,
+        held: fraction === undefined || share === undefined ? undefined : fraction * share,
+        hint: { title: t(`agents.liveMetrics.memoryLabel`), rows: waited(t, sandbox.pressure?.memory), note: t(`agents.liveMetrics.memoryNote`) },
+        warn: memoryShort(sandbox),
+        notes: [
+            ...((sandbox.swapBytes ?? 0) > 0 && sandbox.swapFull === true ? [t(`agents.liveMetrics.swapFull`)] : []),
+            ...stalled(t, sandbox.pressure?.memory),
+        ],
+        facts: [
+            ...facts,
+            {
+                key: `free`,
+                stretch: `free`,
+                label: t(`agents.liveMetrics.freeLabel`),
+                value: formatBinaryBytes(Math.max(0, sandbox.memoryLimitBytes - sandbox.memoryBytes)),
+            },
+            ...swapFacts(t, sandbox),
+        ],
+    };
+};
+
+// `freeable` is what the last scan of the disk found could go (useDiskEaters.ts), where a caller asked for it.
+const diskGauge = (t: TypedT, sandbox: SandboxMetrics[`sandbox`], freeable: number | undefined): Gauge[] => {
+    const { diskBytes, diskTotalBytes, pressure } = sandbox;
+    if (diskBytes === undefined || diskTotalBytes === undefined) {
         return [];
     }
+    const fraction = fractionOf(diskBytes, diskTotalBytes);
+    const value = usedOf(diskBytes, diskTotalBytes);
+    const soft = freeable === undefined ? undefined : Math.min(diskBytes, freeable);
     return [
         {
-            key: `pressure`,
-            label: t(`agents.liveMetrics.pressureLabel`),
-            value: t(`agents.liveMetrics.pressureValue`, {
-                cpu: formatPercent(pressure.cpu),
-                memory: formatPercent(pressure.memory),
-                io: formatPercent(pressure.io),
-            }),
-            hint: { title: t(`agents.liveMetrics.pressureLabel`), note: t(`agents.liveMetrics.pressureNote`) },
-            warn: worst >= PRESSURE_STALLING,
+            key: `disk`,
+            label: t(`agents.liveMetrics.diskLabel`),
+            value,
+            detail: value,
+            percent: percentOf(fraction),
+            fraction,
+            held: soft === undefined ? undefined : fractionOf(diskBytes - soft, diskTotalBytes),
+            hint: { title: t(`agents.liveMetrics.diskLabel`), rows: waited(t, pressure?.io), note: t(`agents.liveMetrics.diskNote`) },
+            warn: diskBytes >= NEAR_LIMIT * diskTotalBytes,
+            notes: stalled(t, pressure?.io),
+            facts: [
+                ...(soft === undefined
+                    ? []
+                    : [
+                          {
+                              key: `held`,
+                              stretch: `held` as const,
+                              label: t(`agents.liveMetrics.keptLabel`),
+                              value: formatBinaryBytes(diskBytes - soft),
+                          },
+                          { key: `freeable`, stretch: `soft` as const, label: t(`sandbox.diskMap.freeable`), value: formatBinaryBytes(soft) },
+                      ]),
+                {
+                    key: `free`,
+                    stretch: `free` as const,
+                    label: t(`agents.liveMetrics.freeLabel`),
+                    value: formatBinaryBytes(Math.max(0, diskTotalBytes - diskBytes)),
+                },
+            ],
         },
     ];
 };
 
-// The daemon's own share, warned on its event loop, which is what makes the editor lag.
-const daemonOf = (t: TypedT, daemon: SandboxMetrics[`daemon`]): Figure => ({
-    key: `daemon`,
-    label: t(`agents.liveMetrics.daemonLabel`),
-    value: [
-        formatBinaryBytes(heldBytes(daemon)),
-        ...(daemon.cpuPercent === undefined ? [] : [t(`agents.liveMetrics.cpu`, { percent: formatPercent(daemon.cpuPercent) })]),
-        ...(daemon.eventLoopPercent === undefined ? [] : [t(`agents.liveMetrics.loop`, { percent: formatPercent(daemon.eventLoopPercent) })]),
-    ].join(` · `),
-    hint: {
-        title: t(`agents.liveMetrics.daemonLabel`),
-        rows: [
-            { label: t(`agents.liveMetrics.heldLabel`), value: formatBinaryBytes(heldBytes(daemon)) },
-            { label: t(`agents.liveMetrics.cpuLabel`), value: daemon.cpuPercent === undefined ? `` : formatPercent(daemon.cpuPercent) },
-            { label: t(`agents.liveMetrics.eventLoop`), value: daemon.eventLoopPercent === undefined ? `` : formatPercent(daemon.eventLoopPercent) },
-        ],
-        note: t(`agents.liveMetrics.daemonNote`),
-    },
-    warn: (daemon.eventLoopPercent ?? 0) >= NEAR_LIMIT * 100,
-});
+// Near a hundred percent, every request to the daemon queues behind whatever it is doing.
+export const loopStrained = (daemon: SandboxMetrics[`daemon`]): boolean => (daemon.eventLoopPercent ?? 0) >= NEAR_LIMIT * 100;
 
-// `cards` is the reading folded into the board's cards (CARD_METRICS_KEY); without it every conversation is its own row.
-export function useSandboxReadout(metrics: () => SandboxMetrics, cards?: () => CardMetrics | undefined): ComputedRef<SandboxReadout> {
-    const t = useT();
-
-    const gaugesOf = ({ sandbox }: SandboxMetrics): Gauge[] => {
-        const cores = formatFixed(sandbox.cores, Number.isInteger(sandbox.cores) ? 0 : 1);
-        const cpu: Gauge = {
-            key: `cpu`,
-            label: t(`agents.liveMetrics.cpuLabel`),
-            // The first reading after a quiet spell has no CPU yet; the capacity is still worth saying.
-            value: sandbox.cpuPercent === undefined ? `–` : formatPercent(sandbox.cpuPercent),
-            detail:
-                sandbox.cpuPercent === undefined
-                    ? t(`agents.liveMetrics.coresValue`, { cores }, sandbox.cores)
-                    : t(`agents.liveMetrics.cpuValue`, { percent: formatPercent(sandbox.cpuPercent), cores }, sandbox.cores),
-            fraction: sandbox.cpuPercent === undefined ? undefined : clamp(sandbox.cpuPercent / 100),
-            hint: { title: t(`agents.liveMetrics.cpuLabel`), note: t(`agents.liveMetrics.cpuNote`) },
-            warn: (sandbox.cpuPercent ?? 0) >= NEAR_LIMIT * 100,
-        };
-        const memory: Gauge = {
-            key: `memory`,
-            label: t(`agents.liveMetrics.memoryLabel`),
-            value: usedOf(sandbox.memoryBytes, sandbox.memoryLimitBytes),
-            detail: `${formatBinaryBytes(sandbox.memoryBytes)} / ${formatBinaryBytes(sandbox.memoryLimitBytes)}`,
-            fraction: sandbox.memoryLimitBytes > 0 ? clamp(sandbox.memoryBytes / sandbox.memoryLimitBytes) : undefined,
-            hint: { title: t(`agents.liveMetrics.memoryLabel`), note: t(`agents.liveMetrics.memoryNote`) },
-            warn: memoryShort(sandbox),
-        };
-        if (sandbox.diskBytes === undefined || sandbox.diskTotalBytes === undefined) {
-            return [cpu, memory];
+// The gauges' own warnings, worst resource first, then the daemon's event loop, which is what makes the editor lag.
+const strainsOf = (t: TypedT, { sandbox, daemon }: SandboxMetrics, gauges: readonly Gauge[]): Strain[] => {
+    const strained = STRAIN_ORDER.flatMap((key): Strain[] => {
+        const gauge = gauges.find((each) => each.key === key);
+        if (gauge !== undefined) {
+            return gauge.warn || gauge.notes.length > 0 ? [{ key, label: gauge.label, value: gauge.value, notes: gauge.notes }] : [];
         }
-        const disk: Gauge = {
-            key: `disk`,
-            label: t(`agents.liveMetrics.diskLabel`),
-            value: usedOf(sandbox.diskBytes, sandbox.diskTotalBytes),
-            detail: `${formatBinaryBytes(sandbox.diskBytes)} / ${formatBinaryBytes(sandbox.diskTotalBytes)}`,
-            fraction: sandbox.diskTotalBytes > 0 ? clamp(sandbox.diskBytes / sandbox.diskTotalBytes) : undefined,
-            hint: { title: t(`agents.liveMetrics.diskLabel`), note: t(`agents.liveMetrics.diskNote`) },
-            warn: sandbox.diskBytes >= NEAR_LIMIT * sandbox.diskTotalBytes,
-        };
-        return [cpu, memory, disk];
-    };
+        // A sandbox that reports no disk still names the disk its I/O stalls on, without a figure.
+        const notes = stalled(t, sandbox.pressure?.io);
+        return notes.length === 0 ? [] : [{ key, label: t(`agents.liveMetrics.diskLabel`), value: ``, notes }];
+    });
+    return loopStrained(daemon)
+        ? [
+              ...strained,
+              {
+                  key: `daemon`,
+                  label: t(`agents.liveMetrics.daemonLabel`),
+                  value: t(`agents.liveMetrics.eventLoopAt`, { percent: formatPercent(daemon.eventLoopPercent ?? 0) }),
+                  notes: [],
+              },
+          ]
+        : strained;
+};
 
-    // Load as cores' worth of work against the cores there are, and which way it is heading: three bare averages mean
-    // nothing to a reader who does not already know how many cores stand behind them. The averages are the hint's rows.
-    const loadOf = ({ loadAverage, machineCores }: SandboxMetrics[`sandbox`]): Figure => {
-        const [one, five, fifteen] = loadAverage;
-        const load = formatFixed(one, 1);
-        const busy =
-            machineCores === undefined
-                ? t(`agents.liveMetrics.loadBusy`, { load })
-                : t(`agents.liveMetrics.loadOf`, { load, cores: formatFixed(machineCores, 0) }, machineCores);
-        return {
-            key: `load`,
-            label: t(`agents.liveMetrics.loadLabel`),
-            value: `${busy} · ${t(`agents.liveMetrics.loadTrend.${loadTrend(loadAverage)}`)}`,
-            hint: {
-                title: t(`agents.liveMetrics.loadLabel`),
-                rows: [
-                    { label: t(`agents.liveMetrics.minutes`, { count: 1 }), value: formatFixed(one, 2) },
-                    { label: t(`agents.liveMetrics.minutes`, { count: 5 }), value: formatFixed(five, 2) },
-                    { label: t(`agents.liveMetrics.minutes`, { count: 15 }), value: formatFixed(fifteen, 2) },
-                ],
-                note: t(`agents.liveMetrics.loadNote`),
-            },
-            warn: false,
-        };
-    };
-
-    const figuresOf = ({ sandbox, daemon }: SandboxMetrics): Figure[] => {
-        return [
-            ...(sandbox.swapBytes === undefined || sandbox.swapBytes === 0
-                ? []
-                : [
-                      {
-                          key: `swap`,
-                          label: t(`agents.liveMetrics.swapLabel`),
-                          // Against what swap can hold where the daemon says, since a full swap is what makes it count.
-                          value: sandbox.swapLimitBytes === undefined ? formatBinaryBytes(sandbox.swapBytes) : usedOf(sandbox.swapBytes, sandbox.swapLimitBytes),
-                          hint: {
-                              title: t(`agents.liveMetrics.swapLabel`),
-                              note: sandbox.swapFull === true ? t(`agents.liveMetrics.swapFullNote`) : t(`agents.liveMetrics.swapNote`),
-                          },
-                          warn: sandbox.swapFull === true,
-                      } satisfies Figure,
-                  ]),
-            loadOf(sandbox),
-            {
-                key: `processes`,
-                label: t(`agents.liveMetrics.processesLabel`),
-                value: formatFixed(sandbox.processes, 0),
-                hint: { title: t(`agents.liveMetrics.processesLabel`), note: t(`agents.liveMetrics.processesNote`) },
-                warn: false,
-            },
-            // Below the threshold nothing is waiting, and three zeros are noise even in the panel.
-            ...pressureOf(t, sandbox.pressure),
-            daemonOf(t, daemon),
-        ];
-    };
-
-    // The same thresholds the gauges and figures warn by, regrouped by the resource each is about.
-    const strainsOf = ({ sandbox, daemon }: SandboxMetrics, gauges: readonly Gauge[]): Strain[] => {
-        const stalled = (share: number | undefined): string[] =>
-            share !== undefined && share >= PRESSURE_STALLING ? [t(`agents.liveMetrics.stalled`, { percent: formatPercent(share) })] : [];
-        const notes = {
-            memory: [...((sandbox.swapBytes ?? 0) > 0 && sandbox.swapFull === true ? [t(`agents.liveMetrics.swapFull`)] : []), ...stalled(sandbox.pressure?.memory)],
-            disk: stalled(sandbox.pressure?.io),
-            cpu: stalled(sandbox.pressure?.cpu),
-        } satisfies Record<Gauge[`key`], string[]>;
-        const strained = STRAIN_ORDER.flatMap((key): Strain[] => {
-            const gauge = gauges.find((each) => each.key === key);
-            if (!(gauge?.warn ?? false) && notes[key].length === 0) {
-                return [];
-            }
-            // A sandbox that reports no disk still names the disk its I/O stalls on, without a figure.
-            return [{ key, label: gauge?.label ?? t(`agents.liveMetrics.diskLabel`), value: gauge?.value ?? ``, notes: notes[key] }];
-        });
-        const loop = daemon.eventLoopPercent;
-        return loop === undefined || loop < NEAR_LIMIT * 100
-            ? strained
-            : [
-                  ...strained,
-                  {
-                      key: `daemon`,
-                      label: t(`agents.liveMetrics.daemonLabel`),
-                      value: t(`agents.liveMetrics.eventLoopAt`, { percent: formatPercent(loop) }),
-                      notes: [],
-                  },
-              ];
-    };
-
-    const rolesOf = ({ roles }: SandboxMetrics): RoleRow[] => {
-        const held = heaviestRoles(roles, PROCESS_ROLES.length);
-        const heaviest = held[0]?.memoryBytes ?? 0;
-        return held.map(({ role, memoryBytes }) => ({
-            key: role,
-            label: t(`agents.liveMetrics.role.${role}`),
-            value: formatBinaryBytes(memoryBytes),
-            bytes: memoryBytes,
-            share: heaviest === 0 ? 0 : memoryBytes / heaviest,
-        }));
-    };
-
-    const sessionsOf = (reading: SandboxMetrics): SessionRow[] => {
-        const held = heaviestSessions(cardMetricsOf(reading, cards?.()).usage);
-        const heaviest = held[0]?.memoryBytes ?? 0;
-        return held.map((session) => ({
-            key: session.id,
-            ...sumValue(session),
-            bytes: session.memoryBytes,
-            share: heaviest === 0 ? 0 : session.memoryBytes / heaviest,
-            heavy: sessionHeavy(session.memoryBytes, reading.sandbox),
-            subagents: session.subagents > 0,
-            tip: sessionTip(t, session),
-        }));
-    };
-
+export function useSandboxReadout(metrics: () => SandboxMetrics, freeable?: () => number | undefined): ComputedRef<SandboxReadout> {
+    const t = useT();
     return computed(() => {
         const reading = metrics();
-        const figures = figuresOf(reading);
-        const [roles, smallRoles] = splitRoles(rolesOf(reading));
-        const [sessions, smallSessions] = splitSessions(sessionsOf(reading));
-        const gauges = gaugesOf(reading);
-        return {
-            gauges,
-            memoryRows: memoryRowsOf(t, reading.sandbox),
-            figures,
-            roles,
-            smallRoles,
-            smallRolesBytes: smallRoles.reduce((sum, role) => sum + role.bytes, 0),
-            sessions,
-            smallSessions,
-            smallSessionsBytes: smallSessions.reduce((sum, session) => sum + session.bytes, 0),
-            rest: restRow(t, restOf(reading)),
-            total: totalRow(t, allProcessesOf(reading)),
-            alerts: figures.filter((figure) => figure.warn),
-            strains: strainsOf(reading, gauges),
-        };
+        const gauges = [cpuGauge(t, reading.sandbox), memoryGauge(t, reading.sandbox), ...diskGauge(t, reading.sandbox, freeable?.())];
+        return { gauges, strains: strainsOf(t, reading, gauges) };
     });
 }

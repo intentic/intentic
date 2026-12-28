@@ -6,7 +6,6 @@ import { cachedAsync } from "@intentic/base/held";
 import { countedBytesOf, swapFullOf } from "@intentic/constants/memory-room";
 import type {
     DaemonUsage,
-    ProcessGroupMetrics,
     ProcessRole,
     SandboxMetrics,
     SandboxUsage,
@@ -32,10 +31,11 @@ const REUSE_MS = 1_000;
 // A baseline older than this would average a spell nobody watched, so the reading after it carries no CPU figures.
 const BASELINE_MAX_AGE_MS = 10_000;
 
-// Where the baseline keeps the shared and unstamped processes' ticks beside each conversation's: no conversation id
-// starts with a NUL.
+// Where the baseline keeps the shared and unstamped processes' ticks, and each kind of work's, beside each
+// conversation's: no conversation id starts with a NUL.
 const SHARED_KEY = "\0shared";
 const UNSTAMPED_KEY = "\0unstamped";
+const roleKey = (role: ProcessRole): string => `\0role:${role}`;
 
 // How many unstamped programs a reading names.
 const UNSTAMPED_PROGRAMS = 8;
@@ -133,7 +133,8 @@ interface ProcessTotals {
     readonly unstamped: Readonly<OwnerTotal>;
     // The unstamped, by what they are, heaviest first.
     readonly unstampedPrograms: readonly UnstampedProgram[];
-    readonly roles: Partial<Record<ProcessRole, Required<ProcessGroupMetrics>>>;
+    // Every scanned process again, by what kind of work it is.
+    readonly roles: ReadonlyMap<ProcessRole, Readonly<OwnerTotal>>;
     // Every scanned process's ticks, the fallback for a sandbox whose cgroup keeps no CPU counter.
     readonly ticks: number;
 }
@@ -154,14 +155,13 @@ export const totalsOf = (samples: readonly ProcessSample[]): ProcessTotals => {
     const shared = emptyTotal();
     const unstamped = emptyTotal();
     const programs = new Map<string, UnstampedProgram>();
-    const roles: Partial<Record<ProcessRole, { processes: number; rssBytes: number; swapBytes: number }>> = {};
+    const roles = new Map<ProcessRole, OwnerTotal>();
     let ticks = 0;
     for (const sample of samples) {
         ticks += sample.ticks;
-        const role = (roles[sample.role] ??= { processes: 0, rssBytes: 0, swapBytes: 0 });
-        role.processes += 1;
-        role.rssBytes += sample.rssBytes;
-        role.swapBytes += sample.swapBytes;
+        const role = roles.get(sample.role) ?? emptyTotal();
+        add(role, sample);
+        roles.set(sample.role, role);
         const whose = attributionOf(sample.owner, sample.detached);
         if (whose.kind === "unstamped") {
             add(unstamped, sample);
@@ -214,6 +214,15 @@ export const sessionsOf = (
     ticksPerSecond: number,
 ): Record<string, SessionMetrics> =>
     Object.fromEntries([...totals.owners].map(([owner, total]) => [owner, groupOf(owner, total, baseline, windowMs, ticksPerSecond)]));
+
+// Each kind of work's processes and CPU.
+const rolesOf = (
+    totals: ProcessTotals,
+    baseline: ReadonlyMap<string, number> | undefined,
+    windowMs: number | undefined,
+    ticksPerSecond: number,
+): SandboxMetrics["roles"] =>
+    Object.fromEntries([...totals.roles].map(([role, total]) => [role, groupOf(roleKey(role), total, baseline, windowMs, ticksPerSecond)]));
 
 // The daemon as one more group: its own process, which the scan leaves out.
 interface DaemonHeld {
@@ -422,6 +431,7 @@ export const createLiveMetrics = ({
                 ...[...totals.owners].map(([owner, total]) => [owner, total.ticks] as const),
                 [SHARED_KEY, totals.shared.ticks],
                 [UNSTAMPED_KEY, totals.unstamped.ticks],
+                ...[...totals.roles].map(([role, total]) => [roleKey(role), total.ticks] as const),
             ]),
             processTicks: totals.ticks,
             cgroupCpuMicros: cgroup.cpuUsageMicros,
@@ -449,7 +459,7 @@ export const createLiveMetrics = ({
             }),
             daemon: { ...daemonUsage, ...opt("swapBytes", daemonSwap) },
             sessions,
-            roles: totals.roles,
+            roles: rolesOf(totals, since?.ownerTicks, windowMs, units.ticksPerSecond),
             unattributed,
             processTotal: processTotalOf(samples, daemonHeld, [...Object.values(sessions), unattributed.daemon, unattributed.shared, unattributed.unstamped]),
         };
