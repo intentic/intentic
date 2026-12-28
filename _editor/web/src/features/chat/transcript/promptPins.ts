@@ -76,7 +76,9 @@ const atTop = (scroller: HTMLElement): boolean => scroller.scrollTop <= 0 && scr
 // as it went, and only a step that cleared it at once got through (2026-12-14: a first prompt 195px tall, 86px down,
 // freeing 132). Without anchoring the reader stays where they scrolled and the words move up into the room the title
 // freed. A row's open height bounds what its collapse can free, so anchoring is off while a row about to collapse is
-// fewer pixels down than that, and back on at the first pass that reads it collapsed, by which time the collapse is drawn.
+// fewer pixels down than that, and back on at the next scroll. Not as soon as the collapse is drawn: Chromium keeps the
+// spot it was anchoring on while anchoring is off, and makes up the whole collapse the moment it is on again, so the
+// reader went back to the top all the same (2026-12-28). A scroll is what drops that spot.
 const holdAnchor = (group: Group, off: boolean): void => {
     if (off === group.anchorOff) {
         return;
@@ -97,11 +99,12 @@ const tellLine = (group: Group, top: number): void => {
     lines.get(group.scroller)?.(top);
 };
 
-const measure = (group: Group): void => {
+// `moved`: the pass is a scroll's own, the only kind that may turn anchoring back on (`holdAnchor`).
+const measure = (group: Group, moved = false): void => {
     const rows = [...group.rows.values()].filter((row) => row.visible || group.dirty.has(row));
     group.dirty.clear();
     if (rows.length === 0) {
-        holdAnchor(group, false);
+        holdAnchor(group, group.anchorOff && !moved);
         tellLine(group, Number.POSITIVE_INFINITY);
         return;
     }
@@ -134,7 +137,7 @@ const measure = (group: Group): void => {
         };
     });
     const lifting = readings.some(({ lifts }) => lifts);
-    holdAnchor(group, lifting);
+    holdAnchor(group, lifting || (group.anchorOff && !moved));
     for (const { row, height, stuck, shown } of readings) {
         // What this row covers while pinned: the row's last pixel sits 1px above the scroller's edge (`top: -1px`).
         const cover = `${height - 1}px`;
@@ -200,7 +203,7 @@ const groupOf = (scroller: HTMLElement): Group => {
             }
             measure(group);
         }),
-        onScroll: () => measure(group),
+        onScroll: () => measure(group, true),
     };
     const { resize, onScroll } = group;
     // A row crosses the edge with nothing scrolled, too: content above it changes height or the box around it resizes.

@@ -152,12 +152,14 @@
    A narrow panel shows only the picture's calm right-hand edge. Widening it reveals the whole sky, where the same 10%
    became broad orange and blue patches (2026-12-27, the owner). The bar and body carry the ground and inherit a stronger
    veil from their own width: 6% at 48rem, 3.5% at 80rem, while the narrow panel's treatment stays exactly as it was. A
-   phone's chat is a page of its own with no board beside it, and keeps the plain slate. */
+   bar lying over the turns (`data-chat-line`, barLine.css) carries none: the body's runs on under it, and one of its own
+   covers the message standing on its line (2026-12-28). A phone's chat is a page of its own with no board beside it, and
+   keeps the plain slate. */
 @media (min-width: 768px) {
     [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card {
         container-type: inline-size;
     }
-    [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card > .chat-bar,
+    [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card:not([data-chat-line]) > .chat-bar,
     [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card > .chat-body,
     [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card .chat-pane::before,
     [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card .chat-prompt-pinned::before,

@@ -174,7 +174,8 @@ it(`lets a collapsed prompt go at the top of a transcript taller than the pane`,
 
 // The 2026-12-14 trap, in the numbers it was reproduced with: a first prompt 195px tall, 86px down. A 100px wheel step
 // stuck it; anchoring scrolled back by the 132px its collapse freed, which from 100 is 0, where the row opened again —
-// every step short of 132 came to nothing. Its collapse is drawn without anchoring, which comes back once it is.
+// every step short of 132 came to nothing. Its collapse is drawn without anchoring, which comes back with the reader's
+// next scroll: on again any sooner, Chromium made up the collapse after all and the trap was back (2026-12-28).
 it(`draws a collapse near the top without scroll anchoring, so it cannot scroll the reader back to the top`, async () => {
     const scroller = scrollerAt(100);
     Object.defineProperty(scroller, `scrollHeight`, { value: 7_000 });
@@ -196,6 +197,11 @@ it(`draws a collapse near the top without scroll anchoring, so it cannot scroll 
     prompt.element.classList.add(`chat-prompt-pinned`);
     prompt.box.height = 63;
     resizes[0]!.callback([{ target: prompt.element }]);
+    expect(prompt.said.at(-1)).toBe(true);
+    expect(scroller.style.getPropertyValue(`overflow-anchor`)).toBe(`none`);
+
+    scroller.scrollTop = 140;
+    scroller.dispatchEvent(new Event(`scroll`));
     expect(prompt.said.at(-1)).toBe(true);
     expect(scroller.style.getPropertyValue(`overflow-anchor`)).toBe(``);
 });
