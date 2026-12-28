@@ -22,11 +22,11 @@
 ///
 ///   The same grant hands the sandbox /dev/ntsync (`--device=/dev/ntsync`), the kernel's NT synchronization objects that
 ///   Wine 11 uses whenever it can open them: without them every wait on a Windows event, mutex or semaphore is a round
-///   trip to wineserver, since plain Wine has no esync or fsync. It rides with controllers because it is the other thing a
-///   Windows game run in a sandbox wants, and it needs none of the controllers' confinement: an open of it makes sync
-///   objects of its own and reaches nothing else, which is why the kernel makes it 0666. So a sandbox granted controllers
-///   gets it even where SELinux keeps the controllers back, and none where the machine has no /dev/ntsync (the base
-///   loads the module at every start).
+///   trip to wineserver, since plain Wine has no esync or fsync. A sandbox that may draw has it already, with the GPU
+///   ([[ic.os.policy.desktop]]); this is for one that may not, or a machine with no screen. It needs none of the
+///   controllers' confinement: an open of it makes sync objects of its own and reaches nothing else, which is why the
+///   kernel makes it 0666. So a sandbox granted controllers gets it even where SELinux keeps the controllers back, and
+///   none where the machine has no /dev/ntsync (the base loads the module at every start).
 ///
 /// - HARDWARE VIRTUALIZATION: /dev/kvm (`--device=/dev/kvm`), for whole virtual machines at full speed without the Docker
 ///   capability. Not /dev/net/tun: QEMU's user-mode network (slirp or passt) gives a guest the sandbox's own network
@@ -121,9 +121,12 @@ pub fn kvm_group(paths: ic.os.Paths) -> Option<u32> needs { ic.os.kernel.Kernel 
     ic.os.kernel.Kernel.device_group(paths.at("/dev/kvm"))
 }
 
+/// The kernel's NT synchronization objects.
+pub const NTSYNC: str = "/dev/ntsync"
+
 /// /dev/ntsync's group, when the machine has it as a character device (root's: the kernel makes it 0666).
 pub fn ntsync_group(paths: ic.os.Paths) -> Option<u32> needs { ic.os.kernel.Kernel } {
-    ic.os.kernel.Kernel.device_group(paths.at("/dev/ntsync"))
+    ic.os.kernel.Kernel.device_group(paths.at(NTSYNC))
 }
 
 /// Whether the mount at `point`, as /proc/self/mountinfo lists the mounts (the last one there is the one on top), is a
@@ -274,7 +277,7 @@ pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
     if controllers is .Some(why) { ic.ui.Screen.note("Game controllers reach none of them now: $why") }
     ic.ui.Screen.note(
         ntsync
-            ?? "A sandbox granted them also gets /dev/ntsync, Wine's fast synchronization for Windows programs.",
+            ?? "A sandbox granted them, or one that may show windows on this screen, also gets /dev/ntsync, Wine's fast synchronization for Windows programs.",
     )
     ic.ui.Screen.note("Sandboxes that may run virtual machines: ${named(grants.kvm)}.")
     if kvm is .Some(why) { ic.ui.Screen.note(why) }
@@ -309,7 +312,7 @@ fn told(slug: str, before: Grants, powers: [Power], on: bool, unready: Unready) 
             (true, true, _) => "$slug already may $name.",
             (true, false, _) => "$slug may $name. It gets that the next time it is created (ic sandbox update $slug).",
             (false, false, _) => "$slug may not $name.",
-            (false, true, .Controllers) => "$slug may no longer read game controllers; those it has are taken away within seconds. Any /dev/ntsync it has stays until it is next created (ic sandbox update $slug).",
+            (false, true, .Controllers) => "$slug may no longer read game controllers; those it has are taken away within seconds. The /dev/ntsync that came with them stays until it is next created (ic sandbox update $slug).",
             (false, true, .Kvm) => "$slug may no longer run virtual machines. It keeps hardware virtualization, and any virtual machine it runs, until it is next created (ic sandbox update $slug).",
         })
         if !on { continue }

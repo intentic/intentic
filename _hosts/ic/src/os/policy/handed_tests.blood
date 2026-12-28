@@ -114,6 +114,10 @@ test "ntsync comes with controllers only where the machine has it and its group 
     assert !line.any({ word => word.contains("ntsync") })
     assert line.contains("--cap-drop=MKNOD")
     assert said == ["This sandbox gets no fast Windows synchronization: ${ic.os.devices.NO_NTSYNC}"]
+    // A sandbox that may draw has it already ([[ic.os.policy.desktop]]), once.
+    let (drawing, still) = handed(argv("run --device=/dev/ntsync img"), CONTROLLERS, ready(.None))
+    assert still.is_empty()
+    assert drawing.filter({ word => word == "--device=/dev/ntsync" }).len() == 1
     // KVM alone never brings it.
     assert handed(argv("run img"), KVM, ready(.Some(0))).0 == argv("run --device=/dev/kvm img")
     // A node some rule gave a group gets that group, once, even when /dev/kvm shares it.

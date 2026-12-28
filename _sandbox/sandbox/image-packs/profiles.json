@@ -1,6 +1,6 @@
 {
     "profiles": {
         "core": [],
-        "standard": ["docker", "browser", "codex", "opencode", "pi", "translator", "messaging", "speech", "llamacpp", "python", "screen-vulkan"]
+        "standard": ["docker", "browser", "codex", "opencode", "pi", "translator", "messaging", "speech", "llamacpp", "python", "screen-vulkan", "xwayland"]
     }
 }

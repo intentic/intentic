@@ -66,7 +66,7 @@ if [ ! -S /run/intentic/screen/wayland-0 ]; then
     exit 1
 fi
 if [ -n "$x11" ] && { ! command -v xwayland-satellite >/dev/null 2>&1 || ! command -v Xwayland >/dev/null 2>&1; }; then
-    echo "This sandbox can't show X11-only windows on this computer's screen yet: that needs xwayland-satellite and Xwayland, which come with the xwayland image pack. Ask the owner for it with \`environment propose xwayland --pack --why \"to show <app> on your screen\"\`; it arrives with the next rebuild. Until then use a native Wayland app (on-screen without --x11), or your sandbox's own desktop." >&2
+    echo "This sandbox can't show X11-only windows on this computer's screen yet: that needs xwayland-satellite and Xwayland, which this image was made without. Updating the sandbox brings them. To add them to this image instead, ask the owner with \`environment propose xwayland --pack --why \"to show <app> on your screen\"\`; it arrives with the next rebuild. Until then use a native Wayland app (on-screen without --x11), or your sandbox's own desktop." >&2
     exit 1
 fi
 

@@ -22,13 +22,14 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 
 ## NVIDIA
 
-Both editions have NVIDIA's own driver for the GTX 16, the RTX 20 and newer; older cards get nouveau. The images grow by about 225 MB, and a machine without such a card loads none of it.
+Both editions have NVIDIA's own driver for the GTX 16, the RTX 20 and newer; older cards get nouveau. The images grow by about 290 MB, and a machine without such a card loads none of it.
 
 - One version for everything: [nix/nvidia.nix](nix/nvidia.nix) names it, and the kernel modules and the libraries only work together.
 - The libraries go into the image as NVIDIA made them, with their licence beside them. It forbids changing them, so no `patchelf` or `strip`.
 - `CONFIG_CFI_AUTO_DEFAULT` stays off: the driver stops the machine with it ([kernel/build-nvidia.sh](kernel/build-nvidia.sh)).
 - [base/graphics.blood](base/graphics.blood) makes the device files and the list that `docker run --gpus=all` reads, `/run/cdi/nvidia.json`.
-- A laptop's second card switches itself off while nobody uses it. Whatever opens it wakes it, so the desktop's programs draw on the first.
+- A laptop's second card switches itself off while nobody uses it. Whatever opens it wakes it, so the desktop's programs draw on the first. While it stays at work and the charger is in, the firmware's profile is `performance`, which gave a game 9 % more frames, unless somebody chose another ([base/power.blood](base/power.blood)).
+- Containers get the drawing libraries for 32-bit programs too: many Windows games are 32-bit, and do not find the card without them.
 
 ## Build and test
 

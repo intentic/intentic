@@ -1,5 +1,5 @@
-/// What root does about power: the hardware's sleep and the clock that ends it, the processor's thrift on battery, and
-/// stopping in order before a battery is empty.
+/// What root does about power: the hardware's sleep and the clock that ends it, the processor's thrift on battery, a
+/// laptop's second graphics card at its full power, and stopping in order before a battery is empty.
 ///
 /// When the screen goes dark, when the machine sleeps and until when is the owner's side's to know (`ic os power serve`,
 /// which the `rest` service runs). It asks for a sleep like anybody who holds the owner's socket (`Suspend`).
@@ -120,9 +120,16 @@ pub fn power_service() needs { Kernel } {
     let buf = zeros(16384)
     let low: u64 = 0
     let thrifty = exists(PREFERRED)
+    let fast = exists(PROFILE_BEFORE)
+    // Since when every look has found the second card at work; 0 where the last did not.
+    let since: u64 = 0
     while true {
         let now = charge(supplies())
         if now.on_battery != thrifty { thrifty = now.on_battery; if thrifty { save_energy() } else { spend_energy() } }
+        let busy = !now.on_battery && second_card_works()
+        since = if !busy { 0 } else if since == 0 { now_ms() } else { since }
+        let works = busy && (fast || stays_at_work(since, now_ms()))
+        if works != fast { fast = works; if fast { give_full_power() } else { take_it_back() } }
         // Twice, half a minute apart: a gauge is often wrong for a moment, after a sleep above all.
         low = if is_last(now) { low + 1 } else { 0 }
         if low >= 2 {
@@ -130,7 +137,7 @@ pub fn power_service() needs { Kernel } {
             stop_in_order()
         }
         // The kernel says when a charger comes or goes. Not every battery's says how full it is.
-        let until = now_ms() + 30_000
+        let until = now_ms() + if busy && !fast { STAYS_AT_WORK_MS } else { 30_000 }
         let changed = false
         while !changed && now_ms() < until {
             if epoll_wait(ep, (until - now_ms()).to_i64()).len() == 0 { break }
@@ -184,6 +191,41 @@ pub fn thriftier(was: str, choices: str) -> Option<str> {
     let eager = was == "default" || was == "performance" || was == "balance_performance"
     if !eager || !words(choices).contains("balance_power") { return .None }
     .Some("balance_power")
+}
+
+// ---- a laptop's second graphics card
+
+/// The firmware's own choice between quiet and fast. How much power the graphics card may take goes by it, and how loud
+/// the fans are.
+const PROFILE: str = "/sys/firmware/acpi/platform_profile"
+/// What it was at before the card had work, so that it is put back as it was found.
+const PROFILE_BEFORE: str = "/run/os/profile"
+
+/// How long the card is at work before that counts. A card that only woke is as fast as one in a game for some eleven
+/// seconds, and Steam's window, open and idle, wakes it about once a minute (2026-12-28).
+const STAYS_AT_WORK_MS: u64 = 15_000
+
+pub fn stays_at_work(since: u64, now: u64) -> bool { now >= since + STAYS_AT_WORK_MS }
+
+/// Lets the card take all the power the firmware has for it. An RTX 2060 (ROG G731GV, 2026-12-28) is held to 80 W in
+/// `balanced` and gets 90 W in `performance`: a game that keeps it busy runs at 78 frames a second instead of 72.
+priv fn give_full_power() needs { Kernel } {
+    let was = read_text(PROFILE) ?? ""
+    let .Some(fast) = faster(was, read_text("${PROFILE}_choices") ?? "") else { return () }
+    let _ = try save_file(PROFILE_BEFORE, was, 0o600)
+    let _ = try_put(PROFILE, fast)
+}
+
+/// Whoever chose another profile meanwhile keeps it.
+priv fn take_it_back() needs { Kernel } {
+    if read_text(PROFILE_BEFORE) is .Some(was) && read_text(PROFILE) == .Some("performance") { let _ = try_put(PROFILE, was) }
+    let _ = try unlink(PROFILE_BEFORE)
+}
+
+/// The profile for work instead of `was`, or none where a person chose otherwise or the firmware has no such choice.
+pub fn faster(was: str, choices: str) -> Option<str> {
+    if was != "balanced" || !words(choices).contains("performance") { return .None }
+    .Some("performance")
 }
 
 /// The owner's side of it: when the screen goes dark and the machine sleeps. It is there without a screen too, for the sleep.

@@ -39,11 +39,11 @@ recreate, as the render nodes do:
 
   The same grant hands the sandbox /dev/ntsync (`--device=/dev/ntsync`), the kernel's NT synchronization objects that
   Wine 11 uses whenever it can open them: without them every wait on a Windows event, mutex or semaphore is a round
-  trip to wineserver, since plain Wine has no esync or fsync. It rides with controllers because it is the other thing a
-  Windows game run in a sandbox wants, and it needs none of the controllers' confinement: an open of it makes sync
-  objects of its own and reaches nothing else, which is why the kernel makes it 0666. So a sandbox granted controllers
-  gets it even where SELinux keeps the controllers back, and none where the machine has no /dev/ntsync (the base loads
-  the module at every start).
+  trip to wineserver, since plain Wine has no esync or fsync. A sandbox that may draw has it already, with the GPU
+  (policy.rs); this is for one that may not, or a machine with no screen. It needs none of the controllers' confinement:
+  an open of it makes sync objects of its own and reaches nothing else, which is why the kernel makes it 0666. So a
+  sandbox granted controllers gets it even where SELinux keeps the controllers back, and none where the machine has no
+  /dev/ntsync (the base loads the module at every start).
 
 - HARDWARE VIRTUALIZATION: /dev/kvm (`--device=/dev/kvm`), for whole virtual machines at full speed without the Docker
   capability. Not /dev/net/tun: QEMU's user-mode network (slirp or passt) gives a guest the sandbox's own network
@@ -167,9 +167,12 @@ pub fn kvm_group(paths: &Paths) -> Option<u32> {
     device_group(paths, "/dev/kvm")
 }
 
+/// The kernel's NT synchronization objects.
+pub const NTSYNC: &str = "/dev/ntsync";
+
 /// /dev/ntsync's group, when the machine has it as a character device (root's: the kernel makes it 0666).
 pub fn ntsync_group(paths: &Paths) -> Option<u32> {
-    device_group(paths, "/dev/ntsync")
+    device_group(paths, NTSYNC)
 }
 
 /// Whether the mount at `point`, as /proc/self/mountinfo lists the mounts (the last one there is the one on top), is a
@@ -366,7 +369,7 @@ pub fn status(json: bool) -> Result<()> {
         ));
     }
     crate::ui::note(ntsync.unwrap_or(
-        "A sandbox granted them also gets /dev/ntsync, Wine's fast synchronization for Windows programs.",
+        "A sandbox granted them, or one that may show windows on this screen, also gets /dev/ntsync, Wine's fast synchronization for Windows programs.",
     ));
     crate::ui::note(&format!(
         "Sandboxes that may run virtual machines: {}.",
@@ -407,7 +410,7 @@ fn told(slug: &str, before: &Grants, powers: &[Power], on: bool, unready: &Unrea
             (true, true, _) => format!("{slug} already may {name}."),
             (true, false, _) => format!("{slug} may {name}. It gets that the next time it is created (ic sandbox update {slug})."),
             (false, false, _) => format!("{slug} may not {name}."),
-            (false, true, Power::Controllers) => format!("{slug} may no longer read game controllers; those it has are taken away within seconds. Any /dev/ntsync it has stays until it is next created (ic sandbox update {slug})."),
+            (false, true, Power::Controllers) => format!("{slug} may no longer read game controllers; those it has are taken away within seconds. The /dev/ntsync that came with them stays until it is next created (ic sandbox update {slug})."),
             (false, true, Power::Kvm) => format!("{slug} may no longer run virtual machines. It keeps hardware virtualization, and any virtual machine it runs, until it is next created (ic sandbox update {slug})."),
         });
         let missing = match power {
@@ -612,7 +615,7 @@ mod tests {
         );
         assert!(said[0].contains("taken away within seconds"));
         assert!(said[0].contains(
-            "Any /dev/ntsync it has stays until it is next created (ic sandbox update games)"
+            "The /dev/ntsync that came with them stays until it is next created (ic sandbox update games)"
         ));
         assert!(said[1].contains("until it is next created"));
         assert_eq!(said.len(), 2);

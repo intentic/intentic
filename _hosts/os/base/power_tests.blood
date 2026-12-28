@@ -40,10 +40,24 @@ test "a processor is made thriftier only where it has the choice" {
     assert thriftier("performance", "performance").is_none()
 }
 
+test "the second card gets full power only from a profile nobody chose" {
+    assert faster("balanced", "quiet balanced performance") == .Some("performance")
+    assert faster("quiet", "quiet balanced performance").is_none()
+    assert faster("performance", "quiet balanced performance").is_none()
+    assert faster("balanced", "low-power balanced").is_none()
+    assert faster("", "").is_none()
+}
+
 test "a machine that is slow to fall asleep was still woken by its clock" {
     // jurek, 2026-12-27: asked for 45 s, it slept for 40.4 s of them.
     assert woke_by(45, 45_100) == "clock"
     assert woke_by(45, 43_700) == "clock"
     assert woke_by(45, 12_000) == "person"
     assert woke_by(0, 45_000) == "person"
+}
+
+test "a second card that only woke for a moment is not at work" {
+    // jurek, 2026-12-28: an idle Steam woke it once a minute and it was fast for eleven seconds.
+    assert !stays_at_work(1_000, 1_000) && !stays_at_work(1_000, 12_000)
+    assert stays_at_work(1_000, 16_000) && stays_at_work(1_000, 46_000)
 }

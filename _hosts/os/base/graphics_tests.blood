@@ -31,3 +31,10 @@ test "the engine's list has every card by its number and all of them together" {
     let said = handed_over([Lent { number: 0, render: "renderD129" }, Lent { number: 1, render: "" }], "{\"mounts\":[]}")
     assert said == "{\"cdiVersion\":\"0.5.0\",\"kind\":\"nvidia.com/gpu\",\"devices\":[{\"name\":\"0\",\"containerEdits\":{\"deviceNodes\":[{\"path\":\"/dev/nvidia0\"},{\"path\":\"/dev/dri/renderD129\"}]}},{\"name\":\"1\",\"containerEdits\":{\"deviceNodes\":[{\"path\":\"/dev/nvidia1\"}]}},{\"name\":\"all\",\"containerEdits\":{\"deviceNodes\":[{\"path\":\"/dev/nvidia0\"},{\"path\":\"/dev/dri/renderD129\"},{\"path\":\"/dev/nvidia1\"}]}}],\"containerEdits\":{\"deviceNodes\":[{\"path\":\"/dev/nvidiactl\"},{\"path\":\"/dev/nvidia-modeset\"},{\"path\":\"/dev/nvidia-uvm\"},{\"path\":\"/dev/nvidia-uvm-tools\"}],\"mounts\":[]}}"
 }
+
+test "a card at the slowest link there is has nothing to do" {
+    assert rests("2.5 GT/s PCIe")
+    assert !rests("8.0 GT/s PCIe")
+    assert !rests("Unknown")
+    assert !rests("")
+}

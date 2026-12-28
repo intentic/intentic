@@ -58,7 +58,7 @@ test "the owner is told when a grant arrives and when one cannot" {
     let both = grant(["games"], ["games"])
     let gone = told("games", both, [.Controllers, .Kvm], false, unready)
     assert gone[0].contains("taken away within seconds")
-    assert gone[0].contains("Any /dev/ntsync it has stays until it is next created (ic sandbox update games)")
+    assert gone[0].contains("The /dev/ntsync that came with them stays until it is next created (ic sandbox update games)")
     assert gone[1].contains("until it is next created")
     assert gone.len() == 2
     assert told("games", both, [.Kvm], true, Unready {})

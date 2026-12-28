@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { screenshotThroughPortal } from "./linux/screenshot-portal.js";
+import { swayRunning } from "./linux/sway.js";
 import { parseDisplaysJson, parseSwayOutputs, parseXrandrMonitors } from "./parse.js";
 import { environment, has, run } from "./run.js";
 import { DesktopError, type DisplayInfo, type Rect, type ScreenFrame } from "./types.js";
@@ -240,8 +241,7 @@ export const displays = async (): Promise<DisplayInfo[]> => {
     if (process.platform !== "linux") {
         return await single();
     }
-    const swaySocket = environment()["SWAYSOCK"] ?? environment()["I3SOCK"];
-    if (isWayland() && swaySocket !== undefined && (await has("swaymsg"))) {
+    if (isWayland() && (await swayRunning())) {
         const listed = parseSwayOutputs(await run("swaymsg", ["-t", "get_outputs"]));
         return listed.length === 0 ? await single() : primaryFirst(listed);
     }

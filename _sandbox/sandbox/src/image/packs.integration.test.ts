@@ -22,7 +22,10 @@ test("profiles name real packs, and placement/overlayability inference matches e
     // the published image carries the drivers for real chips alone (image-packs/screen-vulkan.Dockerfile).
     expect(profiles["standard"]).toContain("screen-vulkan");
     expect(profiles["standard"]).not.toContain("vulkan");
-    // vulkan and xwayland too: `environment propose <pack> --pack` is how an image gets them (bin/on-screen names them).
+    // Steam and most games open X11 windows only; the owner's screen shows those through this pack.
+    expect(profiles["standard"]).toContain("xwayland");
+    // vulkan too, and xwayland for an image made before it was published with it: `environment propose <pack> --pack` is
+    // how an image gets them (bin/on-screen names xwayland).
     for (const name of ["docker", "browser", "codex", "cursor", "devin", "grok-build", "kimi", "opencode", "pi", "translator", "screen-vulkan", "vulkan", "xwayland"]) {
         expect(byName.get(name)?.overlayable, `${name} must be overlay-installable`).toBe(true);
         expect(byName.get(name)?.postTrees, `${name} must splice above the tree COPYs`).toBe(false);

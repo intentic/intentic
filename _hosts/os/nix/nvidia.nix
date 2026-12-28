@@ -18,7 +18,7 @@ let
   };
 
   # Left out, each of them only of use to a few and together a tenth of the image: CUDA's compiler for "tile" programs and
-  # its debugger, DLSS ray reconstruction, Vulkan for safety-critical machines, everything of X11's, and 32-bit programs.
+  # its debugger, DLSS ray reconstruction, Vulkan for safety-critical machines, and everything of X11's.
   libraries = [
     # computing, and telling how the card is
     "cuda" "nvidia-ml" "nvidia-cfg" "nvidia-ptxjitcompiler" "nvidia-nvvm" "nvidia-nvvm70" "nvidia-opencl" "nvidia-gpucomp"
@@ -29,6 +29,10 @@ let
     "nvidia-glvkspirv" "nvidia-rtcore" "nvoptix" "nvidia-ngx" "nvidia-allocator" "nvidia-egl-gbm" "nvidia-egl-wayland"
     "nvidia-egl-wayland2"
   ];
+
+  # For 32-bit programs in containers, which many Windows games still are: OpenGL in an X11 window and Vulkan, which Direct3D
+  # is turned into. Without them such a game does not find this card. They are 64 MB of the image.
+  libraries32 = [ "GLX_nvidia" "nvidia-glcore" "nvidia-glsi" "nvidia-tls" "nvidia-glvkspirv" "nvidia-gpucomp" ];
 in
 {
   inherit version;
@@ -48,7 +52,7 @@ in
     sh ${driver} --extract-only --target driver > /dev/null
     cd driver
     to=$out/usr/lib/nvidia
-    mkdir -p $to/lib $to/bin $out/usr/lib/firmware/nvidia/${version} $out/usr/share/{licenses,egl}/ $out/usr/bin
+    mkdir -p $to/{lib,lib32,bin} $out/usr/lib/firmware/nvidia/${version} $out/usr/share/{licenses,egl}/ $out/usr/bin
     install -D -m 644 -t $out/usr/share/licenses/nvidia LICENSE README.txt
     cp firmware/*.bin $out/usr/lib/firmware/nvidia/${version}/
     for name in ${toString libraries}; do
@@ -56,6 +60,10 @@ in
       # A program asks for the name inside it. CUDA's and a few others are also asked for without a number.
       inside=$(patchelf --print-soname $file)
       [ "$inside" = "$file" ] || ln -s $file $to/lib/$inside
+    done
+    # By the name inside them alone: only containers get these.
+    for name in ${toString libraries32}; do
+      file=$(ls 32/lib$name.so.*); install -m 755 $file $to/lib32/$(patchelf --print-soname $file)
     done
     install -m 755 nvidia-smi $to/bin/
     printf '#!/bin/sh\nLD_LIBRARY_PATH=/usr/lib/nvidia/lib exec /usr/lib/nvidia/bin/nvidia-smi "$@"\n' > $out/usr/bin/nvidia-smi; chmod 755 $out/usr/bin/nvidia-smi
@@ -91,6 +99,9 @@ in
         for name in wanted:
             for folder in ("/usr/lib/x86_64-linux-gnu", "/usr/lib64"):
                 mount(at / "lib" / file, f"{folder}/{name}")
+    # Debian's place only: elsewhere 32-bit libraries lie in /usr/lib itself.
+    for f in sorted((to / "lib32").iterdir()):
+        mount(at / "lib32" / f.name, f"/usr/lib/i386-linux-gnu/{f.name}")
     mount(at / "bin/nvidia-smi", "/usr/bin/nvidia-smi")
     mount(at / "nvidia_icd.json", "/etc/vulkan/icd.d/nvidia_icd.json")
     mount(at / "nvidia.icd", "/etc/OpenCL/vendors/nvidia.icd")

@@ -12,6 +12,11 @@
 /// and group inside: the base makes render nodes 0660, so `--group-add` lets every process that keeps the container's
 /// groups open them. Container root opens them either way, and a whole-workspace jail's user is root outside its user
 /// namespace, so it opens them as their owner. Kata gets none of this, as it gets no socket.
+///
+/// With them comes /dev/ntsync where the machine has it: what plain Wine and Proton keep Windows' events, mutexes and
+/// semaphores in. An open of it makes sync objects of its own and reaches nothing else, which is why the kernel makes it
+/// 0666, so it asks nothing of the owner that the GPU does not. ([[ic.os.policy.handed]] brings it to a sandbox that
+/// may not draw and was granted controllers.)
 namespace ic.os.policy.desktop
 
 /// Whether a `/dev/dri` entry is a render node (`renderD128`), never a primary node (`card0`).
@@ -76,21 +81,33 @@ fn shm_size(argv: [str]) -> Option<str> {
     .Some("${size >> 20}m")
 }
 
-/// The render nodes a sandbox's line gets: the machine's, unless its owner denied it the screen. The GPU is kernel driver
+/// What this machine has to draw with: its render nodes, and /dev/ntsync's group when there is one.
+@derive(Eq, Show)
+struct Hardware {
+    nodes: Vec<RenderNode> = []
+    ntsync: Option<u32> = .None
+}
+
+/// The devices a sandbox's line gets: the machine's, unless its owner denied it the screen. The GPU is kernel driver
 /// surface a sandbox needs only to draw with, so one that may not draw does not get it.
-fn gpu_for(slug: str, grants: ic.os.screen.Grants, nodes: () -> Vec<RenderNode>) -> Vec<RenderNode> {
-    if grants.draws(slug) { nodes() } else { [] }
+fn devices_for(slug: str, grants: ic.os.screen.Grants, machine: () -> Hardware) -> Hardware {
+    if grants.draws(slug) { machine() } else { Hardware {} }
 }
 
 /// Everything the screen folder brings to a runc line, put in right after `run`: the folder read-only, so the sandbox can
 /// reach a socket the screen service puts there and never write into the session's runtime folder (connecting to a socket
-/// is no write to the mount), each render node, the groups that own them (root's needs no adding), and /dev/shm.
-fn with_screen(argv: [str], directory: str, nodes: [RenderNode]) -> Vec<str> {
+/// is no write to the mount), each render node and /dev/ntsync, the groups that own them (root's needs no adding), and
+/// /dev/shm.
+fn with_screen(argv: [str], directory: str, machine: Hardware) -> Vec<str> {
     let flags: Vec<str> = ["-v", "$directory:/run/intentic/screen:ro"]
     let groups: Vec<u32> = []
-    for node in nodes {
+    for node in machine.nodes {
         flags.push("--device=/dev/dri/${node.name}")
         if node.group != 0 && !groups.contains(node.group) { groups.push(node.group) }
+    }
+    if machine.ntsync is .Some(group) {
+        flags.push("--device=${ic.os.devices.NTSYNC}")
+        if group != 0 && !groups.contains(group) { groups.push(group) }
     }
     groups.sort()
     for group in groups { flags.push("--group-add=$group") }
@@ -100,8 +117,8 @@ fn with_screen(argv: [str], directory: str, nodes: [RenderNode]) -> Vec<str> {
 
 /// On the desktop edition every sandbox's run line carries its screen folder, empty while its owner keeps it from drawing
 /// ([[ic.os.screen]]): a sandbox let draw later gets its socket within seconds, with no recreate. /dev/shm comes with the
-/// folder; the GPU only with the leave to draw, read when the line is built, so a sandbox let draw after it was created
-/// (or created before either existed) gets them at its next recreate.
+/// folder; the GPU and /dev/ntsync only with the leave to draw, read when the line is built, so a sandbox let draw after
+/// it was created (or created before they were handed out) gets them at its next recreate.
 pub fn mount(move argv: Vec<str>, paths: ic.os.Paths) -> Vec<str>
     needs { ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Env, std.sys.Fs }
 {
@@ -122,5 +139,8 @@ pub fn mount(move argv: Vec<str>, paths: ic.os.Paths) -> Vec<str>
             return argv
         },
     }
-    with_screen(argv, directory, gpu_for(slug, ic.os.screen.grants(paths), { => render_nodes(paths) }))
+    let machine = devices_for(slug, ic.os.screen.grants(paths), { =>
+        Hardware { nodes: render_nodes(paths), ntsync: ic.os.devices.ntsync_group(paths) }
+    })
+    with_screen(argv, directory, machine)
 }

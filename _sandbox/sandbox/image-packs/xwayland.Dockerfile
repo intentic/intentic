@@ -5,7 +5,9 @@
 # own Rust, 1.85, which is exactly v0.8.3's rust-version: a bump must stay within it or bring a toolchain. Cargo's
 # downloads go to a cache of their own, and the compilers and headers this step installed are purged in it, so the
 # layer holds the stripped binary (under 6 MB) and its runtime libraries. Built in the step, not apart as castd is, so
-# the pack stays overlay-installable: `environment propose xwayland --pack`. No published profile includes it.
+# the pack stays overlay-installable: `environment propose xwayland --pack`, for an image without it.
+# In every published image since 2026-12-28: Steam and nearly every game open X11 windows only, and asking for the pack
+# takes an agent, which someone who pressed Steam in the Apps view of a new sandbox does not have.
 # Mesa's EGL, GL and GBM are named so Xwayland's glamor draws on the GPU on-screen hands over, whatever pack is here.
 # bin/on-screen waits for satellite's "Connected to Xwayland on :N" line: a bump checks it still says that.
 # ONE LINE IS CHANGED (2026-12-22): satellite asks for xdg_wm_base 2 or newer and ends without it, and WSLg, the screen

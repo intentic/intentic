@@ -442,7 +442,11 @@ draw and compute but cannot set display modes; the primary `card*` nodes can, an
 them, and a /dev/shm sized from the sandbox's own memory cap. The node keeps the host's mode and group inside:
 `--group-add` covers a machine where they are 0660, for every process that keeps the container's groups. Container root opens them either way, and a
 whole-workspace jail's user is root outside its user namespace, so it opens them as their owner. Kata gets none of this,
-as it gets no socket. NVIDIA's proprietary driver has no Mesa render path and is not handled here. */
+as it gets no socket. NVIDIA's proprietary driver has no Mesa render path and is not handled here.
+
+With them comes /dev/ntsync where the machine has it: what plain Wine and Proton keep Windows' events, mutexes and
+semaphores in. An open of it makes sync objects of its own and reaches nothing else, which is why the kernel makes it
+0666, so it asks nothing of the owner that the GPU does not. */
 
 /// Whether a `/dev/dri` entry is a render node (`renderD128`), never a primary node (`card0`). Pure.
 #[cfg(target_os = "linux")]
@@ -527,32 +531,45 @@ fn shm_size(argv: &[String]) -> Option<String> {
     Some(format!("{}m", size >> 20))
 }
 
-/// The render nodes a sandbox's line gets: the machine's, unless its owner denied it the screen. The GPU is kernel driver
-/// surface a sandbox needs only to draw with, so one that may not draw does not get it. Pure but for `nodes`.
+/// What this machine has to draw with: its render nodes, and /dev/ntsync's group when there is one.
 #[cfg(target_os = "linux")]
-fn gpu_for(
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Hardware {
+    nodes: Vec<RenderNode>,
+    ntsync: Option<u32>,
+}
+
+/// The devices a sandbox's line gets: the machine's, unless its owner denied it the screen. The GPU is kernel driver
+/// surface a sandbox needs only to draw with, so one that may not draw does not get it. Pure but for `machine`.
+#[cfg(target_os = "linux")]
+fn devices_for(
     slug: &str,
     grants: &super::screen::Grants,
-    nodes: impl FnOnce() -> Vec<RenderNode>,
-) -> Vec<RenderNode> {
+    machine: impl FnOnce() -> Hardware,
+) -> Hardware {
     if grants.draws(slug) {
-        nodes()
+        machine()
     } else {
-        Vec::new()
+        Hardware::default()
     }
 }
 
 /// Everything the screen folder brings to a runc line, put in right after `run`: the folder read-only, each render
-/// node, the groups that own them (root's needs no adding), and /dev/shm. Pure.
+/// node and /dev/ntsync, the groups that own them (root's needs no adding), and /dev/shm. Pure.
 #[cfg(target_os = "linux")]
-fn screen_line(argv: &[String], directory: &Path, nodes: &[RenderNode]) -> Vec<String> {
+fn screen_line(argv: &[String], directory: &Path, machine: &Hardware) -> Vec<String> {
     let mut flags: Vec<String> = screen_volume(directory).into();
-    for node in nodes {
+    for node in &machine.nodes {
         flags.push(format!("--device=/dev/dri/{}", node.name));
     }
-    let groups: std::collections::BTreeSet<u32> = nodes
+    if machine.ntsync.is_some() {
+        flags.push(format!("--device={}", super::devices::NTSYNC));
+    }
+    let groups: std::collections::BTreeSet<u32> = machine
+        .nodes
         .iter()
         .map(|node| node.gid)
+        .chain(machine.ntsync)
         .filter(|gid| *gid != 0)
         .collect();
     for gid in groups {
@@ -564,10 +581,10 @@ fn screen_line(argv: &[String], directory: &Path, nodes: &[RenderNode]) -> Vec<S
     crate::sandbox::labels::into_run(argv, &flags)
 }
 
-/// On the desktop edition every sandbox's run line carries its screen folder, empty while its owner keeps it from drawing
-/// (screen.rs): a sandbox let draw later gets its socket within seconds, with no recreate. /dev/shm comes with the
-/// folder; the GPU only with the leave to draw, read when the line is built, so a sandbox let draw after it was
-/// created (or created before either existed) gets them at its next recreate.
+/// On the desktop edition every sandbox's run line carries its screen folder, empty while its owner keeps it from
+/// drawing (screen.rs): a sandbox let draw later gets its socket within seconds, with no recreate. /dev/shm comes with
+/// the folder; the GPU and /dev/ntsync only with the leave to draw, read when the line is built, so a sandbox let draw
+/// after it was created (or created before either existed) gets them at its next recreate.
 #[cfg(target_os = "linux")]
 fn screen_mount(argv: Vec<String>, paths: &Paths) -> Vec<String> {
     if !super::has_screen(paths) {
@@ -589,8 +606,11 @@ fn screen_mount(argv: Vec<String>, paths: &Paths) -> Vec<String> {
     }
     match super::screen::prepare_directory(paths, &slug) {
         Ok(directory) => {
-            let nodes = gpu_for(&slug, &super::screen::grants(paths), || render_nodes(paths));
-            screen_line(&argv, &directory, &nodes)
+            let machine = devices_for(&slug, &super::screen::grants(paths), || Hardware {
+                nodes: render_nodes(paths),
+                ntsync: super::devices::ntsync_group(paths),
+            });
+            screen_line(&argv, &directory, &machine)
         }
         Err(err) => {
             crate::ui::warn(&format!(
@@ -604,7 +624,7 @@ fn screen_mount(argv: Vec<String>, paths: &Paths) -> Vec<String> {
 
 /* (2026-12-07) THE DEVICES THE OWNER HANDS A SANDBOX (devices.rs says why each flag): game controllers, as the
 controllers' cgroup rule, no CAP_MKNOD and the folder the controller service fills mounted at /dev/input read-only, and
-with them /dev/ntsync for Wine; and hardware virtualization, as /dev/kvm with the group that owns it. Read when the line
+with them /dev/ntsync for Wine unless the leave to draw brought it; and hardware virtualization, as /dev/kvm with the group that owns it. Read when the line
 is built, so a grant reaches a sandbox at its next recreate, as the render nodes do. A privileged line already has every
 device and a Kata line can reach none, so neither gets anything; a line that adds CAP_MKNOD back, or turns off SELinux's
 labels for its container, could make or open a keyboard's file itself, so it gets no controllers. None of that touches
@@ -689,7 +709,11 @@ fn device_line(
             ]),
         }
         match machine.ntsync {
-            Some(gid) => add_device(&mut flags, "/dev/ntsync", gid),
+            // The leave to draw brought it.
+            _ if given.iter().any(|(name, value)| {
+                name == "device" && value.as_deref() == Some(super::devices::NTSYNC)
+            }) => {}
+            Some(gid) => add_device(&mut flags, super::devices::NTSYNC, gid),
             None => said.push(format!(
                 "This sandbox gets no fast Windows synchronization: {}",
                 super::devices::NO_NTSYNC
@@ -1062,61 +1086,63 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_desktop_runc_line_gets_the_screen_folder_the_render_nodes_their_group_and_a_sized_shm() {
-        let nodes = [
-            RenderNode {
-                name: "renderD128".into(),
-                gid: 105,
-            },
-            RenderNode {
-                name: "renderD129".into(),
-                gid: 105,
-            },
-        ];
+        let nodes = ["renderD128", "renderD129"].map(|name| RenderNode {
+            name: name.into(),
+            gid: 105,
+        });
         let line = screen_line(
             &contract_line(""),
             Path::new("/run/user/1000/intentic/screen/work"),
-            &nodes,
+            // The kernel's /dev/ntsync is root's, 0666.
+            &Hardware {
+                nodes: nodes.into(),
+                ntsync: Some(0),
+            },
         );
         // Everything right after `run`, in one place; the image's own line follows untouched.
         assert_eq!(
-            line[..7],
+            line[..8],
             argv(
                 "run -v /run/user/1000/intentic/screen/work:/run/intentic/screen:ro \
-                 --device=/dev/dri/renderD128 --device=/dev/dri/renderD129 --group-add=105 --shm-size=4096m"
+                 --device=/dev/dri/renderD128 --device=/dev/dri/renderD129 --device=/dev/ntsync --group-add=105 --shm-size=4096m"
             )[..]
         );
-        assert_eq!(line[7..], contract_line("")[1..]);
+        assert_eq!(line[8..], contract_line("")[1..]);
         // A node root owns needs no group; a machine with no GPU still gets the folder and /dev/shm.
-        let root_owned = [RenderNode {
-            name: "renderD128".into(),
-            gid: 0,
-        }];
+        let root_owned = Hardware {
+            nodes: vec![RenderNode {
+                name: "renderD128".into(),
+                gid: 0,
+            }],
+            ntsync: None,
+        };
         let line = screen_line(&argv("run --memory 8g img"), Path::new("/s"), &root_owned);
         assert_eq!(
             line,
             argv("run -v /s:/run/intentic/screen:ro --device=/dev/dri/renderD128 --shm-size=4096m --memory 8g img")
         );
         assert_eq!(
-            screen_line(&argv("run img"), Path::new("/s"), &[]),
+            screen_line(&argv("run img"), Path::new("/s"), &Hardware::default()),
             argv("run -v /s:/run/intentic/screen:ro --shm-size=2048m img")
         );
     }
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_sandbox_that_may_not_draw_gets_no_gpu() {
-        let node = || {
-            vec![RenderNode {
+    fn a_sandbox_that_may_not_draw_gets_no_gpu_and_no_ntsync() {
+        let machine = || Hardware {
+            nodes: vec![RenderNode {
                 name: "renderD128".into(),
                 gid: 105,
-            }]
+            }],
+            ntsync: Some(0),
         };
         let grants = super::super::screen::Grants {
             denied: ["work".to_string()].into(),
             ..Default::default()
         };
-        assert_eq!(gpu_for("home", &grants, node), node());
-        assert_eq!(gpu_for("work", &grants, node), Vec::new());
+        assert_eq!(devices_for("home", &grants, machine), machine());
+        assert_eq!(devices_for("work", &grants, machine), Hardware::default());
     }
 
     #[cfg(target_os = "linux")]
@@ -1409,6 +1435,16 @@ mod tests {
                 "This sandbox gets no fast Windows synchronization: {}",
                 super::super::devices::NO_NTSYNC
             )]
+        );
+        // A sandbox that may draw has it already (`screen_line`), once.
+        let drawing = argv("run --device=/dev/ntsync img");
+        let (line, said) = device_line(&drawing, controllers, input, &ready(None));
+        assert!(said.is_empty(), "{said:?}");
+        assert_eq!(
+            line.iter()
+                .filter(|word| *word == "--device=/dev/ntsync")
+                .count(),
+            1
         );
         // KVM alone never brings it.
         let (line, _) = device_line(

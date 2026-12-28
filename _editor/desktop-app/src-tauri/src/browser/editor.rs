@@ -62,6 +62,28 @@ pub(super) fn sandbox_in(path: &str) -> Option<String> {
         .filter(|id| crate::setup_link::is_sandbox_id(id))
 }
 
+/// The shortest end of an id that a page's address names a sandbox by.
+const SEGMENT_KEY_LENGTH: usize = 6;
+
+/// `path` with its sandbox named by the whole of its id, which is what a tab knows it by: a page writes its name and the end of
+/// its id instead (`/s/intentic-zi4n3i/…`, the contract's app-routes/sandbox-segment.ts). As it stands where none of
+/// `sandboxes`, or more than one, ends so. Pure.
+fn by_whole_id(path: &str, sandboxes: &[RosterEntry]) -> String {
+    let named = path.strip_prefix("/s/").and_then(|rest| {
+        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let (segment, inside) = rest.split_at(end);
+        let key = segment.rsplit('-').next()?;
+        let is_whole = sandboxes.iter().any(|it| it.id == segment);
+        if is_whole || key.len() < SEGMENT_KEY_LENGTH {
+            return None;
+        }
+        let mut its = sandboxes.iter().filter(|it| it.id.ends_with(key));
+        let (one, other) = (its.next()?, its.next());
+        other.is_none().then(|| format!("/s/{}{inside}", one.id))
+    });
+    named.unwrap_or_else(|| path.to_string())
+}
+
 /// `path` of the editor as an address. Pure.
 fn url_at(base: &str, path: &str) -> String {
     format!("{}{path}", base.trim_end_matches('/'))
@@ -166,6 +188,7 @@ pub(super) fn open(app: &AppHandle, host: &str, path: &str, beside: Option<Besid
     let Some(path) = crate::machine_face::safe_face_path(Some(path)) else {
         return;
     };
+    let path = &by_whole_id(path, &app.state::<AppState>().roster().sandboxes);
     if own_sandbox::own(app).is_some_and(|own| is_being_made(&own, path)) {
         // There is nothing to open yet; one that stopped is gone on with.
         return own_sandbox::pressed(app);
@@ -423,7 +446,9 @@ pub fn floats(app: &AppHandle, label: &str, url: &Url) -> bool {
 /// `beside` and there is room. A page that is no sandbox's has a window of the browser's, as it has nothing to be called by
 /// on a strip.
 fn open_page(app: &AppHandle, opener: u32, url: &Url, beside: bool) {
-    let path = path_under(url, &app_origin(&app.state::<AppState>()));
+    let state = app.state::<AppState>();
+    let path = path_under(url, &app_origin(&state));
+    let path = by_whole_id(&path, &state.roster().sandboxes);
     let browser = app.state::<Browser>();
     let from = browser.with_host_of(opener, |label, host| {
         let on = host.tabs.get(opener).and_then(|tab| tab.sandbox.clone());
@@ -932,6 +957,41 @@ mod tests {
         assert_eq!(sandbox_in("/s/a.b/board"), None);
         assert_eq!(sandbox_in("/?sandbox=../x"), None);
         assert_eq!(sandbox_in("/home"), None);
+    }
+
+    /// 2026-12-28: Steam's tab was of sandbox `rog-strix-g731gv-de96e6`, which nobody has, and its window opened another.
+    #[test]
+    fn a_page_that_names_its_sandbox_by_the_end_of_its_id_is_of_that_sandbox() {
+        let row = |id: &str| RosterEntry {
+            id: id.to_string(),
+            name: "ROG Strix".to_string(),
+            place: "device".to_string(),
+            shared: false,
+            here: true,
+            image: None,
+        };
+        let rows = [
+            row("849bf8f3af4de96e6"),
+            row("cmtu1eqyv0001zi4n3i"),
+            row("a1_b-2"),
+        ];
+        let whole = |path: &str| by_whole_id(path, &rows);
+        let page = whole("/s/rog-strix-g731gv-de96e6/floating/app?app=debian:gimp");
+        assert_eq!(page, "/s/849bf8f3af4de96e6/floating/app?app=debian:gimp");
+        assert_eq!(sandbox_in(&page).as_deref(), Some("849bf8f3af4de96e6"));
+        assert_eq!(whole("/s/zi4n3i"), "/s/cmtu1eqyv0001zi4n3i");
+        for as_it_stands in [
+            "/s/849bf8f3af4de96e6/agents",
+            "/s/a1_b-2/settings",
+            "/s/other-abcdef/agents",
+            "/s/rog-96e6",
+            "/?sandbox=a1_b-2",
+            "/home",
+        ] {
+            assert_eq!(whole(as_it_stands), as_it_stands);
+        }
+        let two = [row("111de96e6"), row("222de96e6")];
+        assert_eq!(by_whole_id("/s/rog-de96e6", &two), "/s/rog-de96e6");
     }
 
     #[test]

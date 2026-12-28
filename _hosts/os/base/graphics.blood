@@ -57,6 +57,24 @@ pub fn second_card_of_a_laptop(cards: Vec<Graphics>, chassis: str) -> bool {
     portable && own && nvidias
 }
 
+/// Whether a laptop's second card is at work. It switches itself off within ten seconds of its last work, but not under a
+/// program that keeps a lot in its memory: Steam's window alone holds it switched on, doing nothing, for as long as it is
+/// open. Asking does not wake it.
+pub fn second_card_works() -> bool needs { Kernel } {
+    if !has_nvidia() || !second_card_of_a_laptop(graphics_cards(), chassis()) { return false }
+    for at in list_dir(NVIDIA_CARDS) {
+        let card = "/sys/bus/pci/devices/$at"
+        // In this order: reading the link of a card that is off would switch it on.
+        if read_text("$card/power/runtime_status") == .Some("active") && !rests(read_text("$card/current_link_speed") ?? "") { return true }
+    }
+    false
+}
+
+/// Whether a card that is switched on has nothing to do, by the speed of its link to the processor: the driver takes that
+/// down to the slowest there is. An RTX 2060 was at 2.5 GT/s under an idle Steam and at 8 in every game, also one held to
+/// the screen's 144 frames (2026-12-28). A card whose link stays fast counts as working.
+pub fn rests(link: str) -> bool { link.starts_with("2.5 GT/s") }
+
 pub fn has_nvidia() -> bool needs { Kernel } { exists("$NVIDIA_CARDS") }
 
 /// Once the drivers are loaded, and again when a card is plugged in: the device files, sleep, and the engine's list.

@@ -2,16 +2,20 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@intentic/base/errors";
 import { wtypeArgs, xdotoolChord } from "../keys.js";
 import { environment, has, run, runOutput } from "../run.js";
+import { parseSwayOutputs } from "../parse.js";
 import { frame, isWayland } from "../screen.js";
 import { type Desktop, DesktopError, type MouseButton, type Point, type ScrollDirection } from "../types.js";
 import { chordKeysyms, textKeysyms } from "./keysyms.js";
 import { portalTypingCaveat, ydotoolTypingCaveat } from "./layouts.js";
 import { type RemoteDesktop, remoteDesktop } from "./portal.js";
+import { swayRunning } from "./sway.js";
 
 /* Linux input. On X11 any client may synthesise input, and xdotool does it all. Wayland lets no client do that on its
    own, so there it goes, in order, through:
    - the Remote Desktop portal (portal.ts), which GNOME and KDE implement: the person allows it once on screen, and
      the agent remembers their answer;
+   - sway's own command socket for the pointer (`seat - cursor …`), which sway answers to whoever may tell it anything
+     (Intentic OS is sway with neither a portal nor ydotool);
    - wtype for keys and text, on wlroots compositors (sway, Hyprland), which have the virtual-keyboard protocol that
      Mutter and KWin lack;
    - ydotool, which writes to /dev/uinput through its ydotoold daemon (root, or the input group). Its absolute move goes
@@ -81,10 +85,10 @@ const desktopName = (): string => {
     return named === "" ? "a Wayland session" : `${named} on Wayland`;
 };
 
-type Route = { readonly via: "portal"; readonly portal: RemoteDesktop } | { readonly via: "wtype" } | { readonly via: "ydotool"; readonly why: string };
+type Route = { readonly via: "portal"; readonly portal: RemoteDesktop } | { readonly via: "wtype" } | { readonly via: "sway" } | { readonly via: "ydotool"; readonly why: string };
 
 // How this Wayland desktop takes keys: the portal, else wtype where the compositor has the protocol, else ydotool.
-const keyboardRoute = async (tokenFile: string | undefined): Promise<Route> => {
+const keyboardRoute = async (tokenFile: string | undefined): Promise<Exclude<Route, { via: "sway" }>> => {
     const portal = remoteDesktop(environment(), tokenFile);
     const why = await portal.unavailable();
     if (why === undefined) {
@@ -105,10 +109,41 @@ const pointerRoute = async (tokenFile: string | undefined): Promise<Exclude<Rout
     if (why === undefined) {
         return { via: "portal", portal };
     }
+    if (await swayRunning()) {
+        return { via: "sway" };
+    }
     if (await has("ydotool")) {
         return { via: "ydotool", why };
     }
     throw new DesktopError(noInputMessage("move the pointer", desktopName(), `${why}; ydotool is not installed`));
+};
+
+// Sway's names for a mouse's buttons, the wheel's four among them.
+const SWAY_BUTTON = { left: "button1", middle: "button2", right: "button3" } satisfies Record<MouseButton, string>;
+const SWAY_WHEEL = { up: "button4", down: "button5", left: "button6", right: "button7" } satisfies Record<ScrollDirection, string>;
+
+// `-` is the seat in use. Nothing of a caller's own text goes in here: swaymsg reads what follows as sway commands.
+const swayCursor = async (...words: readonly string[]): Promise<void> => void (await run("swaymsg", ["-q", "seat", "-", "cursor", ...words]));
+
+// Sway's layout counts in units a scaled screen draws several pixels for, from whatever corner its screens reach; a point
+// here is a pixel of the whole picture of them.
+const swayMove = async (to: Point): Promise<void> => {
+    const screens = parseSwayOutputs(await run("swaymsg", ["-t", "get_outputs"])).map(({ bounds }) => bounds);
+    if (screens.every((screen) => screen.width === 0)) {
+        throw new DesktopError("Sway lists no screen that is on, so there is nowhere to put the pointer.");
+    }
+    const left = Math.min(...screens.map((screen) => screen.x));
+    const top = Math.min(...screens.map((screen) => screen.y));
+    const across = Math.max(...screens.map((screen) => screen.x + screen.width)) - left;
+    const perUnit = (await frame()).width / across;
+    await swayCursor("set", String(Math.round(left + to.x / perUnit)), String(Math.round(top + to.y / perUnit)));
+};
+
+const swayPress = async (button: string, times: number): Promise<void> => {
+    for (let press = 0; press < times; press++) {
+        await swayCursor("press", button);
+        await swayCursor("release", button);
+    }
 };
 
 // ydotool as the last way in: a failure (no ydotoold, no access to /dev/uinput) is said with what to do about it.
@@ -171,6 +206,20 @@ const portalDrag = async (portal: RemoteDesktop, from: Point, to: Point): Promis
     }
 };
 
+const swayDrag = async (from: Point, to: Point): Promise<void> => {
+    await swayMove(from);
+    await swayCursor("press", SWAY_BUTTON.left);
+    try {
+        // allow(product-polling): a drag's motion paced in steps so a toolkit sees motion with the button down; it waits for nothing
+        for (let step = 1; step <= DRAG_STEPS; step++) {
+            await sleep(15);
+            await swayMove({ x: from.x + ((to.x - from.x) * step) / DRAG_STEPS, y: from.y + ((to.y - from.y) * step) / DRAG_STEPS });
+        }
+    } finally {
+        await swayCursor("release", SWAY_BUTTON.left);
+    }
+};
+
 // ydotool's wheel: `-y` is REL_WHEEL (positive scrolls up), `-x` REL_HWHEEL (positive scrolls right).
 const ydotoolScrollArgs = (direction: ScrollDirection, amount: number): string[] => {
     const clicks = notches(amount);
@@ -187,12 +236,16 @@ const ydotoolMove = async (to: Point, why: string): Promise<void> => {
 const waylandInput = (tokenFile: string | undefined): InputMethods => ({
     move: async (to) => {
         const route = await pointerRoute(tokenFile);
-        await (route.via === "portal" ? portalMove(route.portal, to) : ydotoolMove(to, route.why));
+        await (route.via === "portal" ? portalMove(route.portal, to) : route.via === "sway" ? swayMove(to) : ydotoolMove(to, route.why));
     },
     click: async (at, button) => {
         const route = await pointerRoute(tokenFile);
         if (route.via === "portal") {
             return await portalClick(route.portal, at, button, 1);
+        }
+        if (route.via === "sway") {
+            await swayMove(at);
+            return await swayPress(SWAY_BUTTON[button], 1);
         }
         const { why } = route;
         await ydotoolMove(at, why);
@@ -203,6 +256,10 @@ const waylandInput = (tokenFile: string | undefined): InputMethods => ({
         if (route.via === "portal") {
             return await portalClick(route.portal, at, "left", 2);
         }
+        if (route.via === "sway") {
+            await swayMove(at);
+            return await swayPress(SWAY_BUTTON.left, 2);
+        }
         const { why } = route;
         await ydotoolMove(at, why);
         await ydotool(["click", "--repeat", "2", "--next-delay", "40", YDOTOOL_BUTTON.left], why);
@@ -211,6 +268,9 @@ const waylandInput = (tokenFile: string | undefined): InputMethods => ({
         const route = await pointerRoute(tokenFile);
         if (route.via === "portal") {
             return await portalDrag(route.portal, from, to);
+        }
+        if (route.via === "sway") {
+            return await swayDrag(from, to);
         }
         const { why } = route;
         await ydotoolMove(from, why);
@@ -254,6 +314,10 @@ const waylandInput = (tokenFile: string | undefined): InputMethods => ({
             await portalMove(route.portal, at);
             const steps = direction === "up" || direction === "left" ? -notches(amount) : notches(amount);
             return await route.portal.scroll(direction === "up" || direction === "down" ? 0 : 1, steps);
+        }
+        if (route.via === "sway") {
+            await swayMove(at);
+            return await swayPress(SWAY_WHEEL[direction], notches(amount));
         }
         const { why } = route;
         await ydotoolMove(at, why);

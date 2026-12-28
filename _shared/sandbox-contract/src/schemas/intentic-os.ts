@@ -405,8 +405,8 @@ export type IntenticOsScreenStatus = z.infer<typeof IntenticOsScreenStatusSchema
 // a keyboard or mouse) and hardware virtualization (`kvm`: /dev/kvm, whole virtual machines at full speed). Either
 // reaches a sandbox's container when it is next created. Only the owner grants them: no agent's tool runs the verb
 // that does (policy/sandbox-power.ts `deviceGrantCommands`). `ntsync` (2026-12-07) is whether this machine has
-// /dev/ntsync, Wine's fast Windows synchronization, which a sandbox granted controllers gets with them; an ic from
-// before it leaves it out.
+// /dev/ntsync, Wine's fast Windows synchronization, which a sandbox granted controllers gets with them, as one that
+// may show windows does; an ic from before it leaves it out.
 export const IntenticOsDevicesSandboxSchema = z.object({
     slug: IntenticOsSandboxSlugSchema,
     controllers: z.boolean(),

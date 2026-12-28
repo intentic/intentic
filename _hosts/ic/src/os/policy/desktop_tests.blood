@@ -5,27 +5,27 @@ fn argv(words: str) -> Vec<str> { ic.os.policy.argv(words) }
 fn contract_line() -> Vec<str> { ic.os.policy.contract_line("") }
 
 test "a desktop runc line gets the screen folder the render nodes their group and a sized shm" {
-    let nodes = [RenderNode { name: "renderD128", group: 105 }, RenderNode { name: "renderD129", group: 105 }]
-    let line = with_screen(contract_line(), "/run/user/1000/intentic/screen/work", nodes)
+    let nodes: Vec<RenderNode> = [RenderNode { name: "renderD128", group: 105 }, RenderNode { name: "renderD129", group: 105 }]
+    // The kernel's /dev/ntsync is root's, 0666.
+    let line = with_screen(contract_line(), "/run/user/1000/intentic/screen/work", Hardware { nodes, ntsync: .Some(0) })
     // Everything right after `run`, in one place; the image's own line follows untouched.
-    assert line[..7].to_vec() == argv(
-        "run -v /run/user/1000/intentic/screen/work:/run/intentic/screen:ro --device=/dev/dri/renderD128 --device=/dev/dri/renderD129 --group-add=105 --shm-size=4096m",
+    assert line[..8].to_vec() == argv(
+        "run -v /run/user/1000/intentic/screen/work:/run/intentic/screen:ro --device=/dev/dri/renderD128 --device=/dev/dri/renderD129 --device=/dev/ntsync --group-add=105 --shm-size=4096m",
     )
-    assert line[7..].to_vec() == contract_line()[1..].to_vec()
+    assert line[8..].to_vec() == contract_line()[1..].to_vec()
     // A node root owns needs no group; a machine with no GPU still gets the folder and /dev/shm.
-    assert with_screen(argv("run --memory 8g img"), "/s", [RenderNode { name: "renderD128", group: 0 }])
+    assert with_screen(argv("run --memory 8g img"), "/s", Hardware { nodes: [RenderNode { name: "renderD128", group: 0 }] })
         == argv("run -v /s:/run/intentic/screen:ro --device=/dev/dri/renderD128 --shm-size=4096m --memory 8g img")
-    let none: Vec<RenderNode> = []
-    assert with_screen(argv("run img"), "/s", none) == argv("run -v /s:/run/intentic/screen:ro --shm-size=2048m img")
+    assert with_screen(argv("run img"), "/s", Hardware {}) == argv("run -v /s:/run/intentic/screen:ro --shm-size=2048m img")
 }
 
-test "a sandbox that may not draw gets no gpu" {
+test "a sandbox that may not draw gets no gpu and no ntsync" {
     let denied = std.BTreeSet.new<str>()
     let _ = denied.insert("work")
     let grants = ic.os.screen.Grants { denied }
-    let node = [RenderNode { name: "renderD128", group: 105 }]
-    assert gpu_for("home", grants, { => node.to_vec() }) == node.to_vec()
-    assert gpu_for("work", grants, { => node.to_vec() }).is_empty()
+    let machine = Hardware { nodes: [RenderNode { name: "renderD128", group: 105 }], ntsync: .Some(0) }
+    assert devices_for("home", grants, { => machine.clone() }) == machine
+    assert devices_for("work", grants, { => machine.clone() }) == Hardware {}
 }
 
 test "a machine without a screen or a line without a sandbox mounts nothing" {
@@ -75,9 +75,11 @@ test "a sandbox that may draw gets the folder made for it and the graphics card"
         ic.fake.file(paths.release(), r#"{"edition":"desktop"}"#)
         ic.fake.file("/os/dev/dri/renderD128", "")
         ic.os.kernel.Script.device("/os/dev/dri/renderD128", 105)
+        ic.fake.file("/os/dev/ntsync", "")
+        ic.os.kernel.Script.device("/os/dev/ntsync", 0)
         std.sys.Fs.make_dir_all("/os/run/user/1000")?
         let line = argv("run --label dev.intentic.sandbox=work img")
-        let given = "run -v /os/run/user/1000/intentic/screen/work:/run/intentic/screen:ro --device=/dev/dri/renderD128 --group-add=105 --shm-size=2048m --label dev.intentic.sandbox=work img"
+        let given = "run -v /os/run/user/1000/intentic/screen/work:/run/intentic/screen:ro --device=/dev/dri/renderD128 --device=/dev/ntsync --group-add=105 --shm-size=2048m --label dev.intentic.sandbox=work img"
         assert mount(line.clone(), paths) == argv(given)
         assert ic.os.kernel.Script.handed() == [
             "folder /os/run/user/1000/intentic",
