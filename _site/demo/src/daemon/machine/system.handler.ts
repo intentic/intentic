@@ -4,6 +4,7 @@ import { type ScreenBrowserAnswer, screenBrowserSite } from "@intentic/sandbox-c
 import type { Info } from "@intentic/sandbox-contract/schemas/system";
 import { closeOwnBrowser, closeOwnTab, OWN_SESSION, openOwnBrowser, ownSession } from "../../browser";
 import { DESK_SANDBOX_NAME } from "../../fixture/desk";
+import { joinedDevices } from "./pairedComputers";
 import { demoCommandSaid, demoDevices, demoEgressOwnerKeys, switchDemoPairings } from "../../fixture/devices";
 import { demoBrowsingHistory, demoForgetBrowsing, demoSearchSuggestions } from "../../fixture/browsing/history";
 import { inProcessSubagents } from "../../fixture/fleet";
@@ -137,7 +138,7 @@ export const systemDoors = {
     openBrowser: ({ url }) => openOwnBrowser(url),
     // The owner's own computers. Without this the Devices tab could only say it had nothing to show, so nothing
     // under a paired folder — the sync switches, and the two answers to a conflict — was ever drawn.
-    devices: () => ({ devices: checkoutDevices(demoDevices(Date.now())) }),
+    devices: () => ({ devices: [...checkoutDevices(demoDevices(Date.now())), ...joinedDevices()] }),
     // What each sandbox of the demo's world is tied to, by the address it was asked at: the account's access map (reach.ts).
     reach: (_input, call) => demoReach(call.url),
     // What a loosening of a sandbox's network fence is signed over, and the exceptions offered for it (fixture/devices.ts).

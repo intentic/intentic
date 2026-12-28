@@ -143,7 +143,7 @@ test "an installer gets its folder and the project flags and knows it runs insid
     let nested = nested_env(vars, true)
     assert nested.len() == 6 && nested[5] == ("INTENTIC_UI", "nested")
     assert sync_unfinished(project).contains("to sync your folder")
-    assert sync_unfinished(ic.sandbox.project_dir.placement(.None, false, true)?).contains("Desktop sync card")
+    assert sync_unfinished(ic.sandbox.project_dir.placement(.None, false, true)?).contains("from Devices")
 }
 
 /// `sudo` drops the variables of the run that starts it, so an installer started through it had neither the sandbox's

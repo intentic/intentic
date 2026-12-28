@@ -578,7 +578,7 @@ pub struct FixArgs {
 }
 
 /// `intentic://sync?url=…&pair=…[&name=…][&takeover=1][&mirror=1]` — enroll THIS device in desktop sync:
-/// the SPA's Desktop sync card handing over the enrollment it just minted, so the app can ask for the folder
+/// the SPA's sync dialog handing over the enrollment it just minted, so the app can ask for the folder
 /// in a system dialog and run the same sync script the copy-paste one-liner runs. No folder rides the link —
 /// choosing one natively is the whole point of the handoff.
 ///

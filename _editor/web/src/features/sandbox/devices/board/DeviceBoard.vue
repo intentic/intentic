@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { Loaded } from "@intentic/extension-api";
 import { Await, FilterBar, Icon, ListFill, Notice, type NoticeModel, PageAction, PageHeader, RowGroup, SegmentedControl, SkeletonRows, ui, useDevice, useRemembered } from "@intentic/ui";
 import { computed } from "vue";
+import DeviceKindTiles from "../add/DeviceKindTiles.vue";
 import DeviceBoardCard from "./DeviceBoardCard.vue";
 import MobileBoard from "../mobile/MobileBoard.vue";
 import PhoneRows from "../phones/PhoneRows.vue";
@@ -20,7 +22,7 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-const { rows, loaded, ownSlug, readAt, view } = defineProps<{
+const { rows, loaded, ownSlug, readAt, view, kinds } = defineProps<{
     rows: readonly MachineRow[];
     /** The list's read, which the board waits on: until it has answered, an empty board is a guess. */
     loaded: Loaded<unknown>;
@@ -29,9 +31,11 @@ const { rows, loaded, ownSlug, readAt, view } = defineProps<{
     readAt: number;
     /** Which face the board shows: the computers as tiles, or which computer runs which sandbox. */
     view: BoardView;
+    /** What the reader can add; undefined for one who may not, whose own computer can still take this sandbox's ports. */
+    kinds: readonly CapabilityCatalogEntry[] | undefined;
 }>();
 
-const emit = defineEmits<{ add: []; "update:view": [view: BoardView] }>();
+const emit = defineEmits<{ add: [kind?: CapabilityCatalogEntry]; sync: []; "update:view": [view: BoardView] }>();
 
 // The board's two faces, as a pill in its header: how the same machines are shown, not a setting.
 const views = computed(() => [
@@ -109,7 +113,8 @@ const inDesktopApp = desktopApp() !== undefined;
                     size="xs"
                     :aria-label="t(`sandbox.deviceBoard.showAs`)"
                 />
-                <PageAction icon="plus" :quiet="mobile" :label="t(`sandbox.words.addDevice`)" @click="emit(`add`)" />
+                <PageAction v-if="kinds" icon="plus" :quiet="mobile" :label="t(`sandbox.words.addDevice`)" @click="emit(`add`)" />
+                <PageAction v-else icon="ports" :quiet="mobile" :label="t(`sandbox.syncFolder.portsTitle`)" @click="emit(`sync`)" />
             </template>
         </PageHeader>
 
@@ -167,7 +172,12 @@ const inDesktopApp = desktopApp() !== undefined;
                     </template>
                     <template #failed="{ error, retry }"><Notice :of="unread(error)" :retry /></template>
 
-                    <p v-if="rows.length === 0" :class="ui.emptyState()">{{ t(`sandbox.deviceBoard.noDevicePairedSandbox`) }}</p>
+                    <!-- Nothing to show yet, so the board is the choice of what to add: the dialog's first step, already open. -->
+                    <div v-if="rows.length === 0 && kinds !== undefined && kinds.length > 0" class="flex flex-col gap-3">
+                        <p class="text-sm text-muted">{{ t(`sandbox.deviceBoard.noComputerYet`) }}</p>
+                        <DeviceKindTiles :kinds="kinds" @pick="(kind) => emit(`add`, kind)" />
+                    </div>
+                    <p v-else-if="rows.length === 0" :class="ui.emptyState()">{{ t(`sandbox.deviceBoard.noComputerYet`) }}</p>
 
                     <!-- Which computer runs which sandbox, and a sandbox dragged to the one that suits it. -->
                     <PlacementBoard v-else-if="placing" :rows="rows" :own-slug="ownSlug" :read-at="readAt" />

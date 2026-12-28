@@ -153,21 +153,6 @@ const partlyConnected = (awake: readonly string[]): ConnectionState => ({
 // A machine's presence as its roster entry says it (the contract's `machinePresence`); not yet in the roster is offline.
 export const hostPresence = (host: Pick<HostSummary, `environments`> | undefined): MachinePresence => machinePresence(host?.environments ?? []);
 
-// What a connected machine's agent may do out there, in the words its own tile uses. Read from the effects rather
-// than the config so the pairing dialog, wherever it is opened from — the capability tile, an offline device's page
-// — promises exactly what the tile's switches say. The floor, and the fallback for a config too old to describe
-// itself, is reading files: no tile grants less.
-export const machineGrants = (instance: CapabilitySummary | undefined): string => {
-    // Asked of a tile that hands on no machine — or of nothing at all, while the manifest is still arriving — the
-    // answer is the floor rather than a guess, and never the throw an unknown kind would cost (capabilityEffects
-    // indexes its kinds).
-    if (instance?.kind !== `device`) {
-        return t(`capabilities.connections.readFiles`);
-    }
-    const machine = capabilityEffects({ kind: instance.kind, id: instance.id, config: instance.config }).find((effect) => effect.kind === `machine`);
-    return machine === undefined ? t(`capabilities.connections.readFiles`) : grantList(machine.grants);
-};
-
 // What a browser's switches add up to, read off the same effects the tile renders, so dialog and disclosure agree.
 export const browserGrants = (instance: CapabilitySummary): string => {
     const browser = capabilityEffects({ kind: instance.kind, id: instance.id, config: instance.config }).find(

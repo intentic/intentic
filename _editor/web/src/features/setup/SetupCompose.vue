@@ -33,7 +33,7 @@ const bootstrap = computed(() => composeBootstrap(props.args));
             <code>down</code>/<code>up</code> {{ t(`setup.setupCompose.keeps`) }}
         </p>
         <p class="text-xs text-muted">
-            {{ t(`setup.setupCompose.desktopSyncIsntPart`) }} <b>{{ t(`setup.setupCompose.desktopSync`) }}</b> {{ t(`setup.setupCompose.card`) }}
+            {{ t(`setup.setupCompose.desktopSyncIsntPart`) }}
         </p>
         <p v-if="args.platformUrl" class="flex items-start gap-2 text-xs text-warning">
             <Icon name="box" class="shrink-0" />

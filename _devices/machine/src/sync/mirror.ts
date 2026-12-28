@@ -126,7 +126,7 @@ export const fetchWorkspaceListing = async (base: string, syncToken: string): Pr
     });
     if (response.status === 401 || response.status === 403) {
         throw new SyncAuthError(
-            "the sandbox rejected the sync token: click 'Enable desktop sync' in your browser and re-run setup to mint a fresh one.",
+            "the sandbox rejected the sync token: set the sync up again from Devices in your browser to mint a fresh one.",
         );
     }
     // The edge's own verdict, read on every answer that is not OK (gone.ts): a sandbox the platform no longer has is
@@ -1236,7 +1236,7 @@ const startWatch = async (log: Log, generation: Generation): Promise<Watch | und
         if (retired > 0 && startMutagenDaemon(mutagen)) {
             await guard(say, "retiring orphaned sessions", () => retireOrphanSessions(mutagen, [], say));
         }
-        log("no sandboxes are paired: nothing to mirror. Enable it from a sandbox's Desktop sync card.");
+        log("no sandboxes are paired: nothing to mirror. Set it up from Devices in a sandbox.");
         return undefined;
     }
     // The one place a sign-in, a reboot or a crash of the daemon is answered from: no other call starts it
@@ -1356,7 +1356,7 @@ const watchTick = async (watch: Watch, tick: number): Promise<"next" | "stop"> =
         stopBridges(tracking);
         watch.changes.stopAll();
         await watch.tunnels.stopAll();
-        watch.log("no sandboxes are paired any more: sync stopping. Re-enable from a sandbox's Desktop sync card.");
+        watch.log("no sandboxes are paired any more: sync stopping. Set it up again from Devices in a sandbox.");
         return "stop";
     }
     const wantedConfig = pairingSshConfig(state.pairings);

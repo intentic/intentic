@@ -1972,7 +1972,6 @@
             "partlyConnected": "połączony częściowo",
             "partlyConnectedNote": "jego strona Windows jest offline; WSL {sides} wciąż odpowiada | jego strona Windows jest offline; WSL {sides} wciąż odpowiadają | jego strona Windows jest offline; WSL {sides} wciąż odpowiadają",
             "pausedOnPhone": "wstrzymane na telefonie",
-            "readFiles": "odczytywać pliki",
             "stateError": "błąd",
             "stateOff": "wyłączone",
             "stateReady": "gotowe",
@@ -2024,9 +2023,7 @@
         },
         "hostConnectDialog": {
             "callsItself": "Ta maszyna nazywa siebie",
-            "codeInCommandWorks": "To okno odświeży się samo, gdy urządzenie się połączy.",
             "connectThisComputer": "Połącz ten komputer",
-            "connectThisComputerNote": "Aplikacja uruchomi poniższe polecenie za Ciebie. Na innym komputerze uruchom je tam.",
             "connectedAgentWorkOn": "jest podłączone. Agent może na nim pracować od następnej tury.",
             "connectingThisComputer": "Łączenie tego komputera… Jeśli nie połączy się w ciągu minuty, uruchom poniższe polecenie.",
             "couldNotRename": "Nie udało się przyjąć tej nazwy.",
@@ -2034,17 +2031,18 @@
             "nameIt": "Nazwij ją {name}",
             "nameItThatToo": ". Nazwać ją tak również tutaj? Narzędzia agenta przyjmą nową nazwę, a maszyna sama połączy się ponownie pod nią.",
             "named": "Nazwano",
-            "nothingElseThoseSwitches": "— i nic poza tym. Te przełączniki żyją na tej karcie, urządzenie samo ich pilnuje, a „Odbierz” tutaj odcina je natychmiast.",
             "orKeep": "albo zostaw {id}",
-            "powershell": "PowerShell",
+            "powershellWsl": "PowerShell (WSL)",
             "reconnectsUnderThatName": ". Sama połączy się ponownie pod tą nazwą; narzędzia agenta podążą za nią od jego następnej tury.",
-            "run": "Uruchom to z",
             "runInside": "Uruchom to w {name}",
             "runInsideLinuxEnvironment": "Uruchom to w samym środowisku Linux",
             "runWindowsInsideDistro": "Uruchom to z Windows, wewnątrz distro, przez wsl.exe",
-            "terminalInDistro": "Terminal w distro",
-            "runThisOn": "Uruchom to na {id}: w {shell}, na swoim koncie. Instaluje to małego agenta, który łączy się z tym sandboxem i trzyma otwarte jedno połączenie wychodzące. W Twojej sieci nie są otwierane żadne porty i nie ma nic do ustawienia na routerze.",
-            "aTerminal": "terminalu"
+            "linuxTerminal": "Terminal Linuksa",
+            "orAnother": "albo na innym komputerze",
+            "stepPowershell": "Otwórz PowerShell na komputerze",
+            "stepTerminal": "Otwórz terminal na komputerze",
+            "stepPaste": "Wklej to i naciśnij Enter",
+            "waiting": "Czekam na komputer"
         },
         "hostRecreate": {
             "actionHeader": "{action} ten sandbox?",
@@ -2304,7 +2302,6 @@
             "newCode": "Nowy kod",
             "singleUse": "Działa raz, potem wygasa",
             "cantScan": "Pokaż kod do wklejenia",
-            "agentMay": "Agent może",
             "connected": "jest połączony. Agent może na nim pracować od następnej tury.",
             "wakeReady": "Agent może go wybudzić, gdy śpi.",
             "wakeUnavailable": "Odpowiada, gdy aplikacja Intentic Device jest otwarta lub ma pozostać połączona: ta platforma nie może go wybudzić.",
@@ -2333,7 +2330,8 @@
             "preparingOneTimeConnection": "Przygotowywanie jednorazowego kodu połączenia…",
             "onceConnectedAgentMay": "Po podłączeniu agent może:",
             "saveAnyway": "Zapisz mimo to",
-            "allTraffic": "cały ruch"
+            "allTraffic": "cały ruch",
+            "agentMay": "Agent może"
         },
         "categories": {
             "platform": {
@@ -8201,40 +8199,6 @@
             "newToken": "Nowy token",
             "empty": "Brak tokenów API. Token pozwala skryptowi, zadaniu CI lub edytorowi pracować w tym sandboxie bez logowania."
         },
-        "desktopSyncCard": {
-            "agentMutagenCloudflaredUnder": "Agent, Mutagen i cloudflared w",
-            "alreadyConnectedInstallsAgent": "Już podłączone, więc to instaluje tam agenta i odbija porty tego sandboxa.",
-            "alreadyConnectedInstallsAgent2": "Już podłączone, więc to instaluje tam agenta i synchronizuje folder powyżej, który jest ścieżką na",
-            "anotherDevice": "innym urządzeniu",
-            "backgroundPortMirrorWatcher": "Działający w tle obserwator odbijania portów, zarejestrowany do wznowienia przy logowaniu (launchd / klucz Run w Windows / autostart XDG), żeby porty na localhoście przeżywały restarty.",
-            "buttonAsksToDo": "prosi go, żeby zrobił dokładnie to.",
-            "checkingSync": "Sprawdzam, czy ten sandbox może synchronizować się z urządzeniem…",
-            "chooseFolderOnDevice": "Wybierz folder na tym urządzeniu",
-            "collaboratorMirrorSandboxsDev": "Jako współpracownik możesz odbijać serwery deweloperskie sandboxa na własny localhost, żeby mieć podglądy na żywo. Żadne pliki nie są synchronizowane ponad to, co przestrzeń robocza już pokazuje.",
-            "couldntCheckSync": "Nie udało się sprawdzić, czy ten sandbox może synchronizować ({reason}).",
-            "device": ".",
-            "deviceThatGetsPorts": "urządzenie, które ma dostać porty",
-            "enableDesktopSync": "Włącz synchronizację z pulpitem",
-            "enrollsDevicePutsSandboxs": "Rejestruje to urządzenie i wystawia serwery deweloperskie sandboxa na jego localhoście. Żadne pliki nie są synchronizowane.",
-            "localFolder": "Folder lokalny",
-            "mirrorPortsOnlySkip": "Odbijaj tylko porty (pomiń synchronizację plików)",
-            "mirrorPortsToDevice": "Odbijaj porty na urządzenie",
-            "mirrorPortsToDevice2": "Odbijaj porty na to urządzenie",
-            "orRunThisOn": "Albo uruchom to na {device}:",
-            "pickFolderInSystem": "Wybierz folder w oknie systemowym: on i pliki sandboxa pozostaną zgodne, w obie strony.",
-            "portsOnlySandboxsDev": "Tylko porty: serwery deweloperskie sandboxa pojawiają się na localhoście rejestrowanego urządzenia. Żadne pliki nie są synchronizowane.",
-            "removesAllDevices": "usuwa to wszystko; tego",
-            "runOnDeviceInstalls": "Uruchom to na komputerze, który dodajesz. Instaluje agenta, synchronizuje folder w obie strony i wystawia serwery deweloperskie sandboxa na localhoście tego komputera. Logowanie nie jest potrzebne.",
-            "runOnDeviceShould": "Uruchom to na urządzeniu, które ma dostać porty. Instaluje agenta i odbija serwery deweloperskie sandboxa na jego localhoście. Żadne pliki nie są synchronizowane i logowanie nie jest potrzebne.",
-            "setUpOn": "Skonfiguruj na {label}",
-            "sshKeySandboxTunnel": "Klucz SSH do tunelu sandboxa oraz jedna linia include w",
-            "syncDifferentDeviceInstead": "Synchronizuj zamiast tego z innego urządzenia",
-            "takeOverOnAnother": "Przejmij na innym urządzeniu",
-            "takesOverFrom": "To przejmuje od {device}. Jego synchronizacja plików zatrzyma się, gdy uruchomisz polecenie poniżej.",
-            "that": "tego",
-            "theOtherDevice": "drugie urządzenie",
-            "whatStaysOnDevice": "Co zostaje na Twoim urządzeniu?"
-        },
         "devRebuild": {
             "buildsImage": "Buduje obraz",
             "keepWorking": "Ty pracujesz dalej",
@@ -8394,7 +8358,6 @@
             "filterByDeviceSandbox": "Filtruj po urządzeniu, sandboxie, folderze albo porcie",
             "filterDevices": "Filtruj urządzenia",
             "intenticIconInTray": ", z ikony Intentic w zasobniku.",
-            "noDevicePairedSandbox": "Z tym sandboxem nie jest jeszcze sparowane żadne urządzenie. Dodaj jedno, żeby pracować na nim z własnego edytora, albo podłącz komputer z Linuksem/Windowsem lub telefon z Androidem (Dodaj połączenie ▸ Twoje urządzenia), żeby agent mógł tam pracować.",
             "noDeviceSandboxHere": "Żadne urządzenie ani sandbox tutaj nie pasuje do „{query}”.",
             "readingDevices": "Odczytywanie Twoich urządzeń…",
             "byState": "Pokaż urządzenia według stanu",
@@ -8406,7 +8369,8 @@
             "noneAtState": "Żadne urządzenie nie jest teraz w stanie „{state}”.",
             "computers": "Komputery",
             "placement": "Rozmieszczenie",
-            "showAs": "Pokaż urządzenia jako"
+            "showAs": "Pokaż urządzenia jako",
+            "noComputerYet": "Żaden komputer nie jest jeszcze połączony."
         },
         "phoneRows": {
             "phones": "Telefony",
@@ -8575,7 +8539,8 @@
             "unblockDeletions": "Tylko pliki builda",
             "unpairHeader": "Rozparować {sandbox}?",
             "useItsMenu": "Użyj jego menu ⋯",
-            "select": "Zaznacz"
+            "select": "Zaznacz",
+            "syncFiles": "Synchronizuj tu pliki…"
         },
         "machineMap": {
             "wantsAHand": "Wymaga uwagi",
@@ -14609,6 +14574,36 @@
             "door": "Aplikacje, konta, pliki i ustawienia z {names}",
             "doorFile": "Kopiowanie z pliku albo od innego asystenta",
             "leftToDo": "{count} do zrobienia | {count} do zrobienia | {count} do zrobienia"
+        },
+        "addDevice": {
+            "connected": "Urządzenie połączone",
+            "canWork": "Agent może na nim pracować od następnej tury.",
+            "another": "Dodaj kolejne",
+            "open": "Otwórz {name}",
+            "couldNotStart": "Nie udało się zacząć dodawania tego urządzenia.",
+            "couldNotSetAccess": "Nie udało się zmienić uprawnień agenta.",
+            "noKinds": "Rozszerzenia dodające urządzenia są wyłączone.",
+            "openExtensions": "Otwórz Rozszerzenia",
+            "connect": "Połącz: {kind}"
+        },
+        "syncFolder": {
+            "title": "Synchronizuj pliki z komputerem",
+            "portsTitle": "Porty na moim komputerze",
+            "computer": "Komputer",
+            "thisComputer": "Ten komputer",
+            "anotherComputer": "Inny komputer",
+            "what": "Co synchronizować",
+            "filesAndPorts": "Pliki i porty",
+            "portsOnly": "Tylko porty",
+            "portsMean": "Serwery deweloperskie tej piaskownicy otwierają się na localhost tego komputera.",
+            "folder": "Folder na tym komputerze",
+            "takesOver": "{device} przestanie synchronizować: pliki trzyma jeden komputer naraz.",
+            "startSyncing": "Zacznij synchronizować",
+            "mirrorPorts": "Odbijaj porty",
+            "chooseFolder": "Wybierz folder…",
+            "getCommand": "Pokaż polecenie",
+            "started": "Synchronizacja ruszyła.",
+            "couldntCheck": "Nie udało się sprawdzić, czy ten sandbox może synchronizować ({reason})."
         }
     },
     "settings": {
@@ -15457,10 +15452,8 @@
             "runOnThisComputer": "Uruchom na własnym komputerze"
         },
         "setupCompose": {
-            "card": ".",
             "composeReadsRunOnce": "osobny plik, który czyta usługa, bez ruszania Twojego .env. Uruchom to raz; potem sandbox jest Twój i zarządzasz nim przez",
-            "desktopSync": "Synchronizacja z pulpitem",
-            "desktopSyncIsntPart": "Synchronizacja z pulpitem nie należy do ścieżki compose. Gdy tylko otworzy się Twoja przestrzeń robocza, włącz ją z jej",
+            "desktopSyncIsntPart": "Synchronizacja z pulpitem nie należy do ścieżki compose. Gdy tylko otworzy się Twoja przestrzeń robocza, włącz ją w Urządzeniach.",
             "firstCommandRedeemsSetup": "Pierwsze polecenie wymienia Twój kod konfiguracyjny na",
             "keeps": "go trzyma.",
             "localDevComposePulls": "Lokalny dev: compose ściąga",

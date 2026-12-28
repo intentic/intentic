@@ -332,6 +332,9 @@ test("enrolls a device with the sync one-liner in the dialect of the environment
         `$env:SANDBOX_URL='https://localhost:8788'; $env:PAIR_TOKEN='pair_abc'; $env:SYNC_DIR='C:\\work'; irm https://intentic.dev/sync.ps1 | iex${EXIT_TAIL}`,
     );
     expect(DEVICE_COMMANDS["sync-install"].line(facts({ ...coded, publicUrl: "" }))).toBeUndefined();
+    // Moving the files off the computer that has them is said with the folder, and never of the ports alone.
+    expect(lineOf("sync-install", { ...local, takeover: true })).toContain(`SYNC_DIR="$HOME"/work TAKEOVER=1 sh`);
+    expect(lineOf("sync-install", { ...local, takeover: true, mode: "mirror" })).not.toContain("TAKEOVER");
 });
 
 // The schema refuses quotes, and the line is quoted anyway: each dialect through its one quoter, so a folder with spaces

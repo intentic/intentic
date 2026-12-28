@@ -35,6 +35,8 @@ const props = withDefaults(
 const emit = defineEmits<{
     // The reader asked for a new command (the old code lapsed, or was spent).
     renew: [];
+    // The command is on the clipboard: from here it may be run at any moment, wherever it was taken to.
+    copied: [];
 }>();
 
 const t = useT();
@@ -74,6 +76,7 @@ const expired = computed(() => secondsLeft.value === 0);
             :label="label ?? t(`common.runCommand.codeLabel`)"
             :copyable="copyable && !expired"
             :wrap="true"
+            @copied="emit(`copied`)"
         />
         <p v-if="secondsLeft !== undefined" class="text-2xs text-subtle">
             <template v-if="expired">{{ t(`common.runCommand.expired`) }}</template>

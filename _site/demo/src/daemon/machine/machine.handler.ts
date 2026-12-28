@@ -29,6 +29,7 @@ import {
     syncStatus,
     unpairPhone,
 } from "./peers";
+import { joinedHosts, pairHost, removeHost } from "./pairedComputers";
 import { claimWake, prepareSpeech, removeSpeechModel, speechModels, speechStatus, voicesView } from "../speech/speech";
 
 // The sandbox's own machine as the editor drives it: its engines, its environment's image, bundles, arrivals, its
@@ -91,10 +92,12 @@ export const speechDoors = {
     claimWake: ({ device, holdMs }) => claimWake(device, holdMs),
 } satisfies Doors<`speech`>;
 
-// The machines on this sandbox's other doors (peers.ts). The other computers paired with it as hosts, and the browsers
-// connected through the extension: the Capabilities and Browsers views ask for both, and the demo pairs none of either.
+// The machines on this sandbox's other doors (peers.ts). The computers a visitor added (pairedComputers.ts), and the
+// browsers connected through the extension: the Browsers view asks for those, and the demo pairs none.
 export const peersDoors = {
-    hosts: () => ({ hosts: [] }),
+    hosts: () => ({ hosts: joinedHosts() }),
+    pairHost: ({ query }) => pairHost(query.id),
+    removeHost: ({ id }) => removeHost(id),
     browsers: () => ({ browsers: [] }),
     phones: () => ({ phones: phonesList() }),
     // A pairing for the phone card's QR code; the recording's Pixel scans it a few seconds later.

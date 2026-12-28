@@ -173,7 +173,7 @@ const setup = buildCommand<SetupGiven>({
         flags: {
             url: { kind: "parsed", parse: String, optional: true, brief: "The sandbox's public URL (e.g. https://sandbox-xxx.example.dev)" },
             sandbox: { kind: "parsed", parse: String, optional: true, brief: "The same as --url" },
-            pair: { kind: "parsed", parse: String, brief: "The one-time pairing token from the Desktop sync card" },
+            pair: { kind: "parsed", parse: String, brief: "The one-time pairing token in the command Devices gives you" },
             dir: {
                 kind: "parsed",
                 parse: String,
@@ -556,7 +556,7 @@ const pairingCommand = <F extends SandboxFlags>(
         },
     });
 
-const NONE_TO_MIRROR = "No sandbox is paired on this device, so there is nothing to mirror. Desktop sync starts from a sandbox's Desktop sync card.";
+const NONE_TO_MIRROR = "No sandbox is paired on this device, so there is nothing to mirror. Desktop sync is set up from Devices in a sandbox.";
 
 // The watcher is what gives mirrored ports back, so a stopped agent turns that into a promise nothing keeps.
 const noteIfStopped = async (ui: Ui): Promise<void> => {
@@ -574,7 +574,7 @@ const fileSyncSwitch = (brief: string, verb: "pause" | "resume") =>
     pairingCommand<SandboxFlags>(
         brief,
         sandboxFlag,
-        `No sandbox is paired on this device, so there is nothing to ${verb}. Desktop sync starts from a sandbox's Desktop sync card.`,
+        `No sandbox is paired on this device, so there is nothing to ${verb}. Desktop sync is set up from Devices in a sandbox.`,
         async (selected, _flags, ui) => {
             const syncing = selected.filter((pairing) => pairing.mode === "sync");
             if (syncing.length === 0) {

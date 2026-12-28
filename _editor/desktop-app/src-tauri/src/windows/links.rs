@@ -82,7 +82,7 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
         Some(Link::Sync(args)) if args.project.is_some() => {
             crate::project::sync_project(app, args);
         }
-        // The Desktop sync card's enrollment, handed over so the folder can be picked in a system dialog
+        // The sync dialog's enrollment, handed over so the folder can be picked in a system dialog
         // rather than typed into a one-liner. App-source only by construction (setup_link.rs), so unlike a
         // setup there is nothing to confirm here: the SPA's own button said what it does, and the picker
         // and its confirmation are still ahead (This device, src/device/useDevice.ts).

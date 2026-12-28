@@ -4,8 +4,9 @@ import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
 import { insidePath, page as pageOf } from "@intentic/sandbox-contract/app-routes";
 import type { CapabilityStatus, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { defineComponent, h, nextTick } from "vue";
+import { type PropType, defineComponent, h, nextTick } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
+import type { GrantChip } from "../../models/capabilities/grants";
 import { BOX, capabilitiesPage, contributing, submit } from "../../testing/capabilitiesPage";
 
 const page = await capabilitiesPage({
@@ -15,9 +16,10 @@ const page = await capabilitiesPage({
     ],
     // The two dialogs mint real credentials against a daemon; the stubs render only what's open and on what.
     hostDialog: defineComponent({
-        props: { visible: Boolean, id: String, platform: String, permissions: String },
+        props: { visible: Boolean, id: String, platform: String, grants: Array as PropType<readonly GrantChip[]> },
         render() {
-            return this.visible ? h(`div`, { "data-connect": this.id, "data-platform": this.platform }, this.permissions) : null;
+            const grants = this.grants?.map(({ word }: GrantChip) => word).join(`, `);
+            return this.visible ? h(`div`, { "data-connect": this.id, "data-platform": this.platform }, grants) : null;
         },
     }),
     browserDialog: defineComponent({
@@ -59,7 +61,7 @@ it(`hands over the machine's command when a device is added, instead of returnin
     expect(dialog?.getAttribute(`data-connect`)).toBe(`linux`);
     expect(dialog?.getAttribute(`data-platform`)).toBe(`linux`);
     // Grant stated is whatever the switches were left on, not a fixed sentence.
-    expect(dialog?.textContent).toContain(`run commands`);
+    expect(dialog?.textContent).toContain(`Run commands`);
     expect(page.push).not.toHaveBeenCalled();
 });
 

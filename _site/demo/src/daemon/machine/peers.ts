@@ -5,6 +5,7 @@ import { type PeerPairingAnswer, SHORT_CODE_ALPHABET, SHORT_CODE_LENGTH, type Sy
 import { refuse } from "@intentic/contract-serve";
 import { demoDevices, switchDemoPairings } from "../../fixture/devices";
 import { ruledPhones } from "../../fixture/phones/phoneRules";
+import { capabilityList } from "../account/capabilities";
 import { demoStateCopyStatus } from "../../stateCopy";
 import { pause, pushDomains } from "./machineKit";
 
@@ -28,7 +29,7 @@ const shortCode = (): string =>
 const token = (prefix: string): string => `${prefix}_${crypto.randomUUID().replaceAll(`-`, ``)}`;
 
 // Desktop sync: the machines holding this sandbox's files, read off the devices fixture's own reports, so the badge,
-// the Add device card and the Devices page agree about who syncs. A machine posts each sandbox its own folders and ports
+// the sync dialog and the Devices page agree about who syncs. A machine posts each sandbox its own folders and ports
 // and no other's. A revoked key drops its machine here and its folder there.
 const revokedMachines = new Set<string>();
 
@@ -51,7 +52,7 @@ export const syncStatus = (): SyncStatus => {
     };
 };
 
-/** A pairing for the Add device card's command; a mirror is what was asked when the card asks for one. */
+/** A pairing for the sync dialog's command; a mirror is what was asked when the dialog asks for one. */
 export const syncPairing = (mirror: boolean): SyncPairAnswer => ({
     token: token(`sync`),
     expiresIn: PAIRING_SECONDS,
@@ -155,15 +156,15 @@ export const syncRunnerDefinition = async (id: string): Promise<RunnerDefinition
 // full recording has the phones that hold rules besides (fixture/phones/phoneRules.ts).
 const phones = new Map<string, PhoneSummary>(ruledPhones().map((phone) => [phone.id, phone]));
 
-const pixel = (id: string): PhoneSummary => ({
+const pixel = (id: string, platform = `android`): PhoneSummary => ({
     id,
-    platform: `android`,
+    platform,
     online: true,
     paired: true,
     version: `1.275.0`,
     lastSeen: Date.now(),
     facts: {
-        device: `Google Pixel 8`,
+        device: platform === `wearos` ? `Google Pixel Watch 3` : `Google Pixel 8`,
         android: `16`,
         sdk: 36,
         build: `direct`,
@@ -181,10 +182,24 @@ export const phonesList = (): PhoneSummary[] => [...phones.values()];
 
 export const pairPhone = (id: string): PeerPairingAnswer => {
     setTimeout(() => {
-        phones.set(id, pixel(id));
+        const card = capabilityList().capabilities.find((each) => each.id === id);
+        if (card === undefined) {
+            return;
+        }
+        phones.set(id, pixel(id, String(card.config[`platform`] ?? `android`)));
         pushDomains(`phones`);
     }, PHONE_SCANS_AFTER_MS);
     return { token: token(`phone`), expiresIn: PAIRING_SECONDS };
+};
+
+/** A phone follows its card's new name. */
+export const relabelPhone = (id: string, to: string): void => {
+    const phone = phones.get(id);
+    if (phone !== undefined) {
+        phones.delete(id);
+        phones.set(to, { ...phone, id: to });
+        pushDomains(`phones`);
+    }
 };
 
 export const unpairPhone = (id: string): { ok: true } => {

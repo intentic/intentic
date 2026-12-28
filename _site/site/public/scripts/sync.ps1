@@ -1087,7 +1087,7 @@ Invoke-IntenticScript {
     if ($redeeming) {
         Assert-IntenticCode -Server $Sandbox -Code $Code
     } elseif ([string]::IsNullOrEmpty($url) -or [string]::IsNullOrEmpty($pair)) {
-        Stop-Intentic 'Desktop sync could not be set up.' "the command is missing the sandbox's address or its pairing token." 'copy the command again from the Desktop sync card.'
+        Stop-Intentic 'Desktop sync could not be set up.' "the command is missing the sandbox's address or its pairing token." 'copy the command again from Devices in the sandbox.'
     }
     # (2026-10-21) Folders no longer attach to one sandbox per computer: each gets a sandbox of its own. A desktop app older
     # than that still asks for that sandbox (SYNC_PROJECTS_HOST), which without the word it relied on would read as a
@@ -1118,7 +1118,7 @@ Invoke-IntenticScript {
         if ($granted['SYNC_DIR']) { $dir = $granted['SYNC_DIR'] }
         if ($granted['TAKEOVER']) { $takeover = $granted['TAKEOVER'] }
         if ([string]::IsNullOrEmpty($url) -or [string]::IsNullOrEmpty($pair)) {
-            Stop-Intentic 'Desktop sync could not be set up.' "the sandbox's answer is missing its address or the pairing token." 'get a new command from the Desktop sync card.'
+            Stop-Intentic 'Desktop sync could not be set up.' "the sandbox's answer is missing its address or the pairing token." 'get a new command from Devices in the sandbox.'
         }
     }
 

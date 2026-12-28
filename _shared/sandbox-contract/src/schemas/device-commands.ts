@@ -86,6 +86,8 @@ export const DeviceCommandInputSchema = z.object({
     // for file sync, the folder on that device. The pairing token is minted by the daemon; no caller ever carries one.
     mode: z.enum(["sync", "mirror"]).optional(),
     localDir: DeviceLocalDirSchema.optional(),
+    // File sync is one computer's at a time: true moves it here from the one that has it, which stops.
+    takeover: z.boolean().optional(),
     // The two per-port mirror switches only. A number rather than a string, so nothing a caller sends can widen the
     // command line it lands in.
     port: PortNumberSchema.optional(),

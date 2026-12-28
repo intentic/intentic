@@ -10,6 +10,12 @@ import type { DeviceCardFix } from "./deviceAttention";
 /** The fleet board: every machine, nothing selected. */
 export const boardRoute = (): RouteLocationRaw => ({ path: here(page.devices()), query: {} });
 
+/** What the view is asked with to open the dialog that syncs this sandbox's files to a computer (or mirrors its ports). */
+export const SYNC_QUERY = `sync`;
+
+/** That dialog, over the board. */
+export const syncRoute = (): string => here(page.devices({ query: { [SYNC_QUERY]: `new` } }));
+
 /** The board's two faces: the computers as tiles, or which computer runs which sandbox (`?view=placement`). */
 export type BoardView = `computers` | `placement`;
 

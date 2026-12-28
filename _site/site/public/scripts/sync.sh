@@ -550,7 +550,7 @@ fi
 if [ $# -ge 2 ]; then
     kit_redeem_check "$1" "$2"
 elif [ -z "${SANDBOX_URL:-}" ] || [ -z "${PAIR_TOKEN:-}" ]; then
-    kit_stop "Desktop sync could not be set up." "the command is missing the sandbox's address or its pairing token." "copy the command again from the Desktop sync card."
+    kit_stop "Desktop sync could not be set up." "the command is missing the sandbox's address or its pairing token." "copy the command again from Devices in the sandbox."
 fi
 REMOTE_DIR="${SYNC_REMOTE_DIR:-}"
 PROJECT="${SYNC_PROJECT:-}"
@@ -583,7 +583,7 @@ URL="${SANDBOX_URL:-}"
 PAIR="${PAIR_TOKEN:-}"
 DIR="${SYNC_DIR:-}"
 if [ -z "$URL" ] || [ -z "$PAIR" ]; then
-    kit_stop "Desktop sync could not be set up." "the sandbox's answer is missing its address or the pairing token." "get a new command from the Desktop sync card."
+    kit_stop "Desktop sync could not be set up." "the sandbox's answer is missing its address or the pairing token." "get a new command from Devices in the sandbox."
 fi
 
 set -- "$ROUTE" setup --url "$URL" --pair "$PAIR"

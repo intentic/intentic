@@ -246,7 +246,7 @@ export const SANDBOX_SELF_ACCESS = family(`members-self`);
 // What people on the roster have asked the owner for (GET /members/requests), read beside the roster on the owner's
 // Access tab and counted on the sandbox's attention; the daemon's `access-requests` push refreshes it and the line above.
 export const ACCESS_REQUESTS = family(`access-requests`);
-// Desktop sync's sandbox-level state (GET /system/sync): the one read behind the sync badges and the Add device card.
+// Desktop sync's sandbox-level state (GET /system/sync): the one read behind the sync badges and the sync dialog.
 export const SYNC_HEALTH = family(`sync-health`);
 // The voices this sandbox can speak with (GET /speech/voices), read by the Agent tab's Voice card. Not one contract read
 // and pushed by no domain: the card refetches it itself after a voice setting is saved, since whether the connected

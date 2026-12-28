@@ -93,7 +93,7 @@ export const enrollKey = async (
 };
 
 const enrollKeyAlone = async (sandboxUrl: string, request: RequestInit, ask: WarmingAsk): Promise<{ syncToken: string; mode: SyncMode; hostKey: string | undefined }> => {
-    const expired = explain(SYNC_NOT_SET_UP, "the pairing has expired.", "click Enable desktop sync again in your browser for a fresh command.");
+    const expired = explain(SYNC_NOT_SET_UP, "the pairing has expired.", "set the sync up again from Devices in your browser for a fresh command.");
     const response = await postWhileWarming(sandboxUrl, "/system/authorized-key", request, { ...ask, expired });
     await refuseHeld(response);
     if (!response.ok) {

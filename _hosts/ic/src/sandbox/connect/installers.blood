@@ -30,10 +30,10 @@ const SCRIPT_LIMIT: std.time.Duration = std.time.seconds(60)
 /// What a desktop sync that did not finish leaves undone, said in the words of whoever set it up.
 fn sync_unfinished(placed: ic.sandbox.project_dir.Placement) -> str {
     if placed.project_dir is .Some(_) {
-        // A project folder is synced by the app that picked it: the Desktop sync card would sync /work instead.
+        // A project folder is synced by the app that picked it: a sync set up in Devices would sync /work instead.
         "folder sync didn't finish. Your sandbox is fine; set it up again from the desktop app to sync your folder."
     } else {
-        "desktop sync didn't finish. Your sandbox is fine; enable sync any time from the workspace's Desktop sync card."
+        "desktop sync didn't finish. Your sandbox is fine; set it up any time from Devices in the workspace."
     }
 }
 

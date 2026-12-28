@@ -148,7 +148,7 @@ export const commands = buildRouteMap({
         }),
         sync: buildRouteMap({
             routes: syncCommands,
-            docs: { brief: "Mirror a sandbox's files and ports onto this device (the Desktop sync card)" },
+            docs: { brief: "Mirror a sandbox's files and ports onto this device (Sync files here, in Devices)" },
         }),
         // intentic-keyring, the vault beside this agent (keyring/): installed, kept and asked from here, by a person or
         // the desktop app, never by a sandbox, which reaches it only through the relayed procedures (keyring/relay.ts).

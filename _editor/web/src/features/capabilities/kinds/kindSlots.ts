@@ -11,9 +11,10 @@ import type { NoticeModel } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { Component } from "vue";
 import type { Track } from "../../../app/analytics";
-import { browserGrants, machineAway, machineGrants, phoneGrants } from "../../../models/capabilities/connections";
+import { browserGrants, machineAway, phoneGrants } from "../../../models/capabilities/connections";
 import { seedValues } from "../../../models/capabilities/form";
 import { isDefaultName } from "../../../models/capabilities/tiles";
+import { machineGrantChips } from "../../../models/sandbox/devices/deviceSwitches";
 import type { LinkKind } from "../../../models/sandbox/devices/useLiveLinks";
 import type { CapabilityForm } from "../capabilityForm";
 import BrowseExtensionsLink from "../connect/BrowseExtensionsLink.vue";
@@ -193,8 +194,8 @@ export const KIND_SLOTS = {
                 const platform = String(instance.config[`platform`] ?? `linux`);
                 return {
                     platform,
-                    // In the machine's own words, shared with the Devices tab, which opens this dialog on a machine gone quiet.
-                    permissions: machineGrants(instance),
+                    // The same chips the Devices tab hands this dialog for a machine gone quiet.
+                    grants: machineGrantChips(instance.config),
                     // Still wearing its tile's name (`linux`, `linux-2`): the dialog may then offer the machine's own hostname.
                     unnamed: isDefaultName(platform, instance.id),
                     renamed: false,

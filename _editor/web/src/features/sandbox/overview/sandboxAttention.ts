@@ -14,6 +14,7 @@ import { useTier } from "../../../client/sandbox/useTier";
 import { here, page } from "../../../lib/routes/links";
 import { modelsHref } from "../../../lib/routes/modelsPath";
 import { problemSentence } from "../../../models/changes/backup/backupWords";
+import { syncRoute } from "../../../models/sandbox/devices/deviceLinks";
 import { REBUILD_ANCHOR } from "../../../models/sandbox/environment/rebuildAnchor";
 import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
 import { messagesPath } from "../../../models/sandbox/sandboxNav";
@@ -184,7 +185,7 @@ const DRAWINGS: { readonly [Kind in NeedsYouRow["kind"]]?: (row: RowOf<Kind>, re
     noCopy: () =>
         desktopApp() === undefined
             ? undefined
-            : { icon: `desktop`, tone: `warning`, message: t(`sandbox.sandboxAttention.filesOnlyOnCloudMachine`), to: here(page.devices()) },
+            : { icon: `desktop`, tone: `warning`, message: t(`sandbox.sandboxAttention.filesOnlyOnCloudMachine`), to: syncRoute() },
     // The Publish row itself, which says what it needs and links to connecting it (MoveOutPanel.vue).
     noRemote: () => ({
         icon: `code`,

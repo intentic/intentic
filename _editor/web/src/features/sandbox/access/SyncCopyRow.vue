@@ -5,6 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
+import { syncRoute } from "../../../models/sandbox/devices/deviceLinks";
 
 // Folder sync as the other way to keep a copy of /work off this sandbox, beside publishing it to a repository. Off by
 // default since 2026-12-13: a synced folder is a second full copy of the workspace on the owner's disk, which is what
@@ -35,7 +36,7 @@ const folders = computed(() =>
             <template v-else>{{ t(`sandbox.syncCopyRow.costsDisk`) }}</template>
         </template>
         <template #control>
-            <RouterLink :to="here(page.devices())">
+            <RouterLink :to="folders.length > 0 ? here(page.devices()) : syncRoute()">
                 <Button size="small" tier="boring" :label="folders.length > 0 ? t(`sandbox.syncCopyRow.manage`) : t(`sandbox.syncCopyRow.setUp`)" />
             </RouterLink>
         </template>

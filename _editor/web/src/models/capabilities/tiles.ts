@@ -171,7 +171,7 @@ export const capabilityMark = (
 // (the probe's answer), else the first `<id>-2`, `-3`, ... so repeat adds create distinct connections instead of
 // upserting one (the silent-overwrite trap). The first connection keeps the bare id either way: that is the name the
 // rest of the page treats as "unnamed", and one GitHub needs no qualifier.
-export const suggestName = (entry: CapabilityCatalogEntry, instances: readonly CapabilitySummary[], who?: string): string => {
+export const suggestName = (entry: CapabilityCatalogEntry, instances: readonly Pick<CapabilitySummary, `id`>[], who?: string): string => {
     // A singleton tile never bumps: the id is the instance, so re-picking lands on the existing entry and submit reads
     // "Update".
     if (entry.singleton === true) {

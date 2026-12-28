@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { syncFolder } from "@intentic/sandbox-contract/ids/hostnames";
 import { Button, type DeviceSandboxGroup, ui } from "@intentic/ui";
 import { computed, ref } from "vue";
 import type { DeviceOps } from "../runners/deviceOps";
@@ -9,11 +8,11 @@ import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useT } from "@intentic/ui/i18n";
 import { useNow } from "@intentic/ui/async";
 import { formatDuration } from "@intentic/ui/format";
-import { beginSetup, draftFolder, pendingSetup, setDraftFolder } from "./syncSetup";
+import { beginSetup, draftFolder, pendingSetup, setDraftFolder, suggestedFolder } from "./syncSetup";
 
 // TURNING SYNC ON WHERE IT IS READ ABOUT. A machine already connected needs no one-liner to start syncing a folder:
 // the switches that pause, unpair and mirror live on this row already, and the one that STARTS it belongs beside them.
-// The add-a-device dialog keeps the paste path, for a machine with no door yet.
+// SyncFolderDialog.vue is the same start from anywhere else, and the paste path for a machine with no door yet.
 //
 // A row per environment, because the folder is the choice: mutagen can only watch the filesystem that holds it, so a
 // `C:\…` path syncs the Windows side and a `/home/…` path the distro. Every button fires at the machine's open door
@@ -39,18 +38,8 @@ const door = computed(() => managerOf(machine));
 // the daemon reaches it by crossing from the door above.
 const choices = computed(() => machine.environments.filter((environment) => environment.device.facts?.home !== undefined));
 
-// The folder this environment would sync into, spelled in its own filesystem — which is the whole point: the path
-// says which side of the machine the files land on. Falls back to the tilde form the add-a-device card suggests.
-const suggestion = (environment: DeviceRow): string => {
-    const home = environment.device.facts?.home;
-    const name = active.value?.name ?? `sandbox`;
-    if (home === undefined) {
-        return syncFolder(name, daemonUrl.value);
-    }
-    const windows = home.includes(`\\`);
-    const leaf = syncFolder(name, daemonUrl.value).replace(/^~\//, ``);
-    return `${home}${windows ? `\\` : `/`}${windows ? leaf.replaceAll(`/`, `\\`) : leaf}`;
-};
+const suggestion = (environment: DeviceRow): string =>
+    suggestedFolder(environment.device.facts?.home, active.value?.name ?? `sandbox`, daemonUrl.value);
 
 // The OS name plus the distro's own, because two distros of one PC can run the same OS: "Arch Linux" twice is two
 // labels a reader cannot choose between, and the registered name is what tells them apart everywhere else.

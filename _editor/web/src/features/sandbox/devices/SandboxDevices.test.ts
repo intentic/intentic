@@ -146,7 +146,23 @@ const capabilities = ref<{ id: string; kind: string; config: Record<string, stri
 jest.doMock(`../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities }) }));
 // ContainerHealthCard needs the active sandbox's boot report, which this file's useSandbox stub omits.
 jest.doMock(`./health/ContainerHealthCard.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-jest.doMock(`./sync/DesktopSyncCard.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+// Adding a device and syncing a folder to one are dialogs with suites of their own (add/AddDevice.test.ts,
+// sync/SyncFolderDialog.test.ts); what this view decides is when each opens, and on what.
+const WINDOWS = { id: `windows`, kind: `device`, name: `Windows PC`, category: `devices`, description: ``, fields: [] };
+const started: unknown[] = [];
+const mayAdd = ref(true);
+jest.doMock(`./add/useAddDevice`, () => ({
+    useAddDevice: () => ({ mayAdd, kinds: ref([WINDOWS]), start: (kind?: { id: string }) => started.push(kind?.id ?? `any`) }),
+}));
+jest.doMock(`./add/AddDeviceDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./sync/SyncFolderDialog.vue`, () => ({
+    default: defineComponent({
+        props: { open: Boolean, on: { type: String, required: false } },
+        render() {
+            return this.open ? h(`p`, `sync dialog for ${this.on ?? `any computer`}`) : null;
+        },
+    }),
+}));
 jest.doMock(`../access/ControlTokensSection.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 // A machine's Sound and Camera parts load when pressed, which these never are; a watching session's page is the tab's own,
 // and its models are models/sandbox/camera/, tested there.
@@ -522,12 +538,36 @@ describe(`the address of the page`, () => {
         expect(everything()).toContain(`other-pc`);
     });
 
-    // The Workspace's "Open in local editor" shortcut lands here asking for the pairing form.
-    it(`opens the pairing form for the local-editor shortcut`, async () => {
-        const el = mount([managed()], { enable: `desktop-sync` });
+    // Every place that speaks of a missing copy of the files leads here, asking for the dialog that makes one.
+    it(`opens the sync dialog for a link that asks for it, and lets go of the question`, async () => {
+        mount([managed(), other()], { sync: `new` });
+        await nextTick();
+        expect(everything()).toContain(`sync dialog for any computer`);
+        expect(route.query).toEqual({});
+    });
+
+    it(`adds a device from the board, and offers one who may not only the ports`, async () => {
+        started.length = 0;
+        const el = mount([managed(), other()]);
+        await nextTick();
+        rowButton(el, `Add a device`)?.click();
+        expect(started).toEqual([`any`]);
+
+        mayAdd.value = false;
         await nextTick();
         expect(labels(el)).not.toContain(`Add a device`);
-        expect(everything()).toContain(`Add a device`);
+        rowButton(el, `Ports on my computer`)?.click();
+        await nextTick();
+        expect(everything()).toContain(`sync dialog for any computer`);
+        mayAdd.value = true;
+    });
+
+    it(`offers what can be added in place of a board with nothing on it`, async () => {
+        started.length = 0;
+        const el = mount([]);
+        await nextTick();
+        el.querySelector<HTMLButtonElement>(`[data-device-kind="windows"]`)?.click();
+        expect(started).toEqual([`windows`]);
     });
 
     it(`keeps the board to the machines a search matches, by a port number too`, async () => {

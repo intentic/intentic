@@ -11,6 +11,7 @@ import type { GrantChip } from "../../../models/capabilities/grants";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import GrantChips from "../../../components/GrantChips.vue";
 import PairingFrame from "./PairingFrame.vue";
+import PairStep from "./PairStep.vue";
 import { wakeOutcome } from "./phoneWake";
 
 // "Connect this phone" for a phone-kind capability: a QR code the phone's camera scans, which opens the Intentic Device
@@ -28,8 +29,22 @@ import { wakeOutcome } from "./phoneWake";
 const t = useT();
 
 // `inline`: drawn under the phone's own row rather than as a dialog (PairingFrame).
-const props = defineProps<{ visible: boolean; id: string; install: string; grants: readonly GrantChip[]; platform?: string; inline?: boolean }>();
-const emit = defineEmits<{ (event: "update:visible", value: boolean): void; (event: "connected"): void }>();
+// `bare`: in a dialog that is somebody else's.
+const props = defineProps<{
+    visible: boolean;
+    id: string;
+    install: string;
+    grants: readonly GrantChip[];
+    platform?: string;
+    inline?: boolean;
+    bare?: boolean;
+}>();
+const emit = defineEmits<{
+    (event: "update:visible", value: boolean): void;
+    (event: "connected"): void;
+    // The pairing on screen has left this page by a press: opened in the app on this phone, or its code copied.
+    (event: "handed", what: "pairing"): void;
+}>();
 
 const peers = usePeerConnect(PHONE_DOOR);
 const { peerFor, pairToken, pairExpiresAt, minting, error, rosterNotice, connect } = peers;
@@ -99,7 +114,13 @@ pairWhileOpen(props, peers, {
 </script>
 
 <template>
-    <PairingFrame :open="visible" :inline="inline" :header="t(`capabilities.words.connect`, { id })" @update:open="emit(`update:visible`, $event)">
+    <PairingFrame
+        :open="visible"
+        :inline="inline"
+        :bare="bare"
+        :header="t(`capabilities.words.connect`, { id })"
+        @update:open="emit(`update:visible`, $event)"
+    >
         <div class="flex flex-col gap-5">
             <!-- Said beside whatever the pairing shows, not as a link in its chain: placed inside it, it cut the chain in two, and
                  "preparing" showed under a refusal and the command under "connected". -->
@@ -121,13 +142,14 @@ pairWhileOpen(props, peers, {
 
             <Notice v-else-if="error" tone="danger">{{ error }}</Notice>
 
-            <div v-else-if="link === ``" class="text-muted">
-                {{ t(`capabilities.words.preparingOneTimeConnection`) }}
+            <!-- As tall as the button that takes its place. -->
+            <div v-else-if="link === `` && pairsThisOne" class="skeleton h-8 w-44 rounded-md" role="status">
+                <span class="sr-only">{{ t(`capabilities.words.preparingOneTimeConnection`) }}</span>
             </div>
 
             <!-- On the phone itself there is nothing to scan: the same link opens the app (which, for a watch, sends it on). -->
             <div v-else-if="pairsThisOne" class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <a :href="link">
+                <a :href="link" @click="emit(`handed`, `pairing`)">
                     <Button
                         tier="accent"
                         size="small"
@@ -150,7 +172,11 @@ pairWhileOpen(props, peers, {
 
             <div v-else class="flex flex-wrap items-start gap-x-8 gap-y-4" data-phone-pairing>
                 <div class="flex w-44 shrink-0 flex-col gap-2">
-                    <div class="relative">
+                    <!-- The code's own place while it is minted, so the steps beside it stand from the start and nothing drops. -->
+                    <div v-if="link === ``" class="skeleton size-44 rounded-md" role="status">
+                        <span class="sr-only">{{ t(`capabilities.words.preparingOneTimeConnection`) }}</span>
+                    </div>
+                    <div v-else class="relative">
                         <!-- eslint-disable-next-line vue/no-v-html -- an SVG drawn here from the link alone, no outside markup -->
                         <div
                             class="size-44 rounded-md bg-white p-1 transition-opacity [&>svg]:size-full"
@@ -181,17 +207,9 @@ pairWhileOpen(props, peers, {
 
                 <div class="flex min-w-56 flex-1 flex-col gap-4">
                     <ol class="flex flex-col" data-pair-steps>
-                        <li v-for="(step, index) in steps" :key="step.icon" class="flex gap-3">
-                            <span class="flex flex-col items-center">
-                                <span class="grid size-8 shrink-0 place-items-center rounded-full bg-content/8 text-accent">
-                                    <Icon :name="step.icon" />
-                                </span>
-                                <span v-if="index < steps.length - 1" class="min-h-3 w-px flex-1 bg-line" aria-hidden="true" />
-                            </span>
-                            <span class="flex min-h-8 flex-1 flex-wrap items-center gap-x-3 pb-3">
-                                <span class="text-sm text-content">{{ step.label }}</span>
+                        <PairStep v-for="(step, index) in steps" :key="step.icon" :icon="step.icon" :label="step.label" :last="index === steps.length - 1">
+                            <template v-if="step.link" #beside>
                                 <a
-                                    v-if="step.link"
                                     :href="step.link.href"
                                     target="_blank"
                                     rel="noreferrer"
@@ -199,11 +217,11 @@ pairWhileOpen(props, peers, {
                                 >
                                     <Icon name="download" class="text-2xs" />{{ step.link.label }}
                                 </a>
-                            </span>
-                        </li>
+                            </template>
+                        </PairStep>
                     </ol>
-                    <!-- A lapsed code is neither waited on nor offered for pasting: the fresh one replaces both. -->
-                    <template v-if="!expired">
+                    <!-- A code not made yet or lapsed is neither waited on nor offered for pasting. -->
+                    <template v-if="link !== `` && !expired">
                         <p class="flex items-center gap-2 text-xs text-muted" role="status">
                             <span class="size-1.5 rounded-full bg-accent motion-safe:animate-pulse" aria-hidden="true" />
                             {{ forWatch ? t(`capabilities.phoneConnectDialog.waitingWatch`) : t(`capabilities.phoneConnectDialog.waiting`) }}
@@ -211,13 +229,13 @@ pairWhileOpen(props, peers, {
                         <button type="button" class="self-start text-2xs text-subtle underline hover:text-content" @click="showCode = !showCode">
                             {{ t(`capabilities.phoneConnectDialog.cantScan`) }}
                         </button>
-                        <Code v-if="showCode" :code="code" :wrap="true" />
+                        <Code v-if="showCode" :code="code" :wrap="true" @copied="emit(`handed`, `pairing`)" />
                     </template>
                 </div>
             </div>
 
             <div class="flex flex-col gap-2">
-                <span class="text-xs text-muted">{{ t(`capabilities.phoneConnectDialog.agentMay`) }}</span>
+                <span class="text-xs text-muted">{{ t(`capabilities.words.agentMay`) }}</span>
                 <GrantChips :chips="grants" />
             </div>
         </div>

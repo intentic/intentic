@@ -6,7 +6,7 @@ import { folderEntries, pickPath, syncRun, takePendingSync, type SyncArgs } from
 import { answering, clearProcess, processOf, reportProcess } from "../processes";
 import { linesOf, running, runOutcome, start } from "./runs";
 
-// DESKTOP SYNC, ENABLED FROM A FOLDER PICKED HERE: the workspace's Desktop sync card hands its enrollment over
+// DESKTOP SYNC, ENABLED FROM A FOLDER PICKED HERE: the workspace's sync dialog hands its enrollment over
 // (`intentic://sync`), since a webview can't pick a folder itself, and this runs the same sync.sh or sync.ps1 the card's
 // one-liner does. The card polls, and flips to "Enabled" once this finishes. The run is a process on both faces' rails
 // (`sync:enrollment`); the reader stays where they pressed, the picker over it (src-tauri/src/picker.rs). _(2026-10-26) Its start, its

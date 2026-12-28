@@ -44,7 +44,7 @@ const { scriptSource } = await import("../../../../app/environments/scriptComman
 const mountHere = mounting();
 // PrimeVue's config renders the header, and the lead sentence is an <i18n-t>, which needs the i18n plugin.
 const host = { plugins: [(app: App) => app.use(PrimeVue), installI18n] };
-const PANEL = { platform: `linux`, permissions: `run commands` };
+const PANEL = { platform: `linux`, grants: [{ key: `shell`, icon: `terminal` as const, word: `Run commands`, on: true }] };
 const open = (id = `my-desktop`): void => {
     const visible = ref(false);
     mountHere({ render: () => h(HostConnectDialog, { ...PANEL, visible: visible.value, id }) }, {}, host);
@@ -97,13 +97,13 @@ it(`hands a WSL distro's command to PowerShell when the device is named for one`
 
     await waitFor(() => expect(document.body.textContent).toContain(`PAIR_TOKEN='pair-token'`));
     expect(document.body.textContent).toContain(`wsl -d Arch --exec sh -c "curl -fsSL https://intentic.dev/device |`);
-    expect(document.body.textContent).toContain(`in PowerShell`);
+    expect(document.body.textContent).toContain(`Open PowerShell`);
     expect(document.body.textContent).not.toContain(`docker-desktop`);
 
     // The other way in stays one click away, for a reader already inside the distro.
-    pill(`A terminal in the distro`).click();
+    pill(`Linux terminal`).click();
     await waitFor(() => expect(document.body.textContent).not.toContain(`wsl -d Arch`));
-    expect(document.body.textContent).toContain(`in a terminal`);
+    expect(document.body.textContent).toContain(`Open a terminal`);
     fleet.value = [];
 });
 

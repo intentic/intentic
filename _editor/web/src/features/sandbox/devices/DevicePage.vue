@@ -69,7 +69,7 @@ import { type DeviceScopes, lastSeenNote, manageBlock } from "../../../models/sa
 import HostConnectDialog from "../../capabilities/connect/hosts/HostConnectDialog.vue";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
 import { isDefaultName } from "../../../models/capabilities/tiles";
-import { machineGrants } from "../../../models/capabilities/connections";
+import { machineGrantChips } from "../../../models/sandbox/devices/deviceSwitches";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import MoveToPicker from "../placement/MoveToPicker.vue";
@@ -107,6 +107,11 @@ const { machine, rows, latest, ownSlug, readAt, refetch } = defineProps<{
     /** When this reading landed; the machine is judged as of then, not as of now (see deviceFacts.ts). */
     readAt: number;
     refetch: () => void;
+}>();
+
+const emit = defineEmits<{
+    /** This sandbox's files, or its ports, onto one of this computer's connections. */
+    sync: [connection: string];
 }>();
 
 const environments = computed(() => machine.environments);
@@ -175,8 +180,19 @@ const distros = computed(() => wslDistroRows(machine));
 // Enrollments this reader may cut off: the header's ⋯, since it ends everything on the page at once.
 const revocable = computed(() => (canShip.value ? environments.value.filter((environment) => environment.device.sync !== undefined) : []));
 const menu = ref<InstanceType<typeof ContextMenu>>();
-const menuItems = computed<MenuItem[]>(() =>
-    revocable.value.map((environment) => ({
+// The sandbox's own row offers this where it runs (SandboxSyncToggles.vue); a computer that runs others has no such row.
+const syncable = computed(() =>
+    canShip.value && selfGroup(machine, ownSlug) === undefined
+        ? environments.value.filter(({ device }) => device.hostId !== undefined && device.online === true && device.sync === undefined)
+        : [],
+);
+const menuItems = computed<MenuItem[]>(() => [
+    ...syncable.value.slice(0, 1).map(({ device }) => ({
+        label: t(`sandbox.devicePage.syncFiles`),
+        icon: `folder`,
+        command: () => emit(`sync`, device.hostId!),
+    })),
+    ...revocable.value.map((environment) => ({
         label: many.value ? t(`sandbox.devicePage.revokeSAccess`, { environment: environmentTitle(environment) }) : t(`sandbox.devicePage.revokeDevicesAccess`),
         icon: `times`,
         danger: true,
@@ -185,7 +201,7 @@ const menuItems = computed<MenuItem[]>(() =>
             ops.confirmingRevoke.value = environment;
         },
     })),
-);
+]);
 
 // The machine's lists, merged across environments, and the machine-wide switches over them.
 const lists = computed(() => machineLists(environments.value));
@@ -599,7 +615,7 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
                 :id="environment.device.hostId"
                 :visible="reconnecting === environment.device.key"
                 :platform="connectPlatform(environment)"
-                :permissions="machineGrants(capabilityOf(environment))"
+                :grants="machineGrantChips(capabilityOf(environment)?.config ?? {})"
                 :unnamed="isDefaultName(connectPlatform(environment), environment.device.hostId)"
                 @update:visible="(shown) => (reconnecting = shown ? environment.device.key : undefined)"
                 @connected="refetch()"

@@ -4,7 +4,7 @@ import { commands } from "./commands.js";
 import { MACHINE_VERSION } from "./version.js";
 
 // The intentic-machine CLI: `device setup` (redeem a device card's pairing and stay connected at login),
-// `sync setup` (redeem a Desktop sync card's pairing and keep a folder + ports mirrored), then the shared
+// `sync setup` (redeem a sync pairing made in Devices and keep a folder + ports mirrored), then the shared
 // residency: `run` (the one background agent for both), `status`, `upgrade`, `uninstall`, and `sandbox`, ic's own
 // verbs for this machine's sandboxes. Command names map to kebab-case flags per stricli's scanner.
 export const app = buildApplication(commands, {

@@ -22,6 +22,7 @@ import { PEER_DOORS, usePeerConnect } from "../models/sandbox/devices/usePeerCon
 import { startChatTabCommands } from "../features/chat/tabs/chatTabCommands";
 import { startSandboxWaits } from "../features/sandbox/gates/wait/sandboxWait";
 import { startRestartWatch } from "../features/sandbox/live/restartWatch";
+import { startDeviceAdds } from "../features/sandbox/devices/add/deviceAdds";
 import { declareDeviceBatches } from "../features/sandbox/devices/batch/deviceBatchRun";
 import { startAutoUpdateWatch } from "../features/sandbox/overview/version/autoUpdateWatch";
 import { startBackgroundDownload } from "../features/sandbox/overview/version/download/backgroundDownload";
@@ -136,6 +137,8 @@ const EDITOR_RUNNERS: readonly Runner[] = [
     },
 
     { name: `phone-wake`, lifetime: `sandbox`, start: () => followPhoneWake({ ...usePeerConnect(PEER_DOORS.phone), canShip: useTier().canShip }) },
+    // A device being added is run its command, scanned its code and connected after the dialog, and often the page, is gone.
+    { name: `device-adds`, lifetime: `sandbox`, start: startDeviceAdds },
     { name: `idle-rebuild`, lifetime: `sandbox`, start: () => startIdleRebuildWatch() },
     { name: `local-model`, lifetime: `sandbox`, start: () => startLocalModelWatch() },
     { name: `account-verification`, lifetime: `sandbox`, start: () => startVerificationWatch() },

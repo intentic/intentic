@@ -1976,7 +1976,6 @@
             "partlyConnected": "partly connected",
             "partlyConnectedNote": "its Windows side is offline; WSL {sides} still answers | its Windows side is offline; WSL {sides} still answer",
             "pausedOnPhone": "paused on the phone",
-            "readFiles": "read files",
             "stateError": "error",
             "stateOff": "off",
             "stateReady": "ready",
@@ -2028,9 +2027,7 @@
         },
         "hostConnectDialog": {
             "callsItself": "This machine calls itself",
-            "codeInCommandWorks": "This window updates by itself when the device connects.",
             "connectThisComputer": "Connect this computer",
-            "connectThisComputerNote": "The app runs the command below for you. On another machine, run it there.",
             "connectedAgentWorkOn": "is connected. The agent can work on it from its next turn.",
             "connectingThisComputer": "Connecting this computer… If it isn't connected within a minute, run the command below.",
             "couldNotRename": "Could not take that name.",
@@ -2038,17 +2035,18 @@
             "nameIt": "Name it {name}",
             "nameItThatToo": ". Name it that here too? The agent's tools take the new name; the machine reconnects under it by itself.",
             "named": "Named",
-            "nothingElseThoseSwitches": ", and nothing else. Those switches live in this dialog, the device enforces them itself, and Revoke here cuts it off immediately.",
             "orKeep": "or keep {id}",
-            "powershell": "PowerShell",
+            "powershellWsl": "PowerShell (WSL)",
             "reconnectsUnderThatName": ". It reconnects under that name by itself; the agent's tools follow from its next turn.",
-            "run": "Run it from",
             "runInside": "Run it inside {name}",
             "runInsideLinuxEnvironment": "Run it inside the Linux environment itself",
             "runWindowsInsideDistro": "Run it from Windows, inside the distro, through wsl.exe",
-            "terminalInDistro": "A terminal in the distro",
-            "runThisOn": "Run this on {id}: in {shell}, as yourself. It installs a small agent that dials this sandbox and keeps one outbound connection open. No ports are opened on your network and there is nothing to configure on your router.",
-            "aTerminal": "a terminal"
+            "linuxTerminal": "Linux terminal",
+            "orAnother": "or on another computer",
+            "stepPowershell": "Open PowerShell on the computer",
+            "stepTerminal": "Open a terminal on the computer",
+            "stepPaste": "Paste this and press Enter",
+            "waiting": "Waiting for the computer"
         },
         "hostRecreate": {
             "actionHeader": "{action} this sandbox?",
@@ -2357,7 +2355,6 @@
             "newCode": "New code",
             "singleUse": "Works once, then expires",
             "cantScan": "Show the code to paste",
-            "agentMay": "The agent may",
             "connected": "is connected. The agent can work on it from its next turn.",
             "wakeReady": "The agent can wake it when it is asleep.",
             "wakeUnavailable": "It answers while the Intentic Device app is open or set to stay connected: this platform cannot wake it.",
@@ -2386,7 +2383,8 @@
             "preparingOneTimeConnection": "Preparing a one-time connection code…",
             "onceConnectedAgentMay": "Once connected, the agent may:",
             "saveAnyway": "Save anyway",
-            "allTraffic": "all traffic"
+            "allTraffic": "all traffic",
+            "agentMay": "The agent may"
         },
         "categories": {
             "platform": {
@@ -9250,40 +9248,6 @@
             "newToken": "New token",
             "empty": "No API tokens. A token lets a script, a CI job or an editor work this sandbox without signing in."
         },
-        "desktopSyncCard": {
-            "agentMutagenCloudflaredUnder": "The agent, Mutagen, and cloudflared under",
-            "alreadyConnectedInstallsAgent": "Already connected, so this installs the agent there and mirrors this sandbox's ports.",
-            "alreadyConnectedInstallsAgent2": "Already connected, so this installs the agent there and syncs the folder above, which is a path on",
-            "anotherDevice": "another device",
-            "backgroundPortMirrorWatcher": "A background port-mirror watcher, registered to resume at login (launchd / the Windows Run key / XDG autostart) so localhost ports survive reboots.",
-            "buttonAsksToDo": "button asks it to do exactly that.",
-            "checkingSync": "Checking whether this sandbox can sync with a device…",
-            "chooseFolderOnDevice": "Choose a folder on this device",
-            "collaboratorMirrorSandboxsDev": "As a collaborator, you can mirror the sandbox's dev servers onto your own localhost for live previews. No files are synced beyond what the workspace already shows.",
-            "couldntCheckSync": "Couldn't check whether this sandbox can sync ({reason}).",
-            "device": "device.",
-            "deviceThatGetsPorts": "the device that should get the ports",
-            "enableDesktopSync": "Enable desktop sync",
-            "enrollsDevicePutsSandboxs": "Enrolls this device and puts the sandbox's dev servers on its localhost. No files are synced.",
-            "localFolder": "Local folder",
-            "mirrorPortsOnlySkip": "Mirror ports only (skip file sync)",
-            "mirrorPortsToDevice": "Mirror ports to a device",
-            "mirrorPortsToDevice2": "Mirror ports to this device",
-            "orRunThisOn": "Or run this on {device}:",
-            "pickFolderInSystem": "Pick the folder in a system dialog: it and the sandbox's files then stay in step, both ways.",
-            "portsOnlySandboxsDev": "Ports only: the sandbox's dev servers appear on the enrolling device's localhost. No files are synced.",
-            "removesAllDevices": "removes all of it; that device's",
-            "runOnDeviceInstalls": "Run this on the computer you are adding. It installs the agent, keeps the folder in step both ways and puts the sandbox's dev servers on that computer's localhost. No sign-in is needed.",
-            "runOnDeviceShould": "Run this on the device that should get the ports. It installs the agent and mirrors the sandbox's dev servers onto its localhost. No files are synced, and no sign-in is needed.",
-            "setUpOn": "Set up on {label}",
-            "sshKeySandboxTunnel": "An SSH key for the sandbox tunnel, plus one include line in",
-            "syncDifferentDeviceInstead": "Sync from a different device instead",
-            "takeOverOnAnother": "Take over on another device",
-            "takesOverFrom": "This takes over from {device}. Its file sync stops when you run the command below.",
-            "that": "that",
-            "theOtherDevice": "the other device",
-            "whatStaysOnDevice": "What stays on your device?"
-        },
         "devRebuild": {
             "buildsImage": "Builds the image",
             "keepWorking": "You keep working",
@@ -9400,7 +9364,6 @@
             "filterByDeviceSandbox": "Filter by device, sandbox, folder or port",
             "filterDevices": "Filter devices",
             "intenticIconInTray": ", from the Intentic icon in your tray.",
-            "noDevicePairedSandbox": "No device is paired with this sandbox yet. Add one to work on it from your own editor, or connect a Linux/Windows PC or an Android phone (Add a connection ▸ Your devices) to let the agent work there.",
             "noDeviceSandboxHere": "No device or sandbox here matches \"{query}\".",
             "readingDevices": "Reading your devices…",
             "byState": "Show devices by state",
@@ -9412,7 +9375,8 @@
             "noneAtState": "No device is {state} right now.",
             "computers": "Computers",
             "placement": "Placement",
-            "showAs": "Show devices as"
+            "showAs": "Show devices as",
+            "noComputerYet": "No computer is connected yet."
         },
         "phoneRows": {
             "phones": "Phones",
@@ -9581,7 +9545,8 @@
             "unblockDeletions": "Build files only",
             "unpairHeader": "Unpair {sandbox}?",
             "useItsMenu": "Use its ⋯ menu",
-            "select": "Select"
+            "select": "Select",
+            "syncFiles": "Sync files here…"
         },
         "machineMap": {
             "wantsAHand": "Wants a hand",
@@ -15658,6 +15623,36 @@
             "door": "Apps, accounts, files and settings from {names}",
             "doorFile": "Copy from a file or another assistant",
             "leftToDo": "{count} left to do | {count} left to do"
+        },
+        "addDevice": {
+            "connected": "Device connected",
+            "canWork": "The agent can work on it from its next turn.",
+            "another": "Add another",
+            "open": "Open {name}",
+            "couldNotStart": "Could not start adding this device.",
+            "couldNotSetAccess": "Could not change what the agent may do.",
+            "noKinds": "The extensions that add devices are turned off.",
+            "openExtensions": "Open Extensions",
+            "connect": "Connect your {kind}"
+        },
+        "syncFolder": {
+            "title": "Sync files to a computer",
+            "portsTitle": "Ports on my computer",
+            "computer": "Computer",
+            "thisComputer": "This computer",
+            "anotherComputer": "Another computer",
+            "what": "What to sync",
+            "filesAndPorts": "Files and ports",
+            "portsOnly": "Ports only",
+            "portsMean": "This sandbox's dev servers open on that computer's localhost.",
+            "folder": "Folder on that computer",
+            "takesOver": "{device} stops syncing: one computer at a time keeps the files.",
+            "startSyncing": "Start syncing",
+            "mirrorPorts": "Mirror ports",
+            "chooseFolder": "Choose a folder…",
+            "getCommand": "Get the command",
+            "started": "Syncing has started.",
+            "couldntCheck": "Couldn't check whether this sandbox can sync ({reason})."
         }
     },
     "settings": {
@@ -16506,10 +16501,8 @@
             "runOnThisComputer": "Run it on your own computer"
         },
         "setupCompose": {
-            "card": "card.",
             "composeReadsRunOnce": "file of its own that the service reads, leaving your own .env untouched. Run it once; after that the sandbox is yours to manage with",
-            "desktopSync": "Desktop sync",
-            "desktopSyncIsntPart": "Desktop sync isn't part of the compose path. Once your workspace opens, enable it from its",
+            "desktopSyncIsntPart": "Desktop sync isn't part of the compose path. Once your workspace opens, set it up in Devices.",
             "firstCommandRedeemsSetup": "The first command redeems your setup code into an",
             "keeps": "keeps it.",
             "localDevComposePulls": "Local dev: compose pulls the",

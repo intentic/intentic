@@ -23,6 +23,7 @@ const SHIPPED_MANIFESTS = import.meta.glob<ExtensionSummary["manifest"]>(
         "../../../../../_extensions/telegram/intentic-extension.json",
         "../../../../../_extensions/whatsapp-agent/intentic-extension.json",
         "../../../../../_extensions/devices/intentic-extension.json",
+        "../../../../../_extensions/phones/intentic-extension.json",
     ],
     { eager: true, import: "default" },
 );
@@ -50,40 +51,9 @@ const shipped = (folder: string, commit: string): Omit<ExtensionSummary, "enable
 
 // No `enabled` here; `demoExtensions()` below applies demo mode's on/off once.
 const CONNECTOR_EXTENSIONS: Omit<ExtensionSummary, "enabled">[] = [
-    // The Android phone card, copied from `_extensions/phones`, so the demo can open its pairing dialog (the fixture
-    // daemon mints a pairing nothing can redeem, and the QR code it draws is a real one).
-    {
-        id: `intentic.phones`,
-        commit: `7d1e2a9`,
-        source: `builtin`,
-        manifest: {
-            publisher: `intentic`,
-            name: `phones`,
-            title: `Your phones`,
-            description: `Let agents use your Android phone or Wear OS watch`,
-            version: `1.0.0`,
-            category: `connections`,
-            logo: `android`,
-            engines: { intentic: `^2.0.0` },
-            contributes: {
-                capabilities: [
-                    {
-                        id: `android`,
-                        kind: `phone`,
-                        install: `https://intentic.dev/phone`,
-                        catalog: {
-                            name: `Android phone`,
-                            logo: `android`,
-                            description: `Your own Android phone: its screen, the apps you allow, the folders you pick.`,
-                            category: `devices`,
-                        },
-                        fields: [],
-                        skill: `skills/android/SKILL.md`,
-                    },
-                ],
-            },
-        },
-    },
+    // The Android phone and Wear OS watch cards, so the demo can open their pairing (the fixture daemon mints one, and the
+    // QR code it draws is a real one).
+    ...shipped(`phones`, `7d1e2a9`),
     ...shipped(`connectors`, `9f2c41d`),
     ...shipped(`social`, `6be03f2`),
     ...shipped(`discord`, `4ab7e10`),

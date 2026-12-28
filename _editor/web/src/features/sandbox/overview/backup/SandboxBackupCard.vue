@@ -4,9 +4,8 @@ import { computed, inject } from "vue";
 import { RouterLink } from "vue-router";
 import { useSandboxBackup } from "./useSandboxBackup";
 import { useT } from "@intentic/ui/i18n";
-import { here, page } from "../../../../lib/routes/links";
 import { selfBackupWarning, selfWarningWords } from "../../../../models/sandbox/devices/backups/deviceBackups";
-import { backupsRoute } from "../../../../models/sandbox/devices/deviceLinks";
+import { backupsRoute, syncRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import { useMachineRows } from "../../placement/useMoveTo";
 import { BACKUP_MACHINES } from "./backupMachines";
 
@@ -39,7 +38,7 @@ const warningWords = computed(() => (warning.value === undefined ? `` : selfWarn
                 <div class="flex flex-col gap-3">
                     <p class="text-xs text-muted">{{ t(`sandbox.sandboxBackupCard.detail`) }}</p>
                     <div class="flex flex-wrap items-center gap-2">
-                        <RouterLink :to="here(page.devices())">
+                        <RouterLink :to="syncRoute()">
                             <Button tier="accent" :label="t(`sandbox.sandboxBackupCard.turnOnSync`)" size="small">
                                 <template #icon><Icon name="desktop" /></template>
                             </Button>

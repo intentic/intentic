@@ -15,6 +15,8 @@ import {
     setCapabilitySecret,
 } from "./capabilities";
 import { type Doors, okAfter } from "../doors";
+import { relabelHost } from "../machine/pairedComputers";
+import { relabelPhone } from "../machine/peers";
 import { phoneStaysFor } from "../machine/phoneRules.handler";
 import { certificateRequest, deviceSignInStart, deviceSignInWait, mcpAuthCheck, mcpSignInStart, mcpSignInWait } from "./connectionSignIns";
 
@@ -41,7 +43,12 @@ export const capabilitiesDoors = {
         const stays = phoneStaysFor(id);
         return stays === undefined ? okAfter(() => removeCapability(id)) : refuse(stays, 409);
     },
-    rename: ({ id, to }) => okAfter(() => renameCapability(id, to)),
+    rename: ({ id, to }) =>
+        okAfter(() => {
+            renameCapability(id, to);
+            relabelHost(id, to);
+            relabelPhone(id, to);
+        }),
     setSecret: ({ id, value }) => okAfter(() => setCapabilitySecret(id, value)),
     // Every registry URL answers the same joined data; the real route would clone a repo and read two JSON files from it.
     marketplace: () => demoRegistry(),

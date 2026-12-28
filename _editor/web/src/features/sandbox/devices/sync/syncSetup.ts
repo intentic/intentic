@@ -1,3 +1,4 @@
+import { syncFolder } from "@intentic/sandbox-contract/ids/hostnames";
 import { shallowRef } from "vue";
 import { activeSandboxId } from "../../../../app/storage/activeSandbox";
 
@@ -6,6 +7,19 @@ import { activeSandboxId } from "../../../../app/storage/activeSandbox";
 // in the component, the folder the owner typed fell back to the suggestion halfway through and the pressed state
 // vanished, so a setup that was working read as one that had done nothing (2026-10-08). Both live here instead, keyed by
 // the sandbox this page serves, the machine, and the row's sandbox.
+
+/**
+ * The folder a sandbox's files would go into on a computer whose home is `home`, spelled in that system's own paths: the
+ * path says which side of a PC with two systems the files land on. The tilde form where the computer has not said.
+ */
+export const suggestedFolder = (home: string | undefined, name: string, daemonUrl: string | undefined): string => {
+    const folder = syncFolder(name, daemonUrl);
+    if (home === undefined) {
+        return folder;
+    }
+    const leaf = folder.replace(/^~\//, ``);
+    return home.includes(`\\`) ? `${home}\\${leaf.replaceAll(`/`, `\\`)}` : `${home}/${leaf}`;
+};
 
 export interface PendingSetup {
     readonly folder: string;

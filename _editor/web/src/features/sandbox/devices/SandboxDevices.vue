@@ -2,13 +2,15 @@
 import { useDevice } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import AddDeviceDialog from "./AddDeviceDialog.vue";
+import AddDeviceDialog from "./add/AddDeviceDialog.vue";
+import { useAddDevice } from "./add/useAddDevice";
 import CardlessKeys from "./health/CardlessKeys.vue";
 import ContainerHealthCard from "./health/ContainerHealthCard.vue";
 import SharedIdentities from "./health/SharedIdentities.vue";
 import DeviceBoard from "./board/DeviceBoard.vue";
 import DevicePage from "./DevicePage.vue";
-import { type BoardView, boardRoute, boardViewOf, boardViewRoute, deviceRoute, selectedKey } from "../../../models/sandbox/devices/deviceLinks";
+import SyncFolderDialog from "./sync/SyncFolderDialog.vue";
+import { type BoardView, boardRoute, boardViewOf, boardViewRoute, deviceRoute, selectedKey, SYNC_QUERY } from "../../../models/sandbox/devices/deviceLinks";
 import { rememberedBoardView } from "./board/devicesBoardView";
 import { machineRows, slugOfDaemonUrl, withSandboxNames } from "../../../models/sandbox/devices/deviceRows";
 import { useDevices } from "../../../models/sandbox/devices/useDevices";
@@ -28,9 +30,29 @@ const { devices, cardlessHosts, sharedIdentities, readAt, loaded, refetch } = us
 // Whether the list has been read: before then, "no device is paired" and "no such machine" are guesses.
 const listed = computed(() => loaded.value.state === `ready`);
 
-// Pairing opens from the board, and from the Workspace's "Open in local editor" shortcut, which lands here
-// with the mint already asked for. Read before the redirects below, which rewrite the query out from under it.
-const adding = ref(route.query[`enable`] === `desktop-sync`);
+// Adding one is this view's, not its dialog's: a command taken to another computer is waited for after the dialog closes.
+const adding = useAddDevice();
+
+// Syncing the files to a computer opens from that computer's page, and from wherever a missing copy is spoken of
+// (deviceLinks.ts syncRoute). Read before the redirects below, which rewrite the query out from under it; the address
+// lets go of it at once, so a reload or the way back does not open it again.
+const syncing = ref(false);
+const syncOn = ref<string>();
+const openSync = (connection?: string): void => {
+    syncOn.value = connection;
+    syncing.value = true;
+};
+watch(
+    () => route.query[SYNC_QUERY],
+    (asked) => {
+        if (asked !== undefined) {
+            openSync();
+            const { [SYNC_QUERY]: _opened, ...query } = route.query;
+            void router.replace({ query });
+        }
+    },
+    { immediate: true },
+);
 
 // The release this sandbox knows about, from the shared /info query (same value as its own update badge);
 // undefined on a sandbox that hasn't reached the registry, or a dev build.
@@ -120,13 +142,26 @@ watch(
             :own-slug="ownSlug"
             :read-at="readAt"
             :refetch="refetch"
+            @sync="openSync"
         />
-        <DeviceBoard v-else :rows="rows" :loaded="loaded" :own-slug="ownSlug" :read-at="readAt" :view="view" @update:view="showView" @add="adding = true" />
+        <DeviceBoard
+            v-else
+            :rows="rows"
+            :loaded="loaded"
+            :own-slug="ownSlug"
+            :read-at="readAt"
+            :view="view"
+            :kinds="adding.mayAdd.value ? adding.kinds.value : undefined"
+            @update:view="showView"
+            @add="adding.start"
+            @sync="openSync()"
+        />
 
         <!-- Connections no device card holds, left behind by a removed or renamed device: housekeeping, so under the
              machines rather than above them, and on both screens, since a one-machine fleet opens on its page. -->
         <CardlessKeys v-if="!mobile || !selected" :keys="cardlessHosts" :machines="rows" :refetch="refetch" />
 
-        <AddDeviceDialog v-model:open="adding" />
+        <AddDeviceDialog :adding="adding" :rows="rows" />
+        <SyncFolderDialog v-model:open="syncing" :on="syncOn" />
     </div>
 </template>

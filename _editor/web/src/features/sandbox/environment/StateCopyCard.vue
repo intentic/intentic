@@ -13,7 +13,7 @@ import { RouterLink } from "vue-router";
 import { accessWords } from "../../../client/sandbox/access/accessWords";
 import { useTier } from "../../../client/sandbox/useTier";
 import HintLanes from "../../../components/hint/HintLanes.vue";
-import { here, page } from "../../../lib/routes/links";
+import { syncRoute } from "../../../models/sandbox/devices/deviceLinks";
 import { useSyncStatus } from "../../../models/sandbox/devices/useSyncStatus";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 
@@ -138,7 +138,7 @@ const waiting = computed(() => (on.value ? status.value?.stateCopy?.waitingSince
             </Row>
             <Row v-if="nowhere" icon="desktop" :title="t(`sandbox.stateCopyCard.nowhere`)">
                 <template #control>
-                    <RouterLink :to="here(page.devices())"><Button size="small" tier="boring" :label="t(`sandbox.syncCopyRow.setUp`)" /></RouterLink>
+                    <RouterLink :to="syncRoute()"><Button size="small" tier="boring" :label="t(`sandbox.syncCopyRow.setUp`)" /></RouterLink>
                 </template>
             </Row>
             <!-- A copy that follows deletions is no safety net, which somebody relying on it has to be able to see. -->

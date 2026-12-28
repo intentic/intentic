@@ -61,6 +61,8 @@ export interface DeviceCommandFacts {
     readonly hostFacts: DeviceFacts | undefined;
     readonly mode: "sync" | "mirror" | undefined;
     readonly localDir: string | undefined;
+    // File sync moves here from the computer that has it now.
+    readonly takeover?: boolean | undefined;
     /** The two per-port mirror switches only; already bounded to 1-65535 by the contract. */
     readonly port: number | undefined;
     // The folder of the pairing a sync switch acts on, from readings already held. Which environment of that computer
@@ -201,7 +203,8 @@ const installLine = (facts: DeviceCommandFacts, route: DeviceCommandRoute = {}):
     const dialect = windowsTarget ? "powershell" : "sh";
     const quote = dialect === "powershell" ? powershellQuote : shellQuote;
     const pairing = { SANDBOX_URL: quote(facts.publicUrl), PAIR_TOKEN: quote(facts.pairToken) };
-    const env = dir === undefined ? pairing : { ...pairing, SYNC_DIR: dialect === "powershell" ? powershellDir(dir) : shellDir(dir) };
+    const folder = dir === undefined ? {} : { SYNC_DIR: dialect === "powershell" ? powershellDir(dir) : shellDir(dir) };
+    const env = { ...pairing, ...folder, ...(facts.takeover === true && facts.mode !== "mirror" ? { TAKEOVER: quote("1") } : {}) };
     const line =
         codedInstallLine(dialect, "sync", facts.publicUrl, facts.pairCode) ??
         agentInstallLine(dialect, { powershell: "desktopPs1", sh: "desktopSh" }, env);
@@ -443,6 +446,7 @@ const commandFacts = async (services: Services, input: DeviceCommandInput): Prom
         hostFacts: door?.facts,
         mode: input.mode,
         localDir: input.localDir,
+        takeover: input.takeover,
         port: input.port,
         pairedDir: door?.report?.pairings.find((pairing) => pairing.sandboxId === input.sandboxId)?.localDir,
         connections: siblings.filter((entry) => services.hostHub.online(entry.id)).map((entry) => entry.environment),
@@ -454,8 +458,8 @@ const commandFacts = async (services: Services, input: DeviceCommandInput): Prom
 const mintSyncInstall = (services: Services, input: DeviceCommandInput): { readonly pairToken: string; readonly pairCode: string } => {
     const mode = input.mode ?? "sync";
     const minted = services.syncPairings.mint(mode);
-    const syncDir = mode === "mirror" ? undefined : input.localDir;
-    const pairCode = services.redeemCodes.mint({ kind: "sync", pairToken: minted.token, mode, syncDir }, minted.expiresIn);
+    const files = mode === "mirror" ? {} : { syncDir: input.localDir, takeover: input.takeover };
+    const pairCode = services.redeemCodes.mint({ kind: "sync", pairToken: minted.token, mode, ...files }, minted.expiresIn);
     return { pairToken: minted.token, pairCode };
 };
 

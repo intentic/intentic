@@ -1232,10 +1232,10 @@ fn own_step(phase: SetupPhase) -> Option<&'static str> {
 /// What a desktop sync that did not finish leaves undone, said in the words of whoever set it up.
 fn sync_unfinished(placement: &project_dir::Placement) -> &'static str {
     if placement.project_dir.is_some() {
-        // A project folder is synced by the app that picked it: the Desktop sync card would sync /work instead.
+        // A project folder is synced by the app that picked it: a sync set up in Devices would sync /work instead.
         "folder sync didn't finish. Your sandbox is fine; set it up again from the desktop app to sync your folder."
     } else {
-        "desktop sync didn't finish. Your sandbox is fine; enable sync any time from the workspace's Desktop sync card."
+        "desktop sync didn't finish. Your sandbox is fine; set it up any time from Devices in the workspace."
     }
 }
 
@@ -1813,7 +1813,7 @@ mod tests {
         let project = project_dir::placement(Some("/work/my-app"), true, true).unwrap();
         assert!(sync_unfinished(&project).contains("to sync your folder"));
         let workspace = project_dir::placement(None, false, true).unwrap();
-        assert!(sync_unfinished(&workspace).contains("Desktop sync card"));
+        assert!(sync_unfinished(&workspace).contains("from Devices"));
     }
 
     #[test]
