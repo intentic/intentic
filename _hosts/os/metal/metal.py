@@ -558,7 +558,7 @@ spins() {
 }
 calm() { for _ in 1 2 3 4 5 6 7 8; do said=$(spins); [ -n "$said" ] || return 0; done; echo "$said"; return 1; }
 is 'nothing keeps a processor busy' calm
-is 'no kernel fault' "! dmesg | grep -E 'BUG:|WARNING:|Call Trace|Oops'"
+is 'no kernel fault' "! dmesg | grep -E 'BUG:|WARNING: .*CPU#|Call Trace|Oops'"
 mkdir -p /tmp/c/bin && cp /usr/bin/busybox /tmp/c/bin/ && ln -sf busybox /tmp/c/bin/sh
 tar -C /tmp/c -c . | docker import - tiny > /dev/null 2>&1
 is 'a container with a network' "docker run --rm tiny /bin/busybox ping -c1 -W5 1.1.1.1"

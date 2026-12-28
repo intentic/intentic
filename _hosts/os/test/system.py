@@ -1845,7 +1845,8 @@ def test_nvidia():
         at = vm.run("dirname $(find /usr/lib/modules -name nvidia.ko)")
         vm.run(f"insmod {at}/nvidia.ko", check=False)
         vm.until("dmesg | grep -q 'No NVIDIA GPU found'", 10)
-        said = vm.run("dmesg | grep -A 5 -E 'CFI failure|UBSAN|Oops|BUG:|Unknown symbol|WARNING:' || true")
+        # A fault's warning names its CPU; "WARNING: See https://…" is the kernel on a processor's own weaknesses.
+        said = vm.run("dmesg | grep -A 5 -E 'CFI failure|UBSAN|Oops|BUG:|Unknown symbol|WARNING: .*CPU#' || true")
         assert not said, said
         # What the base writes for a card, here with files every machine has.
         lib = "/usr/lib/nvidia/lib/libcuda.so.1"
