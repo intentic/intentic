@@ -20,6 +20,7 @@ import { AGENT_WINDOW_ARGS, type Display, displayAnswers, ensureDisplay, holdDis
 import { acceptLanguage, browserFingerprint, type BrowserFingerprint } from "../sessions/fingerprint.js";
 import { claimProfile, holdProfile } from "../sessions/sharing/agent-browsers.js";
 import type { AgentBrowser } from "../sessions/sharing/running-browsers.js";
+import { readyProtectedVideo } from "../sessions/protected-video.js";
 import { isProfileOpen, launchSessionDir, passkeyPath, profileOwner } from "../sessions/session-store.js";
 import { ensureStealthScript } from "../sessions/stealth.js";
 import { SOFTWARE_GL_ARGS, SOFTWARE_WEBGPU_ARGS, softwareRenderingEnv } from "../sessions/rendering/software-rendering.js";
@@ -389,6 +390,7 @@ export const prepareBrowserOwner = async (
     const exit = bound?.exit;
     // One device per owner (fingerprint.ts); a bound profile's clock matches its exit's country, not the sandbox's.
     const fingerprint = await browserFingerprint(root, owner, exit?.place);
+    await readyProtectedVideo(root, userDataDir, runtime.executablePath);
     const spec = launchedBrowserSpec(
         runtime,
         { configPath: await writeBrowserConfig(owner, port, fingerprint, display, exit), outputDir: browserOutputDir(root), display },

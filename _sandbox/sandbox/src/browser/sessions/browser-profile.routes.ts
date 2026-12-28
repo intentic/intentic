@@ -13,6 +13,7 @@ import { resolveProfileExit } from "./browser-exit.js";
 import { type BrowserFingerprint, browserFingerprint } from "./fingerprint.js";
 import { launchOwnerBrowser, type OwnerBrowser } from "./owner-browser.js";
 import { type TakenProfile, takeProfile } from "./sharing/profile-takeover.js";
+import { readyProtectedVideo } from "./protected-video.js";
 import { launchSessionDir, markConnected, passkeyPath, profileOwner } from "./session-store.js";
 import { stealthInit } from "./stealth.js";
 import { openingPage } from "../state/page-paint.js";
@@ -238,9 +239,14 @@ const createBrowserProfileRoute = (services: Services) =>
                 const fingerprint = await browserFingerprint(services.workspace.root, profile, boundExit?.place);
                 // Started plainly and attached afterwards (owner-browser.ts): a Playwright-launched window is
                 // refused by sign-in risk checks that the same browser, started this way, passes.
+                const executablePath = playwright.chromium.executablePath();
+                const userDataDir = await launchSessionDir(services.workspace.root, profile);
+                await readyProtectedVideo(services.workspace.root, userDataDir, executablePath, {
+                    warn: (fields, message) => services.logger.warn(fields, message),
+                });
                 owned = await launchOwnerBrowser(playwright, {
-                    executablePath: playwright.chromium.executablePath(),
-                    userDataDir: await launchSessionDir(services.workspace.root, profile),
+                    executablePath,
+                    userDataDir,
                     display: display.name,
                     // From the fingerprint's place: a bound profile claims its exit's country, unbound claims the
                     // sandbox's. Must match the proxy: an IP in Berlin under a New York clock is worse than no exit.

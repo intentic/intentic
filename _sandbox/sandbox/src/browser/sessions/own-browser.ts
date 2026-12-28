@@ -7,6 +7,7 @@ import { adoptBrowserSession, browserSessionBlankPage, browserSessionContext, br
 import { browserFingerprint } from "./fingerprint.js";
 import { closingForgets, readOwnTabs, resumeOwnTabs } from "../tabs/own-tabs.js";
 import { launchOwnerBrowser } from "./owner-browser.js";
+import { readyProtectedVideo } from "./protected-video.js";
 import { launchSessionDir } from "./session-store.js";
 import { stealthInit } from "./stealth.js";
 import { writeTabHelper } from "../tabs/tab-helper.js";
@@ -65,9 +66,12 @@ const start = async (deps: OwnBrowserDeps): Promise<string | undefined> => {
     try {
         // Leaves by the sandbox's own address, so it claims the sandbox's own place: no exit to agree with.
         const fingerprint = await browserFingerprint(deps.root, OWN_BROWSER_SERVER);
+        const executablePath = playwright.chromium.executablePath();
+        const userDataDir = await launchSessionDir(deps.root, OWN_BROWSER_SERVER);
+        await readyProtectedVideo(deps.root, userDataDir, executablePath, { warn: deps.warn });
         const owned = await launchOwnerBrowser(playwright, {
-            executablePath: playwright.chromium.executablePath(),
-            userDataDir: await launchSessionDir(deps.root, OWN_BROWSER_SERVER),
+            executablePath,
+            userDataDir,
             display: display.name,
             fingerprint,
             windowArgs: CHROMIUM_WINDOW_ARGS,

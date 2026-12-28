@@ -72,9 +72,12 @@ test.skipIf(!installed)("the clock and languages are the process's own, not emul
             languages: [...navigator.languages],
             webdriver: navigator.webdriver,
         }));
-        // Chromium of this version reports one language to pages, however many the profile lists, and resolves de_DE to
-        // its own "de" pack for Intl, as it does on a German desktop; what matters is that both come from the browser.
-        expect(seen).toEqual({ timeZone: "Europe/Berlin", intlLocale: "de", language: "de-DE", languages: ["de-DE"], webdriver: false });
+        // Chromium resolves de_DE to its own "de" pack for Intl, as it does on a German desktop; what matters is that both
+        // come from the browser. Chrome for Testing tells pages only the first of the profile's languages, by an experiment
+        // our own build leaves off.
+        const { languages, ...rest } = seen;
+        expect(rest).toEqual({ timeZone: "Europe/Berlin", intlLocale: "de", language: "de-DE", webdriver: false });
+        expect([["de-DE"], device.languages]).toContainEqual(languages);
         expect(headers.at(-1)?.split(",")[0]).toBe("de-DE");
     } finally {
         await browser.close();

@@ -144,15 +144,16 @@ const DISPLAY_WAIT_MS = 5_000;
 // closes it, which is the X server's own readiness signal. Its closing without a number is the server gone.
 const READY_FD = 3;
 
-// Resolves once the starting server's readiness descriptor closes (it said it listens, or it died), it exits, or the
-// wait runs out; never on a clock of probes.
-const announced = (child: ChildProcess): Promise<void> =>
+// Whether the starting server said it listens: settled once its readiness descriptor closes (with the number, or without
+// one by a server that died), it exits, or the wait runs out; never on a clock of probes.
+const announced = (child: ChildProcess): Promise<boolean> =>
     new Promise((resolve) => {
         const ready = child.stdio[READY_FD];
+        let said = false;
         const done = (): void => {
             clearTimeout(deadline);
             ready?.destroy();
-            resolve();
+            resolve(said);
         };
         const deadline = setTimeout(done, DISPLAY_WAIT_MS);
         child.once("exit", done);
@@ -162,15 +163,21 @@ const announced = (child: ChildProcess): Promise<void> =>
             return;
         }
         // Read to its end: the number, then the close.
-        ready.on("data", () => undefined);
+        ready.on("data", () => {
+            said = true;
+        });
         ready.once("close", done);
         ready.once("error", done);
     });
 
-const waitForDisplay = async (number: number, child: ChildProcess): Promise<void> => {
-    await announced(child);
+// False when the number went to another process's server between the probe and the start: that one answers there, and
+// taking its answer for this one's put two browsers on one display, which ended under the second when the first let go.
+const cameUp = async (number: number, child: ChildProcess): Promise<boolean> => {
+    if (await announced(child)) {
+        return true;
+    }
     if (await answers(number)) {
-        return;
+        return false;
     }
     // A missing Xvfb and an unusable display number wear one symptom; naming the wrong one sends owners to rebuild a
     // sandbox whose browser pack was never the problem.
@@ -221,22 +228,26 @@ const start = async (key: string, size: DisplaySize): Promise<Display> => {
     // Socket/lock of a server not actually there; Xvfb treats either as taken, so remove them only here.
     rmSync(socketPath(number), { force: true });
     rmSync(lockPath(number), { force: true });
-    // Written before the spawn, so a claimed server is claimed from its first breath.
-    writeFileSync(claimPath(number), `${key}\n${size.width}x${size.height}`, { mode: 0o600 });
     // -nolisten tcp: local socket only. -ac: no X access control (single-tenant sandbox). -shmem: the screen in a SysV
-    // segment castd reads in place instead of copying it out per frame. In a process group of its own, since
-    // intentic-netd ends a crashed daemon's group with it, and this server is the next daemon's to adopt.
+    // segment castd reads in place instead of copying it out per frame. -noreset: a server otherwise starts over when its
+    // last client leaves and refuses who connects meanwhile, so a browser opened as the one before it closed died on
+    // "Missing X server" (2 to 4 of 250 connections, 2026-12-28). In a process group of its own, since intentic-netd ends
+    // a crashed daemon's group with it, and this server is the next daemon's to adopt.
     const child = spawnAs(
         { class: "service" },
         existsSync(CASTD_XVFB) ? CASTD_XVFB : "Xvfb",
-        [`:${number}`, "-screen", "0", `${size.width}x${size.height}x24`, "-nolisten", "tcp", "-ac", "-shmem", "-displayfd", String(READY_FD)],
+        [`:${number}`, "-screen", "0", `${size.width}x${size.height}x24`, "-nolisten", "tcp", "-ac", "-shmem", "-noreset", "-displayfd", String(READY_FD)],
         { stdio: ["ignore", "ignore", "ignore", "pipe"], detached: true },
     );
     // Swallow ENOENT (Xvfb not installed until the owner rebuilds); it surfaces as the display not answering.
     child.on("error", () => {});
     // Unref'd so an idle display never keeps the daemon alive.
     child.unref();
-    await waitForDisplay(number, child);
+    if (!(await cameUp(number, child))) {
+        return start(key, size);
+    }
+    // Only now, since a number lost to another process carries that one's claim.
+    writeFileSync(claimPath(number), `${key}\n${size.width}x${size.height}`, { mode: 0o600 });
     if (child.pid !== undefined) {
         await freeWithServer(child.pid);
     }

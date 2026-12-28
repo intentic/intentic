@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:net";
+import { join } from "node:path";
 import { waitFor } from "@intentic/testing/bun";
 import { displayAnswers, ensureDisplay, holdDisplay, presenceOf, releaseDisplay } from "./display.js";
 import { segmentsNow } from "./screen-memory.js";
@@ -150,3 +151,51 @@ describe("a display's memory", () => {
         await waitFor(async () => expect(await screens()).toEqual([]), { timeout: 3_000 });
     });
 });
+
+// An X server's default is to start over when its last client leaves, and to refuse who connects while it does: a browser
+// opened as the one before it closed died on "Missing X server" now and then. What one client set is gone after that.
+test("a display goes on when the last browser on it closes", async () => {
+    if (!existsSync("/usr/bin/Xvfb") || !existsSync("/usr/bin/xprop")) {
+        return;
+    }
+    const key = `display-stays-test-${process.pid}`;
+    const env = { ...process.env, DISPLAY: (await ensureDisplay(key)).name };
+    try {
+        execFileSync("xprop", ["-root", "-f", "INTENTIC_TEST", "8s", "-set", "INTENTIC_TEST", "kept"], { env });
+        expect(execFileSync("xprop", ["-root", "INTENTIC_TEST"], { env, encoding: "utf8" })).toContain('"kept"');
+    } finally {
+        releaseDisplay(key);
+    }
+});
+
+// The files of one run are in processes of their own that number their displays side by side.
+test("displays started at once by several processes are each their own", async () => {
+    if (!existsSync("/usr/bin/Xvfb")) {
+        return;
+    }
+    const source = `const { ensureDisplay, releaseDisplay } = await import(${JSON.stringify(join(import.meta.dirname, "display.ts"))});
+        const key = "display-race-test-" + process.pid;
+        process.stdin.once("data", async () => {
+            console.log((await ensureDisplay(key)).name);
+            process.stdin.once("data", () => { releaseDisplay(key); process.exit(0); });
+        });
+        console.log("ready");`;
+    const starters = Array.from({ length: 5 }, () => spawn(process.execPath, ["--conditions=@intentic/src", "-e", source], { stdio: ["pipe", "pipe", "inherit"] }));
+    const says = (child: (typeof starters)[number]): Promise<string> =>
+        new Promise((resolve, reject) => {
+            child.stdout.once("data", (chunk: Buffer) => resolve(chunk.toString().trim()));
+            child.once("exit", (code) => reject(new Error(`a starter exited (${String(code)})`)));
+        });
+    const all = (): Promise<string[]> => Promise.all(starters.map(says));
+    try {
+        await all();
+        const names = all();
+        starters.forEach((child) => child.stdin.write("start\n"));
+        expect(new Set(await names).size).toBe(starters.length);
+    } finally {
+        const ended = starters.map((child) => new Promise((resolve) => child.once("exit", resolve)));
+        starters.forEach((child) => child.stdin.write("stop\n"));
+        await Promise.all(ended);
+    }
+    // Five processes and an X server for each: half a second idle, far longer on a busy machine.
+}, 60_000);
