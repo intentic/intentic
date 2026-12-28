@@ -37,8 +37,8 @@ when it is invited to a channel) and the `files:read` scope (without it, no file
 toggles on the app's dashboard; Socket Mode needs no request URL. A scope is added like this, by whoever manages the app:
 
 1. api.slack.com/apps → the app → **OAuth & Permissions → Scopes → Bot Token Scopes → Add an OAuth Scope**: `files:read`.
-2. **Install App → Reinstall to Workspace → Allow**. Slack grants a new scope only at this step.
-3. If Slack then shows a different `xoxb-` token, that one goes on the Slack card.
+2. Higher on the same page, **Reinstall to <workspace> → Allow**. Slack grants a new scope only at this step.
+3. The `xoxb-` token normally stays the same. If Slack shows a different one, that one goes on the Slack card.
 
 Confirm it landed: `curl -s -H "Authorization: Bearer $SLACK_BOT_TOKEN" "$SLACK_API_URL/auth.test" | jq '{ok, team, user, user_id}'`
 

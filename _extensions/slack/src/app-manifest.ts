@@ -86,6 +86,6 @@ export const socketModeAsleepNotice = (requestUrl: string): string =>
 /** What the owner of an app that was never granted FILES_SCOPE is told once: what it keeps from the agent, and how to grant it. */
 export const FILES_UNREADABLE_NOTICE = [
     `This Slack app was never given the ${FILES_SCOPE} permission, so the agent cannot open a file or a voice clip people send it in Slack: it sees only the name. Everything else keeps working.`,
-    `To allow it, open the app on api.slack.com/apps, add ${FILES_SCOPE} under OAuth & Permissions → Scopes → Bot Token Scopes → Add an OAuth Scope, then press Reinstall to Workspace under Install App and allow it.`,
-    "If Slack then shows a different xoxb- token, paste that one on the Slack card.",
+    `To allow it, open the app on api.slack.com/apps, add ${FILES_SCOPE} under OAuth & Permissions → Scopes → Bot Token Scopes → Add an OAuth Scope, then press Reinstall to <your workspace> higher on the same page and allow it.`,
+    "The xoxb- token normally stays the same; if Slack shows a different one, paste that one on the Slack card.",
 ].join(" ");
