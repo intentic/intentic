@@ -455,8 +455,8 @@ export const fleetState = async (deps: FleetAdviceDeps): Promise<FleetAdvice> =>
     // Never suggested while it lacks this sandbox's Nix packages: a session started there would not find its tools.
     const lacking = lackingRunners(parentNix, runners);
     // A press is offered only where the computer under this sandbox says what memory it has, so its answer can say what
-    // that computer got back (hosts/reclaim/host-reclaim.ts).
-    const reclaim = here.host !== undefined && deps.hostReclaim.available();
+    // that computer got back, and only while it would get something back (hosts/reclaim/host-reclaim.ts).
+    const reclaim = here.host !== undefined && (await deps.hostReclaim.offered());
     const [suggestion, ...others] = betterThanHere(
         mode,
         here,

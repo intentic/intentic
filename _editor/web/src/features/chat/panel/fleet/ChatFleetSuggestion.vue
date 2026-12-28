@@ -30,7 +30,7 @@ const { conversation } = defineProps<{ conversation: Conversation }>();
 // The draft moved to another machine from here, for the pane to light the button that now names it (ComposerSettingsButton).
 const emit = defineEmits<{ placed: [] }>();
 
-const { advice, fleet } = useFleetAdvice(() => conversation);
+const { advice, fleet, refresh } = useFleetAdvice(() => conversation);
 const draft = computed(() => draftFleet(conversation));
 const runner = computed(() => conversation.runner.value);
 
@@ -57,15 +57,26 @@ watch(offered, (machine) => {
 
 const nameOf = (id: string): string => advice.value?.machines.find((machine) => machine.runner === id)?.name ?? id;
 
-// "Free memory": the owner's alone (the route's floor), and only while the computer under this sandbox is what is short.
+// "Free memory": the owner's alone (the route's floor), and only while the computer under this sandbox is what is short and
+// a press would free some. Kept while a press is under way, whatever a read meanwhile says, and gone once one came to nothing.
 const access = useAccess();
-const freeing = useFreeMemory();
-const offerFree = computed(() => advice.value !== undefined && offersReclaim(advice.value) && access.can(`system.reclaimMemory`));
+const freeing = useFreeMemory(refresh);
 const freeingNow = computed(() => freeing.state.value.kind === `running`);
-// What the last press came to, replacing the advice until waved away or pressed again.
-const freedText = computed(() =>
-    freeing.state.value.kind === `done` || freeing.state.value.kind === `failed` ? freeing.state.value.text : undefined,
-);
+const offerFree = computed(() => {
+    const last = freeing.state.value;
+    if (last.kind === `running`) {
+        return true;
+    }
+    return advice.value !== undefined && offersReclaim(advice.value) && access.can(`system.reclaimMemory`) && !(last.kind === `done` && !last.again);
+});
+// The press under way or what it came to, in the advice's place until waved away or pressed again.
+const freeText = computed(() => {
+    const last = freeing.state.value;
+    if (last.kind === `running`) {
+        return t(`chat.fleetAdvice.freeingMemory`);
+    }
+    return last.kind === `idle` ? undefined : last.text;
+});
 
 // What the line says (fleetPlacement.ts stripView), in words.
 const view = computed(() => {
@@ -129,8 +140,9 @@ const wslCardWaits = computed(() => {
 });
 const tip = computed(() => (advice.value === undefined ? undefined : hostTip(advice.value.here, wslCardWaits.value)));
 
-// Here for good on this draft: neither the offer nor an automatic move comes back for it.
+// Here for good on this draft: neither the offer nor an automatic move comes back for it, nor what a press came to.
 const keepHere = (): void => {
+    freeing.clear();
     draft.value.dismissed = true;
     if (draft.value.by === `fleet` && placeConversation(conversation, {})) {
         draft.value.by = `person`;
@@ -149,10 +161,10 @@ const keepHere = (): void => {
         :dismiss-label="view.kind === `offer` ? t(`chat.fleetAdvice.notNow`) : view.kind === `status` ? t(`chat.fleetAdvice.dismiss`) : ``"
         @dismiss="keepHere"
     >
-        <span v-tooltip="tip">{{ freedText ?? updateText ?? view.text }}</span>
+        <span v-tooltip="tip">{{ freeText ?? updateText ?? view.text }}</span>
         <template #actions>
-            <Button v-if="offerFree" tier="boring" size="small" thumb :loading="freeingNow" :disabled="freeingNow" @click="freeing.press">
-                {{ freeingNow ? t(`chat.fleetAdvice.freeingMemory`) : t(`chat.fleetAdvice.freeMemory`) }}
+            <Button v-if="offerFree" tier="boring" size="small" thumb :loading="freeingNow" @click="freeing.press">
+                {{ t(`chat.fleetAdvice.freeMemory`) }}
             </Button>
             <Button tier="accent" v-if="view.kind === `offer`" size="small" thumb @click="start(view.machine.runner)">
                 {{ t(`chat.fleetAdvice.startThere`, { machine: view.machine.name }) }}
@@ -165,13 +177,13 @@ const keepHere = (): void => {
     </Notice>
     <!-- A press that took this machine back to calm takes the offer away with it: what it came to stays until waved away. -->
     <Notice
-        v-else-if="freedText !== undefined"
+        v-else-if="freeText !== undefined"
         tone="info"
         icon="desktop"
         size="sm"
-        :dismiss-label="t(`chat.fleetAdvice.dismiss`)"
+        :dismiss-label="freeingNow ? `` : t(`chat.fleetAdvice.dismiss`)"
         @dismiss="freeing.clear"
     >
-        {{ freedText }}
+        {{ freeText }}
     </Notice>
 </template>

@@ -311,7 +311,7 @@ export const systemContract = {
             path: "/system/memory/reclaim",
             summary: "Give memory back to the computer this sandbox runs on",
             description:
-                "Has this sandbox let go of memory it can do without (cached files first) now, and says how much it let go and what the computer it runs on had available just before and a few seconds after. On a Windows PC much of what a sandbox lets go stays inside the WSL VM, so the answer can be that Windows got none of it. Refused, with why, where that computer says nothing of its memory, where the kernel takes no reclaim, or while this sandbox is short of memory itself.",
+                "Has this sandbox let go of memory it can do without (cached files first) now, and says how much it let go and what the computer it runs on had available just before and a few seconds after. On a Windows PC much of what a sandbox lets go stays inside the WSL VM, so the answer can be that Windows got none of it. While this sandbox is short of memory itself, only files nothing has read lately go. Refused, with why, where that computer says nothing of its memory, where the kernel takes no reclaim, or where this sandbox holds too little.",
         })
         .meta({ agent: "managed", floor: "owner", panel: false })
         .output(MemoryReclaimResultSchema),

@@ -67,5 +67,11 @@ export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>) => {
         const fit = fitQuery.data.value;
         return machines === undefined || fit === undefined ? undefined : adviceForSession(machines, fit);
     });
-    return { advice, fleet, open };
+    // The machines read again now, for what just changed one of them.
+    const refresh = (): void => {
+        if (open.value) {
+            void fleetQuery.refetch();
+        }
+    };
+    return { advice, fleet, open, refresh };
 };

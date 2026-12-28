@@ -251,14 +251,14 @@ describe("the fleet as one reading", () => {
 
     describe("the advice for a draft", () => {
         const shielded = new Set<string>();
-        const adviceDeps = (reclaimable = true, runners: Record<string, RunnerFacts> = { omen: idle() }): FleetAdviceDeps =>
+        const adviceDeps = (pressHelps = true, runners: Record<string, RunnerFacts> = { omen: idle() }): FleetAdviceDeps =>
             unstubbed<FleetAdviceDeps>("advice", {
                 ...deps(runners),
                 // SAFETY: the advice reads only the placement mode of the settings.
                 sandboxSettings: unstubbed<FleetAdviceDeps["sandboxSettings"]>("sandboxSettings", { get: async () => ({ offload: { sessions: "suggest" } }) as never }),
                 // SAFETY: the advice reads only whether a refusal came back, never its words.
                 privacyShield: unstubbed<FleetAdviceDeps["privacyShield"]>("privacyShield", { refusal: async ({ provider }) => (shielded.has(provider) ? ({} as never) : undefined) }),
-                hostReclaim: unstubbed<FleetAdviceDeps["hostReclaim"]>("hostReclaim", { available: () => reclaimable }),
+                hostReclaim: unstubbed<FleetAdviceDeps["hostReclaim"]>("hostReclaim", { offered: async () => pressHelps }),
             });
         beforeEach(() => {
             shielded.clear();
@@ -267,7 +267,7 @@ describe("the fleet as one reading", () => {
 
         // (2026-11-26) On rog the composer said "only 1.9 GB of memory free" while the sandbox had 10.5 GB: Windows was what
         // was short. The verdict carries the computer under this sandbox, so the line can say so, and the advice offers a
-        // press only where that computer says what memory it has and memory.reclaim is writable.
+        // press only where that computer says what memory it has and a press would free some.
         test("carries the computer under this sandbox, and offers a press only where that computer says what it has", async () => {
             expect(await fleetState(adviceDeps())).toMatchObject({ here: { standing: "busy", strain: ["memory"] }, suggestion: { runner: "omen", name: "omen-pc" }, reclaim: false });
             const rog = { name: "rog", availableMb: 4_301, totalMb: 32_154, reserveMb: 3_174, vmMb: 16_998, vmUnusedMb: 3_584, ownFreeMb: 10_752, binding: true };

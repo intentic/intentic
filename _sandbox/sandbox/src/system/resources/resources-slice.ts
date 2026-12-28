@@ -6,14 +6,14 @@ import { type AdmitRequest, createResourceBudget, type ResourceBudget } from "..
 import { createLiveMetrics, type LiveMetrics } from "./live-metrics.js";
 import type { PerfTracker } from "./perf.js";
 
-// What a person's "Free memory" reaches (hosts/reclaim/host-reclaim.ts HostReclaim): a reclaim now, and whether one could.
+// What a person's "Free memory" reaches (hosts/reclaim/host-reclaim.ts HostReclaim): a reclaim now, and whether to offer it.
 interface HostReclaimDoor {
     readonly press: () => Promise<MemoryReclaimResult>;
-    readonly available: () => boolean;
+    readonly offered: () => Promise<boolean>;
 }
 
 // Before boot hands the reclaim over there is nothing to give memory back to.
-const NO_RECLAIM: HostReclaimDoor = { press: async () => ({ outcome: "refused", why: "no-host" }), available: () => false };
+const NO_RECLAIM: HostReclaimDoor = { press: async () => ({ outcome: "refused", why: "no-host" }), offered: async () => false };
 
 // This container's resources: operation timing, live metrics and the budget that judges room.
 export interface ResourcesSlice {
@@ -115,7 +115,7 @@ export const createResourcesSlice = ({ workspaceRoot, perf, owners }: ResourcesD
             poolDoor = door;
         },
         answerToLeases: leases.answerToLeases,
-        hostReclaim: { press: () => reclaim.press(), available: () => reclaim.available() },
+        hostReclaim: { press: () => reclaim.press(), offered: () => reclaim.offered() },
         answerToReclaim: (door) => {
             reclaim = door;
         },

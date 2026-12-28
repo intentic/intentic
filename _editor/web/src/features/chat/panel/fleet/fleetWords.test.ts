@@ -69,7 +69,7 @@ it.each<[Partial<UnfitRunner>, string]>([
     expect(staysLine({ ...OMEN, ...over })).toBe(`Starts here · ${why}`);
 });
 
-it(`offers to free memory only where the computer is what is short and the daemon says a press could`, () => {
+it(`offers to free memory only where the computer is what is short and the daemon says a press would`, () => {
     expect(offersReclaim({ here: load({ host: HOST }), reclaim: true })).toBe(true);
     // An older daemon says nothing of it.
     for (const advice of [
@@ -78,6 +78,8 @@ it(`offers to free memory only where the computer is what is short and the daemo
         { here: load({ host: { ...HOST, binding: false } }), reclaim: true },
         { here: load(), reclaim: true },
         { here: load({ host: HOST, strain: [`cpu` as const] }), reclaim: true },
+        // A daemon older than 2026-12-28 offers it while this sandbox stalls, and refuses the press.
+        { here: load({ host: HOST, strain: [`memory` as const, `memory-stall` as const] }), reclaim: true },
     ]) {
         expect(offersReclaim(advice)).toBe(false);
     }
@@ -95,6 +97,7 @@ it.each<[string, MemoryReclaimResult, string]>([
     [`a loss`, freed(1, 4.2, 4.15), `Nothing gained · WSL kept 1.0 GB`],
     [`noise`, freed(1, 4.2, 4.25), `Nothing gained · WSL kept 1.0 GB`],
     [`nothing given`, freed(0, 4.2, 6), `Nothing to free in this sandbox`],
+    [`a refusal`, { outcome: `refused`, why: `stalling` }, `Nothing to free in this sandbox`],
     [`a computer that stopped answering`, freed(1, 4.2), `no reading from rog`],
 ])(`says what a press came to: %s`, (_name, result, said) => {
     expect(reclaimWords(result)).toContain(said);

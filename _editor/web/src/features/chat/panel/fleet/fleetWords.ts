@@ -1,4 +1,4 @@
-import type { MemoryReclaimRefusal, MemoryReclaimResult } from "@intentic/sandbox-contract/schemas/metrics";
+import { type MemoryReclaimResult, reclaimCameTo } from "@intentic/sandbox-contract/schemas/metrics";
 import type { FleetUnfit, MachineHost, MachineLoad, MachineStanding, MachineStrain } from "@intentic/sandbox-contract/schemas/offload";
 import { formatBytes, type Tip } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
@@ -165,38 +165,24 @@ export const hostTip = (here: MachineLoad, wslCard: boolean): Tip | undefined =>
     };
 };
 
-// Whether "Free memory" belongs on the strip: the computer under this sandbox is what is short, and a press could reclaim.
+// Whether "Free memory" belongs on the strip: the computer under this sandbox is what is short, and a press would free
+// some. Never while this sandbox stalls on memory itself: a daemon older than 2026-12-28 offers a press there and refuses it.
 export const offersReclaim = (advice: { readonly here: MachineLoad; readonly reclaim?: boolean | undefined }): boolean =>
-    advice.reclaim === true && advice.here.host?.binding === true && advice.here.strain.includes(`memory`);
+    advice.reclaim === true && advice.here.host?.binding === true && advice.here.strain.includes(`memory`) && !advice.here.strain.includes(`memory-stall`);
 
-// What Windows has to gain before it counts as having got something back: its Available moves by about this much from
-// one second to the next with nothing pressed (measured on rog, 2026-11-26).
-const GAINED_WORTH_BYTES = 100 * MB;
-// What a sandbox has to let go of before it counts as having given anything.
-const GIVEN_WORTH_BYTES = MB;
-
-const REFUSED = {
-    "no-host": () => t(`chat.fleetAdvice.freeRefusedNoHost`),
-    unsupported: () => t(`chat.fleetAdvice.freeRefusedUnsupported`),
-    stalling: () => t(`chat.fleetAdvice.freeRefusedStalling`),
-    small: () => t(`chat.fleetAdvice.freeRefusedSmall`),
-} as const satisfies Readonly<Record<MemoryReclaimRefusal, () => string>>;
-
-// What came of a press, said plainly: what Windows got back, that it got none of it, or why nothing was tried.
+// What came of a press, said plainly: what Windows got back, that it got none of it, or that there was nothing to give.
+// A refusal is the last of these and no more: the button was there, so why the daemon would not is never the answer.
 export const reclaimWords = (result: MemoryReclaimResult): string => {
-    if (result.outcome === `refused`) {
-        return REFUSED[result.why]();
-    }
-    const { host } = result;
-    if (result.givenBytes < GIVEN_WORTH_BYTES) {
+    const cameTo = reclaimCameTo(result);
+    if (result.outcome === `refused` || cameTo === `nothing`) {
         return t(`chat.fleetAdvice.freedNothingGiven`);
     }
+    const { host } = result;
     const given = gbOfBytes(result.givenBytes);
     if (host.afterBytes === undefined) {
         return t(`chat.fleetAdvice.freedUnanswered`, { given, host: host.name });
     }
-    const gained = host.afterBytes - host.beforeBytes;
-    return gained < GAINED_WORTH_BYTES
+    return cameTo === `unfelt`
         ? t(`chat.fleetAdvice.freedNothing`, { given })
-        : t(`chat.fleetAdvice.freedGained`, { gained: gbOfBytes(gained), available: gbOfBytes(host.afterBytes) });
+        : t(`chat.fleetAdvice.freedGained`, { gained: gbOfBytes(host.afterBytes - host.beforeBytes), available: gbOfBytes(host.afterBytes) });
 };

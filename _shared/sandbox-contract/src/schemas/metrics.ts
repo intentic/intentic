@@ -504,7 +504,8 @@ export const MemoryReclaimRefusalSchema = z.enum([
     "no-host",
     // The kernel here takes no reclaim (no memory.reclaim, or a read-only cgroup).
     "unsupported",
-    // This sandbox is short of memory itself right now: reclaiming would stall its own work.
+    // This sandbox is short of memory itself right now. Said only by a daemon older than 2026-12-28: a press there now
+    // takes the cold file cache alone, and none is offered (FleetAdviceSchema `reclaim`).
     "stalling",
     // This sandbox holds too little to give any back.
     "small",
@@ -527,3 +528,21 @@ export const MemoryReclaimResultSchema = z.discriminatedUnion("outcome", [
     z.object({ outcome: z.literal("refused"), why: MemoryReclaimRefusalSchema }),
 ]);
 export type MemoryReclaimResult = z.infer<typeof MemoryReclaimResultSchema>;
+
+// What a sandbox has to let go of before it counts as having given anything.
+const GIVEN_WORTH_BYTES = 1024 ** 2;
+// What Windows has to gain before it counts as having got something back: its Available moves by about this much from
+// one second to the next with nothing pressed (measured on rog, 2026-11-26).
+export const GAINED_WORTH_BYTES = 100 * 1024 ** 2;
+
+/** What a press came to: the sandbox gave nothing, the computer felt none of it, felt it, or stopped answering. */
+export const reclaimCameTo = (result: MemoryReclaimResult): "nothing" | "unfelt" | "gained" | "unread" => {
+    if (result.outcome === "refused" || result.givenBytes < GIVEN_WORTH_BYTES) {
+        return "nothing";
+    }
+    const { beforeBytes, afterBytes } = result.host;
+    if (afterBytes === undefined) {
+        return "unread";
+    }
+    return afterBytes - beforeBytes < GAINED_WORTH_BYTES ? "unfelt" : "gained";
+};

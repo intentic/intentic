@@ -101,15 +101,19 @@ export const systemDoors = {
     cleanStorage: ({ category }) => demoStorageClean(category),
     // The demo's report lists no conversation checkouts, so no row offers a press; one that comes anyway frees nothing.
     pressCheckout: ({ id }) => ({ id, removed: [] }),
-    // The ordinary demo has no host reading; fleet=blocked does, and its press gives Windows memory back.
-    reclaimMemory: () =>
-        demoState(`fleet`) === `blocked`
-            ? {
-                  outcome: `reclaimed` as const,
-                  givenBytes: 1_500 * 1_048_576,
-                  host: { name: `rog`, beforeBytes: 7_270 * 1_048_576, afterBytes: 8_500 * 1_048_576 },
-              }
-            : { outcome: `refused` as const, why: `no-host` as const },
+    // The ordinary demo has no host reading; fleet=blocked does, and its press gives Windows memory back after the couple
+    // of seconds a real one takes.
+    reclaimMemory: async () => {
+        if (demoState(`fleet`) !== `blocked`) {
+            return { outcome: `refused` as const, why: `no-host` as const };
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2_500));
+        return {
+            outcome: `reclaimed` as const,
+            givenBytes: 1_500 * 1_048_576,
+            host: { name: `rog`, beforeBytes: 7_270 * 1_048_576, afterBytes: 8_500 * 1_048_576 },
+        };
+    },
     // The sessions the sandbox holds, with whatever other stores' work started (daemon/terminals.ts).
     terminals: terminalsList,
     killTerminal,

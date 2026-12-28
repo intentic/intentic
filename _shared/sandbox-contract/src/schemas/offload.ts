@@ -204,8 +204,9 @@ export const FleetAdviceSchema = z.object({
     // (2026-12-27) The other runners better off than here, best first: what a session the suggested one cannot take is
     // offered instead. Absent where there is none, and from a daemon older than it.
     others: z.array(FleetPlaceSchema).optional(),
-    // (2026-11-26) Whether this sandbox could give memory back to the computer it runs on now (POST /system/memory/reclaim):
-    // that computer says what memory it has, and the kernel here takes a reclaim. Absent from a daemon older than it.
+    // (2026-11-26) Whether a press would free memory for the computer this sandbox runs on now (POST /system/memory/reclaim):
+    // that computer says what memory it has, the kernel here takes a reclaim, and (2026-12-28) this sandbox holds enough
+    // file cache to give, is not short itself, and no press just came to nothing. Absent from a daemon older than it.
     reclaim: z.boolean().optional(),
 });
 export type FleetAdvice = z.infer<typeof FleetAdviceSchema>;
