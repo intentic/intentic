@@ -8,7 +8,9 @@ import { type Ref, watch } from "vue";
 // column whose width changed a lot (a drag that ran far past where the rail fits) never slides out past the panel's own
 // edge. Measured off each pane's footer, which stands in the column like the transcript above it; the whole of the pane's
 // content moves.
-export const useRailRoom = (panel: Readonly<Ref<HTMLElement | undefined>>, rail: () => boolean): void => {
+// `moved` is told once the column stands at its new place, for what is read off its box (the bar's line, barLine.ts): it
+// moves without resizing, which no observer reports.
+export const useRailRoom = (panel: Readonly<Ref<HTMLElement | undefined>>, rail: () => boolean, moved: () => void): void => {
     const footers = (): HTMLElement[] => [...(panel.value?.querySelectorAll<HTMLElement>(`.chat-pane [data-lane-floor]`) ?? [])];
     let before: Map<HTMLElement, number> | undefined;
     watch(
@@ -23,6 +25,7 @@ export const useRailRoom = (panel: Readonly<Ref<HTMLElement | undefined>>, rail:
         () => {
             const was = before;
             before = undefined;
+            moved();
             if (was === undefined) {
                 return;
             }

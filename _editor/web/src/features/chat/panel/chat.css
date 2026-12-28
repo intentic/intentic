@@ -316,11 +316,15 @@
 /* THE READING MEASURE STEPS WITH THE PANE'S ROOM, and the composer (ChatPane's footer) follows it. A narrow pane (a
    docked chat) keeps a tighter column so the capacity rail beside it (chatCapacity's PANE_COMFORT_PX, which is this
    smallest step) arrives at a narrower panel; only with room to spare does the column widen to the full measure.
+   Each step waits for the width at which the wider column still stands in the pane's middle beside the rail (`--rail-lead`
+   below), so the column widens evenly about its centre rather than being pushed off it again.
    Keyed on the pane's whole width, which the rail's reserved strips never change, so the rail cannot flip a step. */
 .chat-pane > * {
     --chat-measure: 36rem;
+/* The room the marks past the column stand in (THE LANE, below), said here because the scroller keeps the rail clear of it. */
+    --chat-lane: 5.5rem;
 }
-@container (min-width: 80rem) {
+@container (min-width: 91rem) {
     .chat-pane > * {
         --chat-measure: 42rem;
     }
@@ -671,8 +675,23 @@
 .chat-panel .chat-panes > .chat-pane:last-child {
     flex-basis: var(--capacity-rail, 0px);
 }
+/* THE COLUMN MAKES WAY FOR THE RAIL, THEN TAKES THE PANE'S MIDDLE BACK. The rail's strip on the right pushes the column
+   left by half of it, which a narrow pane needs and a wide one does not. `--rail-lead` is a strip on the left that answers
+   it, and it is whatever the pane has over: nothing while the column has less than its marks' lane and a rem of air on
+   each side, then every further pixel, until it is as wide as the rail and the column stands in the middle of the pane.
+   While it grows the column keeps one distance from the rail, so a panel dragged wider by its left edge leaves the text
+   standing still. Layout alone: a percentage of the pane, nothing measured and nothing written as the seam is dragged.
+   4.5rem is the two gutters `.chat-turns` wears at any width that has a rail. `--capacity-balance` is the least it may be:
+   a panel without tabs is centred from the start (ChatPanel.vue). */
+.chat-panel .chat-panes > .chat-pane:last-child > * {
+    --rail-lead: clamp(
+        var(--capacity-balance, 0px),
+        100% - 2 * var(--chat-scrollbar) - var(--capacity-rail, 0px) - (var(--chat-measure) + 4.5rem) - 2 * (var(--chat-lane) + 1rem),
+        var(--capacity-rail, 0px)
+    );
+}
 .chat-panel .chat-panes > .chat-pane:last-child .chat-scroller {
-    padding-inline: var(--capacity-balance, 0px) var(--capacity-rail, 0px);
+    padding-inline: var(--rail-lead) var(--capacity-rail, 0px);
 }
 /* THE STATUS STRIP STANDS IN THE COMPOSER'S COLUMN, NEVER UNDER THE RAIL. It lives outside the scroller, so beside the
    rail it keeps the scroller's two gutters and the rail's reserve itself: without them a long readout ("0% left · resets
@@ -680,15 +699,13 @@
    stands (min() is 0 without it), so a phone's overlay scrollbar, which takes no gutter, adds no inset. */
 .chat-panel .chat-panes > .chat-pane:last-child .chat-pane-status {
     --status-gutter: min(var(--chat-scrollbar, 0px), var(--capacity-rail, 0px));
-    padding-inline: calc(var(--status-gutter) + var(--capacity-balance, 0px)) calc(var(--status-gutter) + var(--capacity-rail, 0px));
+    padding-inline: calc(var(--status-gutter) + var(--rail-lead)) calc(var(--status-gutter) + var(--capacity-rail, 0px));
 }
 /* THE LANE PAST THE READING COLUMN, and the mark that stands in it (ChatAsideLane): an errand's own words, what went out
    on the reader's side. What the agent thought and ran stands on the spine instead (above). */
 .chat-turns {
-/* The room the marks stand in, past the column's own gutter; a wider mark slides back toward the text rather than off
-   the edge (see the lane rule below). */
-    --chat-lane: 5.5rem;
-/* How far past the column's text a row keeps painting: that gutter, that lane, and the ring a pressed mark draws
+/* How far past the column's text a row keeps painting: the column's gutter, the lane (`--chat-lane`, above; a wider mark
+   slides back toward the text rather than off the edge, see the lane rule below), and the ring a pressed mark draws
    outside itself. EVERY edge out here is cut to this one distance, which is why it is written down once. */
     --chat-lane-reserve: calc(var(--chat-gutter) + var(--chat-lane) + 0.125rem);
 }

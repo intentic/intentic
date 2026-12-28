@@ -198,8 +198,6 @@ onBeforeUnmount(() => {
         chatRailDrawn.value = false;
     }
 });
-// The panes' reading column slides aside for the rail, and back (railRoom.ts).
-useRailRoom(root, () => showsRail.value);
 // Beside one chat, the rail's marked row is that chat's allowance, so its composer chip gives the figure to the rail.
 provideRailCarries(() => showsRail.value && !split.value);
 
@@ -253,6 +251,8 @@ const line = provideBarLine(() => {
         subagentIn(first) === undefined
     );
 });
+// The panes' reading column slides aside for the rail, and back (railRoom.ts), and the line is read off where it went.
+useRailRoom(root, () => showsRail.value, line.moved);
 
 // The chat this panel draws as its focused one, stamped on its root for the check that tells a panel which stopped
 // following the focus from one that follows it (panelFocusWatch.ts): the focused chat when it has a column, else the

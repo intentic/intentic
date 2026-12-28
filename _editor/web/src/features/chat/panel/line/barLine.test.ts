@@ -1,4 +1,6 @@
-import { holdsLine, placeLine } from "./barLine";
+import "@intentic/testing/dom";
+import { createApp, nextTick } from "vue";
+import { type BarLine, holdsLine, placeLine, provideBarLine } from "./barLine";
 
 // Where the chat's bar and the message being answered share one line, from the boxes on screen (barLine.ts).
 describe(`the line at the top of a chat`, () => {
@@ -46,5 +48,48 @@ describe(`a message has the line`, () => {
     it(`until no message is near: the top of the chat, or a turn nobody's message opened`, () => {
         expect(through([0, Number.POSITIVE_INFINITY, 60])).toEqual([true, false, false]);
         expect(through([0, 400])).toEqual([true, false]);
+    });
+});
+
+describe(`the column moving without resizing`, () => {
+    // A box at a place on screen, as the browser would report it.
+    const at = (element: HTMLElement, box: () => { readonly left: number; readonly width: number }): HTMLElement => {
+        element.getBoundingClientRect = () => DOMRect.fromRect({ x: box().left, y: 0, width: box().width, height: 40 });
+        return element;
+    };
+
+    it(`places the line where the column comes to rest, while it still slides there`, async () => {
+        let left = 240;
+        let line: BarLine | undefined;
+        const app = createApp({
+            setup: () => {
+                line = provideBarLine(() => true);
+                return () => undefined;
+            },
+        });
+        app.mount(document.createElement(`div`));
+        const content = document.body.appendChild(document.createElement(`div`));
+        const column = at(content.appendChild(document.createElement(`div`)), () => ({ left, width: 700 }));
+        line?.bar(
+            at(document.createElement(`div`), () => ({ left: 100, width: 1000 })),
+            at(document.createElement(`div`), () => ({ left: 1030, width: 70 })),
+        );
+        line?.seat(column);
+        await nextTick();
+        expect(line?.place.value).toMatchObject({ room: `beside`, name: 233 });
+
+        // The rail has come: the column rests 120px further left, and is drawn where it was, about to slide over.
+        content.style.setProperty(`translate`, `120px 0`);
+        line?.moved();
+        expect(line?.place.value).toMatchObject({ room: `beside`, name: 113 });
+
+        // Arrived, and read again: nothing changes.
+        left = 120;
+        content.style.removeProperty(`translate`);
+        line?.moved();
+        expect(line?.place.value).toMatchObject({ name: 113 });
+
+        content.remove();
+        app.unmount();
     });
 });

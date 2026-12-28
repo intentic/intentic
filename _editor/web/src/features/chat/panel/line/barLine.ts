@@ -74,6 +74,8 @@ export interface BarLine {
     readonly bar: (bar: HTMLElement, corner: HTMLElement) => () => void;
     /** The reading column, by the turns drawn in it. */
     readonly seat: (column: HTMLElement) => () => void;
+    /** Reads the boxes again, for what moves the column without resizing it: the rail coming or going (railRoom.ts). */
+    readonly moved: () => void;
 }
 
 const BAR_LINE: InjectionKey<BarLine> = Symbol(`the chat bar's line`);
@@ -98,13 +100,16 @@ export const provideBarLine = (shares: () => boolean): BarLine => {
         if (box.width === 0) {
             return;
         }
+        // Where the column comes to rest, not where it is on its way there: the rail's coming and going slides the content it
+        // stands in (railRoom.ts), and a box read on the way would be kept.
+        const slid = column.parentElement === null ? 0 : Number.parseFloat(getComputedStyle(column.parentElement).translate) || 0;
         const origin = at.bar.getBoundingClientRect().left;
         const { paddingLeft, paddingRight } = getComputedStyle(column);
         const next = placeLine({
             corner: at.corner.getBoundingClientRect().left - origin,
             column: {
-                left: box.left - origin,
-                right: box.right - origin,
+                left: box.left - slid - origin,
+                right: box.right - slid - origin,
                 padLeft: Number.parseFloat(paddingLeft) || 0,
                 padRight: Number.parseFloat(paddingRight) || 0,
             },
@@ -163,6 +168,7 @@ export const provideBarLine = (shares: () => boolean): BarLine => {
                 seats.value = seats.value.filter((each) => each !== seat);
             };
         },
+        moved: measure,
     };
     provide(BAR_LINE, line);
     return line;
