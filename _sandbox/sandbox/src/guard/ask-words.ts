@@ -147,6 +147,13 @@ export const queuedWords = (because: string, words: AskWords, need: string | und
     `Nothing is broken and nothing refused it, and the same call made again meanwhile gets this same answer.${ending(notAnother(words))} ` +
     `Only the owner changes what their guardrails queue, on Sandbox ▸ Guardrails; \`guardrails\` prints them.`;
 
+/** Said after `queuedWords` where the call took the place of earlier ones (queue/queued-asks.ts `standsInFor`), by their needs. Pure. */
+export const replacedWords = (needs: readonly string[]): string =>
+    needs.length === 0
+        ? ""
+        : ` It took the place of what you asked before with the same secrets for the same place (${both(needs)}), so the owner is asked once: nothing wakes you for that any more. ` +
+          `If you need that call as well, make it again, and both wait.`;
+
 /** What the call answers once a person said no to it: their note, where they gave one, and the way round it a no leaves shut. Pure. */
 export const declinedWords = (words: AskWords, note: string | undefined): string =>
     `${opening(words)} declined ${words.doing}, so ${words.declinedSo}.${note === undefined ? "" : ` Their note: ${note}`}${ending(notAnother(words, note))}`;

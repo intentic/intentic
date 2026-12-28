@@ -16,7 +16,7 @@ import {
     type StandingReach,
 } from "@intentic/sandbox-contract/schemas/queued-need";
 import { opt } from "../../opt.js";
-import { type Asked, askNo, type AskWords, declinedWords, queuedWords, unansweredWords, waitingWords } from "../ask-words.js";
+import { type Asked, askNo, type AskWords, declinedWords, queuedWords, replacedWords, unansweredWords, waitingWords } from "../ask-words.js";
 
 /* THE NEED BEHIND EVERY ASK: the half of a person's ask
    (guard/ask-person.ts) that holds what was asked until it is answered. The call may not wait that long: a device call has
@@ -34,6 +34,10 @@ import { type Asked, askNo, type AskWords, declinedWords, queuedWords, unanswere
    roles/standing-answer.ts) answers it.
 
    Two of the same call at once share one need, and its one yes lets one of them go: the other is decided afresh.
+
+   A queued call the agent words anew takes the place of its earlier tries (`standsInFor`), so a person is asked once. The
+   agent is told, and an earlier one it makes again waits beside the later. 2026-12-28: nine tries at one check of two
+   signing keys put up nine cards with one title, and the owner allowed three before asking why the card stayed.
 
    2026-12-02: a queued call first raised the gate's permission card and answered at once, and the turn's close held the
    turn open until the card settled: an overnight turn finished its work and then sat waiting on the card. 2026-12-21: an
@@ -61,6 +65,9 @@ export interface GateNeeds {
     readonly any: (conversationId: string, gate: AskGate) => Promise<boolean>;
     // Raises it, drawn and pushed as any need is; the open one with the same key where there is one.
     readonly raise: (conversationId: string, subject: GateNeed, title: string, why: string | undefined) => Promise<Need>;
+    // Closes the conversation's open needs this one takes the place of (`standsInFor`), older ones alone, and answers them;
+    // none where this very call was closed that way before, so two calls the agent needs both of end up waiting together.
+    readonly replace: (need: Need) => Promise<readonly Need[]>;
     // Waits while it is open, no longer than `ms` and `signal` let the call, with its card up in the live turn; answers it as it then stands.
     readonly hold: (need: Need, ms: number, signal: AbortSignal | undefined) => Promise<Need>;
     // Draws an ask the conversation's standing yes answered, settled as it is drawn, so what ran is on record; no need is kept.
@@ -129,6 +136,19 @@ export interface AskedCall {
 
 // The need's opaque key for one call: never shown, and the same for the same call in the same gate. Pure.
 const askKey = (gate: AskGate, key: string): string => createHash("sha256").update(`${gate}\u0000${key}`).digest("hex");
+
+/**
+ * Whether a queued call is another try at what an older one still waits for: a secret sent to the same place, with every
+ * secret the older one spends. No other gate's call says as much of what it is for. It only ever closes a card, so a wrong
+ * match costs the agent one more call and never lets anything run. Pure.
+ */
+export const standsInFor = (newer: GateNeed, older: GateNeed): boolean => {
+    if (newer.kind !== "queued" || older.kind !== "queued" || newer.call.gate !== "secret-send" || older.call.gate !== "secret-send") {
+        return false;
+    }
+    const [now, before] = [newer.call, older.call];
+    return before.place === now.place && before.hosts.join(" ") === now.hosts.join(" ") && before.secrets.every((name) => now.secrets.includes(name));
+};
 
 // One step at a time per exact call: two of the same call at once find one need rather than raising two, and spend one
 // yes once. Never held while a call waits for its answer.
@@ -256,11 +276,15 @@ const ranStanding = (deps: GateNeedsDeps, call: AskedCall, queued: boolean): Ask
 // Whether the need is drawn as a card a person answers beside the call that waits, rather than as a queued call's need.
 const isAsked = (need: Need): boolean => need.subject.kind === "asked";
 
-// What a call that waits no longer answers while its need is open: nothing ran, and nothing refused it.
-const stillOpen = (call: AskedCall, need: Need): Asked =>
+// What a call that waits no longer answers while its need is open: nothing ran, and nothing refused it. `replaced`: the needs it just took the place of.
+const stillOpen = (call: AskedCall, need: Need, replaced: readonly Need[] = []): Asked =>
     isAsked(need)
         ? askNo(call.words, "waiting", waitingWords(call.words))
-        : askNo(call.words, "queued", queuedWords(need.subject.kind === "queued" ? need.subject.because : "the owner's guardrails hold it for them", call.words, need.id));
+        : askNo(
+              call.words,
+              "queued",
+              `${queuedWords(need.subject.kind === "queued" ? need.subject.because : "the owner's guardrails hold it for them", call.words, need.id)}${replacedWords(replaced.map(({ id }) => id))}`,
+          );
 
 // Where a call stands against its need: answered already, or to hold on it. Undefined where nothing of it stands.
 type Stands = { readonly asked: Asked } | { readonly holdOn: Need } | undefined;
@@ -380,6 +404,6 @@ export const raiseNeed = async (deps: GateNeedsDeps, call: AskedCall, raise: () 
                 subject.kind === "queued" ? "need: a call the guardrails queued waits for the owner" : "need: a call waits for a person's answer",
             );
             await raised(subject.kind);
-            return subject.kind === "queued" ? { asked: stillOpen(call, need) } : { holdOn: need };
+            return subject.kind === "queued" ? { asked: stillOpen(call, need, await deps.needs().replace(need)) } : { holdOn: need };
         }),
     );

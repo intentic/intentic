@@ -76,7 +76,8 @@ export interface NeedsFileAccess {
 }
 
 export const needsStoreOver = (file: NeedsFileAccess, now: () => number = Date.now): NeedsStore => {
-    const newestFirst = (needs: NeedsFile): Need[] => Object.values(needs).sort((left, right) => right.createdAt - left.createdAt);
+    // Of two raised in one millisecond the one written last is the newer: the sort keeps the order it is given.
+    const newestFirst = (needs: NeedsFile): Need[] => Object.values(needs).toReversed().sort((left, right) => right.createdAt - left.createdAt);
     return {
         all: async () => newestFirst(await file.read()),
         get: async (id) => (await file.read())[id],

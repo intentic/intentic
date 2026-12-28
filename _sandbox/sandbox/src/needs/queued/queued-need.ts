@@ -8,7 +8,7 @@ import type { GateYeses } from "../../approvals/approval-decisions.js";
 import type { AskOutcome } from "../../conversations/asks/ask-calls.js";
 import { answerersOf } from "../../guard/answerers.js";
 import { wakeWords, wordsOf } from "../../guard/ask-words.js";
-import type { GateNeeds, GateNeedsDeps } from "../../guard/queue/queued-asks.js";
+import { type GateNeeds, type GateNeedsDeps, standsInFor } from "../../guard/queue/queued-asks.js";
 import type { NeedKindHandler } from "../need-kinds.js";
 import type { NeedsStore } from "../needs-store.js";
 import type { Needs } from "../needs.js";
@@ -54,10 +54,12 @@ const reachOf = (subject: GateNeed, answer: NeedAnswer): YesReach | undefined =>
     answer.kind !== "approve" || subject.kind !== "asked" || (answer.reach === "everything" && subject.standing !== "any") ? undefined : answer.reach;
 
 // What a need closed without an answer says of how it ended: its call went through on the conversation's standing yes, or
-// on the owner's guardrails as they had become; its turn was stopped; or it no longer reads as it was asked.
+// on the owner's guardrails as they had become; its turn was stopped; it no longer reads as it was asked; or the agent
+// asked the same thing again in other words.
 const WENT_THROUGH = "It went through before anyone answered, since nothing holds it any more, so there is nothing left to allow.";
 const STOPPED = "Its turn was stopped before anyone answered, so there is nothing left to allow.";
 const CHANGED = "It changed after it was asked, so the sandbox lets nothing run on a yes to it. The agent's next try asks again.";
+const REPLACED = "The agent asked again with a changed call, so its newer card took this one's place.";
 
 export const queuedNeed = (deps: QueuedNeedDeps): NeedKindHandler => {
     const record = (need: AskNeed, outcome: AskOutcome): Promise<void> =>
@@ -169,6 +171,21 @@ export const gateNeedsOver = ({ store, needs, yeses, standing, push, draw, now =
         any: async (conversationId, gate) =>
             (await asks(({ conversationId: raisedIn, status, subject }) => raisedIn === conversationId && (subject.gate ?? subject.call?.gate) === gate && subject.usedAt === undefined && status !== "cancelled" && status !== "declined")).length > 0,
         raise: (conversationId, subject, title, why) => needs.observe(conversationId, subject, title, why),
+        replace: async (need) => {
+            const mine = await asks(({ conversationId }) => conversationId === need.conversationId);
+            if (!isGateNeed(need) || mine.some((entry) => entry.outcome === REPLACED && entry.subject.key === need.subject.key)) {
+                return [];
+            }
+            const older = mine.slice(mine.findIndex(({ id }) => id === need.id) + 1).filter((entry) => isOpenNeed(entry) && standsInFor(need.subject, entry.subject));
+            const closed: Need[] = [];
+            for (const entry of older) {
+                // One answered meanwhile keeps its answer.
+                if ((await close(entry, REPLACED)).outcome === REPLACED) {
+                    closed.push(entry);
+                }
+            }
+            return closed;
+        },
         hold: (need, ms, signal) => {
             draw(need);
             return needs.hold(need, ms, signal);

@@ -18,8 +18,14 @@ import type { NeedReach } from "../../../../needs/needReach";
 const retryHydrate = jest.fn();
 jest.doMock("../../../../../models/conversations/run/useChat-sessions", () => ({ ...sessionsOriginal, retryHydrate }));
 const gateAsks = ref<readonly Need[]>([]);
+// The needs the store holds, as the daemon's last push left them.
+const held = ref<readonly Need[]>([]);
 jest.doMock("../../../../../models/needs/useNeeds", () => ({
-    useNeeds: () => ({ asks: gateAsks, openFor: () => computed(() => []), byId: () => undefined }),
+    useNeeds: () => ({
+        asks: gateAsks,
+        openFor: () => computed(() => held.value.filter(({ status }) => status === `open`)),
+        byId: (id: string) => held.value.find((need) => need.id === id),
+    }),
 }));
 // Typed, so an answer the reach gains is a compile error here, never a card that fails to draw.
 const reach: NeedReach = { mayAnswer: () => false, waiter: () => `maintainer`, mayTakeBack: () => false };
@@ -44,6 +50,7 @@ jest.doMock("../../../transcript/cards/cardComponents", () => ({ CARDS: { questi
 const { Conversation } = await import("../../../../../models/conversations/session/conversation");
 const { conversationView, PANE_VIEW } = await import("../../../../../models/conversations/panel/useChat-view");
 const { provideAskDock } = await import("../askDock");
+const { ENDED_MS } = await import("../askEnding");
 const { default: ChatAskDock } = await import("../ChatAskDock.vue");
 const { provideNeedsYou } = await import("../../needsYou/needsYou");
 
@@ -328,4 +335,82 @@ it(`answers a plan at the end of its line, with the notes in the box, its body l
 it(`tells a reader who cannot answer who it waits on, with no answers to press`, async () => {
     const { lines } = await dockOver([PLAN], { canDrive: false });
     expect(lines()).toEqual([`Plan Ship the importer Waiting on someone who runs agents to answer.`]);
+});
+
+// 2026-12-28: nine tries at one call, each with its card and all with one title. Every press on Allow worked, and in the
+// same frame the next card stood there with the same words and buttons, so the owner saw one card that would not go.
+describe(`a need that ends while its card is up`, () => {
+    const twin = (id: string, status: Need[`status`] = `open`): Need =>
+        NeedSchema.parse({
+            id,
+            conversationId: `c1`,
+            title: `Send the keys?`,
+            status,
+            createdAt: Number(id.slice(1)),
+            updatedAt: 1,
+            subject: {
+                kind: `queued`,
+                call: { gate: `secret-send`, secrets: [`RELEASE_KEY`], tool: `Bash`, text: `wc -c ${id}`, hosts: [], place: `somewhere this command does not show` },
+                useCase: `secrets.newHost`,
+                source: `outside`,
+                because: `this turn took in outside content`,
+                key: `k-${id}`,
+            },
+        });
+    const twins = async (...needs: Need[]) => {
+        held.value = needs;
+        const over = await dockOver([]);
+        over.dock.pick(`need:n1`);
+        await over.settle();
+        const card = () => ({ up: over.element.querySelector(`[data-ask-line]`)?.getAttribute(`data-ask-line`), says: over.lines()[0] });
+        const becomes = async (...now: Need[]): Promise<void> => {
+            held.value = now;
+            await over.settle();
+        };
+        const passes = async (ms: number): Promise<void> => {
+            jest.advanceTimersByTime(ms);
+            await over.settle();
+        };
+        return { ...over, card, becomes, passes };
+    };
+    beforeEach(() => void jest.useFakeTimers());
+    afterEach(() => {
+        jest.useRealTimers();
+        held.value = [];
+    });
+
+    it(`says it was allowed before the next one takes its place`, async () => {
+        const { dock, card, becomes, passes } = await twins(twin(`n1`), twin(`n2`), twin(`n3`));
+        expect(card()).toEqual({ up: `need:n1`, says: expect.not.stringContaining(`Allowed`) });
+        await becomes(twin(`n1`, `met`), twin(`n2`), twin(`n3`));
+        expect(card()).toEqual({ up: `need:n1`, says: expect.stringMatching(/Allowed.*1\/3/) });
+        // Its row in the chat is the record from here on, never a stub offering an answer.
+        expect([dock.holds(`need:n1`), dock.holds(`need:n2`)]).toEqual([false, true]);
+        await passes(ENDED_MS - 1);
+        expect(card().up).toBe(`need:n1`);
+        await passes(1);
+        expect(card()).toEqual({ up: `need:n2`, says: expect.stringMatching(/^(?!.*Allowed).*1\/2/) });
+    });
+
+    it(`stays as long when it ended by itself, and the last one goes with the dock`, async () => {
+        const { card, becomes, passes, lines } = await twins(twin(`n1`), twin(`n2`));
+        await becomes(twin(`n1`, `cancelled`), twin(`n2`));
+        expect(card().says).toContain(`Withdrawn`);
+        await passes(ENDED_MS);
+        await becomes(twin(`n2`, `met`));
+        expect(card()).toEqual({ up: `need:n2`, says: expect.stringContaining(`Allowed`) });
+        await passes(ENDED_MS);
+        expect(lines()).toEqual([]);
+    });
+
+    it(`holds nothing up for one that ends behind the card that is up, and gives way to the one the reader picks`, async () => {
+        const { dock, card, becomes, settle } = await twins(twin(`n1`), twin(`n2`), twin(`n3`));
+        await becomes(twin(`n1`), twin(`n2`, `met`), twin(`n3`));
+        expect(dock.asks.value.map(({ key }) => key)).toEqual([`need:n1`, `need:n3`]);
+        await becomes(twin(`n1`, `met`), twin(`n3`));
+        dock.pick(`need:n3`);
+        await settle();
+        expect(card().up).toBe(`need:n3`);
+        expect(dock.asks.value.map(({ key }) => key)).toEqual([`need:n3`]);
+    });
 });

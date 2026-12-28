@@ -8,6 +8,7 @@ import type { ConversationView } from "../../../../models/conversations/panel/us
 import type { CardAnswer } from "../../../../models/conversations/session/cardReplies";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useNeeds } from "../../../../models/needs/useNeeds";
+import { useAskEnding } from "./askEnding";
 import { lineOptions } from "./askOptions";
 import { openChatOf } from "./openChat";
 import { askRowIn, focusAsk, revealRow, roomAbove } from "./waitingCard";
@@ -21,7 +22,7 @@ const ROOM_TO_READ = 220;
 // same live card is never drawn twice, and its press opens the dock on it.
 
 export interface AskDock {
-    /** Every ask this chat waits on a person for, oldest first. */
+    /** Every ask this chat waits on a person for, oldest first, and for a moment the need that just ended in the dock (askEnding.ts). */
     readonly asks: ComputedRef<readonly PendingAsk[]>;
     /** Their one place in the dock over the composer, as whichever of them is up fills it (dockSeats.ts). */
     readonly seat: ComputedRef<{ readonly seat: "ask"; readonly about: readonly string[]; readonly count: number }>;
@@ -188,7 +189,7 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
     const children = useChildren(conversationId);
     const elsewhere = useElsewhere(view, store);
     const read = pendingAsksReader();
-    const asks = computed(() =>
+    const waiting = computed(() =>
         read(view.messages.value, {
             ended: view.ending.value !== undefined,
             needs: needs.value,
@@ -199,8 +200,17 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
         }),
     );
 
+    const { asks, over, shows } = useAskEnding(waiting, store.byId);
     const { choose, selected } = usePick(asks);
     const { open, setFolded, unfold } = useFold(asks, selected, conversationId);
+    watch(
+        () => {
+            const ask = open.value ? selected.value : undefined;
+            return ask?.source === `need` ? { ask, at: asks.value.indexOf(ask) } : undefined;
+        },
+        shows,
+        { flush: `post`, immediate: true },
+    );
     const element = shallowRef<HTMLElement | undefined>();
     const find = (key: string): PendingAsk | undefined => asks.value.find((ask) => ask.key === key);
     const broughtUp = ref<string | undefined>();
@@ -268,7 +278,7 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
         pick,
         toggle: () => setFolded(open.value),
         holds: (key) => {
-            const ask = element.value === undefined ? undefined : find(key);
+            const ask = element.value === undefined || over(key) ? undefined : find(key);
             return ask !== undefined && dockedBody(ask);
         },
         find,
