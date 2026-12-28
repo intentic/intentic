@@ -1,22 +1,21 @@
-import { readdir, readFile } from "node:fs/promises";
+import { pidsOf } from "../../seams/session-processes.js";
+import { readFile } from "node:fs/promises";
 import { endianness } from "node:os";
-import { mapPool } from "@intentic/base/async";
+import { mapPool, SingleFlight } from "@intentic/base/async";
 import { z } from "zod";
 import type { ProcessRole } from "@intentic/sandbox-contract/schemas/metrics";
 import { DAEMON_GEN_ENV, DEADLINE_ENV, DETACHED_ENV, DETACHED_KINDS, type DetachedKind, envValue, ownerOf } from "../../seams/workload-stamp.js";
 import { opt } from "../../opt.js";
 import { type ReadText, readText } from "./cgroup.js";
-import type { ParsedProcStat } from "./proc-stat.js";
-import { type ReadStats, readStats, statsThrough } from "./proc/proc-table.js";
+import type { ParsedProcStat } from "@intentic/base/proc-stat";
+import { childrenOf, treeOf, type ProcessTree, type ReadStats, readStats, statsThrough } from "./proc/proc-table.js";
 
 // Every process and what it is: stamp, argv and cgroup are fixed at exec, so each is read once in a process's life.
 
-const NUMERIC = /^\d+$/u;
 // procfs reads in flight at once, so the daemon's other file work never queues behind hundreds of them.
 const READ_CONCURRENCY = 8;
 
-export const listPids = async (): Promise<number[]> =>
-    (await readdir("/proc").catch(() => [] as string[])).filter((entry) => NUMERIC.test(entry)).map(Number);
+export const listPids = (): Promise<number[]> => pidsOf("/proc");
 
 // What /proc/<pid>/stat counts in: bytes per page for `rss`, clock ticks per second for CPU and start times.
 export interface ProcUnits {
@@ -332,7 +331,10 @@ const seenJob = (seen: SeenJob | undefined): JobOf | undefined => (seen === unde
 export const recentJobRunner = (pid: number): JobOf | undefined => seenJob(recentRunners.get(pid));
 
 /** The job the process `pid` was part of, as the daemon's own scan last saw it: by its own pid, whatever its group. */
-export const recentJobProcess = (pid: number): JobOf | undefined => seenJob(recentJobProcesses.get(pid));
+export const recentJobProcess = (pid: number, startTimeTicks?: number): JobOf | undefined => {
+    const seen = recentJobProcesses.get(pid);
+    return startTimeTicks === undefined || seen?.startTimeTicks === startTimeTicks ? seenJob(seen) : undefined;
+};
 
 // `started` is every pid this scan found, with its start time. The same process outside any job now (one that called
 // setsid) is still the job's until the memory runs out: the job started it.
@@ -357,12 +359,17 @@ const stamped = ({ owner, stamps }: ScannedProcess): boolean => owner !== undefi
 // The nearest ancestor `matches` finds, in one scan's processes; a chain broken by an exit, or looping, finds none.
 const ancestorOf = (entry: ScannedProcess, byPid: ReadonlyMap<number, ScannedProcess>, matches: (ancestor: ScannedProcess) => boolean): ScannedProcess | undefined => {
     const seen = new Set([entry.pid]);
+    let child = entry;
     let parent = byPid.get(entry.ppid);
     while (parent !== undefined && !seen.has(parent.pid)) {
+        if ((parent.startTimeTicks ?? 0) > (child.startTimeTicks ?? Infinity)) {
+            return undefined;
+        }
         if (matches(parent)) {
             return parent;
         }
         seen.add(parent.pid);
+        child = parent;
         parent = byPid.get(parent.ppid);
     }
     return undefined;
@@ -383,6 +390,37 @@ type Identity = Pick<ScannedProcess, "owner" | "stamps" | "role" | "program" | "
 const QUEUED_ENV = ["INTENTIC_HEAVY_HELD", "INTENTIC_QUEUE_SLOT"] as const;
 const queuedOf = (environ: string): boolean => QUEUED_ENV.some((name) => envValue(environ, name) !== undefined);
 
+// The peak watcher prices the entire command, including children that clear their environment
+// and surviving workers reparented to init. Exclude the same trees from agent pricing.
+const trackQueuedTrees = () => {
+    const queuedTrees = new Map<number, ProcessTree>();
+    return (byPid: ReadonlyMap<number, ScannedProcess>): ReadonlySet<number> => {
+        const covered = new Set<number>();
+        for (const [pid, tree] of queuedTrees) {
+            if (!byPid.has(pid) || byPid.get(pid)?.startTimeTicks !== tree.startTicks) {
+                queuedTrees.delete(pid);
+            }
+        }
+        for (const row of byPid.values()) {
+            if (!row.queued || queuedTrees.has(row.pid) || byPid.get(row.ppid)?.queued) {
+                continue;
+            }
+            queuedTrees.set(row.pid, { pid: row.pid, startTicks: row.startTimeTicks, members: new Map() });
+        }
+        if (!queuedTrees.size) {
+            return covered;
+        }
+        const children = childrenOf(byPid);
+        for (const tree of queuedTrees.values()) {
+            tree.members = treeOf(tree, byPid, children);
+            for (const pid of tree.members.keys()) {
+                covered.add(pid);
+            }
+        }
+        return covered;
+    };
+};
+
 // Scans every process but `except`, keeping what each was found to be for the next scan. `remember` is the shared scan's
 // alone: it keeps the runners it saw for recentJobRunner.
 export const createProcessScanner = (
@@ -390,11 +428,12 @@ export const createProcessScanner = (
     options: { readonly remember?: boolean } = {},
 ): ((except?: number) => Promise<ScannedProcess[]>) => {
     const identities = new Map<number, Identity>();
+    const queueCoverage = trackQueuedTrees();
     const jobRunners = jobRunnerResolver(source);
     const identify = async (pid: number, stat: ParsedProcStat): Promise<Identity> => {
         const key = `${stat.startTimeTicks ?? ""}:${stat.comm}`;
         const known = identities.get(pid);
-        if (known?.key === key) {
+        if (stat.startTimeTicks !== undefined && known?.key === key) {
             return known;
         }
         const [environ, cmdline, cgroup] = await Promise.all([
@@ -421,16 +460,16 @@ export const createProcessScanner = (
         const scanned: ScannedProcess[] = [];
         const runnerDirs = new Map<number, string>();
         // One that exited between the listing and the read, the ordinary case during a scan, has no stat.
-        await mapPool([...(await (source.readStats ?? statsThrough(source.readText))(pids))], READ_CONCURRENCY, async ([pid, stat]) => {
+        const stats = await (source.readStats ?? statsThrough(source.readText))(pids);
+        await mapPool([...stats], READ_CONCURRENCY, async ([pid, stat]) => {
             const { owner, stamps, role, program, argv, runner, queued } = await identify(pid, stat);
             if (runner !== undefined) {
                 runnerDirs.set(pid, runner);
             }
             scanned.push({ pid, ...stat, owner, stamps, role, program, ...opt("argv", argv), ...opt("queued", queued === true ? true : undefined) });
         });
-        const alive = new Set(scanned.map((entry) => entry.pid));
         for (const pid of identities.keys()) {
-            if (!alive.has(pid)) {
+            if (!stats.has(pid)) {
                 identities.delete(pid);
             }
         }
@@ -449,11 +488,13 @@ export const createProcessScanner = (
             remember(recentJobProcesses, jobProcesses, started, now);
         }
         const byPid = new Map(scanned.map((entry) => [entry.pid, entry]));
+        const covered = queueCoverage(byPid);
         return scanned.map((scannedEntry) => {
             const jobId = jobProcesses.get(scannedEntry.pid)?.jobId;
             const lostFrom = stamped(scannedEntry) ? undefined : ancestorOf(scannedEntry, byPid, stamped);
             const entry = {
                 ...scannedEntry,
+                ...opt("queued", covered.has(scannedEntry.pid) ? true : undefined),
                 ...opt("inherited", lostFrom === undefined ? undefined : countedAs(lostFrom)),
                 ...opt("jobId", jobId),
                 ...opt("runDir", ledBy(scannedEntry, runnerDirs)),
@@ -469,4 +510,6 @@ export const createProcessScanner = (
 
 // The daemon's one scanner: the gauge (live-metrics.ts), the minute log (resource-metrics.ts) and the reaper read the
 // same processes, so they share what each process was found to be instead of reading every environ three times.
-export const scanProcesses: (except?: number) => Promise<ScannedProcess[]> = createProcessScanner(undefined, { remember: true });
+const scan = createProcessScanner(undefined, { remember: true });
+const sampling = new SingleFlight<number | undefined, ScannedProcess[]>();
+export const scanProcesses = (except?: number): Promise<ScannedProcess[]> => sampling.run(except, () => scan(except));

@@ -37,6 +37,7 @@ import { foreground, paneStates, SHELL } from "../terminal/pane-state.js";
 import { runtimeGeneration } from "../seams/runtime-feed.js";
 import { subscribeFileFrames } from "./file-frames.js";
 import { subscribeRefChanges } from "../git/remote/ref-watch.js";
+import { ownedFingerprint } from "../ports/owned-ports.js";
 import { subscribeRuntimeChanges } from "./runtime-watch.js";
 import { registerPresence, subscribePresence, updatePresence } from "./presence.js";
 import { subscribeCapacityFrames, subscribeUsageFrames } from "../usage/serviceability/capacity-frames.js";
@@ -182,7 +183,7 @@ async function* systemEvents(
         ),
         // Running things with no file on disk (sessions, ports, browsers, subagents); this also starts the sampler. A
         // domain moved for one person (their drafts) reaches only the connections reading as that person.
-        subscribeRuntimeChanges((domains, audiences) => {
+        subscribeRuntimeChanges(ownedFingerprint, (domains, audiences) => {
             const heard = domains.filter((domain) => audiences.get(domain)?.has(reader) ?? true);
             if (heard.length > 0) {
                 // Read as the frame goes out, so it names at least the move that set it off (composer-drafts.ts).

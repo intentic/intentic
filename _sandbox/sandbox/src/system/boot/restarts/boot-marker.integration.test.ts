@@ -11,7 +11,7 @@ import { type PostMortemSources, readPostMortem, resetPostMortem } from "./post-
 import { RESTART_INTENT_FILE, type RestartRecord, RESTARTS_FILE } from "./restart-record.js";
 import { kernelLinesOf } from "../../resources/kernel-oom-lines.js";
 import { NETD_KILLS_FILE, PRESSURE_FILE } from "../../resources/memory-records.js";
-import { processIdentity, type ProcessIdentity } from "../../resources/proc-stat.js";
+import { processIdentity, type ProcessIdentity } from "@intentic/base/proc-stat";
 
 const setup = async (): Promise<{ dir: string; lines: Record<string, unknown>[]; logger: Logger }> => {
     const dir = await mkdtemp(join(tmpdir(), "boot-marker-"));

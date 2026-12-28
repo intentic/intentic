@@ -1,3 +1,5 @@
+import type { DeviceScopes } from "./capabilities.js";
+import type { DeviceFeature } from "./hosts.js";
 import { z } from "zod";
 
 /* NATIVE CAPABILITIES A HOST LENDS A SANDBOX (2026-12-02). A sandbox is isolated from the computers around it: its own
@@ -39,7 +41,7 @@ export type HostCapabilityTransport = z.infer<typeof HostCapabilityTransportSche
 // computer's card (schemas/capabilities.ts DeviceScopesSchema), by its key.
 export type HostCapabilityConsent =
     | { readonly where: "sandbox"; readonly setting: string; readonly label: string }
-    | { readonly where: "device"; readonly switch: string; readonly label: string };
+    | { readonly where: "device"; readonly switch: keyof DeviceScopes; readonly label: string };
 
 export interface HostCapability {
     readonly id: HostCapabilityId;
@@ -47,7 +49,9 @@ export interface HostCapability {
     readonly transport: HostCapabilityTransport;
     readonly consent: HostCapabilityConsent;
     // The device feature a computer's agent advertises once it can lend it (schemas/hosts.ts); absent where every agent can.
-    readonly feature?: string;
+    readonly feature?: DeviceFeature;
+    // The broker's default endpoint on the native connection, where the capability has one.
+    readonly endpoint?: "output" | "mic" | "default";
     // How an agent uses it, in one line.
     readonly use: string;
 }
@@ -69,6 +73,7 @@ export const HOST_CAPABILITIES: readonly HostCapability[] = [
     },
     {
         id: "sound-output",
+        endpoint: "output",
         label: "What it plays",
         transport: "device-link",
         consent: { where: "device", switch: "hearOutput", label: "Hear what this computer plays" },
@@ -77,6 +82,7 @@ export const HOST_CAPABILITIES: readonly HostCapability[] = [
     },
     {
         id: "microphone",
+        endpoint: "mic",
         label: "Microphone",
         transport: "device-link",
         consent: { where: "device", switch: "hearMic", label: "Hear its microphone" },
@@ -85,6 +91,7 @@ export const HOST_CAPABILITIES: readonly HostCapability[] = [
     },
     {
         id: "camera",
+        endpoint: "default",
         label: "Cameras",
         transport: "device-link",
         consent: { where: "device", switch: "seeCamera", label: "See through its cameras" },
@@ -94,12 +101,13 @@ export const HOST_CAPABILITIES: readonly HostCapability[] = [
 ];
 
 /* WHAT IS LENT TO THIS SANDBOX NOW, one row per capability and computer (the GPU's on the computer the sandbox runs on):
-   - `lent`: usable now;
+   - `lent`: granted. Passive discovery leaves physical readiness unverified until inventory answers.
+   - `unavailable`: a pause or missing device prevents use.
    - `not-granted`: the computer can lend it and its switch (or the sandbox's setting) is off; `ask` is the command
      that asks the owner for it on a card;
    - `unsupported`: the computer has no such thing, or its agent is too old to lend it (`reason` says which);
    - `offline`: the computer is not connected now. */
-export const LentStateSchema = z.enum(["lent", "not-granted", "unsupported", "offline"]);
+export const LentStateSchema = z.enum(["lent", "not-granted", "unsupported", "offline", "unavailable"]);
 export type LentState = z.infer<typeof LentStateSchema>;
 
 export const LentCapabilitySchema = z.object({
@@ -109,6 +117,13 @@ export const LentCapabilitySchema = z.object({
     // The computer lending it; for a `container` capability, the one this sandbox runs on when it is known.
     device: z.string().optional(),
     state: LentStateSchema,
+    evidence: z.enum(["device-feature", "card", "device-node", "runtime"]).optional(),
+    lastSeen: z.number().optional(),
+    observedAt: z.number().optional(),
+    machineId: z.string().optional(),
+    ref: z.string().optional(),
+    environments: z.array(z.string()).optional(),
+    readiness: z.enum(["unverified", "detected", "paused", "missing"]).optional(),
     reason: z.string().optional(),
     use: z.string(),
     ask: z.string().optional(),

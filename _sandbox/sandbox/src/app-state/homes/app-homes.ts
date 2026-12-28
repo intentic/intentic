@@ -4,7 +4,7 @@ import { writeFileAtomicSync } from "@intentic/base/fs";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { readJsonMarkerSync } from "../../store/plain-files/json-marker.js";
-import { processIdentity } from "../../system/resources/proc-stat.js";
+import { processIdentity } from "@intentic/base/proc-stat";
 import { clearDeadLocks, fillHomes } from "./fill-homes.js";
 import { appHomesDir, HOME_FOLDERS, type HomeFolder } from "./home-folders.js";
 import { type PlacedHomes, placeHomes, type PlacePorts } from "./place-homes.js";

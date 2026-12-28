@@ -1,9 +1,8 @@
-import { type BackgroundJob, type Holders, JOBS, jobFinished, portJobOf } from "./background-jobs.js";
-
-// WHOSE AGENT LISTENS ON A PORT, for its row on the ports list (ports/ports.routes.ts) and through it the desktop mirror,
-// which leaves an agent's own server off the owner's computers. (2026-11-03) In the owner's shinobi workspace 53
-// conversations ran ss and pgrep to find whose server held which port, and one agent's scratch server sat on the
-// owner's 7878, which the mirror had put on his own localhost.
+import { AGENT_SESSION_PREFIX, JOB_SESSION_PREFIX } from "@intentic/sandbox-contract/session-names";
+import type { ListeningPort } from "../../../ports/port-scan.js";
+import { procFile } from "../../../seams/session-processes.js";
+import { type BackgroundJob, type Holders, JOBS, jobFinished } from "./background-jobs.js";
+import { runnerArgv } from "./job-processes.js";
 
 export interface PortOwner {
     readonly conversationId: string;
@@ -11,34 +10,68 @@ export interface PortOwner {
     readonly label?: string;
 }
 
-/**
- * The job left for the person on the port; else the conversation whose jobs ran in the tmux session the listener is in
- * (`conversationOf` names it for a session no job ran in), with the job itself when exactly one of that session's jobs
- * is still running.
- */
-export const portOwnerOf = (
+export interface PortClaim {
+    readonly owner?: PortOwner;
+    readonly job?: Required<PortOwner>;
+    readonly uncertain?: boolean;
+}
+
+const ownerOf = (job: BackgroundJob) => ({ conversationId: job.conversationId, jobId: job.id, label: job.label });
+
+// Both turn close and the ports list use this join. A session can identify a conversation,
+// but only the actual runner pane identifies which job is listening for a handover.
+export const portClaims = async (
     actors: Holders,
-    listener: { readonly port: number; readonly session?: string | undefined },
-    conversationOf: (session: string) => string | undefined,
-): PortOwner | undefined => {
-    const handed = portJobOf(actors, listener.port);
-    if (handed !== undefined) {
-        return handed;
+    listeners: readonly ListeningPort[],
+    conversationOf: (session: string) => string | undefined = () => undefined,
+    read = procFile,
+) => {
+    const panes = new Set(listeners.flatMap(({ pane }) => (pane === undefined ? [] : [pane])));
+    const commands = new Map(await Promise.all([...panes].map(async (pid) => [pid, await read(`/proc/${pid}/cmdline`).catch(() => "")] as const)));
+    const byRunner = new Map<string, BackgroundJob>();
+    const sessions = new Map<string, BackgroundJob[]>();
+    const portsOf = new Map<BackgroundJob, Set<number>>();
+    const handed = new Set<BackgroundJob>();
+    const hints = new Set<number>();
+    for (const [, record] of actors.holdings(JOBS).entries()) {
+        const { job } = record;
+        if (jobFinished(job)) {
+            continue;
+        }
+        byRunner.set(runnerArgv(job.dir), job);
+        const jobs = sessions.get(job.session) ?? [];
+        jobs.push(job);
+        sessions.set(job.session, jobs);
+        if (record.fate === "handed") {
+            handed.add(job);
+            for (const port of record.ports ?? []) {
+                hints.add(port);
+            }
+        }
     }
-    const session = listener.session;
-    if (session === undefined) {
-        return undefined;
+    const claims = new Map<ListeningPort, PortClaim>();
+    for (const listener of listeners) {
+        const { session, pane, port } = listener;
+        const job = pane === undefined ? undefined : byRunner.get(commands.get(pane) ?? "");
+        const known = session === undefined ? undefined : conversationOf(session);
+        if (job && (session === undefined || job.session === session) && (known === undefined || known === job.conversationId)) {
+            const owner = ownerOf(job);
+            const ports = portsOf.get(job) ?? new Set<number>();
+            ports.add(port);
+            portsOf.set(job, ports);
+            claims.set(listener, handed.has(job) ? { owner, job: owner } : { owner });
+            continue;
+        }
+        const jobs = session === undefined ? [] : (sessions.get(session) ?? []);
+        const conversationId = known ?? jobs[0]?.conversationId;
+        if (job || jobs.some((other) => other.conversationId !== conversationId)) {
+            claims.set(listener, { uncertain: true });
+        } else if (conversationId !== undefined) {
+            const only = jobs.length === 1 ? jobs[0] : undefined;
+            claims.set(listener, { owner: only && pane === undefined ? ownerOf(only) : { conversationId } });
+        } else if (hints.has(port) || session?.startsWith(AGENT_SESSION_PREFIX) || session?.startsWith(JOB_SESSION_PREFIX)) {
+            claims.set(listener, { uncertain: true });
+        }
     }
-    const inSession: BackgroundJob[] = actors
-        .holdings(JOBS)
-        .entries()
-        .map(([, record]) => record.job)
-        .filter((job) => job.session === session);
-    const conversationId = inSession.at(-1)?.conversationId ?? conversationOf(session);
-    if (conversationId === undefined) {
-        return undefined;
-    }
-    const running = inSession.filter((job) => job.conversationId === conversationId && !jobFinished(job));
-    const [only] = running;
-    return running.length === 1 && only !== undefined ? { conversationId, jobId: only.id, label: only.label } : { conversationId };
+    return { claims, handed, portsOf };
 };

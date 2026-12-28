@@ -1,3 +1,4 @@
+import { servesChild } from "../../ports/port-candidate.js";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { browserSessionName } from "@intentic/sandbox-contract/session-names";
@@ -20,7 +21,7 @@ import { nextSeq, onWindowWatchers, windowChanged, windowWatched } from "../stat
 import type { BrowserSessionRecord, PageRecord } from "../state/window-record.js";
 import { summarizeWindow } from "../state/window-summary.js";
 import { armPageTools } from "../permissions/arm-page.js";
-import { endRunning, restedOn } from "./sharing/running-browsers.js";
+import { browserLeader, endRunning, restedOn } from "./sharing/running-browsers.js";
 
 // Makes the agent's browser (launched and owned by @playwright/mcp) visible to the daemon: it attaches over CDP the
 // first time a browser tool is called, without taking over Chromium's lifecycle.
@@ -271,13 +272,17 @@ export { clearBrowserHelp, raiseBrowserHelp } from "./browser-help.js";
 
 // Polls Chromium's DevTools endpoint then attaches over CDP, and lets go again where its window was closed meanwhile.
 // Tolerant of failure: a session that never attaches still lists (unwatchable but real) rather than vanishing.
-const attach = async (record: BrowserSessionRecord): Promise<BrowserContext | undefined> => {
+const attach = async (record: BrowserSessionRecord, managed: boolean): Promise<BrowserContext | undefined> => {
     const endpoint = `http://127.0.0.1:${record.port}`;
     const deadline = Date.now() + ATTACH_TIMEOUT_MS;
     const { chromium } = await import("playwright");
     // allow(product-polling): the agent's Chromium is launched by its MCP server, not this daemon, so neither its process nor its profile's DevToolsActivePort is ours to watch; a cold start's bounded wait (45 s), ending with the session.
     while (Date.now() < deadline && record.finishedAt === undefined) {
         try {
+            const leader = browserLeader(record.port);
+            if (managed && (leader === undefined || !(await servesChild(record.port, leader)) || browserLeader(record.port) !== leader)) {
+                throw new Error("The agent browser does not own its DevTools listener yet.");
+            }
             const browser = await chromium.connectOverCDP(endpoint);
             const context = browser.contexts()[0];
             if (context === undefined || record.finishedAt !== undefined) {
@@ -305,6 +310,7 @@ const attach = async (record: BrowserSessionRecord): Promise<BrowserContext | un
 
 // Registers or refreshes the session behind a browser tool call and starts the attach on first sight.
 export const openBrowserSession = (input: {
+    readonly managed?: boolean;
     readonly sessionId: string;
     readonly server: string;
     readonly port: number;
@@ -350,7 +356,7 @@ export const openBrowserSession = (input: {
     sessions.set(name, record);
     // Published immediately so the rail tile counts this browser now, not at the next poll.
     windowChanged(record);
-    record.attaching = attach(record).then((context) => {
+    record.attaching = attach(record, input.managed === true).then((context) => {
         record.attaching = undefined;
         if (context === undefined) {
             // Attach window expired with nothing listening; finished here rather than left running forever.

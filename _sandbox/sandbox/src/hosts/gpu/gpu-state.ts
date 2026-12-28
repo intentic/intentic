@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
-import { writeFileAtomicSync } from "@intentic/base/fs";
+import { pathExists, writeFileAtomicSync } from "@intentic/base/fs";
 import type { SandboxSettings, ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { opt } from "../../opt.js";
 import type { GpuPause } from "./gpu-pause.js";
@@ -52,11 +52,35 @@ export const forgetGpuLibraryPath = (env: NodeJS.ProcessEnv = process.env): bool
     return true;
 };
 
-/** Whether this sandbox has a GPU a command could use: the GPU switch's flag rode, or the device and its libraries are here. */
-export const gpuHere = (exists: (path: string) => boolean = existsSync): boolean =>
-    process.env["SANDBOX_GPU"] === "all" ||
-    exists("/dev/nvidiactl") ||
-    (exists("/dev/dxg") && exists(process.env[GPU_LIBRARY_ENV] ?? WSL_GPU_LIBRARY_PATH));
+const nodes = () => (process.env["INTENTIC_GPU_DEVICES"] || "/dev/dxg /dev/nvidiactl").split(/\s+/u).filter(Boolean);
+const libraries = () => process.env[GPU_LIBRARY_ENV] || WSL_GPU_LIBRARY_PATH;
+
+// Shell construction and guidance read the last observation synchronously. The daemon
+// takes the first sample before serving, then refreshes it with the existing GPU watch.
+let mounted = new Set<string>();
+const present = (path: string, directory = false) => mounted.has(directory ? `${path}/` : path);
+
+/** The first usable node in gpu-run's order, with the library path only a WSL device needs. */
+export const gpuDevice = (exists = present) => {
+    for (const node of nodes()) {
+        const path = node.endsWith("/dxg") ? libraries() : undefined;
+        if (exists(node) && (path === undefined || exists(path, true))) {
+            return { node, libraries: path };
+        }
+    }
+    return undefined;
+};
+
+export const gpuHere = (exists = present): boolean => gpuDevice(exists) !== undefined;
+
+export const refreshGpuDevice = async (): Promise<boolean> => {
+    // A trailing slash requires a directory. Keep that result distinct even if
+    // the configured library path names a file already observed as a device.
+    const paths = [...nodes(), `${libraries()}/`];
+    const found = await Promise.all(paths.map(pathExists));
+    mounted = new Set(paths.filter((_, index) => found[index]));
+    return gpuHere();
+};
 
 // One line per key; a value never carries a line break, so gpu-run's `read` takes each whole.
 const flat = (text: string): string => text.replaceAll(/[\r\n]+/gu, " ").trim();
@@ -65,8 +89,7 @@ const flat = (text: string): string => text.replaceAll(/[\r\n]+/gu, " ").trim();
 type GpuNow = ServedSettings["gpu"];
 
 /** The state file's text. */
-export const gpuStateText = (gpu: GpuNow): string =>
-    [`shells=${gpu.shells}`, `paused=${flat(gpu.pausedFor ?? "")}`, ""].join("\n");
+export const gpuStateText = (gpu: GpuNow): string => [`shells=${gpu.shells}`, `paused=${flat(gpu.pausedFor ?? "")}`, ""].join("\n");
 
 // The shells mode as last read, for the prefix every agent command is built with (agent-terminals.ts), which is built
 // synchronously and per command.
@@ -99,7 +122,11 @@ export interface GpuSettingsSource {
 }
 
 /** Keeps the state file in step from now on: written once now, and again after every settings write, pause and resume. */
-export const keepGpuState = (settings: GpuSettingsSource, pause: Pick<GpuPause, "reason" | "onSet">, warn: (message: string) => void): (() => void) => {
+export const keepGpuState = (
+    settings: GpuSettingsSource,
+    pause: Pick<GpuPause, "reason" | "onSet">,
+    warn: (message: string) => void,
+): (() => void) => {
     const write = (): void => {
         void Promise.all([settings.get(), pause.reason()]).then(
             ([current, pausedFor]) => writeGpuState({ ...current.gpu, ...opt("pausedFor", pausedFor) }, warn),

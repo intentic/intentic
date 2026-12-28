@@ -1,3 +1,4 @@
+import type { PortVerdict } from "../../ports/port-vet.js";
 import type { RunnerFeedCard, RunnerFeedFrame } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { BrowserSession, DesktopState, OpenBrowserResult } from "@intentic/sandbox-contract/schemas/terminal";
@@ -31,7 +32,7 @@ export interface RunnerLiveDeps {
     readonly stopJob: (conversationId: string, jobId: string) => Promise<boolean>;
     readonly stopWatches: (conversationId: string, watchId: string | undefined) => Promise<boolean>;
     // The reason this port may not be previewed, or undefined (ports/port-vet.ts).
-    readonly vetPort: (port: number) => Promise<string | undefined>;
+    readonly vetPort: (port: number) => Promise<PortVerdict>;
     // Ends the picture sockets and tokens held for a member, or for everyone.
     readonly revoke: (member: string | undefined) => Promise<void>;
 }

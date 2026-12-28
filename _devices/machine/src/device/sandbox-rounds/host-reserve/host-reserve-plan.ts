@@ -308,7 +308,10 @@ export const compactWanted = (state: ReserveState, drive: DriveReading): boolean
     reserveBroken(drive) && !state.compactAsked && drive.sparse === false && drive.slackBytes >= COMPACT_REQUEST_MIN_BYTES;
 
 /** The file every runner on this host reads, and every sandbox its share of the disk. Pure. */
-export const reserveFileOf = (drive: DriveReading, state: ReserveState, now: number): HostReserve => {
+export const reserveFileOf = (drive: DriveReading, state: ReserveState, now: number, running: readonly string[]): HostReserve => {
+    // All environments share one engine. Volume measurements can be days old and omit a new runner.
+    const rejected = new Set(state.rejected.map((entry) => entry.slug));
+    const slugs = [...new Set(running)].filter((slug) => slug.startsWith(RUNNER_PREFIX) && slug.length > RUNNER_PREFIX.length && !rejected.has(slug));
     const file: HostReserve = {
         v: 1,
         at: now,
@@ -316,7 +319,8 @@ export const reserveFileOf = (drive: DriveReading, state: ReserveState, now: num
         driveTotalBytes: drive.totalBytes,
         driveFreeBytes: drive.freeBytes,
         reserveBytes: drive.reserveBytes,
-        roomBytes: drive.roomBytes,
+        allocation: { poolBytes: drive.roomBytes, slugs },
+        roomBytes: slugs.length === 0 ? 0 : Math.floor(drive.roomBytes / slugs.length),
         rejected: state.rejected,
     };
     if (state.runners !== undefined) {

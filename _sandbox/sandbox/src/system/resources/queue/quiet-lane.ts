@@ -4,7 +4,7 @@ import { mapPool } from "@intentic/base/async";
 import { readText } from "../cgroup.js";
 import { ownerOf } from "../../../seams/workload-stamp.js";
 import { listPids, procUnits } from "../process-scan.js";
-import { parseProcStat } from "../proc-stat.js";
+import { parseProcStat } from "@intentic/base/proc-stat";
 import { heldSlots, poolQueueFiles, type QueueWaiter, queueRoot } from "./queue-slots.js";
 
 /* THE QUIET LANE, AS A PARENT AND ITS CHILDREN SEE IT (2026-11-24, the shinobi-society fan-out). A parent spawned eight

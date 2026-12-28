@@ -8,7 +8,7 @@ import type { Services } from "../composition.js";
 import { opt } from "../opt.js";
 import type { OrpcContext } from "../app-env.js";
 import { startedForEnv } from "../auth/scope/proven-turn.js";
-import { resolvePanelUpstream } from "./panel-upstream.js";
+import { assignedListener, panelListeners, resolvePanelUpstream } from "./panel-upstream.js";
 import { discoverPanels, listenerDir, listenersByRepo, oneServerPerDir, panelKey, windowsByRepo } from "./panels.js";
 import { type ProgramWindow, programWindows } from "../desktop/program-windows.js";
 import { cachedScheme } from "../ports/port-probe.js";
@@ -29,40 +29,39 @@ const USER_STORIES_DIR = join("docs", "user-stories");
 // Architecture docs directory; same evidence shape as USER_STORIES_DIR, the documents themselves are the fact.
 const ARCHITECTURE_DIR = join("docs", "architecture");
 
-type PanelsRoutesDeps = Pick<Services, "config" | "panelToken" | "processes" | "scanPorts" | "workspace">;
+type PanelsRoutesDeps = Pick<Services, "config" | "panelToken" | "processes" | "scanPorts" | "workspace"> & {
+    deviceTunnels: Pick<Services["deviceTunnels"], "ports">;
+};
 
 interface PanelsRoutesOptions {
     // The windows open on the sandbox desktop with where each program runs; the real desktop's unless a test says.
     readonly windows?: () => Promise<readonly ProgramWindow[]>;
 }
 
-// Repo's answering dev servers, each probed for its scheme and tagged with its terminal. The assigned port is probed
-// even when the scan missed it, carrying the panel's own session as fact; ordered by port for stability.
+// Probe a managed listener even when its working directory is unreadable.
 const detectServers = async (
     workspaceRoot: string,
     repo: string,
     listeners: readonly ListeningPort[],
-    panel: { readonly port: number; readonly session: string } | undefined,
+    assigned: ListeningPort | undefined,
 ): Promise<{ port: number; url: string; dir?: string; session?: string }[]> => {
-    // Not gated on the scan seeing the port: that would blind every panel when one procfs walk comes up short.
-    const candidates =
-        panel === undefined || listeners.some((listener) => listener.port === panel.port)
-            ? listeners
-            : [...listeners, { port: panel.port, host: "127.0.0.1" as const, forwardable: true, session: panel.session }];
+    // The chosen preview takes priority over a lower-numbered sidecar in the same directory.
+    const candidates = listeners.toSorted((a, b) => a.port - b.port);
+    if (assigned) {
+        candidates.unshift(assigned);
+    }
     const probed = await Promise.all(
-        candidates
-            .toSorted((a, b) => a.port - b.port)
-            .map(async (listener) => {
-                const scheme = await cachedScheme(listener.port, listener.host);
-                if (scheme === undefined) {
-                    return undefined;
-                }
-                // Always `localhost`: the dev cert, CORS allowlist and auth origin are issued for it, not the dialed
-                // address.
-                const url = `${scheme}://localhost:${listener.port}`;
-                const dir = listenerDir(listener, workspaceRoot, repo);
-                return { port: listener.port, url, ...opt("dir", dir), ...opt("session", listener.session) };
-            }),
+        candidates.map(async (listener) => {
+            const scheme = await cachedScheme(listener.port, listener.host, listener.socket);
+            if (scheme === undefined) {
+                return undefined;
+            }
+            // Always `localhost`: the dev cert, CORS allowlist and auth origin are issued for it, not the dialed
+            // address.
+            const url = `${scheme}://localhost:${listener.port}`;
+            const dir = listenerDir(listener, workspaceRoot, repo);
+            return { port: listener.port, url, ...opt("dir", dir), ...opt("session", listener.session) };
+        }),
     );
     return oneServerPerDir(probed.filter((server) => server !== undefined));
 };
@@ -91,7 +90,7 @@ export const createPanelsRoutes = (services: PanelsRoutesDeps, { windows: readWi
     return {
         list: i.list.handler(async () => {
             // One scan for the whole list; scanning per repo would look every socket's owner up again for each.
-            const [discovered, listeners, windows] = await Promise.all([discoverPanels(services.workspace), services.scanPorts(), readWindows()]);
+            const [discovered, listeners, windows] = await Promise.all([discoverPanels(services.workspace), panelListeners(services), readWindows()]);
             const repos = discovered.map(({ repo }) => repo);
             const attributed = listenersByRepo(listeners, services.workspace.root, repos);
             const windowsOf = windowsByRepo(windows, services.workspace.root, repos);
@@ -102,20 +101,21 @@ export const createPanelsRoutes = (services: PanelsRoutesDeps, { windows: readWi
                     const port = key !== undefined ? services.processes.portOf(key) : undefined;
                     const dir = repoDirOf(services.workspace.root, repo);
                     // The panel the daemon runs, if any: its assigned port and the terminal the daemon put it in.
-                    const panel = key !== undefined && port !== undefined ? { port, session: panelSession(key) } : undefined;
-                    // Passed alongside the URL: forwarding needs the port number, not a localhost address, when several
-                    // answer.
-                    const servers = await detectServers(services.workspace.root, repo, attributed.get(repo) ?? [], panel);
-                    // `assignedAnswers` reuses the dial already done above, stronger evidence than the scan and already
-                    // paid for.
-                    const upstream = resolvePanelUpstream({
-                        dir,
-                        siblings: dirs,
-                        listeners,
-                        assignedPort: port,
-                        assignedAnswers: port !== undefined && servers.some((server) => server.port === port),
-                    });
-                    const url = key !== undefined && upstream.state === "serving" ? previewUrl(key, zone, sandboxId) : undefined;
+                    const session = key === undefined ? undefined : panelSession(key);
+                    const sockets = { dir, siblings: dirs, listeners, assignedPort: port, session };
+                    const own = (attributed.get(repo) ?? []).filter((row) => row.port !== port);
+                    const assigned = assignedListener(sockets);
+                    const servers = await detectServers(
+                        services.workspace.root,
+                        repo,
+                        own,
+                        assigned && session ? { ...assigned, session } : assigned,
+                    );
+                    const upstream = resolvePanelUpstream(sockets);
+                    const url =
+                        key !== undefined && upstream.state === "serving" && servers.some((server) => server.port === upstream.port)
+                            ? previewUrl(key, zone, sandboxId)
+                            : undefined;
                     // A window is the other way a run shows it is up: a game or a desktop app serves nothing.
                     const opened = (windowsOf.get(repo) ?? []).map(({ id, title }) => ({ id, title }));
                     // `launch` matters only until upstream serves or a window opens; the iframe or the window is the

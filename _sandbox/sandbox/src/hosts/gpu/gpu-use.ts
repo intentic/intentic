@@ -1,5 +1,9 @@
+import { recentJobProcess, runnerDirOf } from "../../system/resources/process-scan.js";
+import { parseProcStat } from "@intentic/base/proc-stat";
+import { ownerOf } from "../../seams/workload-stamp.js";
+import { readPids } from "../../seams/session-processes.js";
 import { readdir, readFile, readlink } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { writeFileAtomicSync } from "@intentic/base/fs";
 import { HOST_CRASH_LOOKBACK_MS } from "@intentic/sandbox-contract/schemas/hosts";
@@ -42,12 +46,22 @@ const GPU_NODE = /^\/dev\/(?:dxg|nvidia)/u;
 // The variable bin/gpu-run's `--on` sets before it hands the run to `devices exec`, naming the device.
 export const GPU_RUN_ON_ENV = "INTENTIC_GPU_RUN_ON";
 
+const GpuHolderSchema = z.object({
+    jobId: z.string().optional(),
+    runId: z.string().optional(),
+    pid: z.number(),
+    startTimeTicks: z.number().optional(),
+    owner: z.string().optional(),
+    name: z.string(),
+});
 const GpuUseSpanSchema = z.object({
     // The first and the last sample that found the GPU in use, ISO 8601.
     from: z.string(),
     to: z.string(),
     // The processes here that held a GPU device node, by name.
     held: z.array(z.string()).max(NAMES_KEPT),
+    // Individual holders at the last sample, separate from the compact crash summary.
+    holders: z.array(GpuHolderSchema).optional(),
     // The devices `gpu-run --on` runs from here were on.
     on: z.array(z.string()).max(NAMES_KEPT),
     // Still going: its run has not seen it end. Read at the next boot, it is a run that went down while the GPU was in use.
@@ -60,6 +74,7 @@ const GpuUseFileSchema = z.object({ spans: z.array(GpuUseSpanSchema).max(SPANS_K
 
 /** What one sample found using a GPU from here: process names, and the devices `gpu-run --on` runs are on. */
 export interface GpuSample {
+    readonly holders?: z.infer<typeof GpuHolderSchema>[];
     readonly held: readonly string[];
     readonly on: readonly string[];
 }
@@ -149,16 +164,30 @@ const holdsGpu = async (fdDir: string): Promise<boolean> => {
  * `gpu-run --on` runs in flight.
  */
 export const sampleGpuUse = async ({ proc = "/proc", devices }: { readonly proc?: string; readonly devices: boolean }): Promise<GpuSample> => {
-    const held = new Set<string>();
+    const holders: z.infer<typeof GpuHolderSchema>[] = [];
+    // The scan already reads every cmdline for remote GPU use. Keep just the runner name for local attribution.
+    const runs = new Map<number, string>();
+    const sessions = new Map<number, number>();
     const on = new Set<string>();
-    const pids = (await readdir(proc)).filter((name) => /^\d+$/u.test(name));
-    for (const pid of pids) {
-        const dir = join(proc, pid);
+    for (const pid of await readPids(proc)) {
+        const dir = join(proc, String(pid));
         if (devices && (await holdsGpu(join(dir, "fd")))) {
             const name = ((await readProc(join(dir, "comm"))) ?? "").trim();
-            held.add(name === "" ? pid : name);
+            const stat = parseProcStat((await readProc(join(dir, "stat"))) ?? "");
+            const owner = ownerOf((await readProc(join(dir, "environ"))) ?? "");
+            const startTimeTicks = stat?.startTimeTicks;
+            const job = proc === "/proc" && startTimeTicks !== undefined ? recentJobProcess(pid, startTimeTicks) : undefined;
+            if (stat?.session !== undefined) {
+                sessions.set(pid, stat.session);
+            }
+            holders.push({ pid, name: name || String(pid), startTimeTicks, owner, jobId: job?.jobId, runId: job && basename(job.dir) });
         }
-        const argv = argvOf((await readProc(join(dir, "cmdline"))) ?? "");
+        const cmdline = (await readProc(join(dir, "cmdline"))) ?? "";
+        const runner = devices ? runnerDirOf(cmdline) : undefined;
+        if (runner) {
+            runs.set(pid, basename(runner));
+        }
+        const argv = argvOf(cmdline);
         if (isDevicesExec(argv)) {
             const device = argvOf((await readProc(join(dir, "environ"))) ?? "")
                 .find((entry) => entry.startsWith(`${GPU_RUN_ON_ENV}=`))
@@ -168,7 +197,13 @@ export const sampleGpuUse = async ({ proc = "/proc", devices }: { readonly proc?
             }
         }
     }
-    return { held: [...held], on: [...on] };
+    for (const holder of holders) {
+        const session = sessions.get(holder.pid);
+        if (session !== undefined) {
+            holder.runId ??= runs.get(session);
+        }
+    }
+    return { holders, held: holders.map((one) => one.name), on: [...on] };
 };
 
 export interface GpuUseRecorder {
@@ -238,9 +273,17 @@ export const createGpuUseRecorder = (deps: GpuUseDeps): GpuUseRecorder => {
             }
             const span = going();
             if (span === undefined) {
-                spans.push({ from: at, to: at, held: union([], found.held), on: union([], found.on), open: true });
+                spans.push({
+                    from: at,
+                    to: at,
+                    holders: found.holders?.slice(0, 64),
+                    held: union([], found.held),
+                    on: union([], found.on),
+                    open: true,
+                });
             } else {
                 span.to = at;
+                span.holders = found.holders?.slice(0, 64);
                 span.held = union(span.held, found.held);
                 span.on = union(span.on, found.on);
             }

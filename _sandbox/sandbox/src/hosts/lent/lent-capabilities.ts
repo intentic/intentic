@@ -1,3 +1,4 @@
+import { REF_DEVICE } from "../remote/sensor-stream.js";
 import { type DeviceConfig, type DeviceScopes, DeviceScopesSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { HOST_CAPABILITIES, type HostCapability, type LentCapability } from "@intentic/sandbox-contract/schemas/host-capabilities";
 import { opt } from "../../opt.js";
@@ -13,6 +14,10 @@ export interface LentDevice {
     // The connection's key (`rog`, `rog/wsl:archlinux`), or a card never connected.
     readonly device: string;
     readonly online: boolean;
+    readonly lastSeen?: number | undefined;
+    readonly observedAt?: number | undefined;
+    readonly machineId?: string | undefined;
+    readonly environments?: readonly string[];
     // What its agent advertised (schemas/hosts.ts DeviceFeature); empty while it has never connected.
     readonly features: readonly string[];
     // Its card's config, the switches among it; undefined when the connection has no card.
@@ -22,6 +27,9 @@ export interface LentDevice {
 export interface LentDeps {
     // Whether the GPU is in this container (hosts/gpu/gpu-state.ts gpuHere).
     readonly gpuHere: () => boolean;
+    readonly gpuRequested?: boolean;
+    readonly gpuPaused?: string | undefined;
+    readonly gpuUnsupported?: boolean;
     // The computer this sandbox runs on, by the name its engine gives it (`HOST_LABEL`), when known.
     readonly hostLabel: () => string | undefined;
     readonly devices: () => Promise<readonly LentDevice[]>;
@@ -38,12 +46,20 @@ const switchOn = (config: LentDevice["config"], key: keyof DeviceScopes): boolea
     return (filled.success ? filled.data[key] : config[key]) === "on";
 };
 
-// The registry names a card switch by its key; one this build's schema lacks is never on.
-const SCOPE_KEYS: ReadonlySet<string> = new Set(DeviceScopesSchema.keyof().options);
-const isScope = (key: string): key is keyof DeviceScopes => SCOPE_KEYS.has(key);
-
 const deviceRow = (capability: HostCapability, device: LentDevice): LentCapability => {
-    const base = { capability: capability.id, label: capability.label, transport: capability.transport, device: device.device, use: capability.use };
+    const base = {
+        ...opt("lastSeen", device.lastSeen),
+        ...opt("observedAt", device.observedAt),
+        ...opt("machineId", device.machineId),
+        ...opt("environments", device.environments?.slice()),
+        ...opt("ref", capability.endpoint && `${device.device}:${capability.endpoint}`),
+        evidence: capability.feature === undefined ? ("card" as const) : ("device-feature" as const),
+        capability: capability.id,
+        label: capability.label,
+        transport: capability.transport,
+        device: device.device,
+        use: capability.use,
+    };
     const { consent } = capability;
     if (consent.where !== "device") {
         throw new Error(`${capability.id} is not lent by a computer's card`);
@@ -54,8 +70,8 @@ const deviceRow = (capability: HostCapability, device: LentDevice): LentCapabili
     if (capability.feature !== undefined && !device.features.includes(capability.feature)) {
         return { ...base, state: "unsupported", reason: `The agent on ${device.device} is too old to lend this, or its computer has no way to; updating that agent may bring it.` };
     }
-    if (isScope(consent.switch) && switchOn(device.config, consent.switch)) {
-        return { ...base, state: "lent" };
+    if (switchOn(device.config, consent.switch)) {
+        return { ...base, state: "lent", readiness: "unverified" };
     }
     return {
         ...base,
@@ -72,6 +88,7 @@ export const lentCapabilities = async (deps: LentDeps): Promise<LentCapability[]
     for (const capability of HOST_CAPABILITIES) {
         if (capability.transport === "container") {
             const row: LentCapability = {
+                observedAt: Date.now(),
                 capability: capability.id,
                 label: capability.label,
                 transport: capability.transport,
@@ -79,15 +96,29 @@ export const lentCapabilities = async (deps: LentDeps): Promise<LentCapability[]
                 state: "lent",
                 use: capability.use,
             };
-            rows.push(
-                deps.gpuHere()
-                    ? row
-                    : { ...row, state: "not-granted", reason: `"${capability.consent.label}" is off; turning it on recreates the sandbox.`, ask: GPU_ASK },
-            );
+            if (deps.gpuPaused) {
+                rows.push({ ...row, state: "unavailable", evidence: "runtime", readiness: "paused", reason: deps.gpuPaused });
+            } else if (deps.gpuUnsupported) {
+                rows.push({ ...row, state: "unsupported", evidence: "runtime", reason: "The host cannot supply a GPU to this sandbox." });
+            } else if (deps.gpuHere()) {
+                rows.push({ ...row, evidence: "device-node", readiness: "detected" });
+            } else if (deps.gpuRequested) {
+                rows.push({
+                    ...row,
+                    state: "unavailable",
+                    readiness: "missing",
+                    evidence: "device-node",
+                    reason: "GPU access was requested but the sandbox has no usable device node.",
+                });
+            } else {
+                rows.push({ ...row, state: "not-granted", evidence: "card", reason: "GPU access is off on the Docker card.", ask: GPU_ASK });
+            }
             continue;
         }
         for (const device of devices) {
-            rows.push(deviceRow(capability, device));
+            if (REF_DEVICE.test(device.device)) {
+                rows.push(deviceRow(capability, device));
+            }
         }
     }
     return rows;

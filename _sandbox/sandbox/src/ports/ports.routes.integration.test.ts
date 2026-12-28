@@ -12,9 +12,10 @@ import { testConfig } from "../env.config.testing.js";
 import { errorCode, proven, routesClient } from "../harness/route-client.testing.js";
 import { authSliceFake } from "../auth/auth-slice.testing.js";
 import { fakeServiceProcesses } from "../processes/processes-slice.testing.js";
-import { handJobOver, openBackgroundJob, portJobOf } from "../agent/tools/jobs/background-jobs.js";
-import { portOwnerOf } from "../agent/tools/jobs/port-owners.js";
+import { handJobOver, openBackgroundJob } from "../agent/tools/jobs/background-jobs.js";
+import { portClaims } from "../agent/tools/jobs/port-owners.js";
 import { createPortForwards } from "./port-forwards.js";
+import { vetEndpoint } from "./port-vet.js";
 import { createPortsRoutes } from "./ports.routes.js";
 import type { ListeningPort } from "./port-scan.js";
 import { createORPCClient } from "@orpc/client";
@@ -49,7 +50,6 @@ const portsDeps = (overrides: Partial<PortsRoutesDeps> = {}): PortsRoutesDeps =>
     capabilities: { list: async () => [] },
     serviceProcesses: fakeServiceProcesses(),
     // No conversation has left a job running here, so no port is claimed by one.
-    jobOn: () => undefined,
     // Loopback, as a suite's daemon is unless it says otherwise; the preview guard off until a test turns it on.
     auth: undefined,
     previewGuards: memoryPreviewGuards({ sandboxId: sandboxIdFromToken("tok"), zone: "example.com" }),
@@ -151,13 +151,34 @@ test("ports.list names every listener but the daemon's own and a device tunnel's
 });
 
 test("ports.forward maps a listener onto a slot until it is unforwarded, and refuses a dead port", async () => {
-    const client = clientOf({ scanPorts: async () => [listening(3000)] });
+    const client = clientOf({ scanPorts: async () => [listening(3000, { socket: "live" })] });
     expect(await client.forward({ port: 3000 })).toEqual({ previewUrl: PORT_URL });
     expect(await errorCode(client.forward({ port: 4000 }))).toBe("NOT_FOUND");
     expect(await client.unforward({ port: 3000 })).toEqual({ ok: true });
     expect((await client.list()).ports[0]).toMatchObject({ port: 3000, forwarded: false });
     // A loopback sandbox (no zone or token) maps the slot but has no address to give.
-    expect(await clientOf({ config: testConfig, scanPorts: async () => [listening(3000)] }).forward({ port: 3000 })).toEqual({});
+    expect(await clientOf({ config: testConfig, scanPorts: async () => [listening(3000, { socket: "live" })] }).forward({ port: 3000 })).toEqual({});
+});
+
+test("a missing socket identity or a conflicting listener cannot receive the preview", async () => {
+    const first = listening(3000, { pid: 1, socket: "one" });
+    const second = listening(3000, { pid: 2, socket: "two" });
+    for (const listeners of [[listening(3000)], [first, second]]) {
+        const client = clientOf({ scanPorts: async () => listeners });
+        expect(await errorCode(client.forward({ port: 3000 }))).toBe("BAD_REQUEST");
+    }
+});
+
+test("a runner's localhost forward follows both sockets of the same process", () => {
+    const v4 = listening(3000, { pid: 7, socket: "a" });
+    const v6 = listening(3000, { pid: 7, socket: "b", host: "::1" });
+    const vet = (...rows: ListeningPort[]) => vetEndpoint(3000, rows, new Set(), new Set(), "runner");
+    const first = vet(v4, v6);
+    expect(first.socket).toBe("a,b");
+    expect(vet(v6, v4)).toEqual(first);
+    expect(vet(v4, { ...v6, socket: "c" }).socket).not.toBe(first.socket);
+    expect(vet(v4, { ...v6, pid: 8 }).refused).toContain("Conflicting");
+    expect(vet(v4, listening(3000, { pid: 7, host: "::1" })).refused).toContain("identified");
 });
 
 // The daemon's own listeners, the loopback one included (it answers the whole API with no sign-in); and a DevTools port,
@@ -190,7 +211,7 @@ test("ports.forward with a runner maps the runner's port, not this sandbox's of 
         // A conversation runs on r1; this daemon signs nobody in, so the owner's own tools may read it.
         agents: { list: () => [{ id: "c1", runner: "r1" }], entry: () => undefined },
         runners: { list: async () => [{ id: "r1" }] },
-        runnerHub: { client: () => ({ vetPort: async () => ({}) }), offline: (id: string) => `${id} is offline` },
+        runnerHub: { client: () => ({ vetPort: async () => ({ socket: "test" }) }), offline: (id: string) => `${id} is offline` },
     });
     expect(await client.forward({ port: 5173, runner: "r1" })).toEqual({ previewUrl: PORT_URL });
     expect(portForwards.targetOf(SLOT)).toMatchObject({ port: 5173, runner: "r1" });
@@ -218,13 +239,20 @@ test("ports.list names the job left on a port, and the conversation behind every
     };
     try {
         const served = jobIn("conv-served", "agent-served", "Start the app's dev server");
-        handJobOver(conversations, served, [4173]);
+        handJobOver(conversations, served, [4173, 7878]);
         const scratch = jobIn("conv-scratch", "agent-scratch1", "Scratch game server");
         const client = clientOf({
-            jobOn: (port) => portJobOf(conversations, port),
-            ownerOn: (listener) => portOwnerOf(conversations, listener, (session) => (session === "agent-shell22" ? "conv-shell" : undefined)),
+            claimsOf: async (listeners) =>
+                (
+                    await portClaims(
+                        conversations,
+                        listeners,
+                        (session) => (session === "agent-shell22" ? "conv-shell" : undefined),
+                        async () => `bash\0${join(served.dir, "runner")}\0`,
+                    )
+                ).claims,
             scanPorts: async () => [
-                listening(4173),
+                listening(4173, { pane: 234, session: "agent-served" }),
                 listening(7878, { session: "agent-scratch1" }),
                 listening(9000, { session: "agent-shell22" }),
                 listening(3000, { session: "web-1" }),

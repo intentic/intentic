@@ -74,6 +74,7 @@ const answerOwed = (backend: Backend, why: string): void => {
 // A backend as those outside its turn see it, to end it: whoever wants its profile (agent-browsers.ts), and its window's
 // closing (running-browsers.ts). Forgotten before its process is gone, so the next call prepares afresh.
 const heldAs = (owner: string, backend: Backend, host: BackendHost): AgentBrowser => ({
+    pid: backend.child.pid,
     conversationId: host.conversationId,
     idleMs: () => (backend.usedAt === undefined || backend.pending.size > 0 ? undefined : Date.now() - backend.usedAt),
     onAnswered: (answered) => {

@@ -324,7 +324,12 @@ export type RunnerDiskRefusal = z.infer<typeof RunnerDiskRefusalSchema>;
 // What a runner is, hardware-wise, and how full it is right now: what the placement picker shows and the fleet advice
 // (runners/fleet-advice.ts) weighs. Re-asked on demand rather than only at connect, so the live half stays live.
 export const RunnerFactsSchema = z.object({
+    // Integer capacity remains readable by older schedulers. Keep fractional quotas for placement.
     cpus: z.number().int().positive(),
+    logicalCpus: z.number().int().positive().optional(),
+    schedulableCpus: z.number().int().positive().optional(),
+    cpuQuotaCores: z.number().positive().optional(),
+    agentsFit: z.number().int().nonnegative().optional(),
     memoryMb: z.number().int().positive(),
     // What work may still add to its disk (storage/disk-room.ts). On a machine that lends itself under a host reserve
     // (schemas/host-reserve.ts), the room its host leaves runners less what this runner already promised its own jobs;

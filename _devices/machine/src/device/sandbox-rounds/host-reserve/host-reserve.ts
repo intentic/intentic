@@ -7,6 +7,7 @@ import type { Log } from "@intentic/local-agent";
 import { HOST_RESERVE_FILE, type HostReserve } from "@intentic/sandbox-contract/schemas/host-reserve";
 import { type MachineConfig, readMachineConfig } from "../../../environments/machine.js";
 import { ciDisk, keptByFleet } from "../../ci-disk/ci-disk.js";
+import { fleet } from "../../tools/listing/sandbox-fleet.js";
 import { runIcRead } from "../../tools/ic-serve/ic-read.js";
 import {
     actDue,
@@ -270,6 +271,7 @@ export interface HostReserveDeps {
     // machine.json, read every round: a config that does not read throws, and the round is skipped.
     readonly config: () => Promise<MachineConfig>;
     readonly readReserve: () => Promise<string | undefined>;
+    readonly running: () => Promise<readonly string[]>;
     readonly writeReserve: (file: HostReserve) => Promise<void>;
     readonly requestCompaction: (text: string) => Promise<void>;
     // Whether this computer's CI fleet service is keeping the drive now (device/ci-disk/ci-disk.ts).
@@ -465,7 +467,12 @@ const liftOne = (reserve: ReserveState, deps: HostReserveDeps, drive: DriveReadi
 
 const writeFor = async (state: HostReserveState, deps: HostReserveDeps, drive: DriveReading): Promise<void> => {
     try {
-        await deps.writeReserve(reserveFileOf(drive, state.reserve, deps.now()));
+        const at = deps.now();
+        const running = await deps.running().catch((error: Error) => {
+            deps.log(`host reserve: cannot list runners (${errorMessage(error)}). No new disk allocations this round.`);
+            return [];
+        });
+        await deps.writeReserve(reserveFileOf(drive, state.reserve, at, running));
         state.writeFailed = false;
     } catch (error) {
         if (!state.writeFailed) {
@@ -583,6 +590,7 @@ export const startHostReserve = (log: Log): Rounds => {
         run: async (args, deadlineMs) => await runIcRead(args, deadlineMs),
         config: readMachineConfig,
         readReserve: async () => await readTextIfExists(join(hostHintDir(), HOST_RESERVE_FILE)),
+        running: async () => (await fleet({ current: false })).filter((box) => box.running).map((box) => box.slug),
         writeReserve: writeReserveFile,
         requestCompaction: async (text) => {
             await mkdir(hostHintDir(), { recursive: true });

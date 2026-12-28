@@ -1,3 +1,4 @@
+import { processIdentity } from "@intentic/base/proc-stat";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
@@ -28,7 +29,10 @@ test("a process started by one that left while the session was being listed is e
     const listed = (async () => {
         const stat = await open(join(proc, "100", "stat"), "w");
         await mkdir(join(proc, String(server.pid)));
-        await writeFile(join(proc, String(server.pid), "stat"), `${String(server.pid)} (sleep) S 1 100 4100 0 -1`);
+        await writeFile(
+            join(proc, String(server.pid), "stat"),
+            `${String(server.pid)} (sleep) S 1 100 4100 ${"0 ".repeat(15)}${processIdentity(server.pid)?.startTimeTicks}`,
+        );
         await stat.close();
         await rm(join(proc, "100"), { recursive: true });
     })();

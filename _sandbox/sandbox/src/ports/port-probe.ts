@@ -65,5 +65,5 @@ const schemes = lastKnown<string, PortScheme | undefined>({
     changed: () => publishRuntimeChange("panels"),
 });
 
-export const cachedScheme = (port: number, host: LoopbackHost = "127.0.0.1"): Promise<PortScheme | undefined> =>
-    schemes.get(`${host}:${port}`, () => detectScheme(port, host));
+export const cachedScheme = (port: number, host: LoopbackHost = "127.0.0.1", socket?: string): Promise<PortScheme | undefined> =>
+    schemes.get(`${host}:${port}:${socket ?? ""}`, () => detectScheme(port, host));

@@ -1,3 +1,4 @@
+import { procFields } from "@intentic/base/proc-stat";
 import { readFileSync } from "node:fs";
 import { sleep } from "@intentic/base/async";
 import type { NamespaceEntryReference } from "./namespace-entry.js";
@@ -140,7 +141,7 @@ export const holderActivity = (pid: number): string | undefined => {
         return undefined;
     }
     // The state follows the parenthesised command name, which may itself contain spaces and parentheses.
-    const state = stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
+    const state = procFields(stat)?.fields[0] ?? "";
     const wchan = readProc(`/proc/${String(leaf)}/wchan`)?.trim();
     const waiting = wchan === undefined || wchan === "" || wchan === "0" ? "" : `, waiting in ${wchan}`;
     const shown = command.length > 160 ? `${command.slice(0, 157)}...` : command;

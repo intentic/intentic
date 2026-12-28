@@ -32,5 +32,5 @@ export const attachBrowserSession = (
     if (profile === undefined || port === undefined || sessionId === undefined) {
         return;
     }
-    return openBrowserSession({ sessionId, server: profile, port, passkeyStore: browser.passkeys[profile], owner: browser.owner });
+    return openBrowserSession({ managed: true, sessionId, server: profile, port, passkeyStore: browser.passkeys[profile], owner: browser.owner });
 };

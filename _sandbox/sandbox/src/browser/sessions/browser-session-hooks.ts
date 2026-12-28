@@ -54,7 +54,7 @@ export const browserSessionHooks = (
         if (server === undefined || port === undefined) {
             return;
         }
-        return openBrowserSession({ sessionId, server, port, passkeyStore: passkeys[server], owner });
+        return openBrowserSession({ managed: true, sessionId, server, port, passkeyStore: passkeys[server], owner });
     };
     const held = new Map<string, () => void>();
     const hooks: HookCallbackMatcher = {

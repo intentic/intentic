@@ -5,10 +5,6 @@ import type { ExtensionDeclaredReach } from "@intentic/extension-manifest";
 
 export const BACKEND_CONFIG_ENV = "INTENTIC_BACKEND_CONFIG";
 
-// What the host prints once every activation returned and its server listens: the supervisor's readiness signal, read
-// off the host's stdout, after which /health is asked once.
-export const BACKEND_LISTENING_LINE = "backend host listening on";
-
 // Marks a request as daemon-proxied; the host rejects all else, loopback is shared in the container.
 export const BACKEND_HOST_HEADER = "x-intentic-backend";
 
@@ -52,7 +48,7 @@ export const activationKeyOf = (extension: BackendHostExtension): string =>
     JSON.stringify({ ...extension, daemonPermissions: [...extension.daemonPermissions].toSorted(), appSource: extension.appSource === true });
 
 export interface BackendDeviceConfig {
-    // Loopback port the host serves on, assigned by the supervisor, which also proxies to it.
+    // Loopback port the host serves on, zero for the OS to choose at bind time.
     readonly port: number;
     readonly hostToken: string;
     // Daemon's own loopback origin, used for api.daemon.

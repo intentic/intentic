@@ -2,7 +2,7 @@ import type { ReachPosture } from "../system/listeners/reach-posture.js";
 import { DEFAULT_PROBES, lastTerminalActivity, startIdleStop } from "../system/sleep/idle-stop.js";
 import { connectedCount, editorActiveAt } from "../system/presence.js";
 import type { QuietProbes } from "../system/quiet-watch.js";
-import { anyConnected } from "../ports/established.js";
+import { appInUse } from "../scaffold/app-rest.js";
 import { fileRestartResume } from "../system/restart-resume.js";
 import type { BootPhase } from "./boot-phase.js";
 import type { ActiveHost,WakeDoor } from "@intentic/api-contract/ingress";
@@ -104,7 +104,7 @@ export const quietProbes = (services: BootPhase["services"], upMs: () => number 
     connected: connectedCount,
     working: () => workingNow(services, "idle-stop").length,
     terminalActivityAt: lastTerminalActivity,
-    appsInUse: () => anyConnected(services.processes.ports()),
+    appsInUse: () => appInUse(services.panelUpstreamOf)(...services.processes.serverKeys()),
     editorActiveAt,
     nextWakeAt: async () => (await nextPromisedWake(services, "sleep")) ?? 0,
     keepAwake: async () =>

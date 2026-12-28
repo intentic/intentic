@@ -1,3 +1,4 @@
+import { processIdentity, sameProcess } from "@intentic/base/proc-stat";
 import {
     COST_BYTES,
     costBytesOf,
@@ -164,6 +165,7 @@ export interface AdmitRequest {
     // The process the admitted work runs as: its reservation is handed back the moment it exits, rather than held for
     // RESERVATION_MS by a one-second test that has long finished (measured: 5 GiB held that way on a quiet sandbox).
     readonly pid?: number | undefined;
+    readonly startTicks?: number | undefined;
     // The pool it takes a slot in once admitted, and how many of that pool run at once (bin/queue-run). While as many of
     // its pool were admitted before it and still run, it only waits for its slot: its reservation starts once one is free.
     readonly lane?: Lane | undefined;
@@ -261,6 +263,7 @@ interface Reservation {
     // When it was admitted; for work still waiting for a slot of its `lane`, the last look at it (`localHeld`).
     at: number;
     readonly pid: number | undefined;
+    readonly startTicks: number | undefined;
     readonly lane: Lane | undefined;
     // What counted against the limit in the reading it was admitted on: how far the reading has grown since is the work
     // it was for showing up, which it stops holding (`localHeld`). Undefined where no reading measured it.
@@ -313,14 +316,8 @@ const snapshotFrom = (taken: Taken, reservedBytes: number): BudgetSnapshot => {
 };
 
 // Whether a process is still running here; one this daemon may not signal still counts as running.
-const processAlive = (pid: number): boolean => {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return error instanceof Error && "code" in error && error.code === "EPERM";
-    }
-};
+const processAlive = (pid: number, start?: number): boolean =>
+    start === undefined ? processIdentity(pid) !== undefined : sameProcess({ pid, startTimeTicks: start });
 
 // One sample: a reading, which is also a look for held work so room it sees is taken at once.
 const sampleOnce = (reading: () => Promise<Taken>, holds: Pick<Holds, "look">): void =>
@@ -397,7 +394,7 @@ export const createResourceBudget = ({
     readonly read?: ReadReading;
     readonly now?: () => number;
     // Whether the process an admission named is still running.
-    readonly alive?: (pid: number) => boolean;
+    readonly alive?: (pid: number, start?: number) => boolean;
     // 0 takes no timed samples: readings are taken only when asked for.
     readonly sampleMs?: number;
     // The agent turns running here and their envelope (`leaseSlot`); none, and agent turns are judged as before leases.
@@ -441,7 +438,7 @@ export const createResourceBudget = ({
     };
     const live = (at: number): Reservation[] => {
         for (const [id, held] of reservations) {
-            if ((at - held.at >= RESERVATION_MS && !slotless(held)) || (held.pid !== undefined && !alive(held.pid))) {
+            if ((at - held.at >= RESERVATION_MS && !slotless(held)) || (held.pid !== undefined && !alive(held.pid, held.startTicks))) {
                 forget(id);
             }
         }
@@ -484,7 +481,7 @@ export const createResourceBudget = ({
     const started = (held: Reservation): void => {
         held.pending = false;
         if (held.pid !== undefined && held.place === "local") {
-            running.add(held.pid, held.lane);
+            running.add(held.pid, held.lane, held.startTicks);
         }
         ledger?.changed();
     };
@@ -497,7 +494,8 @@ export const createResourceBudget = ({
         nextId += 1;
         const id = String(nextId);
         // A pid this daemon cannot see (another pid namespace) would read as exited at once: the timed hold stands.
-        const pid = request.pid !== undefined && alive(request.pid) ? request.pid : undefined;
+        const startTicks = request.startTicks ?? (request.pid === undefined ? undefined : processIdentity(request.pid)?.startTimeTicks);
+        const pid = request.pid !== undefined && alive(request.pid, startTicks) ? request.pid : undefined;
         const held: Reservation = {
             owner: request.owner,
             pending: true,
@@ -506,6 +504,7 @@ export const createResourceBudget = ({
             bytes: priceOf(request, costBytes),
             at,
             pid,
+            startTicks,
             lane: request.lane,
             countedAt: taken.reading === undefined ? undefined : countedBytesOf(taken.reading),
             ticket: request.forTurn === true && request.owner !== undefined,

@@ -8,7 +8,7 @@ import { type RestartIntent, RestartIntentSchema } from "@intentic/sandbox-contr
 import { z } from "zod";
 import type { Logger } from "pino";
 import { opt } from "../../../opt.js";
-import { processIdentity, type ProcessIdentity, sameProcess } from "../../resources/proc-stat.js";
+import { processIdentity, type ProcessIdentity, sameProcess } from "@intentic/base/proc-stat";
 import { readJsonMarkerSync } from "../../../store/plain-files/json-marker.js";
 import { buildInfo, buildText } from "../build-info.js";
 import { bootHistoryDocument } from "./boot-history.js";

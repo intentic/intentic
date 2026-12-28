@@ -56,12 +56,11 @@ import { createMintedSlice, type MintedSlice } from "./runtimes/minted/minted-pr
 import { mintedHeadroom } from "./runtimes/minted/minted-usage.js";
 import { createKimiSlice, type KimiSlice } from "./runtimes/kimi/kimi-provider.js";
 import { codexRolloutRemover } from "./runtimes/codex/codex-sessions.js";
-import { createPanelUpstreamResolver, type PanelUpstreamResolver } from "./panels/panel-upstream.js";
+import { createPanelUpstreamResolver, panelListeners, type PanelUpstreamResolver } from "./panels/panel-upstream.js";
 import { discoverRepos } from "./workspace/layout/repo-discovery.js";
 import { filePushStore, pushDocument, type PushStore } from "./push/push-store.js";
 import { createPushSender, type PushSender } from "./push/push.js";
 import { createPortForwards } from "./ports/port-forwards.js";
-import { cachedScan, listenerFingerprint } from "./ports/port-scan.js";
 import { scanPortsWith } from "./ports/owned-ports.js";
 import { transcriptSearchMetrics } from "./sessions/search/transcript-search.js";
 import { askDepsOf } from "./conversations/asks/ask-calls.js";
@@ -454,15 +453,15 @@ export interface CompositionCore extends Pick<Services, CoreKeys> {
     readonly whole: () => Services;
 }
 
-const createBridgedMembers = (deps: Pick<Services, "config" | "logger" | "workspace" | "heavyCommands">): Pick<Services, BridgedMembers> => {
-    const { config, logger, workspace } = deps;
+const createBridgedMembers = (deps: Pick<Services, "config" | "workspace" | "heavyCommands">): Pick<Services, BridgedMembers> => {
+    const { config, workspace } = deps;
     return {
         // WorkspaceSlice: derived/ imports workspace/ back.
         derived: { read: readDerivedText, derive: deriveText, deriveBytes },
         // ProcessesSlice: ports/ reaches processes/ back through system/. Slot names are salted with the connect token so
         // a port's hostname can't be guessed from the sandbox id.
         portForwards: createPortForwards(portSlotsFromToken(config.connectToken)),
-        scanPorts: cachedScan(scanPortsWith(logger), () => listenerFingerprint()),
+        scanPorts: scanPortsWith(),
         // DepsSlice: the heavy queue is agent/'s terminal lane.
         queueHeavy: queueWhole(deps.heavyCommands.read),
         // LoopsSlice: workflows/ imports loops/ back.
@@ -487,6 +486,7 @@ const createDaemonMembers = (
         | "runtimeInstalls"
         | "processes"
         | "serviceProcesses"
+        | "deviceTunnels"
         | "scanPorts"
         | "grants"
         | "orgPolicy"
@@ -534,9 +534,9 @@ const createDaemonMembers = (
         panelUpstreamOf: createPanelUpstreamResolver({
             workspaceRoot: workspace.root,
             repos: () => discoverRepos(workspace.root),
-            listeners: deps.scanPorts,
-            // Panels answer from the panel manager; an extension preview answers from the supervisor that assigned it.
-            portOf: (key) => processes.portOf(key) ?? serviceProcesses.portOf(key),
+            listeners: () => panelListeners(deps),
+            portOf: processes.portOf,
+            serviceOf: serviceProcesses.statusOf,
         }),
     };
 };
@@ -713,7 +713,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     });
     // A review's code-only counts outlive the process: a restart reopening every review tab reads them back.
     keepCodeCounts(statePath(workspace.root, ".intentic/local/cache/", "code-counts.db"));
-    const bridged = createBridgedMembers({ config, logger, workspace, heavyCommands: depsSlice.heavyCommands });
+    const bridged = createBridgedMembers({ config, workspace, heavyCommands: depsSlice.heavyCommands });
     const providersSlice = providersSliceOf(providers.shared, { historyRoot: config.historyRoot, conversations, whole, acpConnections });
     // Every leaf slice (bootstrap/slices/slice-registry.ts), each built over this core alone.
     const leaves = buildLeafSlices({
@@ -791,6 +791,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
             conversations,
             runtimeInstalls,
             scanPorts: bridged.scanPorts,
+            deviceTunnels: leaves.deviceTunnels,
             manifestHost: capabilitiesParts.manifestHost,
             grants,
             orgPolicy,

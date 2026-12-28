@@ -100,14 +100,17 @@ describe("the pages netd writes as rendered", () => {
     });
 
     test("the probe answers with CORS open and the live state, and never names the port", async () => {
-        const panelOf = panelsOf({ app: { state: "serving", port: 4000, assigned: true }, mono: { state: "several", servers: [{ port: 4321, dir: "_site/site" }] } });
+        const panelOf = panelsOf({ app: { state: "serving", port: 4000, assigned: true }, mono: { state: "several", servers: [{ port: 4321, dir: "_site/site", socket: "internal", host: "::1" }] } });
         const port = deps({ panelOf, slotTargetOf: slots });
         const serving = await rendered(port, "preview-app.example.com", PREVIEW_PROBE_PATH);
         expect(serving.status).toBe(200);
         expect(serving.headers["access-control-allow-origin"]).toBe("*");
         expect(JSON.parse(serving.body)).toEqual({ proxy: "intentic-preview", target: "panel", name: "app", state: "serving" });
         expect(serving.body).not.toContain("4000");
-        expect(JSON.parse((await rendered(port, "preview-mono.example.com", PREVIEW_PROBE_PATH)).body)).toMatchObject({
+        expect(JSON.parse((await rendered(port, "preview-mono.example.com", PREVIEW_PROBE_PATH)).body)).toEqual({
+            proxy: "intentic-preview",
+            target: "panel",
+            name: "mono",
             state: "several",
             servers: [{ port: 4321, dir: "_site/site" }],
         });

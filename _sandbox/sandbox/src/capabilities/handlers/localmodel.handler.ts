@@ -33,7 +33,7 @@ import {
     type LocalModelSource,
 } from "../../endpoints/local-model.js";
 import { advanceIdle, type IdleSample } from "../../endpoints/local-model-idle.js";
-import { parseProcStat } from "../../system/resources/proc-stat.js";
+import { parseProcStat } from "@intentic/base/proc-stat";
 import type { CapabilityCtx, CapabilityHandler } from "../capability.js";
 import { localModelPanelKey } from "../../ports/panel-keys.js";
 

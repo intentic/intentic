@@ -242,7 +242,7 @@ export const reserveRow = (config: MachineConfig, file: HostReserve | undefined,
     const state =
         fresh === undefined
             ? "; runner sandboxes use only what is above it"
-            : `; ${sizeLabel(fresh.driveFreeBytes)} free now, room for runners ${sizeLabel(fresh.roomBytes)}${
+            : `; ${sizeLabel(fresh.driveFreeBytes)} free now, room for runners ${sizeLabel(fresh.allocation?.poolBytes ?? fresh.roomBytes)}${
                   fresh.rejected.length === 0 ? "" : `; rejected: ${fresh.rejected.map((rejection) => runnerName(rejection.slug)).join(", ")}`
               }`;
     return {

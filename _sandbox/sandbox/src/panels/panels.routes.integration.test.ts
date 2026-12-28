@@ -24,6 +24,7 @@ const panelsClient = (workspace: WorkspacePaths, { windows = async () => [], ...
                 workspace,
                 config: testConfig,
                 panelToken: "panel-secret",
+                deviceTunnels: { ports: () => new Set<number>() },
                 processes: fakeProcesses(),
                 // Nothing listening unless a test overrides it: the scan is a seam, not the real machine's sockets.
                 scanPorts: async () => [],
@@ -95,11 +96,12 @@ test("panels.list advertises previewUrl only while the preview hostname really s
     const url = "https://preview-app-3c469e9d6c58.example.com";
 
     // Assigned port answers: the ordinary scaffolded app.
-    const running = panelsClient(workspace, { config: publicConfig, processes: fakeProcesses({ app: port }) });
+    const scanPorts = async () => [{ port, host: "127.0.0.1" as const, forwardable: true, session: "panel-app" }];
+    const running = panelsClient(workspace, { scanPorts, config: publicConfig, processes: fakeProcesses({ app: port }) });
     expect((await running.list()).panels[0]?.previewUrl).toBe(url);
 
     // Without a connect token nothing would resolve.
-    const loopback = panelsClient(workspace, { config: { ...publicConfig, connectToken: "" }, processes: fakeProcesses({ app: port }) });
+    const loopback = panelsClient(workspace, { scanPorts, config: { ...publicConfig, connectToken: "" }, processes: fakeProcesses({ app: port }) });
     expect((await loopback.list()).panels[0]).toMatchObject({ healthy: true, port });
     expect((await loopback.list()).panels[0]?.previewUrl).toBeUndefined();
 
@@ -148,15 +150,30 @@ test("panels.list names the terminal each answering dev server is running in", a
             { port: webPort, url: `http://localhost:${webPort}`, dir: join("_editor", "web") },
         ].toSorted((a, b) => a.port - b.port),
     );
+    const managedPort = Math.max(sitePort, webPort);
+    const managed = panelsClient(workspace, {
+        config: publicConfig,
+        processes: fakeProcesses({ app: managedPort }),
+        scanPorts: async () => [sitePort, webPort].map((port) => ({ port, host: "127.0.0.1" as const, forwardable: true, cwd: join(workspace.root, "app") })),
+    });
+    const [active] = (await managed.list()).panels;
+    expect(active?.servers.map((server) => server.port)).toEqual([managedPort]);
+    expect(active?.previewUrl).toBe("https://preview-app-3c469e9d6c58.example.com");
     site.close();
     web.close();
 });
 
-test("panels.list gives the panel's own terminal to the assigned port the scan couldn't attribute", async () => {
+test("a listener without a readable cwd needs the panel's own terminal to claim the assignment", async () => {
     const workspace = tempWorkspace([{ name: "app", panel: true }]);
     const server = http.createServer((_request, response) => response.end("ok"));
     const port = await serve(server);
-    const client = panelsClient(workspace, { processes: fakeProcesses({ app: port }) });
+    const managed = { processes: fakeProcesses({ app: port }), config: publicConfig };
+    const absent = panelsClient(workspace, managed);
+    expect((await absent.list()).panels[0]?.previewUrl).toBeUndefined();
+    const listener = { port, host: "127.0.0.1" as const, forwardable: true };
+    const unknown = panelsClient(workspace, { ...managed, scanPorts: async () => [listener] });
+    expect((await unknown.list()).panels[0]).toMatchObject({ healthy: false, servers: [] });
+    const client = panelsClient(workspace, { ...managed, scanPorts: async () => [{ ...listener, session: "panel-app" }] });
 
     const [panel] = (await client.list()).panels;
     expect(panel?.servers).toEqual([{ port, url: `http://localhost:${port}`, session: "panel-app" }]);

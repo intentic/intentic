@@ -6,19 +6,18 @@ import type { ListeningPort } from "../../../ports/port-scan.js";
 import { cancelWatcher } from "../../verification/watchers.js";
 import {
     type BackgroundJob,
-    handedPorts,
     handJobOver,
     jobInputWait,
-    jobPanes,
     type JobStopper,
     jobsToJudge,
     type JudgedJob,
     stopBackgroundJob,
     awaitedByRun,
 } from "./background-jobs.js";
+import { portClaims } from "./port-owners.js";
 import { portlessHandedJobs, recheckHandedPorts } from "./handed-ports.js";
 
-// Classify leftover jobs from sandbox facts, never reply prose: keep explicitly kept jobs or listeners on already-handed-over ports.
+// Classify leftover jobs from sandbox facts, never reply prose: a port alone cannot transfer a different job’s handover.
 // Stop unkept listeners reached by this conversation and jobs waiting at an input prompt; neither should hold land or wake a finished turn.
 // Also stop cut-off awaited jobs the next clean run never reached; reaching one adopts its wait into that run.
 // Await everything else, including unreached test servers, so finishing a turn to wait on its tests keeps them alive.
@@ -54,8 +53,7 @@ type JobFateVerdict = "handed" | "stopped" | "awaited";
 
 /**
  * One job's fate from what its turn did: `kept` whether the agent kept it for the person, `ports` where it listens,
- * `targets` what the turn's calls acted on, `handed` ports this conversation already left for the person (a restarted
- * server keeps its standing without being kept twice), `reachedBefore` ports its earlier turns reached, `waiting`
+ * `targets` what the turn's calls acted on, `reachedBefore` ports its earlier turns reached, `waiting`
  * whether it sits at a prompt nobody will answer, `leftover` whether a cut-off turn left it awaited and this clean run
  * never reached it, `halted` whether a cancel stopped the turn (conversations/actor/conversation-halt.ts), whose exits nobody is to be
  * woken by.
@@ -64,13 +62,12 @@ export const jobFate = (fact: {
     readonly kept: boolean;
     readonly ports: readonly number[];
     readonly targets: readonly string[];
-    readonly handed: ReadonlySet<number>;
     readonly reachedBefore: ReadonlySet<number>;
     readonly waiting: boolean;
     readonly leftover?: boolean;
     readonly halted?: boolean;
 }): JobFateVerdict => {
-    if (fact.kept || fact.ports.some((port) => fact.handed.has(port))) {
+    if (fact.kept) {
         return "handed";
     }
     if (fact.halted === true) {
@@ -144,7 +141,7 @@ const carryOut = async (
         if (watch !== undefined) {
             await disarmWith(deps.logger)(conversationId, watch);
         }
-        deps.logger.info({ conversationId, job: job.id, ports, kept }, "background job: left running for the person, kept for them or on a port already handed over");
+        deps.logger.info({ conversationId, job: job.id, ports, kept }, "background job: left running for the person");
         return;
     }
     if (verdict !== "stopped") {
@@ -186,16 +183,22 @@ export const resolveTurnJobs = async (
         if (jobs.length === 0) {
             return;
         }
-        const [listeners, panes] = await Promise.all([deps.scanPorts(), jobPanes(jobs.map(({ job }) => job))]);
-        const handed = handedPorts(deps.conversations, conversationId);
+        const { portsOf } = await portClaims(deps.conversations, await deps.scanPorts());
         for (const judged of jobs) {
-            const pane = panes.get(judged.job.dir);
-            const ports = pane === undefined ? [] : listeners.filter((listener) => listener.pane === pane).map((listener) => listener.port);
+            const ports = [...(portsOf.get(judged.job) ?? [])];
             const targets = run.rows.flatMap((row) => targetsOf(row.tools ?? [], starterOf(judged)));
             const waiting = jobInputWait(judged.job);
             const reached = judged.cut && reachesJob(targets, judged);
             const leftover = judged.cut && ending.clean && !reached;
-            const verdict = jobFate({ kept: judged.kept, ports, targets, handed, reachedBefore, waiting: waiting !== undefined, leftover, halted: ending.halted !== undefined });
+            const verdict = jobFate({
+                kept: judged.kept,
+                ports,
+                targets,
+                reachedBefore,
+                waiting: waiting !== undefined,
+                leftover,
+                halted: ending.halted !== undefined,
+            });
             if (verdict === "awaited" && reached) {
                 awaitedByRun(deps.conversations, judged.job);
             }

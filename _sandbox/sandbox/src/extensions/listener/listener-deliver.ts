@@ -129,7 +129,7 @@ export const deliverThroughGateway = async (
         }
         // First process with a live port is the gateway; no port means nothing running (disabled or a core image).
         for (const process of extension.manifest.contributes?.processes ?? []) {
-            const port = services.serviceProcesses.portOf(extensionProcessKey(extension.id, process.name));
+            const port = await services.serviceProcesses.listeningPortOf(extensionProcessKey(extension.id, process.name));
             if (port === undefined) {
                 continue;
             }

@@ -105,7 +105,7 @@ const GATEWAY_POKE_TIMEOUT_MS = 10_000;
 // Tells a running gateway to re-read listener state now instead of waiting its own ~30s poll cycle.
 // Best-effort: a fresh gateway reconciles at boot anyway, and a failed poke just leaves the poll to converge.
 const pokeListenerGateway = async (services: Services, key: string): Promise<void> => {
-    const port = services.serviceProcesses.portOf(key);
+    const port = await services.serviceProcesses.listeningPortOf(key);
     if (port === undefined) {
         return;
     }

@@ -129,7 +129,20 @@ export const hostsSlice = defineSlice<HostsSlice>({
             hostReach: (granted) => hostDeviceReach(whole(), granted),
             gpuPause: fileGpuPause(historyRoot),
             // The computer a phone is attached to keeps whose turn it is between sandboxes (android/phone-remote.ts).
-            phoneLeases: createPhoneLeases({ now: Date.now, timer: realTimer, remote: remotePhones(() => whole().hostHub) }),
+            phoneLeases: createPhoneLeases({
+                now: Date.now,
+                timer: realTimer,
+                remote: remotePhones(
+                    () => whole().hostHub,
+                    (machine, coordinated) => {
+                        if (coordinated) {
+                            logger.info({ machine }, "Phone leases are coordinated across sandboxes again.");
+                        } else {
+                            logger.warn({ machine }, "Phone leases are local to this sandbox. Another sandbox may be using the same phone.");
+                        }
+                    },
+                ),
+            }),
             hostHub: createPeerHub<HostClient, HostAnnounced, DeviceFacts, DeviceScopes>(HOST_PEER.hub, logger, peerTools),
             computersAway: createComputerAway({
                 store: fileAwayStore(historyRoot),

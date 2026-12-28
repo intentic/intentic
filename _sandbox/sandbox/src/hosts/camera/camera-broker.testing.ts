@@ -56,7 +56,7 @@ export const brokerHarness = (
         broker,
         remoted: {
             ...streams,
-            list: (cameras: DeviceCamera[]) => {
+            list: (cameras: DeviceCamera[] | undefined) => {
                 listing = cameras;
             },
             snapshotNext: (taken: SnapshotTaken) => snapshots.push(taken),

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { readJsonMarker } from "../../../store/plain-files/json-marker.js";
 import { readText } from "../cgroup.js";
 import { listPids, procUnits } from "../process-scan.js";
-import { parseProcStat } from "../proc-stat.js";
+import { parseProcStat } from "@intentic/base/proc-stat";
 
 // Holders are read off fd 9, which queue-run keeps open on its slot; /proc/locks omits this namespace's own flocks.
 const QUEUE_SLOT_FD = 9;

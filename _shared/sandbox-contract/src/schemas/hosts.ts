@@ -80,6 +80,9 @@ export type AdminRunsFacts = z.infer<typeof AdminRunsFactsSchema>;
 // What a machine reports once at connect (`host.describe`), cached until it reconnects: the skill pack says how to
 // drive Windows, this says which Windows it is.
 export const DeviceFactsSchema = z.object({
+    // The feature advertisement and cached GPU inventory have distinct clocks.
+    featuresAt: z.number().optional(),
+    gpusAt: z.number().optional(),
     // The computer this environment is on (MachineIdSchema). Absent from an agent older than the field.
     machineId: MachineIdSchema.optional(),
     // The OS's own name for itself, e.g. "Windows 11 Pro 24H2".

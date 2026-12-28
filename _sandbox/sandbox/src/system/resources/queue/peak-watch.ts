@@ -1,8 +1,9 @@
 import { mapPool } from "@intentic/base/async";
 import { type ReadText, readText } from "../cgroup.js";
 import { listPids, procUnits } from "../process-scan.js";
-import { type ReadStats, readStats, statsThrough } from "../proc/proc-table.js";
-import { type ParsedProcStat, parseProcStat, readSwapBytes } from "../proc-stat.js";
+import { childrenOf, treeOf, type ProcessTree, type ReadStats, readStats, statsThrough } from "../proc/proc-table.js";
+import { type ParsedProcStat, parseProcStat } from "@intentic/base/proc-stat";
+import { readSwapBytes } from "../proc-stat.js";
 
 /* HOW MUCH MEMORY ONE QUEUED HEAVY COMMAND HELD AT ITS PEAK (2026-11-22, the shinobi-society audit), for the price the
    memory gate gives its next run (command-peaks.ts, @intentic/constants memory-room `learnedCostBytes`). The process
@@ -50,34 +51,14 @@ interface PeakWatch {
     readonly stop: () => void;
 }
 
-interface Watched {
-    readonly pid: number;
-    readonly startTicks: number | undefined;
+interface Watched extends ProcessTree {
     readonly key: string;
     readonly command: string;
     // Its argv while it was still queue-run: any other is the command it exec'd into.
     readonly queuedAs: string | undefined;
     started: boolean;
-    // Every process found in its tree so far, by pid, with its start.
-    members: Map<number, number | undefined>;
     peakBytes: number;
 }
-
-// The tree `one` leads in `stats` (every process now, by pid): its root, the members it had that still run as the same
-// process, and all their descendants.
-const treeOf = (one: Watched, stats: ReadonlyMap<number, ParsedProcStat>, children: ReadonlyMap<number, readonly number[]>): Map<number, number | undefined> => {
-    const members = new Map<number, number | undefined>();
-    const pending = [one.pid, ...[...one.members].flatMap(([pid, start]) => (stats.get(pid)?.startTimeTicks === start ? [pid] : []))];
-    for (let pid = pending.pop(); pid !== undefined; pid = pending.pop()) {
-        const stat = stats.get(pid);
-        if (stat === undefined || members.has(pid)) {
-            continue;
-        }
-        members.set(pid, stat.startTimeTicks);
-        pending.push(...(children.get(pid) ?? []));
-    }
-    return members;
-};
 
 const statOf = async (proc: PeakProc, pid: number): Promise<ParsedProcStat | undefined> => {
     const text = await proc.readText(`/proc/${pid}/stat`);
@@ -90,15 +71,7 @@ const everyStat = async (proc: PeakProc): Promise<Map<number, ParsedProcStat>> =
 // Each tree's memory now, resident and swapped, from one scan of every process shared by all of them, raising its peak.
 const sampleTrees = async (proc: PeakProc, sampling: readonly Watched[]): Promise<void> => {
     const stats = await everyStat(proc);
-    const children = new Map<number, number[]>();
-    for (const [pid, stat] of stats) {
-        const siblings = children.get(stat.ppid);
-        if (siblings === undefined) {
-            children.set(stat.ppid, [pid]);
-        } else {
-            siblings.push(pid);
-        }
-    }
+    const children = childrenOf(stats);
     const pageBytes = await proc.pageBytes();
     for (const one of sampling) {
         one.members = treeOf(one, stats, children);
@@ -150,13 +123,17 @@ const resolvePid = async (proc: PeakProc, pid: number, startTicks: number): Prom
         return pid;
     }
     const candidates = [...(await everyStat(proc))].flatMap(([candidate, stat]) => (stat.startTimeTicks === startTicks ? [candidate] : []));
+    let match: number | undefined;
     for (const candidate of candidates) {
         const innermost = /^NSpid:\s+(.+)$/mu.exec((await proc.readText(`/proc/${candidate}/status`)) ?? "")?.[1]?.trim().split(/\s+/u).at(-1);
         if (Number(innermost) === pid) {
-            return candidate;
+            if (match !== undefined) {
+                return undefined;
+            }
+            match = candidate;
         }
     }
-    return undefined;
+    return match;
 };
 
 export const createPeakWatch = ({
@@ -215,7 +192,7 @@ export const createPeakWatch = ({
                 return;
             }
             const [stat, queuedAs] = await Promise.all([statOf(proc, pid), proc.readText(`/proc/${pid}/cmdline`)]);
-            if (stat === undefined || watched.has(pid)) {
+            if (stat?.startTimeTicks === undefined || stat.zombie || watched.has(pid)) {
                 return;
             }
             watched.set(pid, { pid, startTicks: stat.startTimeTicks, key, command, queuedAs, started: false, members: new Map(), peakBytes: 0 });

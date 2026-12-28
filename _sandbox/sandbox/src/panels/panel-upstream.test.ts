@@ -1,3 +1,4 @@
+import { unambiguousListeners } from "../ports/port-vet.js";
 import type { ListeningPort } from "../ports/port-scan.js";
 import { createPanelUpstreamResolver, panelDirOf, resolvePanelUpstream } from "./panel-upstream.js";
 
@@ -22,8 +23,10 @@ const panel = (repo: string, listeners: readonly ListeningPort[], assignedPort?:
 const serving = (port: number, assigned = false) => ({ state: "serving", port, assigned }) as const;
 
 test.each([
-    // The assigned port wins whenever something is on it, even with no cwd to attribute it by.
-    ["the assigned port", panel("app", [listener(33199), listener(3000, "/work/app")], 33199), serving(33199, true)],
+    ["a port with no evidence of ownership", panel("app", [listener(33199)], 33199), { state: "starting" }],
+    ["another directory taking the assigned port", panel("app", [listener(33199, "/work/intentic")], 33199), { state: "starting" }],
+    ["an IPv6-only server", panel("app", [{ ...listener(3000, "/work/app"), host: "::1" }]), { ...serving(3000), host: "::1" }],
+    ["the assigned port", panel("app", [listener(33199, "/work/app"), listener(3000, "/work/app")], 33199), serving(33199, true)],
     // PORT was injected and ignored, or the server was started by hand: the repo answers at one address either way.
     ["the port the repo bound itself", panel("app", [listener(3000, "/work/app")], 33199), serving(3000)],
     ["a server started by hand", panel("app", [listener(3000, "/work/app")]), serving(3000)],
@@ -65,7 +68,7 @@ test.each([
 });
 
 describe("the live resolver", () => {
-    it("shares one scan across a burst of requests, then re-reads once the window passes", async () => {
+    it("shares a concurrent scan but checks live listeners again even while the repo list is cached", async () => {
         let scans = 0;
         let clock = 0;
         const resolver = createPanelUpstreamResolver({
@@ -87,20 +90,48 @@ describe("the live resolver", () => {
         ]);
         expect(scans).toBe(1);
         await resolver("app");
-        expect(scans).toBe(1);
+        expect(scans).toBe(2);
         clock = 1000;
         await resolver("app");
-        expect(scans).toBe(2);
+        expect(scans).toBe(3);
     });
 
-    it("still answers from the assignment when the scan itself fails", async () => {
+    it("does not assume an assignment is live when the scan fails", async () => {
         const resolver = createPanelUpstreamResolver({
             workspaceRoot: ROOT,
             repos: () => Promise.resolve(REPOS),
             listeners: () => Promise.reject(new Error("procfs is having a day")),
             portOf: (key) => (key === "app" ? 33199 : undefined),
         });
-        expect(await resolver("app")).toEqual({ state: "serving", port: 33199, assigned: true });
-        expect(await resolver("idle")).toEqual({ state: "stopped" });
+        expect(await resolver("app")).toEqual({ state: "starting", unverified: true });
+        expect(await resolver("idle")).toEqual({ state: "stopped", unverified: true });
     });
+});
+
+test("a managed pane wins over a cwd-less conflict and no browser debugging socket is a panel", () => {
+    const wrong = { ...listener(3200, "/work/app"), session: "agent-other" };
+    const exact = { ...listener(3200), session: "panel-app", host: "::1" as const };
+    expect(resolvePanelUpstream({ ...panel("app", [wrong, exact], 3200), session: "panel-app" })).toEqual({ ...serving(3200, true), host: "::1" });
+    expect(resolvePanelUpstream({ ...panel("app", [wrong], 3200), session: "panel-app" })).toEqual({ state: "starting" });
+    expect(
+        resolvePanelUpstream(
+            panel("app", unambiguousListeners([{ ...listener(3100, "/work/app"), command: "chrome --remote-debugging-port=3100" }]), 3100),
+        ),
+    ).toEqual({
+        state: "starting",
+    });
+});
+
+test("an extension preview follows its supervisor's kernel session through a restart", async () => {
+    let leader = 91;
+    const resolver = createPanelUpstreamResolver({
+        workspaceRoot: ROOT,
+        repos: async () => REPOS,
+        listeners: async () => [{ ...listener(3200), kernelSession: 91, socket: "old" }],
+        portOf: () => undefined,
+        serviceOf: () => ({ port: 3200, leader }),
+    });
+    expect(await resolver("ext-gateway")).toEqual({ ...serving(3200, true), socket: "old" });
+    leader = 92;
+    expect(await resolver("ext-gateway")).toEqual({ state: "starting" });
 });

@@ -50,7 +50,7 @@ interface PreviewKeeper {
 export const createPreviewKeeper = (deps: PreviewKeeperDeps): PreviewKeeper => {
     const dir = deps.dir ?? previewsDir();
     const now = deps.now ?? Date.now;
-    const connected = deps.connected ?? ((ports: readonly number[]) => anyConnected(ports));
+    const connected = deps.connected ?? ((ports: readonly number[]) => anyConnected(ports.map((port) => ({ port }))));
     const stop = deps.stop ?? sleepPreview;
     let sweptAt = Number.NEGATIVE_INFINITY;
     let held: ReadonlyMap<number, string> = new Map();

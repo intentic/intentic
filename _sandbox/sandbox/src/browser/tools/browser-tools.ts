@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
-import { freePort as bindEphemeral } from "@intentic/base/fs";
+import { portCandidate } from "../../ports/port-candidate.js";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { opt } from "../../opt.js";
 import { workloadStamp } from "../../seams/workload-stamp.js";
@@ -51,23 +51,6 @@ const resolveMcpCli = (): string => {
     mcpVersion = pkg.version ?? "unknown";
     mcpCli = join(dirname(pkgJsonPath), rel);
     return mcpCli;
-};
-
-// Issued ports stay unreissued while a bind race could be live; issued is capped so old turns don't linger.
-const ISSUED_MEMORY = 256;
-const issued: number[] = [];
-
-const freePort = async (): Promise<number> => {
-    for (let attempt = 0; attempt < 8; attempt++) {
-        const port = await bindEphemeral();
-        if (!issued.includes(port)) {
-            issued.push(port);
-            issued.splice(0, Math.max(0, issued.length - ISSUED_MEMORY));
-            return port;
-        }
-    }
-    // Every retry hit an already-issued port; returns one anyway rather than looping, unwatchable but still running.
-    return bindEphemeral();
 };
 
 // Gives pages document.modelContext, so the agent can call the WebMCP tools of a site it builds or reads
@@ -447,13 +430,11 @@ export const browserServersOf = async (
     }
     const backends: Record<string, { readonly port: number }> = {};
     if (anonymous) {
-        ports[ANONYMOUS_BROWSER_SERVER] = await freePort();
+        ports[ANONYMOUS_BROWSER_SERVER] = await portCandidate();
         backends[ANONYMOUS_BROWSER_SERVER] = { port: ports[ANONYMOUS_BROWSER_SERVER] };
     }
-    // Sequential, not Promise.all: freePort's don't-reissue guard reads and appends between awaits, so concurrent
-    // callers can be handed the same port before either has claimed it.
     for (const owner of owners) {
-        ports[owner] = await freePort();
+        ports[owner] = await portCandidate();
         passkeys[owner] = passkeyPath(root, owner);
         backends[owner] = { port: ports[owner] };
     }

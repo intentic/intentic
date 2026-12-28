@@ -126,5 +126,14 @@ test("the listing has remoted's cameras where it answers, the card's default whe
         ["rog:asus-fhd-webcam-3f2a1c", true, undefined],
         ["rog:asus-ir-camera-0b7e11", false, `Turn on "See through its cameras" on rog's card to let this sandbox see through its cameras.`],
     ]);
+    remoted.list(undefined);
+    expect((await broker.cameras()).find((camera) => camera.device === "rog")).toMatchObject({
+        ref: "rog:default",
+        available: false,
+        granted: true,
+        reason: expect.stringContaining("not reported"),
+    });
+    remoted.list([]);
+    expect((await broker.cameras()).some((camera) => camera.device === "rog")).toBe(false);
     expect(listed[1]).toMatchObject({ formats: [{ width: 1280, height: 720 }], controls: [ZOOM], live: false, readers: 0 });
 });

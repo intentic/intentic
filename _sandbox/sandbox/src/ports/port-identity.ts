@@ -175,8 +175,8 @@ interface PortAttribution {
     readonly workspaceRoot: string;
     // Service key to its extension process; without it a key's dashes can't be split back into id and process.
     readonly extensionProcesses: ReadonlyMap<string, { readonly extensionId: string; readonly processName: string }>;
-    // Port to the supervised service assigned it; the daemon-spawned service has no session to claim it by.
-    readonly servicePorts: ReadonlyMap<number, string>;
+    // A detached service leads a kernel session that its workers inherit.
+    readonly serviceSessions: ReadonlyMap<number, string>;
 }
 
 // Tool name, or the bare binary as its own title; a listener with no argv is handled earlier.
@@ -222,7 +222,7 @@ const kindOf = (origin: PortOrigin, listener: Pick<ListeningPort, "cwd">, worksp
 };
 
 // Match order is the logic: sandbox processes and container ports go by argv (session says nothing true about them),
-// extension services go by assigned port, panels by session; everything else falls back to command and cwd.
+// extension services go by kernel session, panels by tmux session; everything else falls back to command and cwd.
 export const identifyPort = (listener: ListeningPort, attribution: PortAttribution): PortIdentity => {
     const command = listener.command ?? "";
     const binary = binaryOf(listener.command);
@@ -261,8 +261,7 @@ export const identifyPort = (listener: ListeningPort, attribution: PortAttributi
         };
     }
 
-    // Recognized by the assigned port; a supervised service is the daemon's own child, with no session of its own.
-    const serviceKey = attribution.servicePorts.get(listener.port);
+    const serviceKey = listener.kernelSession === undefined ? undefined : attribution.serviceSessions.get(listener.kernelSession);
     if (serviceKey !== undefined) {
         const owner = attribution.extensionProcesses.get(serviceKey);
         return {

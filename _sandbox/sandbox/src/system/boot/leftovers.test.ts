@@ -1,5 +1,5 @@
 import { leftoverProcesses, type SweptProcess } from "./leftovers.js";
-import { parseProcStat } from "../resources/proc-stat.js";
+import { parseProcStat } from "@intentic/base/proc-stat";
 
 // A process tree: the CLI, an MCP server under it, and a browser under that, sharing one process group and owner.
 const tree = (owner: string, pgrp = 7): SweptProcess[] => [

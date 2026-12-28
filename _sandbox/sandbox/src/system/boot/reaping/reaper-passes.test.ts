@@ -161,7 +161,15 @@ test("a detached child's deadline is a pass of its own, armed for the instant it
     const { state, reaper } = world();
     const deadlineAt = Date.now() + 5 * 60_000;
     state.scan = [
-        unstubbed<ScannedProcess>("process", { pid: 4_194_305, ppid: 1, pgrp: 4_194_305, session: 0, owner: "conv-1", stamps: { detached: "watch-check", deadlineAt } }),
+        unstubbed<ScannedProcess>("process", {
+            pid: 4_194_305,
+            startTimeTicks: 1,
+            ppid: 1,
+            pgrp: 4_194_305,
+            session: 0,
+            owner: "conv-1",
+            stamps: { detached: "watch-check", deadlineAt },
+        }),
     ];
     reaper.start();
     state.live = true;

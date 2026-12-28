@@ -80,6 +80,7 @@ const liveProcesses = (seed: Record<string, string>) => {
         },
         running: (key) => live.has(key),
         portOf: (key) => (live.has(key) ? 4100 : undefined),
+        listeningPortOf: async (key) => (live.has(key) ? 4100 : undefined),
         statusOf,
         list: () => [...live.keys()].flatMap((key) => statusOf(key) ?? []),
         logPathOf: () => undefined,

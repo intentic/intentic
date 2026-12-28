@@ -1,8 +1,15 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { attributionOf, ownerSums, topProcesses, unstampedNews } from "./process-summaries.js";
-import { countsSince, longHeldPools, type ProcessRow, type ResourceSnapshot } from "./resource-metrics.js";
+import { countsSince, cpuTicksSince, longHeldPools, type ProcessRow, type ResourceSnapshot } from "./resource-metrics.js";
 
 describe("resource metric process attribution", () => {
+    test("CPU ticks accumulate only within one observed lifetime", () => {
+        const previous = { startTimeTicks: 10, cpuTicks: 5 };
+        expect(cpuTicksSince({ startTimeTicks: 10, cpuTicks: 12 }, previous)).toBe(7);
+        expect(cpuTicksSince({ startTimeTicks: 11, cpuTicks: 12 }, previous)).toBe(0);
+        expect(cpuTicksSince({ cpuTicks: 12 }, { cpuTicks: 5 })).toBe(0);
+    });
+
     test("the top rows are the heaviest by resident plus swapped, and carry no argv", () => {
         const row = (pid: number, rssBytes: number, swapBytes: number, program: string | undefined): ProcessRow => ({
             pid,

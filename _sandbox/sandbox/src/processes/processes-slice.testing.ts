@@ -25,6 +25,7 @@ export const fakeServiceProcesses = (
             },
             running: (key) => key in ports,
             portOf: (key) => ports[key],
+            listeningPortOf: async (key) => ports[key],
             statusOf,
             list: () => Object.keys(ports).flatMap((key) => statusOf(key) ?? []),
             logPathOf: () => undefined,
@@ -57,7 +58,7 @@ export const fakeProcesses = (
             // Ends nothing it never ran: a seeded port is a panel no test waits out.
             whenEnded: async () => {},
             portOf: (repo) => ports[repo],
-            ports: () => Object.values(ports),
+            serverKeys: () => Object.keys(ports),
             // A stubbed panel is never mid-start; routes drop the field, which is also the common case.
             launchOf: () => undefined,
             // Nor is it a one-shot run: a test that wants a finished install or check says so by replacing this.

@@ -11,8 +11,7 @@ import { createProvidersRoutes } from "./agent/routes/providers.routes.js";
 import { createAgentsRoutes } from "./conversations/agents.routes.js";
 import { createAttentionRoutes } from "./conversations/attention.routes.js";
 import { createHomeFreshRoutes } from "./conversations/home/home-fresh.routes.js";
-import { portJobOf, runningJobsOf } from "./agent/tools/jobs/background-jobs.js";
-import { portOwnerOf } from "./agent/tools/jobs/port-owners.js";
+import { runningJobsOf } from "./agent/tools/jobs/background-jobs.js";
 import { reattributeHandedPorts } from "./agent/tools/jobs/handed-ports.js";
 import { agentSessionName } from "@intentic/sandbox-contract/session-names";
 import { createTranslatorRoutes } from "./agent/routes/translator.routes.js";
@@ -246,15 +245,17 @@ const portsRoutes = (services: Services) =>
     createPortsRoutes({
         ...services,
         bridgeHeads: createBridgeHeads(services.config.historyRoot),
-        jobOn: (port) => portJobOf(services.conversations, port),
-        nameHandedPorts: (listeners) => reattributeHandedPorts({ conversations: services.conversations, logger: services.logger }, listeners),
-        ownerOn: (listener) =>
-            portOwnerOf(services.conversations, listener, (session) =>
-                services.agents.ids().find((id) => {
-                    const sessionId = services.conversations.sessionIdOf(id);
-                    return sessionId !== undefined && agentSessionName(sessionId) === session;
-                }),
-            ),
+        claimsOf: (listeners) => {
+            const sessions = new Map<string, string | undefined>();
+            for (const id of services.agents.ids()) {
+                const session = services.conversations.sessionIdOf(id);
+                const name = session === undefined ? undefined : agentSessionName(session);
+                if (name !== undefined) {
+                    sessions.set(name, sessions.has(name) ? undefined : id);
+                }
+            }
+            return reattributeHandedPorts(services, listeners, (session) => sessions.get(session));
+        },
     });
 
 // Who this sandbox is to the others, and what it keeps of them: its identity, the directory, its contacts and their

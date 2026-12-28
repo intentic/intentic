@@ -9,7 +9,7 @@ import { cgroupNumber, flatKeyed, parsePressure, type ReadText, readText } from 
 import { workloadLeafOf } from "./daemon-cgroup.js";
 import { type KernelLine, type KernelOomKill, kernelLinesOf, oomKillsOf, residentBytesOf } from "./kernel-oom-lines.js";
 import type { MemoryKill, Psi } from "./memory-records.js";
-import { parseProcStat } from "./proc-stat.js";
+import { parseProcStat } from "@intentic/base/proc-stat";
 
 /* WHO THE KERNEL KILLED IN THE WORKLOAD LEAF, AND WHOSE IT WAS (2026-11-05). With the workload leaf bounded
    (docker-entrypoint.sh, daemon-cgroup.ts), a runaway now meets the leaf's own OOM in under a minute instead of paging the

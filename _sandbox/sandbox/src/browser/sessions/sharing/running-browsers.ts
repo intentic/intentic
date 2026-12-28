@@ -5,6 +5,7 @@ import { browserWindows } from "../../state/window-registry.js";
 // since closing the connection the daemon watches over leaves Chromium running with its memory and its profile.
 
 export interface AgentBrowser {
+    readonly pid?: number | undefined;
     // Whose turn it is; undefined for a turn with no conversation.
     readonly conversationId: string | undefined;
     // How long since its agent last used it; undefined while a call runs, and until its first has been answered.
@@ -26,6 +27,8 @@ export const listRunning = (port: number, browser: AgentBrowser): (() => void) =
         }
     };
 };
+
+export const browserLeader = (port: number): number | undefined => running.get(port)?.pid;
 
 // Ends the agent's browser on a port; undefined where none runs.
 export const endRunning = (port: number, reason: string): Promise<void> | undefined => running.get(port)?.end(reason);

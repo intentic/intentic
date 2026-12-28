@@ -92,4 +92,6 @@ test("the process memory-room named is found by its start, in this pid namespace
     expect(await watch.resolve(500, 10)).toBe(500);
     expect(await watch.resolve(7, 42)).toBe(700);
     expect(await watch.resolve(7, 43)).toBeUndefined();
+    processes.set(701, { ppid: 651, start: 42, rssPages: 1, cmdline: queuedCmdline("cargo", "test"), nspid: [701, 7] });
+    expect(await watch.resolve(7, 42)).toBeUndefined();
 });

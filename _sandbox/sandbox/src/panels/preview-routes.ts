@@ -15,7 +15,7 @@ import { PREVIEW_PASS_PATH, passCookie, type PreviewGuards } from "../auth/previ
 // guard hands back (a pass's exchange, a navigation with no pass; auth/previews/preview-guard.ts) come back here marked.
 
 // Resolves a forward slot to its mapped port and upstream scheme.
-export type SlotResolver = (slot: string) => PortTarget | undefined;
+export type SlotResolver = (slot: string) => PortTarget | undefined | Promise<PortTarget | undefined>;
 
 // CORS-open so a browser can tell reachable from not; the string must match @intentic/ui's portPreview.ts.
 export const PREVIEW_PROBE_PATH = "/__intentic/preview-probe";
@@ -52,7 +52,7 @@ interface ProbeBody {
     readonly target: "panel" | "port" | "outbox";
     readonly name?: string;
     readonly state: "serving" | "starting" | "several" | "stopped" | "unforwarded";
-    readonly servers?: readonly PanelServer[];
+    readonly servers?: readonly Pick<PanelServer, "port" | "dir">[];
 }
 
 type Resolved =
@@ -77,14 +77,14 @@ const panelUpstream = async (deps: PreviewDeps, panel: string, probing: boolean)
                 target: "panel",
                 name: panel,
                 state: upstream.state,
-                ...(upstream.state === "several" ? { servers: upstream.servers } : {}),
+                ...(upstream.state === "several" ? { servers: upstream.servers.map(({ port, dir }) => ({ port, dir })) } : {}),
             },
         };
     }
     if (upstream.state === "serving") {
         return {
             kind: "upstream",
-            upstream: { host: "127.0.0.1", port: upstream.port, scheme: "http", localhost: !upstream.assigned, frameable: true },
+            upstream: { host: upstream.host ?? "127.0.0.1", port: upstream.port, scheme: "http", localhost: !upstream.assigned, frameable: true },
         };
     }
     if (upstream.state === "starting") {
@@ -128,7 +128,7 @@ const resolve = async (host: string | undefined, deps: PreviewDeps, probing: boo
     }
     const slot = portSlotFromHost(host, deps.sandboxId);
     if (slot !== undefined) {
-        const target = deps.slotTargetOf(slot);
+        const target = await deps.slotTargetOf(slot);
         if (probing) {
             return { kind: "probe", body: { proxy: "intentic-preview", target: "port", state: target === undefined ? "unforwarded" : "serving" } };
         }

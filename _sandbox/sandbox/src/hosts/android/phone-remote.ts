@@ -14,7 +14,12 @@ const DOWN_MS = 60_000;
 // The longest the computer's daemon takes a call to keep a phone busy for (PhoneLeaseAskSchema).
 const LONGEST_BUSY_MS = 60 * 60_000;
 
-export const remotePhones = (hub: () => Pick<HostHub, "client" | "state">, now: () => number = () => performance.now()): RemotePhones => {
+export const remotePhones = (
+    hub: () => Pick<HostHub, "client" | "state">,
+    report: (machine: string, coordinated: boolean) => void,
+    now: () => number = () => performance.now(),
+): RemotePhones => {
+    const localOnly = new Set<string>();
     const downUntil = new Map<string, number>();
     const ask = async (machine: string, input: PhoneLeaseAsk): Promise<RemotePhone | undefined> => {
         if (now() < (downUntil.get(machine) ?? Number.NEGATIVE_INFINITY)) {
@@ -38,12 +43,18 @@ export const remotePhones = (hub: () => Pick<HostHub, "client" | "state">, now: 
     const serialOf = (phone: PhoneNamed): Pick<PhoneLeaseAsk, "serial"> => (phone.serial === undefined ? {} : { serial: phone.serial });
     return {
         take: async (phone) => {
-            try {
-                return await ask(phone.machine, { op: "take", ...serialOf(phone), busyMs: Math.min(LONGEST_BUSY_MS, Math.max(0, Math.round(phone.busyMs))) });
-            } catch {
-                // a hub that cannot be read is no lease to keep
-                return undefined;
+            const answer = await ask(phone.machine, {
+                op: "take",
+                ...serialOf(phone),
+                busyMs: Math.min(LONGEST_BUSY_MS, Math.max(0, Math.round(phone.busyMs))),
+            }).catch(() => undefined);
+            if (answer === undefined && !localOnly.has(phone.machine)) {
+                localOnly.add(phone.machine);
+                report(phone.machine, false);
+            } else if (answer !== undefined && localOnly.delete(phone.machine)) {
+                report(phone.machine, true);
             }
+            return answer;
         },
         release: (phone) => {
             // a release that does not arrive ends there by itself, once the phone's last call has gone quiet

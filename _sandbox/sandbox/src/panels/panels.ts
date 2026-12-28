@@ -37,17 +37,23 @@ export const discoverPanels = async (workspace: WorkspacePaths): Promise<Discove
 
 // Groups what runs in the workspace by the repo its directory belongs to: the most specific one holding it, so a repo
 // nested in another claims its own. An item with no directory, or one outside every repo, belongs to nobody.
+export const directoryOwner = (directories: readonly string[]) => {
+    const dirs = directories.toSorted((a, b) => b.length - a.length);
+    return (cwd: string) => dirs.find((dir) => cwd === dir || cwd.startsWith(`${dir}/`));
+};
+
 const byRepo = <T extends { readonly cwd?: string | undefined }>(
     items: readonly T[],
     workspaceRoot: string,
     repos: readonly string[],
 ): Map<string, readonly T[]> => {
     // Longest dir first, so the first match is the most specific repo rather than whichever came back first.
-    const dirs = repos.map((repo) => ({ repo, dir: repoDirOf(workspaceRoot, repo) })).toSorted((a, b) => b.dir.length - a.dir.length);
+    const reposByDir = new Map(repos.map((repo) => [repoDirOf(workspaceRoot, repo), repo]));
+    const ownerOf = directoryOwner([...reposByDir.keys()]);
     const grouped = new Map<string, T[]>();
     for (const item of items) {
         const { cwd } = item;
-        const owner = cwd === undefined ? undefined : dirs.find(({ dir }) => cwd === dir || cwd.startsWith(`${dir}/`))?.repo;
+        const owner = cwd === undefined ? undefined : reposByDir.get(ownerOf(cwd) ?? "");
         if (owner !== undefined) {
             grouped.set(owner, [...(grouped.get(owner) ?? []), item]);
         }

@@ -370,6 +370,28 @@
                 "default": "./dist/node/contained.js"
             }
         },
+        "./nvidia": {
+            "types": "./dist/node/nvidia.d.ts",
+            "import": {
+                "@intentic/src": "./src/node/nvidia.ts",
+                "default": "./dist/node/nvidia.js"
+            },
+            "require": {
+                "@intentic/src": "./src/node/nvidia.ts",
+                "default": "./dist/node/nvidia.js"
+            }
+        },
+        "./proc-stat": {
+            "types": "./dist/node/proc-stat.d.ts",
+            "import": {
+                "@intentic/src": "./src/node/proc-stat.ts",
+                "default": "./dist/node/proc-stat.js"
+            },
+            "require": {
+                "@intentic/src": "./src/node/proc-stat.ts",
+                "default": "./dist/node/proc-stat.js"
+            }
+        },
         "./process": {
             "types": "./dist/node/process.d.ts",
             "import": {

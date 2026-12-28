@@ -225,8 +225,12 @@ test("the listing names every device's sources, granted or not, from remoted whe
     ]);
     expect(listed.at(-1)).toMatchObject({ kind: "app", pid: 4120, process: "Teams.exe" });
     remoted.list(undefined);
-    expect((await broker.sources()).filter((source) => source.device === "rog").map(({ ref, granted, reason }) => [ref, granted, reason])).toEqual([
-        ["rog:output", true, undefined],
-        ["rog:mic", false, micOff],
+    expect(
+        (await broker.sources())
+            .filter((source) => source.device === "rog")
+            .map(({ ref, granted, available, reason }) => [ref, granted, available, reason]),
+    ).toEqual([
+        ["rog:output", true, false, "Access is granted. The computer has not reported its devices yet."],
+        ["rog:mic", false, false, micOff],
     ]);
 });

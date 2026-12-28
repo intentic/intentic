@@ -5,7 +5,7 @@ import { writeFileAtomicSync } from "@intentic/base/fs";
 import { z } from "zod";
 import { readJsonMarkerSync } from "../../store/plain-files/json-marker.js";
 import type { Logger } from "pino";
-import { processIdentity, type ProcessIdentity, sameProcess } from "../resources/proc-stat.js";
+import { processIdentity, type ProcessIdentity, sameProcess } from "@intentic/base/proc-stat";
 
 // Ensures one daemon per container: converging HOME, sweeping leftover processes, and holding singleton ports all
 // assume a single owner. A claim on `roots` (may converge these volumes) is separate from a claim on `container` (may

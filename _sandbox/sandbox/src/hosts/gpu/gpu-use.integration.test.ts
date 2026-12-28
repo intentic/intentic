@@ -79,3 +79,15 @@ test("spans older than a day and an hour are dropped as the next is kept", async
     await use.tick();
     expect(use.spans().map((span) => span.held)).toEqual([["new"]]);
 });
+
+test("distinct workers remain attributable before crash names are grouped", async () => {
+    const proc = procOf({
+        "10": { comm: "bash", argv: ["bash", "/tmp/intentic-run-example/runner"] },
+        "11": { comm: "worker", fds: ["/dev/nvidia0"], env: ["INTENTIC_TURN_OWNER=A"] },
+        "22": { comm: "worker", fds: ["/dev/nvidia0"], env: ["INTENTIC_TURN_OWNER=B"] },
+    });
+    writeFileSync(join(proc, "11", "stat"), `11 (worker) S 10 11 10 ${"0 ".repeat(15)}123 0 0`);
+    const sample = await sampleGpuUse({ proc, devices: true });
+    expect(sample.holders?.find((h) => h.pid === 11)).toMatchObject({ startTimeTicks: 123, runId: "intentic-run-example" });
+    expect(sample.holders?.map((h) => h.owner).sort()).toEqual(["A", "B"]);
+});

@@ -1,3 +1,5 @@
+import { parseAudioSourceRef } from "@intentic/sandbox-contract/schemas/audio";
+import { parseCameraRef } from "@intentic/sandbox-contract/schemas/camera";
 import { type LentDevice, lentCapabilities } from "./lent-capabilities.js";
 
 /* The listing of what the owner's computers lend this sandbox, from facts alone: a row per capability and computer, the
@@ -41,4 +43,29 @@ test("a computer offline is offline whatever its card says, and an agent without
     expect(rows.find((row) => row.device === "old-pc" && row.capability === "sound-output")).toMatchObject({ state: "unsupported" });
     // The screen needs no feature: every agent lends it.
     expect(rows.find((row) => row.device === "old-pc" && row.capability === "screen")).toMatchObject({ state: "lent" });
+});
+
+test("a second environment does not lend a camera or microphone under an invalid device reference", async () => {
+    const rows = await list([rog, { ...rog, device: "rog::wsl:arch" }]);
+    expect(rows.filter((row) => row.device?.includes("::"))).toEqual([]);
+    expect(rows.find((row) => row.capability === "sound-output")).toMatchObject({ state: "lent", readiness: "unverified" });
+});
+test("a missing or paused GPU cannot be fixed by asking for its grant again", async () => {
+    const deps = { gpuHere: () => false, gpuRequested: true, devices: async () => [], hostLabel: () => "lab" };
+    expect((await lentCapabilities(deps))[0]).toMatchObject({ state: "unavailable", readiness: "missing" });
+    expect((await lentCapabilities({ ...deps, gpuHere: () => true, gpuPaused: "driver reset" }))[0]).toMatchObject({
+        state: "unavailable",
+        readiness: "paused",
+        reason: "driver reset",
+    });
+});
+
+test("every sensor reference parses, and connection liveness cannot refresh an older observation", async () => {
+    const rows = await list([{ ...rog, lastSeen: 1000, observedAt: 100, machineId: "lab", environments: ["native", "wsl:arch"] }]);
+    const sensors = rows.filter((row) => row.ref !== undefined);
+    expect(sensors.map((row) => row.ref)).toEqual(["rog:output", "rog:mic", "rog:default"]);
+    for (const row of sensors) {
+        expect((row.capability === "camera" ? parseCameraRef : parseAudioSourceRef)(row.ref!)?.device).toBe("rog");
+        expect(row).toMatchObject({ machineId: "lab", lastSeen: 1000, observedAt: 100, environments: ["native", "wsl:arch"] });
+    }
 });

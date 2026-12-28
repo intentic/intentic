@@ -104,10 +104,18 @@ const memoryBreakdownOf = (memory: Readonly<Record<string, number>>): SandboxUsa
     return Object.keys(breakdown).length === 0 ? undefined : breakdown;
 };
 
+export const cpuCapacity = (schedulable: number, quota?: number): number => Math.min(schedulable, quota ?? Infinity);
+
+export const readCpuQuota = async (read: ReadText = readText): Promise<number | undefined> => {
+    const [quota, period] = ((await read(`${CGROUP}/cpu.max`)) ?? "").trim().split(/\s+/u);
+    const cores = Number(quota) / Number(period);
+    return Number.isFinite(cores) && cores > 0 ? cores : undefined;
+};
+
 export const readCgroup = async (read: ReadText = readText): Promise<CgroupReading> => {
-    const [cpuStat, cpuMax, current, max, memoryStat, swap, swapMax, events, pressure] = await Promise.all([
+    const [cpuStat, cpuQuotaCores, current, max, memoryStat, swap, swapMax, events, pressure] = await Promise.all([
         read(`${CGROUP}/cpu.stat`),
-        read(`${CGROUP}/cpu.max`),
+        readCpuQuota(read),
         read(`${CGROUP}/memory.current`),
         read(`${CGROUP}/memory.max`),
         read(`${CGROUP}/memory.stat`),
@@ -119,9 +127,6 @@ export const readCgroup = async (read: ReadText = readText): Promise<CgroupReadi
     const cpu = flatKeyed(cpuStat);
     const throttledUsec = cpu["throttled_usec"];
     const throttledPeriods = cpu["nr_throttled"];
-    // `max 100000` is no quota; `150000 100000` is one and a half cores.
-    const [quota, period] = (cpuMax ?? "").trim().split(/\s+/u);
-    const cores = Number(quota) / Number(period);
     const memoryBytes = cgroupNumber(current);
     const memory = flatKeyed(memoryStat);
     return {
@@ -130,7 +135,7 @@ export const readCgroup = async (read: ReadText = readText): Promise<CgroupReadi
             throttledUsec === undefined || throttledPeriods === undefined
                 ? undefined
                 : { throttledMs: Math.round(throttledUsec / 1000), throttledPeriods },
-        cpuQuotaCores: Number.isFinite(cores) && cores > 0 ? cores : undefined,
+        cpuQuotaCores,
         memoryBytes,
         workingSetBytes: memoryBytes === undefined ? undefined : Math.max(0, memoryBytes - (memory["inactive_file"] ?? 0)),
         memoryLimitBytes: cgroupNumber(max),

@@ -2,7 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
-import { cachedScan, type ListeningPort, listenerFingerprint, scanListeningPorts, socketHolders, withOwningSessions } from "./port-scan.js";
+import {
+    cachedScan,
+    type ListeningPort,
+    listenerFingerprint,
+    preferredListeners,
+    scanListeningPorts,
+    socketHolders,
+    withOwningSessions,
+} from "./port-scan.js";
 
 // procfs fixture: net/tcp{,6} tables plus /proc/<pid>/{fd,cmdline,cwd}; fd entries are dangling symlinks whose target
 // string is the socket marker, as readlink returns on the real thing.
@@ -43,7 +51,9 @@ const fixture = (): string => {
 };
 
 test("reports loopback/wildcard LISTEN sockets once per port, attributed to their owning process", async () => {
-    const ports = await scanListeningPorts(fixture());
+    const sockets = await scanListeningPorts(fixture());
+    expect(sockets.filter(({ port }) => port === 3000)).toHaveLength(2);
+    const ports = preferredListeners(sockets).map(({ socket: _socket, ...summary }) => summary);
     expect(ports).toEqual([
         { port: 3000, host: "127.0.0.1", forwardable: true }, // no fd matched its inode — still listed, just unattributed
         // A ::1-only bind (bound to `localhost`, e.g. Vite) must be dialed at ::1, not 127.0.0.1.
@@ -52,8 +62,19 @@ test("reports loopback/wildcard LISTEN sockets once per port, attributed to thei
     ]);
 });
 
-test("an unreadable proc tree yields an empty scan, not a rejection", async () => {
-    await expect(scanListeningPorts(join(tmpdir(), "port-scan-missing"))).resolves.toEqual([]);
+test("an unreadable proc tree cannot retire existing mirrors", async () => {
+    await expect(scanListeningPorts(join(tmpdir(), "port-scan-missing"))).rejects.toThrow("TCP listener");
+});
+
+test("service attribution and forwarding use the session and lifetime from the listener scan", async () => {
+    const root = fixture();
+    const sample = async (start: number) => {
+        writeFileSync(join(root, "123", "stat"), `123 (node) S 99 123 99 ${"0 ".repeat(15)}${start}`);
+        return (await scanListeningPorts(root)).find((listener) => listener.port === 45678);
+    };
+    const first = await sample(100);
+    expect(first).toMatchObject({ pid: 123, kernelSession: 99 });
+    expect((await sample(101))?.socket).not.toBe(first?.socket);
 });
 
 // Neither is reachable at the dialed 127.0.0.1. dockerd's resolver answers outside this PID namespace, so it is unowned
@@ -62,7 +83,7 @@ test.each([
     ["Docker's embedded DNS (127.0.0.11), by name", "0B00007F:B25D", { port: 45661, host: "127.0.0.1", forwardable: false, command: "Docker embedded DNS" }],
     ["another 127/8 alias, unnamed", "0500007F:251C", { port: 9500, host: "127.0.0.1", forwardable: false }],
 ] as const)("lists %s, not forwardable", async (_name, local, listed) => {
-    await expect(scanListeningPorts(procRoot([row(local, "0A", "1005")]))).resolves.toEqual([listed]);
+    await expect(scanListeningPorts(procRoot([row(local, "0A", "1005")]))).resolves.toMatchObject([listed]);
 });
 
 test("falls back to /proc/<pid>/comm when a listening process has an empty cmdline", async () => {
@@ -71,7 +92,9 @@ test("falls back to /proc/<pid>/comm when a listening process has an empty cmdli
     symlinkSync("socket:[1006]", join(root, "200", "fd", "5"));
     writeFileSync(join(root, "200", "cmdline"), ""); // argv cleared — nothing to join
     writeFileSync(join(root, "200", "comm"), "cloudflared\n"); // kernel-maintained executable name, the fallback
-    await expect(scanListeningPorts(root)).resolves.toEqual([{ port: 8081, host: "127.0.0.1", forwardable: true, pid: 200, command: "cloudflared" }]);
+    await expect(scanListeningPorts(root)).resolves.toMatchObject([
+        { port: 8081, host: "127.0.0.1", forwardable: true, pid: 200, command: "cloudflared" },
+    ]);
 });
 
 // Traced to the terminal, not the process: the listening pid may be generations below what a person launched, so the
@@ -153,7 +176,9 @@ describe("who holds a socket, remembered between scans", () => {
 
 describe("the scan, asked less", () => {
     test("the fingerprint names every listener by port and inode, and nothing that is not listening", async () => {
-        expect(await listenerFingerprint(fixture())).toBe("3000:1002,3000:1003,45678:1001,9999:1004");
+        expect(await listenerFingerprint(fixture())).toBe(
+            "3000:00000000000000000000000000000000:1003,3000:00000000:1002,45678:0100007F:1001,9999:00000000000000000000000001000000:1004",
+        );
     });
 
     // The kernel walks its whole hash of connections to write them, so a reader that wants the listeners leaves there.
@@ -165,6 +190,19 @@ describe("the scan, asked less", () => {
         const root = procRoot([...listening, ...connections, row("0100007F:FFFF", "0A", "9999")]);
         const ports = (await scanListeningPorts(root)).map((listener) => listener.port);
         expect(ports).toEqual(Array.from({ length: 100 }, (_, at) => 4000 + at));
+    });
+
+    test("one table sample and one holder walk per change, including simultaneous readers", async () => {
+        let inode = "old";
+        const sample = jest.fn(async () => inode);
+        const walk = jest.fn(async (key: string) => key);
+        const scan = cachedScan(walk, sample);
+        expect(await Promise.all([scan(), scan(), scan()])).toEqual(["old", "old", "old"]);
+        await scan();
+        inode = "new";
+        expect(await scan()).toBe("new");
+        expect(sample).toHaveBeenCalledTimes(3);
+        expect(walk).toHaveBeenCalledTimes(2);
     });
 
     test("an unchanged fingerprint answers from the last scan until it is too old; a changed one scans at once", async () => {
@@ -187,4 +225,9 @@ describe("the scan, asked less", () => {
         clock = 29_999 + 30_000;
         expect(await scan()).toBe(3);
     });
+});
+
+test("a loopback alias does not hide a reachable IPv6 socket", async () => {
+    const root = procRoot([row("0B00007F:1F90", "0A", "11")], [row6("00000000000000000000000001000000:1F90", "0A", "22")]);
+    expect(preferredListeners(await scanListeningPorts(root))).toMatchObject([{ port: 8080, forwardable: true, host: "::1" }]);
 });

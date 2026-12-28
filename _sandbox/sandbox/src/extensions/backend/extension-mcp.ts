@@ -308,7 +308,7 @@ export const createExtensionMcpEndpoint =
         const headers = card === undefined ? {} : { [BACKEND_CARD_HEADER]: encodeCard(card) };
         const search = new URL(c.req.url).search;
         if (target.process !== undefined) {
-            const port = services.serviceProcesses.portOf(extensionProcessKey(target.extension, target.process));
+            const port = await services.serviceProcesses.listeningPortOf(extensionProcessKey(target.extension, target.process));
             if (port === undefined) {
                 return c.json({ error: `${target.extension}'s process "${target.process}" is not running` }, 503);
             }

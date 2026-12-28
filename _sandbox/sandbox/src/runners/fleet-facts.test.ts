@@ -1,3 +1,4 @@
+import { runnerSlots } from "./runner-scheduler.js";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { BudgetSnapshot } from "../workload/resource-budget.js";
 import { FACTS_FRESH_MS, type FactsHub, refreshRunnerFacts } from "./fleet-facts.js";
@@ -59,6 +60,7 @@ const snapshot = (freeBytes: number | undefined, limitBytes: number | undefined,
 
 type Measures = NonNullable<Parameters<typeof machineFacts>[1]>;
 const machine = (over: Partial<Measures>): Measures => ({
+    gpuPause: { reason: async () => undefined },
     budget: { snapshot: async () => snapshot(undefined, undefined) },
     pressure: async () => ({ cpu: undefined, memory: undefined, io: undefined }),
     os: () => ({ cores: 4, totalMemoryBytes: 8 * GIB, loadOne: 1 }),
@@ -144,4 +146,27 @@ test("what a machine cannot measure is left out, never reported as zero", async 
     const none = await machineFacts(WORKSPACE_ROOT, machine({ nix: async () => undefined }));
     expect(none.nixPackages).toEqual([]);
     expect(none.nixDeclarationHash).toBe("");
+});
+
+test("placement respects CPU affinity and fractional cgroup quotas", async () => {
+    const facts = await machineFacts(
+        WORKSPACE_ROOT,
+        machine({
+            os: () => ({ cores: 32, schedulable: 12, quota: 2.5, totalMemoryBytes: 64 * GIB, loadOne: 2 }),
+        }),
+    );
+    expect(facts).toMatchObject({ logicalCpus: 32, schedulableCpus: 12, cpuQuotaCores: 2.5, cpus: 2, load: 0.06 });
+    expect(runnerSlots(facts)).toBe(1);
+});
+
+test("a name without a memory column survives and an NVIDIA error is not a GPU", () => {
+    expect(parseGpuQuery("Example GPU\nNVIDIA-SMI has failed")).toEqual([{ name: "Example GPU", memoryMb: 0 }]);
+});
+
+test("a pause removes the GPU from local and runner placement before a hardware query", async () => {
+    const gpus = jest.fn(async () => [{ name: "test", memoryMb: 8192 }]);
+    const sources = machine({ gpus, gpuPause: { reason: async () => "host reset" } });
+    expect((await machineFacts(WORKSPACE_ROOT, sources)).gpus).toEqual([]);
+    expect((await hereFacts(WORKSPACE_ROOT, sources)).gpus).toEqual([]);
+    expect(gpus).not.toHaveBeenCalled();
 });

@@ -161,29 +161,34 @@ const platformToolFeatures = (): DeviceFeature[] => [
 // link's, whose key an administrator run must be signed with (admin/admin-ready.ts).
 export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => void = () => undefined, sandboxUrl?: string): Promise<DeviceFacts> => {
     // allow(silent-catch): an unreadable device.json is its own fault, said wherever it is written; the stamp alone answers here
-    const holding = readLinks().then((links) => new Set(links.map((link) => link.sandboxUrl)), () => undefined);
-    const [os, engine, disk, gpus, wsl, distros, stamped, features, upkeep, ic, intenticOs, keyring, settings, reachSupported, adminRuns] = await Promise.all([
-        osName(),
-        engineFacts(),
-        engineDisk(),
-        engineGpus(),
-        wslEnvironment(),
-        wslDistros(),
-        readLinkStates(),
-        deviceFeatures(),
-        readUpkeepSummary(),
-        installedIc(),
-        readIntenticOs(),
-        keyringAdvertised(),
-        hostSettingsFacts(log),
-        ownsReachSettings(),
-        adminRunsFor(sandboxUrl, log),
-    ]);
+    const holding = readLinks().then(
+        (links) => new Set(links.map((link) => link.sandboxUrl)),
+        () => undefined,
+    );
+    const [os, engine, disk, inventory, wsl, distros, stamped, features, upkeep, ic, intenticOs, keyring, settings, reachSupported, adminRuns] =
+        await Promise.all([
+            osName(),
+            engineFacts(),
+            engineDisk(),
+            engineGpus(),
+            wslEnvironment(),
+            wslDistros(),
+            readLinkStates(),
+            deviceFeatures(),
+            readUpkeepSummary(),
+            installedIc(),
+            readIntenticOs(),
+            keyringAdvertised(),
+            hostSettingsFacts(log),
+            ownsReachSettings(),
+            adminRunsFor(sandboxUrl, log),
+        ]);
     const links = linkFacts(stamped, await holding);
     // Read after deviceFeatures, which fetched (or failed to fetch) the current ic first.
     const stale = icOutOfDate();
     const facts: DeviceFacts = {
         machineId: machineId(),
+        featuresAt: Date.now(),
         os,
         arch: arch(),
         shell: shellFor(platform()).label,
@@ -228,8 +233,9 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
     if (disk !== undefined) {
         facts.disk = disk;
     }
-    if (gpus !== undefined) {
-        facts.gpus = gpus;
+    facts.gpusAt = inventory.at;
+    if (inventory.gpus !== undefined) {
+        facts.gpus = inventory.gpus;
     }
     // Why that list is short, when the ic under it could not be brought up to date.
     if (stale !== undefined) {

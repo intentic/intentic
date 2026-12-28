@@ -1,3 +1,4 @@
+import { processIdentity, sameProcess } from "@intentic/base/proc-stat";
 import { readlink } from "node:fs/promises";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
@@ -121,8 +122,14 @@ export const overdueDetached = (scanned: readonly Pick<ScannedProcess, "pid" | "
 const TERM_GRACE_MS = 3_000;
 
 /** SIGTERM, then SIGKILL after a grace that nothing waits for; the whole group when it leads one. */
-export const endProcess = (pid: number, leadsGroup: boolean, signal: NodeJS.Signals = "SIGTERM"): boolean => {
-    const target = leadsGroup ? -pid : pid;
+export const endProcess = (
+    { pid, pgrp, startTimeTicks }: Pick<ScannedProcess, "pid" | "pgrp" | "startTimeTicks">,
+    signal: NodeJS.Signals = "SIGTERM",
+): boolean => {
+    if (startTimeTicks === undefined || !sameProcess({ pid, startTimeTicks })) {
+        return false;
+    }
+    const target = pgrp === pid ? -pid : pid;
     try {
         process.kill(target, signal);
     } catch {
@@ -132,7 +139,11 @@ export const endProcess = (pid: number, leadsGroup: boolean, signal: NodeJS.Sign
     if (signal !== "SIGKILL") {
         setTimeout(() => {
             try {
-                process.kill(target, "SIGKILL");
+                const current = processIdentity(pid);
+                // A surviving group retains its number after the leader exits.
+                if (current?.startTimeTicks === startTimeTicks || (!current && target < 0)) {
+                    process.kill(target, "SIGKILL");
+                }
             } catch {
                 // gone within the grace, which is the goal.
             }
@@ -191,7 +202,7 @@ export const sweepEarlierGenerations = async ({ logger, panePids }: GenerationSw
                 parents,
                 policy,
             );
-            if (verdict.kill && endProcess(entry.pid, entry.pgrp === entry.pid)) {
+            if (verdict.kill && endProcess(entry)) {
                 killed.push({ pid: entry.pid, comm: entry.comm, why: verdict.why, generation: entry.stamps?.generation });
             }
         }

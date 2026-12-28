@@ -1,10 +1,13 @@
 import type { ChildProcess } from "node:child_process";
+import { processIdentity, sameProcess } from "@intentic/base/proc-stat";
+import { listenerRows } from "../ports/port-scan.js";
 import { spawnAs } from "../workload/workload-class.js";
 import { closeSync, mkdirSync, openSync, renameSync, statSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { pidsOf } from "../seams/session-processes.js";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Backoff, createBackoff } from "@intentic/base/async";
-import { freePort } from "@intentic/base/fs";
+import { portCandidate, servesChild } from "../ports/port-candidate.js";
 import type { Logger } from "pino";
 import { opt } from "../opt.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
@@ -29,6 +32,7 @@ interface ServiceSpec {
 
 export interface ServiceStatus {
     readonly key: string;
+    readonly leader?: number;
     // No terminal 'failed' state on purpose: a wanted service keeps retrying; restarts and the log show trouble.
     readonly state: "running" | "backoff";
     readonly port: number;
@@ -48,6 +52,7 @@ export interface ServiceProcesses {
     // Untracks, then SIGTERMs the process group, SIGKILL after a grace a wedged SDK can't veto.
     readonly stop: (key: string) => void;
     readonly running: (key: string) => boolean;
+    readonly listeningPortOf: (key: string) => Promise<number | undefined>;
     readonly portOf: (key: string) => number | undefined;
     readonly statusOf: (key: string) => ServiceStatus | undefined;
     readonly list: () => ServiceStatus[];
@@ -72,7 +77,7 @@ const LOG_ROTATE_BYTES = 4 * 1_048_576;
 
 interface Entry {
     readonly spec: ServiceSpec;
-    readonly port: number;
+    port: number;
     child: ChildProcess | undefined;
     state: "running" | "backoff";
     restarts: number;
@@ -101,6 +106,22 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
             // no log yet
         }
         return openSync(path, "a");
+    };
+
+    // Keep a service's port across ordinary crashes. A different listener taking it
+    // during backoff must not keep the service in a permanent bind-failure loop.
+    const restart = async (key: string, entry: Entry) => {
+        try {
+            if ((await listenerRows()).some((row) => row.port === entry.port && row.forwardable)) {
+                entry.port = await portCandidate();
+            }
+        } catch (error) {
+            logger.warn({ err: error, service: key }, "Could not check the service port before restart");
+        }
+        if (current.get(key) === entry) {
+            spawnChild(key, entry);
+            publishRuntimeChange("panels", "terminals");
+        }
     };
 
     const spawnChild = (key: string, entry: Entry): void => {
@@ -140,10 +161,7 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
             publishRuntimeChange("panels", "terminals");
             entry.retry = setTimeout(() => {
                 entry.retry = undefined;
-                if (current.get(key) === entry) {
-                    spawnChild(key, entry);
-                    publishRuntimeChange("panels", "terminals");
-                }
+                void restart(key, entry);
             }, retryInMs);
         };
         child.on("error", (error) => {
@@ -161,7 +179,7 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
             if (current.has(key)) {
                 return;
             }
-            const port = await freePort();
+            const port = await portCandidate();
             // A concurrent start of the same key won the race during the port await; leave it be.
             if (current.has(key)) {
                 return;
@@ -196,6 +214,14 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
         },
         running: (key) => current.get(key)?.state === "running",
         portOf: (key) => current.get(key)?.port,
+        listeningPortOf: async (key) => {
+            const entry = current.get(key);
+            const child = entry?.child;
+            if (!entry || child?.pid === undefined || !(await servesChild(entry.port, child.pid))) {
+                return undefined;
+            }
+            return current.get(key) === entry && entry.child === child ? entry.port : undefined;
+        },
         statusOf: (key) => {
             const entry = current.get(key);
             return entry === undefined ? undefined : status(key, entry);
@@ -221,6 +247,7 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
 const status = (key: string, entry: Entry): ServiceStatus => ({
     key,
     state: entry.state,
+    ...opt("leader", entry.child?.pid),
     port: entry.port,
     restarts: entry.restarts,
     since: entry.since,
@@ -231,22 +258,17 @@ const status = (key: string, entry: Entry): ServiceStatus => ({
 // Boot backstop for an unclean daemon death: orphans keep holding ports and connections the new daemon knows nothing
 // about. Found via the env stamp in procfs, killed by group; the SIGKILL is unref'd so boot doesn't wait.
 export const killOrphanServiceProcesses = async (logger: Logger): Promise<void> => {
-    let pids: string[];
-    try {
-        pids = (await readdir("/proc")).filter((name) => /^\d+$/.test(name));
-    } catch {
-        return; // no procfs (mac dev), and no orphans without a prior container daemon either
-    }
+    const pids = await pidsOf("/proc");
     await Promise.all(
-        pids.map(async (pidName) => {
-            const pid = Number(pidName);
+        pids.map(async (pid) => {
             if (pid === process.pid) {
                 return;
             }
             try {
-                const environ = await readFile(`/proc/${pidName}/environ`, "utf8");
+                const identity = processIdentity(pid);
+                const environ = await readFile(`/proc/${pid}/environ`, "utf8");
                 const stamped = environ.split("\0").find((entry) => entry.startsWith(`${SERVICE_ENV}=`));
-                if (stamped === undefined) {
+                if (stamped === undefined || !identity || !sameProcess(identity)) {
                     return;
                 }
                 logger.warn({ pid, service: stamped.slice(SERVICE_ENV.length + 1) }, "killing a service process orphaned by a previous daemon");
@@ -254,7 +276,10 @@ export const killOrphanServiceProcesses = async (logger: Logger): Promise<void> 
                 process.kill(group, "SIGTERM");
                 setTimeout(() => {
                     try {
-                        process.kill(group, "SIGKILL");
+                        const now = processIdentity(pid);
+                        if (!now || now.startTimeTicks === identity.startTimeTicks) {
+                            process.kill(group, "SIGKILL");
+                        }
                     } catch {
                         // gone within the grace
                     }

@@ -156,14 +156,40 @@ describe("startAppRest", () => {
 test.each<[string, PanelUpstream, number, boolean]>([
     ["its assigned port", { state: "serving", port: 4100, assigned: true }, 4100, true],
     ["the port it bound itself", { state: "serving", port: 3000, assigned: false }, 3000, true],
-    ["any server of an app that runs several", { state: "several", servers: [{ port: 5173, dir: "web" }, { port: 3001, dir: "api" }] }, 3001, true],
+    [
+        "any server of an app that runs several",
+        {
+            state: "several",
+            servers: [
+                { port: 5173, dir: "web" },
+                { port: 3001, dir: "api" },
+            ],
+        },
+        3001,
+        true,
+    ],
+    ["someone else on its assigned number", { state: "serving", port: 3000, assigned: false }, 4100, false],
     ["a server outside the app", { state: "serving", port: 4100, assigned: true }, 8080, false],
+    ["an unavailable scan", { state: "starting", unverified: true }, 8080, true],
     ["nothing the app has bound yet", { state: "starting" }, 8080, false],
 ])("an app is in use through %s: %j, connected on %d", async (_name, upstream, open, used) => {
-    const inUse = appInUse({
-        assigned: () => 4100,
-        upstreamOf: () => Promise.resolve(upstream),
-        connected: (ports) => Promise.resolve(ports.includes(open)),
-    });
+    const inUse = appInUse(
+        async () => upstream,
+        async (targets) => targets.some(({ port }) => port === open),
+    );
     expect(await inUse("app")).toBe(used);
+});
+
+test("a sandbox checks every running app against one connection sample", async () => {
+    const samples: number[][] = [];
+    const inUse = appInUse(
+        async (key) => ({ state: "serving", assigned: false, port: key === "api" ? 3001 : 3000 }),
+        async (targets) => {
+            samples.push(targets.map(({ port }) => port));
+            return true;
+        },
+    );
+    expect(await inUse()).toBe(false);
+    expect(await inUse("web", "api")).toBe(true);
+    expect(samples).toEqual([[3000, 3001]]);
 });

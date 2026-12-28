@@ -1,7 +1,8 @@
+import { opt } from "../../opt.js";
 import { readFileSync } from "node:fs";
 import { ONE_SHOT_OWNER } from "../../seams/workload-stamp.js";
 import type { ScannedProcess } from "../resources/process-scan.js";
-import { parseProcStat } from "../resources/proc-stat.js";
+import { parseProcStat } from "@intentic/base/proc-stat";
 
 // A leftover is a finished turn's process nobody still holds. Group membership (kernel-assigned, inherited,
 // unspoofable) decides which processes are this daemon's; an env stamp then says whose conversation they belong to.
@@ -9,9 +10,10 @@ import { parseProcStat } from "../resources/proc-stat.js";
 
 // `pgrp` decides ownership; `ppid` only walks upward looking for a pane, and `session` finds one the walk cannot.
 // `ageMs`, how long ago it started, when the caller could tell.
-export type SweptProcess = Pick<ScannedProcess, "pid" | "ppid" | "pgrp" | "owner" | "session"> & { readonly ageMs?: number };
+export type SweptProcess = Pick<ScannedProcess, "pid" | "ppid" | "pgrp" | "owner" | "session" | "startTimeTicks"> & { readonly ageMs?: number };
 
 export interface Leftover {
+    readonly startTimeTicks?: number | undefined;
     readonly pid: number;
     readonly owner: string;
 }
@@ -92,7 +94,7 @@ export const leftoverProcesses = (scanned: readonly SweptProcess[], policy: Left
             continue;
         }
         if (!ownerLive(owner)) {
-            leftovers.push({ pid, owner });
+            leftovers.push({ pid, owner, ...opt("startTimeTicks", entry.startTimeTicks) });
         }
     }
     return leftovers;

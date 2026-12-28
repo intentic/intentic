@@ -135,7 +135,7 @@ describe("lifting", () => {
 describe("the file", () => {
     test("it is the contract's, names the rejections and the runners measured, and a restart reads the rejections back", () => {
         const state = stateWith({ rejected: [{ slug: "runner-omen", since: 5, reason: "C:\\ is short" }], measuredAt: 3 });
-        const file = reserveFileOf(omen(), state, 7);
+        const file = reserveFileOf(omen(), state, 7, ["runner-omen", "runner-b", "runner-b", "sandbox-x"]);
         expect(HostReserveSchema.parse(file)).toEqual(file);
         expect(file).toMatchObject({
             v: 1,
@@ -143,6 +143,7 @@ describe("the file", () => {
             drive: "C:\\",
             driveFreeBytes: Math.floor(57.7 * GB),
             roomBytes: omen().roomBytes,
+            allocation: { poolBytes: omen().roomBytes, slugs: ["runner-b"] },
             measuredAt: 3,
             runners,
         });
@@ -151,6 +152,6 @@ describe("the file", () => {
         expect(withRestored(newReserveState(), restored)).toMatchObject({ rejected: state.rejected, rejectedAt: 5 });
         expect(restoredRejections(undefined)).toEqual([]);
         expect(restoredRejections("{not json")).toEqual([]);
-        expect(reserveFileOf(omen(), newReserveState(), 7)).not.toHaveProperty("runners");
+        expect(reserveFileOf(omen(), newReserveState(), 7, [])).not.toHaveProperty("runners");
     });
 });

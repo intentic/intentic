@@ -87,6 +87,7 @@ const keeper = (answers: Record<string, IcRun>, { config = {}, at = 10 * HOUR, p
         run: ic.run,
         config: async () => await Promise.resolve(config),
         readReserve: async () => await Promise.resolve(prior),
+        running: async () => ["runner-omen", "runner-omen-runner", "sandbox-a"],
         writeReserve: async (file) => {
             files.reserve.push(file);
             await Promise.resolve();
@@ -123,7 +124,8 @@ describe("the reserve", () => {
             drive: "C:\\",
             driveFreeBytes: 500 * GB,
             reserveBytes: RESERVE,
-            roomBytes: 500 * GB - RESERVE,
+            roomBytes: Math.floor((500 * GB - RESERVE) / 2),
+            allocation: { poolBytes: 500 * GB - RESERVE, slugs: ["runner-omen", "runner-omen-runner"] },
             rejected: [],
             runners: [
                 { slug: "runner-omen", bytes: 191 * GB },

@@ -22,8 +22,9 @@ describe("parsePublishedPorts", () => {
         ["a stopped one that always restarts", container("c", false, "always", on("6379")), [6379]],
         ["a stopped one that stays down", container("c", false, "no", on("5432")), []],
         ["one that restarts on failure only", container("c", false, "on-failure", on("8080")), []],
+        ["UDP alone on the requested number", container("c", true, "no", { "5678/udp": [{ HostIp: "", HostPort: "5678" }] }), []],
         ["a binding on loopback", container("c", true, "no", on("5001", "127.0.0.1")), [5001]],
-        ["a binding on IPv6 loopback", container("c", true, "no", on("5002", "::1")), [5002]],
+        ["a binding on IPv6 loopback", container("c", true, "no", on("5002", "::1")), []],
         ["a binding on every interface", container("c", true, "no", on("5003", "0.0.0.0")), [5003]],
         ["a binding on another address", container("c", true, "no", on("5004", "192.168.1.20")), []],
         // Docker picks one port of a range when the container starts, so until then each of them is spoken for.

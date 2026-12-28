@@ -9,7 +9,6 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { createBackoff, Delayer, Latest, startPeriodic } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
-import { freePort } from "@intentic/base/fs";
 import { extensionApiVersion, satisfiesEngines } from "@intentic/extension-api/protocol";
 import { backendToolPathsOf, declaredOfBackend } from "@intentic/extension-manifest";
 import type { Logger } from "pino";
@@ -138,15 +137,13 @@ const BACKOFF_CAP_MS = 30_000;
 
 interface SpawnedHost {
     readonly child: ChildProcess;
-    readonly port: number;
+    port: number;
     readonly hostToken: string;
     readonly workspaceRoot: string;
     // What it runs now (hostKeyOf, and the backends behind it): an unchanged key means a converge leaves it running. Moved
     // by an in-place reload, which keeps the same process, so the object stays the one its exit handler compares.
     key: string;
     runnable: readonly BackendHostExtension[];
-    // Resolves on the host's listening line, its readiness signal (backend-proxy.ts forwardHostOutput).
-    readonly listening: Promise<void>;
 }
 
 // A server bundle's content digest: the code the host would load. A bundle it cannot read hashes as absent, which a
@@ -470,7 +467,6 @@ export const createExtensionBackend = (
             return;
         }
         setState({ state: "starting", extensions: collected.reported });
-        const port = await freePort();
         // Asked again after the last wait before the spawn: a host started for a converge stopped or superseded meanwhile
         // would belong to nobody, left running after stop() or beside the next converge's own.
         if (signal.aborted) {
@@ -478,7 +474,7 @@ export const createExtensionBackend = (
         }
         const hostToken = randomBytes(32).toString("hex");
         const config: BackendDeviceConfig = {
-            port,
+            port: 0,
             hostToken,
             daemonUrl: `http://127.0.0.1:${daemonPort}`,
             workspaceRoot,
@@ -492,9 +488,10 @@ export const createExtensionBackend = (
             env: { ...process.env, ...detachedStamp("backend-host"), [BACKEND_CONFIG_ENV]: JSON.stringify(config) },
             // A process group of its own, killable as a unit with whatever its backends started.
             detached: true,
-            stdio: ["ignore", "pipe", "pipe"],
+            stdio: ["ignore", "pipe", "pipe", "ipc"],
         });
-        const spawned: SpawnedHost = { child, port, hostToken, workspaceRoot, key, runnable: collected.runnable, listening: forwardHostOutput(child, logger) };
+        forwardHostOutput(child, logger);
+        const spawned: SpawnedHost = { child, port: 0, hostToken, workspaceRoot, key, runnable: collected.runnable };
         host = spawned;
         // Judged by which host this is, not by the converge that started it: a later converge that left it running
         // still wants its death noticed.

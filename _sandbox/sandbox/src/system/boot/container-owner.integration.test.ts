@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import { pino } from "pino";
 import { AGENT_SESSION_ENV, claimContainer } from "./container-owner.js";
-import { processIdentity, type ProcessIdentity } from "../resources/proc-stat.js";
+import { processIdentity, type ProcessIdentity } from "@intentic/base/proc-stat";
 
 const CONTAINER = { workspaceRoot: WORKSPACE_ROOT, historyRoot: HISTORY_ROOT };
 const DEV_RUN = { workspaceRoot: "/tmp/sbx/work", historyRoot: "/tmp/sbx/history" };

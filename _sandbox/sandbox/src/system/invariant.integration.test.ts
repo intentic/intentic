@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checks } from "./invariant.js";
-import type { ProcessIdentity } from "./resources/proc-stat.js";
+import type { ProcessIdentity } from "@intentic/base/proc-stat";
 
 // 2026-07-31: a second daemon took the container claim, and the first went on converging HOME as if it held it.
 

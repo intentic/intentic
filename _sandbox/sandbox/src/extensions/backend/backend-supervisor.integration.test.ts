@@ -7,14 +7,13 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
 import { advanceTimersByTimeAsync, stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
-import * as fsOriginal from "@intentic/base/fs";
 import type { Logger } from "pino";
 import * as workloadOriginal from "../../workload/workload-class.js";
 import * as processGroupOriginal from "../../workload/process-group.js";
 import * as installedOriginal from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { ExtensionHost, InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import * as listenerOriginal from "../listener/listener-state.js";
-import { BACKEND_LISTENING_LINE, type BackendReload } from "./backend-host-config.js";
+import type { BackendReload } from "./backend-host-config.js";
 
 // The supervisor's converges racing each other and stop(), with the host, its port and its /health faked: which host
 // runs, and when a wait ends, is decided at the awaits between them, which a real spawn is too slow to hit on purpose.
@@ -35,10 +34,17 @@ type FakeHost = ChildProcess & { exitCode: number | null; stdout: PassThrough };
 let silent = false;
 const fakeHost = (): FakeHost => {
     const stdout = new PassThrough();
+    const child = Object.assign(new EventEmitter(), {
+        exitCode: null,
+        signalCode: null,
+        stdout,
+        stderr: null,
+        pid: undefined,
+    }) as unknown as FakeHost;
     if (!silent) {
-        stdout.write(`${BACKEND_LISTENING_LINE} 41000\n`);
+        void Promise.resolve().then(() => child.emit("message", 41000));
     }
-    return Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, stdout, stderr: null, pid: undefined }) as unknown as FakeHost;
+    return child;
 };
 const die = (host: FakeHost): void => {
     host.exitCode = 1;
@@ -51,12 +57,10 @@ const spawnAs = jest.fn((): FakeHost => {
     hosts.push(host);
     return host;
 });
-const freePort = jest.fn(async (): Promise<number> => 41_000);
 const killGroup = jest.fn();
 const enabledExtensions = jest.fn(async (): Promise<InstalledExtension[]> => [extension]);
 
 jest.doMock("../../workload/workload-class.js", () => ({ ...workloadOriginal, spawnAs: () => spawnAs() }));
-jest.doMock("@intentic/base/fs", () => ({ ...fsOriginal, freePort: () => freePort() }));
 jest.doMock("../../workload/process-group.js", () => ({ ...processGroupOriginal, killGroup: (child: ChildProcess) => killGroup(child) }));
 jest.doMock("../../capabilities/extension-inventory/installed-extensions.js", () => ({ ...installedOriginal, enabledExtensions: () => enabledExtensions() }));
 jest.doMock("../listener/listener-state.js", () => ({
@@ -84,8 +88,6 @@ beforeEach(() => {
     hosts.length = 0;
     silent = false;
     spawnAs.mockClear();
-    freePort.mockReset();
-    freePort.mockImplementation(async () => 41_000);
     killGroup.mockReset();
     enabledExtensions.mockReset();
     enabledExtensions.mockImplementation(async () => [extension]);
@@ -100,36 +102,32 @@ afterEach(() => {
     unstubAllGlobals();
 });
 
-test("a stop while a converge waits for its port spawns no host behind it", async () => {
-    const port = Promise.withResolvers<number>();
-    freePort.mockImplementationOnce(() => port.promise);
+test("stopping while the child binds leaves no proxy even if it reports its port later", async () => {
+    silent = true;
     const backend = backendOf();
     const starting = backend.start();
-    await waitFor(() => expect(freePort).toHaveBeenCalledTimes(1));
-
+    await waitFor(() => expect(hosts).toHaveLength(1));
+    hosts[0]!.stdout.write("backend host listening on 42000\n");
+    hosts[0]!.emit("message", 65536);
+    expect(backend.proxyTarget()).toBeUndefined();
     backend.stop();
-    port.resolve(41_000);
+    hosts[0]!.emit("message", 41000);
     await starting;
-    // Spawned after stop(), the host would have been nobody's: stop() had already killed what it knew of.
-    expect(spawnAs).not.toHaveBeenCalled();
+    expect(killGroup).toHaveBeenCalledTimes(1);
     expect(backend.status()).toEqual({ state: "stopped", extensions: [] });
 });
 
-test("a converge superseded while it waits for its port leaves the newer one's host as the only one", async () => {
-    const firstPort = Promise.withResolvers<number>();
-    freePort.mockImplementationOnce(() => firstPort.promise).mockImplementationOnce(async () => 42_000);
+test("a superseded host cannot publish a late port", async () => {
+    silent = true;
     const backend = backendOf();
     const first = backend.start();
-    await waitFor(() => expect(freePort).toHaveBeenCalledTimes(1));
-
+    await waitFor(() => expect(hosts).toHaveLength(1));
+    silent = false;
     await backend.start();
-    expect(backend.proxyTarget()?.port).toBe(42_000);
-    firstPort.resolve(41_000);
+    hosts[0]!.emit("message", 42000);
     await first;
-    // The first converge's host would have replaced the second's in `host`, leaving that one running unowned.
-    expect(spawnAs).toHaveBeenCalledTimes(1);
-    expect(backend.proxyTarget()?.port).toBe(42_000);
-    expect(backend.status().state).toBe("running");
+    expect(backend.proxyTarget()?.port).toBe(41000);
+    expect(killGroup).toHaveBeenCalledTimes(1);
 });
 
 test("a stop ends the wait on /health at once, cutting the probe in flight", async () => {
@@ -243,7 +241,7 @@ test("the host's listening line is what ends the wait, lets go of a request held
     expect(probes).not.toHaveBeenCalled();
     expect(answered).toBeUndefined();
 
-    hosts[0]!.stdout.write(`${BACKEND_LISTENING_LINE} 41000\n`);
+    hosts[0]!.emit("message", 41000);
     await starting;
     expect(backend.status().state).toBe("running");
     // One /health once it listens (the deep ask beside it is the sweep's first, which follows becoming healthy).

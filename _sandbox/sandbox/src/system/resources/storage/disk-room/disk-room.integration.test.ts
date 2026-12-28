@@ -11,7 +11,7 @@ import { diskFactsOf, type DiskRoom, driveKeptByHost, judgeDisk, lendDiskAs, MIN
 // keeps the floor and the Windows drive's critical line.
 
 const NOW = Date.parse("2026-12-08T12:00:00Z");
-const hostDir = (at: number, rejected: readonly string[] = []): string => {
+const hostDir = (at: number, rejected: readonly string[] = [], slugs?: string[]): string => {
     const dir = mkdtempSync(join(tmpdir(), "host-reserve-"));
     writeFileSync(
         join(dir, HOST_RESERVE_FILE),
@@ -22,7 +22,8 @@ const hostDir = (at: number, rejected: readonly string[] = []): string => {
             driveTotalBytes: 1000 * GIB,
             driveFreeBytes: 120 * GIB,
             reserveBytes: 100 * GIB,
-            roomBytes: 30 * GIB,
+            roomBytes: slugs === undefined ? 30 * GIB : 5 * GIB,
+            ...opt("allocation", slugs && { slugs, poolBytes: 10 * GIB }),
             rejected: rejected.map((slug) => ({ slug, since: at, reason: "omen's C: drive is under the 100 GB it keeps." })),
         }),
     );
@@ -44,6 +45,14 @@ describe("the host's reserve as a runner reads it", () => {
 });
 
 describe("the rule a disk is judged by", () => {
+    test("only the runners in this host reading can spend their share of a shared drive", async () => {
+        process.env["INTENTIC_HOST_DISK_DIR"] = hostDir(NOW, [], ["runner-a", "runner-b"]);
+        for (const slug of ["runner-a", "runner-b", "runner-new"]) {
+            const room = await readDiskRoom(ownSpace, NOW, slug);
+            expect(judgeDisk(room, 0, 7 * GIB).allowed).toBe(false);
+            expect(judgeDisk(room, 0, 5 * GIB).allowed).toBe(slug !== "runner-new");
+        }
+    });
     const previous = process.env["INTENTIC_HOST_DISK_DIR"];
     afterEach(() => {
         if (previous === undefined) {

@@ -98,13 +98,17 @@ interface ProcessSummary {
 
 const emptyProcessSummary = (): ProcessSummary => ({ count: 0, rssBytes: 0, swapBytes: 0, threads: 0, cpuTicksSincePreviousSample: 0 });
 
-const addProcess = (summary: ProcessSummary, row: ProcessRow, previousCpu: ReadonlyMap<number, number>): void => {
+type ProcessCpu = Pick<ProcessRow, "startTimeTicks" | "cpuTicks">;
+
+export const cpuTicksSince = (row: ProcessCpu, previous?: ProcessCpu): number =>
+    row.startTimeTicks === undefined || previous?.startTimeTicks !== row.startTimeTicks ? 0 : Math.max(0, row.cpuTicks - previous.cpuTicks);
+
+const addProcess = (summary: ProcessSummary, row: ProcessRow, ticks: number): void => {
     summary.count += 1;
     summary.rssBytes += row.rssBytes;
     summary.swapBytes += row.swapBytes;
     summary.threads += row.threads;
-    const previous = previousCpu.get(row.pid);
-    summary.cpuTicksSincePreviousSample += previous === undefined ? 0 : Math.max(0, row.cpuTicks - previous);
+    summary.cpuTicksSincePreviousSample += ticks;
 };
 
 const descendantsOf = (rows: readonly ProcessRow[], parentPid: number): ReadonlySet<number> => {
@@ -127,14 +131,14 @@ const descendantsOf = (rows: readonly ProcessRow[], parentPid: number): Readonly
 
 const processSnapshot = async (
     scanned: readonly ScannedProcess[],
-    previousCpu: ReadonlyMap<number, number>,
+    previousCpu: ReadonlyMap<number, ProcessCpu>,
 ): Promise<{
     readonly total: ProcessSummary;
     readonly descendants: ProcessSummary;
     readonly byRole: Record<ProcessRole, ProcessSummary>;
     readonly byOwner: Record<string, OwnerSummary>;
     readonly top: TopProcess[];
-    readonly cpuByPid: ReadonlyMap<number, number>;
+    readonly cpuByPid: ReadonlyMap<number, ProcessCpu>;
     readonly rows: readonly ProcessRow[];
 }> => {
     const statuses = await readStatuses(scanned.map((entry) => entry.pid));
@@ -144,10 +148,11 @@ const processSnapshot = async (
     const descendants = emptyProcessSummary();
     const byRole = Object.fromEntries(PROCESS_ROLES.map((role) => [role, emptyProcessSummary()])) as Record<ProcessRole, ProcessSummary>;
     for (const row of rows) {
-        addProcess(total, row, previousCpu);
-        addProcess(byRole[row.role], row, previousCpu);
+        const ticks = cpuTicksSince(row, previousCpu.get(row.pid));
+        addProcess(total, row, ticks);
+        addProcess(byRole[row.role], row, ticks);
         if (descendantPids.has(row.pid)) {
-            addProcess(descendants, row, previousCpu);
+            addProcess(descendants, row, ticks);
         }
     }
     return {
@@ -156,7 +161,7 @@ const processSnapshot = async (
         byRole,
         byOwner: ownerSums(rows),
         top: topProcesses(rows),
-        cpuByPid: new Map(rows.map((row) => [row.pid, row.cpuTicks])),
+        cpuByPid: new Map(rows.map((row) => [row.pid, { startTimeTicks: row.startTimeTicks, cpuTicks: row.cpuTicks }])),
         rows,
     };
 };
@@ -275,7 +280,7 @@ const createResourceSampler = (
     let lastUsage = process.resourceUsage();
     let lastElu = performance.eventLoopUtilization();
     let lastAt = 0;
-    let previousProcessCpu: ReadonlyMap<number, number> = new Map();
+    let previousProcessCpu: ReadonlyMap<number, ProcessCpu> = new Map();
     let lastProcesses: readonly KnownProcess[] = [];
     let lastGitCallers: Readonly<Record<string, number>> = {};
 

@@ -82,7 +82,18 @@ const fromCard = (facts: DeviceFactsForListing, live: ListingLive): AudioSource[
         const key = DEVICE_AUDIO_SWITCH[kind];
         const granted = facts.refusal === undefined && facts.hears[key];
         const reason = facts.refusal ?? (granted ? undefined : switchOffWords(facts.device, key));
-        return entry(facts.device, { id: kind, kind, label: cardLabel(facts.device, kind), available: granted, granted, ...opt("reason", reason) }, live);
+        return entry(
+            facts.device,
+            {
+                id: kind,
+                kind,
+                label: cardLabel(facts.device, kind),
+                available: false,
+                granted,
+                reason: reason ?? "Access is granted. The computer has not reported its devices yet.",
+            },
+            live,
+        );
     });
 
 // remoted's own listing: a source it says is not granted names the switch, one it cannot open says remoted's reason.

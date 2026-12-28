@@ -57,7 +57,8 @@ export const HostReserveSchema = z.object({
     driveTotalBytes: z.number().int().nonnegative(),
     driveFreeBytes: z.number().int().nonnegative(),
     reserveBytes: z.number().int().nonnegative(),
-    // roomBytesFor's answer at `at`.
+    // Per-runner room, so even an older reader cannot spend the whole pool. Older hosts wrote the pool here.
+    allocation: z.object({ poolBytes: z.number().int().nonnegative(), slugs: z.array(z.string().min(1)) }).optional(),
     roomBytes: z.number().int().nonnegative(),
     // Runners told to take no new work and give back what they can, until the host lifts it.
     rejected: z.array(HostReserveRejectionSchema),

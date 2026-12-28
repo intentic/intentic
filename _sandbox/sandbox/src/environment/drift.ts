@@ -1,3 +1,4 @@
+import { procFields } from "@intentic/base/proc-stat";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -33,13 +34,7 @@ export const containerBornAtMs = async (): Promise<number> => {
         return bornAtCached;
     }
     const [statLine, uptimeLine] = await Promise.all([readFile("/proc/1/stat", "utf8"), readFile("/proc/uptime", "utf8")]);
-    // comm field is parenthesised and may contain spaces; everything after the last ')' is fixed-format.
-    const fields = statLine
-        .slice(statLine.lastIndexOf(")") + 2)
-        .trim()
-        .split(" ");
-    // Field 22 of the full line; fields[0] here is field 3 (state), so starttime sits at index 19.
-    const startTicks = Number(fields[19]);
+    const startTicks = Number(procFields(statLine)?.fields[19]);
     const uptimeSeconds = Number(uptimeLine.split(" ")[0]);
     if (!Number.isFinite(startTicks) || !Number.isFinite(uptimeSeconds)) {
         throw new Error("unreadable /proc/1/stat or /proc/uptime");

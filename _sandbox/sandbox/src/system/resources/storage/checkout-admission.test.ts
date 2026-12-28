@@ -65,7 +65,9 @@ describe("a runner whose host keeps a reserve", () => {
         const admission = { read: ownSpace, owner: "c1", ledger, room };
         const first = await reserveCheckoutSpace("runner-history", 12 * GIB, { ...admission, job: "c1" });
         const refused = reserveCheckoutSpace("runner-history", 12 * GIB, { ...admission, job: "c2" });
-        await expect(refused).rejects.toThrow(/no room for this conversation's own copy of the workspace \(about 12\.9 GB\): C:\\ keeps 102 GB free for its owner and CI, and runners there may add 8\.6 GB more/u);
+        await expect(refused).rejects.toThrow(
+            /no room for this conversation's own copy of the workspace \(about 12\.9 GB\): C:\\ keeps 102 GB free for its owner and CI, and this runner may add 8\.6 GB more/u,
+        );
         // The floor's warn-once escape is the owner's own disk's; under a reserve the same press is refused again.
         await expect(reserveCheckoutSpace("runner-history", 12 * GIB, { ...admission, job: "c2" })).rejects.toThrow("no room");
         now = 2_000;
@@ -127,4 +129,3 @@ test("a Windows drive caps a dense VHDX using its reusable backing-file space", 
         hostDriveTotalBytes: 1_000_000_000_000,
     });
 });
-

@@ -15,16 +15,31 @@ const reading =
 test("a port is in use while a connection to it is open, on either side, and a missing table counts as none", async () => {
     const read = reading("ENOENT");
     // 4321 is the server's side of the connection, 54000 the client's.
-    expect(await anyConnected([4321], read)).toBe(true);
-    expect(await anyConnected([54000], read)).toBe(true);
-    expect(await anyConnected([5173], read)).toBe(false);
+    expect(await anyConnected([{ port: 4321 }], read)).toBe(true);
+    expect(await anyConnected([{ port: 54000 }], read)).toBe(true);
+    expect(await anyConnected([{ port: 5173 }], read)).toBe(false);
 });
 
 test("a port only listened on is not in use", async () => {
     const listener = TABLE.split("\n").slice(0, 2).join("\n");
-    expect(await anyConnected([4321], async () => listener)).toBe(false);
+    expect(await anyConnected([{ port: 4321 }], async () => listener)).toBe(false);
 });
 
 test("a table that is there but cannot be read is no answer, not a quiet one", async () => {
-    await expect(anyConnected([5173], reading("EACCES"))).rejects.toThrow("EACCES");
+    await expect(anyConnected([{ port: 5173 }], reading("EACCES"))).rejects.toThrow("EACCES");
+});
+
+test("a connection in the other address family cannot keep an unrelated app awake", async () => {
+    expect(await anyConnected([{ port: 4321, host: "::1" }], reading("ENOENT"))).toBe(false);
+    const ipv6 = async (path: string) => (path.endsWith("tcp6") ? TABLE : "");
+    expect(await anyConnected([{ port: 4321, host: "::1" }], ipv6)).toBe(true);
+    expect(await anyConnected([{ port: 4321, host: "127.0.0.1" }], ipv6)).toBe(false);
+});
+
+test("a missing primary table cannot establish idleness", async () => {
+    await expect(
+        anyConnected([{ port: 4321 }], async () => {
+            throw Object.assign(new Error("missing"), { code: "ENOENT" });
+        }),
+    ).rejects.toThrow("missing");
 });

@@ -3,7 +3,6 @@ import type { Logger } from "pino";
 import { onRuntimeChange, publishRuntimeChange, publishRuntimeMilestone, type RuntimeAudiences } from "../seams/runtime-feed.js";
 import { recentPanes, SHARED_LISTING_MS } from "../terminal/pane-listing.js";
 import { foreground, paneStates } from "../terminal/pane-state.js";
-import { listenerTables } from "./resources/proc/listener-tables.js";
 import { watchPromptSignals } from "../terminal/prompt-signal.js";
 import { isNoTmuxServer } from "../terminal/tmux-server.js";
 
@@ -62,34 +61,13 @@ const tmuxFingerprint = async (): Promise<string> => {
     }
 };
 
-// Listening TCP ports from procfs (st 0A is LISTEN; port is the local address's hex second half). Blind to who holds a
-// port, since no view here draws that differently.
-const listeningPortsFingerprint = async (procRoot = "/proc"): Promise<string> => {
-    const ports = new Set<string>();
-    for (const table of await listenerTables(procRoot)) {
-        for (const line of table.split("\n").slice(1)) {
-            const fields = line.trim().split(/\s+/);
-            const port = fields[1]?.split(":")[1];
-            if (fields[3] === "0A" && port !== undefined) {
-                ports.add(port);
-            }
-        }
-    }
-    return [...ports].toSorted().join(",");
-};
-
-const defaultRuntimeProbes: RuntimeProbes = {
-    terminals: tmuxFingerprint,
-    ports: () => listeningPortsFingerprint(),
-};
-
 // Where a timed sample's failure is said: the daemon's logger, handed in by the /events route that subscribes.
 type SampleFailed = Pick<Logger, "warn">;
 
 // Factory so a test can supply its own probes and clock. A first reading only establishes the baseline and publishes
 // nothing; a slow probe's tick is skipped rather than queued, never overlapping itself. A probe that fails rejects
 // `sample` with the baseline kept, so a failed reading never reads as a change.
-export const createRuntimeSampler = (probes: RuntimeProbes = defaultRuntimeProbes) => {
+export const createRuntimeSampler = (probes: RuntimeProbes) => {
     const seen = new Map<string, string>();
     let sampling = false;
     let interval: ReturnType<typeof setInterval> | undefined;
@@ -157,7 +135,7 @@ export const createRuntimeSampler = (probes: RuntimeProbes = defaultRuntimeProbe
     };
 };
 
-const sampler = createRuntimeSampler();
+let sampler: ReturnType<typeof createRuntimeSampler> | undefined;
 
 // Shell hooks report a command's start and prompt-return, the one transition tmux itself doesn't expose; held for as long
 // as anything is subscribed. A milestone, not a change: a command's start opens the terminals window, and its end, a
@@ -172,18 +150,21 @@ let listeners = 0;
  * sampler keeps the one it started with, the first subscriber's) and this connection's own listener throwing.
  */
 export const subscribeRuntimeChanges = (
+    ports: RuntimeProbes["ports"],
     listener: (domains: RuntimeDomain[], audiences: RuntimeAudiences) => void,
     failed?: SampleFailed,
 ): (() => void) => {
     const unsubscribe = onRuntimeChange(listener, failed);
     listeners += 1;
+    sampler ??= createRuntimeSampler({ terminals: tmuxFingerprint, ports });
     sampler.start(failed);
     unwatchPrompts ??= watchPromptSignals(() => publishRuntimeMilestone("terminals"));
     return () => {
         unsubscribe();
         listeners -= 1;
         if (listeners === 0) {
-            sampler.stop();
+            sampler?.stop();
+            sampler = undefined;
             unwatchPrompts?.();
             unwatchPrompts = undefined;
         }

@@ -1,3 +1,4 @@
+import { sameProcess } from "@intentic/base/proc-stat";
 import {
     AGENT_SESSION_PREFIX,
 } from "@intentic/sandbox-contract/session-names";
@@ -166,8 +167,8 @@ const sessionTags = () => {
 // A watch check or an edit rule's command past its own deadline, whichever run started it, ended with its group; answers
 // which.
 const endOverdue = (scanned: readonly ScannedProcess[], now: number): number[] => {
-    const leaders = new Map(scanned.map((entry) => [entry.pid, entry.pgrp === entry.pid]));
-    return overdueDetached(scanned, now).filter((pid) => endProcess(pid, leaders.get(pid) === true, "SIGKILL"));
+    const leaders = new Map(scanned.map((entry) => [entry.pid, entry]));
+    return overdueDetached(scanned, now).filter((pid) => endProcess(leaders.get(pid)!, "SIGKILL"));
 };
 
 // The scan with each process's age, read only when an untagged pane makes age matter.
@@ -252,7 +253,7 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
     // Owner → until when a forced reap licenses its processes, whatever the registry says by then.
     const forcedUntil = new Map<string, number>();
     // Since when a pid has been unowned, and which pids were already asked; both pruned to pids still visible.
-    const unownedSince = new Map<number, number>();
+    const unownedSince = new Map<number, { since: number; start: number | undefined }>();
     const asked = new Set<number>();
     // Owners whose run began and has not been seen to settle: while one runs, the passes keep a minute's clock.
     const working = new Set<string>();
@@ -295,7 +296,11 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
         const held = await still();
         const reclaimed: Leftover[] = [];
         for (const leftover of due) {
-            if (!held.has(leftover.pid)) {
+            if (
+                !held.has(leftover.pid) ||
+                leftover.startTimeTicks === undefined ||
+                !sameProcess({ pid: leftover.pid, startTimeTicks: leftover.startTimeTicks })
+            ) {
                 unownedSince.delete(leftover.pid);
                 asked.delete(leftover.pid);
                 continue;
@@ -346,9 +351,13 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
             }
         }
         for (const leftover of leftovers) {
-            unownedSince.set(leftover.pid, unownedSince.get(leftover.pid) ?? now);
+            const previous = unownedSince.get(leftover.pid);
+            if (!previous || previous.start !== leftover.startTimeTicks) {
+                asked.delete(leftover.pid);
+                unownedSince.set(leftover.pid, { since: now, start: leftover.startTimeTicks });
+            }
         }
-        const due = leftovers.filter((leftover) => now - (unownedSince.get(leftover.pid) ?? now) >= PROCESS_GRACE_MS);
+        const due = leftovers.filter((leftover) => now - (unownedSince.get(leftover.pid)?.since ?? now) >= PROCESS_GRACE_MS);
         const still = async (): Promise<ReadonlySet<number>> =>
             new Set((await leftoversBy(scanned, await deps.panePids("fresh"), sessions, policy, now)).leftovers.map((entry) => entry.pid));
         const reclaimed = await reclaim(due, still);
@@ -496,10 +505,14 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
                 // A pane listing that fails rejects to the catch below rather than exempting nothing.
                 const mineToo = await leftBehindBy(owner, deps, group);
                 for (const leftover of mineToo) {
-                    if (askToEnd(leftover.pid)) {
+                    if (
+                        leftover.startTimeTicks !== undefined &&
+                        sameProcess({ pid: leftover.pid, startTimeTicks: leftover.startTimeTicks }) &&
+                        askToEnd(leftover.pid)
+                    ) {
                         asked.add(leftover.pid);
                         // Already past its grace: the next pass that still finds it sends the SIGKILL.
-                        unownedSince.set(leftover.pid, now - PROCESS_GRACE_MS);
+                        unownedSince.set(leftover.pid, { since: now - PROCESS_GRACE_MS, start: leftover.startTimeTicks });
                     }
                 }
                 if (mineToo.length > 0) {

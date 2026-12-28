@@ -25,7 +25,7 @@ const COMES_BACK = new Set(["always", "unless-stopped"]);
 
 // The bind addresses that hold the loopback port a forward listens on: every interface ("", 0.0.0.0, ::) or loopback
 // itself. A binding to one other address leaves 127.0.0.1 free.
-const HOLDS_LOOPBACK = new Set(["", "0.0.0.0", "::", "127.0.0.1", "::1"]);
+const HOLDS_LOOPBACK = new Set(["", "0.0.0.0", "::", "127.0.0.1", "::ffff:127.0.0.1"]);
 
 const BindingsSchema = z.record(z.string(), z.array(z.object({ HostIp: z.string().optional(), HostPort: z.string().optional() })).nullable()).nullable();
 
@@ -59,8 +59,8 @@ const publisherOf = (line: string): Publisher | undefined => {
     if (running !== "true" && !COMES_BACK.has(policy)) {
         return { name, ports: new Set() };
     }
-    const ports = Object.values(parseBindings(json.join("|")) ?? {})
-        .flatMap((listed) => listed ?? [])
+    const ports = Object.entries(parseBindings(json.join("|")) ?? {})
+        .flatMap(([endpoint, listed]) => (endpoint.endsWith("/tcp") ? (listed ?? []) : []))
         .filter((binding) => HOLDS_LOOPBACK.has(binding.HostIp ?? ""))
         .flatMap((binding) => hostPorts(binding.HostPort));
     return { name, ports: new Set(ports) };

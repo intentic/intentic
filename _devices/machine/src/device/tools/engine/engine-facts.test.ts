@@ -1,4 +1,5 @@
-import { diskFromIc, engineHandsGpus, type EngineInfo, parseEngineInfo, parseNvidiaSmi } from "./engine-facts.js";
+import { parseNvidiaSmi } from "@intentic/base/nvidia";
+import { diskFromIc, engineHandsGpus, type EngineInfo, parseEngineInfo } from "./engine-facts.js";
 
 const GIB = 1024 ** 3;
 const WSL = "6.6.87.2-microsoft-standard-WSL2";

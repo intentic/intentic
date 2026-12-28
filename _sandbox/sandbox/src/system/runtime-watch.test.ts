@@ -9,7 +9,7 @@ import { createRuntimeSampler, paneFingerprint, type RuntimeProbes, subscribeRun
 const frames: RuntimeDomain[][] = [];
 const listen = (): (() => void) => {
     frames.length = 0;
-    return subscribeRuntimeChanges((domains) => frames.push(domains));
+    return subscribeRuntimeChanges(async () => "", (domains) => frames.push(domains));
 };
 
 // Each probe returns whatever the test last set via `set`.

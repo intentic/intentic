@@ -81,3 +81,38 @@ test("a runner's port takes a slot of the same table, apart from this sandbox's 
     expect(forwards.targetOf("b")).toBeUndefined();
     expect(forwards.targetOf("c")).toMatchObject({ runner: "r2" });
 });
+
+test("a superseded probe can neither return a reused slot nor change the new scheme", async () => {
+    const slow = Promise.withResolvers<"https">();
+    const forwards = createPortForwards(["a"], async (_, host) => (host === "::1" ? slow.promise : "http"));
+    const old = forwards.forward(8100, "::1");
+    forwards.forwardRunner("r1", 8200);
+    const local = forwards.forward(8300, "::1");
+    await forwards.forward(8300, "127.0.0.1");
+    slow.resolve("https");
+    await expect(old).rejects.toThrow("reassigned");
+    await expect(local).rejects.toThrow("reassigned");
+    expect(forwards.targetOf("a")?.scheme).toBe("http");
+});
+test("validation only retires the assignment it checked", async () => {
+    const forwards = createPortForwards(["a"], httpProbe);
+    await forwards.forward(3000, "::1", "first");
+    const checking = forwards.resolve("a", async () => false);
+    forwards.forwardRunner("r1", 3000, "second");
+    expect(await checking).toBeUndefined();
+    expect(forwards.targetOf("a")?.runner).toBe("r1");
+    expect(await forwards.resolve("a", async (_, socket) => socket === "first")).toBeUndefined();
+    expect(forwards.slotOfRunner("r1", 3000)).toBeUndefined();
+});
+
+test("a successful validation cannot cross release and reclaim of the same endpoint", async () => {
+    const forwards = createPortForwards(["a"], httpProbe);
+    await forwards.forward(3000, "::1", "first");
+    const slow = Promise.withResolvers<boolean>();
+    const pending = forwards.resolve("a", () => slow.promise);
+    forwards.unforward(3000);
+    await forwards.forward(3000, "::1", "first");
+    slow.resolve(true);
+    expect(await pending).toBeUndefined();
+    expect(forwards.slotOf(3000, "first")).toBe("a");
+});

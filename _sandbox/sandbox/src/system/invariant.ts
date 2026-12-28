@@ -1,6 +1,6 @@
 import type { InvariantCheck } from "../invariants/invariants.js";
 import { claimHolder, type ContainerRole } from "./boot/container-owner.js";
-import { processIdentity, type ProcessIdentity } from "./resources/proc-stat.js";
+import { processIdentity, type ProcessIdentity } from "@intentic/base/proc-stat";
 
 // Re-checks at runtime whether the boot-time container claim (container-owner.ts) still holds: HOME convergence, the
 // leftover sweep, and every singleton trust that one-time answer forever. The claim is a file a second daemon's boot

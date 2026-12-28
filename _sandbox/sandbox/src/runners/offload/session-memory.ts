@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { pidsOf, procFile, sessionOf } from "../../seams/session-processes.js";
+import { listPids, procUnits } from "../../system/resources/process-scan.js";
+import { readStats } from "../../system/resources/proc/proc-table.js";
 
 /* HOW MUCH MEMORY ONE OFFLOADED LINE HELD (RunnerCommand frames' `peakMemoryMb`). The line runs in a session of its own
    (runner-command.ts), so everything it started, however deep (rustc under cargo, a linker under rustc), shares that
@@ -9,36 +9,15 @@ import { pidsOf, procFile, sessionOf } from "../../seams/session-processes.js";
 
 const SAMPLE_MS = 1_000;
 
-// The kernel's page size, read once from what this very process reports both ways; the common sizes only.
-let pageBytes: number | undefined;
-const pageSize = (): number => {
-    if (pageBytes !== undefined) {
-        return pageBytes;
-    }
-    try {
-        const pages = Number(readFileSync("/proc/self/statm", "utf8").split(" ")[1]);
-        const ratio = process.memoryUsage.rss() / pages;
-        pageBytes = [4096, 16_384, 65_536].reduce((best, size) => (Math.abs(size - ratio) < Math.abs(best - ratio) ? size : best));
-    } catch {
-        // no procfs means nothing is measured anyway; the usual page size keeps the arithmetic sane
-        pageBytes = 4096;
-    }
-    return pageBytes;
-};
-
-// Resident pages in /proc/<pid>/stat, counted after the command name, which may itself hold spaces and parentheses.
-const RSS_FIELD = 21;
-
-// The resident bytes of every process in session `sid`; 0 where /proc cannot be read.
 const sessionRssBytes = async (sid: number): Promise<number> => {
+    const stats = await readStats(await listPids());
     let pages = 0;
-    for (const pid of await pidsOf("/proc")) {
-        const stat = await procFile(`/proc/${String(pid)}/stat`);
-        if (sessionOf(stat) === sid) {
-            pages += Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[RSS_FIELD]) || 0;
+    for (const stat of stats.values()) {
+        if (stat.session === sid) {
+            pages += stat.rssPages ?? 0;
         }
     }
-    return pages * pageSize();
+    return pages * (await procUnits()).pageBytes;
 };
 
 export interface SessionPeak {

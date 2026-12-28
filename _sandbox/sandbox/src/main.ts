@@ -139,7 +139,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     // Profile differences below read a named trait, never the profile value directly (system/boot/profile.ts).
     const traits = profileTraits(config, await bootsAsRunner(runnerEnv, config.historyRoot));
     const host = listenHost(config);
-    const logger = prepareDaemonProcess(config, traits);
+    const logger = await prepareDaemonProcess(config, traits);
     attempt.logger = logger;
     if (fault !== undefined) {
         logger.warn({ fault }, "boot: INTENTIC_FAULT is set, so this run fails on purpose for the update drill");

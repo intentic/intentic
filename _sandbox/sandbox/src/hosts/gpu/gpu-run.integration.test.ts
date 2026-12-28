@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
 import { GpuSettingsSchema, type ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
-import { forgetGpuLibraryPath, GPU_RUN_BIN, gpuShellPrefix, WSL_GPU_LIBRARY_PATH, writeGpuState } from "./gpu-state.js";
+import { forgetGpuLibraryPath, GPU_RUN_BIN, gpuHere, gpuShellPrefix, refreshGpuDevice, WSL_GPU_LIBRARY_PATH, writeGpuState } from "./gpu-state.js";
 
 // bin/gpu-run as the image installs it, run against a stand-in for the GPU: a file where its device node would be and a
 // folder where WSL mounts the driver libraries. Nothing here touches a real GPU.
@@ -41,8 +41,31 @@ const machine = (withGpu: boolean, manifests: readonly string[] = []) => {
     // A whole shell line, as a terminal pane runs an agent's: the environment given whole, the stand-in's paths added.
     const line = (text: string, env: Record<string, string | undefined>) => spawn(["bash", "-c", text], env);
     const settle = (over: Partial<ServedSettings["gpu"]>): void => writeGpuState({ ...gpu, ...over }, (message) => expect(message).toBe(""), state);
-    return { run, line, settle, libs, icds };
+    return { run, line, settle, libs, icds, base };
 };
+
+test("the daemon and gpu-run both require a directory for WSL libraries", async () => {
+    const { run, base } = machine(true);
+    const old = { ...process.env };
+    try {
+        process.env["INTENTIC_GPU_DEVICES"] = base.INTENTIC_GPU_DEVICES;
+        for (const [path, available] of [[base.INTENTIC_GPU_DEVICES, false], [base.INTENTIC_GPU_LIBRARY_PATH, true]] as const) {
+            process.env["INTENTIC_GPU_LIBRARY_PATH"] = path;
+            await refreshGpuDevice();
+            expect(gpuHere()).toBe(available);
+            expect(run(["true"], { INTENTIC_GPU_LIBRARY_PATH: path }).code).toBe(available ? 0 : 69);
+        }
+    } finally {
+        for (const key of ["INTENTIC_GPU_DEVICES", "INTENTIC_GPU_LIBRARY_PATH"]) {
+            if (old[key] === undefined) {
+                delete process.env[key];
+            } else {
+                process.env[key] = old[key];
+            }
+        }
+        await refreshGpuDevice();
+    }
+});
 
 const printLibraryPath = ["sh", "-c", 'printf "%s|%s" "${LD_LIBRARY_PATH:-}" "${INTENTIC_GPU_RUN:-}"'];
 

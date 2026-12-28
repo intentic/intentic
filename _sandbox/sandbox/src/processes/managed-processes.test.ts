@@ -81,6 +81,7 @@ test("a tmux listing that fails leaves every run tracked and logs why, rather th
     await panels.start("job", { ...SPEC, oneShot: true });
     await panels.start("app", SPEC);
     await advanceTimersByTimeAsync(6100);
+    expect(panels.serverKeys()).toEqual(["app"]);
     expect(panels.running("job")).toBe(true);
     expect(panels.runOf("job")).toEqual({ running: true });
     expect(panels.running("app")).toBe(true);

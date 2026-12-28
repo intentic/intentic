@@ -114,7 +114,8 @@ export const readDiskRoom = async (readOwn: () => Promise<HistorySpace>, now: nu
     if (slug !== undefined && reserve !== undefined) {
         return {
             kind: "reserve",
-            roomBytes: reserve.roomBytes,
+            // A runner started since the last roster waits for its own allocation.
+            roomBytes: reserve.allocation === undefined || reserve.allocation.slugs.includes(slug) ? reserve.roomBytes : 0,
             reserveBytes: reserve.reserveBytes,
             drive: reserve.drive,
             at: reserve.at,
@@ -132,7 +133,7 @@ export type DiskVerdict =
 
 // The room in words, for the sentence a refusal ends with.
 const roomInWords = (room: DiskRoom & { readonly kind: "reserve" }, leftBytes: number): string =>
-    `${room.drive} keeps ${gigabytes(room.reserveBytes)} free for its owner and CI, and runners there may add ${gigabytes(leftBytes)} more`;
+    `${room.drive} keeps ${gigabytes(room.reserveBytes)} free for its owner and CI, and this runner may add ${gigabytes(leftBytes)} more`;
 
 const ownInWords = (space: HistorySpace, floorBytes: number): string => {
     const drive = space.limitedBy === undefined ? "" : ` (Windows drive ${space.limitedBy.drive} under it has ${gigabytes(space.limitedBy.driveFreeBytes)} free)`;

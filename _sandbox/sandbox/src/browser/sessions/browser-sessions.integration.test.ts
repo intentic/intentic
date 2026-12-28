@@ -1,3 +1,4 @@
+import { listRunning } from "./sharing/running-browsers.js";
 import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { createServer } from "node:http";
@@ -52,6 +53,16 @@ test(
         const url = `http://127.0.0.1:${(site.address() as { port: number }).port}/`;
 
         const child = spawn(web.command, web.args, { env: web.env, stdio: ["pipe", "pipe", "pipe"] });
+        // The router normally registers the launcher before the window can attach.
+        const unlist = listRunning(port, {
+            pid: child.pid,
+            conversationId: undefined,
+            idleMs: () => undefined,
+            onAnswered: () => () => undefined,
+            end: async () => {
+                child.kill();
+            },
+        });
         // Newline-delimited JSON-RPC over stdio, correlated by id.
         let buffered = "";
         const pending = new Map<number, (message: unknown) => void>();
@@ -144,6 +155,7 @@ test(
             // Nothing to bind once the Chromium is gone; the handles it still lists are dead.
             expect(browserSessionPage(SESSION, dead?.pages[0]?.id ?? "")).toBeUndefined();
         } finally {
+            unlist();
             child.kill();
             site.close();
         }

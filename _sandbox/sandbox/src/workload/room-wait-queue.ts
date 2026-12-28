@@ -61,26 +61,26 @@ export interface Holds {
    to let memory go" started beside a first still running, into a kill. What held work waits on (`holdFor`), but never
    work it runs under (a `pnpm -r typecheck` whose `vue-tsc` queues again): that cannot end before it does. */
 export interface RunningWork {
-    readonly add: (pid: number, lane?: Lane) => void;
-    // Whether as many of `lane` as run at once were admitted before `pid` and still run: it waits for its slot.
+    readonly add: (pid: number, lane?: Lane, start?: number) => void;
+    // Admission order estimates which work still waits. Only the fd 9 slot check in queue-slots observes occupancy.
     readonly behind: (pid: number, lane: Lane) => boolean;
     // How many still run, besides the processes `except` names.
     readonly count: (except: readonly (number | undefined)[]) => number;
 }
-export const runningWork = (alive: (pid: number) => boolean): RunningWork => {
+export const runningWork = (alive: (pid: number, start?: number) => boolean): RunningWork => {
     // In the order they were admitted, each with the pool it takes a slot in.
-    const pids = new Map<number, string | undefined>();
+    const pids = new Map<number, { pool: string | undefined; start: number | undefined }>();
     const dropExited = (): void => {
-        for (const pid of pids.keys()) {
-            if (!alive(pid)) {
+        for (const [pid, held] of pids) {
+            if (!alive(pid, held.start)) {
                 pids.delete(pid);
             }
         }
     };
     return {
-        add: (pid, lane) => {
+        add: (pid, lane, start) => {
             dropExited();
-            pids.set(pid, lane?.pool);
+            pids.set(pid, { pool: lane?.pool, start });
         },
         behind: (pid, { pool, limit }) => {
             let before = 0;
@@ -88,7 +88,7 @@ export const runningWork = (alive: (pid: number) => boolean): RunningWork => {
                 if (other === pid) {
                     break;
                 }
-                before += taking === pool && alive(other) ? 1 : 0;
+                before += taking.pool === pool && alive(other, taking.start) ? 1 : 0;
             }
             return before >= limit;
         },

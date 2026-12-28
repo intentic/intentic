@@ -1,6 +1,8 @@
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { processIdentity, sameProcess, type ProcessIdentity } from "@intentic/base/proc-stat";
+import { pidsOf } from "../../seams/session-processes.js";
 import { dirname, join } from "node:path";
 import { pollUntil } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
@@ -181,27 +183,28 @@ export const isOwnerWindow = (argv: readonly string[], userDataDir: string): boo
 // crashes, holding the profile so every later window on it fails to start. The route's profile lock means no window
 // of this daemon's is open on the profile when this runs, so a marked browser still on it is one of those, and goes.
 const reapOrphans = async (userDataDir: string): Promise<void> => {
-    // no /proc is a platform with nothing of ours to reap
-    const pids = (await readdir("/proc").catch((): string[] => [])).filter((name) => /^\d+$/.test(name));
-    const orphans: number[] = [];
-    for (const pid of pids) {
-        // a process gone between the listing and the read is no window left to reap
-        // one small file per process, once per window opened
-        const argv = (await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")).split("\0");
-        if (isOwnerWindow(argv, userDataDir)) {
-            orphans.push(Number(pid));
+    const orphans: ProcessIdentity[] = [];
+    for (const pid of await pidsOf("/proc")) {
+        const path = `/proc/${pid}/cmdline`;
+        const argv = await readFile(path, "utf8").catch(() => "");
+        if (!isOwnerWindow(argv.split("\0"), userDataDir)) {
+            continue;
         }
-    }
-    for (const pid of orphans) {
+        // Confirm the profile belongs to the lifetime we are about to signal.
+        const identity = processIdentity(pid);
+        if (!identity || (await readFile(path, "utf8").catch(() => "")) !== argv || !sameProcess(identity)) {
+            continue;
+        }
         try {
             process.kill(pid, "SIGKILL");
+            orphans.push(identity);
         } catch {
             // already gone between the scan and the kill.
         }
     }
     // Chromium refuses a profile whose lock names a live pid; a killed one is cleared on the next start.
     // allow(product-polling): these are no child of this daemon (a crashed daemon's windows), so no exit event reaches it, and Node has no pidfd; bounded by CLOSE_TIMEOUT_MS, and only once per window opened over a profile an orphan held.
-    await pollUntil(() => !orphans.some((pid) => existsSync(`/proc/${String(pid)}`)), { intervalMs: 50, timeoutMs: CLOSE_TIMEOUT_MS });
+    await pollUntil(() => !orphans.some(sameProcess), { intervalMs: 50, timeoutMs: CLOSE_TIMEOUT_MS });
 };
 
 const hasExited = (child: ChildProcess): boolean => child.exitCode !== null || child.signalCode !== null;

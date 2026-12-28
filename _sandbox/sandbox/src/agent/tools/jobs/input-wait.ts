@@ -1,7 +1,8 @@
+import { tcpRows } from "../../../system/resources/proc/listener-tables.js";
 import { type FileHandle, lstat, open, readdir, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { pidsOf, procFile } from "../../../seams/session-processes.js";
-import type { ParsedProcStat } from "../../../system/resources/proc-stat.js";
+import type { ParsedProcStat } from "@intentic/base/proc-stat";
 import { readStatsIn } from "../../../system/resources/proc/proc-table.js";
 
 // A command waiting for input nobody will type, told apart from one that is merely quiet by what the kernel says it is
@@ -232,10 +233,9 @@ const programOf = async (procRoot: string, pid: number): Promise<string> => {
 const listeningInodes = async (procRoot: string, pid: number): Promise<Set<string>> => {
     const inodes = new Set<string>();
     for (const table of ["tcp", "tcp6"]) {
-        for (const row of (await procFile(join(procRoot, String(pid), "net", table))).split("\n").slice(1)) {
-            const columns = row.trim().split(/\s+/u);
-            if (columns[3] === "0A" && columns[9] !== undefined) {
-                inodes.add(columns[9]);
+        for (const { inode } of tcpRows(await procFile(join(procRoot, String(pid), "net", table)), "0A")) {
+            if (inode !== undefined) {
+                inodes.add(inode);
             }
         }
     }

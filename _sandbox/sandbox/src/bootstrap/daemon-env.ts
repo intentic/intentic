@@ -7,7 +7,7 @@ import { createLogger } from "../logger.js";
 import { adoptNixProfilePath } from "../environment/nix/nix-profile.js";
 import { logsRoot, terminalLogsDir } from "../logs/log-files.js";
 import { adoptDaemonGeneration, DAEMON_ONLY_ENV } from "../seams/workload-stamp.js";
-import { forgetGpuLibraryPath } from "../hosts/gpu/gpu-state.js";
+import { forgetGpuLibraryPath, refreshGpuDevice } from "../hosts/gpu/gpu-state.js";
 import { claimBootMarker } from "../system/boot/restarts/boot-marker.js";
 import { recordBoot } from "../system/boot/restarts/boot-history.js";
 import { fileRestartResume } from "../system/restart-resume.js";
@@ -57,7 +57,7 @@ export const logEscaped = (logger: Pick<Logger, "debug" | "error">, error: unkno
     logger.error({ err: error }, message);
 };
 
-export const prepareDaemonProcess = (config: Config, traits: ProfileTraits): Logger => {
+export const prepareDaemonProcess = async (config: Config, traits: ProfileTraits): Promise<Logger> => {
     // Before any spawn: every child carries this run's generation, by which a later boot ends what this one left
     // (system/boot/generation-sweep.ts). Fresh each boot, whatever this process inherited.
     adoptDaemonGeneration();
@@ -88,6 +88,7 @@ export const prepareDaemonProcess = (config: Config, traits: ProfileTraits): Log
             void recordBoot(config.historyRoot, logger, { restartAskedAt: async () => fileRestartResume(config.historyRoot).askedAt?.() });
         }
     }
+    await refreshGpuDevice();
     return logger;
 };
 

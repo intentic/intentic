@@ -339,7 +339,7 @@ describe("a runner port's preview", () => {
     const maintainer: Caller = { email: "m@example.test", tier: "maintainer" };
 
     test("is minted once the runner says the port may be previewed", async () => {
-        const { services, forwarded } = servicesWith({ vetPort: async () => ({}) });
+        const { services, forwarded } = servicesWith({ vetPort: async () => ({ socket: "test" }) });
         expect(await forwardRunnerPort(services, maintainer, "r1", 5173, urlOf)).toEqual({ previewUrl: "https://port-a1b2-sbx.example.test" });
         expect(forwarded).toEqual(["r1:5173"]);
     });
@@ -358,6 +358,9 @@ describe("a runner port's preview", () => {
     });
 
     test("is refused with the runner's reason, nothing minted; and said plainly for an older, away or unknown runner", async () => {
+        const legacy = servicesWith({ vetPort: async () => ({}) });
+        expect(await failureOf(forwardRunnerPort(legacy.services, maintainer, "r1", 5173, urlOf))).toMatchObject({ code: "BAD_REQUEST" });
+        expect(legacy.forwarded).toEqual([]);
         const refused = servicesWith({ vetPort: async () => ({ refused: "port 9222 is a browser's DevTools port" }) });
         const failure = await failureOf(forwardRunnerPort(refused.services, maintainer, "r1", 9222, urlOf));
         expect(failure).toMatchObject({ code: "BAD_REQUEST" });

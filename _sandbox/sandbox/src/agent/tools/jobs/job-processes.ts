@@ -6,7 +6,7 @@ import { parentOf, pidsOf, procFile } from "../../../seams/session-processes.js"
 // command starts keeps: a dev server whose launcher exited and left it parented by init still names the pane's session.
 
 // The runner's argv as tmux-run writes its pane command; anything else naming the dir (a `cat` of its output) is not it.
-const runnerArgv = (dir: string): string => `bash\0${join(dir, "runner")}\0`;
+export const runnerArgv = (dir: string): string => `bash\0${join(dir, "runner")}\0`;
 
 /* THE RUNNER, NOT ITS FORKS. The runner starts its command as a pipeline, and each side of it is a fork of the runner
  * that carries the runner's argv until it execs its own: a look in that moment sees two or three processes with the
@@ -61,4 +61,3 @@ export const jobRunnerPids = async (dirs: readonly string[], procRoot = "/proc",
     }
     return found;
 };
-

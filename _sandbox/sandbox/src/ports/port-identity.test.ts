@@ -3,13 +3,13 @@ import type { ListeningPort } from "./port-scan.js";
 
 // Whose port each row of the Ports view says it is; each case is a listener a stock sandbox actually has.
 
-const identify = (over: Partial<ListeningPort>, servicePorts: Record<number, string> = {}) => {
+const identify = (over: Partial<ListeningPort>, serviceSessions: Record<number, string> = {}) => {
     const { title, purpose, origin, kind } = identifyPort(
         { port: 3000, host: "127.0.0.1", forwardable: true, ...over },
         {
             workspaceRoot: "/work",
             extensionProcesses: new Map([["ext-intentic-discord-gateway", { extensionId: "intentic.discord", processName: "gateway" }]]),
-            servicePorts: new Map(Object.entries(servicePorts).map(([port, key]) => [Number(port), key])),
+            serviceSessions: new Map(Object.entries(serviceSessions).map(([leader, key]) => [Number(leader), key])),
         },
     );
     return { is: [title, origin, kind], purpose };
@@ -39,11 +39,12 @@ test.each([
     expect(identify(listener).is).toEqual(is);
 });
 
-test("an extension's background service, recognised by its port alone, is named after the extension", () => {
-    const services = { 40085: "ext-intentic-discord-gateway", 40086: "ext-gone-thing" };
-    expect(identify({ port: 40085, command: "node dist/gateway.js", cwd: "/opt/extensions/discord" }, services).is).toEqual(["Discord gateway", "extension", "system"]);
+test("an extension service is recognized by its kernel session even when another process takes its assigned port", () => {
+    const services = { 501: "ext-intentic-discord-gateway", 502: "ext-gone-thing" };
+    expect(identify({ port: 40085, kernelSession: 503, command: "vite", cwd: "/work/app" }, services).is).toEqual(["Vite dev server", "unknown", "workspace"]);
+    expect(identify({ port: 40085, kernelSession: 501, command: "node dist/gateway.js", cwd: "/opt/extensions/discord" }, services).is).toEqual(["Discord gateway", "extension", "system"]);
     // An extension uninstalled mid-scan still reads as what it is.
-    expect(identify({ port: 40086, command: "node dist/gateway.js" }, services).is).toEqual(["Extension service", "extension", "system"]);
+    expect(identify({ port: 40086, kernelSession: 502, command: "node dist/gateway.js" }, services).is).toEqual(["Extension service", "extension", "system"]);
 });
 
 test("a row says where it runs: the folder, the port inside a container, the nested repo a panel serves", () => {

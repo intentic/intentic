@@ -31,7 +31,7 @@ type FactServices = Pick<Services, "hostHub" | "logger">;
 // Compare the values the Devices view and host-power cards show, without the timestamps that change on every read.
 const changeable = (services: FactServices, id: string): string => {
     const facts = services.hostHub.state(id).facts;
-    return JSON.stringify([facts?.links, facts?.power?.findings, facts?.power?.battery, facts?.reach?.checks]);
+    return JSON.stringify([facts?.features, facts?.gpus, facts?.links, facts?.power?.findings, facts?.power?.battery, facts?.reach?.checks]);
 };
 
 const refreshFacts = async (services: FactServices, id: string): Promise<void> => {

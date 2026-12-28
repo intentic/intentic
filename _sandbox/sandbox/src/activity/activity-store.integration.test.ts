@@ -39,7 +39,7 @@ test("past its byte cap the log keeps the newest entries, the same ones in the f
 
 test("an append announces itself on the runtime feed, so an open feed re-reads without a clock", async () => {
     const frames: string[][] = [];
-    const unsubscribe = subscribeRuntimeChanges((domains) => frames.push(domains));
+    const unsubscribe = subscribeRuntimeChanges(async () => "", (domains) => frames.push(domains));
     try {
         await fileActivityStore(storePath()).append({ direction: "system", type: "turn.started" });
         await waitFor(() => expect(frames).toEqual([["activity"]]));

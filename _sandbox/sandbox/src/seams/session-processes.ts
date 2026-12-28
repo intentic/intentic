@@ -1,3 +1,4 @@
+import { parseProcStat, sameProcess, type ProcessIdentity } from "@intentic/base/proc-stat";
 import { readdir, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { sleep } from "@intentic/base/async";
@@ -13,9 +14,9 @@ const NUMERIC = /^\d+$/u;
 const TERM_GRACE_MS = 3_000;
 const POLL_MS = 100;
 
-export const pidsOf = async (procRoot: string): Promise<number[]> =>
-    // a proc root that can't be listed holds no processes to find, which is what an empty list says.
-    (await readdir(procRoot).catch(() => [] as string[])).filter((entry) => NUMERIC.test(entry)).map(Number);
+// A failed listing leaves inventory unknown. Cleanup callers that can only skip a pass use pidsOf.
+export const readPids = async (procRoot: string): Promise<number[]> => (await readdir(procRoot)).filter((entry) => NUMERIC.test(entry)).map(Number);
+export const pidsOf = (procRoot: string): Promise<number[]> => readPids(procRoot).catch(() => []);
 
 // One process's /proc file, empty once the process is gone: before the open that is a missing file, mid-read it is ESRCH.
 export const procFile = (path: string): Promise<string> =>
@@ -36,11 +37,6 @@ export const procLink = (path: string): Promise<string | undefined> =>
         throw error;
     });
 
-// The fields of a /proc/<pid>/stat line that place a process in its terminal: its name, its parent, its process group,
-// its session, and its terminal's foreground process group (tpgid, the field after tty_nr; -1 with no terminal). The comm
-// is bracketed by the first "(" and the LAST ")", since it may itself hold either. Read here rather than through
-// system/resources/proc-stat.ts: this is a seam both the agent's jobs and the managed panels end sessions through, and a
-// value import of platform from here would close a cycle the daemon-boundaries check refuses.
 export interface ProcStat {
     readonly comm: string;
     readonly ppid: number;
@@ -50,34 +46,26 @@ export interface ProcStat {
 }
 
 export const statOf = (stat: string): ProcStat | undefined => {
-    const open = stat.indexOf("(");
-    const close = stat.lastIndexOf(")");
-    if (open < 0 || close < open) {
+    const row = parseProcStat(stat);
+    if (row?.session === undefined || row.foreground === undefined) {
         return undefined;
     }
-    const fields = stat
-        .slice(close + 1)
-        .trim()
-        .split(/\s+/u);
-    const [ppid, pgrp, session, tpgid] = [1, 2, 3, 5].map((index) => Number(fields[index]));
-    if (ppid === undefined || pgrp === undefined || session === undefined || tpgid === undefined || ![ppid, pgrp, session, tpgid].every(Number.isInteger)) {
-        return undefined;
-    }
-    return { comm: stat.slice(open + 1, close), ppid, pgrp, session, tpgid };
+    return { comm: row.comm, ppid: row.ppid, pgrp: row.pgrp, session: row.session, tpgid: row.foreground };
 };
 
 export const sessionOf = (stat: string): number | undefined => statOf(stat)?.session;
 export const parentOf = (stat: string): number | undefined => statOf(stat)?.ppid;
 
 /** Every process in the session `leader` leads, the leader itself excluded unless `withLeader`. */
-const listMembers = async (leader: number, procRoot: string, withLeader: boolean): Promise<number[]> => {
-    const members: number[] = [];
+const listMembers = async (leader: number, procRoot: string, withLeader: boolean): Promise<ProcessIdentity[]> => {
+    const members: ProcessIdentity[] = [];
     for (const pid of await pidsOf(procRoot)) {
         if (pid === leader && !withLeader) {
             continue;
         }
-        if (sessionOf(await procFile(join(procRoot, String(pid), "stat"))) === leader) {
-            members.push(pid);
+        const stat = parseProcStat(await procFile(join(procRoot, String(pid), "stat")));
+        if (stat?.session === leader && stat.startTimeTicks !== undefined && !stat.zombie) {
+            members.push({ pid, startTimeTicks: stat.startTimeTicks });
         }
     }
     return members;
@@ -85,15 +73,18 @@ const listMembers = async (leader: number, procRoot: string, withLeader: boolean
 
 // An empty look is believed only once a second one is empty too: a shell listed, then gone before its stat was read, may
 // have started a process the listing was too early for (`(server &)`), which one look took for an ended session.
-const sessionMembers = async (leader: number, procRoot: string, withLeader: boolean): Promise<number[]> => {
+const sessionMembers = async (leader: number, procRoot: string, withLeader: boolean): Promise<ProcessIdentity[]> => {
     const members = await listMembers(leader, procRoot, withLeader);
     return members.length > 0 ? members : listMembers(leader, procRoot, withLeader);
 };
 
-const signal = (pids: readonly number[], name: NodeJS.Signals): void => {
-    for (const pid of pids) {
+const signal = (pids: readonly ProcessIdentity[], name: NodeJS.Signals): void => {
+    for (const member of pids) {
+        if (!sameProcess(member)) {
+            continue;
+        }
         try {
-            process.kill(pid, name);
+            process.kill(member.pid, name);
         } catch (error) {
             // Already gone is the point; any other refusal leaves running a process the caller believes ended.
             if (errnoCode(error) !== "ESRCH") {

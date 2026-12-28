@@ -5,7 +5,7 @@ import type { Services } from "../../composition.js";
 import { logsRoot } from "../../seams/logs-root.js";
 import { devices } from "../device-reports.js";
 import { hostRunningSelf } from "../self-host.js";
-import { gpuHere, keepGpuState } from "./gpu-state.js";
+import { gpuHere, keepGpuState, refreshGpuDevice } from "./gpu-state.js";
 import { createGpuUseRecorder, GPU_SAMPLE_MS, GPU_USE_FILE, sampleGpuUse } from "./gpu-use.js";
 import { createCrashWatch, liftsUnheldPause } from "./host-crashes.js";
 import { whileHostsConnected } from "../connected/while-hosts.js";
@@ -17,7 +17,8 @@ const CRASH_PASS_MS = 60_000;
 // A pause written before the daemon knew who had the GPU, in a sandbox with no GPU of its own, lifted once at boot.
 const liftUnheldPause = async (services: Services, logger: Pick<Logger, "warn">): Promise<void> => {
     const pausedFor = await services.gpuPause.reason();
-    if (!liftsUnheldPause(pausedFor, gpuHere())) {
+    // A missing mount on a GPU-enabled sandbox is insufficient evidence to clear a pause.
+    if (process.env["SANDBOX_GPU"] === "all" || !liftsUnheldPause(pausedFor, gpuHere())) {
         return;
     }
     await services.gpuPause.set(undefined);
@@ -38,7 +39,7 @@ export const startGpuWatch = (services: Services, logger: Pick<Logger, "warn">):
     void liftUnheldPause(services, logger).catch((error: Error) => logger.warn({ err: error }, "gpu: a pause from before the GPU-use record could not be lifted"));
     const use = createGpuUseRecorder({
         file: join(logsDir, GPU_USE_FILE),
-        sample: async () => sampleGpuUse({ devices: gpuHere() }),
+        sample: async () => sampleGpuUse({ devices: await refreshGpuDevice() }),
         warn: (message) => logger.warn(message),
     });
     const sample = (): (() => void) => {

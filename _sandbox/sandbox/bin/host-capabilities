@@ -86,7 +86,8 @@ if (rows.length === 0) {
 }
 for (const row of rows) {
     const where = row.device === undefined ? "this sandbox" : row.device;
-    process.stdout.write(`${`${where}: ${row.label}`.padEnd(34)} ${row.state.padEnd(12)} ${row.state === "lent" ? row.use : (row.reason ?? "")}\n`);
+    const use = [row.ref, row.readiness === "unverified" ? "availability unverified" : undefined, row.use].filter(Boolean).join(" · ");
+    process.stdout.write(`${`${where}: ${row.label}`.padEnd(34)} ${row.state.padEnd(12)} ${row.state === "lent" ? use : (row.reason ?? "")}\n`);
     if (row.ask !== undefined) {
         process.stdout.write(`${"".padEnd(34)} ${"".padEnd(12)} ask: ${row.ask}\n`);
     }

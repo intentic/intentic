@@ -591,6 +591,7 @@ const { startBootResumes } = await import("./boot-resumes.js");
 const { startVersionWatches } = await import("./version-watches.js");
 const { startChangeReactions } = await import("./change-reactions.js");
 const { inBackground } = await import("../system/background-git.js");
+const { ownedFingerprint } = await import("../ports/owned-ports.js");
 const { subscribeRuntimeChanges } = await import("../system/runtime-watch.js");
 const { registerPresence } = await import("../system/presence.js");
 const config = { ...testConfig, workspaceRoot, historyRoot, extensionsDir };
@@ -762,7 +763,7 @@ test("an idle hour starts no process, sends no signal or request, and fires only
 
 test("what an editor's connection starts stops when it leaves", async () => {
     stretch = "watched";
-    const unsubscribe = subscribeRuntimeChanges(() => undefined);
+    const unsubscribe = subscribeRuntimeChanges(ownedFingerprint, () => undefined);
     const leave = registerPresence("idle-suite", { email: "owner@example.com", tier: "owner" });
     await pass(MINUTE_MS);
     unsubscribe();

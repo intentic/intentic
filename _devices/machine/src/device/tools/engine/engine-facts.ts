@@ -1,3 +1,4 @@
+import { parseNvidiaSmi } from "@intentic/base/nvidia";
 import { readdir, readFile, statfs } from "node:fs/promises";
 import { platform } from "node:os";
 import { runBounded } from "@intentic/base/process";
@@ -75,29 +76,6 @@ export const engineHandsGpus = (info: EngineInfo): boolean =>
     info.runtimes.includes("nvidia") ||
     info.cdiDevices.some((id) => id.startsWith("nvidia.com/gpu")) ||
     (info.operatingSystem.includes("Docker Desktop") && /microsoft|wsl2/i.test(info.kernel));
-
-type Gpus = NonNullable<DeviceFacts["gpus"]>;
-
-const MIB = 1024 ** 2;
-
-/**
- * `nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits`, one GPU a line: its name, a comma, its memory
- * in MiB (`[N/A]` where the driver does not say, which leaves the memory out). Pure.
- */
-export const parseNvidiaSmi = (output: string): Gpus =>
-    output
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line !== "")
-        .flatMap((line) => {
-            const comma = line.lastIndexOf(",");
-            const name = (comma < 0 ? line : line.slice(0, comma)).trim();
-            const mib = comma < 0 ? Number.NaN : Number(line.slice(comma + 1).trim());
-            if (name === "" || name.startsWith("NVIDIA-SMI has failed")) {
-                return [];
-            }
-            return [Number.isFinite(mib) && mib > 0 ? { name, memoryBytes: mib * MIB } : { name }];
-        });
 
 /** The engine's disk off ic's `engine disk --json` answer, at the data root docker named. Pure. */
 export const diskFromIc = (output: string, path: string): DeviceFacts["disk"] => {
@@ -195,16 +173,15 @@ const readGpus = async (): Promise<DeviceFacts["gpus"]> => {
         if (ran.timedOut) {
             return undefined;
         }
-        return ran.exitCode === 0 ? parseNvidiaSmi(ran.stdout.text) : [];
+        return ran.exitCode === 0 ? parseNvidiaSmi(ran.stdout.text) : undefined;
     }
-    // No nvidia-smi anywhere: no NVIDIA driver, whatever runtime the engine has registered.
-    return [];
+    // A runtime without the query tool has no confirmed inventory.
+    return undefined;
 };
 
-const gpusReading = sharedReading(readGpus, { heldMs: FACTS_HELD_MS, dropOnIcChange: false });
+const gpusReading = sharedReading(async () => ({ gpus: await readGpus(), at: Date.now() }), { heldMs: FACTS_HELD_MS, dropOnIcChange: false });
 
-/** The GPUs the engine can hand a container: [] where it looked and found none, undefined where no engine answered. */
-export const engineGpus = async (): Promise<DeviceFacts["gpus"]> => await gpusReading.get();
+export const engineGpus = () => gpusReading.get();
 
 const GB = 1000 ** 3;
 const GIB = 1024 ** 3;

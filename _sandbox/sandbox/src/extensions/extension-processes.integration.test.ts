@@ -55,6 +55,7 @@ const fakeServices = (capabilities: Capability[] = [], automations: AutomationRe
                 stopped.push(key);
             },
             portOf: () => undefined,
+            listeningPortOf: async () => undefined,
             statusOf,
             list: () => running.flatMap((key) => statusOf(key) ?? []),
         }),

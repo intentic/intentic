@@ -1,4 +1,3 @@
-import { anyConnected } from "../ports/established.js";
 import { autostartKeys, runAutostart } from "../scaffold/autostart.js";
 import { appInUse, installAppRest, startAppRest } from "../scaffold/app-rest.js";
 import type { BootPhase } from "./boot-phase.js";
@@ -34,11 +33,7 @@ export const startWorkspaceApps = async ({ logger, traits, role, services, shutd
                 {
                     listed: () => autostartKeys(services.workspace.root),
                     running: (key) => services.processes.running(key),
-                    inUse: appInUse({
-                        assigned: (key) => services.processes.portOf(key),
-                        upstreamOf: services.panelUpstreamOf,
-                        connected: (ports) => anyConnected(ports),
-                    }),
+                    inUse: appInUse(services.panelUpstreamOf),
                     stop: (key) => services.processes.stop(key),
                     start: async (keys) => {
                         const woken = await runAutostart(services, keys);

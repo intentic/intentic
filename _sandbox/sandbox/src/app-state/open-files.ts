@@ -1,6 +1,7 @@
 import { readdir, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { opt } from "../opt.js";
+import { readPids } from "../seams/session-processes.js";
 
 /* WHO HAS THE STATE OPEN. A restore rewrites files an app may be running on: a browser holding its profile's databases
  * would keep writing through the handles it has, over what was restored, or crash on files changed under it. So a
@@ -40,10 +41,10 @@ const linksOf = async (dir: string): Promise<string[]> => {
 
 // Every process's open files from /proc, but `self`'s. A process that exits mid-read just has fewer paths.
 export const readOpenFiles = async (self: number = process.pid, proc = "/proc"): Promise<ProcessFiles[]> => {
-    const pids = (await readdir(proc)).filter((name) => /^\d+$/u.test(name) && Number(name) !== self);
+    const pids = (await readPids(proc)).filter((pid) => pid !== self);
     const read = await Promise.all(
         pids.map(async (pid): Promise<ProcessFiles> => {
-            const base = join(proc, pid);
+            const base = join(proc, String(pid));
             const [command, cwd, fds] = await Promise.all([
                 readFile(join(base, "comm"), "utf8").then(
                     (text) => text.trim(),
@@ -53,7 +54,7 @@ export const readOpenFiles = async (self: number = process.pid, proc = "/proc"):
                 readlink(join(base, "cwd")).catch(() => undefined),
                 linksOf(join(base, "fd")),
             ]);
-            return { pid: Number(pid), command, paths: cwd === undefined ? fds : [cwd, ...fds], ...opt("cwd", cwd) };
+            return { pid, command, paths: cwd === undefined ? fds : [cwd, ...fds], ...opt("cwd", cwd) };
         }),
     );
     return read.filter((entry) => entry.paths.length > 0);

@@ -1,3 +1,4 @@
+import { procFields } from "@intentic/base/proc-stat";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
@@ -24,8 +25,7 @@ type Group = z.infer<typeof GroupSchema>;
 // /proc/<pid>/stat's 22nd field, the start time in clock ticks since boot. Read after the command name's closing
 // parenthesis, since the name itself may hold spaces and parentheses.
 export const startTimeOf = (stat: string): string | undefined => {
-    const close = stat.lastIndexOf(")");
-    return close < 0 ? undefined : stat.slice(close + 2).split(" ")[19];
+    return procFields(stat)?.fields[19];
 };
 
 // Whether a recorded group is still the one a dead agent left: its leader alive with the start time recorded, or its

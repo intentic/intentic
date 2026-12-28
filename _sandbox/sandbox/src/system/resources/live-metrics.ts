@@ -15,7 +15,7 @@ import type {
 } from "@intentic/sandbox-contract/schemas/metrics";
 import type { DetachedKind } from "../../seams/workload-stamp.js";
 import { opt } from "../../opt.js";
-import { type CgroupReading, readCgroup, readText } from "./cgroup.js";
+import { type CgroupReading, cpuCapacity, readCgroup, readText } from "./cgroup.js";
 import { parseProcStatus } from "./proc-stat.js";
 import { readStatuses } from "./proc/proc-table.js";
 import { countedAs, createProcessScanner, listPids, type ProcSource, type ProcUnits, procUnits, scanProcesses, type ScannedProcess } from "./process-scan.js";
@@ -285,7 +285,7 @@ interface SandboxUsageInput {
 // figure. The machine's stand in only where the budget can measure nothing. Measured memory.stat categories are
 // separate, approximate counters: they need not sum to the budget headline sampled independently.
 export const sandboxUsageOf = ({ cgroup, room, machine, disk, processes, coresUsed }: SandboxUsageInput): SandboxUsage => {
-    const cores = Math.min(cgroup.cpuQuotaCores ?? Number.POSITIVE_INFINITY, machine.cores);
+    const cores = cpuCapacity(machine.cores, cgroup.cpuQuotaCores);
     const { cpu, memory, io } = cgroup.pressure;
     const { reading } = room;
     return {

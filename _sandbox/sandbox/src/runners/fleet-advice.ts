@@ -215,7 +215,12 @@ export const fleetMachine = (runner: RunnerReading, fit: SessionFit): FleetMachi
         runner: runner.id,
         name: runner.name,
         online: runner.online,
-        ...opt("load", runner.online && runner.facts !== undefined ? machineLoad(runner.facts, runner.agents) : undefined),
+        ...opt(
+            "load",
+            runner.online && runner.facts !== undefined
+                ? heldForAgents(machineLoad(runner.facts, runner.agents), runner.facts.agentsFit, 0)
+                : undefined,
+        ),
         ...opt("unfit", unfit),
     };
 };
@@ -246,7 +251,7 @@ export const suggestionFor = (mode: SessionsPlacement, here: MachineLoad, machin
 
 export type FleetAdviceDeps = Pick<
     Services,
-    "runners" | "runnerHub" | "hostHub" | "conversations" | "resources" | "hostReclaim" | "privacyShield" | "sandboxSettings" | "workspace"
+    "runners" | "runnerHub" | "hostHub" | "conversations" | "resources" | "gpuPause" | "hostReclaim" | "privacyShield" | "sandboxSettings" | "workspace"
 >;
 
 // Work this daemon has already sent somewhere that no measurement shows yet: a child placed a moment ago whose turn has
@@ -264,18 +269,19 @@ const lessPending = (facts: RunnerFacts, pending: number): RunnerFacts =>
         ? facts
         : {
               ...facts,
+              ...opt("agentsFit", facts.agentsFit === undefined ? undefined : Math.max(0, facts.agentsFit - pending)),
               ...opt("memoryFreeMb", facts.memoryFreeMb === undefined ? undefined : Math.max(0, facts.memoryFreeMb - pending * AGENT_MB)),
               freeDiskMb: Math.max(0, facts.freeDiskMb - pending * AGENT_DISK_MB),
           };
 
-export type FleetReadDeps = Pick<Services, "runners" | "runnerHub" | "hostHub" | "conversations" | "resources" | "workspace">;
+export type FleetReadDeps = Pick<Services, "runners" | "runnerHub" | "hostHub" | "conversations" | "resources" | "gpuPause" | "workspace">;
 
 // This machine, by the ruler every runner is measured with. Swapped in tests: the load of the box a suite happens to run
 // on says nothing about the case under test.
-const realHere = async (deps: Pick<Services, "workspace" | "resources">): Promise<HereFacts> =>
-    await hereFacts(deps.workspace.root, { budget: deps.resources });
+const realHere = async (deps: Pick<Services, "workspace" | "resources" | "gpuPause">): Promise<HereFacts> =>
+    await hereFacts(deps.workspace.root, { budget: deps.resources, gpuPause: deps.gpuPause });
 let measureHere = realHere;
-export const measureHereForTest = (fake: ((deps: Pick<Services, "workspace" | "resources">) => Promise<HereFacts>) | undefined): void => {
+export const measureHereForTest = (fake: ((deps: Pick<Services, "workspace" | "resources" | "gpuPause">) => Promise<HereFacts>) | undefined): void => {
     measureHere = fake ?? realHere;
 };
 

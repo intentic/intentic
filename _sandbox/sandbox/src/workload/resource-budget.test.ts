@@ -269,6 +269,15 @@ test("held work asked to give up once waiting cannot help ends early where its p
     }
 });
 
+test("a reused PID releases the original command's memory promise", async () => {
+    let start = 10;
+    const budget = createResourceBudget({ read: async () => box(16, 4), alive: (pid, ticks) => pid === 501 && ticks === start, sampleMs: 0 });
+    expect((await budget.admit({ workload: "toolchain", attended: false, pid: 501, startTicks: start })).verdict).toBe("run");
+    expect((await budget.snapshot()).reservedBytes).toBe(GIB);
+    start++;
+    expect((await budget.snapshot()).reservedBytes).toBe(0);
+});
+
 /* (2026-12-26 19:19) Seven `lsp diag` runs were admitted to a pool that runs two: five held a quarter of the room for
    ninety seconds that nothing used, and then ran with nothing held. */
 test("work behind its pool's width holds nothing until a slot is free for it, and its price from then", async () => {

@@ -1,5 +1,5 @@
 import { GpuSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { GPU_LIBRARY_ENV, forgetGpuLibraryPath, gpuStateText, withoutGpuLibraries } from "./gpu-state.js";
+import { gpuDevice, gpuHere, GPU_LIBRARY_ENV, forgetGpuLibraryPath, gpuStateText, withoutGpuLibraries } from "./gpu-state.js";
 
 const gpu = GpuSettingsSchema.parse({});
 
@@ -24,4 +24,26 @@ test("the state file says the shells mode and the pause on one line each", () =>
     expect(gpuStateText({ shells: "all", pausedFor: "rog reported a GPU reset\nat 19:30" })).toBe(
         "shells=all\npaused=rog reported a GPU reset at 19:30\n",
     );
+});
+
+test("the launch flag alone cannot provide a missing device", () => {
+    const before = process.env["SANDBOX_GPU"];
+    try {
+        process.env["SANDBOX_GPU"] = "all";
+        expect(gpuHere(() => false)).toBe(false);
+    } finally {
+        if (before === undefined) {
+            delete process.env["SANDBOX_GPU"];
+        } else {
+            process.env["SANDBOX_GPU"] = before;
+        }
+    }
+});
+
+test("a native NVIDIA device ignores a WSL driver directory left on the host", () => {
+    const mounted = new Set(["/dev/nvidiactl", "/usr/lib/wsl/lib"]);
+    const selected = () => gpuDevice((path) => mounted.has(path));
+    expect(selected()).toEqual({ node: "/dev/nvidiactl", libraries: undefined });
+    mounted.add("/dev/dxg");
+    expect(selected()).toEqual({ node: "/dev/dxg", libraries: "/usr/lib/wsl/lib" });
 });

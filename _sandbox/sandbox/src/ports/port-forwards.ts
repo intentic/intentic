@@ -17,15 +17,22 @@ export interface PortTarget {
     readonly runner?: string;
 }
 
+type Validate = (target: PortTarget, socket: string | undefined) => Promise<boolean>;
+interface Assignment extends PortTarget {
+    lastUsedAt: number;
+    readonly socket?: string | undefined;
+    readonly probing?: boolean;
+}
 export interface PortForwards {
+    readonly resolve: (slot: string, validate: Validate) => Promise<PortTarget | undefined>;
     // Maps a port to a slot (its own, else free, else LRU-evicted) and redetects the scheme; returns the slot.
-    readonly forward: (port: number, host: LoopbackHost) => Promise<string>;
+    readonly forward: (port: number, host: LoopbackHost, socket?: string) => Promise<string>;
     readonly unforward: (port: number) => void;
-    readonly slotOf: (port: number) => string | undefined;
+    readonly slotOf: (port: number, socket?: string) => string | undefined;
     // A port on one of this sandbox's runners onto a slot of the same table and grammar (its own, else free, else
     // LRU-evicted), so its address is `port-<slot>-<sandboxId>` like any forward; returns the slot. Nothing is probed:
     // the port is the runner's, and its netd dials it as http.
-    readonly forwardRunner: (runner: string, port: number) => string;
+    readonly forwardRunner: (runner: string, port: number, socket?: string) => string;
     readonly unforwardRunner: (runner: string, port: number) => void;
     readonly slotOfRunner: (runner: string, port: number) => string | undefined;
     // The proxy's resolver; also the LRU touch that keeps live preview traffic's forward warm.
@@ -36,7 +43,7 @@ export const createPortForwards = (
     slots: readonly string[],
     probe: (port: number, host: LoopbackHost) => Promise<PortScheme | undefined> = detectScheme,
 ): PortForwards => {
-    const assigned = new Map<string, { port: number; host: LoopbackHost; scheme: PortScheme; lastUsedAt: number; runner?: string }>();
+    const assigned = new Map<string, Assignment>();
 
     // A runner's port and this sandbox's port of the same number are different forwards.
     const slotOfOn = (runner: string | undefined, port: number): string | undefined => {
@@ -47,7 +54,14 @@ export const createPortForwards = (
         }
         return undefined;
     };
-    const slotOf = (port: number): string | undefined => slotOfOn(undefined, port);
+    const slotOf = (port: number, socket?: string): string | undefined => {
+        const slot = slotOfOn(undefined, port);
+        if (slot === undefined || socket === undefined) {
+            return slot;
+        }
+        const entry = assigned.get(slot);
+        return entry?.socket === socket && !entry.probing ? slot : undefined;
+    };
     const release = (slot: string | undefined): void => {
         if (slot !== undefined) {
             assigned.delete(slot);
@@ -60,45 +74,62 @@ export const createPortForwards = (
         slots.find((candidate) => !assigned.has(candidate)) ??
         [...assigned.entries()].toSorted(([, a], [, b]) => a.lastUsedAt - b.lastUsedAt)[0]![0];
 
+    const targetOf = (slot: string): PortTarget | undefined => {
+        const entry = assigned.get(slot);
+        if (!entry || entry.probing) {
+            return undefined;
+        }
+        entry.lastUsedAt = Date.now();
+        return { port: entry.port, host: entry.host, scheme: entry.scheme, ...opt("runner", entry.runner) };
+    };
     return {
-        forward: async (port, host) => {
-            // Allocated before the probe awaits, so concurrent forwards of one port can't both claim a slot.
-            const slot = claim(slotOf(port));
-            const held = assigned.get(slot);
-            assigned.set(slot, {
-                port,
-                host,
-                scheme: held?.port === port && held.runner === undefined ? held.scheme : "http",
-                lastUsedAt: Date.now(),
-            });
-            // Published here so an eviction (freeing another port's slot) is announced by the same call that causes it.
-            publishRuntimeChange("ports");
-            // An unresponsive, still-booting, or WebSocket-only port forwards as http; the next forward re-probes.
-            const scheme = (await probe(port, host)) ?? "http";
+        targetOf,
+        resolve: async (slot, validate) => {
             const entry = assigned.get(slot);
-            // Applies only if the slot still maps this port; an eviction or re-forward may have won meanwhile.
-            if (entry?.port === port && entry.runner === undefined) {
-                assigned.set(slot, { ...entry, scheme });
+            const target = targetOf(slot);
+            if (!entry || !target) {
+                return undefined;
             }
-            return slot;
+            const valid = await validate(target, entry.socket);
+            if (assigned.get(slot) !== entry) {
+                return undefined;
+            }
+            if (valid) {
+                return target;
+            }
+            release(slot);
+            return undefined;
+        },
+        forward: async (port, host, socket) => {
+            const slot = claim(slotOf(port));
+            // Claim before awaiting. Even a re-forward of the same host and port supersedes this probe.
+            const pending: Assignment = { port, host, socket, scheme: "http", lastUsedAt: Date.now(), probing: true };
+            assigned.set(slot, pending);
+            publishRuntimeChange("ports");
+            try {
+                const scheme = (await probe(port, host)) ?? "http";
+                if (assigned.get(slot) !== pending) {
+                    throw new Error("Preview slot was reassigned. Forward the port again.");
+                }
+                assigned.set(slot, { port, host, socket, scheme, lastUsedAt: Date.now() });
+                publishRuntimeChange("ports");
+                return slot;
+            } catch (error) {
+                if (assigned.get(slot) === pending) {
+                    release(slot);
+                }
+                throw error;
+            }
         },
         unforward: (port) => release(slotOf(port)),
         slotOf,
-        forwardRunner: (runner, port) => {
+        forwardRunner: (runner, port, socket) => {
             const slot = claim(slotOfOn(runner, port));
-            assigned.set(slot, { port, host: "127.0.0.1", scheme: "http", lastUsedAt: Date.now(), runner });
+            assigned.set(slot, { port, host: "127.0.0.1", scheme: "http", lastUsedAt: Date.now(), runner, socket });
             publishRuntimeChange("ports");
             return slot;
         },
         unforwardRunner: (runner, port) => release(slotOfOn(runner, port)),
         slotOfRunner: slotOfOn,
-        targetOf: (slot) => {
-            const entry = assigned.get(slot);
-            if (entry === undefined) {
-                return undefined;
-            }
-            entry.lastUsedAt = Date.now();
-            return { port: entry.port, host: entry.host, scheme: entry.scheme, ...opt("runner", entry.runner) };
-        },
     };
 };

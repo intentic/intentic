@@ -321,7 +321,7 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
     const os = implement(runnerContract);
     return os.router({
         // Measured on every ask, by the same ruler the parent measures itself with, so its fleet advice compares like with like.
-        describe: os.describe.handler(async () => await machineFacts(services.workspace.root, { budget: services.resources })),
+        describe: os.describe.handler(async () => await machineFacts(services.workspace.root, { budget: services.resources, gpuPause: services.gpuPause })),
         ping: os.ping.handler(() => ({ ok: true })),
         syncWorkspace: os.syncWorkspace.handler(({ input }) => syncHeld(remoteTurns, deps, identity, input as RunnerSync)),
         runTurn: os.runTurn.handler(({ input }) => runHeldTurn(services, input)),
@@ -396,7 +396,7 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
         browserTab: os.browserTab.handler(({ input }) => live.browserTab(input)),
         stopJob: os.stopJob.handler(async ({ input }) => ({ stopped: await live.stopJob(input.conversationId, input.jobId) })),
         stopWatching: os.stopWatching.handler(async ({ input }) => ({ stopped: await live.stopWatches(input.conversationId, input.watchId) })),
-        vetPort: os.vetPort.handler(async ({ input }) => opt("refused", await live.vetPort(input.port))),
+        vetPort: os.vetPort.handler(async ({ input }) => await live.vetPort(input.port)),
         revoke: os.revoke.handler(async ({ input }) => {
             await live.revoke(input.member);
             return { ok: true };

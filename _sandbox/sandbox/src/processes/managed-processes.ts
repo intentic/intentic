@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { freePort } from "@intentic/base/fs";
+import { portCandidate } from "../ports/port-candidate.js";
 import { AGENT_SESSION_PREFIX, JOB_SESSION_PREFIX, PANEL_SESSION_PREFIX, panelSession } from "@intentic/sandbox-contract/session-names";
 import { forkedExec } from "@intentic/base/git";
 import type { Logger } from "pino";
@@ -200,10 +200,9 @@ export interface ManagedProcesses {
     // A one-shot run's state, the only thing that tells an install or a check from a dev server once its shell is back
     // at a prompt; undefined for a dev-server panel and for a key this manager never ran.
     readonly runOf: (repo: string) => { readonly running: boolean; readonly finishedAt?: number } | undefined;
-    // The assigned port, undefined when not running; the preview proxy's forward target.
+    // A launch hint. The live listener resolves the actual destination.
     readonly portOf: (repo: string) => number | undefined;
-    // Every running dev-server panel's assigned port (one-shots excluded): what a visitor to a workspace app connects to.
-    readonly ports: () => number[];
+    readonly serverKeys: () => string[];
     // Start progress for a dev-server panel (PanelLaunch); undefined when not running or for a one-shot job.
     readonly launchOf: (repo: string) => PanelLaunch | undefined;
     // SIGTERM shutdown path, kill every managed panel.
@@ -361,8 +360,9 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
     const launch = async (key: string, spec: ProcessSpec): Promise<void> => {
         // A re-run of the same key is not the old run any more; its completion stops being a fact about now.
         finishedRuns.delete(key);
-        const port = await freePort();
-        await runner.launch(panelSession(key), { ...(await withDesktop(key, spec, options)), port });
+        const ready = await withDesktop(key, spec, options);
+        const port = await portCandidate();
+        await runner.launch(panelSession(key), { ...ready, port });
         current.set(key, {
             port,
             oneShot: spec.oneShot,
@@ -431,7 +431,7 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
             return finishedAt === undefined ? undefined : { running: false, finishedAt };
         },
         portOf: (key) => current.get(key)?.port,
-        ports: () => [...current.values()].filter((entry) => entry.oneShot === undefined).map((entry) => entry.port),
+        serverKeys: () => [...current].flatMap(([key, run]) => (run.oneShot === undefined ? [key] : [])),
         launchOf: (key) => {
             const entry = current.get(key);
             if (entry === undefined || entry.oneShot !== undefined) {

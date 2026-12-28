@@ -2,7 +2,8 @@ import { closeSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { mapPool } from "@intentic/base/async";
 import type { ReadText } from "../cgroup.js";
-import { type ParsedProcStat, type ParsedProcStatus, parseProcStat, parseProcStatus } from "../proc-stat.js";
+import { type ParsedProcStat, parseProcStat } from "@intentic/base/proc-stat";
+import { type ParsedProcStatus, parseProcStatus } from "../proc-stat.js";
 
 // Every process's stat and status lines, for the samplers that look at the whole machine every few seconds while work runs.
 //
@@ -98,3 +99,53 @@ export const statsThrough =
         });
         return stats;
     };
+
+export interface ProcessTree {
+    readonly pid: number;
+    readonly startTicks: number | undefined;
+    members: Map<number, number | undefined>;
+}
+
+// A parent observed after a concurrent exit can be a new user of that PID.
+export const childrenOf = (stats: ReadonlyMap<number, ParsedProcStat>) => {
+    const children = new Map<number, number[]>();
+    for (const [pid, stat] of stats) {
+        const parent = stats.get(stat.ppid);
+        if (!parent || (parent.startTimeTicks ?? 0) > (stat.startTimeTicks ?? Infinity)) {
+            continue;
+        }
+        const siblings = children.get(stat.ppid);
+        if (siblings) {
+            siblings.push(pid);
+        } else {
+            children.set(stat.ppid, [pid]);
+        }
+    }
+    return children;
+};
+
+// The tree `one` leads in `stats` (every process now, by pid): its root, the members it had that still run as the same
+// process, and all their descendants.
+export const treeOf = (
+    one: ProcessTree,
+    stats: ReadonlyMap<number, ParsedProcStat>,
+    children: ReadonlyMap<number, readonly number[]>,
+): Map<number, number | undefined> => {
+    const members = new Map<number, number | undefined>();
+    if (!stats.has(one.pid) || stats.get(one.pid)?.startTimeTicks !== one.startTicks) {
+        return members;
+    }
+    const pending = [
+        one.pid,
+        ...[...one.members].flatMap(([pid, start]) => (start !== undefined && stats.get(pid)?.startTimeTicks === start ? [pid] : [])),
+    ];
+    for (let pid = pending.pop(); pid !== undefined; pid = pending.pop()) {
+        const stat = stats.get(pid);
+        if (stat === undefined || members.has(pid)) {
+            continue;
+        }
+        members.set(pid, stat.startTimeTicks);
+        pending.push(...(children.get(pid) ?? []));
+    }
+    return members;
+};

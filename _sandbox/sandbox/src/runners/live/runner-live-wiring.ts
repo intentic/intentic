@@ -4,7 +4,7 @@ import { openOwnBrowser } from "../../browser/sessions/own-browser.js";
 import { dropCastdViewers } from "../../browser/media/castd.js";
 import { desktopState } from "../../desktop/agent-desktop.js";
 import { moveTab, reopenClosedTab, tabAction } from "../../browser/tabs/browser-tabs.js";
-import { daemonListenerPorts, portRefusal } from "../../ports/port-vet.js";
+import { daemonListenerPorts, vetEndpoint } from "../../ports/port-vet.js";
 import { onRuntimeChange } from "../../seams/runtime-feed.js";
 import type { RunnerLiveDeps } from "./runner-live-doors.js";
 
@@ -15,7 +15,7 @@ export type RunnerCardStops = Pick<RunnerLiveDeps, "stopJob" | "stopWatches">;
 // The runner's live-view doors over this daemon's own machinery: the functions its local routes call (system.routes.ts,
 // card-stops.routes.ts, ports.routes.ts), and the revocation its netd door relays (bootstrap/netd-door.ts).
 export const runnerLiveDeps = (
-    services: Pick<Services, "agents" | "config" | "logger" | "mediaTickets" | "scanPorts" | "workspace" | "wsTickets">,
+    services: Pick<Services, "agents" | "config" | "logger" | "mediaTickets" | "scanPorts" | "deviceTunnels" | "workspace" | "wsTickets">,
     stops: RunnerCardStops | undefined,
 ): RunnerLiveDeps => {
     // The daemon's own listeners, never previewed (ports.routes.ts).
@@ -55,7 +55,10 @@ export const runnerLiveDeps = (
         // As a person's stop on a local card does, handed in from above (main.ts): nothing, before it is.
         stopJob: async (conversationId, jobId) => (await stops?.stopJob(conversationId, jobId)) ?? false,
         stopWatches: async (conversationId, watchId) => (await stops?.stopWatches(conversationId, watchId)) ?? false,
-        vetPort: async (port) => portRefusal(port, await services.scanPorts(), reserved),
+        vetPort: async (port) => {
+            const result = vetEndpoint(port, await services.scanPorts(), reserved, services.deviceTunnels.ports(), "runner");
+            return result.refused === undefined ? { socket: result.socket } : { refused: result.refused };
+        },
         revoke: async (member) => {
             // This runner signs nobody in; what it holds for the parent's people is the tickets and castd tokens their
             // views minted here, which a castd refuses from now on (castd.ts dropCastdViewers).

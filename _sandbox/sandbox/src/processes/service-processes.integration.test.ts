@@ -1,3 +1,4 @@
+import { createServer } from "node:net";
 import { mkdtempSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -83,4 +84,19 @@ test("a start of a service in its backoff leaves the retry to the supervisor, an
     expect(service.statusOf("once")).toEqual(before);
     service.stop("once");
     expect(service.statusOf("once")).toBeUndefined();
+});
+
+test("a service port is usable only while this launch owns the listener", async () => {
+    const service = (supervisor = createServiceProcesses(logsDir(), logger, TIMING));
+    const cwd = logsDir();
+    await service.start("worker", { cwd, command: "exec sleep 30" });
+    const other = createServer();
+    try {
+        await new Promise<void>((resolve) => other.listen(service.portOf("worker"), "127.0.0.1", resolve));
+        expect(await service.listeningPortOf("worker")).toBeUndefined();
+        await service.start("real", { cwd, command: `node -e 'require("net").createServer().listen(+process.env.PORT,"127.0.0.1")'` });
+        await waitFor(async () => expect(await service.listeningPortOf("real")).toBe(service.portOf("real")), SETTLES);
+    } finally {
+        other.close();
+    }
 });

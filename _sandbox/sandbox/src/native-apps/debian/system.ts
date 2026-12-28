@@ -1,8 +1,9 @@
-import { access, constants, readdir, readFile, realpath } from "node:fs/promises";
+import { parseProcStat } from "@intentic/base/proc-stat";
+import { access, constants, readFile, realpath } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { containerBornAtMs, dpkgInstallsSince } from "../../environment/drift.js";
-import { procFile, procLink } from "../../seams/session-processes.js";
+import { procFile, procLink, readPids } from "../../seams/session-processes.js";
 import { runCheck } from "../../workload/run-check.js";
 
 /* WHAT THIS CONTAINER SAYS ABOUT ITS PACKAGES AND PROCESSES, for the Linux apps source: dpkg's answers (which package
@@ -98,29 +99,21 @@ export interface ProcessInfo {
     readonly argv: readonly string[];
 }
 
-// /proc/<pid>/stat's fields after the command, whose name may hold spaces and parentheses: state, ppid, pgrp, ...
-const statOf = (stat: string): Pick<ProcessInfo, "parent" | "group"> | undefined => {
-    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    const parent = Number(fields[1]);
-    const group = Number(fields[2]);
-    // A zombie has ended, and only waits for its parent to hear of it.
-    return fields[0] !== "Z" && Number.isInteger(parent) && Number.isInteger(group) ? { parent, group } : undefined;
-};
-
 /** Every process this container runs now, as far as /proc lets it be read. */
 export const processTable = async (procRoot = "/proc"): Promise<readonly ProcessInfo[]> => {
-    const pids = (await readdir(procRoot)).filter((name) => /^\d+$/.test(name));
+    const pids = await readPids(procRoot);
     const read = await Promise.all(
         pids.map(async (pid): Promise<ProcessInfo | undefined> => {
             // A process that ended since the listing, or while it is read, is simply not in the table: installs start and
             // end hundreds, so a table that failed over one would fail over and over while apt runs.
-            const stat = statOf(await procFile(join(procRoot, pid, "stat")));
-            if (stat === undefined) {
+            const dir = join(procRoot, String(pid));
+            const stat = parseProcStat(await procFile(join(dir, "stat")));
+            if (stat === undefined || stat.zombie) {
                 return undefined;
             }
-            const cmdline = await procFile(join(procRoot, pid, "cmdline"));
-            const exe = await procLink(join(procRoot, pid, "exe"));
-            return { pid: Number(pid), ...stat, exe, argv: cmdline.split("\0").filter((arg) => arg !== "") };
+            const cmdline = await procFile(join(dir, "cmdline"));
+            const exe = await procLink(join(dir, "exe"));
+            return { pid, parent: stat.ppid, group: stat.pgrp, exe, argv: cmdline.split("\0").filter((arg) => arg !== "") };
         }),
     );
     return read.filter((entry) => entry !== undefined);

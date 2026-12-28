@@ -1,10 +1,13 @@
-import { existsSync } from "node:fs";
-import { cpus, loadavg, totalmem } from "node:os";
+import type { GpuPause } from "../hosts/gpu/gpu-pause.js";
+import { cachedAsync } from "@intentic/base/held";
+import { parseNvidiaSmi } from "@intentic/base/nvidia";
+import { pathExists } from "@intentic/base/fs";
+import { availableParallelism, cpus, loadavg, totalmem } from "node:os";
 import type { HostRoom } from "@intentic/constants/memory-room";
 import type { RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { MachineHost } from "@intentic/sandbox-contract/schemas/offload";
-import { GPU_LIBRARY_ENV, gpuHere, WSL_GPU_LIBRARY_PATH } from "../hosts/gpu/gpu-state.js";
-import { type Pressure, readPressure } from "../system/resources/cgroup.js";
+import { gpuDevice } from "../hosts/gpu/gpu-state.js";
+import { type Pressure, cpuCapacity, readCpuQuota, readPressure } from "../system/resources/cgroup.js";
 import { readHistorySpace } from "../system/resources/storage/checkout-admission.js";
 import { diskLedger } from "../system/resources/storage/disk-room/disk-ledger.js";
 import { type DiskFacts, diskFactsOf, readDiskRoom } from "../system/resources/storage/disk-room/disk-room.js";
@@ -22,6 +25,8 @@ const MB = 1_048_576;
 
 export interface OsReading {
     readonly cores: number;
+    readonly schedulable?: number;
+    readonly quota?: number | undefined;
     readonly totalMemoryBytes: number;
     // The one-minute load average, not yet divided by the cores.
     readonly loadOne: number;
@@ -29,6 +34,7 @@ export interface OsReading {
 
 export interface MachineFactsSources {
     readonly budget: Pick<ResourceBudget, "snapshot">;
+    readonly gpuPause: Pick<GpuPause, "reason">;
     // Injected for tests; the real ones read procfs, cgroup files and the os module.
     readonly pressure?: () => Promise<Pressure>;
     readonly os?: () => OsReading;
@@ -40,7 +46,9 @@ export interface MachineFactsSources {
 
 type GpuFacts = NonNullable<RunnerFacts["gpus"]>;
 
-const realOs = (): OsReading => ({
+const realOs = async (): Promise<OsReading> => ({
+    schedulable: availableParallelism(),
+    quota: await readCpuQuota(),
     cores: cpus().length,
     totalMemoryBytes: totalmem(),
     loadOne: loadavg()[0] ?? 0,
@@ -67,30 +75,16 @@ const GPU_QUERY_MS = 5_000;
 const NAMELESS: GpuFacts = [{ name: "GPU", memoryMb: 0 }];
 
 // `name, memory MiB` per line, as nvidia-smi's csv query answers it.
+// The runner protocol reserves zero for a driver that cannot report memory.
 export const parseGpuQuery = (text: string): GpuFacts =>
-    text
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line !== "")
-        .map((line) => {
-            const comma = line.lastIndexOf(",");
-            const memory = Number(line.slice(comma + 1).trim());
-            return { name: line.slice(0, comma).trim() || "GPU", memoryMb: Number.isFinite(memory) ? Math.max(0, Math.round(memory)) : 0 };
-        });
+    parseNvidiaSmi(text).map(({ name, memoryBytes }) => ({ name, memoryMb: Math.round((memoryBytes ?? 0) / MB) }));
 
-// The GPUs passed through to this container, asked once per daemon: a GPU does not come and go while one runs. Only
-// where gpuHere says a device node is there (the same test gpu-run makes), and only nvidia-smi's management query, which
-// renders nothing; on WSL its libraries are where the engine mounts them. A GPU it cannot name is still a GPU.
-const realGpus = async (): Promise<GpuFacts> => {
-    if (!gpuHere()) {
-        return [];
-    }
-    const libraries = process.env[GPU_LIBRARY_ENV] ?? WSL_GPU_LIBRARY_PATH;
-    const wsl = existsSync(libraries);
-    const tool = wsl && existsSync(`${libraries}/nvidia-smi`) ? `${libraries}/nvidia-smi` : "nvidia-smi";
+// Use the same device and driver path as gpu-run for the management query.
+const realGpus = async (libraries: string | undefined): Promise<GpuFacts> => {
+    const tool = libraries && (await pathExists(`${libraries}/nvidia-smi`)) ? `${libraries}/nvidia-smi` : "nvidia-smi";
     const ran = await runCheck({
         argv: [tool, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-        env: wsl ? { ...process.env, LD_LIBRARY_PATH: libraries } : process.env,
+        env: libraries ? { ...process.env, LD_LIBRARY_PATH: libraries } : process.env,
         timeoutMs: GPU_QUERY_MS,
         workload: { class: "command" },
         kind: "probe",
@@ -100,10 +94,10 @@ const realGpus = async (): Promise<GpuFacts> => {
     const gpus = ran.exitCode === 0 ? parseGpuQuery(ran.stdout) : [];
     return gpus.length > 0 ? gpus : NAMELESS;
 };
-let gpusOnce: Promise<GpuFacts> | undefined;
+const inventory = cachedAsync<string, GpuFacts>({ ttlMs: 120_000, maxEntries: 1 });
 const cachedGpus = (): Promise<GpuFacts> => {
-    gpusOnce ??= realGpus();
-    return gpusOnce;
+    const device = gpuDevice();
+    return device ? inventory.get(device.node, () => realGpus(device.libraries)) : Promise.resolve([]);
 };
 
 /* THE HOST'S OWN MEMORY IS PART OF A MACHINE'S ROOM (2026-11-24). A sandbox or runner on a Windows PC measures its cgroup
@@ -182,21 +176,25 @@ export const budgetFigures = (snapshot: BudgetSnapshot | undefined): Pick<Runner
 // leaves the host out: the parent reads that computer from its own heartbeat (fleet-advice.ts readRunners). `agentsFit`:
 // how many more agent turns nobody waits on the turn door admits now, beside what the turns running here may yet grow
 // to (workload/leases/agent-leases.ts `fit`), where it measures that.
-export type HereFacts = RunnerFacts & { readonly host?: MachineHost; readonly agentsFit?: number };
+export type HereFacts = RunnerFacts & { readonly host?: MachineHost };
+
+// Read the pause on every placement, even when the device inventory is still cached.
+const usableGpus = async (sources: MachineFactsSources): Promise<GpuFacts> =>
+    (await sources.gpuPause.reason()) === undefined ? (sources.gpus ?? cachedGpus)() : [];
 
 // freeDiskMb is read where the workspace lives, which is the disk a turn actually fills.
 const measured = async (
     workspaceRoot: string,
     sources: MachineFactsSources,
 ): Promise<{ readonly facts: RunnerFacts; readonly snapshot: BudgetSnapshot | undefined }> => {
-    const os = (sources.os ?? realOs)();
+    const os = sources.os?.() ?? (await realOs());
     const [disk, snapshot, pressure, gpus, nix] = await Promise.all([
         (sources.disk ?? realDisk)(workspaceRoot),
         // a budget that cannot read its files measures nothing, and the facts say so by omission.
         sources.budget.snapshot().catch(() => undefined),
         // a kernel without PSI reports no pressure, which the schema already reads as absent.
         (sources.pressure ?? readPressure)().catch(() => undefined),
-        (sources.gpus ?? cachedGpus)(),
+        usableGpus(sources),
         // One small read off the profile's current generation. A profile that cannot be read says nothing of it, which
         // the schema reads as unknown: never as "none", which keeps work away (environment/nix/nix-runner-gap.ts).
         // unreadable is unknown, said by omission.
@@ -207,11 +205,15 @@ const measured = async (
     ]);
     const cores = Math.max(1, os.cores);
     const facts: RunnerFacts = {
-        cpus: cores,
+        cpus: Math.max(1, Math.floor(cpuCapacity(os.schedulable ?? cores, os.quota))),
+        ...opt("logicalCpus", os.schedulable === undefined && os.quota === undefined ? undefined : cores),
+        ...opt("schedulableCpus", os.schedulable),
+        ...opt("cpuQuotaCores", os.quota),
+        ...opt("agentsFit", snapshot?.agents?.fit),
         memoryMb: Math.max(1, Math.round(os.totalMemoryBytes / MB)),
         freeDiskMb: disk === undefined ? 0 : Math.round(disk.freeBytes / MB),
         ...opt("diskRefusal", disk?.refusal),
-        // Normalised to core count, so "1" means saturated on any machine size; answers "is it busy right now".
+        // OS load covers the whole host. A cgroup quota only limits this sandbox.
         load: Math.round((os.loadOne / cores) * 100) / 100,
         ...budgetFigures(snapshot),
         ...opt("cpuPressure", pressure?.cpu?.some),
@@ -227,5 +229,5 @@ export const machineFacts = async (workspaceRoot: string, sources: MachineFactsS
 
 export const hereFacts = async (workspaceRoot: string, sources: MachineFactsSources): Promise<HereFacts> => {
     const { facts, snapshot } = await measured(workspaceRoot, sources);
-    return { ...facts, ...opt("host", hostOf(snapshot)), ...opt("agentsFit", snapshot?.agents?.fit) };
+    return { ...facts, ...opt("host", hostOf(snapshot)) };
 };

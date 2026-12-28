@@ -1,3 +1,4 @@
+import { parseProcStat } from "@intentic/base/proc-stat";
 import { sleep } from "@intentic/base/async";
 import { errnoCode } from "@intentic/base/errors";
 import { runCheck } from "../workload/run-check.js";
@@ -23,8 +24,7 @@ export interface WindowFace {
 export const groupOf = async (pid: number): Promise<number | undefined> => {
     // A window whose process ended since is no window of this app's.
     const stat = await procFile(`/proc/${pid}/stat`);
-    const group = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]);
-    return Number.isInteger(group) ? group : undefined;
+    return parseProcStat(stat)?.pgrp;
 };
 
 const sizeIn = (xprop: string, which: "minimum" | "maximum"): string | undefined =>

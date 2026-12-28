@@ -156,7 +156,8 @@ const askedOf = async (budget: ResourceBudget, workload: RoomWorkload, params: U
     const pid = Number.isInteger(number) && number > 1 ? number : undefined;
     // Found by its start, the reservation is handed back when that very process exits, even from a pid namespace of its own.
     const seen = await seenPid(peaks, pid, signature);
-    const runsAs = seen ?? pid;
+    // An unresolved signature may be from another PID namespace. Keep a timed hold only.
+    const runsAs = signature === undefined ? pid : seen;
     // parents that cannot be read exclude nothing from what the command waits on
     const under = runsAs === undefined || peaks?.ancestors === undefined ? [] : await peaks.ancestors(runsAs).catch(() => []);
     return { size, priced, pid: runsAs, under, measure: seen === undefined || signature === undefined ? undefined : { ...signature, pid: seen }, seen };
@@ -251,6 +252,7 @@ const admitAsked = async (
         where: "local",
         size: asked.size,
         pid: asked.pid,
+        startTicks: asked.measure?.start,
         lane: laneOf(params),
         movesDisk: movesDisk(params.get("label") ?? ""),
         under: asked.under,

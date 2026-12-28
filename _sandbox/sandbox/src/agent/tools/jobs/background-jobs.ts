@@ -735,9 +735,6 @@ export const awaitedByRun = (actors: Holders, job: BackgroundJob): void => {
     }
 };
 
-/** Where a running job's pane leads a session, for the dirs that have one; the pid is the session's id. */
-export const jobPanes = (jobs: readonly BackgroundJob[]): Promise<Map<string, number>> => jobRunnerPids(jobs.map((job) => job.dir));
-
 /**
  * Leaves a running job to the person: it outlives the turn, wakes nothing and holds no land. Answers the watch it was
  * handed to, if an earlier ending handed it to one, for the caller to disarm.
@@ -758,26 +755,6 @@ export const handJobOver = (actors: Actors, job: BackgroundJob, ports: readonly 
     // Preview offers it by its job's name from here on.
     publishRuntimeChange("ports");
     return watch;
-};
-
-/** Every port the conversation's running jobs were left listening on for the person. */
-export const handedPorts = (actors: Holders, conversationId: string): ReadonlySet<number> =>
-    new Set(
-        actors
-            .holdings(JOBS)
-            .of(conversationId)
-            .filter((record) => record.fate === "handed" && !jobFinished(record.job))
-            .flatMap((record) => record.ports ?? []),
-    );
-
-/** The running job left for the person on this port, whichever conversation left it, as the port's row names it. */
-export const portJobOf = (actors: Holders, port: number): { readonly conversationId: string; readonly jobId: string; readonly label: string } | undefined => {
-    const job = actors
-        .holdings(JOBS)
-        .entries()
-        .map(([, record]) => record)
-        .find((record) => record.fate === "handed" && record.ports?.includes(port) === true && !jobFinished(record.job))?.job;
-    return job === undefined ? undefined : { conversationId: job.conversationId, jobId: job.id, label: job.label };
 };
 
 /**

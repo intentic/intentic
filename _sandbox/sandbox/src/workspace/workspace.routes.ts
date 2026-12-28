@@ -392,16 +392,15 @@ export const createWorkspaceRoutes = (services: Services) => {
             const installed = existsSync(join(repoDir, "node_modules"));
             const apps = await Promise.all(
                 repoApps(repoDir, manifest, runFileApps(repoDir)).map(async ({ app, kind, command }) => {
-                    const port = services.processes.portOf(appPanelKey(repo, app));
-                    // Probe settles which scheme answers the assigned port; an unprobed https dev server would read as
-                    // down.
-                    const healthy = port !== undefined && (await cachedScheme(port)) !== undefined;
-                    const url = previewUrl(appPanelKey(repo, app), zone, sandboxId);
-                    // Launch progress reported until the app is healthy, then omitted.
-                    const launch = healthy ? undefined : services.processes.launchOf(appPanelKey(repo, app));
+                    const key = appPanelKey(repo, app);
+                    const running = services.processes.running(key);
+                    const target = running ? await services.panelUpstreamOf(key) : undefined;
+                    const healthy = target?.state === "serving" && (await cachedScheme(target.port, target.host, target.socket)) !== undefined;
+                    const url = previewUrl(key, zone, sandboxId);
+                    const launch = healthy ? undefined : services.processes.launchOf(key);
                     // `kind`, `previewUrl` and `launch` are optional on the wire; each is omitted when it doesn't
                     // apply.
-                    const summary = { app, running: port !== undefined, healthy, installed };
+                    const summary = { app, running, healthy, installed };
                     return Object.assign(
                         summary,
                         kind !== undefined ? { kind } : {},

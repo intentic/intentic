@@ -1,3 +1,4 @@
+import { procFields } from "./proc-stat.js";
 import { type ChildProcess, type SpawnOptions, type SpawnSyncOptions, spawn, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
@@ -180,7 +181,7 @@ const procStatOf = (pid: string): { readonly state: string; readonly group: numb
         }
         throw error;
     }
-    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const fields = procFields(stat)?.fields ?? [];
     return { state: fields[0] ?? "", group: Number(fields[2]) };
 };
 

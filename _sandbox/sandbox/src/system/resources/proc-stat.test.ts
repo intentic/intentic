@@ -1,4 +1,4 @@
-import { parseProcStat } from "./proc-stat.js";
+import { parseProcStat } from "@intentic/base/proc-stat";
 
 test("a process on a terminal names that terminal's foreground group, the one that may read it", () => {
     const line = "5150 (cat) S 5100 5150 5100 34817 5150 4194304 120 0 0 0 0 0 0 0 20 0 1 0 900000 2400000 200";

@@ -1,3 +1,4 @@
+import { daemonListenerPorts, vetEndpoint } from "../ports/port-vet.js";
 import { once } from "node:events";
 import { readFileSync, rmSync } from "node:fs";
 import { createServer as createHttpServer, type RequestListener, Server as HttpServer } from "node:http";
@@ -38,7 +39,7 @@ import { withMediaRelay } from "../browser/media/media-relay.js";
 import type { PushSender } from "../push/push.js";
 import { claimHolder, type ContainerRole } from "../system/boot/container-owner.js";
 import type { ProfileTraits } from "../system/boot/profile.js";
-import { sameProcess } from "../system/resources/proc-stat.js";
+import { sameProcess } from "@intentic/base/proc-stat";
 import { createTerminalCapture } from "../secrets/device/terminal-capture.js";
 import { heldTerminal, type TerminalAnswer, planTerminal, type TerminalPlanDeps } from "../terminal/terminal-plan.js";
 import { placePeopleShells } from "../agent/run/placement/jail-placement.js";
@@ -214,7 +215,16 @@ const publishedOf = ({ config, services }: Pick<BootPhase, "config" | "services"
 const previewDepsOf = ({ config, services }: BootPhase): PreviewDeps => ({
     panelOf: services.panelUpstreamOf,
     visit: visitWorkspaceApp,
-    slotTargetOf: services.portForwards.targetOf,
+    slotTargetOf: async (slot) =>
+        services.portForwards
+            .resolve(slot, async ({ port, runner }, socket) => {
+                const verdict =
+                    runner === undefined
+                        ? vetEndpoint(port, await services.scanPorts(), daemonListenerPorts(config), services.deviceTunnels.ports())
+                        : await services.runnerHub.client(runner)?.vetPort({ port });
+                return verdict !== undefined && verdict.refused === undefined && verdict.socket === socket;
+            })
+            .catch(() => undefined),
     sandboxId: sandboxIdFromToken(config.connectToken),
     ownDomain: services.ownDomain.current,
     published: config.connectToken === "" ? undefined : publishedOf({ config, services }),

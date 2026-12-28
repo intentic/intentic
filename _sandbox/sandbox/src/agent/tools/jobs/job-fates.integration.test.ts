@@ -19,7 +19,6 @@ import {
     noteJobShell,
     noteJobWatch,
     openBackgroundJob,
-    portJobOf,
     settledBackgroundJobs,
     settleLostRuns,
     stopBackgroundJob,
@@ -143,8 +142,7 @@ const ended = async (job: BackgroundJob): Promise<void> => {
 };
 
 describe("a job's fate, from what its turn did", () => {
-    const idle = { kept: false, ports: [], targets: [], handed: new Set<number>(), reachedBefore: new Set<number>(), waiting: false };
-    const handed = new Set([5173]);
+    const idle = { kept: false, ports: [], targets: [], reachedBefore: new Set<number>(), waiting: false };
 
     it.each<[string, Partial<Parameters<typeof jobFate>[0]>, ReturnType<typeof jobFate>]>([
         ["the agent kept it, though its turn reached it", { kept: true, ports: [5173], targets: ["curl -s localhost:5173"] }, "handed"],
@@ -152,8 +150,7 @@ describe("a job's fate, from what its turn did", () => {
         ["the agent kept it at a prompt: answering it is the person's", { kept: true, waiting: true }, "handed"],
         ["the agent kept it, though a cut-off turn left it", { kept: true, leftover: true }, "handed"],
         ["the agent kept it, though a cancel stopped the turn", { kept: true, halted: true }, "handed"],
-        ["it is back on a port already handed over", { ports: [5173], targets: ["curl localhost:5173"], handed }, "handed"],
-        ["it is back on a handed port in a turn a cancel stopped", { ports: [5173], handed, halted: true }, "handed"],
+        ["the turn reached a port previously handed to another job", { ports: [5173], targets: ["curl localhost:5173"] }, "stopped"],
         ["it listens on nothing", { targets: ["curl localhost:5173"] }, "awaited"],
         ["it is a test suite's own server, never reached", { ports: [34_567], targets: ["pnpm test"], reachedBefore: new Set([47_148]) }, "awaited"],
         ["only a longer port or its own flag names it", { ports: [5173], targets: ["pnpm dev --port 5173", "curl localhost:51730"] }, "awaited"],
@@ -275,7 +272,13 @@ describe("a turn's ending, over a real job", () => {
         expect(card("conv-fate-late", job.id)?.ports).toEqual([]);
         await reattributeHandedPorts({ conversations: actors, logger }, [{ port: 47_173, host: "127.0.0.1", forwardable: true, pane: leader }]);
         expect(card("conv-fate-late", job.id)).toMatchObject({ handed: true, ports: [47_173] });
-        expect(portJobOf(actors, 47_173)?.jobId).toBe(job.id);
+
+        const moved = { port: 47_174, host: "::1" as const, forwardable: true, pane: leader };
+        const old = { ...moved, port: 47_173, session: "agent-another" };
+        const claims = await reattributeHandedPorts({ conversations: actors, logger }, [old, moved]);
+        expect(claims.get(old)).toEqual({ uncertain: true });
+        expect(claims.get(moved)?.job?.jobId).toBe(job.id);
+        expect(card("conv-fate-late", job.id)?.ports).toEqual([47_174]);
         expect(portlessHandedJobs(actors).map((entry) => entry.id)).not.toContain(job.id);
     });
 

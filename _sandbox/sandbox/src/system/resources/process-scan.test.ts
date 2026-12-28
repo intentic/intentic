@@ -228,10 +228,17 @@ describe("a process's background job", () => {
         const { by } = stage([
             runner(700, FILED),
             { pid: 702, ppid: 700, session: 700, comm: "cargo", environ: "INTENTIC_HEAVY_HELD=cargo-build\0" },
+            { pid: 704, ppid: 703, session: 700, comm: "worker" },
             { pid: 703, ppid: 702, session: 700, comm: "rustc", environ: "INTENTIC_QUEUE_SLOT=/tmp/intentic-queue/cargo/slot.1\0" },
             { pid: 600, comm: "node" },
         ]);
-        expect(await by(({ runDir, queued }) => [runDir, queued])).toEqual({ 700: [FILED, undefined], 702: [FILED, true], 703: [FILED, true], 600: [undefined, undefined] });
+        expect(await by(({ runDir, queued }) => [runDir, queued])).toEqual({
+            700: [FILED, undefined],
+            702: [FILED, true],
+            703: [FILED, true],
+            704: [FILED, true],
+            600: [undefined, undefined],
+        });
     });
 
     test("a foreground call is a job only once it was filed as one, by the id its job file names", async () => {
@@ -248,6 +255,8 @@ describe("a process's background job", () => {
         await stage(rows, { remember: true }).scan();
         // Each of the job's processes by its own pid too, for a kill that names it by pid and a group of its own.
         expect([recentJobRunner(800), recentJobProcess(801), recentJobRunner(801)]).toEqual([job, job, undefined]);
+        expect(recentJobProcess(801, 801)).toEqual(job);
+        expect(recentJobProcess(801, 999)).toBeUndefined();
     });
 
     // A kill is told after the fact, so a job's pids are remembered once they are gone; but a pid the kernel hands out
@@ -269,4 +278,16 @@ describe("a process's background job", () => {
         // Both pids handed out again, to processes that started later and are in no job.
         expect(await remembered([{ pid: 900, comm: "sshd", start: 5_000 }, { pid: 901, ppid: 900, comm: "node", start: 5_001 }])).toEqual([undefined, undefined]);
     });
+});
+
+test("queued coverage follows a scrubbed child through reparenting, but not a reused pid", async () => {
+    const root = { pid: 100, comm: "build", environ: "INTENTIC_QUEUE_SLOT=1\0" };
+    const child = { pid: 110, comm: "worker", ppid: root.pid };
+    const { by, show } = stage([root, child]);
+    const prices = () => by((entry) => entry.queued === true);
+    expect(await prices()).toEqual({ 100: true, 110: true });
+    show([root, { ...child, ppid: 1 }, { pid: 120, ppid: 110, comm: "linker" }]);
+    expect(await prices()).toEqual({ 100: true, 110: true, 120: true });
+    show([root, { ...child, ppid: 1, start: 999 }]);
+    expect(await prices()).toEqual({ 100: true, 110: false });
 });
