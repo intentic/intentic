@@ -1,0 +1,65 @@
+# Publishes intentic.dev without Cloudflare's build minutes.
+#
+# The site is normally built by Cloudflare's own git integration, whose monthly minutes can run out: in December 2026
+# they did, and the site stayed on December 26's build until the month turned. This does the same build and the same
+# `wrangler deploy` on GitHub's runner, which only uploads the result, and an upload costs no build minutes.
+#
+# By hand, for whenever that happens again: `gh workflow run site-publish.yml`. A change to this file runs it too. It is
+# not on every site push, because Cloudflare builds those while it has minutes, and two builds finishing out of order
+# would leave the older one live.
+name: Publish the site
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/site-publish.yml
+
+# Never two at once: the one that uploads last is the one that is live.
+concurrency:
+  group: site-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  publish:
+    if: ${{ github.ref == 'refs/heads/main' && !github.event.repository.fork }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/intentic/ci-base:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      # Beside the checkout, as in verify.yml: pnpm hard-links from its store only within one mount.
+      PNPM_STORE: /__w/_cache/pnpm-store
+      PNPM_METADATA: /__w/_cache/pnpm-metadata
+      TURBO_CACHE_DIR: /__w/_cache/turbo
+    steps:
+      # The whole history, without file contents: the sitemap's dates and the home page's git numbers are read from it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      # The checkout belongs to the runner's user and this container is root; git refuses to read it until told.
+      - name: Let git read the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: ./.github/actions/pnpm-setup
+      # Only what the site and the demo are built from: `wrangler deploy` builds those two itself (wrangler.jsonc).
+      - name: Build what the site is made from
+        run: pnpm turbo run build --filter='@intentic/site^...' --filter='@intentic/demo^...' --output-logs=errors-only
+      - name: Build and publish the site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm --filter=@intentic/site run deploy
+      # The nightly's own checks of the live site: every install link, and the demo the home page opens.
+      - name: The install links answer
+        run: node _tools/scripts/ci/check-install-urls.mjs
+      - name: The demo answers
+        run: node _tools/scripts/ci/check-demo-live.mjs
