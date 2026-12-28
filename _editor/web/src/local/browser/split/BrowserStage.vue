@@ -18,11 +18,11 @@ import type {
 } from "../../../app/environments/localHost";
 import type { HistoryOverlay } from "../../../features/browsers/history/historyOverlay";
 import CardAhead from "../CardAhead.vue";
-import OpenMark from "../opener/OpenMark.vue";
 import { isKept, type OpenFace } from "../opener/openThings";
 import { faceOf } from "../paneFace";
 import { type StagePane, usePageStage } from "../usePageStage";
 import BrowserPane from "./BrowserPane.vue";
+import LandingPreview from "./LandingPreview.vue";
 import SplitDivider from "./SplitDivider.vue";
 import { besideOf, comingOf, inFront, type Landing, landingOf, paneBoxes, paneStyles, sharesOnceAt, SPLIT_GAP } from "./splitLayout";
 import { useShares } from "./useShares";
@@ -131,6 +131,8 @@ const swap = (divider: number): void => {
 };
 
 /* WHAT IS LET GO OVER THEM, or is about to come beside the one in front. */
+// It stands free of the edges of its place, as a window does. As far as `inset-y-2`.
+const LANDING_INSET = 8;
 // Nothing no tab goes by.
 const NOT_OPEN = -1;
 const landing = computed<Landing | undefined>(() => {
@@ -150,13 +152,11 @@ const coming = computed(() => (state?.active === undefined || state.active === n
 const marked = computed(() => {
     const met = joining === undefined ? undefined : comingOf(joining, boxes.value, tabs.value);
     if (joining !== undefined) {
-        return met === undefined ? undefined : { face: met.comes === `id` ? joining.face : joining.byFace, box: met.box, stands: `justify-center` };
+        return met === undefined ? undefined : { face: met.comes === `id` ? joining.face : joining.byFace, box: met.box, low: false };
     }
     const [face, at] = carried === undefined ? [aimed, coming.value] : [carried.face, landing.value];
     // What the + lists hangs over the middle, and over the foot of the page never.
-    return face === undefined || at === undefined
-        ? undefined
-        : { face, box: at.box, stands: carried === undefined ? `justify-end pb-[4vh]` : `justify-center` };
+    return face === undefined || at === undefined ? undefined : { face, box: at.box, low: carried === undefined };
 });
 /** The keyboard to the field that looks for words in tab `id`. */
 const focusFind = (id: number): void => paneOf(id)?.focusFind();
@@ -207,16 +207,17 @@ defineExpose({ landing, focusFind });
             <Icon name="separate-tabs" class="text-xl" aria-hidden="true" />
             <span class="max-w-full truncate">{{ t(`local.browser.tabPlace.separate`) }}</span>
         </div>
-        <div
-            v-if="marked"
-            data-over-page
-            class="split-landing pointer-events-none absolute inset-y-0 flex flex-col items-center gap-2 px-4 text-sm font-medium text-content"
-            :class="marked.stands"
-            :style="{ left: `${marked.box.left}px`, width: `${marked.box.width}px` }"
-        >
-            <OpenMark :face="marked.face" />
-            <span class="max-w-full truncate">{{ marked.face.label }}</span>
-        </div>
+        <!-- It fades only over a page it is seen through to: over a hole in one there would be this page's empty plate. -->
+        <Transition name="landing" :css="host.seesThrough === true">
+            <LandingPreview
+                v-if="marked"
+                data-over-page
+                class="split-landing pointer-events-none absolute inset-y-2"
+                :face="marked.face"
+                :low="marked.low"
+                :style="{ left: `${marked.box.left + LANDING_INSET}px`, width: `${marked.box.width - 2 * LANDING_INSET}px` }"
+            />
+        </Transition>
         <slot />
         <!-- Asked for is not there yet: a sandbox takes seconds to come, and until then nothing lies over this. -->
         <div v-if="host.seesThrough !== true" class="pointer-events-none absolute inset-y-0 overflow-hidden" :style="styles[0]">
@@ -232,9 +233,23 @@ defineExpose({ landing, focusFind });
         width 160ms var(--ease-smooth);
 }
 
-/* As good as opaque: over a page there is nothing behind it but this page's own ground. */
+/* Over to the other side it goes there, rather than be gone and come again. */
 .split-landing {
-    background: color-mix(in oklab, var(--color-primary-500) 16%, var(--color-card));
-    box-shadow: inset 0 0 0 2px var(--color-primary-500);
+    transition:
+        left 260ms var(--ease-smooth),
+        width 260ms var(--ease-smooth);
+}
+
+/* Let go, it goes as what it stood for comes up under it. */
+.landing-leave-active {
+    transition: opacity 140ms ease-out;
+}
+
+.landing-leave-to {
+    opacity: 0;
+}
+
+:root[data-motion="reduced"] :is(.split-landing, .landing-leave-active) {
+    transition: none;
 }
 </style>
