@@ -1546,27 +1546,24 @@ describe("a steered turn's input", () => {
     /* Print mode holds a CLI whose input closed open for its background shells until each one's own time limit, then wakes
        the model to say it stopped them; a steered turn drained into that hold and read as running all the while. On
        2026-10-12 a finished turn sat nine minutes behind a demo server that way, and another twenty-eight. The CLI here
-       holds for half an hour, or until the stream's close ends it, as the SDK's close ends the real one. */
+       holds for half an hour, or until the query's `close` ends it. As in the SDK, the stream is a generator, whose
+       `return` waits behind the read still out: ended by that alone, a turn on omen sat twelve minutes (2026-12-28). */
     test("a steered turn whose CLI holds itself open only for a background shell ends instead of waiting out the shell", async () => {
+        let heldUntil: "close" | "the shell" | undefined;
         const holding: QueryFn = (args) => {
-            const { promise: closed, resolve: close } = Promise.withResolvers<void>();
+            const { promise: closed, resolve: close } = Promise.withResolvers<"close">();
             const frames = (async function* (): AsyncGenerator<SDKMessage> {
                 yield* cli(tasks("local_bash"), SUCCESS).queryFn(args);
-                await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 30 * 60_000))]);
-                yield* fakeQuery(INIT, textDelta("The server hit its time limit."), SUCCESS)(args);
+                heldUntil = await Promise.race([closed, new Promise<"the shell">((resolve) => setTimeout(() => resolve("the shell"), 30 * 60_000))]);
+                if (heldUntil === "the shell") {
+                    yield* fakeQuery(INIT, textDelta("The server hit its time limit."), SUCCESS)(args);
+                }
             })();
-            return {
-                [Symbol.asyncIterator]: () => ({
-                    next: () => frames.next(),
-                    return: async () => {
-                        close();
-                        return frames.return(undefined);
-                    },
-                }),
-            };
+            return Object.assign(frames, { close: () => close("close") });
         };
         const { events } = await steer(holding, { conversationId: "c-shell-hold", pushed: "absorbed mid-turn" });
         expect(events).toEqual([SESSION, DONE]);
+        expect(heldUntil).toBe("close");
     });
 
     /* A resume that wakes to its own stale background-task notification can dequeue the prompt into a run that ends

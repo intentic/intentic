@@ -50,6 +50,8 @@ export type AgentQuery = AsyncIterable<SDKMessage> & {
     readonly setMcpServers?: Query["setMcpServers"];
     // Where each of its MCP servers stands (missing-servers.ts); a fake stream has none.
     readonly mcpServerStatus?: Query["mcpServerStatus"];
+    // Ends the CLI, and with it a read still out, which the stream's own `return` would wait for; a fake stream has none.
+    readonly close?: Query["close"];
 };
 
 // The SDK `query` injected so tests can drive a fake message stream with no API calls and no bundled binary.
@@ -296,7 +298,7 @@ const nextFrame = async (
             return { kind: "again" };
         }
     } else if (wait === "outlived") {
-        // Its close (iterator.return, in sdkTurns) ends the CLI, which nothing outliving the turn goes with.
+        // Its close (in sdkTurns) ends the CLI, which nothing outliving the turn goes with.
         step = await within(next, OUTLIVED_GRACE_MS, undefined);
     } else {
         step = await next;
@@ -309,7 +311,7 @@ const nextFrame = async (
 // closed and that holds itself open only for work outliving the turn is let go after a last window. An instant empty
 // result is held until the CLI shows whether it took the prompt (emptyWake).
 async function* sdkTurns(
-    stream: AsyncIterable<SDKMessage>,
+    stream: AgentQuery,
     { steering, redeliver, legEnds }: Pick<StreamSdkArgs, "steering" | "redeliver" | "legEnds">,
 ): AsyncGenerator<SDKMessage> {
     const iterator = stream[Symbol.asyncIterator]();
@@ -364,6 +366,10 @@ async function* sdkTurns(
             }
         }
     } finally {
+        // The SDK's stream is a generator, whose `return` waits behind a read still out, as a window's silence leaves one:
+        // for a CLI held open by a background shell, until that shell ends. On 2026-12-28 two finished turns on omen
+        // read as running that way, one for twelve minutes. `close` is the same cleanup, begun now.
+        stream.close?.();
         await iterator.return?.();
     }
 }
