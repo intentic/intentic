@@ -2,6 +2,7 @@
 //! up, the browser is the system engine's for the rest of this run.
 
 use super::super::{blocker, Browser};
+use super::container;
 use super::protected;
 use super::supply::{self, Supply};
 use intentic_browser_wire::{read, write, Order, Word, SPEAKS};
@@ -113,7 +114,7 @@ pub fn is_up(app: &AppHandle) -> bool {
 }
 
 /// Where a program's libraries are looked for before the system's folders: how the engine's own, which is one, is found.
-const LIBRARIES: &str = "LD_LIBRARY_PATH";
+pub(super) const LIBRARIES: &str = "LD_LIBRARY_PATH";
 
 fn before(engine: &Path, libraries: Option<&OsStr>) -> OsString {
     let mut all = engine.as_os_str().to_owned();
@@ -134,21 +135,9 @@ fn class() -> &'static str {
     }
 }
 
-fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
-    let home = home(app);
-    std::fs::create_dir_all(&home)?;
-    supply::tidy(app, &supply.engine);
-    protected::begins(app);
-    let (ours, theirs) = UnixStream::pair()?;
-    let mut held = OsString::from("--home=");
-    held.push(&home);
+/// The program as any other of the person's.
+fn outside(supply: &Supply) -> Command {
     let mut command = Command::new(&supply.program);
-    command
-        .arg("--wire=0")
-        .arg(held)
-        .arg(format!("--name={}", class()))
-        .stdin(Stdio::from(OwnedFd::from(theirs)))
-        .stdout(Stdio::null());
     let mut libraries = std::env::var_os(LIBRARIES);
     if let Some(image) = std::env::var_os("APPDIR").filter(|dir| !dir.is_empty()) {
         let vars = crate::terminals::outside_the_image(std::env::vars_os(), Path::new(&image));
@@ -163,6 +152,33 @@ fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
         }
     }
     command.env(LIBRARIES, before(&supply.engine, libraries.as_deref()));
+    command
+}
+
+fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
+    let home = home(app);
+    std::fs::create_dir_all(&home)?;
+    supply::tidy(app, &supply.engine);
+    protected::begins(app);
+    let (ours, theirs) = UnixStream::pair()?;
+    let mut held = OsString::from("--home=");
+    held.push(&home);
+    let (mut command, kept) = if container::is_wanted() {
+        let libraries = before(&supply.engine, std::env::var_os(LIBRARIES).as_deref());
+        let (command, held) = container::around(app, supply, libraries)?;
+        (command, Some(held))
+    } else {
+        (outside(supply), None)
+    };
+    if kept.is_some() {
+        command.arg("--picks");
+    }
+    command
+        .arg("--wire=0")
+        .arg(held)
+        .arg(format!("--name={}", class()))
+        .stdin(Stdio::from(OwnedFd::from(theirs)))
+        .stdout(Stdio::null());
     let mut child = command.spawn()?;
     // Its end of the socket is its own alone, or nobody would hear it end.
     drop(command);
@@ -192,6 +208,7 @@ fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
         }
         drop(from);
         let ended = child.wait();
+        drop(kept);
         eprintln!("intentic: the browser's engine ended: {ended:?}");
         came_down(&app);
     });

@@ -12,8 +12,8 @@ use super::super::{
 };
 use super::protocol::{bind, call, document, say, world, PAGE};
 use super::{
-    answer, answer_with, dangers, moved, protected, protocol, send, sharing, sheets, window,
-    with_page,
+    answer, answer_with, dangers, fetches, moved, protected, protocol, send, sharing, sheets,
+    window, with_page,
 };
 use crate::setup_link::Source;
 use crate::state::AppState;
@@ -279,6 +279,7 @@ pub fn go(app: &AppHandle, id: u32, url: &str) {
 pub fn close(app: &AppHandle, id: u32) {
     let gone = app.state::<Browser>().engine.pages().remove(&id);
     if gone.is_some() {
+        super::picks::gone(app, id);
         send(app, Order::ClosePage { page: id });
     }
 }
@@ -777,7 +778,9 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
                 wire::Fetch::Failed => downloads::State::Failed,
                 wire::Fetch::Stopped => downloads::State::Stopped,
             };
-            downloads::heard(app, path.as_ref(), received, total, state);
+            if let Some((file, state)) = fetches::heard(app, path.into(), state) {
+                downloads::heard(app, &file, received, total, state);
+            }
         }
         // A page is spoken to before it is ready, which the other side keeps for it. The rest is said of a window (engine.rs `heard`).
         Word::Ready { .. }
@@ -1287,7 +1290,7 @@ pub fn downloads(app: &AppHandle, ask: u64, id: u32, url: &str, name: &str) {
     app.state::<Browser>().stands().busy(id);
     let to = downloads::begin(app, Some(id), url, name.as_ref());
     let reply = Reply {
-        text: to.map(|file| file.to_string_lossy().into_owned()),
+        text: to.map(|file| fetches::to(app, file).to_string_lossy().into_owned()),
         ..Reply::default()
     };
     answer(app, ask, reply);
@@ -1295,8 +1298,10 @@ pub fn downloads(app: &AppHandle, ask: u64, id: u32, url: &str, name: &str) {
 
 /// The download that goes to `file` is not wanted any more.
 pub fn stop_fetch(app: &AppHandle, file: &std::path::Path) {
-    let path = file.to_string_lossy().into_owned();
-    send(app, Order::StopFetch { path });
+    if let Some(at) = fetches::of(app, file) {
+        let path = at.to_string_lossy().into_owned();
+        send(app, Order::StopFetch { path });
+    }
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - Only [base/kernel](base/kernel) makes system calls.
 - The build stops when the kernel did not take an option from [kernel/base.config](kernel/base.config).
 - An image built with `OS_HARNESS=1` has a root shell on a virtual port. Never publish one.
+- The desktop's browser runs in a container the app starts ([container.rs](../../_editor/desktop-app/src-tauri/src/browser/engine/container.rs)): no Docker, no sway, nothing of the home. A file or socket of the system it is to have is named there too. The `apart` test looks from inside.
 - Names in `base/` are global: two functions with the same name in different files do not compile.
 - It is proven on one real PC, a laptop with a security chip and two graphics chips.
 - Losing a release key ends updates: machines take new keys only from a release signed with the old ones ([Releases](#releases)).

@@ -303,6 +303,7 @@ pub fn run() {
             new_sandbox::new_sandbox_offers,
             new_sandbox::new_sandbox_create,
             commands::fit_to_content,
+            windows::ask_card::ask_yes,
             windows::quit_card::quit_card_answer,
             // The link card's strip on Intentic OS's screen (windows/link_card.rs): Back and Close.
             windows::link_card::link_card_act,

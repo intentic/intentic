@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 9;
+pub const SPEAKS: u32 = 10;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -125,6 +125,8 @@ pub struct Reply {
     /// Text typed, or the file a download goes to.
     pub text: Option<String>,
     pub password: Option<String>,
+    /// What the person picked for a page.
+    pub files: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -341,11 +343,15 @@ pub enum About {
         origin: String,
         wants: Vec<Cow<'static, str>>,
     },
+    /// Something a page hands over to keep; of no address where the engine made it, a page printed.
     Download {
         page: u32,
         url: String,
         name: String,
     },
+    /// Files a page asks the person for: one, `many`, or all in a `folder`. Only where the program was started with
+    /// `--picks`; elsewhere the engine asks by itself.
+    Files { page: u32, many: bool, folder: bool },
     /// A name and a password for a site that asks for them itself.
     Login {
         page: u32,
@@ -580,7 +586,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (9, "a234bc5462de8070")
+            (10, "aecfba90550feae0")
         );
     }
 

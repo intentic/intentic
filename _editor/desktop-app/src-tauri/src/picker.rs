@@ -38,6 +38,8 @@ pub struct Ask {
     pub want: Want,
     pub title: Option<String>,
     pub parent: Option<Window>,
+    /// Whether several files may be the answer.
+    pub many: bool,
 }
 
 impl Ask {
@@ -46,6 +48,7 @@ impl Ask {
             want,
             title: None,
             parent: None,
+            many: false,
         }
     }
 
@@ -58,10 +61,16 @@ impl Ask {
         self.parent = parent;
         self
     }
+
+    #[cfg(target_os = "linux")]
+    pub fn of_many(mut self, many: bool) -> Ask {
+        self.many = many;
+        self
+    }
 }
 
-/// What is done with the answer: the path chosen, or none when the reader chose nothing.
-pub type Chosen = Box<dyn FnOnce(Option<PathBuf>) + Send + 'static>;
+/// What is done with the answer: the paths chosen, one unless the ask was for many, or none when the reader chose nothing.
+pub type Chosen = Box<dyn FnOnce(Vec<PathBuf>) + Send + 'static>;
 
 /// Whether picks are drawn by the app rather than the system. Pure: `asked` is `INTENTIC_PICKER`, which a developer sets
 /// to `app` to look at the card on another Linux desktop, or to `system` to have GTK's dialog back on Intentic OS.
@@ -92,6 +101,11 @@ pub fn in_app() -> bool {
 /// Ask for a folder or a file, and hand `done` the answer: the app's card on Intentic OS, the system's dialog elsewhere.
 /// `done` runs once, on the main thread, as the system dialog's callback does.
 pub fn pick(app: &AppHandle, ask: Ask, done: impl FnOnce(Option<PathBuf>) + Send + 'static) {
+    pick_all(app, ask, move |chosen| done(chosen.into_iter().next()));
+}
+
+/// [`pick`], with every path of an ask for many.
+pub fn pick_all(app: &AppHandle, ask: Ask, done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
     if in_app() {
         crate::windows::picker_card::show(app, ask, Box::new(done));
     } else {
@@ -122,12 +136,18 @@ pub(crate) fn system(app: &AppHandle, ask: Ask, done: Chosen) {
     if let Some(parent) = ask.parent.as_ref() {
         dialog = dialog.set_parent(parent);
     }
-    let chosen = move |path: Option<tauri_plugin_dialog::FilePath>| {
-        done(path.and_then(|path| path.into_path().ok()));
+    let all = move |paths: Vec<tauri_plugin_dialog::FilePath>| {
+        done(
+            paths
+                .into_iter()
+                .filter_map(|path| path.into_path().ok())
+                .collect(),
+        );
     };
     match ask.want {
-        Want::Folder => dialog.pick_folder(chosen),
-        Want::File => dialog.pick_file(chosen),
+        Want::File if ask.many => dialog.pick_files(move |paths| all(paths.unwrap_or_default())),
+        Want::Folder => dialog.pick_folder(move |path| all(path.into_iter().collect())),
+        Want::File => dialog.pick_file(move |path| all(path.into_iter().collect())),
     }
 }
 
@@ -147,7 +167,7 @@ pub(crate) fn hold(want: Want, done: Chosen) {
         .unwrap_or_else(PoisonError::into_inner)
         .replace(Waiting { want, done });
     if let Some(earlier) = earlier {
-        (earlier.done)(None);
+        (earlier.done)(Vec::new());
     }
 }
 
@@ -166,7 +186,7 @@ pub(crate) fn take_done() -> Option<Chosen> {
 /// The card closed without an answer (its ×, Escape, the window going): nothing was chosen.
 pub(crate) fn gone() {
     if let Some(waiting) = take() {
-        (waiting.done)(None);
+        (waiting.done)(Vec::new());
     }
 }
 
@@ -524,6 +544,7 @@ pub fn places_of(home: Option<&Path>, drives: &[(String, PathBuf)]) -> Vec<Place
 #[serde(rename_all = "camelCase")]
 pub struct Card {
     pub want: Want,
+    pub many: bool,
     pub title: Option<String>,
     pub start: Option<String>,
 }
@@ -532,6 +553,7 @@ impl Card {
     pub fn of(ask: &Ask, start: Option<&Path>) -> Card {
         Card {
             want: ask.want,
+            many: ask.many,
             title: ask.title.clone(),
             start: start.map(shown),
         }
@@ -598,23 +620,19 @@ fn answer_fits(want: Want, path: &Path) -> Result<(), Refusal> {
     }
 }
 
-/// The card's answer: the folder or file chosen, or none for nothing. One of the wrong kind, or gone meanwhile, is
+/// The card's answer: the folder or files chosen, or none for nothing. One of the wrong kind, or gone meanwhile, is
 /// refused and the card stays up to say so; otherwise the card closes and the pick's caller has its answer.
 #[tauri::command]
-pub fn picker_answer(window: WebviewWindow, path: Option<String>) -> Result<(), Refusal> {
-    let chosen = match path {
-        Some(path) => {
-            let path = lexical(Path::new(&path));
-            if let Some(want) = waiting_want() {
-                answer_fits(want, &path)?;
-            }
-            Some(path)
+pub fn picker_answer(window: WebviewWindow, paths: Vec<String>) -> Result<(), Refusal> {
+    let chosen: Vec<PathBuf> = paths.iter().map(|path| lexical(Path::new(path))).collect();
+    if let Some(want) = waiting_want() {
+        for path in &chosen {
+            answer_fits(want, path)?;
         }
-        None => None,
-    };
+    }
     let waiting = take();
     let _ = window.destroy();
-    if let Some(chosen) = &chosen {
+    if let Some(chosen) = chosen.first() {
         let place = if chosen.is_dir() {
             Some(chosen.clone())
         } else {

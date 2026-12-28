@@ -1082,6 +1082,110 @@ def test_plugged():
         vm.ended()
 
 
+# What a program finds of the machine and of the owner's, a line each.
+REACHES = r"""
+for path in /run/docker.sock /run/containerd /data /var/lib /tmp/theirs ~/.ssh ~/mine ~/Downloads /run/user/1000/sway.sock /run/user/1000/bus /run/user/1000/pulse/native; do [ ! -e $path ] || echo there $path; done
+for process in /proc/[0-9]*; do read -r name < $process/comm && echo runs $name; done 2> /dev/null
+for device in $(find /dev -type c -o -type b 2> /dev/null); do case $device in /dev/tty*|/dev/ptmx|/dev/console) continue ;; esac; timeout 1 sh -c "exec 3< $device" 2> /dev/null && echo opens $device; done
+echo may $(awk '/^CapEff/ { print $2 }' /proc/self/status) $(awk '/^NoNewPrivs/ { print $2 }' /proc/self/status)
+touch ~/left
+"""
+# One more of the browser's container, made with the words the app made its own with, and that look from inside it.
+APART = r"""
+tr '\0' '\n' < /proc/$(pgrep -of 'bwrap --unshare-user')/cmdline | sed '/^--$/,$d' > /run/user/1000/words
+while IFS= read -r word; do set -- "$@" "$word"; done < /run/user/1000/words
+exec "$@" -- /bin/sh -c "$(cat /run/user/1000/reaches)"
+"""
+
+
+def reaches(vm, script):
+    """What `reaches` finds as the owner, or `apart` in the browser's container: by its first word, all that came after it."""
+    vm.run(f"cat > /run/user/1000/reaches << 'END'\n{REACHES}\nEND\n")
+    vm.run(f"cat > /run/user/1000/apart << 'END'\n{APART}\nEND\n")
+    found = {"there": set(), "runs": set(), "opens": set(), "may": set()}
+    for line in vm.run(session(f"sh /run/user/1000/{script}")).splitlines():
+        first, _, rest = line.partition(" ")
+        found[first].add(rest)
+    return found
+
+
+def carded(vm, title, limit=20):
+    """Whether the app asks on a card of its own called `title`, once that takes keys."""
+    try:
+        vm.until(f"{SWAY} -t get_tree -r | grep -q '\"name\": \"{title}\"'", limit, 0.2)
+    except RuntimeError:
+        return False
+    time.sleep(3)
+    return True
+
+
+def test_apart():
+    """On the desktop `desktop` installed: whoever took the browser over has nothing of the owner's, and its pages still keep, print and take files."""
+    folder, page = work / "desktop", person.Page()
+    args = [*USB_ONLY, "-device", "usb-kbd,bus=xhci.0", "-device", "usb-mouse,bus=xhci.0"]
+    with VM(folder, [("main", folder / "disk.img", "nvme")], args=args) as vm:
+        vm.ready()
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        vm.until(f"{SWAY} -t get_tree | grep -q intentic", 90)
+        if vm.run("pgrep -x swaylock || true"):
+            vm.type("4711\n")
+            vm.until("! pgrep -x swaylock", 20)
+        vm.until("test -S /run/docker.sock && pgrep -of 'bwrap --unshare-user'", 60)
+        vm.run(owner("rm -rf ~/Downloads ~/left; mkdir -p ~/.ssh ~/Downloads; echo mine > ~/mine; echo theirs > /tmp/theirs"))
+
+        inside = reaches(vm, "apart")
+        assert not inside["there"], inside
+        assert inside["runs"] <= {"bwrap", "sh"}, inside
+        assert inside["may"] == {"0000000000000000 1"}, inside
+        # Left over are the graphics chip, and the system's own disk, which anyone may read and nobody write.
+        harmless = {f"/dev/{name}" for name in ("null", "zero", "full", "random", "urandom", "ntsync")}
+        others = [each for each in inside["opens"] - harmless if not each.startswith("/dev/dri/")]
+        assert all(vm.run(f"stat -c %a {each}") == "444" for each in others), others
+        vm.run(owner("! test -e ~/left"))
+        # And the same look from outside finds them, so it can.
+        outside = reaches(vm, "reaches")
+        assert len(outside["there"]) == 11 and "sway" in outside["runs"], outside
+
+        try:
+            opens(vm, page)
+            page.wait("owner", "ready", timeout=60)
+            time.sleep(1)
+            vm.run(f"{SWAY} seat - cursor set 640 500")
+            person.move(vm, 4, 4)
+            page.wait("owner", "move")
+            person.click(vm)
+            page.wait("owner", "down")
+            vm.type("d")
+            vm.until(owner('grep -qx "from a page" ~/Downloads/kept.txt'), 15)
+            person.press(vm, "ctrl", "p")
+            vm.until(owner("head -c 5 ~/Downloads/probe.pdf | grep -q %PDF"), 20)
+            vm.type("u")
+            assert carded(vm, "Choose a file"), "the app's picker never came"
+            vm.type("~/mine\n")
+            given = page.wait("owner", "given", timeout=20)
+            assert given == [["mine", "mine\n"]], given
+
+            def goes_to(path):
+                person.press(vm, "ctrl", "l")
+                time.sleep(0.5)
+                vm.type(f"file:///var/home/intentic/{path}\n")
+
+            # A file is shown at once where the browser put it itself, and else only when the owner says so.
+            goes_to("Downloads/kept.txt")
+            assert not carded(vm, "Question", 5), "a download is asked about"
+            goes_to("mine")
+            assert carded(vm, "Question"), "a file of the owner's is shown without a question"
+            picture(vm, "asked")
+            person.press(vm, "esc")
+            vm.until(f"! {SWAY} -t get_tree -r | grep -q '\"name\": \"Question\"'", 5)
+        except Exception:
+            picture(vm, "failed")
+            print(vm.run(owner("ls -la ~/Downloads") + "; tail -n 20 /var/log/os/session.log", check=False))
+            raise
+        vm.os("off")
+        vm.ended()
+
+
 def test_windows():
     """A trusted sandbox on the desktop, after a restart: its browser is a window on the owner's screen, and is heard."""
     folder = work / "windows"

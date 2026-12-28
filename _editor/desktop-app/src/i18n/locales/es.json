@@ -1015,6 +1015,22 @@
             "start": "Iniciar Contraseñas"
         }
     },
+    "ask": {
+        "open": {
+            "file": "¿Mostrar este archivo en el navegador?",
+            "folder": "¿Mostrar esta carpeta en el navegador?",
+            "yes": "Mostrar"
+        },
+        "setUp": {
+            "title": "¿Configurar un sandbox en este equipo?",
+            "yes": "Configurar"
+        },
+        "control": {
+            "title": "¿Permitir que este sandbox controle este equipo?",
+            "outcome": "Sus agentes podrán ejecutar comandos aquí y leer tus archivos.",
+            "yes": "Permitir"
+        }
+    },
     "picker": {
         "title": {
             "folder": "Elige una carpeta",
@@ -1034,6 +1050,7 @@
         "empty": "Esta carpeta está vacía.",
         "choose": "Elegir «{name}»",
         "open": "Abrir",
+        "openMany": "Abrir {count} archivos",
         "loading": "Leyendo…",
         "brokenLink": "Este enlace no lleva a ninguna parte.",
         "refusal": {

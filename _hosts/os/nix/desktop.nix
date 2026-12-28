@@ -118,6 +118,8 @@ let
   programs = with pkgs; [
     seatd dbus sway swaybg swaylock mako grim clipboard recorder
     pipewire wireplumber pulseaudio xdg-desktop-portal xdg-desktop-portal-wlr
+    # What the app keeps the browser apart with (its browser/engine/container.rs), and WebKit the pages of its own.
+    bubblewrap xdg-dbus-proxy
     app
   ];
 

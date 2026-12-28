@@ -1015,6 +1015,22 @@
             "start": "Passwörter starten"
         }
     },
+    "ask": {
+        "open": {
+            "file": "Diese Datei im Browser anzeigen?",
+            "folder": "Diesen Ordner im Browser anzeigen?",
+            "yes": "Anzeigen"
+        },
+        "setUp": {
+            "title": "Eine Sandbox auf diesem Computer einrichten?",
+            "yes": "Einrichten"
+        },
+        "control": {
+            "title": "Darf diese Sandbox diesen Computer steuern?",
+            "outcome": "Ihre Agenten können hier Befehle ausführen und deine Dateien lesen.",
+            "yes": "Erlauben"
+        }
+    },
     "picker": {
         "title": {
             "folder": "Ordner auswählen",
@@ -1034,6 +1050,7 @@
         "empty": "Dieser Ordner ist leer.",
         "choose": "„{name}“ auswählen",
         "open": "Öffnen",
+        "openMany": "{count} Dateien öffnen",
         "loading": "Wird gelesen…",
         "brokenLink": "Diese Verknüpfung führt ins Leere.",
         "refusal": {

@@ -12,6 +12,7 @@ pub fn has_desktop() -> bool needs { Kernel } { exists("$PROGRAMS/bin/sway") }
 pub fn session_service() needs { Kernel } {
     while !exists("/run/os/devices") || exists(KEY_ON_SCREEN) { sleep_ms(2) }
     let runtime = "/run/user/$OWNER"
+    show_time_zone()
     try {
         // Mesa's drivers, where the programs that draw look for them, and NVIDIA's among them when there is such a card.
         if !exists("/run/opengl-driver") { symlink(if has_nvidia() { "$PROGRAMS/gl-nvidia" } else { "$PROGRAMS/gl" }, "/run/opengl-driver")? }

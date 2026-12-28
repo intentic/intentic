@@ -1015,6 +1015,22 @@
             "start": "Start Passwords"
         }
     },
+    "ask": {
+        "open": {
+            "file": "Show this file in the browser?",
+            "folder": "Show this folder in the browser?",
+            "yes": "Show"
+        },
+        "setUp": {
+            "title": "Set up a sandbox on this computer?",
+            "yes": "Set up"
+        },
+        "control": {
+            "title": "Let this sandbox control this computer?",
+            "outcome": "Its agents can run commands here and read your files.",
+            "yes": "Allow"
+        }
+    },
     "picker": {
         "title": {
             "folder": "Choose a folder",
@@ -1034,6 +1050,7 @@
         "empty": "This folder is empty.",
         "choose": "Choose “{name}”",
         "open": "Open",
+        "openMany": "Open {count} files",
         "loading": "Reading…",
         "brokenLink": "This link leads nowhere.",
         "refusal": {

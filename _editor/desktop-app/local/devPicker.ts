@@ -151,7 +151,7 @@ const devPick = (want: Want, title: string | null = null): Promise<string | null
         return Promise.resolve(null);
     }
     return new Promise((settle) => {
-        const card: PickCard = { want, title, start: HOME };
+        const card: PickCard = { want, many: false, title, start: HOME };
         const host = document.createElement(`div`);
         // The page's own stylesheet may not carry arbitrary sizes, so the overlay is laid out inline.
         host.setAttribute(`style`, `position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;background:rgb(0 0 0 / 0.35)`);
@@ -190,6 +190,9 @@ const sentFolder = (args: InvokeArgs | undefined): boolean => args !== undefined
 const sentTitle = (args: InvokeArgs | undefined): string | null =>
     args !== undefined && `title` in args && args[`title`] !== null ? String(args[`title`]) : null;
 
+const sentPaths = (args: InvokeArgs | undefined): readonly string[] =>
+    args !== undefined && `paths` in args && Array.isArray(args[`paths`]) ? args[`paths`].map(String) : [];
+
 /** Every pick the page asks the app for, and the card's own three commands answered from the made-up disk; undefined
  *  for any other command. */
 export const pickVerb = (
@@ -214,8 +217,8 @@ export const pickVerb = (
         case `picker_list`:
             return listingOf(resolvePath(sentPath(args) ?? ``, sentFrom(args)), args !== undefined && `hidden` in args && args[`hidden`] === true);
         case `picker_answer`: {
-            const asked = sentPath(args);
-            const path = asked === null ? null : resolvePath(asked, null);
+            const asked = sentPaths(args)[0];
+            const path = asked === undefined ? null : resolvePath(asked, null);
             if (path !== null && shown !== undefined) {
                 answerFits(shown.card.want, path);
             }

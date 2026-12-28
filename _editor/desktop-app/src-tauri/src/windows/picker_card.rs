@@ -26,12 +26,12 @@ const CARD_HEIGHT: f64 = 520.0;
 /// The room kept around the card inside a window smaller than it, so it never covers the window it is about entirely.
 const SMALLER_BY: f64 = 32.0;
 
-/// Ask on the card. `done` hears the answer once: the path chosen, or none.
+/// Ask on the card. `done` hears the answer once: what was chosen, or nothing.
 pub fn show(app: &AppHandle, ask: Ask, done: Chosen) {
     if let Some(window) = app.get_webview_window(PICKER) {
         let _ = window.show();
         let _ = window.set_focus();
-        done(None);
+        done(Vec::new());
         return;
     }
     let parent = ask.parent.clone().or_else(|| shown_face(app));
@@ -123,6 +123,7 @@ mod tests {
     fn the_card_is_never_titled_as_the_frame() {
         let card = |want, title: Option<&str>| Card {
             want,
+            many: false,
             title: title.map(str::to_string),
             start: None,
         };

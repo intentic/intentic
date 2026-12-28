@@ -5,6 +5,7 @@ use crate::asks::{ask, ask_now};
 use crate::assets::{Answers, Given, is_own};
 use crate::fetches::{self, Downloads};
 use crate::menu;
+use crate::prints;
 use crate::ui::{lent, on_ui, some, text};
 use crate::windows::{self, Who, born, died, who};
 use crate::wire::{About, Area, Press, Word, say, say_with};
@@ -161,6 +162,10 @@ wrap_client! {
             Some(Sounds::new())
         }
 
+        fn dialog_handler(&self) -> Option<DialogHandler> {
+            crate::picks::handler()
+        }
+
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(Displays::new())
         }
@@ -195,6 +200,10 @@ wrap_client! {
 
         fn load_handler(&self) -> Option<LoadHandler> {
             Some(Loads::new())
+        }
+
+        fn print_handler(&self) -> Option<PrintHandler> {
+            prints::handler()
         }
 
         fn request_handler(&self) -> Option<RequestHandler> {
@@ -327,6 +336,7 @@ wrap_life_span_handler! {
             died(browser);
             unheard(browser);
             fetches::left(browser);
+            prints::left(browser);
             // One the app closed and has another of already is not said to be gone: that would be the other.
             if let Who::Page(page) = self.whose
                 && (was != Some(Who::Gone) || !windows::is_there(page))
@@ -725,6 +735,21 @@ wrap_resource_request_handler! {
     }
 
     impl ResourceRequestHandler {
+        fn on_resource_response(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            response: Option<&mut Response>,
+        ) -> i32 {
+            if let (Some(browser), Some(request), Some(response)) = (browser, request, response)
+                && request.resource_type() == ResourceType::MAIN_FRAME
+            {
+                prints::came(browser.identifier(), &text(&request.url()), &text(&response.mime_type()));
+            }
+            0
+        }
+
         fn on_before_resource_load(
             &self,
             _browser: Option<&mut Browser>,

@@ -3,7 +3,7 @@
 
 use crate::asks::ask;
 use crate::client::of_page;
-use crate::ui::{lent, on_ui, text};
+use crate::ui::{later, lent, on_ui, text};
 use crate::windows;
 use crate::wire::{About, Fetch, Word, say};
 use cef::*;
@@ -137,6 +137,32 @@ pub fn stop(path: &str) {
     if let Some(stop) = stop {
         stop.cancel();
     }
+}
+
+/// How often a file the engine writes by itself is looked at, in milliseconds, and how many times before it is given up.
+const LOOKS: (i64, u32) = (300, 400);
+
+/// The engine writes `path` by itself, a PDF with its form filled in, and says nothing of it: it is whole once it is there
+/// and grew no more.
+pub fn written(path: String) {
+    look(path, 0, LOOKS.1);
+}
+
+fn look(path: String, had: u64, left: u32) {
+    later(LOOKS.0, move || {
+        let has = std::fs::metadata(&path).map_or(0, |file| file.len());
+        let state = match (has, left) {
+            (1.., _) if has == had => Fetch::Done,
+            (_, 0) => Fetch::Failed,
+            _ => return look(path, has, left - 1),
+        };
+        say(Word::Fetched {
+            path,
+            received: has,
+            total: None,
+            state,
+        });
+    });
 }
 
 /// Whether anything that began in browser `from` is on its way: the engine lets go of it with that browser.

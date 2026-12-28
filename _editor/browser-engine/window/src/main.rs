@@ -11,7 +11,9 @@ mod client;
 mod decoder;
 mod fetches;
 mod menu;
+mod picks;
 mod popup;
+mod prints;
 mod profiles;
 mod shades;
 mod ui;
@@ -83,7 +85,7 @@ wrap_app! {
 fn switches() -> Vec<(&'static str, Option<String>)> {
     let is_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty());
     let screen = if is_wayland { "wayland" } else { "x11" };
-    vec![
+    let mut switches = vec![
         ("ozone-platform", Some(screen.to_string())),
         // The one the app draws with, and whose sheet it says its colours in (shades.rs); a desktop may prefer GTK 4.
         ("gtk-version", Some("3".to_string())),
@@ -98,8 +100,17 @@ fn switches() -> Vec<(&'static str, Option<String>)> {
             "disable-features",
             Some(format!("{OWN_TILL},{OWN_SIGN_IN},{NO_WAY_BACK}")),
         ),
-    ]
+    ];
+    if picks::are_by_the_app() {
+        switches.push(("disable-blink-features", Some(WRITES.to_string())));
+    }
+    switches
 }
+
+/// A site that keeps a file of the person's open and writes to it (`showSaveFilePicker` and its like) would write to what no
+/// one else sees, where the files are picked in the app. Without it a site does as in Firefox: it takes a copy, and
+/// downloads one.
+const WRITES: &str = "FileSystemAccessLocal";
 
 /// The window Chromium pays in by itself (the Payment Request API) comes up only over a tab of Chrome's own, which no page
 /// here is: a page was told it could pay that way, and then refused, so Google Pay's button did nothing (2026-12-27).
@@ -223,10 +234,31 @@ fn settings(home: &Path) -> Settings {
 /// this one to come up.
 const LEAVES_WITHIN: Duration = Duration::from_secs(12);
 
-/// The one of the same home that still runs, which the engine marks with a link to its host and process.
+/// Takes `home` for this process, waiting for one that still has it. In a container no other's number says anything, for
+/// each has numbers of its own, and one that ends there is still writing: what they share is the folder. One that stays
+/// for longer is not waited for, and this one has the folder from when it ends.
+fn take(home: &Path, within: Duration) -> std::io::Result<std::fs::File> {
+    std::fs::create_dir_all(home)?;
+    let mark = std::fs::File::create(home.join("taken"))?;
+    if mark.try_lock().is_err() {
+        // The system says when it is free, and to a wait without an end only.
+        let waiting = mark.try_clone()?;
+        let (say, said) = std::sync::mpsc::channel();
+        std::thread::spawn(move || say.send(waiting.lock()));
+        let _ = said.recv_timeout(within);
+    }
+    Ok(mark)
+}
+
+/// The one of the same home that still runs, which the engine marks with a link to its host and process. One made before
+/// [`take`] is told by nothing else.
 fn holder(home: &Path) -> Option<OwnedFd> {
     let mark = std::fs::read_link(home.join("SingletonLock")).ok()?;
     let process: libc::pid_t = mark.to_str()?.rsplit_once('-')?.1.parse().ok()?;
+    // Of a container's processes, this one most often has the number the one before had in its own.
+    if u32::try_from(process) == Ok(std::process::id()) {
+        return None;
+    }
     // SAFETY: a question with two numbers, answered with a descriptor of this process's own or with none.
     let held = unsafe { libc::syscall(libc::SYS_pidfd_open, process, 0) };
     let held = RawFd::try_from(held).ok().filter(|held| *held >= 0)?;
@@ -295,6 +327,9 @@ fn main() -> std::process::ExitCode {
     if let Some(name) = value("name") {
         let _ = NAME.set(name);
     }
+    if std::env::args().any(|arg| arg == "--picks") {
+        picks::by_the_app();
+    }
     let Ok(socket) = taken(wire) else {
         return exit(2);
     };
@@ -304,6 +339,7 @@ fn main() -> std::process::ExitCode {
     wire::say_to(words);
     let home = PathBuf::from(home);
     // The app is started again sooner than its engine has ended.
+    let _taken = take(&home, LEAVES_WITHIN);
     if let Some(before) = holder(&home) {
         ends(&before, LEAVES_WITHIN);
     }
@@ -481,16 +517,22 @@ mod tests {
             std::os::unix::fs::symlink(format!("a-host-{process}"), link).unwrap();
         };
         mark(std::process::id());
+        assert!(holder(&home).is_none(), "this one has the number now");
+        mark(1);
         assert!(
             holder(&home).is_none(),
             "another program has the number now"
         );
         let mut other = std::process::Command::new("sh")
-            .args(["-c", "read -r _", "sh"])
+            .args(["-c", "echo; read -r _", "sh"])
             .arg(format!("--home={}", home.display()))
             .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
+        // Until it speaks it may have no arguments yet to be known by.
+        let said = other.stdout.as_mut().unwrap();
+        std::io::Read::read_exact(said, &mut [0]).unwrap();
         mark(other.id());
         let held = holder(&home).expect("it runs");
         assert!(!ends(&held, Duration::ZERO));
@@ -498,6 +540,29 @@ mod tests {
         assert!(ends(&held, Duration::from_secs(60)));
         other.wait().unwrap();
         assert!(holder(&home).is_none(), "it ended");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_home_is_taken_by_one_at_a_time_and_waited_for() {
+        let home = std::env::temp_dir().join(format!("engine-taken-{}", std::process::id()));
+        let first = take(&home, Duration::ZERO).unwrap();
+        let other = std::fs::File::open(home.join("taken")).unwrap();
+        assert!(other.try_lock().is_err(), "the first has it");
+        let waits = std::thread::spawn({
+            let home = home.clone();
+            move || take(&home, Duration::from_secs(60)).unwrap()
+        });
+        let gave_up = take(&home, Duration::ZERO).unwrap();
+        assert!(other.try_lock().is_err(), "the first has it still");
+        drop(first);
+        drop(gave_up);
+        let waited = waits.join().unwrap();
+        assert!(
+            other.try_lock().is_err(),
+            "the one that waited has it, and keeps it"
+        );
+        drop(waited);
         std::fs::remove_dir_all(&home).unwrap();
     }
 

@@ -137,6 +137,11 @@ pub trait Browser: Sync {
     fn jar(&self, _app: &AppHandle) -> Option<Box<dyn Jar>> {
         None
     }
+    /// Whether page `label` is drawn where the app takes nobody's word (browser/engine/container.rs): what a link of its would
+    /// do to this computer is asked about by the app itself.
+    fn is_apart(&self, _app: &AppHandle, _label: &str) -> bool {
+        false
+    }
     /// The one of those that reads how the sandboxes stand while none is looked at, by its label.
     fn reader(&self, _app: &AppHandle) -> Option<String> {
         None

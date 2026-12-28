@@ -1015,6 +1015,22 @@
             "start": "Uruchom Hasła"
         }
     },
+    "ask": {
+        "open": {
+            "file": "Pokazać ten plik w przeglądarce?",
+            "folder": "Pokazać ten folder w przeglądarce?",
+            "yes": "Pokaż"
+        },
+        "setUp": {
+            "title": "Skonfigurować sandbox na tym komputerze?",
+            "yes": "Skonfiguruj"
+        },
+        "control": {
+            "title": "Pozwolić temu sandboxowi sterować tym komputerem?",
+            "outcome": "Jego agenci będą mogli uruchamiać tu polecenia i czytać twoje pliki.",
+            "yes": "Pozwól"
+        }
+    },
     "picker": {
         "title": {
             "folder": "Wybierz folder",
@@ -1034,6 +1050,7 @@
         "empty": "Ten folder jest pusty.",
         "choose": "Wybierz „{name}”",
         "open": "Otwórz",
+        "openMany": "Otwórz pliki: {count}",
         "loading": "Wczytywanie…",
         "brokenLink": "To dowiązanie prowadzi donikąd.",
         "refusal": {

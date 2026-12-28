@@ -175,6 +175,8 @@ class App {
             this.send({ do: "answer", ask: word.ask, status: 200, mime: "application/json" }, "null");
         } else if (word.about === "download") {
             this.send({ do: "answer", ask: word.ask, text: join(home, "saved", word.name ?? "") });
+        } else if (word.about === "files") {
+            this.send({ do: "answer", ask: word.ask, files: [join(home, "Downloads", GIVEN)] });
         } else if (word.about === "request" && word.url?.includes(WARNED) === true) {
             this.send(
                 { do: "answer", ask: word.ask, status: 200, mime: "text/html", headers: [["Content-Security-Policy", "sandbox allow-scripts"]] },
@@ -326,6 +328,9 @@ const STRIP = `<!doctype html><title>strip</title><style>${WORN}</style><style>h
 
 /** What `/file` is, sent as a site sends what is to be kept. */
 const FILE = "kept";
+
+/** What the person picks for a page where the app has them do it. */
+const GIVEN = "given.txt";
 
 /** What each file of `/slow/` waits for after its beginning. */
 const held = new Map<string, Promise<void>>();
@@ -1129,6 +1134,69 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await again.until("the engine", ({ say }) => say === "up");
         return !isEarly;
     });
+    again.send({ do: "quit" });
+    await again.ended;
+};
+
+/** The program as it is on Intentic OS, where it sees none of the person's files and no printer. */
+const apart = async (app: App, at: string, env: Record<string, string>): Promise<void> => {
+    writeFileSync(join(home, "Downloads", GIVEN), "of the person's");
+    await app.until("the engine", ({ say }) => say === "up");
+    app.send({
+        do: "open",
+        window: WINDOW,
+        url: `${OWN}/files/browser`,
+        title: "Check",
+        area: AREA,
+        maximized: false,
+        ground: 0xff202020,
+    });
+    app.send({ do: "show", window: WINDOW, quiet: false });
+    await app.open(1, `${at}/`);
+    app.lay(1, true);
+    await check("a file a page asks for is picked in the app", async () => {
+        const asks = `new Promise((done) => {
+            const input = Object.assign(document.createElement("input"), { type: "file" });
+            input.onchange = async () => done(await input.files[0].text());
+            input.click();
+        })`;
+        return (await app.run(1, asks)) === "of the person's";
+    });
+    await check("a page is told that it cannot write into files", async () => (await app.run(1, "typeof showSaveFilePicker")) === "undefined");
+    await check("a page printed is a PDF among the downloads", async () => {
+        await app.run(1, "document.title = 'A page, 1/2'; setTimeout(print)");
+        const { path = "" } = await app.until("the page's PDF", ({ say, state }) => say === "fetched" && state === "done");
+        printed = readFileSync(path);
+        return path.endsWith("/A page, 1-2.pdf") && printed.subarray(0, 5).toString() === "%PDF-";
+    });
+    // Pressed as a person does, by the viewer's own button and by the keyboard, which only X11 lets a test do.
+    if (screen === "x11") {
+        const viewer = { print: { x: 932, y: 28 }, page: { x: 600, y: 400 } };
+        await app.open(2, `${at}/words.pdf`);
+        app.lay(2, true);
+        for (const [name, press] of [
+            ["button", [viewer.print]],
+            ["keyboard", [viewer.page, "ctrl+p"]],
+        ] as const) {
+            await check(`a PDF printed by the ${name} is that PDF, and no picture of what shows it`, async () => {
+                await pause(2500);
+                const from = app.words.length;
+                const isKept = (word: Word): boolean => word.say === "fetched" && word.state === "done" && app.words.indexOf(word) >= from;
+                for (const one of press) {
+                    const said =
+                        typeof one === "string"
+                            ? ["key", one]
+                            : ["mousemove", `${AREA.x + PLACE.x + one.x}`, `${AREA.y + PLACE.y + one.y}`, "click", "1"];
+                    spawnSync("xdotool", said, { env: { ...process.env, ...env } });
+                    await pause(500);
+                }
+                const { path = "" } = await app.until("the PDF", isKept);
+                return path.endsWith("/words.pdf") && readFileSync(path).equals(printed);
+            });
+        }
+    }
+    app.send({ do: "quit" });
+    await app.ended;
 };
 
 try {
@@ -1141,6 +1209,7 @@ try {
     const [plain, secure] = [site, boundSite].map((server) => (server.address() as AddressInfo).port);
     const old = `--host-resolver-rules=MAP ${HTTP_ALONE}:80 127.0.0.1:${plain},MAP ${HTTP_ALONE}:443 127.0.0.1:${mute}`;
     await checks(new App(env, [old]), `http://127.0.0.1:${plain}`, `https://localhost:${secure}`, env);
+    await apart(new App(env, ["--picks"]), `http://127.0.0.1:${plain}`, env);
 } catch (error) {
     failures += 1;
     console.log(`FAIL  ${screen}  ${String(error)}`);

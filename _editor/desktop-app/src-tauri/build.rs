@@ -154,6 +154,8 @@ const COMMANDS: &[&str] = &[
     "fit_to_content",
     // The quit card's answer (windows/quit_card.rs), granted to that card alone (capabilities/confirm-close.json).
     "quit_card_answer",
+    // The app's own question on Intentic OS (windows/ask_card.rs), granted to its card alone (capabilities/ask.json).
+    "ask_yes",
     // The link card's strip on Intentic OS's screen (windows/link_card.rs): Back and Close, granted to the strip alone
     // (capabilities/link-card.json), never to the page under it.
     "link_card_act",

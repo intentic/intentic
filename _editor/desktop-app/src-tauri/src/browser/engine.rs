@@ -8,16 +8,22 @@
 //!
 //! - supply.rs: where the engine comes from.
 //! - process.rs: the program, its start and its end.
+//! - container.rs, door.rs: what of this computer it sees on Intentic OS, where it is kept apart from the person's account.
 //! - moved.rs: the sign-ins a person had in the system's engine.
 //! - window.rs: a window of the browser's own, and the app's page that fills it.
 //! - page.rs: a tab's page, or a sandbox's.
+//! - picks.rs, fetches.rs: the files a page is given and what it hands over, where the engine sees none of the person's.
 //! - protocol.rs: the engine's DevTools protocol, by which a page is asked for most things.
 //! - calls.rs: the app's commands, as that page calls them.
 
 pub(crate) mod calls;
+pub mod container;
 pub mod dangers;
+mod door;
+mod fetches;
 mod moved;
 mod page;
+mod picks;
 mod process;
 pub mod protected;
 mod protocol;
@@ -37,6 +43,7 @@ use intentic_browser_wire::{About, Order, Profile, Reply, Word};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -53,6 +60,9 @@ pub struct Engine {
     protected: protected::Protected,
     pub dangers: dangers::Dangers,
     sharing: sharing::Shares,
+    /// The files and folders the person let into its container, by their real paths (container.rs `lets`).
+    let_in: Mutex<Vec<PathBuf>>,
+    fetches: Mutex<fetches::Fetches>,
 }
 
 impl Engine {
@@ -65,6 +75,14 @@ impl Engine {
 impl Engine {
     fn windows(&self) -> MutexGuard<'_, HashMap<String, window::Stands>> {
         self.windows.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn let_in(&self) -> MutexGuard<'_, Vec<PathBuf>> {
+        self.let_in.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn fetches(&self) -> MutexGuard<'_, fetches::Fetches> {
+        self.fetches.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn pages(&self) -> MutexGuard<'_, HashMap<u32, page::Page>> {
@@ -482,6 +500,7 @@ fn asked(app: &AppHandle, ask: u64, about: About, bytes: Vec<u8>) {
             origin,
             wants,
         } => page::may(app, ask, page, origin, &wants),
+        About::Files { page, many, folder } => picks::asked(app, ask, page, many, folder),
         About::Download { page, url, name } => page::downloads(app, ask, page, &url, &name),
         About::Login {
             page, host, proxy, ..

@@ -100,7 +100,16 @@ fn fetch(app: &AppHandle, id: u32, path: PathBuf) {
     let app = app.clone();
     std::thread::spawn(move || {
         hear(&app, id, Word::Loading(true));
-        let trouble = lent::lend(&app, id, &path).err();
+        #[cfg(target_os = "linux")]
+        let is_let = super::engine::container::lets(&app, &path);
+        #[cfg(not(target_os = "linux"))]
+        let is_let = true;
+        let trouble = if is_let {
+            lent::lend(&app, id, &path).err()
+        } else {
+            let why = "the person did not let the browser have it".to_string();
+            Some(crate::local::Trouble::NotAllowed(why))
+        };
         on_their_way(&app.state::<Browser>()).remove(&id);
         if let Some(why) = &trouble {
             eprintln!("intentic: a file was not opened in a tab: {}", why.detail());

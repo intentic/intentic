@@ -1,3 +1,4 @@
+use super::ask_card::Asks;
 use super::chrome::work_the_window;
 use super::mode::announced;
 use super::present::{Asked, Press};
@@ -28,8 +29,14 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
         // `stay` (Home drawing the run itself) is every setup's way now, so it is read and needs nothing more.
         Some(Link::Setup { args, stay: _ }) => match source {
             // A project's setup gets the folder this app parked for it, and only here (project.rs).
-            Source::App { .. } => {
-                crate::handed_setup::app::hand_over(app, crate::project::bind(app, *args))
+            Source::App { window } => {
+                let asks = Asks::SetUp {
+                    name: args.name.clone(),
+                    sync_dir: args.sync_dir.clone(),
+                };
+                vouched(app, window, asks, move |app| {
+                    crate::handed_setup::app::hand_over(app, crate::project::bind(app, *args));
+                });
             }
             Source::External => confirm_setup(app, *args),
             // Never parsed from a local window (setup_link.rs); named so a new source is a decision here too.
@@ -50,7 +57,17 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
         Some(Link::AgentHere { slug }) => crate::host_agents::requested(app, slug),
         // A device's card pairing this very computer with nothing to paste (device_pair.rs): run out of sight, since
         // the card watches the device come online and keeps its command for a run that fails.
-        Some(Link::DevicePair(args)) => crate::device_pair::requested(app, args),
+        Some(Link::DevicePair(args)) => {
+            let Some(window) = source.window() else {
+                return;
+            };
+            let asks = Asks::Control {
+                host: host_of(&args.url),
+            };
+            vouched(app, window, asks, move |app| {
+                crate::device_pair::requested(app, args)
+            });
+        }
         // A sandbox whose agents would work in Intentic Browser: asked about there, whoever sent it (browser/asking.rs).
         Some(Link::BrowserPair(sandbox)) => {
             // Off this thread, which may be the one that draws: asking looks at every window.
@@ -241,6 +258,33 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
         }
         None => {}
     }
+}
+
+/// Does `work`, which changes this computer, for page `window`: at once where that is a page of the app's, and once the
+/// person has said yes to `asks` outside of the browser where it is drawn by one kept apart.
+fn vouched(
+    app: &AppHandle,
+    window: &str,
+    asks: Asks,
+    work: impl FnOnce(&AppHandle) + Send + 'static,
+) {
+    if !crate::seams::browser().is_apart(app, window) {
+        return work(app);
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if super::ask_card::ask(&app, &asks) {
+            work(&app);
+        }
+    });
+}
+
+/// The machine an address is of, as the person is shown it. Pure.
+fn host_of(url: &str) -> String {
+    let host = tauri::Url::parse(url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_string));
+    host.unwrap_or_else(|| url.to_string())
 }
 
 /// The local window a link came from, by label: whose agents a notification is about (notice.rs).

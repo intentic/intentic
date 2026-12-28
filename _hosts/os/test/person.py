@@ -9,7 +9,14 @@ const say = (kind, value) => {
     fetch('/seen', { method: 'POST', body: JSON.stringify({ who, kind, value }) });
 };
 let sound, moved = 0;
-addEventListener('keydown', e => say('key', e.key));
+addEventListener('keydown', e => {
+    say('key', e.key);
+    // D hands a file over to keep, U asks for some.
+    if (e.key === 'd') Object.assign(document.createElement('a'), { download: 'kept.txt', href: URL.createObjectURL(new Blob(['from a page'])) }).click();
+    if (e.key === 'u') asks.click();
+});
+const asks = Object.assign(document.createElement('input'), { type: 'file', multiple: true });
+asks.onchange = async () => say('given', await Promise.all([...asks.files].map(async file => [file.name, await file.text()])));
 addEventListener('wheel', e => say('wheel', e.deltaY));
 addEventListener('contextmenu', e => { e.preventDefault(); say('right', 1); });
 addEventListener('mousemove', e => { if (Date.now() - moved > 60) { moved = Date.now(); say('move', [e.clientX, e.clientY]); } });

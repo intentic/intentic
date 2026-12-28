@@ -124,6 +124,11 @@ impl crate::seams::Browser for Answers {
         Some(Box::new(super::cookies::Kept(drawn)))
     }
 
+    #[cfg(target_os = "linux")]
+    fn is_apart(&self, app: &AppHandle, label: &str) -> bool {
+        super::engine::container::is_wanted() && super::engine::sheet(app, label).is_some()
+    }
+
     fn reader(&self, app: &AppHandle) -> Option<String> {
         editor::reader(app)
     }

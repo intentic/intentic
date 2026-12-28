@@ -1,4 +1,5 @@
 import {
+    alsoChosen,
     chosenOf,
     joinPath,
     keyAction,
@@ -107,4 +108,13 @@ it(`joins and splits paths as Linux writes them`, () => {
     expect(nameOf(`/home/ada/code`)).toBe(`code`);
     expect(nameOf(`/home/ada/code/`)).toBe(`code`);
     expect(nameOf(`/`)).toBe(`/`);
+});
+
+it(`adds a file, takes one back and chooses up to one in a pick of many, and never a folder`, () => {
+    const rows = [folder(`a`), file(`b`), file(`c`), file(`d`)];
+    const two = alsoChosen(rows, new Set(), 1, 3, false);
+    expect([...two]).toEqual([1, 3]);
+    expect([...alsoChosen(rows, two, 3, 1, false)]).toEqual([3]);
+    expect([...alsoChosen(rows, new Set(), 0, 2, true)]).toEqual([1, 2]);
+    expect([...alsoChosen(rows, new Set(), -1, 2, true)]).toEqual([2]);
 });

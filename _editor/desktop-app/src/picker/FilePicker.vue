@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Button, formatBytes, formatTimestamp, freshness, Icon, Notice, SectionHeader, ui, useUniformRows } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, nextTick, onMounted, ref } from "vue";
+import { primaryHeld } from "@intentic/ui/keys";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { clearForCardShadow } from "../cardShadow";
 import { dragWindow } from "../dragWindow";
 import {
+    alsoChosen,
     chosenOf,
     countWords,
     entryIcon,
@@ -46,6 +48,8 @@ const ownShadow = framed && clearForCardShadow();
 const listing = ref<PickerListing | undefined>(undefined);
 const places = ref<readonly PickerPlace[]>([]);
 const at = ref(-1);
+/** The rows chosen at once, in a pick of many: more than the one with the keyboard. */
+const also = ref<ReadonlySet<number>>(new Set());
 const showHidden = ref(false);
 const loading = ref(false);
 const trouble = ref<string | undefined>(undefined);
@@ -57,7 +61,19 @@ const pathField = ref<HTMLInputElement | undefined>(undefined);
 const entries = computed(() => listing.value?.entries ?? []);
 const selected = computed((): PickerEntry | undefined => entries.value[at.value]);
 const target = computed(() => chosenOf(want, listing.value, selected.value));
-const chooseLabel = computed(() => (want === `folder` ? t(`desktop.picker.choose`, { name: nameOf(target.value ?? ``) }) : t(`desktop.picker.open`)));
+const isChosen = (index: number): boolean => index === at.value || also.value.has(index);
+const chooseLabel = computed(() => {
+    if (want === `folder`) {
+        return t(`desktop.picker.choose`, { name: nameOf(target.value ?? ``) });
+    }
+    return also.value.size > 1 ? t(`desktop.picker.openMany`, { count: also.value.size }) : t(`desktop.picker.open`);
+});
+// Any other row the keyboard or a plain press comes to is the one chosen.
+watch(at, () => {
+    if (!also.value.has(at.value)) {
+        also.value = new Set();
+    }
+});
 const litPlace = computed(() => (listing.value === undefined ? undefined : placeOf(places.value, listing.value.path)));
 const rowId = (index: number): string => `picker-row-${index}`;
 
@@ -75,8 +91,8 @@ const scrollToRow = async (): Promise<void> => {
     }
 };
 
-const answer = async (path: string | null): Promise<void> => {
-    const answered = await pickerAnswer(path);
+const answer = async (...paths: readonly string[]): Promise<void> => {
+    const answered = await pickerAnswer(paths);
     if (!answered.ok) {
         trouble.value = refusalWords(answered.refusal, want);
     }
@@ -100,6 +116,7 @@ const go = async (path: string, select?: string): Promise<boolean> => {
         const moved = next.path !== listing.value?.path;
         trouble.value = undefined;
         listing.value = next;
+        also.value = new Set();
         typed.value = next.path;
         at.value = select === undefined ? -1 : next.entries.findIndex((entry) => entry.name === select && selectable(entry, want));
         if (moved) {
@@ -141,13 +158,17 @@ const open = (index = at.value): void => {
 };
 
 const choose = async (): Promise<void> => {
-    if (target.value !== undefined) {
+    const shown = listing.value;
+    if (also.value.size > 1 && shown !== undefined) {
+        const names = [...also.value].sort((one, other) => one - other).flatMap((index) => entries.value[index]?.name ?? []);
+        await answer(...names.map((name) => joinPath(shown.path, name)));
+    } else if (target.value !== undefined) {
         await answer(target.value);
     }
 };
 
 // Nothing chosen, as Escape, the × or Cancel says: the app closes the card and the caller hears nothing.
-const cancel = (): Promise<void> => answer(null);
+const cancel = (): Promise<void> => answer();
 
 const toggleHidden = (): void => {
     showHidden.value = !showHidden.value;
@@ -159,10 +180,12 @@ const toggleHidden = (): void => {
 
 const focusList = (): void => list.value?.focus();
 
-const press = (index: number): void => {
+const press = (index: number, event: MouseEvent): void => {
     const entry = entries.value[index];
     if (entry !== undefined && selectable(entry, want)) {
-        at.value = index;
+        const adds = card.many && (event.shiftKey || primaryHeld(event));
+        also.value = adds ? alsoChosen(entries.value, also.value, at.value, index, event.shiftKey) : new Set();
+        at.value = also.value.size > 0 && !also.value.has(index) ? Math.min(...also.value) : index;
         focusList();
     }
 };
@@ -350,6 +373,7 @@ onMounted(async () => {
                     class="min-w-0 flex-1 overflow-y-auto p-1 outline-none transition-opacity"
                     :class="{ 'opacity-60': loading }"
                     role="listbox"
+                    :aria-multiselectable="card.many"
                     tabindex="0"
                     data-quiet-focus
                     :aria-label="listing?.path"
@@ -366,21 +390,21 @@ onMounted(async () => {
                             role="option"
                             :aria-setsize="entries.length"
                             :aria-posinset="index + 1"
-                            :aria-selected="index === at"
+                            :aria-selected="isChosen(index)"
                             :aria-disabled="!selectable(entry, want)"
                             class="flex items-center gap-2 rounded-md px-2 py-0.5 text-xs"
                             :class="[
-                                index === at ? `ui-row-select-on text-link` : selectable(entry, want) ? `hover:bg-content/5` : ``,
+                                isChosen(index) ? `ui-row-select-on text-link` : selectable(entry, want) ? `hover:bg-content/5` : ``,
                                 selectable(entry, want) ? `cursor-default` : `text-subtle opacity-60`,
                             ]"
                             :title="entry.broken ? t(`desktop.picker.brokenLink`) : undefined"
-                            @click="press(index)"
+                            @click="press(index, $event)"
                             @dblclick="open(index)"
                         >
                             <Icon
                                 :name="entryIcon(entry)"
                                 class="shrink-0 text-sm"
-                                :class="index === at ? `text-link` : entry.kind === `folder` ? `text-muted` : `text-subtle`"
+                                :class="isChosen(index) ? `text-link` : entry.kind === `folder` ? `text-muted` : `text-subtle`"
                             />
                             <span class="min-w-0 flex-1 truncate" :class="{ 'text-subtle': entry.broken }">{{ entry.name }}</span>
                             <Icon v-if="entry.link && !entry.broken" name="link" class="shrink-0 text-2xs text-subtle" />

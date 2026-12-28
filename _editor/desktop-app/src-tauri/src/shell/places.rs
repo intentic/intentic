@@ -199,12 +199,14 @@ fn rules(pid: u32) -> String {
     });
     let browser = screen::STRIP;
     let class = crate::browser::engine::CLASS;
+    // The browser's own come through a socket too, that of the container it is in.
+    let engine = crate::browser::engine::container::ENGINE;
     let computer = crate::frame::PLACE;
     let floats = "\"floating enable, sticky enable\"";
     strips
         .chain([
             format!("assign [pid={pid} title=\"^{computer}$\"] workspace \"{APART}\""),
-            format!("assign [sandbox_engine=\".+\"] workspace \"{APART}\""),
+            format!("assign [sandbox_engine=\"^(?!{engine}$).+\"] workspace \"{APART}\""),
             format!("for_window [pid={pid} title=\"^(?!({browser}( [0-9])?|{computer})$)\"] {floats}"),
             // A sign-in of a page's, which stands over the tab of that.
             format!("for_window [app_id=\"^{class}$\" title=\"^(?!{browser}( [0-9])?$)\"] \"floating enable\""),
@@ -1199,12 +1201,12 @@ mod tests {
             "assign [title=\"^Intentic Browser$\"] workspace \"1:Intentic Browser\"",
             "assign [title=\"^Intentic Browser 9$\"] workspace \"9:Intentic Browser\"",
             "assign [pid=12 title=\"^This computer$\"] workspace \"99:Out of sight\"",
-            "assign [sandbox_engine=\".+\"] workspace \"99:Out of sight\"",
+            "assign [sandbox_engine=\"^(?!dev.intentic.browser$).+\"] workspace \"99:Out of sight\"",
         ] {
             assert!(rules.contains(rule), "{rule}");
         }
         // Whether a sandbox's window is a dialog is sway's word, which no rule of this app's writes over.
-        assert!(!rules.contains("sandbox_engine=\".+\"] \"floating"));
+        assert!(!rules.contains("$).+\"] \"floating"));
         assert!(!SANDBOXES.contains("floating disable"));
     }
 

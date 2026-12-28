@@ -64,6 +64,8 @@ export interface PickerPlace {
 /** What the app hands the card (picker.rs `Card`), on `window.__INTENTIC_PICK__` before the page runs. */
 export interface PickCard {
     readonly want: Want;
+    /** Whether several files may be the answer. */
+    readonly many: boolean;
     /** The caller's own words over the card ("Choose the folder to keep in sync with …"); null for the plain ask. */
     readonly title: string | null;
     /** The folder it opens on: where the last pick was made, else home. */
@@ -107,9 +109,9 @@ export const pickerPlaces = (): Promise<PickerPlace[]> => invoke(`picker_places`
 /** `path` as typed or pressed, taken from `from` when relative. */
 export const pickerList = (path: string, from: string | null, hidden: boolean): Promise<Answered<PickerListing>> =>
     asked(invoke<PickerListing>(`picker_list`, { path, from, hidden }), path);
-/** The answer, which closes the card: the path chosen, or null for nothing. One of the wrong kind is refused, and the
- *  card stays up to say so. */
-export const pickerAnswer = (path: string | null): Promise<Answered<null>> => asked(invoke<null>(`picker_answer`, { path }), path ?? ``);
+/** The answer, which closes the card: the paths chosen, none for nothing. One of the wrong kind is refused, and the card
+ *  stays up to say so. */
+export const pickerAnswer = (paths: readonly string[]): Promise<Answered<null>> => asked(invoke<null>(`picker_answer`, { paths }), paths[0] ?? ``);
 
 /* WHAT THE CARD SAYS. */
 
@@ -183,6 +185,30 @@ export const chosenOf = (want: Want, listing: PickerListing | undefined, selecte
         return selected?.kind === `folder` ? joinPath(listing.path, selected.name) : listing.path;
     }
     return selected?.kind === `file` ? joinPath(listing.path, selected.name) : undefined;
+};
+
+/** The rows chosen with the one at `at` once row `to` is pressed with Ctrl or Shift held, in a pick of many: that one more
+ *  or fewer, or all from the one pressed last. Files alone, for a folder is gone into. */
+export const alsoChosen = (
+    entries: readonly PickerEntry[],
+    chosen: ReadonlySet<number>,
+    at: number,
+    to: number,
+    range: boolean,
+): ReadonlySet<number> => {
+    const isFile = (index: number): boolean => entries[index]?.kind === `file`;
+    const next = new Set(chosen);
+    if (range) {
+        for (let index = Math.min(at < 0 ? to : at, to); index <= Math.max(at, to); index += 1) {
+            next.add(index);
+        }
+    } else {
+        next.add(at);
+        if (!next.delete(to)) {
+            next.add(to);
+        }
+    }
+    return new Set([...next].filter(isFile));
 };
 
 /* KEYS. */

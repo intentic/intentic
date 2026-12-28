@@ -32,6 +32,7 @@ After five minutes alone, with the lid closed, or at a short press of the power 
 ## What to expect
 
 - **PrtSc** takes [screenshots and recordings](screenshots.md).
+- The browser sees only the files you give a site.
 - YouTube plays. Netflix, X, Instagram, Twitch and Spotify do not: they need licensed codecs.
 - With a security chip (TPM 2.0) the PC encrypts its disk and opens it by itself. Without one, set a passphrase.
 - Updates start at the next restart. One whose sandboxes do not come up is undone.

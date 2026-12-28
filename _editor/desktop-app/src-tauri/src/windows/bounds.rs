@@ -235,7 +235,8 @@ pub fn fit_to_content(
     content_height: f64,
     page_ratio: Option<f64>,
 ) {
-    if window.label() != CONFIRM_CLOSE || !content_height.is_finite() {
+    let is_card = [CONFIRM_CLOSE, super::ask_card::ASK].contains(&window.label());
+    if !is_card || !content_height.is_finite() {
         return;
     }
     // The dialog may have been opened always-on-top to survive the face's restore animation (ask_before_closing,

@@ -1,0 +1,7 @@
+{
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "ask",
+    "description": "The app's own question on Intentic OS (windows/ask_card.rs): whether the browser is given a file, sets up a sandbox or hands this computer to one, on a card of the app's own bundle, since what the browser draws may be anybody's. Local content that can say yes and nothing else. `close` is every no, and `start-dragging` is for its header.",
+    "windows": ["ask"],
+    "permissions": ["core:default", "core:window:allow-close", "core:window:allow-start-dragging", "allow-fit-to-content", "allow-ask-yes"]
+}

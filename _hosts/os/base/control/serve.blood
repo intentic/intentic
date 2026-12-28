@@ -168,5 +168,12 @@ priv fn set_time_zone(name: str) -> Option<str> needs { Kernel } {
         save_file("/var/lib/os/localtime", zone, 0o644)?
         save_file("/var/lib/os/timezone", "$name\n", 0o644)?
     } catch { std.os.Errno { code } => return .Some("could not keep it: ${errno_text(code)}") }
+    show_time_zone()
     .None
+}
+
+/// Puts the zone that is kept where a program kept apart sees it change ([[LIVE]]).
+pub fn show_time_zone() needs { Kernel } {
+    let zone = read_file("/var/lib/os/localtime") catch { std.os.Errno { .. } => return () }
+    let _ = try save_file("$LIVE/localtime", zone, 0o644)
 }

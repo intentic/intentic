@@ -157,6 +157,10 @@ png = "0.18"
 # The desktop's activation token handed to GTK for the next focus (src/activation.rs): GDK's Wayland call, which the gtk
 # crate does not bind. The version tao already builds.
 gdkwayland-sys = "=0.18.2"
+# The Wayland socket of the browser's container on Intentic OS (src/browser/engine/door.rs): the client `ic` gives the
+# sandboxes theirs with, at its versions.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 # sway's IPC for Intentic OS's shell (src/shell/), the copy `ic`'s screen service uses too.
 intentic-sway-ipc = { path = "../../../_hosts/ic/sway-ipc" }
 # The shell's `ic os watch` child dies with the app (PR_SET_PDEATHSIG, src/shell/status.rs). Already in the graph through

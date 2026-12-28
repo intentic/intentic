@@ -1015,6 +1015,22 @@
             "start": "Démarrer Mots de passe"
         }
     },
+    "ask": {
+        "open": {
+            "file": "Afficher ce fichier dans le navigateur ?",
+            "folder": "Afficher ce dossier dans le navigateur ?",
+            "yes": "Afficher"
+        },
+        "setUp": {
+            "title": "Configurer une sandbox sur cet ordinateur ?",
+            "yes": "Configurer"
+        },
+        "control": {
+            "title": "Laisser cette sandbox contrôler cet ordinateur ?",
+            "outcome": "Ses agents pourront exécuter des commandes ici et lire vos fichiers.",
+            "yes": "Autoriser"
+        }
+    },
     "picker": {
         "title": {
             "folder": "Choisir un dossier",
@@ -1034,6 +1050,7 @@
         "empty": "Ce dossier est vide.",
         "choose": "Choisir « {name} »",
         "open": "Ouvrir",
+        "openMany": "Ouvrir {count} fichiers",
         "loading": "Lecture…",
         "brokenLink": "Ce lien ne mène nulle part.",
         "refusal": {

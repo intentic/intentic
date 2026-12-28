@@ -10,6 +10,7 @@ use crate::state::{AppState, Face, Opening};
 use std::time::Duration;
 use tauri::{AppHandle, LogicalSize, Manager, Url, Webview, Window};
 
+pub(crate) mod ask_card;
 pub(crate) mod bounds;
 pub(crate) mod chrome;
 pub(crate) mod close;

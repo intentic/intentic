@@ -15,7 +15,9 @@ pub fn init() needs { Kernel, std.sys.Env } {
     allow_many_files()
     make_cgroups()
     apply_kernel_settings("/usr/lib/os/kernel.settings")
-    for d in ["/run/os", "/run/lock", "/run/user", "/run/intentic-os"] { let _ = try mkdir(d, 0o755) }
+    for d in ["/run/os", LIVE, "/run/lock", "/run/user", "/run/intentic-os"] { let _ = try mkdir(d, 0o755) }
+    // Where the image's own link in /etc leads.
+    let _ = try symlink("$LIVE/resolv.conf", "/run/os/resolv.conf")
     let _ = try mkdir("/run/user/$OWNER", 0o700)
     let _ = try chown("/run/user/$OWNER", OWNER, OWNER)
     let _ = try_put("/proc/sys/kernel/hostname", "intentic")
