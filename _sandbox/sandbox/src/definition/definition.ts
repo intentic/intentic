@@ -306,7 +306,7 @@ const withoutParentOnly = (settings: Record<string, unknown>): Record<string, un
 
 // The settings-only definition a runner declares: capabilities and secrets never travel to it; repos are a git mirror,
 // not clones. Shared by the hello, drift lines, and sync push, so all three agree.
-export const settingsDefinition = async (services: Services): Promise<SandboxDefinition> =>
+export const settingsDefinition = async (services: { readonly sandboxSettings: Pick<Services["sandboxSettings"], "get"> }): Promise<SandboxDefinition> =>
     SandboxDefinitionSchema.parse({
         schemaVersion: 1,
         environment: {},

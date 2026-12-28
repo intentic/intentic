@@ -78,6 +78,7 @@ export const privacySliceFake = (
     options: PrivacyFakeOptions = {},
 ): PrivacySlice & { readonly privacyLedger: ReturnType<typeof memoryPrivacyLedger>; readonly vaultFile: JsonFile<VaultValue> } => {
     let policy: PrivacyShieldPolicy = { ...DEFAULT_PRIVACY_SHIELD, ...options.policy };
+    const saved = new Set<() => void>();
     const ledger = memoryPrivacyLedger();
     const key = randomBytes(32);
     const vaultFile = memoryFile<VaultValue>({ next: {}, entries: [] });
@@ -89,6 +90,13 @@ export const privacySliceFake = (
                 get: async () => policy,
                 set: async (next) => {
                     policy = next;
+                    for (const listener of saved) {
+                        listener();
+                    }
+                },
+                onSet: (listener) => {
+                    saved.add(listener);
+                    return () => saved.delete(listener);
                 },
             },
             vault: createPrivacyVault(vaultFile, "memory"),

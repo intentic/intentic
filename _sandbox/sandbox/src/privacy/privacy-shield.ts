@@ -101,6 +101,8 @@ export interface TurnShield {
 export interface PrivacyShield {
     readonly policy: () => Promise<PrivacyShieldPolicy>;
     readonly setPolicy: (policy: PrivacyShieldPolicy) => Promise<void>;
+    // Hears every policy saved; answers the unsubscribe.
+    readonly onPolicySet: (listener: () => void) => () => void;
     readonly status: () => Promise<PrivacyShieldStatus>;
     // THE verdict on bytes leaving by a route, read fresh: pass, watch, mask or refuse. Throws when the policy can't be
     // read; a seam that acts on the verdict refuses the bytes then rather than sending them as they are.
@@ -386,6 +388,7 @@ export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
     return {
         policy: deps.policyStore.get,
         setPolicy: deps.policyStore.set,
+        onPolicySet: deps.policyStore.onSet,
         status: async () => {
             const [policy, counts, ocr, model, capabilities, services] = await Promise.all([
                 deps.policyStore.get(),

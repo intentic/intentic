@@ -40,6 +40,7 @@ import { type RunnerCardStops, runnerLiveDeps } from "./live/runner-live-wiring.
 import { type FileDoorDeps, listArtifactsDoor, listOutputsDoor, readArtifactDoor, readPageDoor, readPageMediaDoor } from "./files/runner-file-doors.js";
 import { createReferenceShelfDoor } from "./refs/reference-shelf.js";
 import { callerFromRunner } from "./runner-reply-callers.js";
+import { adoptRules } from "./runner-rules.js";
 
 type ContractInput<K extends keyof typeof runnerContract> = InferContractRouterInputs<typeof runnerContract>[K];
 
@@ -352,6 +353,10 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
         applyDefinition: os.applyDefinition.handler(async ({ input }) => ({
             settings: await adoptDefinitionSettings(services, parseDefinitionToml(input.toml)),
         })),
+        followRules: os.followRules.handler(async ({ input }) => {
+            await adoptRules(services, input);
+            return { ok: true };
+        }),
         // What the parent calls this runner and itself, kept where its machine reads a sandbox's name.
         present: os.present.handler(async ({ input }) => {
             await keepRunnerPresentation(presentation, identity, input);

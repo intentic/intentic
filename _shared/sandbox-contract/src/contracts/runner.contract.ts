@@ -21,6 +21,7 @@ import {
     RunnerFeedFrameSchema,
     RunnerPresentationSchema,
     RunnerRevokeSchema,
+    RunnerRulesSchema,
     RunnerStoppedSchema,
     RunnerSyncLineSchema,
     RunnerSyncSchema,
@@ -158,6 +159,9 @@ export const runnerContract = {
         .output(z.object({ applied: z.boolean(), invalid: z.string().optional() })),
     // REPLACE semantics: a key the definition omits returns to its default, unlike the owner apply's merge-beside.
     applyDefinition: oc.input(z.object({ toml: z.string() })).output(RunnerDefinitionAppliedSchema),
+    // The parent's settings, privacy shield and guardrails, which replace this runner's: said on every connect, when one
+    // changes, and before every turn. Only asked of a runner whose hello names `parent-rules`.
+    followRules: oc.input(RunnerRulesSchema).output(OkSchema),
     // What the runner calls itself on its machine and whose it is, said on every connect and after a rename; the runner
     // keeps it where its machine's `ic sandbox list` reads a sandbox's name. An older runner lacks it (NOT_FOUND), and
     // stays listed by its slug.

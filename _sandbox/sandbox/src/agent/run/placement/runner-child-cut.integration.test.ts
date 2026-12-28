@@ -179,6 +179,7 @@ const runner = async (identity: RunnerIdentity) => {
         editorPresence: os.editorPresence.handler(notHere),
         steer: os.steer.handler(notHere),
         applyDefinition: os.applyDefinition.handler(notHere),
+        followRules: os.followRules.handler(() => ({ ok: true })),
         present: os.present.handler(notHere),
         declareNix: os.declareNix.handler(notHere),
         runCommand: os.runCommand.handler(notHere),
@@ -229,6 +230,7 @@ const parentServices = (made: Awaited<ReturnType<typeof sandbox>>, client: Runne
         runners: unstubbed<Services["runners"]>("runners", { enrolled: async () => true, list: async () => [] }),
         runnerHub: unstubbed<Services["runnerHub"]>("runnerHub", {
             client: () => client,
+            announce: () => undefined,
             state: () => ({ online: true, announced: { version: "test", image: "dev", capabilities: [...capabilities.current] } }),
         }),
     });

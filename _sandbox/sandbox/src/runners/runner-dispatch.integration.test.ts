@@ -18,9 +18,12 @@ import { noteRunnerLink, ROSTER } from "../conversations/actor/subagent-roster.j
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
 import type { ConversationWorktree } from "../conversations/worktrees/worktrees.js";
 import type { RoutedTurn } from "../seams/turn-starter.js";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
+import { memorySettingsStore } from "../harness/route-stores.testing.js";
 import { opt } from "../opt.js";
 import { type OrpcLink, orpcLink } from "../peers/orpc-link.testing.js";
 import { createPeerHub } from "../peers/peer-hub.js";
+import { privacySliceFake } from "../privacy/privacy-slice.testing.js";
 import { sha256Of } from "../workspace/files/stored/stored-artifacts.js";
 import { openRecorded, pageMediaKeyPath, verifiedPageMedia } from "../workspace/files/stored/stored-page-media.js";
 import { PAGES_DIR } from "../workspace/files/stored/stored-pages.js";
@@ -93,6 +96,8 @@ interface RunnerOptions {
     readonly pullLines?: readonly RunnerSyncLine[];
     // What its runTurn answers instead of running the turn: the runner's own refusal.
     readonly refuse?: string;
+    // Why it will not take the parent's rules.
+    readonly refuseRules?: string;
 }
 
 const runnerAt = async (script: readonly AgentEvent[], options: RunnerOptions = {}) => {
@@ -100,6 +105,8 @@ const runnerAt = async (script: readonly AgentEvent[], options: RunnerOptions = 
     const calls: string[] = [];
     const received: RunnerTurn[] = [];
     const syncs: RunnerSync[] = [];
+    // Each time the parent's rules came: the shield mode they said, and what had been asked by then.
+    const ruled: { readonly shield: string; readonly after: readonly string[] }[] = [];
     const dying = async function* (frames: AsyncIterable<AgentEvent>): AsyncGenerator<AgentEvent> {
         let seen = 0;
         for await (const frame of frames) {
@@ -186,9 +193,16 @@ const runnerAt = async (script: readonly AgentEvent[], options: RunnerOptions = 
                 ...opt("sha256", input.offset === 0 ? sha256Of(bytes) : undefined),
             };
         }),
+        followRules: os.followRules.handler(({ input }) => {
+            ruled.push({ shield: input.privacy.mode, after: [...calls] });
+            if (options.refuseRules !== undefined) {
+                throw new ORPCError("BAD_REQUEST", { message: options.refuseRules });
+            }
+            return { ok: true };
+        }),
         ping: os.ping.handler(() => ({ ok: true })),
     });
-    return { client: link.client, calls: () => [...calls], received: () => [...received], syncs: () => [...syncs] };
+    return { client: link.client, ruled: () => [...ruled], calls: () => [...calls], received: () => [...received], syncs: () => [...syncs] };
 };
 
 // The parent's side as production builds it, its hub holding whichever socket the test says the runner dialled; `said`
@@ -210,6 +224,9 @@ const parent = (at: { readonly root?: string; readonly history?: string; readonl
         agentWorktrees: { mainDir: () => "/nowhere", worktreeDir: () => at.checkout ?? "/nowhere" },
         workspace: { root: at.root ?? "/nowhere" },
         config: { historyRoot: at.history ?? "/nowhere" },
+        sandboxSettings: memorySettingsStore(),
+        privacyShield: privacySliceFake({ policy: { mode: "off" } }).privacyShield,
+        guardrails: guardrailsAt(),
     };
     // The runners the link moves through, the first one dialled: each drops where its `dieAfter` says and the next dials in.
     const through = async (...runners: readonly (readonly [readonly AgentEvent[], RunnerOptions?])[]) => {
@@ -266,6 +283,40 @@ test("an offline runner is a readable error frame and a closed turn, not a hang"
     const frames = await dispatched(parent().services);
     expect(errors(frames)).toEqual([expect.stringContaining('The runner "rog" is offline')]);
     expect(frames.at(-1)).toEqual(done);
+});
+
+test("a runner takes this sandbox's rules before its workspace is touched, and one that does not take them runs nothing", async () => {
+    const taking = parent();
+    const [ruled] = await taking.through([[delta("a"), done]]);
+    expect(work(await dispatched(taking.services))).toEqual(["a"]);
+    expect(ruled?.ruled()).toEqual([{ shield: "off", after: ["heldTurn"] }]);
+
+    const refusing = parent();
+    const [runner] = await refusing.through([[delta("a"), done], { refuseRules: "the disk is read-only" }]);
+    const frames = await dispatched(refusing.services);
+    expect(errors(frames)).toEqual([expect.stringContaining("the disk is read-only")]);
+    expect(errors(frames)[0]).toStartWith(RUNNER_PREP_FAILED);
+    expect(frames.at(-1)).toEqual(done);
+    expect(runner?.calls()).not.toContain("sync:pull");
+    expect(runner?.calls()).not.toContain("runTurn");
+});
+
+// 2026-12-28 (desert-qfcc): the refusal told the owner to trust Devin in a shield that was off and trusted it already.
+test("a turn an older runner's own privacy shield turned away says so, and points at no setting here", async () => {
+    const refusal: AgentEvent = { kind: "error", code: "privacy-unshielded", message: "trust Devin in Sandbox ▸ Privacy shield", own: true };
+    const older = parent({ said: { version: "1.486.0", image: "dev", capabilities: RUNNER_CAPABILITIES.filter((capability) => capability !== "parent-rules") } });
+    const [runner] = await older.through([[refusal, done]]);
+    const frames = await dispatched(older.services, { agent: "devin" });
+    expect(runner?.ruled()).toEqual([]);
+    expect(frames.filter((frame) => frame.kind === "error")).toEqual([
+        { kind: "error", message: expect.stringMatching(/"rog" runs an older build \(1\.486\.0\) with a privacy shield of its own, which turned Devin away/u) },
+    ]);
+    expect(errors(frames)[0]).toStartWith(RUNNER_PREP_FAILED);
+
+    // One that runs by this sandbox's shield speaks for it.
+    const following = parent();
+    await following.through([[refusal, done]]);
+    expect(await dispatched(following.services, { agent: "devin" })).toContainEqual(refusal);
 });
 
 // 2026-11-04: the runner's socket died mid-turn, it redialled within seconds, and the turn carried on there.
@@ -481,7 +532,7 @@ describe("a runner that restarted under a turn", () => {
     test("is not sent the turn where the owner turned that off, and its branch still comes back", async () => {
         const { services, through } = parent();
         const [, second] = await through([[delta("a"), delta("b"), done], { dieAfter: 1 }], [[delta("never"), done]]);
-        const frames = await dispatched({ ...services, sandboxSettings: { get: async () => ({ autoResumeOnRestart: false }) } });
+        const frames = await dispatched({ ...services, sandboxSettings: memorySettingsStore({ autoResumeOnRestart: false }) });
         expect(errors(frames)).toEqual([expect.stringMatching(/no longer holds this turn/)]);
         expect(second?.received()).toEqual([]);
         expect(second?.calls()).toContain("sync:push");

@@ -3,6 +3,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { AgentTurn, RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
+import { isPrivacyRefusal } from "@intentic/sandbox-contract/schemas/privacy-egress";
 import { canonicalHarness, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
     missingRunnerCapabilities,
@@ -21,6 +22,7 @@ import type { Services } from "../composition.js";
 import type { RoutedTurn } from "../seams/turn-starter.js";
 import { discoverRepos, ROOT_REPO } from "../workspace/layout/repo-discovery.js";
 import type { RunnerClient, RunnerHub } from "./runner-peer.js";
+import { followsRules, type RunnerRulesSource, sendRunnerRules } from "./runner-rules.js";
 import { unreachedOn } from "./sign-ins/reach.js";
 import { hostAnswering } from "../hosts/host-room.js";
 import { forgetRemoteRequest, forgetRemoteRequestsOf, noteRemoteRequest } from "./runner-requests.js";
@@ -35,6 +37,7 @@ import { carriedNotice, carriedPrompt, carriesOn } from "./held-turns/runner-car
 
 // One turn executed on a runner, the parent's side of the dispatch: mirrors the
 // isolated arm's local shape, station for station.
+// rules: the runner takes this sandbox's settings, privacy shield and guardrails (runner-rules.ts), or gets no turn.
 // sync pull: the runner brings its mirror of each repo and the conversation's branch up to date. A spawned child cut from
 // its parent's checkout has its branch moved onto the parent's newest work here first, and the runner pins its turn
 // there (FollowedLine).
@@ -49,9 +52,9 @@ import { carriedNotice, carriedPrompt, carriesOn } from "./held-turns/runner-car
 // (held-turns/runner-artifacts.ts).
 
 // What a dispatch reads of the daemon: the runner's socket, the checkouts it mirrors, and the log.
-export interface DispatchServices {
+export interface DispatchServices extends RunnerRulesSource {
     // `state`, for what the runner's hello said it guarantees (RUNNER_CAPABILITIES).
-    readonly runnerHub: Pick<RunnerHub, "client" | "reconnected" | "state">;
+    readonly runnerHub: Pick<RunnerHub, "client" | "reconnected" | "state" | "announce">;
     // The machine each runner runs on and that machine's heartbeats, so a runner gone quiet on an awake machine is told
     // from one asleep with it (held-turns/runner-relay.ts); absent, a dropped runner is waited for up to the hour.
     readonly runners?: Pick<Services["runners"], "list">;
@@ -69,9 +72,6 @@ export interface DispatchServices {
     readonly config: Pick<Services["config"], "historyRoot">;
     // How long a turn's `done` waits for its branch; DONE_DELIVERY_MS unless a test says.
     readonly doneDeliveryMs?: number;
-    // The owner's autoResumeOnRestart, which decides whether a turn a runner restart cut goes on there by itself
-    // (RESTART_CARRIES); absent reads as its default, on.
-    readonly sandboxSettings?: { readonly get: () => Promise<{ readonly autoResumeOnRestart?: boolean }> };
 }
 
 // How far before the dispatch a sweep of the runner's artifacts reaches back: a file written as the turn opened, and a
@@ -235,6 +235,27 @@ const unlentRunner = (
         ? undefined
         : `${RUNNER_PREP_FAILED}: the runner "${runnerId}" can't use this sandbox's ${providerLabel(turn.agent)} sign-in on the build it runs, so nothing was sent there. ` +
           "Update it (Devices, its Update button), or move this conversation here to go on in this sandbox.";
+
+/** What a turn an older build's own privacy shield turned away ends on, in place of that shield's words: they send the
+ *  owner to a setting here which that build never hears of. Undefined for every other frame, and for a runner whose shield
+ *  is this sandbox's (runner-rules.ts). Prefixed like a failed preparation, so a spawned child goes on here by itself. */
+const ownShieldRefusal = (
+    services: { readonly runnerHub: Pick<RunnerHub, "state"> },
+    runnerId: string,
+    turn: Pick<RoutedAgentTurn, "agent">,
+    event: AgentEvent,
+): AgentEvent | undefined => {
+    if (event.kind !== "error" || !isPrivacyRefusal(event.code) || followsRules(services, runnerId)) {
+        return undefined;
+    }
+    const version = services.runnerHub.state(runnerId).announced?.version ?? "unknown";
+    return {
+        kind: "error",
+        message:
+            `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${version}) with a privacy shield of its own, which turned ${providerLabel(turn.agent)} away ` +
+            "whatever this sandbox's shield says, so nothing was sent. Update it (Devices, its Update button), or move this conversation here to go on in this sandbox.",
+    };
+};
 
 /** Why a runner cannot take a turn of a spawned child that follows its parent's checkout: its build would rebase the
  *  child's branch onto its own main line and hand back the main line's newer commits as the child's work, into the
@@ -507,6 +528,17 @@ async function* prepareRunner(at: {
         yield* await line.follow();
     }
     const live = services.runnerHub.client(runnerId) ?? client;
+    // Before every turn, though they were sent as it connected: one that missed a change would run this turn by the old.
+    const unruled = await sendRunnerRules(services, runnerId);
+    if (unruled !== undefined) {
+        yield {
+            kind: "error",
+            message:
+                `${RUNNER_PREP_FAILED}: the runner "${runnerId}" did not take this sandbox's settings, privacy shield and guardrails (${unruled}), so nothing was sent there. ` +
+                "Send again, or move this conversation here to go on in this sandbox.",
+        };
+        return undefined;
+    }
     yield { kind: "agent_status", key: PULL_STATUS, text: `Bringing the workspace on the runner "${runnerId}" up to date` };
     let pulled: SyncOutcome;
     try {
@@ -675,7 +707,8 @@ export async function* dispatchRemoteTurn(
     // The live turn's `done` waits for its branch and for what it left in the runner's artifacts folder: the editor reads
     // Changes, diffs and the checkout's pictures off the mirror the moment the turn ends, and caches what it could not
     // find for the session. The `finally` push stays as the backstop for a turn that never said `done` here.
-    const relayedLive: RelayFrame = async (event) => {
+    const relayedLive: RelayFrame = async (sent) => {
+        const event = ownShieldRefusal(services, runnerId, input, sent) ?? sent;
         if (event.kind === "landed") {
             finished = event;
         }

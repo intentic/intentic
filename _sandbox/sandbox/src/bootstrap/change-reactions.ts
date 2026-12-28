@@ -10,10 +10,11 @@ import { extensionEnablementDocument } from "../capabilities/extension-inventory
 import { followExtensionDirs } from "../extensions/extension-processes.js";
 import { settlePendingExtensions } from "../extensions/unasked-extensions.js";
 import { onListenerStatusMoved } from "../capabilities/status/listener-status.js";
-import { settingsDocument } from "../settings/settings-store.js";
+import { onSettingsFileChange, settingsDocument } from "../settings/settings-store.js";
 import { startRefWatch, subscribeRefChanges } from "../git/remote/ref-watch.js";
 import { convergeSharedConfig } from "../git/remote/repo-git-dirs.js";
 import { nixDeclarationFollower } from "../runners/runner-nix.js";
+import { shareRunnerRules } from "../runners/runner-rules.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { batchMatters, gitMatters } from "../workspace/watch/batch-relevance.js";
 import { startRepoWatch, subscribeRepoChanges } from "../workspace/watch/repo-watch.js";
@@ -95,6 +96,8 @@ export const startChangeReactions = ({ logger, role, services, shutdown, traits 
     );
     // A package added to this sandbox's Nix declaration reaches its runners now, not at their next connect.
     shutdown.push(subscribeWorkspaceChanges(nixDeclarationFollower(services)));
+    // As do its settings, privacy shield and guardrails, the moment one is saved.
+    shutdown.push(shareRunnerRules(services, (listener) => onSettingsFileChange(services.sandboxSettings, listener)));
     if (role.container) {
         startShadowKeeper({ logger, services, shutdown });
     }

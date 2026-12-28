@@ -25,6 +25,7 @@ import { runnerEnrollmentsDocument, runnerPairConsumedDocument } from "../peers/
 import { pushRunnerPresentation } from "./naming/runner-label.js";
 import { followRunnerFeed } from "./live/runner-feed.js";
 import { pushNixDeclaration } from "./runner-nix.js";
+import { sendRunnerRules } from "./runner-rules.js";
 import { ownLinkDown } from "../system/listeners/own-link.js";
 
 // A runner is a peer door (peers/): this sandbox's own execution container elsewhere, dialling in with its durable
@@ -90,10 +91,10 @@ const announcedBuild = (announced: RunnerAnnounced | undefined): SandboxBuild | 
               ...opt("overlay", announced.overlayHash),
           };
 
-// One line per environment/settings difference. Overlay drift needs a rebuild; settings drift goes through the sync
-// door; both are surfaced, not enforced. A Nix profile that lacks this sandbox's packages, by the runner's last facts,
-// is enforced too: no work nobody placed goes there while it does (environment/nix/nix-runner-gap.ts). A bad claim costs its own
-// line, not the list; undefined means never connected.
+// One line per environment/settings difference. Overlay drift needs a rebuild and is surfaced, not enforced; settings are
+// sent by themselves (runner-rules.ts), so a line of theirs stands only for a runner that has not taken them. A Nix profile that
+// lacks this sandbox's packages, by the runner's last facts, is enforced too: no work nobody placed goes there while it
+// does (environment/nix/nix-runner-gap.ts). A bad claim costs its own line, not the list; undefined means never connected.
 const runnerDriftLines = (
     parentBuild: SandboxBuild,
     parent: Awaited<ReturnType<typeof settingsDefinition>>,
@@ -121,6 +122,12 @@ const runnerDriftLines = (
     const nix = nixDriftLine(parentNix, facts);
     if (nix !== undefined) {
         lines.push(nix);
+    }
+    if (announced.capabilities?.includes("parent-rules") !== true) {
+        lines.push({
+            subject: "Privacy shield and guardrails",
+            detail: "The runner's build keeps its own, set as in a new sandbox, and does not hear of this sandbox's. Update the runner.",
+        });
     }
     if (announced.definitionToml !== undefined) {
         try {
@@ -180,6 +187,7 @@ export const runnerPeerRoutes = (services: Services) =>
         // Fire-and-forget by the door's contract: a connect never waits on a name, or on the packages it is to build.
         onConnected: (id) => {
             void pushRunnerPresentation(services, id);
+            void sendRunnerRules(services, id);
             void pushNixDeclaration(services, id);
             // Its conversations' jobs and watches, and word of its browsers and desktop, for as long as this socket holds.
             const client = services.runnerHub.client(id);

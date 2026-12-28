@@ -24,6 +24,8 @@ export interface PrivacyPolicyStore {
     // shield without anybody deciding to.
     readonly get: () => Promise<PrivacyShieldPolicy>;
     readonly set: (policy: PrivacyShieldPolicy) => Promise<void>;
+    // Hears every write through this store, once it is down; answers the unsubscribe.
+    readonly onSet: (listener: () => void) => () => void;
 }
 
 export class PrivacyPolicyUnreadableError extends Error {
@@ -43,6 +45,7 @@ export const filePrivacyPolicy = (path: string, pin?: Pin<PrivacyShieldPolicy>, 
         // Set aside, a file the owner wrote would be replaced by an off switch.
         onUnreadable: "refuse",
     });
+    const listeners = new Set<() => void>();
     return {
         get: async () => {
             const state = await file.state();
@@ -62,6 +65,15 @@ export const filePrivacyPolicy = (path: string, pin?: Pin<PrivacyShieldPolicy>, 
             const parsed = PrivacyShieldPolicySchema.parse(policy);
             const stored = pin === undefined ? parsed : (await pin(parsed)).value;
             await file.update(() => stored);
+            for (const listener of listeners) {
+                listener();
+            }
+        },
+        onSet: (listener) => {
+            listeners.add(listener);
+            return () => {
+                listeners.delete(listener);
+            };
         },
     };
 };

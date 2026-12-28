@@ -200,7 +200,7 @@ export const applyDefinitionItems = async (
 
 // Replaces settings rather than merging beside them: a runner's parent is its whole authority, so keys it no longer
 // sets must revert to default via schema parsing. Returns the keys now holding non-default values.
-export const adoptDefinitionSettings = async (services: Services, definition: SandboxDefinition): Promise<string[]> => {
+export const adoptDefinitionSettings = async (services: Pick<Services, "sandboxSettings">, definition: SandboxDefinition): Promise<string[]> => {
     const given = definedSettings(definition);
     await services.sandboxSettings.set(SandboxSettingsSchema.parse(given));
     return Object.keys(given).toSorted();

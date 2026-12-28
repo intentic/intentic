@@ -2,6 +2,8 @@ import { z } from "zod";
 import { NeedsActionSchema } from "../../policy/needs-action.js";
 import { AgentJobsSchema, AgentWatchesSchema } from "../../schemas/agent-background.js";
 import { FreshOfSchema } from "../../schemas/conversation-links.js";
+import { GuardrailsSchema } from "../../schemas/guardrails.js";
+import { PrivacyShieldPolicySchema } from "../../schemas/privacy.js";
 import { ModelRoleSchema, RunRoleSchema } from "../../models/model-roles.js";
 import { OpeningExtensionSchema } from "../../schemas/opening-extension.js";
 import { StartFreshSchema } from "../../schemas/providers/handoff.js";
@@ -71,8 +73,19 @@ export type RunnerHello = z.infer<typeof RunnerHelloSchema>;
      the sign-ins door and the models door below. A runner without it can only run the Claude Code loop, whose credential
      is asked for turn by turn, so a parent sends it no other.
    - `lent-program-sign-ins`: so do the ones a vendor's program keeps in its home at the parent and can be handed one access
-     token at a time (agent-catalog.ts signInKeptBy `lending-program`: Grok Build). */
-export const RUNNER_CAPABILITIES = ["sync-keeps-work", "pinned-turns", "held-commands", "lent-sign-ins", "lent-program-sign-ins", "turn-policy"] as const;
+     token at a time (agent-catalog.ts signInKeptBy `lending-program`: Grok Build).
+   - `parent-rules`: it runs by the parent's settings, privacy shield and guardrails (RunnerRulesSchema), sent before every
+     turn; a turn whose rules it did not take is not sent. 2026-12-28: the shield and the guardrails were never sent, so
+     omen's runner turned Devin away behind a shield the owner had switched off, on the answer a new sandbox starts with. */
+export const RUNNER_CAPABILITIES = [
+    "sync-keeps-work",
+    "pinned-turns",
+    "held-commands",
+    "lent-sign-ins",
+    "lent-program-sign-ins",
+    "turn-policy",
+    "parent-rules",
+] as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
 // What a parent needs of a runner before it places a turn there.
 export const RUNNER_REQUIRED_CAPABILITIES: readonly RunnerCapability[] = ["sync-keeps-work"];
@@ -428,6 +441,17 @@ export type RunnersList = z.infer<typeof RunnersListSchema>;
 // relays: the settings it now runs.
 export const RunnerDefinitionAppliedSchema = z.object({ settings: z.array(z.string()) });
 export type RunnerDefinitionApplied = z.infer<typeof RunnerDefinitionAppliedSchema>;
+
+// Every rule of the owner's a turn is held to that git does not carry (runnerContract.followRules), as the parent runs
+// by it: an organisation's pins already applied. A rule kept in a file of its own belongs here the day it is made, or a
+// runner answers it with the default of a sandbox nobody has set up.
+export const RunnerRulesSchema = z.object({
+    // The settings as a settings-only sandbox.toml, the one the hello declares (`definitionToml`).
+    definitionToml: z.string(),
+    privacy: PrivacyShieldPolicySchema,
+    guardrails: GuardrailsSchema,
+});
+export type RunnerRules = z.infer<typeof RunnerRulesSchema>;
 
 // A workspace sync, narrated line by line as it happens (first contact clones whole repos). `op`: `pull` brings the
 // runner's checkout current before a turn, `push` returns the branch after; `repos` is the parent's own record, since

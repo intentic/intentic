@@ -148,7 +148,7 @@ describe("the verdict every door asks", () => {
     });
 
     test("a policy that can't be read refuses at every door rather than letting anything past", async () => {
-        const torn = { get: async () => { throw new Error("the file is torn"); }, set: async () => undefined };
+        const torn = { get: async () => { throw new Error("the file is torn"); }, set: async () => undefined, onSet: () => () => undefined };
         const { privacyShield } = privacySliceFake({ policyStore: torn });
         await expect(privacyShield.decide({ provider: "cursor", route: "hooks" })).rejects.toThrow("the file is torn");
         for (const route of ["gateway", "hooks", "sealed", "runtime", "runner", "own-key", "shared-server"] as const) {
