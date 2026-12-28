@@ -35,6 +35,7 @@ Each entry of `targets` is one app.
   address, which is how a web app finds its API. A Node repo installs first.
 - **`command` with a `device` and no `artifact`: it runs here and does its work on that computer** some way of its own
   (installing a system on it over the network). Its row is on that computer's lane, whether its agent answers or not.
+  Started from Apps, the command may use `devices reach`, `copy` and `exec` on that one computer until it is stopped.
 - **`artifact`: the app runs on one of the owner's computers**: `build` here, carry the artifact, start it there (the
   device skill; `devices run <target>` is the same run an agent types). Running it again stops the run already going
   there; the computer's lane in Apps shows its state with Stop, Restart and its log, and `devices stop <target>` ends

@@ -36,8 +36,10 @@ everything else is started once, so a crash, a hang or a power cut ends in the r
 
 A PC's settings, keys and logs are in $METAL/<name>, never in the repository. Its pc.json: `disk`, the serial number of
 the disk under test, and `host`, its address; without one, or when it moved, the network it was last seen on is searched.
+With `card`, its name among the devices of the sandbox this runs in, the system on its disk is also reached through the
+connection it keeps to that sandbox, wherever the two are.
 """
-import argparse, datetime, hashlib, io, ipaddress, json, os, pathlib, shutil, subprocess, sys, tarfile, time
+import argparse, datetime, hashlib, io, ipaddress, json, os, pathlib, re, shutil, subprocess, sys, tarfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path("/work/.intentic/local/metal")
@@ -59,6 +61,7 @@ class Pc:
         self.facts = json.loads(self.file.read_text()) if self.file.exists() else {}
         self.key, self.known = self.folder / "key", self.folder / "known_hosts"
         self.enroll = self.folder / "enroll.json"
+        self.through = None  # the port here that leads to it through its own connection, while that is the way taken
 
     def save(self, **facts):
         self.facts |= facts
@@ -68,20 +71,38 @@ class Pc:
     # ---- reaching it
 
     def ssh(self, *options):
-        # Some ways to a PC (a NAT, a busy Wi-Fi) refuse connections for seconds on end, so each is tried for a while.
-        port = str(self.facts.get("port", 22))
+        # Some ways to a PC (a NAT, a busy Wi-Fi) refuse connections for seconds on end, so each is tried for a while. The
+        # tunnel's end is in this machine and says at once how it is.
+        host, port = ("127.0.0.1", str(self.through)) if self.through else (self.facts.get("host", ""), str(self.facts.get("port", 22)))
         return ["ssh", "-q", "-i", str(self.key), "-p", port, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "HostKeyAlias=pc",
-                "-o", f"UserKnownHostsFile={self.known}", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5", "-o", "ConnectionAttempts=40",
-                "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=4", *options, f"root@{self.facts.get('host', '')}"]
+                "-o", f"UserKnownHostsFile={self.known}", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5", "-o", f"ConnectionAttempts={1 if self.through else 40}",
+                "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=4", *options, f"root@{host}"]
 
-    def run(self, command, send=b"", timeout=120, check=True):
+    def run(self, command, send=b"", timeout=120, check=True, raw=False):
         try:
             r = subprocess.run([*self.ssh(), command], input=send, capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             raise Wrong(f"no answer within {timeout} s: {command[:200]}") from None
         if check and r.returncode:
             raise Wrong((r.stderr + r.stdout).decode(errors="replace").strip() or f"{command[:200]} ended with {r.returncode}")
-        return r.stdout.decode(errors="replace").strip()
+        return r.stdout if raw else r.stdout.decode(errors="replace").strip()
+
+    def tunnel(self):
+        """A port here that leads to the PC through the connection it keeps to this sandbox itself, or nothing. Only the system
+        on the disk has one. Its own network may be closed to this side: a VPN on the computer this runs on takes over
+        192.168.0.0/24, and jurek's Wi-Fi at times lets nobody in, while the PC is online all the same."""
+        if not self.facts.get("card"):
+            return None
+        port = self.facts.get("tunnel", 2215)
+        try:
+            r = subprocess.run(["devices", "reach", self.facts["card"], "22", "--as", str(port)], capture_output=True, text=True, timeout=30)
+            # One that somebody opened before is answered with the port it has.
+            if r.returncode == 0 and (at := re.search(r"here at \S+:(\d+)", r.stdout)) and int(at[1]) != self.facts.get("tunnel"):
+                self.save(tunnel=int(at[1]))
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        # Whoever may not open one can still use one that is open.
+        return self.facts.get("tunnel")
 
     def box(self, *words, **how):
         """A verb of box.sh, sent along each time: the stick needs nothing of this checkout."""
@@ -89,14 +110,24 @@ class Pc:
         return self.run(" ".join(["bash", "/run/rescue/box.sh", *map(lambda w: "'" + str(w).replace("'", "'\\''") + "'", words)]), **how)
 
     def who(self):
-        """(`rescue` or `target`, the id of its start), or nothing."""
-        if not self.facts.get("host"):
-            return None
-        try:
-            said = self.run("cat /run/rescue/role /run/metal/role 2> /dev/null; cat /proc/sys/kernel/random/boot_id", timeout=15).split()
-        except Wrong:
-            return None
-        return tuple(said) if len(said) == 2 else None
+        """(`rescue` or `target`, the id of its start), or nothing. It is asked the way it answered last, and then the other."""
+        before = self.through
+        for own in (bool(before), not before):
+            self.through = self.tunnel() if own else None
+            if not (self.through if own else self.facts.get("host")):
+                continue
+            try:
+                # A network that lets nobody through says nothing, which is not waited for as long where there is another way.
+                said = self.run("cat /run/rescue/role /run/metal/role 2> /dev/null; cat /proc/sys/kernel/random/boot_id",
+                                timeout=6 if self.facts.get("card") and not own else 15).split()
+            except Wrong:
+                continue
+            if len(said) == 2:
+                if own and not before:
+                    say(f"nothing gets to {self.facts.get('host', 'it')} from here: going through the PC's own connection")
+                return tuple(said)
+        self.through = before
+        return None
 
     def find(self):
         """Looks for the PC by its host key among its last address's neighbours."""
@@ -120,7 +151,8 @@ class Pc:
             who = self.who()
             if who and who[1] != not_start and (want is None or who[0] == want):
                 return who
-            if time.time() - looked > 45:
+            # Another address is no use where its network is closed to this side, and that may be somebody else's network then.
+            if not self.through and time.time() - looked > 45:
                 self.find()
                 looked = time.time()
             time.sleep(2)
@@ -129,7 +161,8 @@ class Pc:
     def need(self, role):
         who = self.who() or (self.find() and self.who())
         if not who:
-            raise Wrong("the PC does not answer. If it shows the rescue's screen, its network is the problem; if it shows nothing or stands still, "
+            raise Wrong("the PC does not answer" + (", nor does its own connection" if self.facts.get("card") else "") + ". Its network may be closed to this side: by a VPN "
+                        "on the computer this runs on, or by its router. If it shows the rescue's screen, its network is the problem; if it shows nothing or stands still, "
                         "hold its power button until it is off and start it again: it comes up in the rescue")
         if who[0] != role:
             raise Wrong(f"the PC runs the {who[0]}, and this needs the {role}")
@@ -255,7 +288,7 @@ def follow(pc, sending, f, size, every=5, window=60, limit=7200):
         speed = (sent - seen[0][1]) / past
         left = f", about {(size - sent) / speed / 60:.0f} min left" if speed > SLOW else ""
         progress(f"{sent >> 20} of {size >> 20} MB, {speed / (1 << 20):.1f} MB/s{left}")
-        if past >= window and speed < SLOW and sent < size:
+        if past >= window and speed < SLOW and sent < size and not pc.through:
             say(f"only {speed / 1024:.0f} KB/s: having the PC join its Wi-Fi again")
             # Its init starts the key exchange again two seconds later. On a cable there is none, and nothing happens.
             try:
@@ -294,6 +327,62 @@ def carry(pc, file, to):
                 sending.kill()
                 sending.wait()
                 progress("")
+        # It may have broken off because the way to the PC is closed now: the other one is looked for too.
+        pc.wait(180)
+
+
+def tree(blocks):
+    """How many blocks the sums over so many blocks take, level by level: 128 to a block, up to a single one."""
+    levels = []
+    while blocks > 1:
+        blocks = (blocks + 127) // 128
+        levels.append(blocks)
+    return levels
+
+
+def sums_there(pc):
+    """The sum of every block of the system that runs. The PC has them ready: they are what its kernel checks each block it
+    reads against, behind the system in its slot, the top level first. The root hash it was started with proves them."""
+    said = re.search(r"verity 1 \S+ \S+ 4096 4096 (\d+) \1 sha256 ([0-9a-f]{64}) -", pc.run("cat /proc/cmdline"))
+    if not said:
+        return []
+    blocks = int(said[1])
+    levels = tree(blocks)
+    all_of_it = sums = pc.run(f"dd if=/dev/$(ls /sys/block/dm-0/slaves) bs=4096 skip={blocks + sum(levels[1:])} count={levels[0]} 2> /dev/null", raw=True, timeout=600)
+    for _ in levels:
+        sums = b"".join(hashlib.sha256(sums[i:i + 4096]).digest() for i in range(0, len(sums), 4096))
+        sums += bytes(-len(sums) % 4096 if len(sums) > 32 else 0)
+    return [all_of_it[i * 32:i * 32 + 32] for i in range(blocks)] if sums.hex() == said[2] else []
+
+
+def carry_system(pc, file, whole, to):
+    """The system's image onto the PC. Most of it is in the system that runs there, so what goes is the blocks that are not,
+    and a list of where each stretch comes from. Between two builds that is a tenth of the image."""
+    known = {}
+    for i, h in enumerate(sums_there(pc)):
+        known.setdefault(h, i)
+    parts, count = [], 0
+    news = pc.folder / "new"
+    with open(file, "rb") as f, open(news, "wb") as out:
+        while b := f.read(4096):
+            at = known.get(hashlib.sha256(b).digest())
+            source, at = ("new", count) if at is None else ("/dev/dm-0", at)
+            if source == "new":
+                out.write(b)
+                count += 1
+            if parts and parts[-1][0] == source and parts[-1][1] + parts[-1][2] == at:
+                parts[-1][2] += 1
+            else:
+                parts.append([source, at, 1])
+    try:
+        say(f"{news.stat().st_size >> 20} of {whole[1] >> 20} MB are not there yet")
+        carry(pc, news, f"{to}/new")
+    finally:
+        news.unlink()
+    pc.run(f"cd {to} && while read -r from at n; do dd if=$from bs=4096 skip=$at count=$n 2> /dev/null || exit 1; done > root.img; rm -f new",
+           "".join(f"{source} {at} {n}\n" for source, at, n in parts).encode(), timeout=900)
+    if pc.run(f"sha256sum {to}/root.img", timeout=600).split()[0] != whole[0]:
+        raise Wrong("what was put together on the PC is not the image that was sent")
 
 
 def report(pc):
@@ -492,8 +581,8 @@ def cmd_update(pc, a):
     if "the release has no kernel" not in said:
         raise Wrong(f"it would be refused: {said}")
     say(f"sending {version} beside {before}")
-    for f in ("kernel.efi", "root.img"):
-        carry(pc, folder / f, f"{to}/{f}")
+    carry(pc, folder / "kernel.efi", f"{to}/kernel.efi")
+    carry_system(pc, folder / "root.img", root, to)
     said = pc.run(f"os stage {to}; rm -rf {to}", timeout=900)
     if said != '"Done"':
         raise Wrong(f"it was refused: {said}")
@@ -509,10 +598,13 @@ def cmd_update(pc, a):
         report(pc)
         say(f"{version} did not stay up; starting what the firmware has now")
         cmd_start(pc, a)
+    pc.need("target")
     after = json.loads(pc.run("os status"))["Status"]
     runs = after["release"]["version"]
     say(f"{runs} runs" + (f"; {version} is remembered as one that failed" if after["failed"] == offer["rootHash"] else ""))
     if runs != version:
+        # It answers before all of it is there, and whoever comes next would find it half started.
+        hold_same(pc, pc.need("target"))
         raise Wrong(f"{version} was given up and {runs} is back, as it should be with a bad one")
     pc.save(installed=runs)
 
@@ -558,6 +650,8 @@ spins() {
 }
 calm() { for _ in 1 2 3 4 5 6 7 8; do said=$(spins); [ -n "$said" ] || return 0; done; echo "$said"; return 1; }
 is 'nothing keeps a processor busy' calm
+# Its compositor puts one over the screen when it does not understand its own settings, and works on.
+is 'no error across the screen' '! pidof swaynag'
 is 'no kernel fault' "! dmesg | grep -E 'BUG:|WARNING: .*CPU#|Call Trace|Oops'"
 mkdir -p /tmp/c/bin && cp /usr/bin/busybox /tmp/c/bin/ && ln -sf busybox /tmp/c/bin/sh
 tar -C /tmp/c -c . | docker import - tiny > /dev/null 2>&1
@@ -611,7 +705,7 @@ def cmd_status(pc, a):
     who = pc.who() or (pc.find() and pc.who())
     if not who:
         pc.need("rescue")
-    say(f"the {who[0]} answers at {pc.facts['host']}")
+    say(f"the {who[0]} answers " + ("through its own connection" if pc.through else f"at {pc.facts['host']}"))
     if who[0] == "rescue":
         print(pc.run("cat /run/rescue/said; tail -n 8 /stick/metal/history"))
     else:

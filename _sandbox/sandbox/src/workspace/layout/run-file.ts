@@ -56,4 +56,5 @@ export const runFileApps = (dir: string): AppPreview[] =>
         pkg: "",
         preview: { dev: target.command ?? "", env: target.env },
         command: target.command,
+        worksOn: target.artifact === undefined ? target.device : undefined,
     }));

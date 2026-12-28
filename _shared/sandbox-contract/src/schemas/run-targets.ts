@@ -12,8 +12,9 @@ import { ArtifactNameSchema } from "./device-artifacts.js";
 // - On a computer: `artifact`. Each run builds in the sandbox, pushes the artifact, reaches the declared device ports and
 //   starts the program via app_start.
 // - On a computer, from here: `command` and `device` and no `artifact`. The command runs in the sandbox and does its work
-//   on that computer by a way of its own (installing a system on it over the network), so it needs no agent there; the
-//   Apps view lists it on that computer's lane.
+//   on that computer by a way of its own (installing a system on it over the network), so it needs no agent there. Started
+//   from the Apps view it also holds a run's grant for that computer (`devices reach`, `copy`, `exec`), for when its
+//   agent is the way that works; the Apps view lists it on that computer's lane.
 // Declaring one never starts it automatically.
 
 export const RUN_TARGETS_FILE = `${STATE_DIR}/run.json`;

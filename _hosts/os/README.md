@@ -61,6 +61,8 @@ The `os` app of the [Run targets](../../.intentic/run.json) starts [view/run.sh]
 
 The `os-jurek` app of the Run targets updates such a PC from the checkout, its app included ([metal/run.py](metal/run.py)); `run.py <pc> --fresh` reinstalls it.
 
+An update sends only the blocks the PC does not have, about a tenth of an image. Where the PC's network is closed to the sandbox, as by a VPN on the computer the sandbox runs on, it goes through the connection the PC keeps to the sandbox itself, once `card` in its `pc.json` names it.
+
 Installing erases the PC's disk. `test/rehearse.py` runs all of it against a virtual PC; run it before changing anything in `metal/`.
 
 ## When it breaks

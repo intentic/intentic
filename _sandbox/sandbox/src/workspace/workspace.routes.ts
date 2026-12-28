@@ -95,6 +95,23 @@ export const createWorkspaceRoutes = (services: Services) => {
         relative(services.workspace.root, await containedIn(services.workspace.root, relPath));
     // Read scope shared with the byte routes in app.ts; two resolvers here would disagree on a file's contents.
     const scope = services.workspaceScope;
+    // The grant an app that works on one of the owner's computers holds for it, by the app's process: ended by its Stop or
+    // its next Start. `runs.start` hands out the same grant on the same floor. One a turn starts gets none: which
+    // computers that turn reaches is its role's to say.
+    const appGrants = new Map<string, string>();
+    const endAppGrant = (key: string): void => {
+        services.runGrants.revoke(appGrants.get(key) ?? "");
+        appGrants.delete(key);
+    };
+    const appGrantEnv = (key: string, device: string | undefined): Record<string, string> => {
+        endAppGrant(key);
+        if (device === undefined) {
+            return {};
+        }
+        const grant = services.runGrants.mint(device);
+        appGrants.set(key, grant);
+        return { INTENTIC_RUN_GRANT: grant };
+    };
     // Each conversation's change list, held briefly so a hover's peek and the click after it ask git once.
     const overlays = createCheckoutOverlays({ changesOf: cumulativeChanges(services), logger: services.logger });
     // Refuses a name a new repository cannot take. A git dir an earlier folder of this name left on /history is trashed
@@ -422,15 +439,20 @@ export const createWorkspaceRoutes = (services: Services) => {
                 throw new ORPCError("NOT_FOUND", { message: `no app "${input.app}" in ${repo}` });
             }
             const built = buildAppSpec({ repo, repoDir, pkg: found.pkg, app: input.app, preview: found.preview, zone, sandboxId });
-            const spec = { ...built, env: { ...built.env, ...startedForEnv(context.headers) } };
+            const key = appPanelKey(repo, input.app);
+            const turn = startedForEnv(context.headers);
+            const grant = appGrantEnv(key, Object.keys(turn).length === 0 ? found.worksOn : undefined);
+            const spec = { ...built, env: { ...built.env, ...grant, ...turn } };
             // A run.json target may be a program with a window rather than a server: it gets the sandbox desktop, as a
             // repository's own Start does.
-            await services.processes.start(appPanelKey(repo, input.app), found.command === undefined ? spec : { ...spec, desktop: true });
+            await services.processes.start(key, found.command === undefined ? spec : { ...spec, desktop: true });
             return { ok: true } as const;
         }),
         stopApp: i.stopApp.handler(async ({ input, context }) => {
             const { repo } = await runnableRepoOf(context, input.repo);
-            services.processes.stop(appPanelKey(repo, input.app));
+            const key = appPanelKey(repo, input.app);
+            services.processes.stop(key);
+            endAppGrant(key);
             return { ok: true } as const;
         }),
         // Runs the tests of the given repo-relative dirs as a one-shot tmux session (panel-<repo>--<session>); `dirs` are

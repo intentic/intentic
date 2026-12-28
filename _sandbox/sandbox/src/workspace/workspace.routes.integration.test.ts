@@ -9,11 +9,15 @@ import { gzipSync } from "node:zlib";
 import sharp from "sharp";
 import { pack } from "tar-stream";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
+import { RUN_TARGETS_FILE } from "@intentic/sandbox-contract/schemas/run-targets";
 import { createApp } from "../app.js";
 import { testConfig } from "../env.config.testing.js";
 import { clientFor, errorCode, proven } from "../harness/route-client.testing.js";
 import { fakeHistory, tempWorkspace } from "../harness/route-fakes.testing.js";
 import { services } from "../harness/route-services.testing.js";
+import { createRunGrants } from "../hosts/device-door.js";
+import { fakeProcesses } from "../processes/processes-slice.testing.js";
+import { turnProof } from "../seams/workload-stamp.js";
 import { diskTree } from "./disk-tree.testing.js";
 import { UnknownArchiveError } from "./files/archive/workspace-extract.js";
 import { createWorkspaceTrash } from "./files/trash/workspace-trash.js";
@@ -371,6 +375,38 @@ test("workspace.extract answers with the workspace path it landed at, and a form
     expect(await client.workspace.extract({ path: "drops/site.zip" })).toEqual({ path: "drops/site" });
     expect(await errorCode(client.workspace.extract({ path: "bundle.7z" }))).toBe("BAD_REQUEST");
     expect(await errorCode(client.workspace.extract({ path: "../evil.zip" }))).toBe("BAD_REQUEST");
+});
+
+test("an app that works on one of the owner's computers holds the grant for that one while it runs", async () => {
+    const targets = [
+        { name: "install", command: "python3 install.py", device: "laptop" },
+        { name: "web", command: "pnpm dev" },
+        { name: "game", command: "cargo run", device: "laptop", artifact: "target/game.exe" },
+    ];
+    const workspace = await workspaceWith({ [`shop/${RUN_TARGETS_FILE}`]: JSON.stringify({ targets }) });
+    const processes = fakeProcesses();
+    const runGrants = createRunGrants();
+    const app = appOver(workspace, {}, { processes, runGrants });
+    const client = clientFor(app);
+    const grantOf = async (name: string): Promise<string> => {
+        await client.workspace.startApp({ repo: "shop", app: name });
+        return processes.specs.at(-1)?.env?.["INTENTIC_RUN_GRANT"] ?? "";
+    };
+
+    const first = await grantOf("install");
+    expect([runGrants.allows(first, "laptop"), runGrants.allows(first, "desk")]).toEqual([true, false]);
+    // Only what works on a computer from here: one that serves a page, or runs here though it can be carried there, acts on none.
+    expect([await grantOf("web"), await grantOf("game")]).toEqual(["", ""]);
+
+    // An agent's turn acts on the computers its own role reaches, and is handed no more by starting the app.
+    const turn = { "x-intentic-conversation": "conv", "x-intentic-turn-proof": turnProof("conv") };
+    const started = await app.request("/workspace/repos/shop/apps/install/start", { method: "POST", headers: turn });
+    expect([started.status, processes.specs.at(-1)?.env?.["INTENTIC_RUN_GRANT"]]).toEqual([200, undefined]);
+
+    const second = await grantOf("install");
+    expect([runGrants.allows(first, "laptop"), runGrants.allows(second, "laptop")]).toEqual([false, true]);
+    await client.workspace.stopApp({ repo: "shop", app: "install" });
+    expect(runGrants.allows(second, "laptop")).toBe(false);
 });
 
 test("a repository is cloned or started with its git dir on /history, never over a taken, reserved or climbing name", async () => {

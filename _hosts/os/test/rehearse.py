@@ -8,7 +8,7 @@ made. The driver is the real one, over SSH, and is told nothing it would not kno
 An overloaded machine can lose the signal that starts a virtual processor, and OVMF waits for that processor for ever:
 "BdsDxe: starting" is then the console's last line, and `info registers -a` shows a processor at f000:fff0. Run it again.
 """
-import os, pathlib, re, shutil, subprocess, sys, threading, time
+import contextlib, json, os, pathlib, re, shutil, subprocess, sys, threading, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -66,6 +66,23 @@ def make(folder):
     sh(f"mkfs.vfat -F 32 -n STICK {folder}/fat.img; mcopy -s -i {folder}/fat.img {folder}/files/EFI {folder}/files/metal ::/; dd if={folder}/fat.img of={folder}/stick.img bs=1M seek=1 conv=notrunc,sparse; rm {folder}/fat.img",
        env=os.environ | {"MTOOLS_SKIP_CHECK": "1"})
     (work / "metal/vm/pc.json").write_text(f'{{"host": "127.0.0.1", "port": {PORT}, "disk": "{SERIAL}"}}')
+
+
+@contextlib.contextmanager
+def closed_network():
+    """Nothing gets to the PC at its address, and `devices reach` leads to it, as behind a VPN that took its network over."""
+    file, tools = work / "metal/vm/pc.json", work / "tools"
+    facts, path = json.loads(file.read_text()), os.environ["PATH"]
+    tools.mkdir(exist_ok=True)
+    (tools / "devices").write_text(f"#!/bin/sh\necho \"vm's 127.0.0.1:22 answers here at http://127.0.0.1:{PORT} (until the daemon restarts, or --off).\"\n")
+    (tools / "devices").chmod(0o755)
+    file.write_text(json.dumps(facts | {"host": "127.0.0.9", "card": "vm"}))
+    os.environ["PATH"] = f"{tools}:{path}"
+    try:
+        yield
+    finally:
+        os.environ["PATH"] = path
+        file.write_text(json.dumps(json.loads(file.read_text()) | {"host": facts["host"], "card": None}))
 
 
 def answers(limit=240):
@@ -127,7 +144,11 @@ def part_install(pc):
 
 def part_update(pc):
     """A good update stays. One whose engine cannot start and one that finds no root are given up for the one before."""
-    metal("update", images / "two")
+    with closed_network():
+        said = metal("update", images / "two")
+    # Two builds of one source: next to nothing of the second has to be sent.
+    left = re.search(r"(\d+) of (\d+) MB are not there yet", said)
+    assert "going through the PC's own connection" in said and left and int(left[1]) * 4 < int(left[2]), said
     said = metal("update", images / "bad", fails=True)
     assert "2026.12.2.0 is back" in said, said
     said = metal("update", images / "dead", fails=True)

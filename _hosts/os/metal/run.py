@@ -6,12 +6,14 @@
     run.py <pc> --fresh    erases the PC's disk and installs it anew. The PC connects itself to its sandbox when it has a
                            key file (metal.py enroll)
 
-Everything on it is from this checkout, the app included: a release would lack what landed since. Nix and Docker have to be
-here, and the PC was set up once with metal.py. The build is kept in $METAL/build and the image in $METAL/images/now. The
-first run compiles for the better part of an hour, the next ones take about 20 minutes. While it works, and until it is
-stopped, a page at $PORT says how far it is; what the tools say is in the terminal, and only there.
+Everything on it is from this checkout, the app included: a release would lack what landed since. The system is built
+from a copy taken at the start, because others land into the checkout meanwhile: on 2026-12-28 a PC got a sway of 08:30
+with a sway.conf of 08:37 that it did not understand. Nix and Docker have to be here, and the PC was set up once with
+metal.py. The build is kept in $METAL/build and the image in $METAL/images/now. The first run compiles for the better
+part of an hour, the next ones take about 20 minutes. While it works, and until it is stopped, a page at $PORT says how
+far it is; what the tools say is in the terminal, and only there.
 """
-import argparse, html, http.server, os, pathlib, shutil, signal, subprocess, sys, threading, time
+import argparse, atexit, html, http.server, os, pathlib, shutil, signal, subprocess, sys, tempfile, threading, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 OS, REPO = HERE.parent, HERE.parents[2]
@@ -52,7 +54,8 @@ steps = [
     ("Build the system", ["flock", str(METAL / "build.lock"), "bash", "-c", BUILD]),
     ("Erase the disk and install it" if a.fresh else "Put it beside what runs, and try it", [*metal, "install" if a.fresh else "update", image]),
     # An install leaves the PC waiting in the rescue at every start, and this one is somebody's.
-    *([("Let it start by itself from now on", [*metal, "use"])] if a.fresh else []),
+    # It checks what it installed by itself; an update only waits until the system works.
+    ("Let it start by itself from now on", [*metal, "use"]) if a.fresh else ("Check it", [*metal, "check"]),
 ]
 began, state = [0.0] * len(steps), ["waits"] * len(steps)
 running = None
@@ -89,16 +92,20 @@ def stop(*_):
     if running and running.poll() is None:
         os.killpg(running.pid, signal.SIGTERM)
     PROGRESS.unlink(missing_ok=True)
+    shutil.rmtree(copy, ignore_errors=True)
     os._exit(130)
 
 
+METAL.mkdir(parents=True, exist_ok=True)
+copy = tempfile.mkdtemp(prefix="source-", dir=METAL)
+atexit.register(shutil.rmtree, copy, ignore_errors=True)
 for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
     signal.signal(s, stop)
 if port := os.environ.get("PORT"):
     threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", int(port)), Page).serve_forever, daemon=True).start()
-METAL.mkdir(parents=True, exist_ok=True)
 path = os.environ["PATH"] if shutil.which("nix-build") else f"{NIX}:{os.environ['PATH']}"
-env = os.environ | {"REPO": str(REPO), "OS": str(OS), "METAL": str(METAL), "METAL_PROGRESS": str(PROGRESS), "PATH": path}
+shutil.copytree(OS, f"{copy}/os", symlinks=True, ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
+env = os.environ | {"REPO": str(REPO), "OS": f"{copy}/os", "METAL": str(METAL), "METAL_PROGRESS": str(PROGRESS), "PATH": path}
 env.pop("PORT", None)
 if not shutil.which("nix-build", path=path):
     sys.exit("the image is built with Nix, and it is not here: https://nixos.org/download")
