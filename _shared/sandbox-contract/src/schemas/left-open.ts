@@ -55,6 +55,9 @@ export const LeftOpenAnswerSchema = z.object({
     words: z.string().optional().describe("What the person wrote beside it, or instead of it."),
 });
 export type LeftOpenAnswer = z.infer<typeof LeftOpenAnswerSchema>;
+// What the message a card's answers go out in says under an item left without one (`chat.chatLeftOpen.noAnswerYet`), in each
+// language the editor speaks: the sandbox reads that message back, and these words are the card's, not the person's.
+export const LEFT_OPEN_NO_ANSWER: readonly string[] = ["No answer yet.", "Noch keine Antwort.", "Aún sin respuesta.", "Pas encore de réponse.", "Jeszcze bez odpowiedzi."];
 // A person's answer to what a turn left open, "not needed" among them.
 export const AgentSetAsideLeftOpenSchema = z.object({
     id: z.string().min(1).describe("Which conversation."),

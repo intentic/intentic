@@ -1,5 +1,6 @@
 import "@intentic/testing/dom";
-import type { LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
+import { readdirSync, readFileSync } from "node:fs";
+import { LEFT_OPEN_NO_ANSWER, type LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
 import { answersMessage, forgetLeftAnswers, isAnswered, leftAnswer, picksOf, setLeftAnswer } from "./leftAnswers";
 
 const DROP: LeftOpenItem = { id: `q1`, kind: `owner`, asks: `yes-no`, text: `Should the old column be dropped?` };
@@ -43,4 +44,11 @@ it(`says which question it leaves unanswered, names no offer left alone, and say
         `Should the old column be dropped?\n→ No answer yet.\n\nSign in to the registry\n→ Done.`,
     );
     expect(answersMessage([{ item: DROP, answer: none }, skipped])).toBeUndefined();
+});
+
+// The sandbox reads the message back, and tells an item with no answer by these words (its left-open-read.ts readBack).
+it(`says an item has no answer in words the sandbox knows, in every language`, () => {
+    const locales = new URL(`../../../../app/i18n/locales/`, import.meta.url);
+    const said = readdirSync(locales).map((file): string => JSON.parse(readFileSync(new URL(file, locales), `utf8`)).chat.chatLeftOpen.noAnswerYet);
+    expect(said.toSorted()).toEqual(LEFT_OPEN_NO_ANSWER.toSorted());
 });

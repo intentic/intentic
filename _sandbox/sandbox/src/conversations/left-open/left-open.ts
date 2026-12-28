@@ -6,7 +6,7 @@ import type { DomainEventMap } from "../../seams/domain-events.js";
 import type { RoleAnswer } from "../../engines/role-answer.js";
 import { opt } from "../../opt.js";
 import { type LeftOpenAnswered, type LeftOpenHeld, type PersistedAgent, worktreeOf } from "../registry/agents-store.js";
-import { asksYesNo, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, metBy, namedBy, onlyShips, questionsIn, sameMatter, saysNothingLeft } from "./left-open-read.js";
+import { asksYesNo, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, metBy, namedBy, onlyShips, questionsIn, readBack, sameMatter, saysNothingLeft } from "./left-open-read.js";
 
 /* WHAT A TURN SAID IT LEFT UNDONE STAYS ON ITS CARD UNTIL SOMEBODY DEALS WITH IT. Agents close a turn with a "Still open"
    or "Not done" part, and a person skimming a long reply files the card as finished with it: the 2026-12-17 audit
@@ -48,6 +48,16 @@ import { asksYesNo, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX_
    reply puts it to them again. A No, a Skip or a You decide is held to that here too (closed): the job is a small model's.
    An answer typed in a message of one's own is remembered beside the question too, but only told to the job, never held to
    here: such a message may be about something else.
+
+   A STEP SENT BACK UNANSWERED IS ASKED FOR AGAIN, NOT CARRIED (2026-12-28, needle-7w3t). The reader answered one row of two and
+   showed how the other had failed; the closing asked for its next step ("Press Try again on that card") and the job listed
+   that and kept the old row too ("Add the runner…"), which did still stand. So one act was asked for twice, and a step no
+   closing spoke of again stood until somebody pressed Skip. Telling the job to leave out what it had put in new words
+   changed nothing: the same answer in one replay of three, before and after. The agent has been told such a step has no
+   answer, as it has of a question, so its closing says what it still needs, in its own words, and those alone are listed
+   (stillAsked). The job is not shown the row sent back either (readBack): it copied "Press Build to choose a design" out of
+   the message under a closing that said the design was built. A closing on the way that asks for nothing has not come to
+   it yet, and there the step stands (stillNeeded).
 
    Until 2026-12-24 every kept item raised the card: of 93 closings read over two days 82 did, about half of them for work
    nobody had to answer for, and the owner answered nearly all the rest in one breath ("1. Yes. 2. Do it yourself.").
@@ -235,11 +245,20 @@ export const stillOpen = (part: string | undefined, earlier: readonly LeftOpenIt
 
 // What was open before this turn and may still be. A person who wrote since, to open the turn or into it as it ran, has read
 // what was asked of them and said what they wanted to, in their own words: a question they passed over is asked again by a
-// closing that still needs it.
-const stillAsked = (entry: PersistedAgent, { said }: DomainEventMap["run.settled"]): LeftOpenItem[] => {
-    const earlier = leftOpenAsks(entry.leftOpen)?.items ?? [];
-    return said === undefined ? earlier : earlier.filter(({ asks }) => asks === undefined);
+// closing that still needs it, and so is a step they sent back unanswered (`passedOver`), which the agent was told of.
+const stillAsked = (entry: PersistedAgent, unanswered: readonly string[] | undefined): { readonly earlier: LeftOpenItem[]; readonly passedOver: LeftOpenItem[] } => {
+    const items = leftOpenAsks(entry.leftOpen)?.items ?? [];
+    if (unanswered === undefined) {
+        return { earlier: items, passedOver: [] };
+    }
+    const standing = items.filter(({ asks }) => asks === undefined);
+    return { earlier: standing.filter(({ text }) => !unanswered.includes(text)), passedOver: standing.filter(({ text }) => unanswered.includes(text)) };
 };
+
+// What a closing left with the steps the reader passed over: gone where it says what it needs of them now, or is an ending
+// that needs nothing. One on the way that asks for nothing, or that no model read, has not said.
+const stillNeeded = (items: LeftOpenItem[], passedOver: readonly LeftOpenItem[], ended: boolean): LeftOpenItem[] =>
+    ended || items.some(({ kind }) => kind !== `work`) ? items : [...passedOver, ...items].slice(0, MAX_ITEMS);
 
 // Turned down, or left to the agent, with nothing added: the reader is done with it. Any other answer may come back, since
 // work handed over can fail and the reader's own words can be a question.
@@ -359,21 +378,24 @@ const readClosing = async (deps: LeftOpenDeps, settled: DomainEventMap["run.sett
         return undefined;
     }
     const part = leftOpenPart(settled.closing);
-    const earlier = stillAsked(entry, settled);
+    const { said } = settled;
+    const heard = said === undefined ? undefined : readBack(said);
+    const { earlier, passedOver } = stillAsked(entry, heard?.unanswered);
     if (part === undefined && earlier.length === 0 && entry.leftOpen === undefined) {
         return undefined;
     }
     // A closing that says outright nothing is left needs no model to clear what was; nor does one that names nothing with
-    // every earlier question answered. A small model asked anyway kept what the closing had just said was done.
-    const settledAll = part === undefined && (earlier.length === 0 || saysNothingLeft(settled.closing));
-    const { said } = settled;
+    // every earlier question answered. A small model asked anyway kept what the closing had just said was done. A step passed
+    // over is one the closing may ask for in words `part` does not know ("Press Try again on that card").
+    const settledAll = part === undefined && (earlier.length + passedOver.length === 0 || saysNothingLeft(settled.closing));
     const answers = entry.leftOpenAnswered ?? [];
     const asked = writtenOver(entry, said);
     const goesOn = deps.goesOn(settled.conversationId);
-    const sorted = settledAll ? `none` : await deps.sort(settled.conversationId, { closing: settled.closing, earlier, goesOn, said, answers, asked });
+    const sorted = settledAll ? `none` : await deps.sort(settled.conversationId, { closing: settled.closing, earlier, goesOn, said: heard?.words, answers, asked });
     const typed = asked.map((text): LeftOpenAnswered => ({ text, words: oneLine(said ?? ``, ANSWER_CHARS) }));
     const isClosed = closed(answers, settled.closing);
-    const items = stillOpen(part, earlier, sorted).filter((item) => !isClosed(item));
+    const ended = settledAll || (sorted !== undefined && !goesOn);
+    const items = stillNeeded(stillOpen(part, earlier, sorted), passedOver, ended).filter((item) => !isClosed(item));
     const named = items.length === 0 ? undefined : { at: deps.now(), run: settled.run, items };
     const leftOpen = deps.landed(settled.conversationId) ? whatHappened(named, `land`) : named;
     deps.logger.info(

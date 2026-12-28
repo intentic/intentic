@@ -285,6 +285,52 @@ describe("what the reader has answered", () => {
         expect([again.recorded[0]?.items.length, again.held().leftOpenAnswered]).toEqual([2, []]);
     });
 
+    // 2026-12-28, needle-7w3t: "Press Try again on the card to add the runner" stood beside "Add the runner named…", which
+    // the reader had sent back unanswered with a picture of how it failed.
+    describe("a step the card's message sent back unanswered", () => {
+        const ADD = item("Add the runner named radarsu-worker in Devices → radarsu-worker → Runners", "owner");
+        const SECRET = item("Remove the sudo password from Secrets", "owner");
+        const NEXT = "**Press Try again on that card; it should work now.** I'm watching for it to come online.";
+        const sent = (...texts: string[]) => ["Do you still need the GitLab runner?\n→ No.", ...texts.map((text) => `${text}\n→ No answer yet.`)].join("\n\n");
+        const read = async (sorted: Sorted | undefined, said: string | undefined, { closing = NEXT, goesOn = false, items = [ADD] } = {}) => {
+            const { deps, asked, recorded } = harness(conversationEntry({ leftOpen: { at: 1, run: "run-1", items } }), sorted, { goesOn });
+            await onRunSettled(deps, settledOf(closing, said === undefined ? {} : { said }));
+            return { ask: asked[0], texts: recorded.at(-1)?.items.map(({ text }) => text) };
+        };
+        const RESTATED: Sorted = [{ kind: "owner", text: "Press Try again on the card to add the runner" }, { kept: 1 }];
+
+        test("is listed as the closing asks for it now, once, whatever the sort says still stands", async () => {
+            for (const goesOn of [true, false]) {
+                expect((await read(RESTATED, sent(ADD.text), { goesOn })).texts).toEqual(["Press Try again on the card to add the runner"]);
+            }
+        });
+
+        test("is not told to the sort as open, nor as something the reader wrote", async () => {
+            const prompt = sortPrompt((await read("none", sent(ADD.text))).ask!);
+            expect(prompt).not.toContain(ADD.text);
+            expect(prompt).toContain("---\nDo you still need the GitLab runner? → No.\n---");
+        });
+
+        test("goes with an ending that asks for nothing, and stands through a closing on the way", async () => {
+            expect((await read("none", sent(ADD.text), { closing: "Built it." })).texts).toBeUndefined();
+            for (const sorted of ["none", [{ kind: "work", text: "Name the columns" }]] satisfies Sorted[]) {
+                expect((await read(sorted, sent(ADD.text), { closing: "Still building.", goesOn: true })).texts?.[0]).toBe(ADD.text);
+            }
+            expect((await read("none", sent(ADD.text), { closing: "Nothing is left to do.", goesOn: true })).texts).toBeUndefined();
+        });
+
+        test("stands where no model reads the closing and it names nothing", async () => {
+            expect((await read(undefined, sent(ADD.text), { closing: "Built it." })).texts).toEqual([ADD.text]);
+        });
+
+        test("is told from one it gives an answer to, and from one it does not mention", async () => {
+            const { ask } = await read("none", `${ADD.text}\n→ Done.\n\n${sent()}`, { items: [ADD, SECRET] });
+            expect(ask?.earlier).toEqual([ADD, SECRET]);
+            expect(ask?.said).toContain("→ Done.");
+            expect((await read([{ kept: 1 }], sent(ADD.text), { items: [ADD, SECRET] })).texts).toEqual([SECRET.text]);
+        });
+    });
+
     test("by an older editor, which says no answer, is remembered as dealt with", () => {
         expect(answered({ leftOpen: { at: 1, run: "run-1", items: [RESTART] } }, {})).toEqual({ leftOpen: undefined, leftOpenAnswered: [{ text: RESTART.text }] });
     });

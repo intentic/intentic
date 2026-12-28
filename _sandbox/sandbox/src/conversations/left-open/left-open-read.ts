@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { oneLine } from "@intentic/base/one-line";
+import { LEFT_OPEN_NO_ANSWER } from "@intentic/sandbox-contract/schemas/agents";
 
 /* THE PART OF A CLOSING THAT SAYS SOMETHING WAS LEFT UNDONE OR ASKS THE READER SOMETHING, read without a model. It gates
    the `left-open` job (a turn whose closing names nothing open and asks nothing, with nothing open before it, asks no
@@ -254,6 +255,15 @@ export const namedBy = (asked: string, text: string): boolean => {
 export const sameMatter = (one: string, other: string): boolean => {
     const [short, long] = [wordsOf(one), wordsOf(other)].toSorted((a, b) => a.length - b.length) as [string[], string[]];
     return short.length > 0 && short.filter((word) => long.some((known) => sameWord(known, word))).length * 2 >= short.length;
+};
+
+// An item the card's own message quotes with no answer under it (web leftAnswers.ts `asked`).
+const UNANSWERED = new RegExp(String.raw`^(.+)\n→ (?:${LEFT_OPEN_NO_ANSWER.map((words) => words.replaceAll(".", String.raw`\.`)).join("|")})$`, "gmu");
+
+/** A person's message as the items its card sent back unanswered, and what they said themselves; undefined where that is nothing. */
+export const readBack = (said: string): { readonly unanswered: readonly string[]; readonly words: string | undefined } => {
+    const words = said.replaceAll(UNANSWERED, "").trim();
+    return { unanswered: [...said.matchAll(UNANSWERED)].map((match) => match[1] ?? ""), words: words === "" ? undefined : words };
 };
 
 /** An item's id: the same words name the same item, so a later turn re-listing it keeps what was set aside apart. */
