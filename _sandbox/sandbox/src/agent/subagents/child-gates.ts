@@ -140,7 +140,7 @@ const schemaGate: ChildGate<MoveContext> = {
 
 // A review or test session opens only on the work of a subagent this parent spawned, which it supervises and judges; on
 // anybody else's work, a person opens one (agent.routes.ts refuseFresh). The rest is the fresh session's own rules.
-const NOT_YOUR_CHILD = "A review or test session opens on the work of a subagent you spawned: name one of yours (`list` shows them).";
+const NOT_YOUR_CHILD = "A review or test session opens on the work of a subagent you spawned: name one of yours (`agents list` shows them).";
 const freshGate: ChildGate<MoveContext> = {
     name: "fresh",
     judge: ({ services, parent, spec }) => {

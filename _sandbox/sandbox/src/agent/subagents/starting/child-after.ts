@@ -88,7 +88,7 @@ export const afterRefusal = (actors: Actors, parentId: string, after: readonly s
     }
     const unknown = after.filter((id) => !spawnedBy(actors, parentId, id));
     if (unknown.length > 0) {
-        return `Nothing was started: \`after\` names ${listed(unknown)}, which ${unknown.length === 1 ? "is not a subagent" : "are not subagents"} you spawned in this sandbox. Name only your own subagents' ids, as spawn returned them (\`list\` shows them).`;
+        return `Nothing was started: \`after\` names ${listed(unknown)}, which ${unknown.length === 1 ? "is not a subagent" : "are not subagents"} you spawned in this sandbox. Name only your own subagents' ids, as spawn returned them (\`agents list\` shows them).`;
     }
     const circle = circleFrom(actors, after);
     return circle === undefined ? undefined : `Nothing was started: \`after\` would wait in a circle (${circle.map((id) => `\`${id}\``).join(" waits after ")}), which never starts.`;
