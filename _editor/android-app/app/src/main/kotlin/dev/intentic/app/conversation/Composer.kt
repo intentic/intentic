@@ -379,14 +379,13 @@ class Composer(
 
     // The model a new agent starts on, until one is picked for it ([StartingModel]).
     private fun start() {
-        if (!sheet || picksAside != null || picks.next() != started) return
+        if (!sheet || picksAside != null || picks.account != null || picks.next() != started) return
         val start = menus.starting() ?: return
         if (start == started) return
         picks.provider = start.provider
         picks.model = start.model
         picks.auto = start.auto
         picks.effort = start.effort
-        picks.account = start.account
         started = picks.next()
     }
 
@@ -453,8 +452,7 @@ class Composer(
         fresh = null
         menus.agent = id
         val card = AppState.snapshot.board?.firstOrNull { it.id == id }
-        menus.running = card?.model
-        menus.runningEffort = card?.effort
+        menus.runs = Runs.of(card)
         commandsOf = null
         redraw()
         readDraft()
@@ -550,14 +548,14 @@ class Composer(
     fun fork(words: String?, source: BoardCard?) {
         edit(words.orEmpty())
         if (picksAside == null) picksAside = picks.copy()
-        val provider = Catalog.providerOf(source?.model)
+        val runs = Runs.of(source)
+        val provider = runs.provider ?: Catalog.providerOf(runs.model)?.id
         picks.become(picksAside?.next() ?: Picks())
         if (provider != null) {
             picks.auto = false
-            picks.account = null
-            picks.provider = provider.id
-            picks.model = source?.model
-            picks.effort = source?.effort
+            picks.provider = provider
+            picks.model = runs.model
+            picks.effort = runs.effort
         }
         redraw()
     }
@@ -867,10 +865,9 @@ class Composer(
         if (sheet && started == Picks() && !snapshot.board.isNullOrEmpty()) listed()
         // The outbox goes once the sandbox answers again.
         if (snapshot.link is LinkState.Live && queued.visibility == View.VISIBLE) queued.visibility = View.GONE
-        val card = snapshot.board?.firstOrNull { it.id == agent }
-        if (agent != null && (card?.model != menus.running || card?.effort != menus.runningEffort)) {
-            menus.running = card?.model
-            menus.runningEffort = card?.effort
+        val runs = Runs.of(snapshot.board?.firstOrNull { it.id == agent })
+        if (agent != null && runs != menus.runs) {
+            menus.runs = runs
             redraw()
         }
     }

@@ -506,6 +506,16 @@ data class CardReaction (
 	val mine: Boolean
 )
 
+/// What was picked for a conversation's next turn. What it leaves out stays the conversation's own on the provider it
+/// already runs on.
+@Serializable
+data class CardPick (
+	val provider: String,
+	val model: String? = null,
+	val effort: String? = null,
+	val account: String? = null
+)
+
 /// Messages, or a Continue, booked for later: the soonest of them, which is what a conversation at rest waits for.
 @Serializable
 data class Booked (
@@ -601,6 +611,12 @@ data class BoardCard (
 	val startedHere: Double? = null,
 	/// The effort its last turn ran at, as the sandbox says it (`high`); absent when it named none.
 	val effort: String? = null,
+	/// The provider its last turn ran on, whose `model` and `account` these are.
+	val provider: String? = null,
+	/// The connected account its last turn ran on; absent where the sandbox balances the provider's own, and before one ran.
+	val account: String? = null,
+	/// What a person picked for its next turn, on any device, until that turn begins: over what its last one ran on.
+	val picked: CardPick? = null,
 	/// Its last turn stopped short and [`Request::Continue`] picks it up: the card offers it. Absent where nothing is left to
 	/// continue, where the same turn keeps failing the same way, and on a spent allowance, which only its reset ends.
 	val continues: Boolean? = null,
@@ -1487,6 +1503,12 @@ data class OutcomeModelsInner (
 	val providers: List<ModelProvider>
 )
 
+/// Generated type representing the anonymous struct variant `PlacedOn` of the `Outcome` Rust enum
+@Serializable
+data class OutcomePlacedOnInner (
+	val account: String? = null
+)
+
 /// Generated type representing the anonymous struct variant `Runners` of the `Outcome` Rust enum
 @Serializable
 data class OutcomeRunnersInner (
@@ -1614,6 +1636,10 @@ sealed class Outcome {
 	@Serializable
 	@SerialName("Models")
 	data class Models(val content: OutcomeModelsInner): Outcome()
+	/// Absent where the provider has no account to choose, or its requests are balanced over all of them.
+	@Serializable
+	@SerialName("PlacedOn")
+	data class PlacedOn(val content: OutcomePlacedOnInner): Outcome()
 	@Serializable
 	@SerialName("Runners")
 	data class Runners(val content: OutcomeRunnersInner): Outcome()
@@ -1987,6 +2013,13 @@ data class RequestFixtureAsksInner (
 	val agent: String
 )
 
+/// Generated type representing the anonymous struct variant `PlacedOn` of the `Request` Rust enum
+@Serializable
+data class RequestPlacedOnInner (
+	val provider: String,
+	val model: String? = null
+)
+
 /// Generated type representing the anonymous struct variant `FindFiles` of the `Request` Rust enum
 @Serializable
 data class RequestFindFilesInner (
@@ -2329,6 +2362,11 @@ sealed class Request {
 	@Serializable
 	@SerialName("Models")
 	object Models: Request()
+	/// The account the sandbox would run a message on `provider` and `model` on, were it sent now naming none. Answered with
+	/// [`Outcome::PlacedOn`].
+	@Serializable
+	@SerialName("PlacedOn")
+	data class PlacedOn(val content: RequestPlacedOnInner): Request()
 	/// This sandbox's runners, the other computers a new conversation can run on. Answered with [`Outcome::Runners`].
 	@Serializable
 	@SerialName("Runners")

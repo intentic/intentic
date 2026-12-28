@@ -17,8 +17,8 @@ class StartingModelTest {
     private val codex = modelProvider("codex", gpt, ladder = listOf("low", "high"))
     private val all = listOf(claude, codex)
 
-    private fun picked(provider: String, model: String?, family: String? = null, exact: Boolean = false, effort: String? = null, account: String? = null) =
-        KeptPick(provider = provider, effort = effort, account = account, models = mapOf(provider to KeptModel(model, family, exact)))
+    private fun picked(provider: String, model: String?, family: String? = null, exact: Boolean = false, effort: String? = null) =
+        KeptPick(provider = provider, effort = effort, models = mapOf(provider to KeptModel(model, family, exact)))
 
     @After
     fun forget() {
@@ -27,7 +27,7 @@ class StartingModelTest {
 
     @Test
     fun aNewAgentStartsOnWhatWasLastPicked() =
-        assertEquals(Picks(provider = "claude", model = opus.id, effort = "max", account = "work"), StartingModel.of(all, picked("claude", opus.id, "opus", effort = "max", account = "work"), null, listOf(gpt.id)))
+        assertEquals(Picks(provider = "claude", model = opus.id, effort = "max"), StartingModel.of(all, picked("claude", opus.id, "opus", effort = "max"), null, listOf(gpt.id)))
 
     @Test
     fun aPickHoldsToItsLineAsNewerReleasesComeOut() =
@@ -39,8 +39,24 @@ class StartingModelTest {
         assertEquals(earlier.id, StartingModel.of(all, picked("claude", earlier.id, "opus", exact = true), null, emptyList())?.model)
 
     @Test
-    fun aSandboxWithNoPickOfItsOwnStartsOnTheLastAnywhereButOnNoneOfItsAccounts() =
-        assertEquals(Picks(provider = "codex", model = gpt.id, effort = "high"), StartingModel.of(all, null, picked("codex", gpt.id, "gpt", effort = "high", account = "work"), listOf(opus.id)))
+    fun aSandboxWithNoPickOfItsOwnStartsOnTheLastAnywhere() =
+        assertEquals(Picks(provider = "codex", model = gpt.id, effort = "high"), StartingModel.of(all, null, picked("codex", gpt.id, "gpt", effort = "high"), listOf(opus.id)))
+
+    // An account picked by hand paid for that one agent: the next is the sandbox's to place, as on the web.
+    @Test
+    fun anAccountIsNotKeptForTheNextAgent() {
+        Catalog.providers = all
+        val kept = KeptPick().with(Picks(provider = "claude", model = opus.id, account = "work"))
+        assertEquals(Picks(provider = "claude", model = opus.id), StartingModel.of(all, kept, null, emptyList()))
+    }
+
+    // One kept by an app that did keep the account still says the model.
+    @Test
+    fun whatAnOlderAppKeptIsStillRead() {
+        assertEquals(picked("claude", opus.id, "opus", effort = "max"), KeptPick.read(picked("claude", opus.id, "opus", effort = "max").write()))
+        assertEquals(KeptPick(provider = "claude", effort = "max"), KeptPick.read("""{"provider":"claude","account":"work","effort":"max"}"""))
+        assertNull(KeptPick.read("not ours"))
+    }
 
     @Test
     fun withNothingEverPickedItIsWhatTheNewestAgentRuns() {

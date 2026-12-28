@@ -437,8 +437,6 @@ chat.chatModelPicker.autoDescription
 chat.chatModelPicker.turnKeepsModel
 chat.chatModelPicker.turnKeepsItsModel
 chat.catalog.fast
-chat.pickerAccounts.anyAccount
-chat.pickerAccounts.mostRoom
 chat.pickerAccounts.allowanceUsedUpReopens
 chat.usageStatus.percentLeft
 chat.words.reasoningEffort

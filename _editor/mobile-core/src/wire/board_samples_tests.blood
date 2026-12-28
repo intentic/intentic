@@ -51,6 +51,7 @@ test "board" {
         assert left.left_open is .Some(open) && open.run == "run_left" && open.items[0].asks == .Some(.YesNo) && open.items[1].kind == .Some(.Rollout)
         let running: view AgentSummary = named(cards, "running")
         assert !running.unread() && running.status == .Running
+        assert named(cards, "picked onto").picked is .Some(pick) && pick.provider == "claude" && pick.account == .Some("claude-team") && pick.effort is .None
         assert !named(cards, "a spent allowance").unread() && named(cards, "a child that stopped").unread()
         let marked: view AgentSummary = named(cards, "a marked child")
         assert marked.auto_approve == .Some(.Inherited)

@@ -468,8 +468,6 @@
     <string name="chat_chat_model_picker_turn_keeps_model">Dieser Zug endet auf %1$s. Was Sie hier wählen, gilt ab Ihrer nächsten Nachricht.</string>
     <string name="chat_chat_model_picker_turn_keeps_its_model">Dieser Zug endet auf dem Modell, mit dem er begonnen hat. Was Sie hier wählen, gilt ab Ihrer nächsten Nachricht.</string>
     <string name="chat_catalog_fast">Schnell</string>
-    <string name="chat_picker_accounts_any_account">Beliebiges Konto</string>
-    <string name="chat_picker_accounts_most_room">Das mit dem meisten Spielraum</string>
     <string name="chat_picker_accounts_allowance_used_up_reopens">Kontingent aufgebraucht, wieder frei %1$s</string>
     <string name="chat_usage_status_percent_left">%1$s übrig</string>
     <string name="chat_words_reasoning_effort">Denkaufwand</string>

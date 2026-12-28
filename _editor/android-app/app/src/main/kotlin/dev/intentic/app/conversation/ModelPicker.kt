@@ -32,11 +32,18 @@ interface PickerHost {
     /** Before the first message, which can leave the model to Auto. */
     val opening: Boolean
 
-    /** The model the conversation runs on now, and whether a turn is under way on it. */
+    /** The model the conversation's last turn ran on, and whether one is under way on it. */
     val running: String?
     val live: Boolean
 
+    /** The provider and model the next message goes on. */
     fun current(): Pair<String, String?>
+
+    /** The account it goes on: the one picked, else the one the conversation is on. Null where the sandbox places it. */
+    fun paidBy(): String?
+
+    /** Asks the sandbox which account it would place a message on; [then] with it, or null where there is none to choose. Nothing where it does not answer. */
+    fun place(provider: String, model: String?, then: (account: String?) -> Unit)
 
     /** What was last picked in this sandbox, for a provider's own page. */
     fun kept(): KeptPick?
@@ -58,6 +65,9 @@ interface PickerHost {
  * thinking levels are the effort's, and a vendor's API key is one more account of its sign-in. Search looks through every
  * provider and release. On a new agent the rail begins with Auto.
  *
+ * The account ticked is the one the next message runs on, as the web's picker ticks it (`PickerAccounts.vue`): the one
+ * picked, else the conversation's own, else the one the sandbox would place it on, which says it was picked by itself.
+ *
  * A press on the rail only turns to its page; a press on a row picks it and shuts the sheet.
  */
 class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, private val host: PickerHost) {
@@ -72,6 +82,13 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
     private var read = Catalog.providers.isNotEmpty()
     private var failed: String? = null
     private var usage = AppState.snapshot.usage
+
+    // What the next message goes on as last drawn: it moves where the sandbox moves the conversation, or another device picks.
+    private var goes = going()
+    private var placed: Placed? = null
+
+    /** The account the sandbox said it would place a message [on] a provider and model on. */
+    private data class Placed(val on: Pair<String, String?>, val account: String?)
 
     // Room under the tabs for the open one's drop, which the scrolling frame would cut.
     private val rail = ui.row().apply {
@@ -95,19 +112,43 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
         sheet.search(false)
         sheet.fill(::draw)
         val watching = AppState.watch { next ->
-            if (next.usage != usage) {
+            if (next.usage != usage || going() != goes) {
                 usage = next.usage
+                goes = going()
                 sheet.refill()
+                place()
             }
         }
         sheet.gone(watching::close)
         sheet.show()
+        place()
         host.load { why ->
             failed = why
             read = true
             sheet.refill()
+            // The list may have said which model the message goes on.
+            if (going() != goes) {
+                goes = going()
+                place()
+            }
         }
         reveal(glide = false)
+    }
+
+    private fun going() = host.current() to host.paidBy()
+
+    // Asked again as what the accounts have left moves, as the web asks (`daemonPlacement.ts`): it counts what already
+    // runs on each account, and the model's own limit, which nothing here knows.
+    private fun place() {
+        val on = host.current()
+        if (onAuto || host.paidBy() != null) return
+        host.place(on.first, on.second) { account ->
+            val said = Placed(on, account)
+            if (said != placed) {
+                placed = said
+                sheet.refill()
+            }
+        }
     }
 
     // The open page's tab in sight whole, with a little of the next one to say there is more.
@@ -158,7 +199,7 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
         rail.removeAllViews()
         if (auto) rail.addView(tab(AUTO, R.drawable.glyph_sparkles, words(R.string.chat_words_auto_label), null, open == AUTO))
         for (provider in pages) {
-            val account = usageOf(provider)?.let(Allowances::serving)
+            val account = payingOf(provider)
             val standing = account?.let(words::standing)
             val left = account?.takeIf { standing == null }?.let(Allowances::tightest)
             val figure = when {
@@ -296,16 +337,17 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
         if (accounts.size + keys.size < 2) return
         val here = !onAuto && Catalog.page(host.current().first)?.id == offer.id
         val paying = host.current().first
+        val on = serving(offer)
         sheet.section(words(R.string.chat_chat_capacity_rail_accounts))
-        if (accounts.size > 1) {
-            sheet.row(words(R.string.chat_picker_accounts_any_account), words(R.string.chat_picker_accounts_most_room), checked = here && paying == offer.id && picks.account == null) {
-                pay(offer, null)
-            }
-        }
         val width = AllowanceLane.widthOf(ui, words, accounts.flatMap { it.usage?.let(Allowances::lanes).orEmpty() })
         accounts.forEach { account ->
-            val checked = here && paying == offer.id && (picks.account == account.id || accounts.size == 1)
-            payer(account, checked, width) { pay(offer, account.id.takeIf { accounts.size > 1 }) }
+            val press = when {
+                !Serving.balanced(offer) -> { -> pay(offer, account.id.takeIf { accounts.size > 1 }) }
+                // From elsewhere, any of them is the way to the provider, on none of them by name.
+                !here || paying != offer.id -> { -> pay(offer, null) }
+                else -> null
+            }
+            payer(account, on?.takeIf { it.account == account.id }, width, press)
         }
         keys.forEach { key ->
             sheet.row(words(R.string.chat_picker_accounts_api_key), words(R.string.chat_picker_accounts_billed_per_token, key.label), checked = here && paying == key.id) { pay(key, null) }
@@ -315,20 +357,30 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
     /** An account as its row draws it: with its limits where the sandbox has said them, else the one figure read with it. */
     private class Payer(val id: String, val label: String, val usage: AccountUsage?, val used: Double? = null, val resetsAt: Double? = null, val signedOut: Boolean = false)
 
-    private fun payer(account: Payer, checked: Boolean, width: Int, onClick: () -> Unit) {
+    // The account the next message runs on, where it goes to [offer].
+    private fun serving(offer: ModelProvider): Serving? {
+        val on = host.current()
+        if (onAuto || on.first != offer.id) return null
+        return Serving.of(offer, host.paidBy(), placed?.takeIf { it.on == on }?.account, usageOf(offer))
+    }
+
+    private fun payer(account: Payer, on: Serving?, width: Int, onClick: (() -> Unit)?) {
         val usage = account.usage
         val standing = usage?.let(words::standing)
         val lanes = usage?.takeIf { standing == null || it.state == AccountStanding.Spent }?.let(Allowances::lanes).orEmpty()
-        val note = when {
+        val state = when {
             standing != null -> standing.replaceFirstChar { it.titlecase() }
             account.signedOut -> words(R.string.agents_agent_status_signed_out)
             usage == null -> kept(account)
             else -> null
         }
+        // A tick nobody made says who made it.
+        val note = listOfNotNull(words(R.string.chat_picker_accounts_auto_picked).takeIf { on?.placed == true }, state).joinToString(" · ").ifEmpty { null }
+        val checked = on != null
         // One signed out cannot run anything until it is back: its press goes where it is signed in again.
         if (account.signedOut || usage?.state == AccountStanding.SignIn || usage?.state == AccountStanding.Verify) {
             val again = words(R.string.ui_action_reconnect)
-            sheet.row(account.label, note, end = ui.text(again, Ui.Type.LABEL, R.color.link), said = again) {
+            sheet.row(account.label, note, checked = checked, end = ui.text(again, Ui.Type.LABEL, R.color.link), said = again) {
                 sheet.dismiss()
                 host.connect()
             }
@@ -441,11 +493,11 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
         return all.filter { it.id == picked }.ifEmpty { all }
     }
 
-    // The one of them it would run on now.
+    // The one of them it would run on now: a message to [offer] would, where the next one goes elsewhere.
     private fun payingOf(offer: ModelProvider): AccountUsage? {
-        val picked = picks.account.takeIf { !onAuto && host.current().first == offer.id }
         val usage = usageOf(offer) ?: return null
-        return usage.accounts.firstOrNull { it.id == picked } ?: Allowances.serving(usage)
+        val on = serving(offer)?.account
+        return usage.accounts.firstOrNull { it.id == on } ?: Allowances.serving(usage)
     }
 
     private fun words(id: Int, vararg args: Any): String = activity.getString(id, *args)

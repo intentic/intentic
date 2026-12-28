@@ -85,6 +85,12 @@ fn board() {
     let running = card("running");
     assert!(!running.unread() && running.status == AgentStatus::Running);
     assert!(!card("a spent allowance").unread() && card("a child that stopped").unread());
+    let picked = card("picked onto").picked.as_ref().unwrap();
+    assert_eq!(picked.provider, "claude");
+    assert_eq!(
+        (picked.account.as_deref(), picked.effort.as_deref()),
+        (Some("claude-team"), None)
+    );
     let marked = card("a marked child");
     assert_eq!(marked.auto_approve, Some(agents::AutoApprove::Inherited));
     assert_eq!(marked.checklist.as_ref().unwrap().doing, Some(1.0));

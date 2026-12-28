@@ -29,7 +29,7 @@ pub use messages::{
     Standing,
 };
 // Redesign area 2 (core): asks on the board, the bar's counts, other sandboxes' waiting counts.
-pub use messages::{BarCounts, BoardAsk, SandboxWaiting};
+pub use messages::{BarCounts, BoardAsk, CardPick, SandboxWaiting};
 // Redesign area 3 (shell): More's "Needs you" rows.
 pub use messages::{NeedsKind, NeedsRow};
 // Redesign area 3b (shell): the board's moon.

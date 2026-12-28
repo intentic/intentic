@@ -295,6 +295,12 @@ pub enum Request {
     /// The models a message can go to here, by provider, with the accounts that pay for each and how full their plans
     /// are. Answered with [`Outcome::Models`].
     Models,
+    /// The account the sandbox would run a message on `provider` and `model` on, were it sent now naming none. Answered with
+    /// [`Outcome::PlacedOn`].
+    PlacedOn {
+        provider: String,
+        model: Option<String>,
+    },
     /// This sandbox's runners, the other computers a new conversation can run on. Answered with [`Outcome::Runners`].
     Runners,
     /// The roles a turn can act as. Answered with [`Outcome::Roles`].
@@ -975,6 +981,10 @@ pub enum Outcome {
     Models {
         providers: Vec<ModelProvider>,
     },
+    /// Absent where the provider has no account to choose, or its requests are balanced over all of them.
+    PlacedOn {
+        account: Option<String>,
+    },
     Runners {
         runners: Vec<RunnerChoice>,
     },
@@ -1223,12 +1233,29 @@ pub struct BoardCard {
     // Redesign area 4b (composer): the effort the composer's rungs light before the reader picks one.
     /// The effort its last turn ran at, as the sandbox says it (`high`); absent when it named none.
     pub effort: Option<String>,
+    /// The provider its last turn ran on, whose `model` and `account` these are.
+    pub provider: Option<String>,
+    /// The connected account its last turn ran on; absent where the sandbox balances the provider's own, and before one ran.
+    pub account: Option<String>,
+    /// What a person picked for its next turn, on any device, until that turn begins: over what its last one ran on.
+    pub picked: Option<CardPick>,
     /// Its last turn stopped short and [`Request::Continue`] picks it up: the card offers it. Absent where nothing is left to
     /// continue, where the same turn keeps failing the same way, and on a spent allowance, which only its reset ends.
     pub continues: Option<bool>,
     /// What is booked in it for later, which carries it on by itself: the card says when, and offers to send it now
     /// ([`Request::SendBooked`]) in place of Continue. Absent while a turn runs.
     pub booked: Option<Booked>,
+}
+
+/// What was picked for a conversation's next turn. What it leaves out stays the conversation's own on the provider it
+/// already runs on.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardPick {
+    pub provider: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub account: Option<String>,
 }
 
 /// A waiting card's ask as the board card answers it where it is drawn (redesign area 2). The answer sheet reads the

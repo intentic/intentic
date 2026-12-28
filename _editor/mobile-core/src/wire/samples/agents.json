@@ -33,6 +33,21 @@
             "subagents": { "running": 1, "total": 2 },
             "diff": { "files": 4, "insertions": 120, "deletions": 18 }
         },
+        "picked onto another account for its next turn": {
+            "id": "cnv_ledger",
+            "title": "Reconcile the ledger export",
+            "status": "running",
+            "provider": "claude",
+            "harness": "native",
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "account": "claude-max",
+            "picked": { "agent": "claude", "harness": "native", "model": "claude-sonnet-5", "account": "claude-team" },
+            "run": "run_77c0",
+            "startedAt": 1760868000000,
+            "updatedAt": 1760868100000,
+            "attention": { "plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false }
+        },
         "waiting on a permission": {
             "id": "cnv_deploy",
             "title": "Deploy the preview",

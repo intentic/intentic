@@ -88,12 +88,28 @@ pub struct BoardCard {
     pub started_here: Option<f64> = .None
     /// The effort its last turn ran at, as the sandbox says it (`high`); absent when it named none.
     pub effort: Option<str> = .None
+    /// The provider its last turn ran on, whose `model` and `account` these are.
+    pub provider: Option<str> = .None
+    /// The connected account its last turn ran on; absent where the sandbox balances the provider's own, and before one ran.
+    pub account: Option<str> = .None
+    /// What a person picked for its next turn, on any device, until that turn begins: over what its last one ran on.
+    pub picked: Option<CardPick> = .None
     /// Its last turn stopped short and [`Request::Continue`] picks it up: the card offers it. Absent where nothing is left to
     /// continue, where the same turn keeps failing the same way, and on a spent allowance, which only its reset ends.
     pub continues: Option<bool> = .None
     /// What is booked in it for later, which carries it on by itself: the card says when, and offers to send it now
     /// ([`Request::SendBooked`]) in place of Continue. Absent while a turn runs.
     pub booked: Option<Booked> = .None
+}
+
+/// What was picked for a conversation's next turn. What it leaves out stays the conversation's own on the provider it
+/// already runs on.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct CardPick {
+    pub provider: str
+    pub model: Option<str> = .None
+    pub effort: Option<str> = .None
+    pub account: Option<str> = .None
 }
 
 /// The board's three lanes, as the web board draws them (`agent-lanes.ts`).

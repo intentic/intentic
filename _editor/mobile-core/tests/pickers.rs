@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const COOKIE: &str = "__Secure-better-auth.session_token=tok.sig";
@@ -238,4 +238,34 @@ async fn lists_the_models_with_what_each_provider_let_be_read() {
     assert!(key.models.is_empty());
     assert_eq!(providers[10].models.len(), 2);
     assert_eq!(providers[10].default_model.as_deref(), Some("qwen3-32b"));
+
+    // Where a message naming no account would go, asked of the daemon for the model it goes to.
+    Mock::given(method("GET"))
+        .and(path("/usage/placement"))
+        .and(query_param("provider", "claude"))
+        .and(query_param("model", "claude-opus-5-5"))
+        .and(header("authorization", bearer))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                &samples("providers")["PlacementSchema"]["the one with the most room"],
+            ),
+        )
+        .mount(&server)
+        .await;
+    let asked = core.call(Request::PlacedOn {
+        provider: "claude".into(),
+        model: Some("claude-opus-5-5".into()),
+    });
+    let Event::Reply { outcome, .. } = until(
+        &events,
+        |event| matches!(event, Event::Reply { id, .. } if *id == asked),
+    ) else {
+        unreachable!()
+    };
+    assert_eq!(
+        outcome,
+        Outcome::PlacedOn {
+            account: Some("claude-ada".into())
+        }
+    );
 }

@@ -20,7 +20,6 @@ data class KeptModel(
 data class KeptPick(
     val provider: String? = null,
     val auto: Boolean = false,
-    val account: String? = null,
     val effort: String? = null,
     val models: Map<String, KeptModel> = emptyMap(),
 ) {
@@ -32,8 +31,18 @@ data class KeptPick(
         val offer = Catalog.provider(provider)
         val choice = offer?.models?.firstOrNull { it.id == picks.model }
         val kept = KeptModel(picks.model, choice?.family, exact = choice?.older == true)
-        return KeptPick(provider, auto = false, account = picks.account, effort = effort, models = models + (provider to kept))
+        return KeptPick(provider, auto = false, effort = effort, models = models + (provider to kept))
     }
+
+    companion object {
+        // What an older app kept names an account too, which is no longer kept.
+        private val lenient = Json { ignoreUnknownKeys = true }
+
+        /** The pick [write] kept, or null when this build cannot read it. */
+        fun read(kept: String?): KeptPick? = kept?.let { runCatching { lenient.decodeFromString(serializer(), it) }.getOrNull() }
+    }
+
+    fun write(): String = Json.encodeToString(serializer(), this)
 }
 
 /**
@@ -42,18 +51,19 @@ data class KeptPick(
  * agents started on Sonnet however often Opus was picked.
  *
  * So, as the web starts one (`turnDefaults.ts`): what was last picked, held to its line rather than to its release.
- * With nothing picked on this phone yet, what the reader's newest agent runs. Only then the sandbox's own.
+ * With nothing picked on this phone yet, what the reader's newest agent runs. Only then the sandbox's own. Never on an
+ * account picked for an earlier one: the sandbox places each new agent by what its accounts have left.
  */
 object StartingModel {
     /**
      * The choices to start on, from [providers]; null leaves the sandbox its own. [here] was last picked in this
-     * sandbox and [anywhere] in any, whose account is another sandbox's; [running] are the models the reader's agents
-     * run, the newest first. Before the list has been read, what was picked here is taken at its word.
+     * sandbox and [anywhere] in any; [running] are the models the reader's agents run, the newest first. Before the list
+     * has been read, what was picked here is taken at its word.
      */
     fun of(providers: List<ModelProvider>, here: KeptPick?, anywhere: KeptPick?, running: List<String>): Picks? {
-        if (providers.isEmpty()) return here?.provider?.let { Picks(it, here.models[it]?.model, here.auto, here.effort, here.account) }
+        if (providers.isEmpty()) return here?.provider?.let { Picks(it, here.models[it]?.model, here.auto, here.effort) }
         return kept(providers, here)
-            ?: kept(providers, anywhere)?.copy(account = null)
+            ?: kept(providers, anywhere)
             ?: running.firstNotNullOfOrNull { model ->
                 val offer = providers.firstOrNull { it.runnable && it.models.any { choice -> choice.id == model } } ?: return@firstNotNullOfOrNull null
                 Picks(provider = offer.id, model = newest(offer, offer.models.first { it.id == model }.family)?.id ?: model)
@@ -67,7 +77,7 @@ object StartingModel {
         if (offer == null) return Picks(auto = true).takeIf { pick.auto }
         val model = model(offer, pick)
         val ladder = model?.efforts?.takeIf { it.isNotEmpty() } ?: offer.ladder.orEmpty()
-        return Picks(provider = offer.id, model = model?.id, auto = pick.auto, effort = pick.effort?.takeIf { it in ladder }, account = pick.account)
+        return Picks(provider = offer.id, model = model?.id, auto = pick.auto, effort = pick.effort?.takeIf { it in ladder })
     }
 
     /** What [offer] is started on: the reader's last pick on it, at its line's newest release, else the sandbox's own. */
@@ -94,14 +104,12 @@ class PickMemory(context: Context) {
 
     fun keep(sandbox: String?, picks: Picks) {
         val edit = prefs.edit()
-        sandbox?.let { edit.putString(HERE + it, write((here(it) ?: KeptPick()).with(picks))) }
-        edit.putString(ANYWHERE, write((anywhere() ?: KeptPick()).with(picks)))
+        sandbox?.let { edit.putString(HERE + it, (here(it) ?: KeptPick()).with(picks).write()) }
+        edit.putString(ANYWHERE, (anywhere() ?: KeptPick()).with(picks).write())
         edit.apply()
     }
 
-    private fun read(key: String): KeptPick? = prefs.getString(key, null)?.let { runCatching { Json.decodeFromString(KeptPick.serializer(), it) }.getOrNull() }
-
-    private fun write(pick: KeptPick) = Json.encodeToString(KeptPick.serializer(), pick)
+    private fun read(key: String): KeptPick? = KeptPick.read(prefs.getString(key, null))
 
     private companion object {
         const val PREFS = "picks"

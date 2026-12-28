@@ -1,7 +1,23 @@
 /// What a provider's accounts have left (`schemas/providers/capacity.ts`), as the daemon judged it: each account's plan limits,
 /// whether it can serve a turn now, and which one a turn naming none would run on. Pushed on `/events`
-/// (`SystemEvent.Capacity`), so nothing here is asked for.
+/// (`SystemEvent.Capacity`); only where a turn on one model would run is asked for (`PLACEMENT`).
 namespace mobile.wire
+
+/// With `placement_query`: `Placed`.
+pub const PLACEMENT: Endpoint = Endpoint { method: .Get, path: "/usage/placement" }
+
+/// `?provider=<provider>&model=<model>`; without a model, for a turn that names none.
+pub fn placement_query(provider: str, model: Option<str>) -> str { query([("provider", .Some(provider.clone())), ("model", model.clone())]) }
+
+/// Where a turn naming no account would run (`PlacementSchema`), among the accounts the reader may spend.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Placed {
+    /// Absent where the provider has no account to choose, or its requests are balanced over all of them.
+    @jsonx.Json(omit: true) pub account: Option<str> = .None
+    pub judged_at: Millis
+    pub narrowed: True
+}
 
 @derive(jsonx.Json, Eq)
 @jsonx.Json(rename_all: "camelCase")

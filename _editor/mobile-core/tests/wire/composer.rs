@@ -2,6 +2,7 @@
 //! commands), and the unsent words the sandbox holds.
 
 use crate::contract::{Samples, assert_daemon_route, lock};
+use intentic_mobile::wire::capacity::{self, Placed};
 use intentic_mobile::wire::commands::{self, AgentCommands};
 use intentic_mobile::wire::drafts::{self, ComposerDrafts, DraftClear, DraftWrite, DraftWritten};
 use intentic_mobile::wire::git::{self, GitBranches, GitChanges, GitRepos};
@@ -51,15 +52,31 @@ fn models_and_accounts() {
         spent[1].usage.as_ref().unwrap().windows().next().map(|window| &window.gates),
         Some(WindowGates::Models { models }) if models == &["fable"]
     ));
+    let placed = samples.checked::<Placed>("PlacementSchema");
+    let mut accounts: Vec<_> = placed
+        .iter()
+        .map(|(_, placed)| placed.account.as_deref())
+        .collect();
+    accounts.sort_unstable();
+    assert_eq!(accounts, [None, Some("claude-ada")]);
     samples.finish();
     for route in [
         providers::PROVIDERS,
         providers::PROVIDER_MODELS,
         providers::ENDPOINT_MODELS,
         providers::ACCOUNTS,
+        capacity::PLACEMENT,
     ] {
         assert_daemon_route(route);
     }
+    assert_eq!(
+        capacity::placement_query("claude", Some("claude-opus-5-5")),
+        "?provider=claude&model=claude-opus-5-5"
+    );
+    assert_eq!(
+        capacity::placement_query("claude", None),
+        "?provider=claude"
+    );
     // A native provider the contract adds must be listed here, in its place.
     let natives: Vec<&str> = lock()["NativeProviderParamSchema"]["properties"]["provider"]["enum"]
         .as_array()

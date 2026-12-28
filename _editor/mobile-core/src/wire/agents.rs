@@ -64,6 +64,10 @@ pub struct AgentSummary {
     pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// What a person picked for its next turn, on any device, until that turn begins: over what the fields above say
+    /// its last one ran on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picked: Option<AgentPick>,
     /// Its worktree branch (`agent/<id>`); absent for one working in the shared tree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
@@ -411,6 +415,22 @@ pub struct AgentOrigin {
     pub channel_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
+}
+
+/// What a person picked for a conversation's next turn (`AgentPickSchema`). What it leaves out stays the conversation's
+/// own on the provider it already runs on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentPick {
+    /// The model provider. The contract calls it `agent`.
+    #[serde(rename = "agent")]
+    pub provider: String,
+    pub harness: AgentHarness,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

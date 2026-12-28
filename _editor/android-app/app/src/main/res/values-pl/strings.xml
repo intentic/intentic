@@ -502,8 +502,6 @@
     <string name="chat_chat_model_picker_turn_keeps_model">Ta tura zakończy się na %1$s. To, co wybierzesz tutaj, obowiązuje od następnej wiadomości.</string>
     <string name="chat_chat_model_picker_turn_keeps_its_model">Ta tura zakończy się na modelu, na którym się zaczęła. To, co wybierzesz tutaj, obowiązuje od następnej wiadomości.</string>
     <string name="chat_catalog_fast">Szybko</string>
-    <string name="chat_picker_accounts_any_account">Dowolne konto</string>
-    <string name="chat_picker_accounts_most_room">To z największym zapasem</string>
     <string name="chat_picker_accounts_allowance_used_up_reopens">Limit wyczerpany, odnawia się %1$s</string>
     <string name="chat_usage_status_percent_left">zostało %1$s</string>
     <string name="chat_words_reasoning_effort">Wysiłek rozumowania</string>

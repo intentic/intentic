@@ -71,6 +71,7 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .PasskeyResponse { sandbox, register, json } => passkey_response(core, sandbox, register, json, errand)?
 
         .Models => return models(core, errand)?
+        .PlacedOn { provider, model } => return placed_on(core, provider, model, errand)?
         .Runners => return runners(core, errand)?
         .Roles => return roles(core, errand)?
         .Branches => return branches(core, errand)?

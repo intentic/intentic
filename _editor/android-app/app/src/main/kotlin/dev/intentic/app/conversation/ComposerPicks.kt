@@ -1,10 +1,13 @@
 package dev.intentic.app.conversation
 
 import dev.intentic.app.core.AgentMode
+import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.ModelChoice
 import dev.intentic.app.core.ModelProvider
+import dev.intentic.app.core.ProviderUsage
 import dev.intentic.app.core.SendOptions
 import dev.intentic.app.core.StartBranch
+import dev.intentic.app.usage.Allowances
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -21,9 +24,47 @@ fun noOptions(): SendOptions = SendOptions(mentions = emptyList(), auto = false,
 enum class Control { MODE, PLACEMENT, START, ROLE, LAND }
 
 /**
- * The composer's choices for the next message. Unset, each keeps what the conversation runs with: the model and effort
- * it runs on, every account it may reach. Those a conversation reads only from the message that opens it (where it runs,
- * whether it is private, where it starts, whether its work lands by itself) ride only that message.
+ * What a conversation's next message goes on while nothing is picked here, by its card: what a person picked for it since
+ * its last turn, on any device, over what that turn ran on, as the sandbox lays one over the other (`settingsOf`,
+ * profile-settings.ts).
+ *
+ * (2026-12-28) The app read the model alone off the card: the picker said "Any account" over an agent running on one, and
+ * took the first provider that lists the model for the one it ran on.
+ */
+data class Runs(
+    val provider: String? = null,
+    val model: String? = null,
+    val effort: String? = null,
+    /** The account it goes on, by the provider that account is of. */
+    val accounts: Map<String, String> = emptyMap(),
+    /** The model of its last turn, which one under way finishes on. */
+    val turn: String? = null,
+) {
+    companion object {
+        /** What [card] says; nothing for a new conversation, or one the board does not hold yet. */
+        fun of(card: BoardCard?): Runs {
+            if (card == null) return Runs()
+            val picked = card.picked
+            val stays = picked == null || picked.provider == card.provider
+            val model = picked?.model ?: card.model.takeIf { stays }
+            return Runs(
+                provider = picked?.provider ?: card.provider,
+                model = model,
+                effort = picked?.effort ?: card.effort.takeIf { stays && model == card.model },
+                accounts = buildMap {
+                    card.account?.let { account -> card.provider?.let { put(it, account) } }
+                    picked?.account?.let { put(picked.provider, it) }
+                },
+                turn = card.model,
+            )
+        }
+    }
+}
+
+/**
+ * The composer's choices for the next message. Unset, each keeps what the conversation runs with: the model, effort and
+ * account it runs on ([Runs]), every account it may reach. Those a conversation reads only from the message that opens it
+ * (where it runs, whether it is private, where it starts, whether its work lands by itself) ride only that message.
  */
 @Serializable
 data class Picks(
@@ -58,11 +99,25 @@ data class Picks(
     }
 
     /**
-     * What the next new conversation starts with, this one's first message sent: the model, its account and its effort,
-     * which the web remembers too. How much it may do, where it runs and starts, who it acts as, who reads it and how its
-     * work lands were said of the one that was sent, and are at their defaults again.
+     * What the next new conversation starts with, this one's first message sent: the model and its effort, which the web
+     * remembers too. Which account pays, how much it may do, where it runs and starts, who it acts as, who reads it and
+     * how its work lands were said of the one that was sent, and are at their defaults again.
      */
-    fun next(): Picks = Picks(provider = provider, model = model, auto = auto, effort = effort, account = account)
+    fun next(): Picks = Picks(provider = provider, model = model, auto = auto, effort = effort)
+
+    /** The provider and model the next message goes on: those picked, else what the conversation [runs] on, else the default. */
+    fun goesOn(runs: Runs): Pair<String, String?> {
+        val on = provider ?: runs.provider ?: Catalog.providerOf(model ?: runs.model)?.id ?: Catalog.starting()
+        // A provider picked with no model of its own starts on its default, never on the model of the one left behind.
+        val named = model ?: runs.model.takeIf { provider == null || provider == runs.provider }
+        return on to (named ?: Catalog.provider(on)?.defaultModel)
+    }
+
+    /**
+     * The account the next message goes on: the one picked, else the one the conversation is on at that provider. Null
+     * where it is on none, and the sandbox places it.
+     */
+    fun paidBy(runs: Runs): String? = account ?: runs.accounts[goesOn(runs).first]
 
     /** The choices as text, for a screen made again ([read]). */
     fun write(): String = Json.encodeToString(serializer(), this)
@@ -140,6 +195,30 @@ data class Picks(
 
         /** The built-in role every account is reached through: picking it sends no role at all, as the web's does. */
         const val ALL_ACCOUNTS = "full-access"
+    }
+}
+
+/** The [account] a message runs on, [placed] there by the sandbox rather than by anybody's pick. */
+data class Serving(val account: String, val placed: Boolean) {
+    companion object {
+        /**
+         * Whether the sandbox spreads its requests to [offer] over the accounts it holds, each request on its own: a message
+         * is then on none of them, and there is none to choose. No account is listed as the provider's own there (the
+         * web's `routedRows`).
+         */
+        fun balanced(offer: ModelProvider): Boolean = offer.accounts.isEmpty()
+
+        /**
+         * The account a message to [offer] runs on, as the web's picker marks it (`runServing.ts`): the one it is [paidBy],
+         * whatever that has left, else the one the sandbox [said] it would place it on. Until it has said, what it last
+         * said of its accounts ([usage]) stands in.
+         */
+        fun of(offer: ModelProvider, paidBy: String?, said: String?, usage: ProviderUsage?): Serving? {
+            if (balanced(offer)) return null
+            if (paidBy != null) return Serving(paidBy, placed = false)
+            val account = said ?: usage?.let(Allowances::serving)?.id ?: offer.accounts.firstOrNull { !it.needsSignIn }?.id
+            return account?.let { Serving(it, placed = true) }
+        }
     }
 }
 

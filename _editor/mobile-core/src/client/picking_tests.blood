@@ -45,6 +45,11 @@ test "lists the models with what each provider let be read" {
                 assert providers[10].models.len() == 2 && providers[10].default_model == .Some("qwen3-32b")
             }
 
+            // Where a message naming no account would go, asked of the daemon for the model it goes to.
+            s.fake.on("GET", "/sbx_1/usage/placement", json(sample_of("providers", "PlacementSchema", "the one with the most room")))
+            assert s.call(.PlacedOn { provider: "claude", model: .Some("claude-opus-5-5") }) is .PlacedOn { account } && account == .Some("claude-ada")
+            assert s.fake.expect("/sbx_1/usage/placement", 1).query == "provider=claude&model=claude-opus-5-5"
+
             // Opened again, it says what was kept before its daemon answers, with every limit started anew since its reset passed.
             let (_, seen) = s.ask(.OpenSandbox { sandbox: "sbx_1" })
             let kept: Vec<mobile.bridge.ProviderUsage> = []

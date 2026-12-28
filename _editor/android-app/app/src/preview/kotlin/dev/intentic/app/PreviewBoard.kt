@@ -57,6 +57,7 @@ import dev.intentic.app.core.OutcomeAgentHitsInner
 import dev.intentic.app.core.OutcomeCardsInner
 import dev.intentic.app.core.OutcomeDraftInner
 import dev.intentic.app.core.OutcomeModelsInner
+import dev.intentic.app.core.OutcomePlacedOnInner
 import dev.intentic.app.core.OutcomeRunnersInner
 import dev.intentic.app.core.OutcomeSealInner
 import dev.intentic.app.core.OutcomeSentInner
@@ -357,6 +358,7 @@ class PreviewBoard : Activity() {
     private fun answer(request: Request): Outcome? = when (request) {
         Request.Seal -> Outcome.Seal(OutcomeSealInner(offered = true, startsPrivate = false))
         Request.Models -> Outcome.Models(OutcomeModelsInner(models()))
+        is Request.PlacedOn -> Outcome.PlacedOn(OutcomePlacedOnInner("studio".takeIf { request.content.provider == "claude" }))
         Request.Runners -> Outcome.Runners(OutcomeRunnersInner(listOf(
             RunnerChoice(id = "z440", label = "z440", online = true, detail = "16 cores · idle"),
             RunnerChoice(id = "omen", label = "omen", online = false),

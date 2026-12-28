@@ -112,5 +112,9 @@
         "a provider that publishes no limits": {
             "accounts": [{ "id": "cursor-1", "label": "Cursor", "connectedAt": 1765000000000 }]
         }
+    },
+    "PlacementSchema": {
+        "the one with the most room": { "account": "claude-ada", "judgedAt": 1765700000000, "narrowed": true },
+        "balanced over all of them": { "judgedAt": 1765700000000, "narrowed": true }
     }
 }

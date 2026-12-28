@@ -47,6 +47,9 @@ pub struct AgentSummary {
     @jsonx.Json(omit: true) pub model: Option<str> = .None
     @jsonx.Json(omit: true) pub effort: Option<str> = .None
     @jsonx.Json(omit: true) pub account: Option<str> = .None
+    /// What a person picked for its next turn, on any device, until that turn begins: over what the fields above say its
+    /// last one ran on.
+    @jsonx.Json(omit: true) pub picked: Option<AgentPick> = .None
     /// Its worktree branch (`agent/<id>`); absent for one working in the shared tree.
     @jsonx.Json(omit: true) pub branch: Option<str> = .None
     /// Which role its last turn acted as: who it speaks as now.
@@ -346,6 +349,18 @@ pub struct AgentOrigin {
     @jsonx.Json(omit: true) pub author: Option<str> = .None
     @jsonx.Json(omit: true) pub channel_id: Option<str> = .None
     @jsonx.Json(omit: true) pub thread_id: Option<str> = .None
+}
+
+/// What a person picked for a conversation's next turn (`AgentPickSchema`). What it leaves out stays the conversation's own on
+/// the provider it already runs on.
+@derive(jsonx.Json, Eq)
+pub struct AgentPick {
+    /// The model provider. The contract calls it `agent`.
+    @jsonx.Json(rename: "agent") pub provider: str
+    pub harness: AgentHarness
+    @jsonx.Json(omit: true) pub model: Option<str> = .None
+    @jsonx.Json(omit: true) pub effort: Option<str> = .None
+    @jsonx.Json(omit: true) pub account: Option<str> = .None
 }
 
 @derive(jsonx.Json, Eq)

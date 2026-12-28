@@ -1,10 +1,33 @@
 //! What a provider's accounts have left (`schemas/providers/capacity.ts`), as the daemon judged it: each account's plan
 //! limits, whether it can serve a turn now, and which one a turn naming none would run on. Pushed on `/events`
-//! ([`super::events::SystemEvent::Capacity`]), so nothing here is asked for.
+//! ([`super::events::SystemEvent::Capacity`]); only where a turn on one model would run is asked for ([`PLACEMENT`]).
 
-use super::lenient::{Millis, Secs, Seq, open_enum};
+use super::endpoint::{Endpoint, query};
+use super::lenient::{Millis, Secs, Seq, True, open_enum};
 use super::providers::AccountUsage;
 use serde::{Deserialize, Serialize};
+
+/// With [`placement_query`]: [`Placed`].
+pub const PLACEMENT: Endpoint = Endpoint::get("/usage/placement");
+
+/// `?provider=<provider>&model=<model>`; without a model, for a turn that names none.
+pub fn placement_query(provider: &str, model: Option<&str>) -> String {
+    query(&[
+        ("provider", Some(provider.to_owned())),
+        ("model", model.map(str::to_owned)),
+    ])
+}
+
+/// Where a turn naming no account would run (`PlacementSchema`), among the accounts the reader may spend.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Placed {
+    /// Absent where the provider has no account to choose, or its requests are balanced over all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    pub judged_at: Millis,
+    pub narrowed: True,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -485,8 +485,6 @@
     <string name="chat_chat_model_picker_turn_keeps_model">Ce tour se termine sur %1$s. Votre choix ici s\'applique à partir de votre prochain message.</string>
     <string name="chat_chat_model_picker_turn_keeps_its_model">Ce tour se termine sur le modèle avec lequel il a commencé. Votre choix ici s\'applique à partir de votre prochain message.</string>
     <string name="chat_catalog_fast">Rapide</string>
-    <string name="chat_picker_accounts_any_account">N\'importe quel compte</string>
-    <string name="chat_picker_accounts_most_room">Celui qui a le plus de marge</string>
     <string name="chat_picker_accounts_allowance_used_up_reopens">Quota épuisé, rouvre %1$s</string>
     <string name="chat_usage_status_percent_left">%1$s restant</string>
     <string name="chat_words_reasoning_effort">Effort de raisonnement</string>

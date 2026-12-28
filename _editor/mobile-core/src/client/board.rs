@@ -4,8 +4,8 @@
 //! and what its long press may offer (`cardMenu.ts`, `cardSwipe.ts`).
 
 use crate::bridge::{
-    AutoApproveMark, BoardCard, BoardLane, CardReaction, FailureKind, LandFailed, Ring, RingSeal,
-    Standing,
+    AutoApproveMark, BoardCard, BoardLane, CardPick, CardReaction, FailureKind, LandFailed, Ring,
+    RingSeal, Standing,
 };
 use crate::wire::agents::{
     AgentNext, AgentStatus, AgentSummary, AutoApprove, BoardWhy, LeftOpenKind,
@@ -145,6 +145,14 @@ fn card(agent: &AgentSummary, all: &[AgentSummary], folded: &Fold, me: Option<&s
         diff_deletions: agent.diff.as_ref().map(|diff| diff.deletions as u32),
         started_here: None,
         effort: agent.effort.clone(),
+        provider: Some(agent.provider.clone()),
+        account: agent.account.clone(),
+        picked: agent.picked.as_ref().map(|picked| CardPick {
+            provider: picked.provider.clone(),
+            model: picked.model.clone(),
+            effort: picked.effort.clone(),
+            account: picked.account.clone(),
+        }),
         continues: super::chrome::continues(agent).then_some(true),
         booked: super::chrome::booked(agent, all),
     }
@@ -499,6 +507,40 @@ mod tests {
 
     fn one(agent: &AgentSummary) -> BoardCard {
         cards(std::slice::from_ref(agent), Some("ada@example.com")).remove(0)
+    }
+
+    // (2026-12-28) The card named neither, and the phone's picker read "Any account" over an agent running on one.
+    #[test]
+    fn a_card_says_whose_account_it_runs_on_and_what_was_picked_since() {
+        let mut running = agent("a", "running");
+        assert_eq!(one(&running).account, None);
+        running.model = Some("claude-opus-5-5".into());
+        running.account = Some("claude-max".into());
+        let card = one(&running);
+        assert_eq!(card.provider.as_deref(), Some("claude"));
+        assert_eq!(card.account.as_deref(), Some("claude-max"));
+        assert_eq!(card.picked, None);
+        // A pick stands beside what the running turn is on, never over it.
+        running.picked = Some(
+            serde_json::from_value(
+                serde_json::json!({ "agent": "codex", "harness": "native", "model": "gpt-6.1" }),
+            )
+            .unwrap(),
+        );
+        let card = one(&running);
+        assert_eq!(
+            (card.model.as_deref(), card.account.as_deref()),
+            (Some("claude-opus-5-5"), Some("claude-max"))
+        );
+        assert_eq!(
+            card.picked,
+            Some(CardPick {
+                provider: "codex".into(),
+                model: Some("gpt-6.1".into()),
+                effort: None,
+                account: None,
+            })
+        );
     }
 
     #[test]

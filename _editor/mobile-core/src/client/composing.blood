@@ -46,6 +46,11 @@ fn models(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs 
     .Models { providers: mobile.pickers.model_providers(listing, catalogs) }
 }
 
+fn placed_on(core: Core, provider: str, model: Option<str>, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let placed = open_read<mobile.wire.Placed>(core, "${mobile.wire.PLACEMENT.path}${mobile.wire.placement_query(provider, model)}", errand)?
+    .PlacedOn { account: placed.account.clone() }
+}
+
 fn runners(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
     let listed = open_read<mobile.wire.RunnersList>(core, mobile.wire.RUNNERS.path, errand)?
     let all: Vec<mobile.bridge.RunnerChoice> = []

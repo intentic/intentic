@@ -280,6 +280,12 @@ pub enum Request {
     /// The models a message can go to here, by provider, with the accounts that pay for each and how full their plans
     /// are. Answered with [`Outcome::Models`].
     Models
+    /// The account the sandbox would run a message on `provider` and `model` on, were it sent now naming none. Answered with
+    /// [`Outcome::PlacedOn`].
+    PlacedOn {
+        provider: str
+        model: Option<str> = .None
+    }
     /// This sandbox's runners, the other computers a new conversation can run on. Answered with [`Outcome::Runners`].
     Runners
     /// The roles a turn can act as. Answered with [`Outcome::Roles`].
@@ -553,6 +559,10 @@ pub enum Outcome {
     }
     Models {
         providers: Vec<ModelProvider>
+    }
+    /// Absent where the provider has no account to choose, or its requests are balanced over all of them.
+    PlacedOn {
+        account: Option<str> = .None
     }
     Runners {
         runners: Vec<RunnerChoice>

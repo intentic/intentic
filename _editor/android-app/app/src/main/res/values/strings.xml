@@ -468,8 +468,6 @@
     <string name="chat_chat_model_picker_turn_keeps_model">This turn finishes on %1$s. What you pick here applies from your next message.</string>
     <string name="chat_chat_model_picker_turn_keeps_its_model">This turn finishes on the model it started on. What you pick here applies from your next message.</string>
     <string name="chat_catalog_fast">Fast</string>
-    <string name="chat_picker_accounts_any_account">Any account</string>
-    <string name="chat_picker_accounts_most_room">The one with the most room</string>
     <string name="chat_picker_accounts_allowance_used_up_reopens">Allowance used up, reopens %1$s</string>
     <string name="chat_usage_status_percent_left">%1$s left</string>
     <string name="chat_words_reasoning_effort">Reasoning effort</string>

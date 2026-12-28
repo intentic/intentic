@@ -161,7 +161,8 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
     /**
      * One choice: an icon (or a [lead] of its own make), its name and a line under it, its value or a tick at the end. One stop for TalkBack, read
      * as its name, line and value. A disabled row says why in its line; a [dim] one can be pressed all the same. [end]
-     * is a view of its own at the row's end, whose words are in the line already or [said].
+     * is a view of its own at the row's end, whose words are in the line already or [said]. With no [onClick] it is only
+     * said: there is nothing to choose.
      */
     fun row(
         label: CharSequence,
@@ -174,7 +175,7 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         end: View? = null,
         said: CharSequence? = null,
         dim: Boolean = false,
-        onClick: () -> Unit,
+        onClick: (() -> Unit)?,
     ): View {
         val ink = when {
             !enabled || dim -> R.color.subtle
@@ -197,11 +198,11 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
             minimumHeight = ui.dp(56)
             setPadding(ui.dp(20), ui.dp(8), ui.dp(16), ui.dp(8))
             // The picked one is raised out of the sheet (the web's "a picked thing is raised").
-            background = if (checked) ui.press(ui.raisedFace(), 14f, insetX = 8, insetY = 2) else ui.ripple()
+            background = if (checked) ui.press(ui.raisedFace(), 14f, insetX = 8, insetY = 2) else if (onClick != null) ui.ripple() else null
             isEnabled = enabled
-            isClickable = enabled
             isFocusable = true
-            setOnClickListener { onClick() }
+            onClick?.let { press -> setOnClickListener { press() } }
+            isClickable = enabled && onClick != null
             contentDescription = listOfNotNull(label, note, value, said).joinToString(", ")
         }
         icon?.let { row.addView(glyph(it, if (checked) R.color.accent else R.color.muted).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = ui.dp(14) }) }

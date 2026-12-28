@@ -13,6 +13,7 @@ use crate::bridge::{
 };
 use crate::net::HttpError;
 use crate::session::SessionError;
+use crate::wire::capacity::{PLACEMENT, Placed, placement_query};
 use crate::wire::commands::{AgentCommand, AgentCommands, COMMANDS, commands_query};
 use crate::wire::git::{BRANCHES, CHANGES, GitBranches, GitChanges, GitRepos, REPOS, ROOT};
 use crate::wire::providers::{
@@ -88,6 +89,24 @@ impl Client {
         let catalogs: HashMap<String, Catalog> = natives.into_iter().chain(endpoints).collect();
         Ok(Outcome::Models {
             providers: model_providers(&listing, &catalogs),
+        })
+    }
+
+    pub(super) async fn placed_on(
+        &self,
+        provider: &str,
+        model: Option<&str>,
+    ) -> Result<Outcome, SessionError> {
+        let daemon = self.open_daemon().await?;
+        let placed = daemon
+            .get::<Placed>(&format!(
+                "{}{}",
+                PLACEMENT.path,
+                placement_query(provider, model)
+            ))
+            .await?;
+        Ok(Outcome::PlacedOn {
+            account: placed.account,
         })
     }
 

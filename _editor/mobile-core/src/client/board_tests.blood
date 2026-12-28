@@ -15,6 +15,21 @@ priv fn one(agent: mobile.wire.AgentSummary) -> mobile.bridge.BoardCard {
 
 priv fn at(n: i64) -> Option<mobile.wire.Millis> { .Some(mobile.wire.Millis { at: n }) }
 
+// (2026-12-28) The card named neither, and the phone's picker read "Any account" over an agent running on one.
+test "a card says whose account it runs on, and what was picked since" {
+    let running = agent("a", "running")
+    assert one(running).account is .None
+    running.model = .Some("claude-opus-5-5")
+    running.account = .Some("claude-max")
+    let card = one(running)
+    assert card.provider == .Some("claude") && card.account == .Some("claude-max") && card.picked is .None
+    // A pick stands beside what the running turn is on, never over it.
+    running.picked = .Some(mobile.wire.AgentPick { provider: "codex", harness: .Native, model: .Some("gpt-6.1") })
+    let moved = one(running)
+    assert moved.model == .Some("claude-opus-5-5") && moved.account == .Some("claude-max")
+    assert moved.picked == .Some(mobile.bridge.CardPick { provider: "codex", model: .Some("gpt-6.1") })
+}
+
 test "the corner says why it needs you before news" {
     let asking = agent("a", "running")
     asking.attention.question = true

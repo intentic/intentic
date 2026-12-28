@@ -53,7 +53,8 @@ internal const val FIXTURE = "soft-deletes.json"
  *
  * `--es state running` (or `ready`, `idle`) gives the fixture a card on a made-up board and the session's facts, so the
  * header has its ring and `+64 −12`, `ready` puts the land row in the deck, and `booked` has a Continue wait for its time. `--es left one` (or `open`, `errand`,
- * `offers`, `several`) has its last reply leave that for the reader, which the deck answers.
+ * `offers`, `several`) has its last reply leave that for the reader, which the deck answers. With a state it runs on Claude's
+ * account `studio`: `--es account work` (or `lab`, signed out) puts it on another, and `none` on none, which leaves it to the sandbox.
  */
 class PreviewConversation : ConversationActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,7 +90,7 @@ class PreviewConversation : ConversationActivity() {
             ring = Ring(segments = 5u, filled = if (running) 2u else 5u, active = if (running) 1u else 0u, asking = false, seal = if (running) RingSeal.Active else RingSeal.Open),
             answeredAt = now, calls = false, archived = false, canArchive = true, clearable = false, familyGoing = false, watching = false,
             reactions = emptyList(), branch = "agent/$FIXTURE_AGENT", diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u,
-            model = "claude-opus-5-6", effort = "xhigh",
+            model = "claude-opus-5-6", effort = "xhigh", provider = "claude", account = (intent.getStringExtra("account") ?: "studio").takeIf { it != "none" },
         )
         val riders = (1..3).map { at ->
             card.copy(id = "rider$at", title = "Rider $at", host = FIXTURE_AGENT, parent = FIXTURE_AGENT, diffFiles = null, diffInsertions = null, diffDeletions = null)

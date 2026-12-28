@@ -31,8 +31,12 @@ test "models and accounts" {
         }
         assert gates[0] && !gates[1]
         assert models.contains(["fable"])
+        let placed: Vec<(str, Placed)> = samples.checked<Placed>("PlacementSchema")?
+        assert named(placed, "the one with the most room").account == .Some("claude-ada") && named(placed, "balanced").account is .None
         samples.finish()?
-        samples.contract.daemon_routes([PROVIDERS, PROVIDER_MODELS, ENDPOINT_MODELS, ACCOUNTS])?
+        samples.contract.daemon_routes([PROVIDERS, PROVIDER_MODELS, ENDPOINT_MODELS, ACCOUNTS, PLACEMENT])?
+        assert placement_query("claude", .Some("claude-opus-5-5")) == "?provider=claude&model=claude-opus-5-5"
+        assert placement_query("claude", .None) == "?provider=claude"
         // A native provider the contract adds must be listed here, in its place.
         let natives: str = jsonx.encode<Vec<str>>([p.0.clone() for p in NATIVE_PROVIDERS])
         let schema: view std.json.Value = samples.contract.schema("NativeProviderParamSchema")?

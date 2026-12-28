@@ -15,6 +15,7 @@ import dev.intentic.app.core.BranchChoice
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
+import dev.intentic.app.core.RequestPlacedOnInner
 import dev.intentic.app.core.RoleChoice
 import dev.intentic.app.core.RunnerChoice
 import dev.intentic.app.core.SandboxRow
@@ -35,11 +36,8 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     /** The agent the screen shows, null for a new one: no agent is a start or a wait for itself. */
     var agent: String? = null
 
-    /** The model the conversation runs on now, from its card: what the picker ticks before anything is picked. */
-    var running: String? = null
-
-    /** The effort its last turn ran at, from its card: what the rungs light before an effort is picked. */
-    var runningEffort: String? = null
+    /** What the conversation goes on by its card: what the picker ticks and the rungs light before anything is picked here. */
+    var runs = Runs()
 
     /** A turn is under way: it finishes on what it started with, and a pick is for the message after it. */
     var live = false
@@ -67,11 +65,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     }
 
     /** The provider and model the next message goes on: those picked, else what the conversation runs, else the default. */
-    fun current(): Pair<String, String?> {
-        val model = picks.model ?: running
-        val provider = picks.provider ?: Catalog.providerOf(model)?.id ?: Catalog.starting()
-        return provider to (model ?: Catalog.provider(provider)?.defaultModel)
-    }
+    fun current(): Pair<String, String?> = picks.goesOn(runs)
 
     /**
      * The effort tiers the next message's model takes, weakest first (`effortsFor`): its own row's, else its sign-in's
@@ -83,7 +77,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     }
 
     /** The tier the next message runs at, one of [efforts] ([Picks.effortInForce]); [opening] before its first message. */
-    fun effortInForce(opening: Boolean): String? = picks.effortInForce(efforts(), runningEffort, opening)
+    fun effortInForce(opening: Boolean): String? = picks.effortInForce(efforts(), runs.effort, opening)
 
     // ---- Model and effort.
 
@@ -92,10 +86,17 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     private inner class Picking(override val opening: Boolean) : PickerHost {
         override val picks get() = this@ComposerMenus.picks
-        override val running get() = this@ComposerMenus.running
+        override val running get() = runs.turn
         override val live get() = this@ComposerMenus.live
 
         override fun current() = this@ComposerMenus.current()
+
+        override fun paidBy() = picks.paidBy(runs)
+
+        override fun place(provider: String, model: String?, then: (account: String?) -> Unit) =
+            Calls.send(Request.PlacedOn(RequestPlacedOnInner(provider, model))) { outcome ->
+                if (outcome is Outcome.PlacedOn) then(outcome.content.account)
+            }
 
         override fun kept() = memory.here(AppState.snapshot.open) ?: memory.anywhere()
 
@@ -129,7 +130,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     // Said over the choices while a turn runs: what is picked reaches the next message, not the one being worked on.
     private fun keeps(sheet: PickSheet) {
         if (!live) return
-        val label = Catalog.model(null, running)?.label
+        val label = Catalog.model(null, runs.turn)?.label
         sheet.note(if (label == null) words(R.string.chat_chat_model_picker_turn_keeps_its_model) else words(R.string.chat_chat_model_picker_turn_keeps_model, label))
     }
 

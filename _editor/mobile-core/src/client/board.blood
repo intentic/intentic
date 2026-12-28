@@ -92,6 +92,17 @@ priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], f
         diff_deletions: match agent.diff { .Some(diff) => .Some(diff.deletions.to_u32()), .None => .None }
         started_here: .None
         effort: agent.effort.clone()
+        provider: .Some(agent.provider.clone())
+        account: agent.account.clone()
+        picked: match agent.picked {
+            .Some(picked) => .Some(mobile.bridge.CardPick {
+                provider: picked.provider.clone()
+                model: picked.model.clone()
+                effort: picked.effort.clone()
+                account: picked.account.clone()
+            })
+            .None => .None
+        }
         continues: if mobile.chrome.continues(agent) { .Some(true) } else { .None }
         booked: mobile.chrome.booked(agent, all)
     }

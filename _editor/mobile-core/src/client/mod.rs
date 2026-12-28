@@ -646,6 +646,12 @@ impl Client {
             }
             // Area 3, the composer: its pickers' reads (pickers.rs), an attachment (composer.rs) and the drafts (drafts.rs).
             Request::Models => return self.models().await.unwrap_or_else(failed),
+            Request::PlacedOn { provider, model } => {
+                return self
+                    .placed_on(&provider, model.as_deref())
+                    .await
+                    .unwrap_or_else(failed);
+            }
             Request::Runners => return self.runners().await.unwrap_or_else(failed),
             Request::Roles => return self.roles().await.unwrap_or_else(failed),
             Request::Branches => return self.branches().await.unwrap_or_else(failed),
