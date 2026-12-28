@@ -48,15 +48,17 @@ const role = computed(() => (attrs[`role`] as string | undefined) ?? (shown.valu
 <template>
     <div v-bind="{ ...attrs, class: undefined }" :class="boxClass()" :role="role">
         <Icon :name="icon ?? NOTICE_ICON[shown]" :class="look().icon" aria-hidden="true" />
-        <!-- With actions beside it, a floor clamped to 100%: actions wrap before the sentence squeezes without overflowing narrow boxes. -->
-        <span class="flex-1 break-words" :class="slots.actions ? `min-w-[min(14rem,100%)]` : `min-w-0`">
-            <span v-if="of !== undefined" class="block font-medium">{{ of.title }}</span>
-            <!-- The cause, a shade back: evidence a reader may skip; sized down and in the muted ink, not faded, since fading failed contrast. -->
-            <!-- `whitespace-pre-line`: a machine's refusal quotes its output line by line, which run together reads as one sentence. -->
-            <span v-if="of?.detail !== undefined && of.detail !== ``" class="mt-0.5 block whitespace-pre-line text-2xs text-muted">{{ of.detail }}</span>
-            <slot />
-        </span>
-        <span v-if="slots.actions" class="flex shrink-0 flex-wrap items-center gap-1"><slot name="actions" /></span>
+        <div :class="slots.actions ? `flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1` : `contents`">
+            <!-- With actions beside it, start from natural width (clamped to 100%) and don't shrink: short lines stay on one row while longer ones wrap actions below without squeezing the sentence or stranding dismiss. -->
+            <span class="break-words" :class="slots.actions ? `min-w-0 max-w-full grow shrink-0 basis-auto` : `min-w-0 flex-1`">
+                <span v-if="of !== undefined" class="block font-medium">{{ of.title }}</span>
+                <!-- The cause, a shade back: evidence a reader may skip; sized down and in the muted ink, not faded, since fading failed contrast. -->
+                <!-- `whitespace-pre-line`: a machine's refusal quotes its output line by line, which run together reads as one sentence. -->
+                <span v-if="of?.detail !== undefined && of.detail !== ``" class="mt-0.5 block whitespace-pre-line text-2xs text-muted">{{ of.detail }}</span>
+                <slot />
+            </span>
+            <span v-if="slots.actions" class="flex shrink-0 flex-wrap items-center gap-1"><slot name="actions" /></span>
+        </div>
         <button v-if="of?.action !== undefined" type="button" :class="ui.textButton({ flush: true }, `shrink-0 font-medium`)" @click="of.action.run()">
             {{ of.action.label }}
         </button>

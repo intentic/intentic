@@ -49,9 +49,9 @@ const noticeRecipe = tv({
             md: { box: `gap-2 rounded-lg px-3 py-2 text-xs` },
             lg: { box: `gap-2 rounded-lg px-4 py-3 text-sm` },
         },
-        // The sentence may wrap, so the glyph leads its first line from that line's baseline. A row of actions centres
-        // on one line with it, and wraps under the sentence in a narrow column.
-        actions: { true: { box: `flex-wrap items-center` }, false: { box: `items-baseline` } },
+        // The sentence may wrap, so the glyph leads its first line from that line's baseline. With actions, the sentence
+        // and its buttons wrap inside the middle column while the glyph and dismiss control stay on the outer row.
+        actions: { true: { box: `items-center` }, false: { box: `items-baseline` } },
         strip: { true: { box: `shrink-0 rounded-none border-x-0 border-t-0 py-1.5` } },
     },
     defaultVariants: { size: `md`, actions: false, strip: false },

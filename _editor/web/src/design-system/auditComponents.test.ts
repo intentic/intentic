@@ -151,17 +151,27 @@ describe(`brand and feedback audit fixes`, () => {
         expect(box.innerHTML).toContain(`break-words`);
     });
 
-    it(`Notice breaks long tokens in title and slot and clamps action-row floor`, () => {
+    it(`Notice breaks long tokens, wraps actions from natural width, and keeps dismiss on the outer row`, () => {
         const root = mount(() =>
             h(
                 Notice,
-                { of: { tone: `warning`, title: `https://example.com/unbreakable` } },
+                { of: { tone: `warning`, title: `https://example.com/unbreakable` }, dismissLabel: `Dismiss` },
                 { actions: () => h(`button`, `Retry`) },
             ),
         );
-        const content = root.querySelector(`span.flex-1`) as HTMLElement;
-        expect(content.className).toContain(`break-words`);
-        expect(content.className).toContain(`min-w-[min(14rem,100%)]`);
+        const box = root.firstElementChild!;
+        expect(box.className).not.toContain(`flex-wrap`);
+        const inner = box.querySelector(`:scope > div`)!;
+        expect(inner.className).toContain(`flex-wrap`);
+        const content = inner.querySelector(`:scope > span.break-words`)!;
+        expect(content.className).toContain(`grow`);
+        expect(content.className).toContain(`shrink-0`);
+        expect(content.className).toContain(`basis-auto`);
+        expect(content.className).toContain(`max-w-full`);
+        expect(content.className).toContain(`min-w-0`);
+        expect(content.className).not.toContain(`14rem`);
+        const dismiss = box.querySelector(`:scope > button[aria-label="Dismiss"]`);
+        expect(dismiss).not.toBeNull();
     });
 
     it(`InfoTable drops dead table align-top and wraps unbreakable cells`, () => {
@@ -173,7 +183,7 @@ describe(`brand and feedback audit fixes`, () => {
 
     it(`InfoHint stays open on mouseleave while focused, wires aria-describedby, and closes on Escape`, async () => {
         const root = mount(() => h(InfoHint, { label: `Info` }, () => h(`span`, `Details`)));
-        const outer = root.firstElementChild as HTMLElement;
+        const outer = root.firstElementChild!;
         const trigger = outer.querySelector<HTMLElement>(`[tabindex="0"]`)!;
         trigger.dispatchEvent(new FocusEvent(`focusin`, { bubbles: true }));
         await nextTick();
@@ -365,7 +375,7 @@ describe(`forms and layout audit fixes`, () => {
     it(`PullToRefresh does not run onRefresh on touchcancel`, async () => {
         const onRefresh = jest.fn();
         const root = mount(() => h(PullToRefresh, { onRefresh }, () => h(`div`, `rows`)));
-        const el = root.firstElementChild as HTMLElement;
+        const el = root.firstElementChild!;
         el.dispatchEvent(new Event(`touchcancel`));
         await nextTick();
         expect(onRefresh).not.toHaveBeenCalled();
