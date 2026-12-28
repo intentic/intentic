@@ -216,10 +216,11 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
                       everyMs: HOUR_MS,
                       run: async () => void (await reapTmpCargoTargets({ root: SCRATCH_ROOT, now: Date.now(), logger })),
                   },
-                  // Whatever else is big there and left alone for a day, whoever made it.
+                  // Whatever else is big there and left alone for a day, whoever made it. Daily, since measuring walks all of
+                  // it with a `du`, which an idle sandbox must not pay every hour; a short disk sweeps by itself, sooner.
                   {
                       name: "tmp-idle",
-                      everyMs: HOUR_MS,
+                      everyMs: DAY_MS,
                       run: async () => void (await sweepIdleScratch({ root: SCRATCH_ROOT, remove: removeQuietly, logger }, IDLE_SCRATCH_MS)),
                   },
               ]
