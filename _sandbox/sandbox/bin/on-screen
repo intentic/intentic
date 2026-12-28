@@ -153,7 +153,7 @@ fi
 # loopback that Chromium picks (port 0) and writes into that profile: `on-screen --devtools` reads it, and the `web`
 # tools' browser_connect attaches to it (browser/tools/apps/app-attach.ts). That reaches this browser's windows only,
 # inside this sandbox; the screen itself stays out of reach. A flag the caller passed for any of these is left as given.
-# `chromium` with none installed by that name is the sandbox's own, Playwright's build, which its agent browsers run.
+# `chromium` with none installed by that name is the sandbox's own, where Playwright looks for one, which its agent browsers run.
 if [ "$1" = "chromium" ] && ! command -v chromium >/dev/null 2>&1; then
     own=""
     for candidate in "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux*/chrome; do
@@ -280,9 +280,9 @@ if [ -n "$browser" ]; then
     done
     command=$1
     shift
-    # CHROME FOR TESTING'S BARS (2026-12-08). The sandbox's own browser is Playwright's build, Chrome for Testing, and
-    # it opens every window under a bar nobody can close saying it is only for automated testing; --disable-infobars
-    # takes that away (CfT 156.0.8078.4, checked by screenshot on the sandbox's desktop). This is about to be the owner's
+    # A TESTING BUILD'S BARS (2026-12-08). The sandbox's own browser is built "for testing", as Playwright's is, and such
+    # a build opens every window under a bar nobody can close saying it is only for automated testing; --disable-infobars
+    # takes that away (sandbox-chromium.integration.test.ts measures the window it leaves). This is about to be the owner's
     # everyday browser. Another browser keeps its bars, which may be the owner's to read.
     case "$command" in
         "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux*/chrome | */ms-playwright/chromium-*/chrome-linux*/chrome)

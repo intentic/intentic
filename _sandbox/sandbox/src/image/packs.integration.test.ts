@@ -80,7 +80,8 @@ test("a pack naming an architecture branches on the one it is building for", asy
 
 // Pin-lockstep contracts each pack states in its ponytail comment; a bump on one side without the other fails here, not
 // as a runtime skew.
-//   browser : the packed playwright version matches the daemon's own.
+//   browser : the packed playwright version matches the daemon's own, everywhere the pack runs it: it names the folder our
+//   Chromium goes to, and the daemon looks in its own Playwright's.
 //   codex : the packed CLI matches @openai/codex-sdk's exact dependency.
 //   opencode: the packed CLI matches @opencode/client.
 //   pi : the packed CLI is the one the Pi card installs (its `pack`), at or past the floor the daemon's extension needs.
@@ -92,7 +93,7 @@ test("pack pins are in lockstep with the daemon's own dependency versions", asyn
     };
     const version = (pkg: string): string => JSON.parse(readFileSync(join(sandboxRoot, "node_modules", pkg, "package.json"), "utf8")).version;
     const browser = (await readPack("browser"))!;
-    expect(pin(browser.content, /playwright@(\S+) install/)).toBe(version("playwright"));
+    expect(new Set([...browser.content.matchAll(/playwright@(\S+) /gu)].map((match) => match[1]))).toEqual(new Set([version("playwright")]));
     const codex = (await readPack("codex"))!;
     const sdkDeps = JSON.parse(readFileSync(join(sandboxRoot, "node_modules/@openai/codex-sdk/package.json"), "utf8")).dependencies;
     expect(pin(codex.content, /@openai\/codex@(\S+) /)).toBe(sdkDeps["@openai/codex"]);

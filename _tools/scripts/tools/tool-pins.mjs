@@ -107,6 +107,20 @@ const shaSites = (variable) =>
 const HOST_BUN = "_devices/host-agents/src/bun.ts";
 const HOST_BUN_BUILDS = ["bun-linux-x64", "bun-linux-aarch64", "bun-darwin-x64", "bun-darwin-aarch64", "bun-windows-x64", "bun-windows-aarch64"];
 
+// What browser-chrome.yml last published of the sandbox's browser, and the platform each architecture's archive is for.
+const NEWEST_CHROMIUM = "https://github.com/intentic/intentic/releases/download/browser-engine/newest-chrome.json";
+const CHROMIUM_PLATFORM = { amd64: "linux64", arm64: "linux-arm64" };
+
+// The pack's values for one Chromium, from what that file says: `name` is chrome-<version>-<build>, and <build> is the
+// recipe it was built by. Undefined when it speaks of another version, or leaves a platform out.
+export const chromiumPins = (newest, version) => {
+    const build = newest?.name?.match(/^chrome-([\d.]+)-([0-9a-f]+)$/);
+    const shas = Object.entries(CHROMIUM_PLATFORM).map(([arch, platform]) => [`sha256:${arch}`, newest?.[platform]?.sha256]);
+    return build?.[1] === version && shas.every(([, sha]) => /^[a-f0-9]{64}$/.test(sha ?? ""))
+        ? { build: build[2], ...Object.fromEntries(shas) }
+        : undefined;
+};
+
 // npm's integrity for each of Bun's platform packages at one version; undefined if any could not be read.
 const bunIntegrities = async (version) => {
     const read = await Promise.all(
@@ -154,9 +168,7 @@ export const TOOL_PINS = [
         upstream: { kind: "github-release", repo: "cloudflare/cloudflared" },
         sites: [
             site(DOCKERFILE, /^ARG CLOUDFLARED_VERSION=(\S+)$/gm, 1),
-            ...[
-                "_tools/selfhost/platform/docker-compose.yml",
-            ].flatMap((file) => [
+            ...["_tools/selfhost/platform/docker-compose.yml"].flatMap((file) => [
                 site(file, /cloudflare\/cloudflared:(\d{4}\.\d+\.\d+)@sha256:[a-f0-9]{64}/g, 1),
                 site(file, /cloudflare\/cloudflared:\d{4}\.\d+\.\d+@sha256:([a-f0-9]{64})/g, 1, "digest"),
             ]),
@@ -228,6 +240,31 @@ export const TOOL_PINS = [
         derive: async (version) => {
             const [digest, integrities] = await Promise.all([dockerHubDigest("oven/bun", `${version}-slim`), bunIntegrities(version)]);
             return digest === undefined || integrities === undefined ? undefined : { digest, ...integrities };
+        },
+    },
+    {
+        id: "chromium",
+        label: "Chromium",
+        // Our own build. CI's browser jobs read the pack, so it is pinned once. No soak: the sandbox's browser tests pass on
+        // a build before it is published, and what it brings is mostly Chrome's security fixes. A new build of the same
+        // version is not taken by itself.
+        upstream: { kind: "pointer", url: NEWEST_CHROMIUM, versionIn: (text) => JSON.parse(text).chromium },
+        soakHours: 0,
+        sites: [
+            site(pack("browser"), /^ARG CHROMIUM_VERSION=(\S+)$/gm, 1),
+            site(pack("browser"), /^ARG CHROMIUM_BUILD=(\S+)$/gm, 1, "build"),
+            ...["amd64", "arm64"].map((arch) =>
+                site(pack("browser"), new RegExp(`\\b${arch}\\)[^\\n]*?\\bchromium_sha=([a-f0-9]{64})`, "g"), 1, `sha256:${arch}`),
+            ),
+        ],
+        derive: async (version) => {
+            try {
+                const response = await fetch(NEWEST_CHROMIUM, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+                return response.ok ? chromiumPins(await response.json(), version) : undefined;
+            } catch (error) {
+                console.warn("tool-pins: could not read the newest Chromium's checksums:", error);
+                return undefined;
+            }
         },
     },
     {

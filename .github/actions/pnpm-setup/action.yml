@@ -59,13 +59,12 @@ runs:
       run: |
         # Ordinary jobs carry no Chromium binary and their browser suites stand down. Keep that choice
         # explicit: a browser left under $HOME by another job must not silently enable those suites. Browser
-        # jobs set PLAYWRIGHT_BROWSERS_PATH instead; ci-base carries their system libraries.
+        # jobs get one from .github/actions/chromium instead; ci-base carries its system libraries.
         #
         # It got poisoned the way any cache under $HOME does here: $HOME is /github/home, which the runner
         # process keeps between jobs, so `images-platform` installing a browser for the sign-in smoke handed one
-        # to every job that landed on that runner afterwards. That job now installs into
-        # PLAYWRIGHT_BROWSERS_PATH; this line is what clears the strays already on the fleet, which nobody is
-        # otherwise going to remove by hand.
+        # to every job that landed on that runner afterwards. No job installs one there now; this line is what
+        # clears the strays already on the fleet, which nobody is otherwise going to remove by hand.
         rm -rf "$HOME/.cache/ms-playwright"
 
     - name: Drop the files an earlier job left behind

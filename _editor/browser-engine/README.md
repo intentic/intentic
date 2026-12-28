@@ -8,7 +8,7 @@ The engine is CEF (Chromium as a library) with our patches, on the version Chrom
 
 The browser's windows are in a program of their own, `window/`, which the app starts and directs over a socket, in the words of `wire/`.
 
-[browser-chrome.yml](../../.github/workflows/browser-chrome.yml) does the same for sandboxes' browser: the plain program `chrome` of that Chromium, without CEF, for x64 and ARM. Sandboxes still have Playwright's.
+[browser-chrome.yml](../../.github/workflows/browser-chrome.yml) does the same for sandboxes' browser: the plain program `chrome` of that Chromium, without CEF, for x64 and ARM. The sandbox [image](../../_sandbox/sandbox/image-packs/browser.Dockerfile) pins one, the daily tool bump moves it, and CI's browser jobs use it too.
 
 ## Rules
 

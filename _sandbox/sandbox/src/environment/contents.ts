@@ -27,7 +27,7 @@ interface Staple {
     readonly locate?: (logger: Services["logger"]) => Promise<string | undefined>;
 }
 
-// Playwright installs its browser under its own cache, never on PATH, so `chromium` answered nothing and the browser
+// The sandbox's browser stands where Playwright keeps its own, never on PATH, so `chromium` answered nothing and the browser
 // every agent drives was missing from the list. Asked at the path the daemon's own playwright launches, which the
 // browser pack installs to match.
 const playwrightChromium = async (logger: Services["logger"]): Promise<string | undefined> => {

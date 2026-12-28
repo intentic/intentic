@@ -127,14 +127,18 @@ const githubVersions = async (repo, tagPrefix, assets) => {
 
 // A vendor CDN that names only its newest version (xAI's https://x.ai/cli/stable): that version, published when its
 // build's file was last modified, which is what the soak window needs. One version, since the pointer lists no others.
-const pointerVersions = async ({ url, artifact, arches }) => {
+// A pointer that says more than the version is read by its own `versionIn`, and one that names no `artifact` is written
+// anew with every build, so its own time is the build's.
+const firstWord = (text) => text.trim().split(/\s/)[0];
+const pointerVersions = async ({ url, artifact, arches, versionIn = firstWord }) => {
     try {
         const pointed = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-        const version = pointed.ok ? (await pointed.text()).trim().split(/\s/)[0] : undefined;
+        const version = pointed.ok ? versionIn(await pointed.text()) : undefined;
         if (version === undefined || !isStable(version)) {
             return undefined;
         }
-        const build = await fetch(artifact(version, arches[0]), { method: "HEAD", signal: AbortSignal.timeout(TIMEOUT_MS) });
+        const build =
+            artifact === undefined ? pointed : await fetch(artifact(version, arches[0]), { method: "HEAD", signal: AbortSignal.timeout(TIMEOUT_MS) });
         const at = Date.parse(build.headers.get("last-modified") ?? "");
         return build.ok && Number.isFinite(at) ? [{ version, at }] : undefined;
     } catch {

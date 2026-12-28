@@ -141,9 +141,6 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 30
-    env:
-      # Not $HOME, which a job container maps to a throwaway /github/home.
-      PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,18 +152,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: ./.github/actions/pnpm-setup
-      - name: Install Chromium and its system dependencies
-        shell: bash
-        run: |
-          # A runner can briefly lose its route to the apt mirrors. Retry the complete install so a failed update
-          # with an empty package index does not become a permanent "Unable to locate package" failure.
-          for attempt in 1 2 3; do
-            if pnpm --filter @intentic/e2e exec playwright install --with-deps chromium; then
-              exit 0
-            fi
-            [ "$attempt" -lt 3 ] || exit 1
-            sleep "$((attempt * 15))"
-          done
+      - uses: ./.github/actions/chromium
       - run: pnpm e2e:compat
         env:
           DEBUG: testcontainers
@@ -221,9 +207,6 @@ jobs:
       CARGO_TARGET_DIR: /ci-cache/onboarding-ic-target
       # The freshly published image the box comes up on, the same one the desktop tiers run.
       SANDBOX_E2E_IMAGE: ghcr.io/intentic/sandbox:latest
-      # Not $HOME — ci.yml's platform deploy job carries the full account of why a browser left in a job
-      # container's home directory makes unrelated suites fail on the same runner hours later.
-      PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
       # Carry the job-local socket under a private name, not DOCKER_HOST: the runner's host client reads the job environment too.
       # Export DOCKER_HOST only inside shells using this daemon; a job/step env or GITHUB_ENV value would break the runner's docker exec.
       # The host cannot reach a socket existing only inside the container, including for subsequent cleanup steps.
@@ -310,19 +293,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
           docker-host: ${{ env.JOB_DOCKER_HOST }}
       - uses: ./.github/actions/pnpm-setup
-      - name: Install Chromium and its system dependencies
-        shell: bash
-        working-directory: _tools/onboarding
-        run: |
-          # A runner can briefly lose its route to the apt mirrors. Retry the complete install so a failed update
-          # with an empty package index does not become a permanent "Unable to locate package" failure.
-          for attempt in 1 2 3; do
-            if npx playwright install --with-deps chromium; then
-              exit 0
-            fi
-            [ "$attempt" -lt 3 ] || exit 1
-            sleep "$((attempt * 15))"
-          done
+      - uses: ./.github/actions/chromium
       # musl/static, so the same binary runs wherever this tier puts it. IC_BIN is named HERE rather than in
       # the job's `env:` block, and the difference is not style: `${{ github.workspace }}` expands to the
       # RUNNER HOST's path to the workspace even inside a container job, so the job pointed the CLI lane at a
@@ -1004,27 +975,13 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-    env:
-      # Not $HOME, which a job container maps to a throwaway /github/home.
-      PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           clean: false
       - uses: ./.github/actions/pnpm-setup
-      - name: Install Chromium and its system dependencies
-        shell: bash
-        run: |
-          # A runner can briefly lose its route to the apt mirrors. Retry the complete install so a failed update
-          # with an empty package index does not become a permanent "Unable to locate package" failure.
-          for attempt in 1 2 3; do
-            if pnpm --filter @intentic/perf exec playwright install --with-deps chromium; then
-              exit 0
-            fi
-            [ "$attempt" -lt 3 ] || exit 1
-            sleep "$((attempt * 15))"
-          done
+      - uses: ./.github/actions/chromium
       - run: pnpm perf:browser
 
   # GLYPHS LEVEL WITH THEIR WORDS, on every screen of the demo at two text sizes (_tools/e2e/alignment/glyphs.mts, about a
@@ -1041,26 +998,13 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-    env:
-      # Not $HOME, which a job container maps to a throwaway /github/home.
-      PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           clean: false
       - uses: ./.github/actions/pnpm-setup
-      - name: Install Chromium and its system dependencies
-        shell: bash
-        run: |
-          # As perf-browser above: a runner can briefly lose its route to the apt mirrors.
-          for attempt in 1 2 3; do
-            if pnpm --filter @intentic/e2e exec playwright install --with-deps chromium; then
-              exit 0
-            fi
-            [ "$attempt" -lt 3 ] || exit 1
-            sleep "$((attempt * 15))"
-          done
+      - uses: ./.github/actions/chromium
       # The demo is served from source; only the audit's own process reads a build, the contract's screen addresses.
       - run: pnpm turbo run build --filter=@intentic/sandbox-contract --output-logs=errors-only
       - run: pnpm --filter @intentic/e2e e2e:alignment
@@ -1095,17 +1039,7 @@ jobs:
           ref: main
           persist-credentials: false
       - uses: ./.github/actions/pnpm-setup
-      - name: Install Chromium and its system dependencies
-        shell: bash
-        run: |
-          # As perf-browser above: a runner can briefly lose its route to the apt mirrors.
-          for attempt in 1 2 3; do
-            if pnpm --filter @intentic/site exec playwright install --with-deps chromium; then
-              exit 0
-            fi
-            [ "$attempt" -lt 3 ] || exit 1
-            sleep "$((attempt * 15))"
-          done
+      - uses: ./.github/actions/chromium
       # The browser gets the demo from source, but Node reads builds: the site's words import the constants, and the demo's
       # Vite config the base package.
       - run: pnpm turbo run build --filter=@intentic/constants --filter=@intentic/base --output-logs=errors-only

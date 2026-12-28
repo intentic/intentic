@@ -6,7 +6,7 @@ It runs a real Chromium on a virtual display, streams it through castd and a sha
 
 ## Rules
 
-- Needs Xvfb, a castd and Playwright's Chromium, so CI cannot run it. One run uses about 0.8 GB.
+- Needs Xvfb, a castd and a Chromium where Playwright looks for one, so CI cannot run it. One run uses about 0.8 GB.
 - Time anything you keep under `quiet --`, which waits for a calm machine.
 - It reports against `budgets.json` and fails only with `--strict`.
 - `baselines/legacy.json` is the pipeline castd replaced and cannot be recorded again. Any saved run can be a baseline.

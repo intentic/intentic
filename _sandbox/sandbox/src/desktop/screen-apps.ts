@@ -13,7 +13,7 @@ import { drivableBrowser } from "./on-screen.js";
 /* THE APPS THIS SANDBOX CAN SHOW ON ITS OWNER'S SCREEN (2026-12-07), for Intentic OS's launcher (the editor's
    shell/os/OsLauncher.vue) and the Apps view's Open (native-apps/debian/presses.ts): the `.desktop` entries installed here (@intentic/desktop-automation's desktop-entries.ts says which a launcher shows), each
    with its icon as a data: URL the editor draws as it stands, and the press that starts one through `on-screen`. The
-   sandbox's own Chromium, which Playwright installs with no entry of its own, is offered beside them, since a browser
+   sandbox's own Chromium, which the image installs with no entry of its own, is offered beside them, since a browser
    the agent can drive (bin/on-screen) is the first thing an owner wants on the screen from a sandbox. */
 
 /** Where this sandbox's screen apps are read from and started with. A test hands in its own. */

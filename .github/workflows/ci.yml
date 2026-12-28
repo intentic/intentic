@@ -665,16 +665,6 @@ jobs:
       KOMODO_URL: ${{ secrets.KOMODO_URL }}
       KOMODO_API_KEY: ${{ secrets.KOMODO_API_KEY }}
       KOMODO_API_SECRET: ${{ secrets.KOMODO_API_SECRET }}
-      # WHERE THE SMOKE TEST'S BROWSER LANDS, and the answer must not be $HOME. `playwright install` defaults to
-      # `$HOME/.cache/ms-playwright`, which in a job container is `/github/home` — a directory the runner process
-      # KEEPS BETWEEN JOBS. So this job left a Chromium sitting where every later job on that runner would find
-      # it, and ci-base ships none of Chromium's shared libraries. The sandbox's browser suites stand down when
-      # `chromium.executablePath()` does not exist; here it existed, so they launched it and died on
-      # `libglib-2.0.so.0: cannot open shared object file`. Two suites that are correct in git failed an hour
-      # after this job ran, in a pipeline that never asked for a browser.
-      # The release volume instead: warm across runs (this download is ~200 MB), and invisible to every job that
-      # does not name this variable. pnpm-setup clears the strays the old default already wrote.
-      PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
     steps:
       # Nothing a pull request's job left on this runner: the workspace, .git included, and $HOME (release.yml's header).
       - name: Start from an empty workspace and home
@@ -725,19 +715,7 @@ jobs:
       # It is a real browser because it has to be: the same request answers 200 to curl and 400 to Chromium
       # (smoke-signin.mjs has the evidence), so an HTTP probe would have passed throughout the outage.
       # That is the whole cost justification for installing a browser in a deploy job.
-      - name: Install Chromium and its system dependencies
-        shell: bash
-        working-directory: _tools/e2e
-        run: |
-          # A runner can briefly lose its route to the apt mirrors. Retry the complete install so a failed update
-          # with an empty package index does not become a permanent "Unable to locate package" failure.
-          for attempt in 1 2 3; do
-            if npx playwright install --with-deps chromium; then
-              exit 0
-            fi
-            [ "$attempt" -lt 3 ] || exit 1
-            sleep "$((attempt * 15))"
-          done
+      - uses: ./.github/actions/chromium
       - run: pnpm smoke:signin "${WEB_ORIGIN}"
         working-directory: _tools/e2e
         env:

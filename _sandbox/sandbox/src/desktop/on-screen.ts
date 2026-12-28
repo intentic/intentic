@@ -30,7 +30,7 @@ export const onScreenGuidance = (socket: string = SCREEN_SOCKET): string => {
 };
 
 // THE BROWSERS `on-screen` STARTS DRIVABLE: the same names as its own `case` (bin/on-screen), by the command's file name.
-// `chrome` is the sandbox's own Chromium (Playwright's build), as Google's binary is also named.
+// `chrome` is the sandbox's own Chromium, as Google's binary is also named.
 const CHROMIUM_FAMILY = /^(?:chrome|chromium|chromium-browser|google-chrome(?:-stable|-beta|-unstable)?|brave|brave-browser(?:-stable|-beta|-nightly)?|microsoft-edge(?:-stable|-beta|-dev)?)$/;
 
 /** Whether `on-screen` starts this command with a DevTools port the sandbox's agent can connect to. Pure. */

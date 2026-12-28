@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { versionOfTag } from "../engines/upstream.mjs";
-import { rewrite, toolPin } from "./tool-pins.mjs";
+import { chromiumPins, rewrite, toolPin } from "./tool-pins.mjs";
 
 const patternOf = (id, carries, file) =>
     toolPin(id).sites.find((spot) => spot.carries === carries && (file === undefined || spot.file === file)).pattern;
@@ -38,7 +38,13 @@ test("an image reference moves its tag and its digest as two values, and a test'
     const compose = "_tools/selfhost/platform/docker-compose.yml";
     for (const [id, file, version, next, line] of [
         ["cloudflared", compose, "2026.9.3", "2026.10.0", `        image: cloudflare/cloudflared:2026.9.3@sha256:${A}\n`],
-        ["bun", "_sandbox/sandbox/Dockerfile", "1.4.3", "1.4.4", `COPY --from=oven/bun:1.4.3-slim@sha256:${A} /usr/local/bin/bun /usr/local/bin/bun\n`],
+        [
+            "bun",
+            "_sandbox/sandbox/Dockerfile",
+            "1.4.3",
+            "1.4.4",
+            `COPY --from=oven/bun:1.4.3-slim@sha256:${A} /usr/local/bin/bun /usr/local/bin/bun\n`,
+        ],
     ]) {
         const tagged = rewrite(line, patternOf(id, "version", file), next);
         const digested = rewrite(tagged.text, patternOf(id, "digest", file), B);
@@ -71,6 +77,22 @@ test("a platform's Bun integrity moves on its own line, and its version beside t
     assert.equal(versioned.count, 1);
     assert.equal(moved.count, 1);
     assert.equal(moved.text, source.replace("1.4.3", "1.4.4").replace(Y, Z));
+});
+
+// The browser's build is named by its version and its recipe, and one that is missing for a platform is no build to pin:
+// the image is made for both.
+test("the browser's pins are read from what its workflow published, for the version asked of both platforms", () => {
+    const newest = { name: "chrome-156.0.8078.159-ca4584cf", chromium: "156.0.8078.159", linux64: { sha256: A }, "linux-arm64": { sha256: B } };
+    assert.deepEqual(chromiumPins(newest, "156.0.8078.159"), { build: "ca4584cf", "sha256:amd64": A, "sha256:arm64": B });
+    assert.equal(chromiumPins(newest, "157.0.8100.10"), undefined);
+    assert.equal(chromiumPins({ ...newest, "linux-arm64": undefined }, "156.0.8078.159"), undefined);
+});
+
+test("the browser's checksum moves on its own architecture's line of the pack, not the desktop driver's beside it", () => {
+    const text = `      amd64) label=linux-x86_64; cua_sha=${A} ;;\n      amd64) platform=linux64; chromium_sha=${B} ;;\n`;
+    const moved = rewrite(text, patternOf("chromium", "sha256:amd64"), C);
+    assert.equal(moved.count, 1);
+    assert.equal(moved.text, text.replace(B, C));
 });
 
 test("a release tag reads as a version only behind its declared prefix", () => {

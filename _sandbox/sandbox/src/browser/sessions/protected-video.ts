@@ -9,7 +9,7 @@ import { statePath } from "../../state-paths.js";
 import { untilReady, watchEntry } from "../events/until-ready.js";
 
 /* PROTECTED VIDEO (Netflix, Spotify, most sites that rent films) is played by Google's decoder, Widevine, which is not ours
-   to hand out. Chrome for Testing has it inside. Our own build is to get it from Google, and like every "for testing" build
+   to hand out. Playwright's browser has it inside. Our own build is to get it from Google, and like every "for testing" build
    it keeps its components as they are until it is told otherwise. What a profile fetches it plays only from its next start.
    So it is fetched once for the whole sandbox, by a browser without a window on a profile made for that, and every profile is
    told where it is before it starts. */

@@ -604,9 +604,6 @@ jobs:
       INTENTIC_CI_LANE: machine
       # As verify-providers: a gate's share of the test memory pool.
       TEST_SLOTS_PRIORITY: gate
-      # Not $HOME, which a job container maps to a throwaway /github/home (images-platform says what a browser left
-      # there cost).
-      PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -615,18 +612,7 @@ jobs:
       - uses: ./.github/actions/pnpm-setup
         with:
           lockfile-drift: measure
-      - name: Install Chromium
-        shell: bash
-        run: |
-          # ci-base carries the system libraries and proves Chromium launches during its build. Only the
-          # browser download belongs here; apt's mirrors need not be reachable from the job container.
-          for attempt in 1 2 3; do
-            if pnpm --filter @intentic/webq exec playwright install chromium; then
-              exit 0
-            fi
-            [ "$attempt" -lt 3 ] || exit 1
-            sleep "$((attempt * 15))"
-          done
+      - uses: ./.github/actions/chromium
       # One step, every package run whatever the one before it did, so a failed run names every failure at once.
       - name: The suites this lane exists for
         shell: bash
@@ -659,8 +645,6 @@ jobs:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       PNPM_STORE: /ci-cache/pnpm-store
       TURBO_CACHE_DIR: /ci-cache/turbo
-      # Not $HOME, which a job container maps to a throwaway /github/home.
-      PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -669,18 +653,7 @@ jobs:
       - uses: ./.github/actions/pnpm-setup
         with:
           lockfile-drift: measure
-      - name: Install Chromium and its system dependencies
-        shell: bash
-        run: |
-          # A runner can briefly lose its route to the apt mirrors. Retry the complete install so a failed update
-          # with an empty package index does not become a permanent "Unable to locate package" failure.
-          for attempt in 1 2 3; do
-            if pnpm --filter @intentic/e2e exec playwright install --with-deps chromium; then
-              exit 0
-            fi
-            [ "$attempt" -lt 3 ] || exit 1
-            sleep "$((attempt * 15))"
-          done
+      - uses: ./.github/actions/chromium
       # The sidecar the installer ships, compiled ahead of time as stage-local-files.sh compiles it, so the tier drives
       # what Bun's compiler made of it rather than its source (local-stack.ts reads INTENTIC_FILES_BIN).
       - name: Compile intentic-files ahead of time
@@ -1041,9 +1014,6 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-    env:
-      # Not $HOME, which a job container maps to a throwaway /github/home.
-      PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1066,19 +1036,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: chromium
-        name: Install Chromium and its system dependencies
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        shell: bash
-        run: |
-          # A runner can briefly lose its route to the apt mirrors. Retry the complete install so a failed update
-          # with an empty package index does not become a permanent "Unable to locate package" failure.
-          for attempt in 1 2 3; do
-            if pnpm --filter @intentic/e2e exec playwright install --with-deps chromium; then
-              exit 0
-            fi
-            [ "$attempt" -lt 3 ] || exit 1
-            sleep "$((attempt * 15))"
-          done
+        uses: ./.github/actions/chromium
       # Builds the web first (turbo.json `e2e:signin` depends on `@intentic/web#build`), so the tier serves this commit.
       - id: signin
         if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}

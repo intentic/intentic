@@ -36,6 +36,7 @@ on:
           - ruff
           - pyright
           - pnpm
+          - chromium
           - docker
           - pi
       version:

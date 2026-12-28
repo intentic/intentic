@@ -1,0 +1,13 @@
+# Every job that opens a browser gets it here, after pnpm-setup, and finds it by the PLAYWRIGHT_BROWSERS_PATH this sets for
+# the steps after it. A job without this step has no browser, and its browser suites stand down.
+name: chromium
+description: Install the sandbox's own Chromium where Playwright looks for its browser.
+
+runs:
+  using: composite
+  steps:
+    - name: Install the sandbox's Chromium
+      shell: bash
+      run: |
+        browsers="$(bash _tools/scripts/ci/install-chromium.sh)"
+        echo "PLAYWRIGHT_BROWSERS_PATH=$browsers" >> "$GITHUB_ENV"
