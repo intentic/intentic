@@ -1,11 +1,11 @@
-<!-- SegmentedControl: one of a few exclusive options. Pills pick how a surface is shown, a filter or a short value whose words say it all (Preview/Source, Simple/Advanced, All/Mine, Linux/Windows); an answer that changes how something behaves and needs a line of what it means, on a surface that is that question (Full control/Observe on a computer's card, Hands-off/Hands-on in its dialog), is <ChoiceRows>, never pills, or it looks the same as the view switch beside it. On a settings page of row groups the same kind of answer is these pills in a row's control, the pick's line as the row's description (Comfort/Secure, Off/Watch/On). `variant="underline"` is tabs, which switch between the parts of a page or pane (Jobs/Instructions/Tools); `variant="title"` is a column's name in the top bar that switches (Files/Changes). -->
+<!-- SegmentedControl: one of a few exclusive options. Pills pick how a surface is shown, a filter or a short value whose words say it all (Preview/Source, Simple/Advanced, All/Mine, Linux/Windows); an answer that changes how something behaves and needs a line of what it means, on a surface that is that question (Full control/Observe on a computer's card, Hands-off/Hands-on in its dialog), is <ChoiceRows>, never pills, or it looks the same as the view switch beside it. On a settings page of row groups the same kind of answer is these pills in a row's control, the pick's line as the row's description (Comfort/Secure, Off/Watch/On). `variant="underline"` is tabs, which switch between the parts of a page or pane (Jobs/Instructions/Tools); `variant="title"` is a column's name in the top bar that switches (Files/Changes). A number after a label says how many are there and is quiet; only a `tone` puts it on the plate, which says something there waits for a person. -->
 <script setup lang="ts" generic="T extends string">
 import type { IconName } from "../../icons/iconSets.js";
 import { useDevice } from "../../composables/useDevice.js";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ui } from "../../lib/ui.js";
 import { segmented } from "./segmented.js";
-import { countBadgePlate, countBadgeText, PLATE_MARK_INK, plateMark } from "../feedback/countBadge.js";
+import { type CountBadgeTone, countBadgeInk, countBadgePlate, countBadgeText, PLATE_MARK_INK, plateMark, platesItself } from "../feedback/countBadge.js";
 import { tipText } from "../../lib/tipText.js";
 import type { TooltipValue } from "../../lib/tooltip.js";
 import { useAgentControl } from "../../composables/agentControls.js";
@@ -18,9 +18,12 @@ const {
     wrap = false,
     menuOpen = false,
 } = defineProps<{
-    // - badge: chip with a count after the label; hidden at 0/undefined
-    // - mark: an icon in that chip instead of a number, for a pending action not sized by count; wins over badge
-    // - markSpin: turns that icon, for a mark that stands for work happening right now rather than one waiting
+    // - badge: a number after the label, how many the option holds; hidden at 0/undefined
+    // - mark: an icon there instead of the number, where the size does not matter; wins over badge
+    // - markSpin: turns that icon, for work happening right now
+    // - tone: what the badge or mark counts WAITS FOR A PERSON, and how badly. It alone draws the plate the rail's tiles
+    //   wear for the same thing; without one the number is an inventory (31 installed) in quiet ink. A plate on every tab
+    //   said "look here" about lists that asked nothing, and the reader learned to pass over the ones that did (2026-12-28)
     // - title/markTitle: hover label via v-tooltip, always on the pill, never the chip; markTitle wins with a mark
     // - icon: glyph before the label, for options with a glyph vocabulary defined elsewhere; never replaces it
     // - hue: identity accent as a dot before the label, for an option that stands for a PERSON rather than a view;
@@ -41,6 +44,7 @@ const {
         badge?: number;
         mark?: IconName;
         markSpin?: boolean;
+        tone?: Exclude<CountBadgeTone, `neutral`>;
         markTitle?: TooltipValue;
         detail?: string;
         menu?: boolean;
@@ -172,16 +176,24 @@ const PLATE = `ml-1.5 inline-flex h-[1.35em] shrink-0 items-center self-center j
 const CHIP = `${PLATE} min-w-[1.35em] px-[0.3em]`;
 // A mark's plate is square and unpadded, so its symbol sits on the centre instead of where the padding left it.
 const MARK_CHIP = `${PLATE} w-[1.35em]`;
-// What a tab or pill holds (glyph, label, count) is one row on the label's baseline, for a title's count: a quiet number
-// a size down. The plate and the hue dot centre on the row (`self-center`). A block, not `inline-flex`: an inline-flex
+// What a tab or pill holds (glyph, label, count) is one row on the label's baseline, for the quiet count: a number no
+// larger than its label. The plate and the hue dot centre on the row (`self-center`). A block, not `inline-flex`: an inline-flex
 // row led by a glyph sat on the button's own line by the glyph's bottom edge (a glyph has no baseline), which made a pill
 // with a glyph 5px taller than one without and lifted its label 2px above the "Next" beside it (2026-12-17).
 const ROW = `flex items-baseline`;
-// A title's count is a quiet number on its word's baseline: a plate beside a title in the bar read as a second control.
-const TITLE_COUNT = `ml-1 text-xs tabular-nums text-muted`;
-// Its mark likewise: the line glyph (its own frame kept, as beside any label), centred on the word, no plate. The gold
-// plate beside "Changes" was the one plate left in the bar, and read as a button beside the title.
-const TITLE_MARK = `ml-1.5 self-center text-xs text-muted`;
+// A quiet count is a plain number on its word's baseline: a size down from a tab's or a title's word, and in a pill, whose
+// word is the smallest type there is room for, that word's own size in a lighter ink and weight.
+const quietCount = computed(() =>
+    variant === `pills` ? `ml-1 font-normal tabular-nums text-subtle` : [`ml-1 tabular-nums text-muted`, variant === `underline` && size === `xs` ? `text-2xs` : `text-xs`],
+);
+// A quiet mark likewise: the line glyph (its own frame kept, as beside any label), centred on the word, in the running
+// ink while it turns.
+const quietMark = (turning: boolean): string => `ml-1.5 self-center text-xs ${turning ? `text-link` : `text-muted`}`;
+// Never a plate in the bar's title: beside "Changes" it read as a button, and the tile that led there wears one already.
+const plated = (option: { tone?: CountBadgeTone }): boolean => option.tone !== undefined && variant !== `title`;
+// The attention glyph is its own plate, as large as the plates beside it (its disc is 5/6 of the glyph's box).
+const markInk = (option: { tone?: CountBadgeTone; markSpin?: boolean }): string =>
+    plated(option) ? `ml-1.5 self-center text-base ${countBadgeInk(option.tone)}` : quietMark(option.markSpin === true);
 
 // One step up the type scale from the pill of the same `size`, deliberately: a pill labels a control, where a tab
 // names what the reader is looking at, and at the pill's size it read as a control that had lost its box. The
@@ -357,18 +369,17 @@ const optionClass = (active: boolean): string => (variant === `underline` ? unde
             /><!--
             -->{{ option.label }}<span v-if="option.detail !== undefined" class="max-w-48 truncate whitespace-pre font-normal text-subtle tabular-nums">{{ ` ${option.detail}` }}</span
             ><Icon v-if="opens(option)" name="chevron-down" class="ml-1 self-center text-3xs text-subtle" /><!--
-            The same plate the rail and the phone tab bar draw a count on (countBadge.ts), minus their ring: those
-            overlap the glyph they badge and need separating from it, where this one sits beside a label.
-            A mark is the symbol alone on a square plate, heavier than the pack's line (countBadge.ts, plateMark).
-            In the bar's title the mark is the glyph alone in the count's quiet ink, as the count is a plain number there.
+            Where a tone says it waits for a person, the same plate the rail and the phone tab bar draw (countBadge.ts),
+            minus their ring: those overlap the glyph they badge and need separating from it, where this one sits beside
+            a label. A mark is the symbol alone on a square plate, heavier than the pack's line (countBadge.ts, plateMark).
          --><Icon
-                v-if="option.mark !== undefined && variant === `title`"
+                v-if="option.mark !== undefined && (!plated(option) || platesItself(option.mark))"
                 :name="option.mark"
                 :spin="option.markSpin === true"
-                :class="TITLE_MARK"
-            /><span v-else-if="option.mark !== undefined" :class="[MARK_CHIP, countBadgePlate()]"
+                :class="markInk(option)"
+            /><span v-else-if="option.mark !== undefined" :class="[MARK_CHIP, countBadgePlate(option.tone)]"
                 ><Icon :name="plateMark(option.mark)" :spin="option.markSpin === true" :class="PLATE_MARK_INK" /></span
-            ><span v-else-if="option.badge !== undefined && option.badge > 0" :class="variant === `title` ? TITLE_COUNT : [CHIP, countBadgePlate()]">{{
+            ><span v-else-if="option.badge !== undefined && option.badge > 0" :class="plated(option) ? [CHIP, countBadgePlate(option.tone)] : quietCount">{{
                 countBadgeText(option.badge)
             }}</span></span>
         </button>

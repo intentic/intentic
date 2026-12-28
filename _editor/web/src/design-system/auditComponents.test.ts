@@ -287,6 +287,35 @@ describe(`forms and layout audit fixes`, () => {
         expect(selected.value).toBe(`c`);
     });
 
+    // The plate is the rail's "waits for you": a tab wears it only where its option names a tone, never for how many it holds.
+    it.each([`pills`, `underline`] as const)(`SegmentedControl %s draws how many plainly and only a toned option on the plate`, (variant) => {
+        const root = mount(() =>
+            h(SegmentedControl, {
+                modelValue: `installed`,
+                variant,
+                options: [
+                    { value: `installed`, label: `Installed`, badge: 31 },
+                    { value: `failing`, label: `Failing`, badge: 2, tone: `danger` },
+                    { value: `running`, label: `Running`, mark: `spinner`, markSpin: true },
+                    { value: `owed`, label: `Owed`, mark: `exclamation-circle`, tone: `warning` },
+                    { value: `none`, label: `None`, badge: 0, tone: `info` },
+                ],
+            }),
+        );
+        const drawn = [...root.querySelectorAll<HTMLElement>(`[role="tab"]`)].map((tab) => ({
+            text: tab.textContent?.trim(),
+            plate: tab.innerHTML.match(/bg-\w+-plate|text-(?:warning|danger)/u)?.[0],
+        }));
+        expect(drawn).toEqual([
+            { text: `Installed31`, plate: undefined },
+            { text: `Failing2`, plate: `bg-danger-plate` },
+            { text: `Running`, plate: undefined },
+            // The attention glyph is a disc of its own: the tone's ink, no plate behind it.
+            { text: `Owed`, plate: `text-warning` },
+            { text: `None`, plate: undefined },
+        ]);
+    });
+
     it(`Picker includes chosen value in closed aria-label`, () => {
         const model = ref(`sonnet`);
         const root = mount(() =>

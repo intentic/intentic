@@ -43,6 +43,8 @@ const tabs = computed(() =>
         value: entry.key,
         label: entry.label,
         ...(entry.scope.kind === `running` || entry.scope.kind === `needs` ? { badge: entry.count } : {}),
+        // What runs is an inventory; what needs somebody wears the plate, in the point's own tone.
+        ...(entry.tone === `danger` || entry.tone === `warning` ? { tone: entry.tone } : {}),
     })),
 );
 const picked = computed({

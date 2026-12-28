@@ -144,9 +144,14 @@ const coachOpen = ref(false);
 const coachTrigger = ref<HTMLButtonElement | null>(null);
 const responsiveTrigger = ref<HTMLButtonElement | null>(null);
 const segment = ref(`all`);
-const SEGMENTS = [{ label: `All`, value: `all`, badge: 12 }, { label: `Mine`, value: `mine` }, { label: `Failing`, value: `bad`, badge: 2 }];
-// A badge of 0 draws no chip, so only Tools wears one.
-const PARTS = [`Jobs`, `Instructions`, `Tools`, `Finishing`].map((label) => ({ label, value: label, badge: label === `Tools` ? 3 : 0 }));
+const SEGMENTS = [{ label: `All`, value: `all`, badge: 12 }, { label: `Mine`, value: `mine` }, { label: `Failing`, value: `bad`, badge: 2, tone: `danger` as const }];
+// How many a part holds is a quiet number; a tone puts it on the plate, for what waits on a person there. A badge of 0 draws nothing.
+const PARTS = [
+    { label: `Jobs`, value: `Jobs`, badge: 31 },
+    { label: `Instructions`, value: `Instructions` },
+    { label: `Tools`, value: `Tools`, badge: 3, tone: `info` as const },
+    { label: `Finishing`, value: `Finishing`, badge: 0 },
+];
 const part = ref(`Jobs`);
 const posture = ref(`full`);
 const POSTURES = [{ value: `full`, title: `Full control`, note: `Agents do what the work needs.` }, { value: `observe`, title: `Observe`, note: `Agents only look.` }];
@@ -870,7 +875,7 @@ const pickedTier = ref(`collaborator`);
                     </div>
                     <!-- What the options ARE picks the variant: a filter is pills; the parts of a page are tabs, and in a bar, xs ones whose line is its foot. -->
                     <div class="flex flex-col gap-2">
-                        <span class="ui-field-label">SegmentedControl · pills: a view, filter or short value · underline: a page's parts</span>
+                        <span class="ui-field-label">SegmentedControl · pills: a view, filter or short value · underline: a page's parts · a plain number is how many, a plate is what waits on you</span>
                         <SegmentedControl v-model="segment" :options="SEGMENTS" />
                         <SegmentedControl v-model="part" variant="underline" :options="PARTS" />
                         <SegmentedControl v-model="part" size="xs" variant="underline" class="min-h-8 rounded-t-md bg-card px-3" :options="PARTS" />

@@ -155,7 +155,7 @@ const installedOption = computed(() => {
         value: `installed` as View,
         badge: entries.value.length,
         ...(manage.value && total > 0
-            ? { mark: approvals + broken > 0 ? (`exclamation-circle` as const) : (`arrow-circle-up` as const), markTitle: { title: t(`shared.needs`), tone, rows } }
+            ? { tone, mark: approvals + broken > 0 ? (`exclamation-circle` as const) : (`arrow-circle-up` as const), markTitle: { title: t(`shared.needs`), tone, rows } }
             : {}),
     };
 });

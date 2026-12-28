@@ -24,7 +24,7 @@ const emit = defineEmits<{ add: [] }>();
 const t = useT();
 const scopeOptions = computed(() => [
     { label: t(`sandbox.words.all`), value: `all` as const, badge: counts?.all },
-    { label: t(`sandbox.sandboxSecrets.missing`), value: `missing` as const, badge: counts?.missing },
+    { label: t(`sandbox.sandboxSecrets.missing`), value: `missing` as const, badge: counts?.missing, tone: `warning` as const },
     // Holding a value nobody has spent in a month: what a tidy-up starts from.
     { label: t(`sandbox.sandboxSecrets.unused`), value: `unused` as const, badge: counts?.unused },
 ]);

@@ -3,7 +3,7 @@ import type { ViewBadge } from "@intentic/extension-api";
 import Icon from "@intentic/ui/icon";
 import type { IconName } from "@intentic/ui";
 import { computed } from "vue";
-import { PLATE_MARK_INK, plateMark } from "@intentic/ui/count-badge";
+import { PLATE_MARK_INK, plateMark, platesItself } from "@intentic/ui/count-badge";
 import { badgeChip, badgeClass, badgeText, badgeToneClass } from "./viewBadge";
 
 /* Count chips are shared by navigation, runtime, mobile, and sandbox surfaces. */
@@ -14,7 +14,7 @@ const { badge } = defineProps<{ badge?: ViewBadge | undefined }>();
 // transition gets a falsy toggle rather than a changed prop.
 const shown = computed<ViewBadge | undefined>(() => (badge !== undefined && badgeChip(badge) ? badge : undefined));
 // Attention uses the same circular glyph as notices. It supplies its own plate, so don't draw another behind it.
-const warningMark = computed(() => [`exclamation-circle`, `exclamation-triangle`, `exclamation`].includes(shown.value?.mark ?? ``));
+const warningMark = computed(() => platesItself(shown.value?.mark));
 </script>
 
 <template>

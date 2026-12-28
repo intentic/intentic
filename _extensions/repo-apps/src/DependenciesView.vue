@@ -54,6 +54,7 @@ const tabs = computed(() => [
         label: t(`dependenciesView.tabs.overview`),
         value: `overview` as const,
         badge: findings.value.reduce((sum, finding) => sum + finding.edges.length, 0),
+        tone: `warning` as const,
     },
     { label: t(`dependenciesView.tabs.graph`), value: `graph` as const },
     ...(inside.value !== undefined ? [{ label: t(`dependenciesView.tabs.inside`, { name: inside.value }), value: `inside` as const }] : []),

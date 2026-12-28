@@ -204,15 +204,19 @@ const select = (slug: string): void => {
 };
 
 // A section's own mark keeps the tab's chip; a run takes it only where there is none, turning, and says what it is in
-// the tab's title — a tab has no second corner to put it in.
+// the tab's title — a tab has no second corner to put it in. What a section's badge counts is owed (`info` where it names
+// no tone, as on the rail) unless it says `neutral`; a run is neither, so it turns with no plate under it.
 const optionOf = (tab: HubTab) => {
     const running = tab.badge?.running;
+    const turning = tab.badge?.mark === undefined && running !== undefined;
+    const tone = tab.badge?.tone ?? `info`;
     return {
         label: tab.label,
         value: tab.slug,
         badge: tab.badge?.count,
-        mark: (tab.badge?.mark ?? (running === undefined ? undefined : `spinner`)) as IconName | undefined,
-        markSpin: tab.badge?.mark === undefined && running !== undefined,
+        mark: (turning ? `spinner` : tab.badge?.mark) as IconName | undefined,
+        markSpin: turning,
+        ...(turning || tone === `neutral` ? {} : { tone }),
         ...(running === undefined ? {} : { markTitle: running }),
     };
 };

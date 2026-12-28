@@ -1,7 +1,7 @@
 import type { ViewBadge } from "@intentic/extension-api";
 // The subpath, never the kit's barrel: this module is read by DOM-free callers (registry.test.ts runs in node) and
 // the barrel pulls in useTheme, which touches `document` at import.
-import { countBadgePlate, countBadgeText } from "@intentic/ui/count-badge";
+import { countBadgeInk, countBadgePlate, countBadgeText } from "@intentic/ui/count-badge";
 
 // The plate itself lives in the kit (`components/feedback/countBadge.ts`), since a SegmentedControl option draws the
 // same count and the two had drifted into two looks for one number. What stays here is the mapping from the
@@ -10,15 +10,8 @@ import { countBadgePlate, countBadgeText } from "@intentic/ui/count-badge";
 // Absent tone defaults to the resting count, the tone every core surface leaves unset.
 export const badgeClass = (badge: ViewBadge): string => countBadgePlate(badge.tone);
 
-// Same four volumes as ink alone, for a sentence-shaped badge (no fill, so length itself signals danger).
-const BADGE_INK: Record<NonNullable<ViewBadge["tone"]>, string> = {
-    neutral: `text-muted`,
-    info: `text-link`,
-    warning: `text-warning`,
-    danger: `text-danger`,
-};
-
-export const badgeToneClass = (badge: ViewBadge): string => BADGE_INK[badge.tone ?? `info`];
+// The tone as ink alone, for the attention glyph, which is its own plate.
+export const badgeToneClass = (badge: ViewBadge): string => countBadgeInk(badge.tone);
 
 // Shared "99+" cap, used by rail/mobile/hub alike: a product decision, not each surface's own rounding.
 export const badgeText = ({ count }: ViewBadge): string => countBadgeText(count);

@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { countBadgePlate, countBadgeText, ui } from "@intentic/ui";
+import { countBadgeText, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useTemplateRef } from "vue";
 
 // The phone's Chat | Changes switch, small enough to ride the agent screen's header instead of standing as a row of tabs
 // under it. Two segments, a glyph each, and a thumb the pager slides along with the pages (SwipePages' follower), so the
-// switch is also where the reader sees a swipe land. The Changes segment IS the count of what is still to land, on the
-// same plate every count in the app wears; with nothing to land it falls back to a quiet glyph.
+// switch is also where the reader sees a swipe land. The Changes segment says how many files are still to land beside its
+// glyph, a plain number in the segment's own ink: the plate is for what waits on a person (countBadge.ts), which here is
+// the Land press under the review.
 //
 // Each segment is the header's own glyph button at a thumb's size (`xl`, 40px, as the session menu beside it), round,
 // with `mx-0.5` either side, so the segments step 44px apart: the thumb's width, which is how far the pager moves it.
@@ -57,14 +58,8 @@ defineExpose({ thumb });
             class="aria-selected:text-content aria-selected:hover:bg-transparent aria-selected:active:bg-transparent"
             @click="page = `changes`"
         >
-            <span
-                v-if="pending > 0"
-                class="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-2xs font-semibold leading-none tabular-nums"
-                :class="countBadgePlate()"
-                aria-hidden="true"
-                >{{ countBadgeText(pending) }}</span
-            >
-            <Icon v-else name="file-edit" class="text-sm" aria-hidden="true" />
+            <Icon name="file-edit" class="text-sm" aria-hidden="true" />
+            <span v-if="pending > 0" class="ml-0.5 text-2xs tabular-nums" aria-hidden="true">{{ countBadgeText(pending) }}</span>
         </button>
     </div>
 </template>

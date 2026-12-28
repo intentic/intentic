@@ -4,6 +4,10 @@ import type { IconName } from "../../icons/iconSets.js";
 // The count chip every surface draws the same way: the rail's tile badge, the phone tab bar's, and a
 // SegmentedControl option's. One table, because two of them drifted — the rail was moved to opaque plates and the
 // segmented pill kept the 10–15% tint the plates replaced, so the same number wore two looks on one screen.
+//
+// THE PLATE SAYS SOMETHING WAITS FOR A PERSON. How many a list holds is a plain number beside its name, never this: a tab
+// takes the plate only for an option with a `tone` (SegmentedControl.vue). `neutral` is a tile's inventory, whose corner
+// has no word for a plain number to stand beside.
 
 export type CountBadgeTone = "neutral" | "info" | "warning" | "danger";
 
@@ -27,6 +31,22 @@ const SYMBOL_ON_PLATE = new Map<IconName, IconName>([
 ]);
 
 export const plateMark = (mark: IconName): IconName => SYMBOL_ON_PLATE.get(mark) ?? mark;
+
+// The attention glyph is a disc with its sign knocked out of it: it IS the plate, so it is drawn alone in the tone's ink.
+// On a plate of the same tone it was a ring around a dark disc.
+const DISCS: ReadonlySet<string> = new Set<IconName>([`exclamation-circle`, `exclamation-triangle`, `exclamation`]);
+
+export const platesItself = (mark: string | undefined): boolean => mark !== undefined && DISCS.has(mark);
+
+// The same four volumes as ink alone, for that glyph and for a sentence-shaped badge.
+const INK: Record<CountBadgeTone, string> = {
+    neutral: `text-muted`,
+    info: `text-link`,
+    warning: `text-warning`,
+    danger: `text-danger`,
+};
+
+export const countBadgeInk = (tone: CountBadgeTone = `info`): string => INK[tone];
 
 // The pack's 2-unit line is drawn for a 16–20px glyph; on a plate the symbol is drawn at the digit's own 1em (10px on the
 // rail) and that line went under a pixel. Three units is a pixel and a quarter, the weight of the chip's semibold digits. A CSS property, so

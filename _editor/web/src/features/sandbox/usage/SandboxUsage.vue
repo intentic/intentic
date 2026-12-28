@@ -45,7 +45,7 @@ const needsAction = computed(() => planLimitSummary(planRows.value).attention.le
 const views = computed(() => {
     const spend = { label: t(`sandbox.sandboxUsage.spendView`), value: `spend` as const };
     const limits = { label: t(`shared.planLimits`), value: `limits` as const };
-    const flagged = { ...limits, mark: `exclamation-circle` as const, markTitle: t(`sandbox.planLimitsPanel.needsAction`) };
+    const flagged = { ...limits, tone: `warning` as const, mark: `exclamation-circle` as const, markTitle: t(`sandbox.planLimitsPanel.needsAction`) };
     return [spend, needsAction.value ? flagged : limits];
 });
 

@@ -293,7 +293,7 @@ const compactOptions = computed(() => [
     { label: t(`app.index.app`), value: `app` },
     { label: t(`app.index.terminal`), value: `terminal` },
     { label: t(`app.index.fresh`), value: `fresh`, badge: counts.value.fresh },
-    { label: t(`app.index.requests`), value: `requests`, badge: counts.value.requests },
+    { label: t(`app.index.requests`), value: `requests`, badge: counts.value.requests, tone: `info` as const },
     ...(removedCount.value > 0 ? [{ label: t(`app.index.removed`), value: `removed`, badge: removedCount.value }] : []),
     ...(offerBringIn.value ? [{ label: t(`app.bringIn.title`), value: `bring-in` }] : []),
 ]);

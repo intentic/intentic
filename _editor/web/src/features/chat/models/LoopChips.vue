@@ -50,6 +50,7 @@ interface Segment {
     title: TooltipValue;
     disabled?: boolean;
     mark?: IconName;
+    tone?: `warning`;
     markTitle?: TooltipValue;
 }
 
@@ -70,6 +71,7 @@ const options = computed(() =>
             option.title = issue ?? t(`chat.modelPicker.connectNamed`, { provider: option.label });
         } else if (issue !== undefined) {
             option.mark = `exclamation-triangle`;
+            option.tone = `warning`;
             option.markTitle = issue;
         }
         return option;

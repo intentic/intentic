@@ -25,9 +25,9 @@ const tab = computed<Tab>({
     set: (next) => host().route.setQuery({ section: next === `sources` ? undefined : next }),
 });
 const tabs = computed(() => [
-    { value: `sources` as const, label: t(`tabs.sources`), icon: `link` as const, badge: failingSources(snapshot.data.value?.sources ?? []).length || undefined },
-    { value: `peers` as const, label: t(`tabs.peers`), icon: `users` as const, badge: snapshot.data.value?.peers.filter((peer) => peer.state !== `ok`).length || undefined },
-    { value: `published` as const, label: t(`tabs.published`), icon: `upload` as const, badge: snapshot.data.value?.publishing.waiting.length || undefined },
+    { value: `sources` as const, label: t(`tabs.sources`), icon: `link` as const, badge: failingSources(snapshot.data.value?.sources ?? []).length || undefined, tone: `warning` as const },
+    { value: `peers` as const, label: t(`tabs.peers`), icon: `users` as const, badge: snapshot.data.value?.peers.filter((peer) => peer.state !== `ok`).length || undefined, tone: `warning` as const },
+    { value: `published` as const, label: t(`tabs.published`), icon: `upload` as const, badge: snapshot.data.value?.publishing.waiting.length || undefined, tone: `info` as const },
     { value: `roles` as const, label: t(`tabs.roles`), icon: `server` as const },
     { value: `curation` as const, label: t(`tabs.curation`), icon: `sparkles` as const },
 ]);

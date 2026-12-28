@@ -207,12 +207,12 @@ const counts = computed(() => ({
 }));
 // The Errors tab appears only once something fails, so its presence is itself the alert; it stays while active so a
 // fixed run can't strand the filter.
-const viewOptions = computed<{ label: string; value: View; badge: number }[]>(() => [
+const viewOptions = computed<{ label: string; value: View; badge: number; tone?: `danger` }[]>(() => [
     { label: t(`automationsView.all`), value: `all`, badge: counts.value.all },
     { label: t(`automationsView.on`), value: `on`, badge: counts.value.on },
     { label: t(`automationsView.off`), value: `off`, badge: counts.value.off },
     ...(counts.value.failing > 0 || view.value === `failing`
-        ? [{ label: t(`automationsView.errors`), value: `failing` as const, badge: counts.value.failing }]
+        ? [{ label: t(`automationsView.errors`), value: `failing` as const, badge: counts.value.failing, tone: `danger` as const }]
         : []),
 ]);
 

@@ -56,7 +56,7 @@ const counts = computed(() => fleetCounts(rows, readAt));
 const statusOptions = computed(() => [
     { value: `all` as const, label: t(`sandbox.deviceBoard.all`), badge: rows.length },
     { value: `live` as const, label: t(`sandbox.deviceBoard.live`), badge: counts.value.live },
-    { value: `attention` as const, label: t(`sandbox.deviceBoard.attention`), badge: counts.value.attention },
+    { value: `attention` as const, label: t(`sandbox.deviceBoard.attention`), badge: counts.value.attention, tone: `warning` as const },
     { value: `offline` as const, label: t(`sandbox.deviceBoard.offline`), badge: counts.value.offline },
 ]);
 // A phone's board is the computers and the way to one: which sandbox belongs on which is a desk's work over the whole
