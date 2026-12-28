@@ -417,4 +417,9 @@
 // it told. An automation on such an event may name how long a message may wait (`maxDelayMinutes`), and a sandbox on its
 // owner's computer then sleeps in between and wakes to look, where it otherwise stays awake. Additive: an older host ignores
 // it and stays awake, so it needs no higher `engines.intentic` floor. The recorded surface grows the manifest schema.
-export const extensionApiVersion = "2.100.0";
+// 2.101.0 (2026-12-28): `@intentic/extension-ui` gains `SandboxMark`, a sandbox's logo for a view that holds only its address
+// (who deployed a stack), its name on a hover, and `sandboxFaceOf` (its type `SandboxFace`), that name and logo for words of
+// the view's own. The editor looks both up in the reader's own list, which no extension is handed: a sandbox without a logo
+// is its initial, one the reader does not know a plain glyph and undefined. Additive: an extension that imports either
+// raises its `engines.intentic` floor to here.
+export const extensionApiVersion = "2.101.0";

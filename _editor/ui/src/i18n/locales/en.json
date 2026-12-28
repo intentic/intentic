@@ -298,6 +298,9 @@
     "sandboxDeviceDetail": {
         "devicesAgentDoesntReport": "Update this device's agent to see which files."
     },
+    "sandboxMark": {
+        "another": "Another sandbox"
+    },
     "sandboxResourcesDialog": {
         "all": "all",
         "allMax": "all {max}",

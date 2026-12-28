@@ -7,6 +7,7 @@ export { clipboardOf, COPIED_MS, type Copied, readClipboard, useCopied, writeCli
 // `appLink` applies the matching anchor attributes for surfaces with no router.
 export { appLink, browserOwnsClick } from "./lib/link.js";
 export { provideShownAddress, shownAddress } from "./lib/address/shownAddress.js";
+export { provideSandboxFaces, type SandboxFace, sandboxFaceOf } from "./lib/address/sandboxFace.js";
 export { provideAddressShare, type SharedAddress, useAddressShare } from "./lib/address/shareAddress.js";
 export { provideTabHandOff, tabHandOff } from "./lib/address/heldTab.js";
 // Waiting for a freshly minted preview hostname, and the tab-opening dance for a forwarded port.
@@ -226,6 +227,8 @@ export { isRunnerRow, runnerLine } from "./components/sandbox/deviceRunner.js";
 export { default as SandboxResourcesDialog } from "./components/sandbox/SandboxResourcesDialog.vue";
 // The sandbox's switcher logo: picture, monogram, or server glyph, with no plate behind it.
 export { default as SandboxLogo } from "./components/sandbox/SandboxLogo.vue";
+// The same logo for a caller that holds only the sandbox's address: name and picture are looked up, a stranger's is a glyph.
+export { default as SandboxMark } from "./components/sandbox/SandboxMark.vue";
 // The Stylize logo's glyphs in the Glaze look, saved as an SVG data URL any logo surface draws, and read back from one.
 export { LOGO_ICONS, type LogoStyle, logoSilhouette, logoStyleImage, readLogoStyle } from "./components/sandbox/logoStyle.js";
 export { askFrom, type EngineFacts, type ResourcesForm, runningShape } from "./components/sandbox/sandboxResources.js";

@@ -157,6 +157,8 @@ export const extensionUiNames = [
     "vAction",
     "wordDiff",
     "shownAddress",
+    "sandboxFaceOf",
+    "SandboxMark",
 ];
 
 // Names kept only so extensions built against them still link: what to use instead, when it was deprecated, the

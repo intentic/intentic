@@ -5,11 +5,13 @@ import { basePx } from "../../composables/useTextSize.js";
 import Icon from "../primitives/Icon.vue";
 import { logoStyleImage, readLogoStyle } from "./logoStyle.js";
 
-const { size, image, name } = defineProps<{
+const { size, image, name, plated } = defineProps<{
     /** Pixels; omit to stretch to the container's box (rail tile, list row). */
     size?: number;
     image?: string | null;
     name?: string;
+    /** A plate under the initial or the glyph standing in for a picture, where nothing around it gives it one. */
+    plated?: boolean;
 }>();
 
 // A logo made by the editor's Stylize logo (marked data-intentic-logo) is drawn from its marker in the current look,
@@ -52,6 +54,7 @@ const box = computed(() =>
           },
 );
 const broken = ref(false);
+const drawn = computed(() => Boolean(src.value) && !broken.value);
 watch(src, () => {
     broken.value = false;
 });
@@ -60,10 +63,11 @@ watch(src, () => {
 <template>
     <span
         class="relative inline-flex shrink-0 items-center justify-center overflow-hidden text-muted"
+        :class="plated && !drawn ? `bg-overlay` : ``"
         :style="{ width: box.width, height: box.height, ...(box.fontSize === undefined ? {} : { fontSize: box.fontSize }) }"
         aria-hidden="true"
     >
-        <img v-if="src && !broken" :src="src" alt="" class="h-full w-full object-contain" draggable="false" @error="broken = true" />
+        <img v-if="src && drawn" :src="src" alt="" class="h-full w-full object-contain" draggable="false" @error="broken = true" />
         <span v-else-if="letter !== undefined" class="font-semibold uppercase leading-none text-content">{{ letter }}</span>
         <Icon v-else name="server" :style="{ fontSize: size === undefined ? `1.125rem` : basePx(size * 0.55) }" />
     </span>

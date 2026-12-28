@@ -87,13 +87,14 @@ export interface CloudSeed {
     // A downgrade scheduled for the renewal date.
     readonly downTo?: HostedTierId;
     readonly color: string;
+    readonly image?: string;
 }
 
 export const DEMO_CLOUD_SANDBOXES: readonly CloudSeed[] = cloudShown
     ? [
           { id: `cloud-scratch`, name: `scratch`, tier: `free`, usedMinutes: (FREE_TIER.monthlyHours - 6) * 60, ooms: 3, color: `#c2703d` },
           { id: `cloud-api`, name: `api-staging`, tier: `standard`, usedMinutes: 40 * 60, ooms: 0, color: `#5b7fa6` },
-          { id: `cloud-docs`, name: `docs-site`, tier: `max`, usedMinutes: 22 * 60, ooms: 0, downTo: `standard`, color: `#8a6fb0` },
+          { id: `cloud-docs`, name: `docs-site`, tier: `max`, usedMinutes: 22 * 60, ooms: 0, downTo: `standard`, color: `#8a6fb0`, image: homeSandboxLogos.personal },
       ]
     : [];
 
@@ -102,7 +103,7 @@ export const cloudRow = (seed: CloudSeed): SandboxSummary => ({
     ...DEMO_SANDBOX,
     id: seed.id,
     name: seed.name,
-    image: null,
+    image: seed.image ?? null,
     color: seed.color,
     daemonUrl: `https://${seed.name}.demo.invalid`,
     tier: `owner`,

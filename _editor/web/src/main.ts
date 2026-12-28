@@ -21,6 +21,7 @@ import { sandboxAnalyticsGate } from "./features/sandbox/analytics/analyticsGate
 import { useAuth } from "./client/auth/useAuth";
 import { startAudienceSync } from "./client/sandbox/audienceSync";
 import { installShownAddresses } from "./client/endpoint/shownAddress";
+import { installSandboxFaces } from "./client/sandbox/sandboxFaces";
 import { askListAhead } from "./client/sandbox/useSandbox";
 import { directMode } from "./client/directory/directState";
 import { apiClient } from "./lib/useApi";
@@ -149,6 +150,8 @@ highlightInWorker();
 installDesktopLinks();
 // Addresses people read, copy or open are the ones under the sandbox's own domain, once it answers at one.
 installShownAddresses();
+// A sandbox named only by its address is drawn by the name and logo this account knows it by.
+installSandboxFaces();
 // The way out of a shell that holds no tabs, and the share sheet of a phone's app.
 installHandOffs();
 // The app's window going full screen with the page, which no webview does by itself (environments/desktop.ts).

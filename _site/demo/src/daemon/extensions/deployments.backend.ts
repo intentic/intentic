@@ -38,6 +38,9 @@ interface Stack {
     readonly url: string;
     readonly folder: string;
     readonly managed: boolean;
+    // Another sandbox deployed it, by its address: the board wears that one's logo, and only reads the stack.
+    readonly ownedElsewhere?: boolean;
+    readonly ownedBy?: string;
 }
 
 const service = (name: string, image: string, over: Partial<Service> = {}): Service => ({
@@ -63,6 +66,8 @@ const stack = (name: string, state: string, services: readonly Service[], over: 
     managed: true,
     ...over,
 });
+
+const from = (ownedBy: string): Partial<Stack> => ({ ownedElsewhere: true, ownedBy });
 
 const SHOP_SERVICES = (tag: string) => [
     service(`web`, `ghcr.io/acme/shop-web:${tag}`, { ports: [`443->3000/tcp`] }),
@@ -94,6 +99,11 @@ const BOARDS = {
                 managed: false,
                 folder: `/home/ops/grafana`,
             }),
+            // From two of the owner's cloud sandboxes (world/account.ts), one with a logo and one without, and from one that is
+            // not on their account.
+            stack(`docs`, `running`, [service(`web`, `ghcr.io/acme/docs:2f61c0e`)], from(`https://docs-site.demo.invalid`)),
+            stack(`api-preview`, `stopped`, [service(`api`, `ghcr.io/acme/api:77ab012`, { state: `stopped`, status: `Exited (0) 2 days ago`, restart: `no`, exitCode: 0 })], from(`https://api-staging.demo.invalid`)),
+            stack(`partner-feed`, `unhealthy`, [service(`sync`, `ghcr.io/partner/feed:1.8`, { state: `failing`, status: `Restarting (1) 40 seconds ago`, restart: `always`, exitCode: 1 })], from(`https://sandbox-5d1e90b7c3aa.sbx.intentic.dev`)),
             stack(`load-test`, `stopped`, [service(`k6`, `grafana/k6:latest`, { state: `stopped`, status: `Exited (0) 12 days ago`, restart: `no`, exitCode: 0 })], {
                 managed: false,
                 folder: `/home/ops/load-test`,

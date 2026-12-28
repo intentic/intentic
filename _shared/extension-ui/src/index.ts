@@ -65,6 +65,12 @@ export {
     // One of the sandbox's addresses as its owner reads it, on their own domain when it has one; for a link of your own,
     // as `AddressField` does for the one it shows.
     shownAddress,
+    // A sandbox known by its address alone, as something recorded it: its logo, with its name on a hover, and a plain glyph
+    // for one the reader does not know. `sandboxFaceOf` is its name and logo for words of your own, undefined for such a one;
+    // read it inside a render or a computed, since the account's list may land after your view.
+    SandboxMark,
+    sandboxFaceOf,
+    type SandboxFace,
     StatusTally,
     type TallyItem,
     DagEditor,

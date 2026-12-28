@@ -1,5 +1,5 @@
 {
-    "version": "2.100.0",
+    "version": "2.101.0",
     "manifestSchema": "3a91150f7c65d5f58858cd86324f9c658aec72b3b1f74f700f55923a488602d8",
     "since": {
         "manifest": {
@@ -296,6 +296,7 @@
             "Row": "2.31.0",
             "RowGroup": "2.31.0",
             "RowNote": "2.34.0",
+            "SandboxMark": "2.101.0",
             "ScrollFrame": "2.31.0",
             "SearchBar": "2.31.0",
             "Section": "2.34.0",
@@ -351,6 +352,7 @@
             "noticeOf": "2.31.0",
             "openForwardedPort": "2.31.0",
             "pairEdits": "2.31.0",
+            "sandboxFaceOf": "2.101.0",
             "seriesColor": "2.31.0",
             "serveWorkerCall": "2.31.0",
             "shownAddress": "2.97.0",
