@@ -667,7 +667,13 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         grants,
         // The same host the extension enumerators read, so a connector's hosts come from exactly the installed set.
         ...secretHostSources({ workspace, files: workspaceSlice.files, capabilities, config }, capabilitiesParts),
-        ...principalsOfAuth(authSlice, orgPolicy, roles),
+        ...principalsOfAuth(
+            authSlice,
+            orgPolicy,
+            roles,
+            () => whole().runnerParent.current !== undefined,
+            (conversationId) => (conversationId === undefined ? undefined : whole().runnerParent.current?.principalChains?.get(conversationId)),
+        ),
         conversationEntry: agents.entry,
         ...keyringReach(whole, config),
         logger,

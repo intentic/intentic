@@ -16,6 +16,8 @@ export const runnerOf = (entry: Pick<PersistedAgent, "placement">): string | und
 export interface RunnerStopped {
     readonly stopped: boolean;
     readonly reason?: string;
+    // Its build lacks the door: nothing it was asked for can be stopped from here, however often it is asked.
+    readonly older?: true;
 }
 
 // Nothing stopped for a conversation that runs here. A runner out of reach, or older than the door, stops nothing and
@@ -43,6 +45,7 @@ export const stopOnRunner = async (
         if (olderRunner(error)) {
             return {
                 stopped: false,
+                older: true,
                 reason: `The runner "${runner}" runs a build older than stopping from the card; update the runner, or stop it from its own terminal.`,
             };
         }

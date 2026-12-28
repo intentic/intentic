@@ -54,19 +54,23 @@ export const resetRemoteRequests = (): void => raised.clear();
 /** What forwarding an answer reads: the runner's client, the conversation to stop on a dismissal, the parent's grants, and the workspace and log for attachments. */
 export type ReplyServices = Pick<Services, "runnerHub" | "conversations" | "workspace" | "logger" | "grants">;
 
+/** What became of an answer forwarded to a runner: `missing` where no runner holds the card or it did not apply, and why
+ *  where the card still waits for somebody else's. */
+export type RemoteReply = "settled" | "missing" | { readonly refused: string };
+
 /**
- * An answer to a card minted on a runner, forwarded there; false when no runner holds the card or it did not apply. The
- * files an own-words answer attaches are uploads here, which the runner's mirror lacks, so they go as bytes. Both doors
- * an answer comes through use it: a person's reply (agent.routes.ts) and a parent's answer to its child (children.ts),
- * since a child placed on a runner parks on a card this sandbox's registry never held. A person's verified identity rides
- * down with it; the runner never sends an identity back. A conversation-wide yes is also kept here, but only when the
- * runner says this exact card admitted it and names the conversation the parent already associated with the card.
+ * An answer to a card minted on a runner, forwarded there. The files an own-words answer attaches are uploads here, which
+ * the runner's mirror lacks, so they go as bytes. Both doors an answer comes through use it: a person's reply
+ * (agent.routes.ts) and a parent's answer to its child (children.ts), since a child placed on a runner parks on a card
+ * this sandbox's registry never held. A person's verified identity rides down with it; the runner never sends an identity
+ * back. A conversation-wide yes is also kept here, but only when the runner says this exact card admitted it and names the
+ * conversation the parent already associated with the card.
  */
-export const replyOnRunner = async (services: ReplyServices, input: AgentReply, caller?: Caller): Promise<boolean> => {
+export const replyOnRunner = async (services: ReplyServices, input: AgentReply, caller?: Caller): Promise<RemoteReply> => {
     const remote = remoteRequestOf(input.requestId);
     const client = remote === undefined ? undefined : services.runnerHub.client(remote.runnerId);
     if (remote === undefined || client === undefined) {
-        return false;
+        return "missing";
     }
     if (input.kind === "question" && input.cancelled === true) {
         services.conversations.send(remote.conversationId, { kind: "stop", ending: "dismissed" });
@@ -74,12 +78,12 @@ export const replyOnRunner = async (services: ReplyServices, input: AgentReply, 
     const attached = input.kind === "question" ? Object.values(input.attachments ?? {}).flat() : [];
     // One resolving outside the workspace stays behind: the answer still names it, as it does here (question-answers.ts).
     const files = attached.length === 0 ? undefined : (await inlineFiles(services.workspace.root, services.logger, { mentions: attached })).files;
-    let answer: { readonly applied: boolean; readonly standingConversationId?: string | undefined };
+    let answer: { readonly applied: boolean; readonly standingConversationId?: string | undefined; readonly refused?: string | undefined };
     try {
         answer = await client.reply({ ...input, ...opt("files", files), ...opt("caller", callerToRunner(caller)) });
     } catch (error) {
         services.logger.warn({ err: error, runner: remote.runnerId }, "runner: forwarding an answer failed");
-        return false;
+        return "missing";
     }
     if (answer.applied) {
         if (answer.standingConversationId === remote.conversationId) {
@@ -91,5 +95,8 @@ export const replyOnRunner = async (services: ReplyServices, input: AgentReply, 
         }
         forgetRemoteRequest(input.requestId);
     }
-    return answer.applied;
+    if (answer.refused !== undefined) {
+        return { refused: answer.refused };
+    }
+    return answer.applied ? "settled" : "missing";
 };

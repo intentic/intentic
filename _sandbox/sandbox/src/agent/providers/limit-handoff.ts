@@ -69,7 +69,9 @@ export const handoffOfferOf = async (
     const carries = params.sessionId !== undefined;
     const runner = worktreeOf(services.agents.entry(params.turn.conversationId))?.runner;
     const trim = carries && runsClaudeCode(params.turn) ? await (runner === undefined ? estimateSessionTrim(services, params) : estimateTrimOnRunner(services, runner, params)) : undefined;
-    const summary = (await roleModelIsSet(services, "handoff-summary"))
+    // The summary is written from the conversation's record, which stays here while a runner's session is opened there: it
+    // would open on nothing. Its session can still be carried or trimmed, both of which happen where it lives.
+    const summary = runner === undefined && (await roleModelIsSet(services, "handoff-summary"))
         ? {
               tokens: (trim?.overhead ?? FRESH_OVERHEAD_TOKENS) + params.handoffTokens + SUMMARY_TOKENS,
               reads: estimateTokens(renderRecord(params.rows, Number.POSITIVE_INFINITY)),

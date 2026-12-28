@@ -13,12 +13,12 @@ import type { BorrowedClaude } from "../agent/providers/claude/claude-relay.js";
 import { opt } from "../opt.js";
 import type { MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
 import type { Said, Unsaid } from "../seams/turn-starter.js";
-import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { RunnerIdentity } from "./runner-identity.js";
 import type { ParentSubagentCall } from "./fleet/parent-subagents.js";
 import type { ParentFilesCall } from "./files/parent-files.js";
 import type { ParentFleetCall } from "./fleet/parent-fleet.js";
 import type { ParentSignIns } from "./sign-ins/parent-sign-ins.js";
+import type { PrincipalChain } from "../access/principal-chain.js";
 
 // The runner's side of the credential doors: a dispatched turn asks the origin sandbox for its credential per turn over
 // HTTPS, translated back into the same shape local resolution produces. A Claude account's token rotates at the parent:
@@ -35,14 +35,14 @@ export interface ParentCredentials {
     readonly claude?: BorrowedClaude;
     // Every other sign-in of the parent's, which this daemon's stores and loops read in place of its own (runners/sign-ins/).
     readonly signIns?: ParentSignIns;
-    // Settles a need-backed card where its need lives. No caller crosses this direction: a runner cannot name a person.
-    readonly replyNeed?: (reply: AgentReply) => Promise<"settled" | "missing" | { readonly refused: string } | undefined>;
     // Hands a wake for one of the parent's conversations to the parent (runners/ownership/wake.ts); undefined keeps it here.
     readonly wake?: (said: Said) => Promise<MessageReceipt | Unsaid | undefined>;
     // Asks the parent's fleet a read, or has it do a write, one of its conversations' turns made here (runners/fleet/parent-fleet.ts).
     readonly fleet?: ParentFleetCall;
     // Has the parent run a subagents tool one of its conversations' turns called here (runners/fleet/parent-subagents.ts).
     readonly subagents?: ParentSubagentCall;
+    // The exact member/role/service limits sent with each dispatched turn, keyed by conversation.
+    readonly principalChains?: Map<string, PrincipalChain>;
     // Asks the parent for files of its own, for one of its conversations' turns running here (runners/files/bring.routes.ts).
     readonly files?: ParentFilesCall;
 }
@@ -87,6 +87,7 @@ export const parentCredentialSource = (identity: RunnerIdentity, logger: { warn:
     };
 
     return {
+        principalChains: new Map(),
         claude: { lent: (account) => lent.get(account), remint },
         resolve: async (input) => {
             const body: RunnerCredentialRequest = input;

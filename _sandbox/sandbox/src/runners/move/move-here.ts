@@ -1,3 +1,4 @@
+import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { newRowId } from "@intentic/sandbox-contract/ids/row-ids";
 import { errorMessage } from "@intentic/base/errors";
@@ -22,7 +23,12 @@ import type { RunnerClient, RunnerHub } from "../runner-peer.js";
    lives on the runner, is let go, so its next turn here opens one seeded from its record. */
 
 const MOVE_HERE_BUSY = "the conversation's turn is running, wait for it to finish (or stop it), then move it";
-const MOVE_SWEEP_MS = 2 * 24 * 60 * 60 * 1000;
+// Every ignored output the conversation's checkout holds, however old: once it is off the runner nothing sweeps them again.
+const EVERY_OUTPUT_MS = Number.MAX_SAFE_INTEGER;
+// Slack on the second sweep's window, since the runner dates its files by its own clock.
+const RESWEEP_SLACK_MS = 5 * 60 * 1000;
+// Names listed in a notice before the rest are counted.
+const NAMED = 10;
 
 // The doors of a runner a move uses.
 type MoveDoor = RunnerClient;
@@ -69,6 +75,9 @@ export const moveHereDeps = (services: Pick<Services, "agents" | "runnerHub" | "
 // Drawn at its level, as the dispatch's own notices of a runner's work are (agent_notice frames).
 const notice = (text: string, level: "info" | "warning"): TranscriptRow => ({ role: "notice", text, rowId: newRowId(), agentNotice: { level } });
 
+const listed = (names: readonly string[]): string =>
+    [...names.slice(0, NAMED).map((name) => `refs/${name}`), ...(names.length > NAMED ? [`${names.length - NAMED} more`] : [])].join(", ");
+
 // What the runner holds of the conversation's turns that would be lost by moving now; undefined when nothing.
 const heldBack = async (client: MoveDoor, conversationId: string, runner: string): Promise<string | undefined> => {
     // a runner too old to say holds nothing it could hand over, as the dispatch reads it (runner-relay.ts).
@@ -108,35 +117,58 @@ export const moveConversationHere = async (services: MoveHereDeps, conversationI
             });
         }
         const sync = { op: "push" as const, conversationId, branch: placement.branch, repos: await syncRepos(services, placement) };
-        const pushed = await pushHome(services, client, sync, placement, new Map());
-        if (pushed.failure !== undefined) {
-            throw new ORPCError("CONFLICT", { message: `the runner "${runner}" could not send this conversation's work here (${pushed.failure}), so it stays on the runner` });
+        const applied = new Map<string, string>();
+        const push = async (): Promise<Awaited<ReturnType<typeof pushHome>>> => {
+            const pushed = await pushHome(services, client, sync, placement, applied);
+            if (pushed.failure !== undefined) {
+                throw new ORPCError("CONFLICT", { message: `the runner "${runner}" could not send this conversation's work here (${pushed.failure}), so it stays on the runner` });
+            }
+            return pushed;
+        };
+        const bringOutputs = async (withinMs: number): Promise<readonly AgentEvent[]> => {
+            try {
+                return await sweepOutputsHome(
+                    {
+                        hub: services.runnerHub,
+                        logger: services.logger,
+                        runnerId: runner,
+                        workspaceRoot: services.workspace.root,
+                        conversationId,
+                    },
+                    withinMs,
+                    placement.repos.map(({ repo }) => ({ repo, checkout: services.agentWorktrees.worktreeDir(conversationId, repo) })),
+                    undefined,
+                    true,
+                );
+            } catch (error) {
+                throw new ORPCError("CONFLICT", { message: `the runner "${runner}" could not send every ignored output here (${errorMessage(error)}), so it stays on the runner` });
+            }
+        };
+        // Everything that can refuse the move comes first: what runs there is stopped only once the rest is here, so a
+        // refused move leaves the conversation as it was.
+        const pushed = await push();
+        const sweptAt = Date.now();
+        const outputs = [...(await bringOutputs(EVERY_OUTPUT_MS))];
+        let leftRefs: readonly string[];
+        try {
+            leftRefs = await bringNewReferenceEntriesHome(services.workspace.root, client);
+        } catch (error) {
+            throw new ORPCError("CONFLICT", { message: `the runner "${runner}" could not bring every new reference entry here (${errorMessage(error)}), so it stays on the runner` });
+        }
+        if (leftRefs.length > 0) {
+            throw new ORPCError("CONFLICT", {
+                message: `the runner "${runner}" still holds reference entries that cannot come here (${listed(leftRefs)}). Copy or remove them there first, so the move leaves no work behind`,
+            });
         }
         const quieted = await quietRemoteHalted(services, conversationId, "person");
         if (quieted.unreachable === true) {
             throw new ORPCError("CONFLICT", { message: `the runner "${runner}" could not stop this conversation's background work, so it stays on the runner` });
         }
-        try {
-            await sweepOutputsHome(
-                {
-                    hub: services.runnerHub,
-                    logger: services.logger,
-                    runnerId: runner,
-                    workspaceRoot: services.workspace.root,
-                    conversationId,
-                },
-                MOVE_SWEEP_MS,
-                placement.repos.map(({ repo }) => ({ repo, checkout: services.agentWorktrees.worktreeDir(conversationId, repo) })),
-                undefined,
-                true,
-            );
-        } catch (error) {
-            throw new ORPCError("CONFLICT", { message: `the runner "${runner}" could not send every ignored output here (${errorMessage(error)}), so it stays on the runner` });
-        }
-        try {
-            await bringNewReferenceEntriesHome(services.workspace.root, client);
-        } catch (error) {
-            throw new ORPCError("CONFLICT", { message: `the runner "${runner}" could not bring every new reference entry here (${errorMessage(error)}), so it stays on the runner` });
+        const works = [...pushed.works];
+        if (quieted.jobs > 0) {
+            // What a job wrote between the first push and its stop.
+            works.push(...(await push()).works);
+            outputs.push(...(await bringOutputs(Date.now() - sweptAt + RESWEEP_SLACK_MS)));
         }
         await services.placeHere(conversationId);
         // The runtime's session is on the runner's disk: the next turn here opens one seeded from the record.
@@ -148,10 +180,11 @@ export const moveConversationHere = async (services: MoveHereDeps, conversationI
                     outdated ? ` That runner runs an older build, which sends a branch's commits only: anything its last turn left uncommitted there is still on it.` : ""}`,
                 outdated ? "warning" : "info",
             ),
-            ...pushed.works.map((work) => {
+            ...works.map((work) => {
                 const said = workNotice(work, runner);
                 return notice(said.text, said.level);
             }),
+            ...outputs.flatMap((event) => (event.kind === "agent_notice" ? [notice(event.text, "warning")] : [])),
         ];
         await services.note(conversationId, rows);
         return true;

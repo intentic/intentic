@@ -1,6 +1,8 @@
 import type { RunnerEditorPresence } from "@intentic/sandbox-contract/protocol/doors/runner-approvals";
 import type { Services } from "../composition.js";
+import { randomBytes } from "node:crypto";
 import { editorQuietMs, editorVisits, peopleAtEditor } from "../system/presence.js";
+import { opt } from "../opt.js";
 
 /* THE PARENT'S EDITOR IS THE PRESENCE AUTHORITY FOR ITS RUNNERS. A runner normally has no editor connected at all; reading
    its local roster made every owner look away and let plans and questions answer themselves. The parent pushes a snapshot
@@ -20,11 +22,19 @@ export const createParentEditorPresence = (): ParentEditorPresence => {
     return {
         current: () => current,
         update: (presence) => {
-            if (reportedAt > presence.at) {
+            if (presence.epoch !== undefined && presence.sequence !== undefined) {
+                if (current?.epoch === presence.epoch && (current.sequence ?? -1) >= presence.sequence) {
+                    return;
+                }
+                // Only a connection snapshot may replace another boot's epoch; a delayed report from the old boot cannot.
+                if (current?.epoch !== undefined && current.epoch !== presence.epoch && presence.reset !== true) {
+                    return;
+                }
+            } else if (reportedAt > presence.at) {
+                // Compatibility with a parent from before sequence numbers. New parents never depend on their wall clock.
                 return;
             }
             reportedAt = presence.at;
-            // The parent's `at` orders reports; the runner's own receipt clock ages quiet time, so skew changes neither.
             current = { ...presence, at: Date.now() };
             for (const listener of listeners) {
                 listener();
@@ -37,20 +47,28 @@ export const createParentEditorPresence = (): ParentEditorPresence => {
     };
 };
 
-const snapshot = (): RunnerEditorPresence => ({ people: peopleAtEditor(), quietMs: editorQuietMs(), at: Date.now() });
-
 /** The parent's pushing half; answers its stop, which tests use. Socket failures are ordinary and the next connect resends. */
 export const shareParentEditorPresence = ({ runnerHub }: Pick<Services, "runnerHub">): (() => void) => {
-    const push = (id: string): void => {
+    const epoch = randomBytes(8).toString("hex");
+    let sequence = 0;
+    const report = (reset?: true): RunnerEditorPresence => ({
+        people: peopleAtEditor(),
+        quietMs: editorQuietMs(),
+        at: Date.now(),
+        epoch,
+        sequence: sequence++,
+        ...opt("reset", reset),
+    });
+    const push = (id: string, reset?: true): void => {
         void runnerHub
             .client(id)
-            ?.editorPresence(snapshot())
+            ?.editorPresence(report(reset))
             // A runner from before this door, or one whose socket just went, gets the next snapshot on reconnect.
             .catch(() => undefined);
     };
     const unwatch = runnerHub.watch((event) => {
         if (event.kind === "connected") {
-            push(event.id);
+            push(event.id, true);
         }
     });
     const unvisits = editorVisits(() => {
@@ -59,7 +77,7 @@ export const shareParentEditorPresence = ({ runnerHub }: Pick<Services, "runnerH
         }
     });
     for (const id of runnerHub.connected()) {
-        push(id);
+        push(id, true);
     }
     return () => {
         unwatch();

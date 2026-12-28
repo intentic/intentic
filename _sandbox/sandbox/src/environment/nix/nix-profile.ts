@@ -43,6 +43,8 @@ export interface NixProfileProvenance {
     readonly declarationHash?: string | undefined;
     // Pre-scaffolding digest recorded when `environment nix restore` added default flake.nix/config.nix or upgraded V1 flake.nix.
     readonly sourceHash?: string | undefined;
+    // The declaration it carries asks for no package and no expression: a sandbox with no profile at all lacks nothing of it.
+    readonly asksNothing?: true | undefined;
 }
 
 const ProvenanceSchema = z.object({
@@ -241,6 +243,7 @@ export const nixProfileProvenance = async (profile: string = nixProfilePath()): 
     const generation = Number(/-(\d+)-link$/.exec(link)?.[1]);
     const carried = await readTextIfExists(join(profile, CARRIED_PACKAGES));
     const packages = carried === undefined ? [] : declaredNixPackages(carried);
+    const asks = opt("asksNothing", carried !== undefined && !nixDeclaresSomething(carried) ? (true as const) : undefined);
     if (Number.isInteger(generation) && generation > 0) {
         const storePath = await realpath(profile).catch(undefinedIfMissing);
         const sidecar = await readTextIfExists(join(dirname(profile), `${basename(profile)}-${generation}-declaration.json`));
@@ -252,6 +255,7 @@ export const nixProfileProvenance = async (profile: string = nixProfilePath()): 
                         packages,
                         declarationHash: parsed.data.hash,
                         ...opt("sourceHash", parsed.data.sourceHash),
+                        ...asks,
                     };
                 }
             } catch {
@@ -263,6 +267,7 @@ export const nixProfileProvenance = async (profile: string = nixProfilePath()): 
     return {
         packages,
         declarationHash: files.length === 0 ? undefined : nixDeclarationHash(files),
+        ...asks,
     };
 };
 

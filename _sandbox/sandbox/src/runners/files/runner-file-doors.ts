@@ -117,12 +117,15 @@ export interface RunnerOutputEntry extends ArtifactEntry {
     readonly repo: string;
 }
 
-/** The ignored deliverables a conversation's checkout holds that its main tree does not, per repository. */
-export const listOutputsDoor = async (deps: FileDoorDeps, input: { readonly conversationId: string; readonly withinMs: number }): Promise<{ files: RunnerOutputEntry[] }> => {
+/** The ignored deliverables a conversation's checkout holds that its main tree does not, per repository, and how many more
+ *  there are past what a listing holds. */
+export const listOutputsDoor = async (deps: FileDoorDeps, input: { readonly conversationId: string; readonly withinMs: number }): Promise<{ files: RunnerOutputEntry[]; more?: number }> => {
     const since = Date.now() - input.withinMs;
     const files: RunnerOutputEntry[] = [];
+    let more = 0;
     for (const repo of deps.reposOf(input.conversationId)) {
         const outputs = await ignoredOutputsOf(repo.checkout, repo.main, await ignoredSkipOf(repo.repo, deps.workspaceRoot));
+        more += outputs.more;
         for (const output of outputs.paths) {
             const info = await lstat(join(repo.checkout, output.path)).catch(() => undefined);
             if (info?.isFile() === true && Math.max(info.mtimeMs, info.ctimeMs) >= since) {
@@ -130,7 +133,7 @@ export const listOutputsDoor = async (deps: FileDoorDeps, input: { readonly conv
             }
         }
     }
-    return { files: files.toSorted((a, b) => a.mtimeMs - b.mtimeMs) };
+    return { files: files.toSorted((a, b) => a.mtimeMs - b.mtimeMs), ...opt("more", more > 0 ? more : undefined) };
 };
 
 export interface ReadPageMediaInput {

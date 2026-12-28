@@ -34,10 +34,10 @@ export interface ChainLimit {
     readonly who: string;
     readonly credentials: CredentialReach | "all";
     readonly aiAccounts: readonly string[] | "all";
-    readonly tools: ToolCeiling | undefined;
+    readonly tools?: ToolCeiling | undefined;
     // The role this limit holds, for a limit that comes from what the conversation wears rather than whom it acts for:
     // the one kind a person can get past, by switching it to another role (needs/kinds/grant-need.ts).
-    readonly role?: string;
+    readonly role?: string | undefined;
 }
 
 // `open`: nothing limits the conversation (nobody, or the owner alone, and no organisation ceiling). `unreadable`: a file
@@ -208,6 +208,10 @@ export interface PrincipalChainDeps {
     readonly org?: { readonly current: () => Promise<{ readonly orgName: string; readonly ceiling?: OrgCeiling | undefined } | undefined> } | undefined;
     // Who connected each AI account, its key to their address (auth/members/account-connectors.ts); absent, nobody did.
     readonly connectors?: { readonly all: () => Promise<ReadonlyMap<string, string>> } | undefined;
+    // Whether this daemon is a runner, and the exact chain its parent resolved for this dispatched conversation. Missing
+    // on a runner is unreadable rather than open: a restricted member must never widen to the runner's local owner.
+    readonly decidedByParent?: (() => boolean) | undefined;
+    readonly parentChain?: ((conversationId: string | undefined) => PrincipalChain | undefined) | undefined;
 }
 
 // What a turn starting now adds before the conversation has recorded it: the person asking, the service it runs as, and
@@ -271,6 +275,15 @@ const resolveRoleLimits = async (deps: PrincipalChainDeps, role: string | undefi
 export const createPrincipalChain =
     (deps: PrincipalChainDeps): PrincipalChainOf =>
     async (conversationId, also = {}) => {
+        if (deps.decidedByParent?.() === true) {
+            return (
+                deps.parentChain?.(conversationId) ?? {
+                    kind: "unreadable",
+                    who: conversationId === undefined ? ["this conversation"] : [conversationId],
+                    detail: "the parent sent no principal-chain decision for this runner conversation",
+                }
+            );
+        }
         const latched = principalsOf(deps.entry, conversationId);
         const people = [...new Set([...latched.people, ...(also.people ?? []).map(lower)])];
         const serviceIds = [...new Set([...latched.services, ...(also.services ?? [])])];

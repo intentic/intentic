@@ -36,9 +36,10 @@ const contextFill = (
 };
 
 // Whether a message here may ask for a fresh session (`startFresh`): not a home's, which starts fresh by itself
-// (home/home-rollover.ts). A runner carrying the turn-policy contract applies the ask where its session lives; an older
-// runner is refused by dispatch rather than offered a control it would ignore.
-const takesFreshStart = ({ identity }: PersistedAgent): boolean => identity.home !== true;
+// (home/home-rollover.ts), nor one on a runner: a fresh session is seeded from the conversation's record, which is kept
+// here and not where the runner opens the session, so it would start knowing nothing.
+const takesFreshStart = ({ identity, placement }: PersistedAgent): boolean =>
+    identity.home !== true && !(placement.kind === "worktree" && placement.runner !== undefined);
 
 // The live turn's reading, else the one the entry kept from its last settled turn (agents-store.ts `context`) while
 // the session is still the one it measured. Without that fallback the card's hover lost its context row after every

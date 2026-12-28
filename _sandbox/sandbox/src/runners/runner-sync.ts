@@ -189,9 +189,21 @@ const deliverRepo = async (
 ): Promise<void> => {
     const { gitDir } = mirrorOf(deps, { repo, dir });
     const url = runnerGitUrl(identity.parentUrl, repo);
+    // Leftovers that cannot be committed fail the delivery, but only once the commits beside them have gone.
+    let stranded: { readonly error: unknown } | undefined;
     if (leftovers) {
-        await commitLeftovers(deps, repo, input.conversationId, say);
+        await commitLeftovers(deps, repo, input.conversationId, say).catch((error: unknown) => {
+            stranded = { error };
+        });
     }
+    await deliverBranchOf(identity, input, repo, gitDir, url, say);
+    if (stranded !== undefined) {
+        throw stranded.error;
+    }
+};
+
+// The conversation's branch as it stands, and any snapshot set aside for it.
+const deliverBranchOf = async (identity: RunnerIdentity, input: RunnerSync, repo: string, gitDir: string, url: string, say: SyncSay): Promise<void> => {
     const tip = await revParse(identity, gitDir, `refs/heads/${input.branch}`);
     if (tip === "") {
         // A repo the turn never touched has no branch here; nothing to deliver is a normal answer.

@@ -8,7 +8,7 @@ import { createRemoteTurns, type RemoteTurns } from "./remote-turns.js";
 import { relayTurn } from "./runner-relay.js";
 
 const delta = (text: string): Extract<AgentEvent, { kind: "delta" }> => ({ kind: "delta", text });
-const turn = { conversationId: "c1", branch: "agent/c1", prompt: "work", provider: "claude", harness: "native" };
+const turn = { conversationId: "c1", principalChain: { kind: "open" as const }, branch: "agent/c1", prompt: "work", provider: "claude", harness: "native" };
 
 // Real runner doors on a socket that the test can drop, all reading the same held turn.
 const runnerAt = (turns: RemoteTurns, run: () => AsyncIterable<AgentEvent>, attached: number[]) => {

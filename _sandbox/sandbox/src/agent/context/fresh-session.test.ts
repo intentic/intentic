@@ -18,16 +18,16 @@ test.each<[string, readonly PersistedAgent[], RegExp | undefined]>([
     ["an origin that does not exist", [], /no conversation "origin-1"/u],
     ["an origin filed away", [{ ...ORIGIN, archivedAt: 5 }], /archived/u],
     ["an origin in the shared workspace", [conversationEntry({ id: "origin-1" })], /shared workspace/u],
-    ["an origin on another machine", [{ ...ORIGIN, placement: { ...ORIGIN.placement, runner: "laptop" } }], undefined],
+    ["an origin on another machine", [{ ...ORIGIN, placement: { ...ORIGIN.placement, runner: "laptop" } }], /Move it here first/u],
     ["an origin with no work yet", [{ ...ORIGIN, placement: { ...ORIGIN.placement, repos: [] } }], /no work yet/u],
 ])("whether a fresh session may open: %s", (_what, list, refusal) => {
     const said = freshRefusal(entries(...list), "review-1", { conversationId: "origin-1", kind: "review" });
     expect(said).toEqual(refusal === undefined ? undefined : expect.stringMatching(refusal));
 });
 
-test("a fresh session waits for a runner origin whose mirror is still live", () => {
+test("a fresh session refuses every runner origin, since a settled mirror may still have missed its last push", () => {
     const remote = { ...ORIGIN, placement: { ...ORIGIN.placement, runner: "laptop" } };
-    expect(freshRefusal(entries(remote), "review-1", { conversationId: "origin-1", kind: "review" }, () => true)).toMatch(/still running/u);
+    expect(freshRefusal(entries(remote), "review-1", { conversationId: "origin-1", kind: "review" })).toMatch(/possibly stale mirror/u);
 });
 
 describe("what a fresh session is told", () => {

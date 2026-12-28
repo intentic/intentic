@@ -11,6 +11,7 @@ import {
     RunnerDefinitionAppliedSchema,
     RunnerFactsSchema,
     RunnerHeldTurnSchema,
+    ReferenceShelfAskSchema,
     ReferenceShelfLinkWriteSchema,
     ReferenceShelfListSchema,
     ReferenceShelfPieceSchema,
@@ -62,7 +63,8 @@ export const runnerContract = {
     heldTurn: oc.input(RunnerTurnSchema.pick({ conversationId: true })).output(RunnerHeldTurnSchema),
     // The reference shelf (/work/refs), served in bounded, digest-checked pieces rather than the git mirror, which
     // deliberately excludes that directory. Move here copies only absent top-level entries; writes preserve prior content.
-    listReferenceShelf: oc.output(ReferenceShelfListSchema),
+    // `except` names the top-level entries the asker has, which are neither read nor listed.
+    listReferenceShelf: oc.input(ReferenceShelfAskSchema).output(ReferenceShelfListSchema),
     readReferenceShelfFile: oc.input(ReferenceShelfReadSchema).output(ReferenceShelfPieceSchema),
     writeReferenceShelfFile: oc.input(ReferenceShelfWriteSchema).output(OkSchema),
     writeReferenceShelfLink: oc.input(ReferenceShelfLinkWriteSchema).output(OkSchema),
@@ -107,10 +109,11 @@ export const runnerContract = {
         .input(z.object({ withinMs: z.number().int().positive() }))
         .output(z.object({ files: z.array(z.object({ path: z.string().min(1), size: z.number(), mtimeMs: z.number(), mode: z.number().int() })) })),
     // The ignored deliverables a conversation's checkout holds that its main tree does not, read back with readArtifact
-    // under the same conversation id and repo. Paths are repository-relative; metadata includes the executable mode.
+    // under the same conversation id and repo. Paths are repository-relative; metadata includes the executable mode. `more`
+    // counts, whatever their age, the ones past what a listing holds.
     listOutputs: oc
         .input(z.object({ conversationId: z.string().min(1), withinMs: z.number().int().positive() }))
-        .output(z.object({ files: z.array(z.object({ repo: z.string().min(1), path: z.string().min(1), size: z.number(), mtimeMs: z.number(), mode: z.number().int() })) })),
+        .output(z.object({ files: z.array(z.object({ repo: z.string().min(1), path: z.string().min(1), size: z.number(), mtimeMs: z.number(), mode: z.number().int() })), more: z.number().int().positive().optional() })),
     // One piece of the `index`th video or audio file a stored page here streams (`show_page` media, agent/pages/page-media.ts),
     // served only while the page's manifest verifies under this runner's own key and the file is still the one shown. The
     // parent copies each into its artifacts folder and re-signs the manifest for its copies before filing the page.
@@ -130,10 +133,11 @@ export const runnerContract = {
     // the bytes of the files an answer attaches (a question's own-words answer), written at their workspace paths before
     // the answer applies, since the runner resolves no path of the parent's; an older runner ignores it. `caller` is the
     // identity the parent verified, never one the runner asserted back. `standingConversationId` says this exact card
-    // accepted a conversation-wide yes, which the parent then records with its verified caller.
+    // accepted a conversation-wide yes, which the parent then records with its verified caller. `refused` is why a card
+    // that still waits did not take this person's answer.
     reply: oc
         .input(AgentReplySchema.and(z.object({ files: RunnerFilesSchema.optional(), caller: RunnerCallerSchema.optional() })))
-        .output(z.object({ applied: z.boolean(), standingConversationId: z.string().optional() })),
+        .output(z.object({ applied: z.boolean(), standingConversationId: z.string().optional(), refused: z.string().optional() })),
     // The parent's editor activity, pushed on connect and as it changes. Away answers on the runner use this snapshot,
     // never the runner's own editor connections (there normally are none). An older runner lacks the door and is left
     // with its previous fail-closed behaviour.

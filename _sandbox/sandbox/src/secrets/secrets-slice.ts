@@ -28,6 +28,7 @@ import {
     createConversationReach,
     type ConversationCeilingOf,
 } from "./credential-reach.js";
+import { createPrincipalChain } from "../access/principal-chain.js";
 import { type CredentialGatesStore, fileCredentialGates } from "./credential-gates.js";
 import { createHostGuardGate, type HostGuardGate } from "./gates/host-guard-gate.js";
 import {
@@ -53,6 +54,8 @@ export interface SecretsSlice {
     // gate the shared consult.
     readonly credentialGates: CredentialGatesStore;
     readonly credentialGate: CredentialGate;
+    // The parent computes this same chain for a dispatched turn; the runner enforces that exact value on every later exit.
+    readonly principalChain: ReturnType<typeof createPrincipalChain>;
     // What a conversation may spend as the people it works for may: read by the turn's preflight and by the gate, so
     // a capability outside it is neither mounted nor spent (credential-reach.ts).
     readonly credentialReach: ConversationReachOf;
@@ -130,7 +133,7 @@ export interface SecretsDeps {
     // The services a conversation's runs act as, the access profiles that bound them, a bound organisation's ceiling,
     // and who connected each AI account (access/principal-chain.ts); absent in a composition that has none, where a
     // service named reaches nothing and nobody's own accounts widen their row.
-    readonly principals?: Pick<CredentialReachDeps, "services" | "profiles" | "org" | "connectors" | "roles">;
+    readonly principals?: Pick<CredentialReachDeps, "services" | "profiles" | "org" | "connectors" | "roles" | "decidedByParent" | "parentChain">;
     // The owner's computers, for their keyrings: the hub is composed after this slice, so it is read at each call.
     readonly deviceHub: () => Pick<HostHub, "connected" | "client" | "state">;
     // This sandbox's public address, which every keyring grant names.
@@ -142,14 +145,17 @@ export interface SecretsDeps {
 // profiles, with a bound organisation's ceiling over all of them and the AI accounts each person connected
 // (access/principal-chain.ts).
 // `roles`, the cards, name a role's limits by the card's label, which is why composition opens that store before this slice.
+// `decidedByParent` says whether this daemon is a runner; `parentChain` is that parent's exact decision per turn.
 export const principalsOfAuth = (
     auth: Pick<AuthSlice, "ownerEmail" | "members" | "services" | "accessProfiles" | "accountConnectors">,
     org: NonNullable<CredentialReachDeps["org"]>,
     roles?: CredentialReachDeps["roles"],
+    decidedByParent?: CredentialReachDeps["decidedByParent"],
+    parentChain?: CredentialReachDeps["parentChain"],
 ): Pick<SecretsDeps, "ownerEmail" | "members" | "principals"> => ({
     ownerEmail: auth.ownerEmail,
     members: auth.members,
-    principals: { services: auth.services, profiles: auth.accessProfiles, org, connectors: auth.accountConnectors, roles },
+    principals: { services: auth.services, profiles: auth.accessProfiles, org, connectors: auth.accountConnectors, roles, decidedByParent, parentChain },
 });
 
 // Every guard, read fresh at each call.
@@ -247,6 +253,7 @@ export const createSecretsSlice = ({
     };
     const sandboxSecrets = notifyingSandboxSecrets(fileSandboxSecrets(join(authRoot, sandboxSecretsDocument.path)), secretsChanged);
     const chainDeps: CredentialReachDeps = { members, ownerEmail, entry: conversationEntry, ...principals };
+    const principalChain = createPrincipalChain(chainDeps);
     const credentialReach = createConversationReach(chainDeps);
     const accountReach = createConversationAccountReach(chainDeps);
     const toolCeiling = createConversationCeiling(chainDeps);
@@ -272,6 +279,7 @@ export const createSecretsSlice = ({
     const secretProgramGuards = fileSecretProgramGuards(join(authRoot, secretProgramGuardsDocument.path));
     return {
         ...hostGuardParts({ authRoot, connectorHosts, connectorHostMetadata, grants, guardrails, asks }, deviceSecrets),
+        principalChain,
         keyringLink: keyrings.keyringLink,
         keyringCopies: keyrings.keyringCopies,
         keyringSync: keyrings.keyringSync,

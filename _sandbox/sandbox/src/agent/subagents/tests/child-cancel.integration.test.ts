@@ -8,6 +8,7 @@ import type { Fleet } from "../../../conversations/registry/agents-registry.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
 import { spawnServices } from "../../../harness/spawn-services.testing.js";
 import { deliverWake } from "../../../seams/wake-delivery.js";
+import type { RunnerClient } from "../../../runners/runner-peer.js";
 import type { TurnStarter } from "../../../seams/turn-starter.js";
 import { drivenBy } from "../../../seams/turn-starter.testing.js";
 import { conversationIdentity, mainTreePlacement, placedTurn } from "../../run/placement/turn-placement.js";
@@ -119,6 +120,38 @@ describe("a cancel from above", () => {
         // Its parent's words carry it on.
         expect(await sendToChild(services, { conversationId: slice }, grandchild, "Carry on with the colour arena.")).toMatchObject({ ok: true });
         expect(haltOf(services.conversations, grandchild)).toBeUndefined();
+    });
+
+    it("stops what a subagent placed on a runner left running there, as it does here", async () => {
+        const { fleet, services } = await setUp();
+        const slice = await spawned(services, parent, "Slice: hold the lane benches");
+        await working(services, slice);
+        const away = await spawned(services, { conversationId: slice }, "Sub-slice: watch the nightly run");
+        await stopped(services, away);
+        const asked: string[] = [];
+        const placed = unstubbed<Services>("services", {
+            ...services,
+            agents: unstubbed<Services["agents"]>("agents", {
+                ids: () => fleet.agents.ids(),
+                entry: (id) => {
+                    const entry = fleet.agents.entry(id);
+                    return id !== away || entry === undefined ? entry : { ...entry, placement: { kind: "worktree", branch: "agent/away", runner: "rog", repos: [] } };
+                },
+            }),
+            runnerHub: unstubbed<Services["runnerHub"]>("runnerHub", {
+                client: (id) =>
+                    unstubbed<RunnerClient>("runner", {
+                        stopWatching: async ({ conversationId }: { readonly conversationId: string }) => {
+                            asked.push(`${id}: ${conversationId}`);
+                            return { stopped: true };
+                        },
+                    }),
+            }),
+        });
+        expect(await cancelChild(placed, parent, slice)).toMatchObject({ ok: true });
+        expect(asked).toEqual([`rog: ${away}`]);
+        // Something would have woken it, so it stays stopped.
+        expect(haltOf(services.conversations, away)).toMatchObject({ by: "agent" });
     });
 
     it("leaves a conversation outside the caller's subtree out of its reach", async () => {

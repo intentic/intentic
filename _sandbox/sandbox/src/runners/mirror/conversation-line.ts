@@ -69,10 +69,9 @@ export const commitLeftovers = async (deps: RunnerSyncDeps, repo: string, conver
             say(`${repo}: committed what the turn left uncommitted`);
         }
     } catch (error) {
-        // A branch commit alone is not delivery: uncommitted edits would remain only on the runner. Fail the whole sync
-        // so an ordinary turn cannot report delivery and Move here cannot claim every file came home.
-        const detail = errorMessage(error);
-        say(`${repo}: what the turn left uncommitted could not be committed (${detail}), so the sync failed`);
+        // Thrown for a push: a branch commit alone is not delivery, since the uncommitted edits would remain only on the
+        // runner, and neither a turn nor Move here may say they came home.
+        say(`${repo}: what the turn left uncommitted could not be committed (${errorMessage(error)})`);
         throw error;
     }
 };
@@ -104,7 +103,8 @@ const settleCheckout = async (
         return;
     }
     if (dirty) {
-        await commitLeftovers(deps, repo, conversationId, say);
+        // edits that cannot be committed are kept as they are below; failing the pull would end every later turn here.
+        await commitLeftovers(deps, repo, conversationId, say).catch(() => undefined);
     }
     const work = await revParse(identity, checkout, "HEAD");
     const parentTip = await revParse(identity, checkout, PARENT_TURN_REF);

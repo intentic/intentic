@@ -294,14 +294,15 @@ test("a limit that was the first thing the runner's runtime said is held and set
     expect(writes.activity.map((row) => row.type)).toStrictEqual(["turn.started", "turn.error", "turn.completed"]);
 });
 
-// The session file is measured on the runner, while the summary's role is read from the parent's settings.
-test("its held turn offers trim and summary measured where the session lives", async () => {
+// The session file is measured and trimmed on the runner. A summary is written from the conversation's record, which no
+// runner holds: a session opened there on one would open on nothing.
+test("its held turn offers to trim the session where it lives, and no summary though a model is set for one", async () => {
     const { error, held } = await failedThere("runner-limit-ways", [session, worked, { kind: "context_usage", tokens: 400_000, contextWindow: 1_000_000 }, spent, limited], {}, {
         settings: { modelSetups: [{ id: "small", name: "Small", pins: [{ provider: "claude", model: "haiku" }] }], roleSetups: { "handoff-summary": "small" } },
     });
     expect(error).toMatchObject({ held: { ran: true, contextTokens: 400_000 } });
     expect(held()?.handoff).toMatchObject({ suggested: "trim", basis: "size", carry: { tokens: 400_000 }, trim: { tokens: 100_000, cleared: 20 } });
-    expect(held()?.handoff?.summary).toMatchObject({ tokens: expect.any(Number) });
+    expect(held()?.handoff?.summary).toBeUndefined();
 });
 
 test("new words take the held turn's place, so it is not sent again beside them, and carry the words no model read", async () => {

@@ -7,7 +7,6 @@ import { startRunnerLink } from "./runner-link.js";
 import type { RunnerCardStops } from "./live/runner-live-wiring.js";
 import { parentUplink } from "./uplink/parent-uplink.js";
 import { parentWake } from "./ownership/wake.js";
-import { parentNeedReply } from "./ownership/need-replies.js";
 import { parentFilesCall } from "./files/parent-files.js";
 import { parentFleetCall } from "./fleet/parent-fleet.js";
 import { parentSubagentCall } from "./fleet/parent-subagents.js";
@@ -69,7 +68,6 @@ export const startRunnerMode = async (services: Services, env: RunnerModeEnv | u
         ...parentCredentialSource(identity, services.logger),
         // Its accounts, model lists and model requests are the parent's too, for every loop there is.
         signIns: parentSignIns(identity),
-        replyNeed: parentNeedReply(identity, services.logger),
         wake: waking.wake,
         fleet: parentFleetCall(identity),
         // And the subagents its turns supervise are the parent's: spawned, placed, supervised and landed there.

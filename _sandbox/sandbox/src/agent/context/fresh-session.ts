@@ -19,7 +19,6 @@ export const freshRefusal = (
     entryOf: (id: string) => PersistedAgent | undefined,
     conversationId: string,
     freshOf: FreshOf,
-    running: (id: string) => boolean = () => false,
 ): string | undefined => {
     // The same opening sent again (a retry after an answer that never arrived) names the origin its entry already latched,
     // and is the resend the queue answers with what it did the first time, not a second start.
@@ -39,8 +38,8 @@ export const freshRefusal = (
     if (!isIsolated(origin)) {
         return "That conversation works in the shared workspace, with no copy of its own to start from: review the workspace's changes in a chat of their own instead.";
     }
-    if (origin.placement.runner !== undefined && running(origin.id)) {
-        return "That conversation is still running on another machine, so its mirror here is not current yet: wait for the turn to finish, then start from its work.";
+    if (origin.placement.runner !== undefined) {
+        return "That conversation works on another machine. Move it here first, so this session starts from all of its work rather than a possibly stale mirror.";
     }
     if (origin.placement.repos.length === 0) {
         return "That conversation has no work yet to start from.";

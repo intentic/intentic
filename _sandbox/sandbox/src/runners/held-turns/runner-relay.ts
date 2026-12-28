@@ -459,6 +459,8 @@ export async function* collectHeld(
    dials back in, or by the next dispatch on the conversation, whichever comes first. */
 
 const owedStops = new Map<string, Map<string, string>>();
+// The roots whose stored stops are in `owedStops` already: one recorded before that is added to them, never in their place.
+const readRoots = new Set<string>();
 const stopStoreLock = serialLock();
 // The stops still owed, by conversation (or `command:` and an offloaded run), each with the runner it is owed to.
 export const runnerStopsDocument = defineDocument({
@@ -474,22 +476,32 @@ export const RUNNER_COMMAND_STOP_PREFIX = "command:";
 // A test can isolate the process-local cache without sharing another root's persisted records.
 export const resetDeferredStopsForTest = (): void => {
     owedStops.clear();
+    readRoots.clear();
 };
 
-export const readStopStore = async (historyRoot: string): Promise<Map<string, string>> =>
-    stopStoreLock(async () => {
-        const existing = owedStops.get(historyRoot);
-        if (existing !== undefined) {
-            return existing;
+const loadStops = async (historyRoot: string): Promise<Map<string, string>> => {
+    const existing = owedStops.get(historyRoot);
+    if (existing !== undefined && readRoots.has(historyRoot)) {
+        return existing;
+    }
+    const stored = await stopFile(historyRoot).read();
+    // Merge after the document read: a stop owed while it was in flight is added to, never replaced by, the file's contents.
+    const owed = owedStops.get(historyRoot) ?? new Map<string, string>();
+    for (const [key, runnerId] of Object.entries(stored)) {
+        if (!owed.has(key)) {
+            owed.set(key, runnerId);
         }
-        const storedMap = new Map<string, string>(Object.entries(await stopFile(historyRoot).read()));
-        owedStops.set(historyRoot, storedMap);
-        return storedMap;
-    });
+    }
+    owedStops.set(historyRoot, owed);
+    readRoots.add(historyRoot);
+    return owed;
+};
+
+export const readStopStore = (historyRoot: string): Promise<Map<string, string>> => stopStoreLock(() => loadStops(historyRoot));
 
 export const writeStopStore = async (historyRoot: string): Promise<void> =>
     stopStoreLock(async () => {
-        const stored = owedStops.get(historyRoot) ?? new Map<string, string>();
+        const stored = await loadStops(historyRoot);
         await stopFile(historyRoot).update(() => Object.fromEntries(stored));
     });
 
@@ -542,6 +554,15 @@ export const payOwedStop = async (context: Pick<RelayContext, "runnerId" | "conv
     }
 };
 
+/** Lets go of a stop still owed to a conversation whose next turn is about to be sent: it was for the turn before, and
+ *  delivered later (this sandbox restarting) it would stop the new one. A stop pressed for the new one is kept. */
+export const supersedeOwedStop = async ({ conversationId, historyRoot, signal }: Pick<RelayContext, "conversationId" | "historyRoot" | "signal">): Promise<void> => {
+    if (signal?.aborted === true || owedStops.get(historyRoot ?? "")?.delete(conversationId) !== true || historyRoot === undefined) {
+        return;
+    }
+    await writeStopStore(historyRoot).catch(() => undefined);
+};
+
 /** Replays stops owed when this daemon stopped, once each runner dials back in. */
 export const resumeDeferredStops = async (services: { readonly config: { readonly historyRoot: string }; readonly runnerHub: Pick<RunnerHub, "reconnected"> }): Promise<void> => {
     if (services.config.historyRoot === "") {
@@ -558,8 +579,12 @@ export const resumeDeferredStops = async (services: { readonly config: { readonl
             if (conversationId.startsWith(RUNNER_COMMAND_STOP_PREFIX)) {
                 try {
                     await client.cancelCommand({ runId: conversationId.slice(RUNNER_COMMAND_STOP_PREFIX.length) });
-                } catch {
-                    return;
+                } catch (error) {
+                    // A missing procedure/run can never accept this stop, so it is not owed at every later boot. A dropped
+                    // link or any other refusal stays durable and retries.
+                    if (!(error instanceof ORPCError && error.code === "NOT_FOUND")) {
+                        return;
+                    }
                 }
                 owedStops.get(root)?.delete(conversationId);
                 await writeStopStore(root).catch(() => undefined);

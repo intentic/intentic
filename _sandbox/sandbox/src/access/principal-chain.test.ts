@@ -153,6 +153,21 @@ describe("createPrincipalChain", () => {
         await expect(chainWith()(undefined, { people: [OWNER] })).resolves.toEqual({ kind: "open" });
     });
 
+    // A runner enforces the exact decision its parent sent. No decision is unreadable, never an open local roster.
+    test("a runner holds the parent's exact chain and fails closed when none arrived", async () => {
+        const runner = (chain: "missing" | "restricted", decidedByParent = true) =>
+            createPrincipalChain({
+                members: { list: async () => [] },
+                ownerEmail: async () => undefined,
+                entry: () => undefined,
+                decidedByParent: () => decidedByParent,
+                parentChain: () => (chain === "restricted" ? { kind: "limits", limits: [REVIEWER] } : undefined),
+            });
+        await expect(runner("restricted")("c1")).resolves.toEqual({ kind: "limits", limits: [REVIEWER] });
+        await expect(runner("missing")("c1")).resolves.toMatchObject({ kind: "unreadable", who: ["c1"] });
+        expect((await runner("missing", false)(undefined, { people: ["ann@example.com"] })).kind).toBe("limits");
+    });
+
     test("an organisation ceiling holds even the owner", async () => {
         await expect(chainWith({ org: { orgName: "Office", ceiling: { tools: { shell: false } } } })(undefined, { people: [OWNER] })).resolves.toEqual({
             kind: "limits",

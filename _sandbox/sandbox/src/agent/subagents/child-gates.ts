@@ -152,7 +152,7 @@ const freshGate: ChildGate<MoveContext> = {
             return { refuse: NOT_YOUR_CHILD };
         }
         // A session not opened yet has no entry of its own, so only the origin's half of the rules can speak.
-        const refused = freshRefusal((id) => services.agents.entry(id), "", spec.freshOf, services.conversations.running);
+        const refused = freshRefusal((id) => services.agents.entry(id), "", spec.freshOf);
         return refused === undefined ? PASS : { refuse: refused };
     },
 };

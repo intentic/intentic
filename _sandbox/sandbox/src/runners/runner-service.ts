@@ -92,6 +92,7 @@ export const turnOf = (input: RunnerTurn): { turn?: ConversationTurn; refusal?: 
     const {
         provider: _provider,
         branch: _branch,
+        principalChain: _principalChain,
         attachments: _inline,
         childNote: _childNote,
         resultSchema: _resultSchema,
@@ -152,7 +153,7 @@ const turnGrowthDeps = (services: Services): TurnGrowthDeps => ({
 
 // The turn runs held (remote-turns.ts), not pulled through this socket: it carries on to its end if the parent goes,
 // and the parent reads on with `attachTurn` once it is back. This stream is only its first follower.
-async function* runHeldTurn(services: Services, input: RunnerTurn): AsyncGenerator<AgentEvent> {
+export async function* runHeldTurn(services: Services, input: RunnerTurn): AsyncGenerator<AgentEvent> {
     const { turn, refusal } = turnOf(input);
     if (turn === undefined) {
         yield { kind: "error", message: refusal ?? "the dispatched turn could not be translated" };
@@ -163,6 +164,9 @@ async function* runHeldTurn(services: Services, input: RunnerTurn): AsyncGenerat
         yield* stillRunning();
         return;
     }
+    // Only an accepted turn may replace the conversation's limits: a busy or invalid dispatch must not re-scope the
+    // turn that is already running and spending credentials here.
+    services.runnerParent.current?.principalChains?.set(input.conversationId, input.principalChain);
     // Read as the turn is planned (child-preamble.ts, harness-servers.ts): this runner has no record of the child.
     fileDispatchedChild(services.conversations, input);
     // Held before anything is awaited: a parent whose stream died here asks `heldTurn` next, and a turn not held yet reads
@@ -236,15 +240,19 @@ const ackCommand = (commands: RunningCommands, runId: string) => {
 };
 
 // Applied by the same function a local answer takes, so a question closes identically wherever it runs. `caller` was
-// verified by the parent, and reaches identity-restricted cards unchanged. A need answer takes the separate parent door,
-// which accepts no identity. The files an answer attaches are written first, at the paths it names (runner-files.ts).
-export const replyHere = async (services: Services, input: ContractInput<"reply">): Promise<{ applied: boolean; standingConversationId?: string }> => {
+// verified by the parent, and reaches identity-restricted cards unchanged, a gate's ask among them. The files an answer
+// attaches are written first, at the paths it names (runner-files.ts).
+export const replyHere = async (services: Services, input: ContractInput<"reply">): Promise<{ applied: boolean; standingConversationId?: string; refused?: string }> => {
     const { files, caller, ...reply } = input;
     await materializeFiles(services.workspace.root, files);
     // Read before resolving removes the card. This is the registry's exact eligibility check, not a guess from the reply:
     // hard rules and cards addressed to a named person cannot accidentally create a parent-wide conversation grant.
     const standingConversationId = reply.kind === "permission" && reply.decision === "everything" ? services.cards.standingFor(reply.requestId) : undefined;
-    const applied = (await services.turns.reply(reply, callerFromRunner(caller))) === "settled";
+    const outcome = await services.turns.reply(reply, callerFromRunner(caller));
+    if (typeof outcome === "object") {
+        return { applied: false, refused: outcome.refused };
+    }
+    const applied = outcome === "settled";
     return { applied, ...opt("standingConversationId", applied ? standingConversationId : undefined) };
 };
 
@@ -328,7 +336,7 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
         runTurn: os.runTurn.handler(({ input }) => runHeldTurn(services, input)),
         attachTurn: os.attachTurn.handler(({ input }) => followHeld(remoteTurns, input)),
         heldTurn: os.heldTurn.handler(({ input }) => remoteTurns.held(input.conversationId)),
-        listReferenceShelf: os.listReferenceShelf.handler(() => referenceShelf.listReferenceShelf()),
+        listReferenceShelf: os.listReferenceShelf.handler(async ({ input }) => await referenceShelf.listReferenceShelf(input)),
         readReferenceShelfFile: os.readReferenceShelfFile.handler(({ input }) => referenceShelf.readReferenceShelfFile(input)),
         writeReferenceShelfFile: os.writeReferenceShelfFile.handler(async ({ input }) => await referenceShelf.writeReferenceShelfFile(input)),
         writeReferenceShelfLink: os.writeReferenceShelfLink.handler(async ({ input }) => await referenceShelf.writeReferenceShelfLink(input)),

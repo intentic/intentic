@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, type FileHandle, lstat, mkdir, open, readdir, readlink, realpath, rm, rmdir, symlink } from "node:fs/promises";
+import { chmod, type FileHandle, lstat, mkdir, open, readdir, readlink, realpath, rename, rm, rmdir, symlink } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { isInside } from "@intentic/base/contained";
 import { undefinedIfMissing } from "@intentic/base/errors";
@@ -43,7 +43,7 @@ export interface ReferenceShelfWrite {
 }
 
 export interface ReferenceShelfDoor {
-    readonly listReferenceShelf: () => Promise<ReferenceShelfList>;
+    readonly listReferenceShelf: (input: { readonly except?: string[] | undefined }) => Promise<ReferenceShelfList>;
     readonly readReferenceShelfFile: (input: ReferenceShelfRead) => Promise<ReferenceShelfPiece>;
     readonly writeReferenceShelfFile: (input: ReferenceShelfWrite) => Promise<{ readonly ok: true }>;
     readonly writeReferenceShelfLink: (input: { readonly path: string; readonly target: string; readonly expected: ReferenceShelfEntry | null }) => Promise<{ readonly ok: true }>;
@@ -146,49 +146,88 @@ const listedAt = async (root: string, realRoot: string, path: string): Promise<L
     return { other: true };
 };
 
-const scanReferenceShelf = async (workspaceRoot: string): Promise<ReferenceShelfList> => {
+// What one top-level entry of the shelf holds, and what it took of the shelf's bounds.
+interface ScannedGroup {
+    readonly entries: ReferenceShelfEntry[];
+    readonly skipped: string[];
+    bytes: number;
+    directories: number;
+}
+
+// One top-level entry whole, or undefined once it goes past what is left of a bound: half a checkout is of no use to
+// whoever it is sent to. Sizes are read before anything is hashed, so an entry too large costs its listing alone.
+const scanGroup = async (root: string, realRoot: string, top: string, left: { readonly entries: number; readonly bytes: number; readonly directories: number }): Promise<ScannedGroup | undefined> => {
+    const group: ScannedGroup = { entries: [], skipped: [], bytes: 0, directories: 0 };
+    const files: string[] = [];
+    const take = async (path: string, directory: boolean, depth: number): Promise<boolean> => {
+        if (!directory) {
+            const size = (await lstat(join(root, path)).catch(undefinedIfMissing))?.size ?? 0;
+            group.bytes += size;
+            files.push(path);
+            return size <= REFERENCE_SHELF_FILE_MAX_BYTES && group.bytes <= left.bytes && files.length <= left.entries;
+        }
+        group.directories += 1;
+        if (group.directories > left.directories || depth > MAX_TREE_DEPTH) {
+            return false;
+        }
+        for (const child of await readdir(join(root, path), { withFileTypes: true })) {
+            if (!child.name.startsWith(UPLOAD_PREFIX) && !(await take(`${path}/${child.name}`, child.isDirectory(), depth + 1))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const info = await lstat(join(root, top)).catch(undefinedIfMissing);
+    if (info === undefined || !(await take(top, info.isDirectory(), 1))) {
+        return undefined;
+    }
+    for (const path of files) {
+        const { entry } = await listedAt(root, realRoot, path);
+        if (entry === undefined) {
+            group.skipped.push(path);
+        } else {
+            group.entries.push(entry);
+        }
+    }
+    return group;
+};
+
+const scanReferenceShelf = async (workspaceRoot: string, except: readonly string[]): Promise<ReferenceShelfList> => {
     const root = shelfOf(workspaceRoot);
     const realRoot = await rootDirectory(root);
     if (realRoot === undefined) {
         return { entries: [], skipped: [] };
     }
+    const had = new Set(except);
     const entries: ReferenceShelfEntry[] = [];
     const skipped: string[] = [];
-    let total = 0;
+    let bytes = 0;
     let directories = 0;
-    const walk = async (rel: string, depth: number): Promise<void> => {
-        directories += 1;
-        if (directories > MAX_DIRECTORIES || depth > MAX_TREE_DEPTH) {
-            throw new Error("the reference shelf's directory tree is too large or deep; the sync is bounded");
+    for (const top of (await readdir(root)).toSorted()) {
+        if (had.has(top) || top.startsWith(UPLOAD_PREFIX)) {
+            continue;
         }
-        const children = await readdir(join(root, rel), { withFileTypes: true });
-        for (const child of children) {
-            const path = rel === "" ? child.name : `${rel}/${child.name}`;
-            if (child.name.startsWith(UPLOAD_PREFIX)) {
-                continue;
+        const group = await scanGroup(root, realRoot, top, {
+            // One is kept back for the name of a later entry that does not fit.
+            entries: REFERENCE_SHELF_MAX_ENTRIES - entries.length - skipped.length - 1,
+            bytes: REFERENCE_SHELF_TOTAL_MAX_BYTES - bytes,
+            directories: MAX_DIRECTORIES - directories,
+        });
+        if (group === undefined) {
+            if (entries.length + skipped.length < REFERENCE_SHELF_MAX_ENTRIES) {
+                skipped.push(top);
             }
-            if (entries.length + skipped.length >= REFERENCE_SHELF_MAX_ENTRIES) {
-                throw new Error(`the reference shelf has over ${REFERENCE_SHELF_MAX_ENTRIES} entries; the sync is bounded`);
-            }
-            if (child.isDirectory()) {
-                await walk(path, depth + 1);
-                continue;
-            }
-            const listed = await listedAt(root, realRoot, path);
-            if (listed.entry === undefined) {
-                skipped.push(path);
-                continue;
-            }
-            if (listed.entry.kind === "file") {
-                total += listed.entry.size;
-                if (total > REFERENCE_SHELF_TOTAL_MAX_BYTES) {
-                    throw new Error("the reference shelf is over 4 GiB; the sync is bounded");
-                }
-            }
-            entries.push(listed.entry);
+            continue;
         }
-    };
-    await walk("", 0);
+        bytes += group.bytes;
+        directories += group.directories;
+        for (const entry of group.entries) {
+            entries.push(entry);
+        }
+        for (const path of group.skipped) {
+            skipped.push(path);
+        }
+    }
     entries.sort((a, b) => a.path.localeCompare(b.path));
     skipped.sort();
     return { entries, skipped };
@@ -388,14 +427,32 @@ const writeReferenceShelfFile = async (workspaceRoot: string, input: ReferenceSh
     return { ok: true };
 };
 
-/** Whether a top-level reference entry already exists locally, without scanning the rest of the shelf. */
-export const referenceShelfEntryExists = async (workspaceRoot: string, path: string): Promise<boolean> => {
-    const contained = await resolveRealWithin(shelfOf(workspaceRoot), path, { entry: true });
-    return contained !== undefined && (await lstat(contained.real).catch(undefinedIfMissing)) !== undefined;
+/** The names of the shelf's top-level entries here, without reading what they hold. */
+export const referenceShelfNames = async (workspaceRoot: string): Promise<string[]> => {
+    const names = (await readdir(shelfOf(workspaceRoot)).catch(undefinedIfMissing)) ?? [];
+    return names.filter((name) => !name.startsWith(UPLOAD_PREFIX));
+};
+
+/**
+ * One top-level entry taken in whole: `copy` writes it under a name no listing shows, and it takes its own only once all
+ * of it is here. A copy that stops halfway leaves nothing, so the next try finds the name free and starts over.
+ */
+export const takeReferenceGroup = async (workspaceRoot: string, top: string, copy: (staged: string) => Promise<void>): Promise<void> => {
+    const root = shelfOf(workspaceRoot);
+    const staged = `${UPLOAD_PREFIX}${randomBytes(12).toString("hex")}`;
+    try {
+        await copy(staged);
+        if ((await lstat(join(root, top)).catch(undefinedIfMissing)) !== undefined) {
+            throw new Error(`reference shelf collision at refs/${top}: it was made here while it was being copied`);
+        }
+        await rename(join(root, staged), join(root, top));
+    } finally {
+        await rm(join(root, staged), { recursive: true, force: true });
+    }
 };
 
 export const createReferenceShelfDoor = (workspaceRoot: string): ReferenceShelfDoor => ({
-    listReferenceShelf: async () => await scanReferenceShelf(workspaceRoot),
+    listReferenceShelf: async ({ except }) => await scanReferenceShelf(workspaceRoot, except ?? []),
     readReferenceShelfFile: async (input) => await readReferenceShelfFile(workspaceRoot, input),
     writeReferenceShelfFile: async (input) => await writeReferenceShelfFile(workspaceRoot, input),
     writeReferenceShelfLink: async (input) => await writeReferenceShelfLink(workspaceRoot, input),

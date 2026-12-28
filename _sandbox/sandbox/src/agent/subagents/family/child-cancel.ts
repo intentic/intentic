@@ -2,6 +2,7 @@ import { parentOfActor } from "../../../auth/principal.js";
 import type { Services } from "../../../composition.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
+import { opt } from "../../../opt.js";
 import { stopChildDiskRoomWait } from "../../run/placement/child-disk-room.js";
 import { noSuchChild } from "../child-held.js";
 import { CHILDREN, closeUnstarted, parentOf, PERSON_RUNS, refundReservedSeat, SEAT_LINE, settleChild } from "../child-records.js";
@@ -12,6 +13,7 @@ import { pausedOn } from "../paused-children.js";
 import { withdrawAfter } from "../starting/child-after.js";
 import { stopRoomWait } from "../starting/child-room.js";
 import { stopRunsOf } from "../workflows/live-runs.js";
+import { quietRemoteHalted } from "../../../runners/live/remote-halt.js";
 import {
     type CancelMove,
     type ChildStanding,
@@ -296,6 +298,13 @@ const leftAlone = (deps: ChildCancelDeps, family: Family, child: string): boolea
     return (run !== undefined && !standing.sandboxRun) || (held !== undefined && !held.fired && !standing.bookedRerun);
 };
 
+// Both halves of quieting a child: what is here (halt-quiet.ts), and what its turns left running on its runner.
+const quietChild = async (deps: FamilyDeps, child: string, by: HaltedBy): Promise<Quieted> => {
+    const here = await quietHalted(deps, child, by);
+    const there = await quietRemoteHalted(deps, child, by);
+    return { ...here, jobs: here.jobs + there.jobs, watches: here.watches + there.watches, ...opt("unreachable", there.unreachable) };
+};
+
 // Takes away what could wake each member by itself, once their turns have stopped. A member the cancel stopped nothing of
 // and took nothing from is let go of the halt: it had nothing going, and its record stays as it was. Answers the members
 // only the quieting reached, as moves of their own.
@@ -305,7 +314,7 @@ const quietMembers = async (deps: FamilyDeps, family: Family, stopped: ReadonlyS
             if (leftAlone(deps, family, member.child)) {
                 return [];
             }
-            const quieted = await quietHalted(deps, member.child, by);
+            const quieted = await quietChild(deps, member.child, by);
             if (stopped.has(member.child)) {
                 return [];
             }
@@ -347,7 +356,7 @@ const cancelSubtree = async (services: FamilyDeps, childId: string, by: HaltedBy
     }
     const own = kid === undefined || parent === undefined ? await cancelUntracked(services, childId) : await cancelRecord(services, childId, parent, kid);
     const stopped = await cancelFamily(services, below, by === "agent" ? "cancelled" : "stopped");
-    const quieted = onCard ? undefined : await quietHalted(services, childId, by);
+    const quieted = onCard ? undefined : await quietChild(services, childId, by);
     const answer = cancelAnswer(own, stopped.length, quieted);
     if (!answer.ok && !onCard) {
         liftHalt(services.conversations, childId);

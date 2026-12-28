@@ -14,8 +14,8 @@ const LOOSENS: ReadonlyMap<string, string> = new Map([
     ["manage.system.reclaimMemory", "have this sandbox give memory back"],
 ]);
 
-// What only the owner may do by answering this card; undefined for a card anyone who sees it may answer.
-const ownersAlone = (frame: AgentEvent): string | undefined => {
+/** What only the owner may do by answering this card; undefined for a card anyone who sees it may answer. */
+export const ownersAlone = (frame: AgentEvent): string | undefined => {
     switch (frame.kind) {
         case "payment_offer":
             return "approve a payment from this sandbox's wallet";

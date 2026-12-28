@@ -70,15 +70,15 @@ export interface FilesInFlightDeps {
     readonly remoteOpening?: (id: string) => Promise<readonly InFlightOverlap[]>;
 }
 
-const TouchingPageSchema = z.looseObject({ rows: z.array(z.looseObject({ id: z.string() })) });
+const TouchingPageSchema = z.looseObject({ rows: z.array(z.looseObject({ id: z.string(), startedBy: z.string().optional() })) });
 
-/** The parent fleet's answer to a runner's overlap query, reduced to the other conversation ids. */
+/** The parent fleet's answer to a runner's overlap query, reduced to the other conversation ids: not itself, nor a child it started, which the runner has no record of to tell by. */
 export const parentTouching = async (fleet: ParentFleetCall, id: string, path: string): Promise<readonly string[]> => {
     const answer = await fleet(`?touching=${encodeURIComponent(path)}&limit=200`, id);
     if (answer.kind !== "answered" || answer.status < 200 || answer.status >= 300) {
         return [];
     }
-    return (parseJsonWith(answer.body, TouchingPageSchema)?.rows ?? []).map((row) => row.id).filter((other) => other !== id);
+    return (parseJsonWith(answer.body, TouchingPageSchema)?.rows ?? []).filter((row) => row.id !== id && parentOfActor(row.startedBy) !== id).map((row) => row.id);
 };
 
 const OpeningPageSchema = z.looseObject({
@@ -240,9 +240,10 @@ export const createFilesInFlight = (deps: FilesInFlightDeps): FilesInFlight => {
             note(id, file);
             const local = others(id, (paths) => paths.has(file));
             const remote = (await deps.remoteTouching?.(id, file).catch(() => [])) ?? [];
-            const changing = [...new Set([...local, ...remote])]
-                .filter((other) => other !== id && !kin(agents, id, other) && nameable(agents, other) !== undefined)
-                .filter((other) => tell(id, other));
+            // The parent named only what the asking turn may read (runner-fleet.routes.ts), out of a registry this runner has
+            // little of: a name it holds no record of is still somebody at work there.
+            const elsewhere = remote.filter((other) => other !== id && !kin(agents, id, other) && (agents.entry(other) === undefined || nameable(agents, other) !== undefined));
+            const changing = [...new Set([...local, ...elsewhere])].filter((other) => tell(id, other));
             return changing.length === 0 ? undefined : editedLine(agents, file, changing);
         },
         turnNote: async (id) => {

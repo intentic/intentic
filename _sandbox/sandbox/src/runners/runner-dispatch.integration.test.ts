@@ -227,6 +227,7 @@ const parent = (at: { readonly root?: string; readonly history?: string; readonl
         sandboxSettings: memorySettingsStore(),
         privacyShield: privacySliceFake({ policy: { mode: "off" } }).privacyShield,
         guardrails: guardrailsAt(),
+        principalChain: async () => ({ kind: "open" }),
     };
     // The runners the link moves through, the first one dialled: each drops where its `dieAfter` says and the next dials in.
     const through = async (...runners: readonly (readonly [readonly AgentEvent[], RunnerOptions?])[]) => {
@@ -470,6 +471,33 @@ test("a runner that would drop a turn's policy is refused before anything runs",
     expect(errors(frames)[0]).toStartWith(RUNNER_PREP_FAILED);
     expect(errors(frames)[0]).toContain("role, permissions or resume context");
     expect(work(frames)).toEqual([]);
+});
+
+test("a restricted chain rides with the turn and an older runner refuses to drop it", async () => {
+    const principalChain = {
+        kind: "limits" as const,
+        limits: [{ who: "ann@example.com", credentials: { capabilities: [], secrets: [] }, aiAccounts: ["claude:work"], tools: { shell: false } }],
+    };
+    const current = parent();
+    const [runner] = await current.through([[done]]);
+    await dispatched({ ...current.services, principalChain: async () => principalChain });
+    expect(runner?.received()[0]?.principalChain).toEqual(principalChain);
+
+    const old = parent({ said: { version: "1.483.0", image: "dev", capabilities: ["sync-keeps-work"] } });
+    const [oldRunner] = await old.through([[delta("never"), done]]);
+    const frames = await dispatched({ ...old.services, principalChain: async () => principalChain });
+    expect(oldRunner?.calls()).not.toContain("runTurn");
+    expect(errors(frames)[0]).toContain("member, role or organisation limits");
+});
+
+// The composer names its mode on every message, and the one it opens in is what a build that reads none runs in.
+test("an ordinary message still goes to a runner older than the turn's policy", async () => {
+    const { services, through } = parent({ said: { version: "1.483.0", image: "dev", capabilities: ["sync-keeps-work"] } });
+    const [runner] = await through([[delta("working"), done]]);
+    const frames = await dispatched(services, { turn: { permissionMode: "bypassPermissions", speaker: { kind: "person", email: "ann@example.com" } } });
+    expect(runner?.calls()).toContain("runTurn");
+    expect(errors(frames)).toEqual([]);
+    expect(work(frames)).toEqual(["working"]);
 });
 
 test("work a pull reports is said in the conversation before the turn runs", async () => {
@@ -896,12 +924,34 @@ test("an ignored output and a renamed artifact come home with their mode and the
         },
     ]);
     const frames = await dispatched(services);
-    expect(work(frames)).toEqual([`Read ${ARTIFACTS_DIR}report-2.pdf and dist/report.pdf`]);
+    // The words go out as they were said; where the file is here is said once it has come.
+    expect(work(frames)).toEqual([`Read ${artifact} and dist/report.pdf`]);
+    expect(noticesOf(frames)).toEqual([expect.stringContaining(`${ARTIFACTS_DIR}report-2.pdf (it says ${artifact})`)]);
     expect(await readFile(join(root, artifact), "utf8")).toBe("old");
     expect(await readFile(join(root, `${ARTIFACTS_DIR}report-2.pdf`), "utf8")).toBe("new");
     expect((await stat(join(root, `${ARTIFACTS_DIR}report-2.pdf`))).mode & 0o777).toBe(0o755);
     expect(await readFile(join(checkout, "dist/report.pdf"), "utf8")).toBe("new");
     expect((await stat(join(checkout, "dist/report.pdf"))).mode & 0o777).toBe(0o755);
+    await expect(stat(join(root, `${ARTIFACTS_DIR}runner/c1/outputs/dist/report.pdf`))).rejects.toThrow();
+});
+
+test("words naming a file of the turn's keep their place, and stay where the turn ends without its done", async () => {
+    const root = await tempDir();
+    const saved = `Saved ${ARTIFACTS_DIR}report.pdf. `;
+    const { services, through } = parent({ root });
+    await through([[delta(saved), delta("Now the summary."), done], {}]);
+    expect(work(await dispatched(services))).toEqual([saved, "Now the summary."]);
+    await through([[delta(saved), { kind: "error", message: "the model stopped" }], {}]);
+    expect(work(await dispatched(services))).toEqual([saved]);
+});
+
+test("a carried turn goes on from where its session is, not from the cut its first send named", async () => {
+    const { services, through } = parent();
+    const [first, second] = await through([[{ kind: "session", sessionId: "s-1" }, delta("a"), done], { dieAfter: 2 }], [[delta("again"), done]]);
+    await dispatched(services, { turn: { sessionId: "s-1", resumeAt: "entry-1" } });
+    expect(first?.received()[0]?.resumeAt).toBe("entry-1");
+    expect(second?.received()[0]).toMatchObject({ sessionId: "s-1" });
+    expect(second?.received()[0]?.resumeAt).toBeUndefined();
 });
 
 // Review, 2026-11-23: the per-turn cap summed the sizes the runner listed, so a runner listing 0 bytes was never capped.

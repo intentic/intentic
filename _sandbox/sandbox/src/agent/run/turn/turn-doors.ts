@@ -8,7 +8,7 @@ import type { TurnStarter } from "../../../seams/turn-starter.js";
 import { cutTurnOnPick } from "../../../conversations/registry/pick/standing-pick.js";
 import { createAdmission } from "./turn-admission.js";
 import { type Admitted, CarriedWords, wordsSaid } from "./unsent/carried-words.js";
-import { applyReply, steerComposed, withSecretsKept } from "./turn-interactions.js";
+import { applyForwardedAsk, applyReply, steerComposed, withSecretsKept } from "./turn-interactions.js";
 import { conversationRun } from "./conversation-run.js";
 import { fireHeldResume, startConversationTurn } from "./turn-resume.js";
 import { routeTurn } from "./turn-routing.js";
@@ -149,11 +149,12 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
             }
             return steered;
         },
-        // Needs live at the parent on a runner; ordinary replies keep both the verified caller and main's secret scrubbing.
+        // A person's answer to a gate's ask comes through their own door (agent.routes.ts), never from a link: except on a
+        // runner, whose gates' asks are answered at its parent and forwarded here with whoever answered.
         reply: async (reply, caller) => {
             const daemon = services();
             if (isNeedId(reply.requestId)) {
-                return (await daemon.runnerParent.current?.replyNeed?.(reply)) ?? "missing";
+                return daemon.runnerParent.current === undefined ? "missing" : await applyForwardedAsk(daemon, reply, caller);
             }
             return applyReply(daemon, await withSecretsKept(daemon, daemon.cards.conversationOf(reply.requestId), reply), caller);
         },

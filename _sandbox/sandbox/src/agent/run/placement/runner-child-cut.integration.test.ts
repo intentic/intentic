@@ -339,7 +339,7 @@ test("a child cut from its parent is refused by a runner that would rebase it, b
 
 test("the runner pins a turn sent with a base, so its own main line never rebases it", () => {
     const base = [{ repo: "root", base: "abc1234" }];
-    const sent: RunnerTurn = { conversationId: CHILD, branch: `agent/${CHILD}`, prompt: "go", provider: "claude", harness: "native", worktreeBase: base };
+    const sent: RunnerTurn = { conversationId: CHILD, principalChain: { kind: "open" }, branch: `agent/${CHILD}`, prompt: "go", provider: "claude", harness: "native", worktreeBase: base };
     expect(turnOf(sent).turn?.worktreeBase).toEqual(base);
     expect(turnOf({ ...sent, worktreeBase: undefined }).turn?.worktreeBase).toBeUndefined();
 });

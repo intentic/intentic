@@ -7,6 +7,8 @@ import { PrivacyShieldPolicySchema } from "../../schemas/privacy.js";
 import { ModelRoleSchema, RunRoleSchema } from "../../models/model-roles.js";
 import { OpeningExtensionSchema } from "../../schemas/opening-extension.js";
 import { StartFreshSchema } from "../../schemas/providers/handoff.js";
+import { CredentialReachSchema } from "../../schemas/members.js";
+import { ToolCeilingSchema } from "../../schemas/tool-ceiling.js";
 import { LimitPolicySchema, RetryPolicySchema } from "../../schemas/turn-break.js";
 import { RepoBranchSchema } from "../../schemas/shared.js";
 import { TurnErrandSchema, TurnSpeakerSchema } from "../../schemas/speaker.js";
@@ -76,7 +78,9 @@ export type RunnerHello = z.infer<typeof RunnerHelloSchema>;
      token at a time (agent-catalog.ts signInKeptBy `lending-program`: Grok Build).
    - `parent-rules`: it runs by the parent's settings, privacy shield and guardrails (RunnerRulesSchema), sent before every
      turn; a turn whose rules it did not take is not sent. 2026-12-28: the shield and the guardrails were never sent, so
-     omen's runner turned Devin away behind a shield the owner had switched off, on the answer a new sandbox starts with. */
+     omen's runner turned Devin away behind a shield the owner had switched off, on the answer a new sandbox starts with.
+   - `member-limits`: the parent-resolved principal chain rides with the turn, and the runner enforces its tools and
+     credentials rather than treating the parent's member as unrestricted. */
 export const RUNNER_CAPABILITIES = [
     "sync-keeps-work",
     "pinned-turns",
@@ -85,6 +89,7 @@ export const RUNNER_CAPABILITIES = [
     "lent-program-sign-ins",
     "turn-policy",
     "parent-rules",
+    "member-limits",
 ] as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
 // What a parent needs of a runner before it places a turn there.
@@ -534,8 +539,10 @@ const ReferenceShelfLinkSchema = z.object({
 });
 export const ReferenceShelfEntrySchema = z.discriminatedUnion("kind", [ReferenceShelfFileSchema, ReferenceShelfLinkSchema]);
 export type ReferenceShelfEntry = z.infer<typeof ReferenceShelfEntrySchema>;
+export const ReferenceShelfAskSchema = z.object({ except: z.array(z.string().min(1).max(4096)).max(REFERENCE_SHELF_MAX_ENTRIES).optional() });
 export const ReferenceShelfListSchema = z.object({
     entries: z.array(ReferenceShelfEntrySchema).max(REFERENCE_SHELF_MAX_ENTRIES),
+    // What cannot travel, by path: a link out of the shelf, a socket, or a whole top-level entry past one of the bounds.
     skipped: z.array(ReferenceShelfPathSchema).max(REFERENCE_SHELF_MAX_ENTRIES),
 });
 export type ReferenceShelfList = z.infer<typeof ReferenceShelfListSchema>;
@@ -571,11 +578,30 @@ export const ReferenceShelfLinkWriteSchema = z.object({
 });
 export const ReferenceShelfRemoveSchema = z.object({ entries: z.array(ReferenceShelfEntrySchema).max(REFERENCE_SHELF_MAX_ENTRIES) });
 
+export const RunnerPrincipalChainSchema = z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("open") }),
+    z.object({ kind: z.literal("unreadable"), who: z.array(z.string()).readonly(), detail: z.string() }),
+    z.object({
+        kind: z.literal("limits"),
+        limits: z.array(
+            z.object({
+                who: z.string(),
+                credentials: z.union([z.literal("all"), CredentialReachSchema]),
+                aiAccounts: z.union([z.literal("all"), z.array(z.string()).readonly()]),
+                tools: ToolCeilingSchema.optional(),
+                role: z.string().optional(),
+            }),
+        ).readonly(),
+    }),
+]);
+export type RunnerPrincipalChain = z.infer<typeof RunnerPrincipalChainSchema>;
+
 // One dispatched turn, not AgentTurnSchema: that's the browser's request full of fields the parent resolves first. This
 // is the residue after resolution, plus attachments inline, since the runner has no route to the parent's attachment
 // store.
 export const RunnerTurnSchema = z.object({
     conversationId: z.string().min(1),
+    principalChain: RunnerPrincipalChainSchema,
     branch: z.string().min(1),
     prompt: z.string(),
     provider: z.string().min(1),

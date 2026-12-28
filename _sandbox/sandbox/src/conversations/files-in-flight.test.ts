@@ -142,6 +142,26 @@ test("a runner asks the parent who holds a path, and an unavailable parent adds 
     expect(await parentTouching(fleet, "loc-al", "offline")).toEqual([]);
 });
 
+test("an edit on a runner hears of a conversation only the parent has a record of, once, and never of its own child", async () => {
+    const mine = conversation("loc-al", "Local work");
+    const fleet = async () =>
+        ({
+            kind: "answered",
+            status: 200,
+            body: JSON.stringify({ rows: [{ id: "rem-ote" }, { id: "chi-ld", startedBy: childActor("loc-al") }, { id: "loc-al" }] }),
+        }) as const;
+    const index = createFilesInFlight({
+        agents: { ids: () => ["loc-al"], entry: (id) => (id === "loc-al" ? mine : undefined) },
+        read: async () => ({ paths: [], tips: new Map() }),
+        logger,
+        remoteTouching: async (id, path) => await parentTouching(fleet, id, path),
+    });
+    const said = await index.edited("loc-al", "client/src/loop.rs");
+    expect(said).toContain("`rem-ote`");
+    expect(said).not.toContain("chi-ld");
+    expect(await index.edited("loc-al", "client/src/loop.rs")).toBeUndefined();
+});
+
 test("a runner's opening note also comes from the parent's overlap record", async () => {
     const fleet = async () =>
         ({

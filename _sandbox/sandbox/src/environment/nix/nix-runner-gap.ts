@@ -61,7 +61,9 @@ const nixGap = (rawParent: ParentNix, facts: RunnerNixFacts | undefined): NixGap
         }
     }
     if (hasHash && facts?.nixDeclarationHash !== undefined && facts.nixDeclarationHash !== parent.declarationHash) {
-        return { kind: "mismatch", noProfile: facts.nixDeclarationHash === "" && (facts.nixPackages ?? []).length === 0 };
+        const noProfile = facts.nixDeclarationHash === "" && (facts.nixPackages ?? []).length === 0;
+        // A runner builds no profile for a declaration that asks for nothing (nix-catch-up.ts), so it would differ for ever.
+        return noProfile && parent.asksNothing === true ? undefined : { kind: "mismatch", noProfile };
     }
     return undefined;
 };

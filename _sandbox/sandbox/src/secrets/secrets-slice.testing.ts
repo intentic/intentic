@@ -102,6 +102,8 @@ export const secretsSliceFake = (devices: KeyringDevices & KeyringSyncDevices = 
         },
         // Nothing gated above, so this allows everything and asks nobody; tested where the real gate lives.
         credentialGate: { check: async () => ({ allow: true as const }) },
+        // No parent-resolved chain in this ordinary local test world.
+        principalChain: async () => ({ kind: "open" }),
         // Nobody limited, the state before an owner narrows a member; tested where it lives (credential-reach.test.ts).
         credentialReach: async () => REACH_ALL,
         // Every AI account, likewise; tested where it lives (credential-reach.test.ts, account-reach.test.ts).

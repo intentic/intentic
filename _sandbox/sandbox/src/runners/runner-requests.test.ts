@@ -38,7 +38,7 @@ test("the table is bounded, oldest-first, and re-noting an id does not renew its
 
 const caller: Caller = { email: "owner@acme.dev", tier: "owner", areas: ["src"], manages: ["secrets"] };
 
-const relay = (answer: { readonly applied: boolean; readonly standingConversationId?: string }) => {
+const relay = (answer: { readonly applied: boolean; readonly standingConversationId?: string; readonly refused?: string }) => {
     const forwarded: Parameters<RunnerClient["reply"]>[0][] = [];
     const grants: Yes[] = [];
     const client = unstubbed<RunnerClient>("runner", {
@@ -67,7 +67,7 @@ const everything = { kind: "permission", requestId: "remote-card", decision: "ev
 
 test("a remote reply carries the verified caller and shares its eligible standing grant with the parent", async () => {
     const { forwarded, grants, services } = relay({ applied: true, standingConversationId: "c1" });
-    expect(await replyOnRunner(services, everything, caller)).toBe(true);
+    expect(await replyOnRunner(services, everything, caller)).toBe("settled");
     expect(forwarded[0]).toMatchObject({ kind: "permission", decision: "everything", caller: { email: caller.email, tier: caller.tier } });
     expect(grants).toEqual([{ kind: "everything", conversationId: "c1", what: "", by: caller.email }]);
     expect(remoteRequestOf("remote-card")).toBeUndefined();
@@ -75,13 +75,13 @@ test("a remote reply carries the verified caller and shares its eligible standin
 
 test("a runner cannot point the parent's standing grant at another conversation", async () => {
     const { grants, services } = relay({ applied: true, standingConversationId: "c2" });
-    expect(await replyOnRunner(services, everything, caller)).toBe(true);
+    expect(await replyOnRunner(services, everything, caller)).toBe("settled");
     expect(grants).toEqual([]);
 });
 
-test("a refused remote reply neither grants nor forgets the parked card", async () => {
-    const { grants, services } = relay({ applied: false });
-    expect(await replyOnRunner(services, everything, caller)).toBe(false);
+test("a refused remote reply neither grants nor forgets the parked card, and says why it was refused", async () => {
+    const { grants, services } = relay({ applied: false, refused: "Only the owner can do this." });
+    expect(await replyOnRunner(services, everything, caller)).toEqual({ refused: "Only the owner can do this." });
     expect(grants).toEqual([]);
     expect(remoteRequestOf("remote-card")).toEqual({ runnerId: "rog", conversationId: "c1" });
 });

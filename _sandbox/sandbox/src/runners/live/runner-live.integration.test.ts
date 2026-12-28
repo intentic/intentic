@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runnerContract } from "@intentic/sandbox-contract/contracts/runner.contract";
@@ -53,7 +53,7 @@ const storeOf = (...ids: string[]) => ({ list: async () => ids.map((id) => ({ id
 const notFound = async (): Promise<never> => {
     throw new ORPCError("NOT_FOUND");
 };
-const quiet = { info: () => undefined };
+const quiet = { info: () => undefined, warn: () => undefined };
 // A door that notes what it was asked and answers `answer`.
 const noting =
     <T extends object>(asked: object[], answer: T) =>
@@ -247,6 +247,67 @@ describe("a stop on a runner conversation's card", () => {
             expect(cleared).toBeDefined();
             expect(acknowledged).toEqual(["c1"]);
             expect(JSON.parse(await readFile(file, "utf8"))).toEqual({});
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test("a command stop a runner can never accept is cleared instead of retried at every boot", async () => {
+        resetDeferredStopsForTest();
+        const root = await mkdtemp(join(tmpdir(), "runner-command-stop-gone-"));
+        try {
+            const file = join(root, "runner-stops.json");
+            await writeFile(file, JSON.stringify({ "command:run-1": "r1" }));
+            const cancelled: string[] = [];
+            await resumeDeferredStops({
+                config: { historyRoot: root },
+                runnerHub: {
+                    reconnected: async () =>
+                        double<RunnerClient>({
+                            cancelCommand: async ({ runId }: { runId: string }) => {
+                                cancelled.push(runId);
+                                throw new ORPCError("NOT_FOUND");
+                            },
+                        }),
+                },
+            });
+            expect(cancelled).toEqual(["run-1"]);
+            expect(JSON.parse(await readFile(file, "utf8"))).toEqual({});
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test("a stops file that cannot be read owes nothing, and holds up neither the next turn nor the next stop", async () => {
+        resetDeferredStopsForTest();
+        const root = await mkdtemp(join(tmpdir(), "runner-stop-damaged-"));
+        try {
+            const file = join(root, "runner-stops.json");
+            await writeFile(file, "{ cut short");
+            const interrupted: string[] = [];
+            const client = double<RunnerClient>({
+                interrupt: async ({ conversationId }: { conversationId: string }) => {
+                    interrupted.push(conversationId);
+                    return { ok: true };
+                },
+            });
+            await payOwedStop({ runnerId: "r1", conversationId: "c1", historyRoot: root }, client);
+            expect(interrupted).toEqual([]);
+            stopRemoteTurn({ hub: { client: () => undefined, reconnected: () => new Promise<RunnerClient>(() => undefined) }, runnerId: "r1", conversationId: "c2", historyRoot: root });
+            await waitFor(async () => expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ c2: "r1" }));
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test("a stop recorded before the file was read keeps the ones already owed", async () => {
+        resetDeferredStopsForTest();
+        const root = await mkdtemp(join(tmpdir(), "runner-stop-merge-"));
+        try {
+            const file = join(root, "runner-stops.json");
+            await writeFile(file, JSON.stringify({ c1: "r1" }));
+            stopRemoteTurn({ hub: { client: () => undefined, reconnected: () => new Promise<RunnerClient>(() => undefined) }, runnerId: "r1", conversationId: "c2", historyRoot: root });
+            await waitFor(async () => expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ c1: "r1", c2: "r1" }));
         } finally {
             await rm(root, { recursive: true, force: true });
         }

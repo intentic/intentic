@@ -46,6 +46,19 @@ test("quiet time ages on the runner's clock, and a late older report cannot repa
     }
 });
 
+test("sequence numbers survive a clock rollback and an old boot cannot repaint a reset", () => {
+    const parentPresence = createParentEditorPresence();
+    parentPresence.update({ people: ["first"], quietMs: 0, at: 10_000, epoch: "boot-a", sequence: 1 });
+    parentPresence.update({ people: ["after rollback"], quietMs: 0, at: 10, epoch: "boot-a", sequence: 2 });
+    expect(parentPresence.current()?.people).toEqual(["after rollback"]);
+    parentPresence.update({ people: ["delayed"], quietMs: 0, at: 20_000, epoch: "boot-a", sequence: 1 });
+    parentPresence.update({ people: ["old boot"], quietMs: 0, at: 20_000, epoch: "boot-z", sequence: 0 });
+    expect(parentPresence.current()?.people).toEqual(["after rollback"]);
+    parentPresence.update({ people: ["new boot"], quietMs: 0, at: 5, epoch: "boot-b", sequence: 0, reset: true });
+    parentPresence.update({ people: ["late old boot"], quietMs: 0, at: 30_000, epoch: "boot-a", sequence: 3 });
+    expect(parentPresence.current()?.people).toEqual(["new boot"]);
+});
+
 test("away questions and plans answer from the parent's report, and wait again when the owner returns", async () => {
     const parentPresence = createParentEditorPresence();
     const answers = sandboxAwayAnswers(() => ({

@@ -1,6 +1,5 @@
 import { opt, present } from "../opt.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { AgentTurn, RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { isPrivacyRefusal } from "@intentic/sandbox-contract/schemas/privacy-egress";
@@ -20,13 +19,14 @@ import { mainBranchOf } from "../git/agent-refs.js";
 import type { ConversationWorktree,AgentWorktrees } from "../conversations/worktrees/worktrees.js";
 import type { Services } from "../composition.js";
 import type { RoutedTurn } from "../seams/turn-starter.js";
+import type { PrincipalChain, PrincipalChainOf } from "../access/principal-chain.js";
 import { discoverRepos, ROOT_REPO } from "../workspace/layout/repo-discovery.js";
 import type { RunnerClient, RunnerHub } from "./runner-peer.js";
 import { followsRules, type RunnerRulesSource, sendRunnerRules } from "./runner-rules.js";
 import { unreachedOn } from "./sign-ins/reach.js";
 import { hostAnswering } from "../hosts/host-room.js";
 import { forgetRemoteRequest, forgetRemoteRequestsOf, noteRemoteRequest } from "./runner-requests.js";
-import { collectHeld, payOwedStop, type RelayContext, type RelayEnd, type RelayFrame, relayTurn, type RunnerLetGo, type RunnerLinkLost, stopRemoteTurn } from "./held-turns/runner-relay.js";
+import { collectHeld, payOwedStop, type RelayContext, type RelayEnd, type RelayFrame, relayTurn, type RunnerLetGo, type RunnerLinkLost, stopRemoteTurn, supersedeOwedStop } from "./held-turns/runner-relay.js";
 import { bringPageHome } from "./held-turns/runner-pages.js";
 import { bringPicturesHome } from "./held-turns/runner-pictures.js";
 import { inlineFiles } from "./files/runner-files.js";
@@ -72,6 +72,8 @@ export interface DispatchServices extends RunnerRulesSource {
     readonly config: Pick<Services["config"], "historyRoot">;
     // How long a turn's `done` waits for its branch; DONE_DELIVERY_MS unless a test says.
     readonly doneDeliveryMs?: number;
+    // The exact member, service, role and organisation limits the parent resolved for this dispatched turn.
+    readonly principalChain: PrincipalChainOf;
 }
 
 // How far before the dispatch a sweep of the runner's artifacts reaches back: a file written as the turn opened, and a
@@ -153,6 +155,21 @@ const drainSync = async (services: Pick<DispatchServices, "logger">, stream: Asy
 const workFrames = (works: readonly RunnerSyncWork[], runnerId: string): AgentEvent[] =>
     works.map((work) => ({ kind: "agent_notice", ...workNotice(work, runnerId) }));
 
+// The files filed here under another name than the turn's own words give them, since theirs was taken: the words went out
+// as they were said, before the files came, so what they are called here is said once they have.
+const renamedNotices = (placed: ReadonlyMap<string, string>): AgentEvent[] => {
+    const renamed = [...placed].filter(([from, to]) => from !== to);
+    return renamed.length === 0
+        ? []
+        : [
+              {
+                  kind: "agent_notice",
+                  level: "info",
+                  text: `Another file already had that name here, so what this turn made is filed as: ${renamed.map(([from, to]) => `${to} (it says ${from})`).join(", ")}`,
+              },
+          ];
+};
+
 /** Why a runner cannot take a turn: its hello names no guarantee this sandbox needs (RUNNER_CAPABILITIES), so its sync
  *  may lose the turn's work; undefined when it can. A runner that has not said hello yet is judged by the turn's own
  *  sync. Prefixed like a failed preparation, so a spawned child goes on here by itself (children.ts). */
@@ -203,8 +220,13 @@ const POLICY_FIELDS = [
     "errand",
 ] as const satisfies readonly (keyof RoutedTurn)[];
 
+// The mode a build that reads no `permissionMode` runs every turn in (claude-code-runner.ts), and what the composer names
+// on an ordinary message.
+const MODE_UNASKED: RoutedTurn["permissionMode"] = "bypassPermissions";
+
 const turnNeedsPolicy = (turn: RoutedTurn): boolean =>
-    POLICY_FIELDS.some((field) => turn[field] !== undefined) || (turn.speaker !== undefined && turn.speaker.kind !== "person");
+    POLICY_FIELDS.some((field) => turn[field] !== undefined && !(field === "permissionMode" && turn[field] === MODE_UNASKED)) ||
+    (turn.speaker !== undefined && turn.speaker.kind !== "person");
 
 /** Why a runner cannot preserve this turn's behavioral contract. Prefixed like a failed preparation, so a spawned child
  *  goes on here instead of silently gaining different permissions or losing its role. */
@@ -221,6 +243,14 @@ const unpolicyRunner = (
         `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${version}), which would drop this turn's role, permissions or resume context. ` +
         "Nothing was sent there. Update it (Devices, its Update button), or move this conversation here to go on in this sandbox."
     );
+};
+
+const unmemberLimitedRunner = (services: { readonly runnerHub: Pick<RunnerHub, "state"> }, runnerId: string, chain: PrincipalChain): string | undefined => {
+    if (chain.kind === "open" || services.runnerHub.state(runnerId).announced?.capabilities?.includes("member-limits") === true) {
+        return undefined;
+    }
+    const version = services.runnerHub.state(runnerId).announced?.version ?? "unknown";
+    return `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${version}), which would ignore this turn's member, role or organisation limits. Nothing was sent there. Update it, or move this conversation here to go on in this sandbox.`;
 };
 
 /** Why a runner's build cannot run this turn on this sandbox's sign-in (sign-ins/reach.ts), asked again once it is there:
@@ -430,6 +460,7 @@ const runnerTurnOf = async (
     input: RoutedTurn,
     branch: string,
     child: (() => Promise<DispatchedChild>) | undefined,
+    principalChain: PrincipalChain,
 ): Promise<RunnerTurn> => {
     const [attachments, told] = await Promise.all([inlineAttachments(services, input), child?.()]);
     const {
@@ -454,6 +485,7 @@ const runnerTurnOf = async (
                 : present({ ...input.postures, avoidAccounts: input.postures.avoidAccounts === undefined ? undefined : [...input.postures.avoidAccounts] }),
         ),
         conversationId: input.conversationId,
+        principalChain,
         prompt: input.prompt,
         branch,
         provider: agent,
@@ -498,6 +530,7 @@ async function* prepareRunner(at: {
     readonly home: Parameters<typeof sweepArtifactsHome>[0];
     readonly sync: (op: "pull" | "push") => RunnerSync;
     readonly line: FollowedLine | undefined;
+    readonly principalChain: PrincipalChain;
 }): AsyncGenerator<AgentEvent, RunnerClient | undefined> {
     const { services, runnerId, client, context, relayed, applied, worktree, home, sync, line } = at;
     await payOwedStop(context, client);
@@ -519,7 +552,12 @@ async function* prepareRunner(at: {
     }
     // Checked here, after what the runner held came home and before the pull that would put this turn's work in its
     // hands: a runner without the guarantees its sync needs is refused, not used (RUNNER_CAPABILITIES).
-    const outdated = outdatedRunner(services, runnerId) ?? unpolicyRunner(services, runnerId, at.turn) ?? unlentRunner(services, runnerId, at.turn) ?? (line === undefined ? undefined : unpinningRunner(services, runnerId));
+    const outdated =
+        outdatedRunner(services, runnerId) ??
+        unpolicyRunner(services, runnerId, at.turn) ??
+        unmemberLimitedRunner(services, runnerId, at.principalChain) ??
+        unlentRunner(services, runnerId, at.turn) ??
+        (line === undefined ? undefined : unpinningRunner(services, runnerId));
     if (outdated !== undefined) {
         yield { kind: "error", message: outdated };
         return undefined;
@@ -557,6 +595,7 @@ async function* prepareRunner(at: {
         };
         return undefined;
     }
+    await supersedeOwedStop(context);
     return live;
 }
 
@@ -574,17 +613,20 @@ const carriedTurn = async (
         readonly letGo: RunnerLetGo;
         readonly sessionId: string | undefined;
         readonly reached: boolean;
+        readonly principalChain: PrincipalChain;
     },
 ): Promise<RunnerTurn> => {
-    const { input, branch, child, letGo, sessionId, reached } = at;
+    const { input, branch, child, letGo, sessionId, reached, principalChain } = at;
     if (letGo.kind === "unsent") {
-        return runnerTurnOf(services, input, branch, child);
+        return runnerTurnOf(services, input, branch, child, principalChain);
     }
-    const turn = await runnerTurnOf(services, { ...input, prompt: carriedPrompt(input.prompt), ...opt("sessionId", sessionId) }, branch, child);
+    const turn = await runnerTurnOf(services, { ...input, prompt: carriedPrompt(input.prompt), ...opt("sessionId", sessionId) }, branch, child, principalChain);
     if (sessionId === undefined || !reached) {
         return turn;
     }
-    const { childNote: _read, attachments: _seen, ...rest } = turn;
+    // Nor the cut a flagged answer's re-run named: the session has worked on past it since, and cut there again it would
+    // lose that work (as turn-resume.ts drops it).
+    const { childNote: _read, attachments: _seen, resumeAt: _cut, ...rest } = turn;
     return rest;
 };
 
@@ -616,7 +658,7 @@ async function* runCarryingOn(
         return turnOf.live(event);
     };
     let client: RunnerClient | undefined = at.client;
-    let turn: RunnerTurn | undefined = await runnerTurnOf(services, input, worktree.branch, child);
+    let turn: RunnerTurn | undefined = await runnerTurnOf(services, input, worktree.branch, child, at.principalChain);
     for (let carried = 0; client !== undefined && turn !== undefined; carried += 1) {
         const sent = turn;
         const end: RelayEnd = yield* relayTurn(context, { client, open: (current) => current.runTurn(sent, signal === undefined ? {} : { signal }) }, followed);
@@ -636,7 +678,7 @@ async function* runCarryingOn(
         yield* workFrames((await deliverBranch(services, runnerId, sync("push"), worktree, applied)).works, runnerId);
         yield carriedNotice(runnerId, letGo, carried + 1);
         client = yield* prepareRunner({ ...at, client: end.client ?? client });
-        turn = client === undefined ? undefined : await carriedTurn(services, { input, branch: worktree.branch, child, letGo, sessionId, reached });
+        turn = client === undefined ? undefined : await carriedTurn(services, { input, branch: worktree.branch, child, letGo, sessionId, reached, principalChain: at.principalChain });
     }
     yield { kind: "done" };
 }
@@ -695,15 +737,6 @@ export async function* dispatchRemoteTurn(
         await bringPageHome(home, event);
         return cards(await bringPicturesHome(home, event));
     };
-    const artifactPlacements = new Map<string, string>();
-    const deferredDeltas: Extract<AgentEvent, { kind: "delta" }>[] = [];
-    const remapped = (event: Extract<AgentEvent, { kind: "delta" }>): AgentEvent => ({
-        ...event,
-        text: [...artifactPlacements]
-            .filter(([from, to]) => from !== to)
-            .sort(([left], [right]) => right.length - left.length)
-            .reduce((text, [from, to]) => text.split(from).join(to), event.text),
-    });
     // The live turn's `done` waits for its branch and for what it left in the runner's artifacts folder: the editor reads
     // Changes, diffs and the checkout's pictures off the mirror the moment the turn ends, and caches what it could not
     // find for the session. The `finally` push stays as the backstop for a turn that never said `done` here.
@@ -711,10 +744,6 @@ export async function* dispatchRemoteTurn(
         const event = ownShieldRefusal(services, runnerId, input, sent) ?? sent;
         if (event.kind === "landed") {
             finished = event;
-        }
-        if (event.kind === "delta" && event.text.includes(ARTIFACTS_DIR)) {
-            deferredDeltas.push(event);
-            return [];
         }
         if (event.kind !== "done") {
             return relayed(event);
@@ -724,17 +753,14 @@ export async function* dispatchRemoteTurn(
             delivered = works;
         });
         await within(atDone, services.doneDeliveryMs ?? DONE_DELIVERY_MS, undefined);
-        const notices = await sweepArtifactsHome(home, Date.now() - openedAt + SWEEP_SLACK_MS, undefined, artifactPlacements);
+        const placed = new Map<string, string>();
+        const notices = await sweepArtifactsHome(home, Date.now() - openedAt + SWEEP_SLACK_MS, undefined, placed);
         const outputNotices = await sweepOutputsHome(
             home,
             Date.now() - openedAt + SWEEP_SLACK_MS,
             worktree.repos.map(({ repo }) => ({ repo, checkout: services.agentWorktrees.worktreeDir(conversationId, repo) })),
         );
-        const text: AgentEvent[] = [];
-        for (const delta of deferredDeltas.splice(0)) {
-            text.push(...(await relayed(remapped(delta))));
-        }
-        return [...text, ...workFrames(delivered, runnerId), ...notices, ...outputNotices, ...(await relayed(event))];
+        return [...workFrames(delivered, runnerId), ...notices, ...renamedNotices(placed), ...outputNotices, ...(await relayed(event))];
     };
 
     // Stop must reach the runner explicitly: closing the stream alone races the provider, still spending unseen. A
@@ -751,7 +777,12 @@ export async function* dispatchRemoteTurn(
         return last;
     };
     try {
-        const at = { services, runnerId, turn: input, client, context, relayed, applied, worktree, home, sync, line };
+        const principalChain = await services.principalChain(input.conversationId, {
+            people: input.owner === undefined ? [] : [input.owner.email],
+            services: input.runAs === undefined ? [] : [input.runAs],
+            role: { id: input.actsAs },
+        });
+        const at = { services, runnerId, turn: input, client, context, relayed, applied, worktree, home, sync, line, principalChain };
         const prepared = yield* prepareRunner(at);
         if (prepared === undefined) {
             yield { kind: "done" };

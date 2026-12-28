@@ -1544,7 +1544,7 @@ const settleAnswer = async (
     }
     // Any answer the parent gives is valid; only whether the question still existed comes back.
     const reply = { kind: "question", requestId: pending.requestId, answers } as const;
-    if (services.cards.resolve(reply) !== "settled" && !(await replyOnRunner(services, reply))) {
+    if (services.cards.resolve(reply) !== "settled" && (await replyOnRunner(services, reply)) !== "settled") {
         return { ok: false, message: "That question already settled." };
     }
     return { ok: true, note: "Answered: the child carries on with your picks." };

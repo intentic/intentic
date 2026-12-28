@@ -6,6 +6,7 @@ import type { EditorContext } from "@intentic/sandbox-contract/schemas/agent";
 import { isNeedId, isOpenNeed, type Need } from "@intentic/sandbox-contract/schemas/needs";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import type { Caller } from "../../../auth/auth.js";
+import { ownersAlone } from "../../../guard/answerers.js";
 import type { Services } from "../../../composition.js";
 import { turnRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { NeedRefusal } from "../../../seams/gates/need-refusal.js";
@@ -30,7 +31,7 @@ export const editorContextNote = (context: EditorContext): string => {
 };
 
 // `missing` (no such card) maps to NOT_FOUND, `refused` (addressed to someone else) to FORBIDDEN with that reason.
-type Applied = "settled" | "missing" | { refused: string };
+export type Applied = "settled" | "missing" | { refused: string };
 
 /** The need a gate's ask is, read off the reply to its card (policy/guardrails/gate-card.ts); undefined for any other card's reply, and for an ask no longer open. */
 export const askOf = async (services: Pick<Services, "needs">, requestId: string): Promise<Need | undefined> => {
@@ -61,6 +62,21 @@ const answerAsk = async (services: Pick<Services, "auth" | "needs">, need: Need,
         }
         throw error;
     }
+};
+
+/**
+ * A person's answer to a gate's ask raised on this runner, which is a need of its own, drawn where the person is: the
+ * parent forwards it with the person it verified, and only with one. This daemon knows no owner, so a card that is the
+ * owner's alone is held to the tier the parent vouched for.
+ */
+export const applyForwardedAsk = async (services: Pick<Services, "auth" | "needs">, reply: AgentReply, caller: Caller | undefined): Promise<Applied> => {
+    const need = await askOf(services, reply.requestId);
+    if (need === undefined || caller === undefined) {
+        return "missing";
+    }
+    const card = gateCardOf(need);
+    const alone = card === undefined ? undefined : ownersAlone(card);
+    return alone !== undefined && caller.tier !== "owner" ? { refused: `Only the owner can ${alone}.` } : await answerAsk(services, need, reply, caller);
 };
 
 // The conversation whose turn still shows the ask, which dismissing it ends; a turn since, that never drew it, goes on.

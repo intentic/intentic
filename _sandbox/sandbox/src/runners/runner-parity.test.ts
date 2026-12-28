@@ -146,6 +146,15 @@ test("a runner whose Nix profile lacks this sandbox's packages earns a line; one
         expect((await drift({ ...idle, nixPackages: ["intentic.rust", "fd"], nixDeclarationHash: v1 }))?.map((line) => line.subject)).toEqual([NIX_DRIFT_SUBJECT]);
         expect((await drift({ ...idle, nixPackages: ["intentic.rust", "fd"], nixDeclarationHash: "" }))?.map((line) => line.subject)).toEqual([NIX_DRIFT_SUBJECT]);
         expect(await drift({ ...idle, nixPackages: ["intentic.rust", "fd"], nixDeclarationHash: v2 })).toEqual([]);
+        // A declaration that asks for nothing builds no profile on a runner that has none, so it is held against none; one
+        // that has a profile of its own still differs.
+        parentNixForTest(async () => ({ packages: [], declarationHash: v2, asksNothing: true }));
+        expect(await drift({ ...idle, nixPackages: [], nixDeclarationHash: "" })).toEqual([]);
+        expect(await drift({ ...idle, nixPackages: ["fd"], nixDeclarationHash: v1 })).toHaveLength(1);
+        // An expression of someone's own names no package and still asks for something.
+        parentNixForTest(async () => ({ packages: [], declarationHash: v2 }));
+        expect(await drift({ ...idle, nixPackages: [], nixDeclarationHash: "" })).toHaveLength(1);
+        parentNixForTest(async () => ({ packages: ["intentic.rust", "fd"], declarationHash: v2 }));
         // A runner that predates nixDeclarationHash stays unknown for hash comparison when all named packages match.
         expect(await drift({ ...idle, nixPackages: ["intentic.rust", "fd"] })).toEqual([]);
         // Markerless custom expressions (empty nixPackages) still drift on missing or stale provenance and clear on match.

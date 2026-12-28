@@ -1,4 +1,4 @@
-import { open } from "node:fs/promises";
+import { open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { copyOutputFile } from "../../git/changes/ignored-outputs.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -118,12 +118,15 @@ export const fetchHome = async (context: ArtifactsHomeContext, filedAs: string, 
     if (first.bytesBase64 === undefined) {
         return have === undefined ? FAILED : { kind: "filed", path: filedAs };
     }
+    // Permission bits alone: the runner's word never makes a setuid file here.
+    const said = mode ?? first.mode;
+    const bits = said === undefined ? undefined : said & 0o777;
     const bytes = Buffer.from(first.bytesBase64, "base64");
     if (first.size === undefined || bytes.length >= first.size) {
-        const filed = await keepArtifactCopy(context.workspaceRoot, filedAs, bytes, mode ?? first.mode);
+        const filed = await keepArtifactCopy(context.workspaceRoot, filedAs, bytes, bits);
         return filed === undefined ? FAILED : { kind: "filed", path: filed };
     }
-    return first.size > max ? { kind: "too-large" } : fetchRest(context, filedAs, bytes, first.size, first.sha256, ask, mode ?? first.mode);
+    return first.size > max ? { kind: "too-large" } : fetchRest(context, filedAs, bytes, first.size, first.sha256, ask, bits);
 };
 
 // What a sweep's ask throws once the turn's bytes are spent: the file in hand stays on the runner.
@@ -199,16 +202,35 @@ export interface OutputHomeRepo {
     readonly checkout: string;
 }
 
-const outputSkippedNotice = (skipped: readonly string[]): AgentEvent => ({
-    kind: "agent_notice",
-    level: "warning",
-    text: `${skipped.length === 1 ? "An ignored output" : `${skipped.length} ignored outputs`} could not be brought here, so ${skipped.length === 1 ? "it stays" : "they stay"} on the runner: ${skipped.join(", ")}`,
-});
+// Outputs named in the notice before the rest are counted.
+const OUTPUTS_NAMED = 20;
 
-/** Ignored deliverables from every repository of the conversation, fetched and copied to their original mirror paths. */
+// `unlisted` counts the ones the runner holds past what its listing did.
+const outputSkippedNotice = (skipped: readonly string[], unlisted: number): AgentEvent => {
+    const count = skipped.length + unlisted;
+    const unnamed = count - Math.min(skipped.length, OUTPUTS_NAMED);
+    const named = [...skipped.slice(0, OUTPUTS_NAMED), ...(unnamed === 0 ? [] : [`${unnamed} more`])].join(", ");
+    return {
+        kind: "agent_notice",
+        level: "warning",
+        text: `${count === 1 ? "An ignored output" : `${count} ignored outputs`} could not be brought here, so ${count === 1 ? "it stays" : "they stay"} on the runner: ${named}`,
+    };
+};
+
+/**
+ * Ignored deliverables from every repository of the conversation, fetched and copied to their original mirror paths. With
+ * `requireComplete` one that could not be asked for, fetched or placed throws, since asking again may bring it; one too
+ * large to come, or past what a listing holds, never will, so the notice says it.
+ */
 export const sweepOutputsHome = async (context: ArtifactsHomeContext, withinMs: number, repos: readonly OutputHomeRepo[], maxBytes = SWEEP_TURN_MAX_BYTES, requireComplete = false): Promise<readonly AgentEvent[]> => {
     const client = context.hub.client(context.runnerId);
-    if (client === undefined || context.conversationId === undefined || repos.length === 0) {
+    if (context.conversationId === undefined || repos.length === 0) {
+        return [];
+    }
+    if (client === undefined) {
+        if (requireComplete) {
+            throw new Error("the runner went offline before its ignored outputs could be asked for");
+        }
         return [];
     }
     let listed;
@@ -217,39 +239,67 @@ export const sweepOutputsHome = async (context: ArtifactsHomeContext, withinMs: 
     } catch (error) {
         if (!olderRunner(error)) {
             context.logger.warn({ err: error, runner: context.runnerId }, "runner dispatch: ignored outputs could not be listed");
+            if (requireComplete) {
+                throw error;
+            }
         }
         return [];
     }
     const skipped: string[] = [];
+    const failed: string[] = [];
+    // Bytes that actually came, as sweepArtifactsHome counts them.
     let total = 0;
     for (const file of listed.files) {
         const repo = repos.find((entry) => entry.repo === file.repo);
         const shown = file.repo === "root" ? file.path : `${file.repo}/${file.path}`;
-        if (repo === undefined || file.size > ARTIFACT_FILE_MAX_BYTES || total + file.size > maxBytes) {
+        if (repo === undefined) {
+            failed.push(shown);
+            continue;
+        }
+        if (file.size > ARTIFACT_FILE_MAX_BYTES || total + file.size > maxBytes) {
             skipped.push(shown);
             continue;
         }
+        const counted: Ask = async (range) => {
+            const piece = await client.readArtifact({ path: file.path, conversationId: context.conversationId, repo: file.repo, ...range }, askOptions());
+            total += Math.floor(((piece.bytesBase64 ?? "").length * 3) / 4);
+            if (total > maxBytes) {
+                throw new SweepSpent();
+            }
+            return piece;
+        };
         try {
             const fetched = await fetchHome(
                 context,
                 `${ARTIFACTS_DIR}runner/${context.conversationId ?? "unknown"}/outputs/${shown}`,
-                (range) => client.readArtifact({ path: file.path, conversationId: context.conversationId, repo: file.repo, ...range }, askOptions()),
+                counted,
                 ARTIFACT_FILE_MAX_BYTES,
                 file.mode,
             );
             if (fetched.kind === "filed") {
                 await copyOutputFile(join(context.workspaceRoot, fetched.path), repo.checkout, file.path);
-                total += file.size;
+                // The artifact path is only a collision-safe staging area for an ignored output. Its real home is the
+                // mirror checkout; keeping both would grow a numbered artifact copy every time the output changed.
+                await rm(join(context.workspaceRoot, fetched.path), { force: true });
             } else {
-                skipped.push(shown);
+                (fetched.kind === "too-large" ? skipped : failed).push(shown);
             }
         } catch (error) {
-            skipped.push(shown);
+            if (error instanceof SweepSpent) {
+                skipped.push(shown);
+                continue;
+            }
+            failed.push(shown);
             context.logger.warn({ err: error, runner: context.runnerId, path: shown }, "runner dispatch: an ignored output could not be brought home");
         }
     }
-    if (requireComplete && skipped.length > 0) {
-        throw new Error(`ignored outputs could not be brought home: ${skipped.join(", ")}`);
+    const stayed = [...skipped, ...failed];
+    // Said once, as the conversation leaves the runner: a turn's sweep asks for what the turn wrote, and these are of any age.
+    const unlisted = requireComplete ? (listed.more ?? 0) : 0;
+    if (requireComplete && stayed.length + unlisted > 0) {
+        const named = stayed.slice(0, OUTPUTS_NAMED).join(", ");
+        const rest = stayed.length + unlisted - Math.min(stayed.length, OUTPUTS_NAMED);
+        throw new Error(`ignored outputs could not be brought home completely: ${named}${rest > 0 ? `${named === "" ? "" : ", "}${rest} more` : ""}`);
     }
-    return skipped.length === 0 ? [] : [outputSkippedNotice(skipped)];
+    return stayed.length + unlisted === 0 ? [] : [outputSkippedNotice(stayed, unlisted)];
 };

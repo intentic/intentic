@@ -216,7 +216,6 @@ export async function* relayCommand(context: CommandRelayContext, client: Runner
 /** The caller's stop, reaching the runner now, or as soon as it is back while it would still hold the run. */
 export const stopRemoteCommand = (hub: Pick<RunnerHub, "client" | "reconnected">, runnerId: string, runId: string, historyRoot?: string): void => {
     const key = `${RUNNER_COMMAND_STOP_PREFIX}${runId}`;
-    const root = historyRoot ?? "";
     const pay = async (client: RunnerClient): Promise<void> => {
         try {
             await client.cancelCommand({ runId });

@@ -1,10 +1,12 @@
 import { RUNNER_CAPABILITIES, type RunnerHeldTurn, type RunnerSync, type RunnerSyncLine } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
+import { ORPCError } from "@orpc/server";
 import pino from "pino";
+import { opt } from "../../opt.js";
 import { sha256Of } from "../../workspace/files/stored/stored-artifacts.js";
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
 import type { ConversationState } from "../../conversations/actor/conversation-state.js";
@@ -21,7 +23,14 @@ const placement = { kind: "worktree" as const, branch: "agent/c1", runner: "omen
 // SAFETY: every double supplies only the runner procedures its seam calls; anything missing fails that test.
 const double = <T>(value: object): T => value as T;
 
-const fakeServices = (options: { online?: boolean; held?: RunnerHeldTurn; push?: readonly RunnerSyncLine[]; capabilities?: readonly string[]; keptJob?: boolean; outputsFailure?: boolean; root?: string; newRef?: boolean } = {}) => {
+const fakeServices = (options: { online?: boolean; held?: RunnerHeldTurn; push?: readonly RunnerSyncLine[]; capabilities?: readonly string[]; keptJob?: boolean; outputsFailure?: boolean; outputsUnlisted?: boolean; outputsMore?: number; root?: string; newRef?: boolean; refCut?: () => boolean; refsSkipped?: readonly string[]; older?: boolean; job?: boolean } = {}) => {
+    // What a build without a door answers: its client is a proxy, so the procedure is there to call and the call rejects.
+    const notFound = async (): Promise<never> => {
+        throw new ORPCError("NOT_FOUND");
+    };
+    // What the move asked of the runner, in order.
+    const asked: string[] = [];
+    const swept: number[] = [];
     const pushes: RunnerSync[] = [];
     const placed: string[] = [];
     const sent: unknown[] = [];
@@ -30,25 +39,49 @@ const fakeServices = (options: { online?: boolean; held?: RunnerHeldTurn; push?:
         heldTurn: async () => options.held ?? { state: "none" as const, events: 0, acked: 0 },
         syncWorkspace: async (sync: RunnerSync) => {
             pushes.push(sync);
+            asked.push("push");
             return (async function* () {
                 yield* options.push ?? [{ kind: "done" as const, ok: true }];
             })();
         },
-        stopWatching: async () => ({ stopped: true }),
-        listOutputs: async () => ({ files: options.outputsFailure === true ? [{ repo: "root", path: "dist/report.pdf", size: 3, mtimeMs: 0, mode: 0o644 }] : [] }),
+        stopJob: async () => {
+            asked.push("stop job");
+            return { stopped: true };
+        },
+        stopWatching:
+            options.older === true
+                ? notFound
+                : async () => {
+                      asked.push("stop watching");
+                      return { stopped: true };
+                  },
+        listOutputs: async ({ withinMs }: { withinMs: number }) => {
+            asked.push("outputs");
+            swept.push(withinMs);
+            if (options.outputsUnlisted === true) {
+                throw new Error("the listing was cut");
+            }
+            return { files: options.outputsFailure === true ? [{ repo: "root", path: "dist/report.pdf", size: 3, mtimeMs: 0, mode: 0o644 }] : [], ...opt("more", options.outputsMore) };
+        },
         listReferenceShelf:
-            options.newRef === true
+            options.older === true
+                ? notFound
+                : options.newRef === true
                 ? async () => ({
                       entries: [
                           { kind: "file" as const, path: "ref-one/readme.txt", size: 3, mode: 0o644, sha256: sha256Of(Buffer.from("new")) },
                           { kind: "file" as const, path: "existing/readme.txt", size: 3, mode: 0o644, sha256: sha256Of(Buffer.from("new")) },
                           { kind: "file" as const, path: ".brought/from-home.txt", size: 3, mode: 0o644, sha256: sha256Of(Buffer.from("new")) },
                       ],
-                      skipped: [],
+                      skipped: [...(options.refsSkipped ?? [])],
                   })
-                : undefined,
-        readReferenceShelfFile:
-            options.newRef === true ? async () => ({ bytesBase64: Buffer.from("new").toString("base64"), size: 3, sha256: sha256Of(Buffer.from("new")) }) : undefined,
+                : async () => ({ entries: [], skipped: [...(options.refsSkipped ?? [])] }),
+        readReferenceShelfFile: async () => {
+            if (options.refCut?.() === true) {
+                throw new Error("the link dropped");
+            }
+            return { bytesBase64: Buffer.from("new").toString("base64"), size: 3, sha256: sha256Of(Buffer.from("new")) };
+        },
     });
     const services: MoveHereDeps = {
         entry: () => unstubbed<PersistedAgent>("entry", { id: "c1", placement }),
@@ -57,7 +90,9 @@ const fakeServices = (options: { online?: boolean; held?: RunnerHeldTurn; push?:
             state: () =>
                 options.keptJob === true
                     ? unstubbed<ConversationState>("state", { runnerJobs: [{ id: "kept", label: "kept server", session: "s1", startedAt: 1, handed: true }] })
-                    : undefined,
+                    : options.job === true
+                      ? unstubbed<ConversationState>("state", { runnerJobs: [{ id: "build", label: "a build", session: "s1", startedAt: 1 }] })
+                      : undefined,
         }),
         workspace: { root: options.root ?? "/nowhere" },
         config: { historyRoot: "/nowhere" },
@@ -74,7 +109,7 @@ const fakeServices = (options: { online?: boolean; held?: RunnerHeldTurn; push?:
         clearSession: async () => void sent.push({ kind: "session-cleared" }),
         note: async (_id, appended) => void rows.push(...appended),
     };
-    return { services, pushes, placed, sent, rows };
+    return { services, pushes, placed, sent, rows, asked, swept };
 };
 
 test("a runner conversation comes here with its work: pushed, taken off the runner, its session let go, said in its record", async () => {
@@ -146,6 +181,60 @@ test("an ignored output that cannot be brought home blocks the move", async () =
     const { services, placed } = fakeServices({ outputsFailure: true });
     await expect(moveConversationHere(services, "c1")).rejects.toThrow(/ignored output/);
     expect(placed).toEqual([]);
+});
+
+test("outputs of any age are asked for, and a listing that fails blocks the move", async () => {
+    const whole = fakeServices();
+    await moveConversationHere(whole.services, "c1");
+    expect(whole.swept).toEqual([Number.MAX_SAFE_INTEGER]);
+    const cut = fakeServices({ outputsUnlisted: true });
+    await expect(moveConversationHere(cut.services, "c1")).rejects.toThrow(/ignored output.*the listing was cut/);
+    expect(cut.placed).toEqual([]);
+});
+
+test("outputs past what the runner's listing holds refuse the move instead of being stranded", async () => {
+    const { services, placed } = fakeServices({ outputsMore: 7 });
+    await expect(moveConversationHere(services, "c1")).rejects.toThrow(/7 more/);
+    expect(placed).toEqual([]);
+});
+
+test("background work is stopped only once everything else is here, and what it wrote until then is brought too", async () => {
+    const refused = fakeServices({ job: true, outputsUnlisted: true });
+    await expect(moveConversationHere(refused.services, "c1")).rejects.toThrow(/ignored output/);
+    expect(refused.asked).toEqual(["push", "outputs"]);
+    const moved = fakeServices({ job: true });
+    await moveConversationHere(moved.services, "c1");
+    expect(moved.asked).toEqual(["push", "outputs", "stop job", "stop watching", "push", "outputs"]);
+    expect(moved.placed).toEqual(["c1"]);
+});
+
+test("references cut off halfway leave nothing here, so the next Move here brings them whole", async () => {
+    const root = await mkdtemp(join(tmpdir(), "move-here-refs-cut-"));
+    try {
+        let cut = true;
+        const { services, placed } = fakeServices({ root, newRef: true, refCut: () => cut });
+        await expect(moveConversationHere(services, "c1")).rejects.toThrow(/new reference entry.*the link dropped/);
+        expect(placed).toEqual([]);
+        expect(await readdir(join(root, "refs")).catch(() => [])).toEqual([]);
+        cut = false;
+        await moveConversationHere(services, "c1");
+        expect(placed).toEqual(["c1"]);
+        expect(await readFile(join(root, "refs", "ref-one", "readme.txt"), "utf8")).toBe("new");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a reference that cannot travel refuses the move rather than staying behind without a later sweep", async () => {
+    const { services, placed } = fakeServices({ refsSkipped: ["huge-checkout"] });
+    await expect(moveConversationHere(services, "c1")).rejects.toThrow(/refs\/huge-checkout/);
+    expect(placed).toEqual([]);
+});
+
+test("a runner older than the shelf and the stops still gives its conversation up", async () => {
+    const { services, placed } = fakeServices({ older: true });
+    await moveConversationHere(services, "c1");
+    expect(placed).toEqual(["c1"]);
 });
 
 test("from a runner on an older build it still moves, and says what such a build leaves on the runner", async () => {
