@@ -25,7 +25,7 @@ import { ROUTED_BROWSER_SERVER } from "./browser/tools/browser-tools.js";
 import { testConfig } from "./env.config.testing.js";
 import { clientFor, collect, errorCode, postJson, proven, rejectForbidden } from "./harness/route-client.testing.js";
 import { rejectAuth } from "./auth/auth-slice.testing.js";
-import { fakeHistory } from "./harness/route-fakes.testing.js";
+import { fakeHistory, tempWorkspace } from "./harness/route-fakes.testing.js";
 import { fakeFiles } from "./workspace/workspace-slice.testing.js";
 import { services, withTranslator } from "./harness/route-services.testing.js";
 import { testGatewayBase } from "./agent/providers/translator-gateway.testing.js";
@@ -626,7 +626,7 @@ test("a card's secret is replaced and revealed alone, and its one-time code is m
         { id: "npm", kind: "cli", config: { provider: "npm", token: "npm-1", totpSecret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" } },
         { id: "reddit", kind: "browser", config: { platform: "reddit" } },
     ];
-    const client = clientFor(createApp(services({ capabilities: memoryCapabilitiesStore(cards) })));
+    const client = clientFor(createApp(services({ workspace: tempWorkspace([]), capabilities: memoryCapabilitiesStore(cards) })));
     await client.capabilities.setSecret({ id: "npm", value: "npm-2" });
     // No desired-state repo under test: a capability's reveal works before DevOps scaffolds it.
     expect(await client.secrets.reveal({ key: "npm" })).toEqual({ value: "npm-2" });

@@ -20,9 +20,10 @@ export const markedBlock = (start: string, end: string) => {
         // The block as it stands in `content`, markers included; empty when there is none.
         in: (content: string): string => pattern.exec(content)?.[0] ?? "",
         of: (patterns: readonly string[]): string => (patterns.length === 0 ? "" : `${start}\n${patterns.join("\n")}\n${end}\n`),
-        // The file's block made exactly `block`, the rest of it as it was.
-        write: (path: string, block: string): Promise<unknown> =>
+        // The file's block made exactly what `blockOf` answers for the one it holds, the rest of it as it was.
+        write: (path: string, blockOf: (held: string) => string): Promise<unknown> =>
             textFile(path).update((current) => {
+                const block = blockOf(pattern.exec(current)?.[0] ?? "");
                 const bare = current.replace(pattern, "");
                 const next = `${bare}${bare === "" || bare.endsWith("\n") || block === "" ? "" : "\n"}${block}`;
                 return next === current ? undefined : next;
@@ -33,7 +34,8 @@ export const markedBlock = (start: string, end: string) => {
 const KEPT_HIDDEN = markedBlock(START, END);
 export const keptHiddenBlock = KEPT_HIDDEN.in;
 
-const patternsOf = (block: string): string[] => block.split("\n").filter((line) => line !== "" && !line.startsWith("#"));
+// The patterns a marked block lists, its markers left out.
+export const patternsOf = (block: string): string[] => block.split("\n").filter((line) => line !== "" && !line.startsWith("#"));
 
 // A gitignore line matching exactly `path` (worktree-relative) and nothing else: anchored, every wildcard and escape
 // character escaped, trailing spaces kept. A name with a line break cannot be written as a pattern. Also how the
@@ -66,10 +68,11 @@ export const keepHidden = async (checkout: string, patterns: readonly string[]):
     const wanted = [...new Set([...patternsOf(keptHiddenBlock(current)), ...patterns])];
     const present = await Promise.all(wanted.map(async (pattern) => (await lstat(join(checkout, pathOf(pattern))).catch(undefinedIfMissing)) !== undefined));
     const kept = wanted.filter((_, index) => present[index] === true);
-    await KEPT_HIDDEN.write(exclude, KEPT_HIDDEN.of(kept));
+    await KEPT_HIDDEN.write(exclude, () => KEPT_HIDDEN.of(kept));
 };
 
 // Carries the block of `from` (a repository's exclude) onto `to` (its history scope's), leaving the rest of `to` alone.
 export const mirrorKeptHidden = async (from: string, to: string): Promise<void> => {
-    await KEPT_HIDDEN.write(to, keptHiddenBlock(await textFile(from).read()));
+    const block = keptHiddenBlock(await textFile(from).read());
+    await KEPT_HIDDEN.write(to, () => block);
 };

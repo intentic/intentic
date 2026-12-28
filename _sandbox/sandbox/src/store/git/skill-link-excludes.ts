@@ -1,7 +1,8 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { commonExcludeOf, markedBlock } from "./kept-hidden-excludes.js";
+import { commonDirOf, gitDirOf } from "./git-dir.js";
+import { markedBlock, patternsOf } from "./kept-hidden-excludes.js";
 import { generatedSkillNames } from "../skills/skill-stamp.js";
 
 // What the daemon generates in a skills tree, which is not another copy to commit: Claude's view of .agents/skills
@@ -41,11 +42,18 @@ const generatedPatternsOf = async (root: string): Promise<string[]> =>
 // addition. Only our marked block changes; the owner's excludes and staging stay as they were. A folder with no
 // git is valid during provisioning and in a skill-only fixture, and its first later convergence installs the block.
 // Untracked paths only, as any exclude is: a generated skill already committed is root-repo.ts's to untrack.
+// A linked worktree adds what the block lacks and takes nothing out: every checkout reads this one file, and a worktree
+// holds the skills of the day it was last handed them (conversations/worktrees/generated-skills.ts). On 2026-12-28 an
+// agent's test run converged from a checkout minutes older than a new account's skill; the skill lost its line, and
+// the owner was left to commit a file the sandbox generates.
 export const syncSkillLinkExcludes = async (root: string): Promise<void> => {
-    const exclude = await commonExcludeOf(root);
-    if (exclude === undefined) {
+    const gitDir = await gitDirOf(root);
+    if (gitDir === undefined) {
         return;
     }
+    const commonDir = await commonDirOf(gitDir);
     const patterns = [...(await claudeViewPatternsOf(root)), ...(await generatedPatternsOf(root))];
-    await SKILL_LINKS.write(exclude, SKILL_LINKS.of(patterns));
+    await SKILL_LINKS.write(join(commonDir, "info", "exclude"), (held) =>
+        SKILL_LINKS.of(commonDir === gitDir ? patterns : [...new Set([...patternsOf(held), ...patterns])]),
+    );
 };

@@ -1,4 +1,5 @@
 import { createApp } from "../../app.js";
+import { tempWorkspace } from "../../harness/route-fakes.testing.js";
 import { services } from "../../harness/route-services.testing.js";
 import { memoryCapabilitiesStore } from "../capabilities-slice.testing.js";
 import { proven } from "../../harness/route-client.testing.js";
@@ -19,6 +20,7 @@ const daemon = (permissions: readonly string[]) => {
     const capabilities = memoryCapabilitiesStore([SENTRY]);
     const app = createApp(
         services({
+            workspace: tempWorkspace([]),
             capabilities,
             auth: { authorize: async () => proven("owner@example.com", "owner") },
             extensionBackend: {

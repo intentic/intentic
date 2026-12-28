@@ -209,9 +209,12 @@ test("a connection added or removed on its page is committed on its own, leaving
 
 test("capabilities.add composes the entry's image fragment into the overlay and nags for the rebuild; remove drops it", async () => {
     const { disk, files } = memoryDisk();
+    // Its own workspace: an add also keeps the skills tree and git's excludes on the real disk, whatever `files` is.
+    const workspace = tempWorkspace([]);
+    const approved = join(workspace.root, ".intentic/local/environment.approved.Dockerfile");
     // vpn writes ~/.wireguard on the real fs; point HOME at a temp dir, as vpn.handler.integration.test.ts does.
     process.env["HOME"] = mkdtempSync(join(tmpdir(), "app-vpn-home-"));
-    const client = clientFor(createApp(services({ files, capabilities: memoryCapabilitiesStore() })));
+    const client = clientFor(createApp(services({ workspace, files, capabilities: memoryCapabilitiesStore() })));
 
     const events = await collect(
         // Auto-connect on with no VPN tooling yet: apply must still land in the manifest and prompt the install
@@ -223,13 +226,13 @@ test("capabilities.add composes the entry's image fragment into the overlay and 
         }),
     );
     expect(events.some((event) => "message" in event && typeof event["message"] === "string" && event["message"].includes("rebuild"))).toBe(true);
-    const approvedFile = disk.get("/work/.intentic/local/environment.approved.Dockerfile");
+    const approvedFile = disk.get(approved);
     expect(approvedFile).toContain("wireguard-tools");
     expect(approvedFile).toContain("# intentic:runtime --device=/dev/net/tun");
 
     // Removing the last fragment-bearing capability recomposes the overlay away (stock container, no custom).
     await client.capabilities.remove({ id: "office" });
-    expect(disk.get("/work/.intentic/local/environment.approved.Dockerfile")).toBeUndefined();
+    expect(disk.get(approved)).toBeUndefined();
 });
 
 // VAULTED lets an edit keep a credential the sender never saw: empty fails to dial, an absent key fails the schema.
@@ -238,7 +241,7 @@ test("capabilities.add keeps a credential the sender never saw, and refuses to k
     process.env["HOME"] = mkdtempSync(join(tmpdir(), "app-vpn-edit-home-"));
     const { files } = memoryDisk();
     const store = memoryCapabilitiesStore();
-    const client = clientFor(createApp(services({ files, capabilities: store })));
+    const client = clientFor(createApp(services({ workspace: tempWorkspace([]), files, capabilities: store })));
     const conf = "[Interface]\nPrivateKey = REAL\n";
     await collect(await client.capabilities.add({ id: "office", kind: "vpn", config: { provider: "wireguard", config: conf, autoConnect: "on" } }));
     // What a browser is told it holds: the shape and the names of its credentials, never the values.
@@ -265,7 +268,7 @@ test("capabilities.sshKey answers a public key and a one-time token, which one a
     const config = { ...testConfig, sandbox: { ...testConfig.sandbox, name: "Ada's box" } };
     // The key store sits in the auth root; the ssh card puts its private half there, never beside the alias.
     const sshKeys = fileSshKeyStore(join(mkdtempSync(join(tmpdir(), "app-ssh-key-auth-")), "ssh-keys"));
-    const client = clientFor(createApp(services({ files, capabilities: store, config, sshKeys })));
+    const client = clientFor(createApp(services({ workspace: tempWorkspace([]), files, capabilities: store, config, sshKeys })));
     const key = await client.capabilities.sshKey();
     // Only what the browser may hold: the line to authorize, and the token standing in for the rest.
     expect(Object.keys(key).toSorted()).toEqual(["publicKey", "token"]);

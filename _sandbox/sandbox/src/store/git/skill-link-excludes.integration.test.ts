@@ -112,3 +112,19 @@ test("a skill a daemon writer stamped stays out of the changes with its link, be
     await removeLoadedSkill(FILES, root, "quill");
     expect(await readFile(join(root, ".git", "info", "exclude"), "utf8")).not.toContain(".agents/skills/quill");
 });
+
+test("daemon code run in an older worktree keeps the line of a skill the main tree got since", async () => {
+    const root = await temp();
+    await sh(root, "init", "-q");
+    await sh(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init");
+    const linked = join(await temp(), "linked");
+    await sh(root, "worktree", "add", "-q", "-b", "linked", linked);
+    await writeLoadedSkill(FILES, root, "steam", SKILL.replace("quill", "steam"), "account");
+    await writeLoadedSkill(FILES, linked, "quill", SKILL, "baked-tool");
+
+    expect(await sh(root, "status", "--porcelain", "-uall")).toBe("");
+    expect(await sh(linked, "status", "--porcelain", "-uall")).toBe("");
+    // The main tree's own pass is the one that takes a line out.
+    await removeLoadedSkill(FILES, root, "steam");
+    expect(await readFile(join(root, ".git", "info", "exclude"), "utf8")).not.toContain(".agents/skills/");
+});
